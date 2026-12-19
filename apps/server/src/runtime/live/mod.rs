@@ -1,4 +1,5 @@
 mod context;
+pub(super) mod prompt;
 mod sandbox;
 mod session;
 
@@ -25,6 +26,7 @@ use crate::storage::Storage;
 use crate::types::{RunError, RunOutcome};
 use crate::wiki::WikiIndexManager;
 
+pub use prompt::compose_space_system_prompt;
 pub use sandbox::{detect_crabd_path, detect_sandcrab_template_dirs, path_is_file};
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";

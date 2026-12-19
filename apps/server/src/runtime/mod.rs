@@ -112,37 +112,15 @@ impl ScriptedRuntime {
         }
         self.is_cancelled(run_id).await
     }
-}
 
-#[async_trait]
-impl Runtime for ScriptedRuntime {
-    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-        let run_id = req.run_id.clone();
-        let _ = sink.send(RuntimeEvent::RunStarted).await;
-
-        let assistant_msg_id = format!("msg_{}", Uuid::new_v4().simple());
-        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
-
-        if self.sleep_or_cancel(&run_id).await {
-            self.clear_cancelled(&run_id).await;
-            let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Cancelled,
-                    error: None,
-                })
-                .await;
-            return;
-        }
-
-        let _ = sink
-            .send(RuntimeEvent::ToolStarted {
-                tool_call_id: tool_call_id.clone(),
-                name: "inspect_workspace".to_string(),
-                summary: "Scanning workspace metadata (scripted)".to_string(),
-            })
-            .await;
-
-        if self.sleep_or_cancel(&run_id).await {
+    async fn finish_cancelled(
+        &self,
+        run_id: &str,
+        sink: &mpsc::Sender<RuntimeEvent>,
+        tool_call_id: Option<String>,
+        message: Option<(String, String)>,
+    ) {
+        if let Some(tool_call_id) = tool_call_id {
             let _ = sink
                 .send(RuntimeEvent::ToolFinished {
                     tool_call_id,
@@ -150,98 +128,44 @@ impl Runtime for ScriptedRuntime {
                     summary: "Cancelled during scripted tool call".to_string(),
                 })
                 .await;
-            self.clear_cancelled(&run_id).await;
+        }
+        if let Some((message_id, text)) = message {
             let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Cancelled,
-                    error: None,
-                })
+                .send(RuntimeEvent::MessageCompleted { message_id, text })
                 .await;
+        }
+        self.clear_cancelled(run_id).await;
+        let _ = sink
+            .send(RuntimeEvent::RunFinished {
+                outcome: RunOutcome::Cancelled,
+                error: None,
+            })
+            .await;
+    }
+}
+
+#[async_trait]
+impl Runtime for ScriptedRuntime {
+    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
+        let run_id = req.run_id.clone();
+        let _ = sink.send(RuntimeEvent::RunStarted).await;
+        let assistant_msg_id = format!("msg_{}", Uuid::new_v4().simple());
+        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
+
+        if self.sleep_or_cancel(&run_id).await {
+            self.finish_cancelled(&run_id, &sink, None, None).await;
             return;
         }
-
-        let _ = sink
-            .send(RuntimeEvent::ToolFinished {
-                tool_call_id,
-                is_error: false,
-                summary: "Workspace ready (scripted)".to_string(),
-            })
-            .await;
-
-        let _ = sink
-            .send(RuntimeEvent::MessageCreated {
-                message_id: assistant_msg_id.clone(),
-                role: "assistant".to_string(),
-                text: String::new(),
-            })
-            .await;
-
-        let chunks = [
-            "Acknowledged: ".to_string(),
-            req.text.trim().to_string(),
-            ". Scripted reply complete.".to_string(),
-        ];
-
-        let mut full_text = String::new();
-        for chunk in chunks {
-            if self.sleep_or_cancel(&run_id).await {
-                self.clear_cancelled(&run_id).await;
-                let _ = sink
-                    .send(RuntimeEvent::MessageCompleted {
-                        message_id: assistant_msg_id,
-                        text: full_text,
-                    })
-                    .await;
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: RunOutcome::Cancelled,
-                        error: None,
-                    })
-                    .await;
-                return;
-            }
-            full_text.push_str(&chunk);
-            let _ = sink
-                .send(RuntimeEvent::MessageDelta {
-                    message_id: assistant_msg_id.clone(),
-                    text: chunk,
-                })
-                .await;
+        if !self.emit_scripted_tool(&run_id, &sink, tool_call_id).await {
+            return;
         }
-
-        let _ = sink
-            .send(RuntimeEvent::MessageCompleted {
-                message_id: assistant_msg_id,
-                text: full_text,
-            })
-            .await;
-
-        let _ = sink
-            .send(RuntimeEvent::RunUsage {
-                input_tokens: 42,
-                output_tokens: 24,
-            })
-            .await;
-        let _ = sink
-            .send(RuntimeEvent::UsageRecorded(UsageRecord {
-                dedupe_key: format!("{}:resp:1", req.run_id),
-                space_id: req.space_id.clone(),
-                agent_id: req.agent_id.clone(),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                provider: "scripted".to_string(),
-                account_alias: "scripted".to_string(),
-                served_model: "scripted-v1".to_string(),
-                input_tokens: 42,
-                output_tokens: 24,
-                cache_read_tokens: 0,
-                cache_write_tokens: 0,
-                cost_nanousd: Some(0),
-                cost_provenance: "reported".to_string(),
-                created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            }))
-            .await;
-
+        if !self
+            .emit_scripted_reply(&run_id, &sink, &assistant_msg_id, &req.text)
+            .await
+        {
+            return;
+        }
+        emit_scripted_usage(&sink, &req).await;
         let session_id = req
             .native_session_id
             .unwrap_or_else(|| format!("scripted_sess_{}", req.thread_id));
@@ -250,7 +174,6 @@ impl Runtime for ScriptedRuntime {
                 native_session_id: session_id,
             })
             .await;
-
         self.clear_cancelled(&run_id).await;
         let _ = sink
             .send(RuntimeEvent::RunFinished {
@@ -263,4 +186,150 @@ impl Runtime for ScriptedRuntime {
     async fn cancel(&self, run_id: &str) {
         self.cancelled.lock().await.insert(run_id.to_string());
     }
+}
+
+impl ScriptedRuntime {
+    async fn emit_scripted_tool(
+        &self,
+        run_id: &str,
+        sink: &mpsc::Sender<RuntimeEvent>,
+        tool_call_id: String,
+    ) -> bool {
+        let _ = sink
+            .send(RuntimeEvent::ToolStarted {
+                tool_call_id: tool_call_id.clone(),
+                name: "inspect_workspace".to_string(),
+                summary: "Scanning workspace metadata (scripted)".to_string(),
+            })
+            .await;
+        if self.sleep_or_cancel(run_id).await {
+            self.finish_cancelled(run_id, sink, Some(tool_call_id), None)
+                .await;
+            return false;
+        }
+        let _ = sink
+            .send(RuntimeEvent::ToolFinished {
+                tool_call_id,
+                is_error: false,
+                summary: "Workspace ready (scripted)".to_string(),
+            })
+            .await;
+        true
+    }
+
+    async fn emit_scripted_reply(
+        &self,
+        run_id: &str,
+        sink: &mpsc::Sender<RuntimeEvent>,
+        message_id: &str,
+        user_text: &str,
+    ) -> bool {
+        let _ = sink
+            .send(RuntimeEvent::MessageCreated {
+                message_id: message_id.to_string(),
+                role: "assistant".to_string(),
+                text: String::new(),
+            })
+            .await;
+        let mut full_text = String::new();
+        for chunk in scripted_reply_chunks(user_text) {
+            if self.sleep_or_cancel(run_id).await {
+                self.finish_cancelled(
+                    run_id,
+                    sink,
+                    None,
+                    Some((message_id.to_string(), full_text)),
+                )
+                .await;
+                return false;
+            }
+            full_text.push_str(&chunk);
+            let _ = sink
+                .send(RuntimeEvent::MessageDelta {
+                    message_id: message_id.to_string(),
+                    text: chunk,
+                })
+                .await;
+        }
+        let _ = sink
+            .send(RuntimeEvent::MessageCompleted {
+                message_id: message_id.to_string(),
+                text: full_text,
+            })
+            .await;
+        true
+    }
+}
+
+async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnRequest) {
+    let _ = sink
+        .send(RuntimeEvent::RunUsage {
+            input_tokens: 42,
+            output_tokens: 24,
+        })
+        .await;
+    let _ = sink
+        .send(RuntimeEvent::UsageRecorded(UsageRecord {
+            dedupe_key: format!("{}:resp:1", req.run_id),
+            space_id: req.space_id.clone(),
+            agent_id: req.agent_id.clone(),
+            thread_id: req.thread_id.clone(),
+            run_id: req.run_id.clone(),
+            provider: "scripted".to_string(),
+            account_alias: "scripted".to_string(),
+            served_model: "scripted-v1".to_string(),
+            input_tokens: 42,
+            output_tokens: 24,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_nanousd: Some(0),
+            cost_provenance: "reported".to_string(),
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        }))
+        .await;
+}
+
+pub fn scripted_reply_text(user_text: &str) -> String {
+    scripted_reply_chunks(user_text).concat()
+}
+
+fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
+    let trimmed = user_text.trim();
+    if is_internal_plan_prompt(trimmed) || !is_consequential_request(trimmed) {
+        return vec![
+            "Acknowledged: ".to_string(),
+            trimmed.to_string(),
+            ". Scripted reply complete.".to_string(),
+        ];
+    }
+    if wants_immediate_dispatch(trimmed) {
+        return vec![
+            "Dispatching now: ".to_string(),
+            trimmed.to_string(),
+            ". Scripted reply complete.".to_string(),
+        ];
+    }
+    vec![
+        "Before I start, I need one detail: what outcome should this produce? ".to_string(),
+        "Reply with the outcome, or say just do it to dispatch immediately.".to_string(),
+    ]
+}
+
+fn is_internal_plan_prompt(text: &str) -> bool {
+    text.starts_with("You are starting an independent delegated conversation.")
+        || text.starts_with("A delegated plan step finished.")
+}
+
+fn wants_immediate_dispatch(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("just do it")
+        || lower.contains("yes, confirm")
+        || lower.contains("go ahead and dispatch")
+}
+
+fn is_consequential_request(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["build ", "launch ", "implement ", "ship ", "create a team"]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
