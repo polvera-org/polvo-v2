@@ -8,6 +8,9 @@ use uuid::Uuid;
 
 use crate::types::{RunError, RunOutcome};
 
+pub mod live;
+pub use live::{LiveRuntime, LiveRuntimeConfig};
+
 #[derive(Debug, Clone)]
 pub struct TurnRequest {
     pub space_id: String,
@@ -236,25 +239,4 @@ impl Runtime for ScriptedRuntime {
     async fn cancel(&self, run_id: &str) {
         self.cancelled.lock().await.insert(run_id.to_string());
     }
-}
-
-/// Placeholder for the live Sandcrab runtime (implemented separately in `runtime/live*.rs`).
-#[derive(Clone, Default)]
-pub struct LiveRuntimePlaceholder;
-
-#[async_trait]
-impl Runtime for LiveRuntimePlaceholder {
-    async fn run_turn(&self, _req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-        let _ = sink
-            .send(RuntimeEvent::RunFinished {
-                outcome: RunOutcome::Failed,
-                error: Some(RunError {
-                    code: "sandbox_unavailable".to_string(),
-                    message: "live runtime not wired yet".to_string(),
-                }),
-            })
-            .await;
-    }
-
-    async fn cancel(&self, _run_id: &str) {}
 }

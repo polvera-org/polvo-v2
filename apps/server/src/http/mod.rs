@@ -288,9 +288,12 @@ async fn health_handler(
 fn probe_runtime_prerequisites(
     runtime_mode: &str,
 ) -> (Prerequisite, Prerequisite, Prerequisite, Prerequisite) {
-    let has_provider_key = std::env::var("ANTHROPIC_API_KEY")
+    let has_provider_key = std::env::var("SUBQ_API_KEY")
         .ok()
         .is_some_and(|v| !v.trim().is_empty())
+        || std::env::var("ANTHROPIC_API_KEY")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty())
         || std::env::var("OPENAI_API_KEY")
             .ok()
             .is_some_and(|v| !v.trim().is_empty())
@@ -311,7 +314,7 @@ fn probe_runtime_prerequisites(
     } else {
         Prerequisite {
             status: PrereqStatus::Missing,
-            hint: "Set a supported provider API key environment variable".to_string(),
+            hint: "Set SUBQ_API_KEY (or another supported provider API key env var)".to_string(),
         }
     };
 
@@ -328,14 +331,43 @@ fn probe_runtime_prerequisites(
         }
     };
 
-    let template = Prerequisite {
-        status: PrereqStatus::Missing,
-        hint: "Guest template check is wired by the live runtime".to_string(),
+    let template_ok = docker_ok
+        && command_succeeds(
+            "docker",
+            &[
+                "image",
+                "inspect",
+                &format!("sandcrab/{}:0.1.0", crate::runtime::live::DEFAULT_TEMPLATE),
+            ],
+        );
+    let template = if template_ok {
+        Prerequisite {
+            status: PrereqStatus::Ok,
+            hint: format!(
+                "Template image sandcrab/{}:0.1.0 is available",
+                crate::runtime::live::DEFAULT_TEMPLATE
+            ),
+        }
+    } else {
+        Prerequisite {
+            status: PrereqStatus::Missing,
+            hint: format!(
+                "Template image sandcrab/{}:0.1.0 not found locally",
+                crate::runtime::live::DEFAULT_TEMPLATE
+            ),
+        }
     };
 
-    let crabd = Prerequisite {
-        status: PrereqStatus::Missing,
-        hint: "crabd compatibility check is wired by the live runtime".to_string(),
+    let crabd = match crate::runtime::live::detect_crabd_path() {
+        Some(_) => Prerequisite {
+            status: PrereqStatus::Ok,
+            hint: "crabd binary is installed and readable".to_string(),
+        },
+        None => Prerequisite {
+            status: PrereqStatus::Missing,
+            hint: "crabd not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
+                .to_string(),
+        },
     };
 
     (docker, template, crabd, provider_key)

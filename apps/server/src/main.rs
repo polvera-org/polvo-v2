@@ -8,8 +8,9 @@ use directories::ProjectDirs;
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::{LiveRuntimePlaceholder, Runtime, ScriptedRuntime};
+use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, ScriptedRuntime};
 use polvo::storage::Storage;
+use sandcrab_sdk::{MountMode, MountRoot};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -127,6 +128,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
         );
     }
 
+    let mut allowed_mounts: Vec<MountRoot> = Vec::new();
     for (idx, name) in args.dev_spaces.iter().enumerate() {
         let project_dir = match args.projects.get(idx) {
             Some(p) => p.clone(),
@@ -144,6 +146,14 @@ async fn serve(args: ServeArgs) -> Result<()> {
                 r
             }
         };
+        allowed_mounts.push(MountRoot {
+            path: project_dir.clone(),
+            max_mode: MountMode::ReadWrite,
+        });
+        allowed_mounts.push(MountRoot {
+            path: readonly_dir.clone(),
+            max_mode: MountMode::ReadOnly,
+        });
         let (space, thread_id) = storage.upsert_dev_space(
             name,
             &project_dir.to_string_lossy(),
@@ -158,8 +168,10 @@ async fn serve(args: ServeArgs) -> Result<()> {
             "scripted".to_string(),
         ),
         RuntimeKind::Live => {
-            tracing::warn!("--runtime live requested, but live runtime not wired yet");
-            (Arc::new(LiveRuntimePlaceholder), "live".to_string())
+            let cfg = LiveRuntimeConfig::from_env(data_dir.clone(), allowed_mounts)?;
+            let live = LiveRuntime::new(cfg)?;
+            info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
+            (Arc::new(live), "live".to_string())
         }
     };
 
