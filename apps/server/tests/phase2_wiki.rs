@@ -1,4 +1,6 @@
-use polvo::wiki::{WikiIndexManager, compact_wiki_map, parse_markdown_note, preview_rename, resolve_links};
+use polvo::wiki::{
+    WikiIndexManager, compact_wiki_map, parse_markdown_note, preview_rename, resolve_links,
+};
 use tempfile::TempDir;
 
 #[test]
@@ -29,18 +31,24 @@ fn wiki_space_isolation_and_rebuild_from_markdown_only() {
     assert_eq!(sum_b.note_count, 1);
 
     // Search phrase NOT in title returns ranked snippet with path and heading anchor
-    let res_a = mgr.search("space_a", &wiki_a, "quantum-platypus-delta", 5).unwrap();
+    let res_a = mgr
+        .search("space_a", &wiki_a, "quantum-platypus-delta", 5)
+        .unwrap();
     assert_eq!(res_a.hits.len(), 1);
     assert_eq!(res_a.hits[0].path, "wiki/alpha.md");
     assert_eq!(res_a.hits[0].heading.as_deref(), Some("Runtime"));
 
     // Strict space isolation: space_a never sees space_b's sentinel
-    let cross = mgr.search("space_a", &wiki_a, "obsidian-narwhal-omega", 5).unwrap();
+    let cross = mgr
+        .search("space_a", &wiki_a, "obsidian-narwhal-omega", 5)
+        .unwrap();
     assert!(cross.hits.is_empty());
 
     // Erase index completely -> rebuilds cleanly from canonical Markdown alone
     std::fs::remove_dir_all(&idx_root).unwrap();
-    let res_b = mgr.search("space_b", &wiki_b, "obsidian-narwhal-omega", 5).unwrap();
+    let res_b = mgr
+        .search("space_b", &wiki_b, "obsidian-narwhal-omega", 5)
+        .unwrap();
     assert_eq!(res_b.hits.len(), 1);
     assert_eq!(res_b.hits[0].path, "wiki/beta.md");
     assert_eq!(res_b.hits[0].heading.as_deref(), Some("Security"));
@@ -66,15 +74,26 @@ Inline code `[[fake-inline]]` should be ignored.\n\n\
     std::fs::write(wiki_dir.join("sub1/dup.md"), "# Dup One\n").unwrap();
     std::fs::write(wiki_dir.join("sub2/dup.md"), "# Dup Two\n").unwrap();
 
-    let note_a = parse_markdown_note("a.md", &std::fs::read_to_string(wiki_dir.join("a.md")).unwrap());
+    let note_a = parse_markdown_note(
+        "a.md",
+        &std::fs::read_to_string(wiki_dir.join("a.md")).unwrap(),
+    );
     // Code block & inline code links must NOT be parsed
     assert!(!note_a.links.iter().any(|l| l.raw_target.contains("fake")));
 
     let mgr = WikiIndexManager::new(tmp.path().join("idx"));
     let links_b = mgr.get_links("s1", &wiki_dir, "b.md").unwrap();
-    assert!(links_b.backlinks.iter().any(|l| l.source_path == "wiki/a.md"));
+    assert!(
+        links_b
+            .backlinks
+            .iter()
+            .any(|l| l.source_path == "wiki/a.md")
+    );
     // B's file bytes must remain completely untouched
-    assert_eq!(std::fs::read_to_string(wiki_dir.join("b.md")).unwrap(), b_content);
+    assert_eq!(
+        std::fs::read_to_string(wiki_dir.join("b.md")).unwrap(),
+        b_content
+    );
 
     // Check unresolved and ambiguous links on A
     let links_a = mgr.get_links("s1", &wiki_dir, "a.md").unwrap();
@@ -98,10 +117,11 @@ Inline code `[[fake-inline]]` should be ignored.\n\n\
     assert!(patches[0].updated_text.contains("[[b-renamed|Note B]]"));
     assert!(patches[0].updated_text.contains("(b-renamed.md#overview)"));
 
-    // Compact map works
+    // Compact map works and stays a map, not a dump of note bodies
     let map = compact_wiki_map(&wiki_dir, 10).unwrap();
     assert!(map.contains("wiki/a.md"));
     assert!(map.contains("wiki/b.md"));
+    assert!(!map.contains("Links to [[b|Note B]]"));
 
     // Direct resolve_links check
     let all = resolve_links(&[note_a]);
