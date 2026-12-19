@@ -1,0 +1,138 @@
+//! Portable `.plan` parser.
+//!
+//! A plan file is UTF-8 Markdown with one top-level `polvo:flow` YAML fence.
+//! Parsing treats the file as data: it does not dispatch agents, grant access,
+//! or schedule work.
+
+mod flow;
+mod graph;
+mod markdown;
+mod types;
+
+pub use types::{
+    FLOW_VERSION, MAX_FLOW_BYTES, MAX_PLAN_BYTES, MAX_STEPS, PlanDiagnostic, PlanParse, PlanPhase,
+    PlanStep,
+};
+
+use flow::parse_flow_yaml;
+use markdown::scan_plan_markdown;
+use types::PlanDiagnostic as Diagnostic;
+
+/// Parse a `.plan` document. The result always includes diagnostics; `ok()` is
+/// true only when the graph is valid and ready to be stored or later scheduled.
+pub fn parse_plan(source: &str) -> PlanParse {
+    let mut diagnostics = Vec::new();
+
+    if source.len() > MAX_PLAN_BYTES {
+        diagnostics.push(Diagnostic::error(
+            "oversized_input",
+            format!(
+                "Plan is {} bytes; the limit is {MAX_PLAN_BYTES}.",
+                source.len()
+            ),
+            None,
+            "Shorten the plan document.",
+        ));
+        return PlanParse {
+            title: None,
+            summary: None,
+            version: None,
+            steps: Vec::new(),
+            diagnostics,
+        };
+    }
+
+    if source.contains('\0') {
+        diagnostics.push(Diagnostic::error(
+            "malformed_markdown",
+            "Plan contains a NUL byte.",
+            None,
+            "Save the plan as plain UTF-8 Markdown.",
+        ));
+    }
+
+    let scanned = scan_plan_markdown(source);
+    let title = match scanned.titles.as_slice() {
+        [one] => Some(one.clone()),
+        [] => {
+            diagnostics.push(Diagnostic::error(
+                "missing_title",
+                "Give the plan one top-level Markdown title (# Title).",
+                Some("title"),
+                "Add a single H1 heading.",
+            ));
+            None
+        }
+        _ => {
+            diagnostics.push(Diagnostic::error(
+                "multiple_titles",
+                "Give the plan one top-level Markdown title (# Title).",
+                Some("title"),
+                "Keep a single H1 heading.",
+            ));
+            scanned.titles.first().cloned()
+        }
+    };
+
+    match scanned.flow_blocks.as_slice() {
+        [] => {
+            diagnostics.push(Diagnostic::error(
+                "missing_flow",
+                "Include exactly one top-level polvo:flow code block.",
+                Some("polvo:flow"),
+                "Add one fenced block labeled polvo:flow.",
+            ));
+            PlanParse {
+                title,
+                summary: scanned.summary,
+                version: None,
+                steps: Vec::new(),
+                diagnostics,
+            }
+        }
+        [flow] => {
+            let parsed = parse_flow_yaml(flow, &mut diagnostics);
+            PlanParse {
+                title,
+                summary: scanned.summary,
+                version: parsed.version,
+                steps: parsed.steps,
+                diagnostics,
+            }
+        }
+        _ => {
+            diagnostics.push(Diagnostic::error(
+                "multiple_flows",
+                "Include exactly one top-level polvo:flow code block.",
+                Some("polvo:flow"),
+                "Keep a single polvo:flow fence; extra flow blocks are rejected.",
+            ));
+            PlanParse {
+                title,
+                summary: scanned.summary,
+                version: None,
+                steps: Vec::new(),
+                diagnostics,
+            }
+        }
+    }
+}
+
+/// Parse plan bytes. Invalid UTF-8 is rejected before Markdown scanning.
+pub fn parse_plan_bytes(bytes: &[u8]) -> PlanParse {
+    match std::str::from_utf8(bytes) {
+        Ok(source) => parse_plan(source),
+        Err(_) => PlanParse {
+            title: None,
+            summary: None,
+            version: None,
+            steps: Vec::new(),
+            diagnostics: vec![Diagnostic::error(
+                "invalid_utf8",
+                "Plan files must be UTF-8 Markdown.",
+                None,
+                "Re-save the .plan file as UTF-8.",
+            )],
+        },
+    }
+}
