@@ -10,5 +10,6 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["apps/web"]
+  "include": ["apps/web"],
+  "exclude": ["apps/web/e2e", "apps/web/dist"]
 }
