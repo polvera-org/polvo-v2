@@ -330,7 +330,15 @@ pub trait ProposalStore: Send + Sync {
 /// Combined operational store contract implemented by concrete database backends
 /// (`SqliteStore` today; future `PostgresStore` implements this same trait).
 pub trait PolvoStore:
-    SpaceStore + ThreadRunStore + AuthStore + CredentialStore + UsageStore + ProposalStore + Send + Sync
+    SpaceStore
+    + ThreadRunStore
+    + AuthStore
+    + CredentialStore
+    + UsageStore
+    + ProposalStore
+    + crate::storage::PlanStore
+    + Send
+    + Sync
 {
     fn backend(&self) -> StorageBackend;
 }

@@ -1,0 +1,66 @@
+use crate::storage::PlanStore;
+use crate::types::ClaimedPlanNode;
+
+pub fn compose_child_prompt(
+    store: &dyn PlanStore,
+    node: &ClaimedPlanNode,
+    goal: Option<&str>,
+) -> String {
+    let mut out = String::new();
+    out.push_str("You are starting an independent delegated conversation.\n");
+    out.push_str(
+        "Use your own assignments. Do not expect the parent history, credentials, or mounts.\n\n",
+    );
+    if let Some(goal) = goal.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str("Plan goal:\n");
+        out.push_str(goal);
+        out.push_str("\n\n");
+    }
+    out.push_str(&format!("Task `{}`: {}\n", node.node_id, node.title));
+    if let Some(detail) = node
+        .detail
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        out.push_str("\nInstructions:\n");
+        out.push_str(detail);
+        out.push('\n');
+    }
+    if let Ok(preds) = store.predecessor_summaries(&node.plan_run_id, &node.depends_on)
+        && !preds.is_empty()
+    {
+        out.push_str("\nDependency summaries:\n");
+        for (id, title, summary) in preds {
+            let summary = if summary.trim().is_empty() {
+                "completed"
+            } else {
+                summary.trim()
+            };
+            out.push_str(&format!("- {id} ({title}): {summary}\n"));
+        }
+    }
+    if let Some(artifact) = node
+        .artifact
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        out.push_str("\nExpected artifact:\n");
+        out.push_str(artifact);
+        out.push('\n');
+    }
+    out
+}
+
+pub fn compact_result_summary(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.len() <= 400 {
+        return trimmed.to_string();
+    }
+    let mut end = 400;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &trimmed[..end])
+}

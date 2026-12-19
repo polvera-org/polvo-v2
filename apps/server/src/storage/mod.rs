@@ -4,6 +4,7 @@
 //! [`traits`]. Concrete database drivers (`sqlite` today, `postgres` in the
 //! future) stay encapsulated inside their own submodule and migration folder.
 
+pub mod plan_traits;
 pub mod sqlite;
 pub mod traits;
 
@@ -19,6 +20,7 @@ use crate::types::{
     ThreadSnapshot, UsageRecord,
 };
 
+pub use plan_traits::PlanStore;
 pub use sqlite::SqliteStore;
 pub use traits::{
     AuthStore, CancelCommandResult, CredentialStore, EnqueueSendResult, EventsReplay, PolvoStore,

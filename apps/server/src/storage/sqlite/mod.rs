@@ -1,5 +1,7 @@
 mod credentials;
 mod messages;
+mod plans;
+mod plans_finish;
 mod proposals;
 mod runs;
 mod spaces;
@@ -22,6 +24,7 @@ const MIGRATION_0001: &str = include_str!("../../../migrations/sqlite/0001_init.
 const MIGRATION_0002: &str = include_str!("../../../migrations/sqlite/0002_phase2_spaces.sql");
 const MIGRATION_0003: &str = include_str!("../../../migrations/sqlite/0003_phase4_runtime.sql");
 const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/0004_phase5_proposals.sql");
+const MIGRATION_0005: &str = include_str!("../../../migrations/sqlite/0005_phase6_plans.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -99,6 +102,15 @@ impl SqliteStore {
                 .context("failed to apply migration 0004_phase5_proposals.sql")?;
             tx.pragma_update(None, "user_version", 4)
                 .context("failed to update PRAGMA user_version to 4")?;
+            tx.commit()?;
+        }
+
+        if user_version < 5 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0005)
+                .context("failed to apply migration 0005_phase6_plans.sql")?;
+            tx.pragma_update(None, "user_version", 5)
+                .context("failed to update PRAGMA user_version to 5")?;
             tx.commit()?;
         }
 

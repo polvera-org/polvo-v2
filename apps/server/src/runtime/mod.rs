@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::types::{RunError, RunOutcome, UsageRecord};
 
 pub mod live;
+pub mod plan_tools;
 pub mod providers;
 pub mod team_tools;
 pub mod tools;
@@ -237,8 +238,7 @@ impl Runtime for ScriptedRuntime {
                 cache_write_tokens: 0,
                 cost_nanousd: Some(0),
                 cost_provenance: "reported".to_string(),
-                created_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             }))
             .await;
 

@@ -3,6 +3,7 @@ pub mod credentials;
 pub mod files;
 mod health;
 mod helpers;
+pub mod plans;
 pub mod projects;
 pub mod proposals;
 mod security;
@@ -138,6 +139,7 @@ pub fn build_router(state: AppState) -> Router {
             get(usage::get_space_usage_handler),
         )
         .merge(proposal_routes())
+        .merge(plan_routes())
         .route(
             "/api/v1/spaces/{space_id}/commands",
             post(threads::commands_handler),
@@ -177,5 +179,17 @@ fn proposal_routes() -> Router<AppState> {
         .route(
             "/api/v1/spaces/{space_id}/proposals/{proposal_id}/steer",
             post(proposals::steer_proposal_handler),
+        )
+}
+
+fn plan_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/spaces/{space_id}/plans/dispatch",
+            post(plans::dispatch_plan_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/plans/{plan_run_id}",
+            get(plans::get_plan_run_handler),
         )
 }

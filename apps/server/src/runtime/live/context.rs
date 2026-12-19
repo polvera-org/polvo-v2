@@ -281,7 +281,8 @@ Memory never grants credentials. Use create_skill to author a new self-assigned 
         prompt.push_str(
             " Inspect the current team with list_agents before creating a specialist. \
 Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
-Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings.",
+Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings. \
+Dispatch work with submit_plan or delegate_task. Those tools return durable handles immediately; child results arrive later as events.",
         );
     }
     if !soul_md.trim().is_empty() {
@@ -424,6 +425,34 @@ pub fn polvo_team_tool_defs() -> Vec<serde_json::Value> {
                     "projects": { "type": "array", "items": { "type": "string" } }
                 },
                 "required": ["name"]
+            }
+        }),
+        json!({
+            "name": "submit_plan",
+            "description": "Validate and dispatch a .plan file or inline nodes. Returns durable handles immediately. Main agent only. Does not wait for child answers.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "operation_id": { "type": "string" },
+                    "source_path": { "type": "string" },
+                    "source": { "type": "string" },
+                    "goal": { "type": "string" },
+                    "nodes": { "type": "array" }
+                }
+            }
+        }),
+        json!({
+            "name": "delegate_task",
+            "description": "Dispatch a one-node plan to a teammate. Returns a durable handle immediately. Main agent only.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "operation_id": { "type": "string" },
+                    "agent": { "type": "string" },
+                    "task": { "type": "string" },
+                    "artifact": { "type": "string" }
+                },
+                "required": ["agent", "task"]
             }
         }),
     ]

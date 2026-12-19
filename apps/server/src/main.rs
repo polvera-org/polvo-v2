@@ -195,6 +195,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
             (Arc::new(live), "live".to_string())
         }
     };
+    polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());
 
     let state = AppState {
         storage,

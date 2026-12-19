@@ -1,0 +1,171 @@
+use serde::{Deserialize, Serialize};
+
+/// Concurrent child-worker cap for the spawn-only launcher.
+pub const MAX_CONCURRENT_PLAN_WORKERS: usize = 3;
+/// Nested execution is stored but rejected until a later checkpoint.
+pub const MAX_PLAN_DISPATCH_DEPTH: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InlinePlanNode {
+    pub id: String,
+    pub phase: String,
+    pub agent: String,
+    pub title: String,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DispatchPlanRequest {
+    pub operation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatcher_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nodes: Option<Vec<InlinePlanNode>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewPlanNode {
+    pub node_id: String,
+    pub phase: String,
+    pub agent_id: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub artifact: Option<String>,
+    pub depends_on: Vec<String>,
+    pub state: String,
+    pub depth: u32,
+    pub ancestry: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewPlanRun {
+    pub space_id: String,
+    pub operation_id: String,
+    pub parent_thread_id: Option<String>,
+    pub parent_run_id: Option<String>,
+    pub dispatcher_agent_id: String,
+    pub root_agent_id: String,
+    pub parent_agent_id: Option<String>,
+    pub ancestry: Vec<String>,
+    pub depth: u32,
+    pub source_path: Option<String>,
+    pub source_revision: String,
+    pub source_bytes: Vec<u8>,
+    pub title: Option<String>,
+    pub goal: Option<String>,
+    pub nodes: Vec<NewPlanNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanNodeSnapshot {
+    pub node_id: String,
+    pub phase: String,
+    pub agent_id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
+    pub depends_on: Vec<String>,
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child_thread_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    pub depth: u32,
+    pub ancestry: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanRunSnapshot {
+    pub v: u32,
+    pub plan_run_id: String,
+    pub space_id: String,
+    pub operation_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_thread_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
+    pub dispatcher_agent_id: String,
+    pub root_agent_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_agent_id: Option<String>,
+    pub ancestry: Vec<String>,
+    pub depth: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    pub source_revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    pub graph_revision: u32,
+    pub status: String,
+    pub nodes: Vec<PlanNodeSnapshot>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClaimedPlanNode {
+    pub plan_run_id: String,
+    pub node_id: String,
+    pub attempt_id: String,
+    pub agent_id: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub artifact: Option<String>,
+    pub depends_on: Vec<String>,
+    pub depth: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanAttemptRecord {
+    pub id: String,
+    pub space_id: String,
+    pub plan_run_id: String,
+    pub node_id: String,
+    pub child_thread_id: Option<String>,
+    pub child_run_id: Option<String>,
+    pub state: String,
+    pub result_summary: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewPlanNotification {
+    pub space_id: String,
+    pub plan_run_id: String,
+    pub attempt_id: String,
+    pub parent_thread_id: Option<String>,
+    pub parent_run_id: Option<String>,
+    pub node_id: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanNotificationRecord {
+    pub id: String,
+    pub plan_run_id: String,
+    pub attempt_id: String,
+    pub node_id: String,
+    pub payload: serde_json::Value,
+}

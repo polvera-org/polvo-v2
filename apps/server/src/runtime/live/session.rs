@@ -302,6 +302,8 @@ async fn dispatch_caller_tool(
                     storage: ctx.storage.as_ref(),
                     thread_id: Some(&ctx.thread_id),
                     run_id: Some(&ctx.run_id),
+                    hub: ctx.hub.as_ref(),
+                    runtime: crate::plans::installed_plan_runtime(),
                 },
             );
             (res.output, res.is_error)

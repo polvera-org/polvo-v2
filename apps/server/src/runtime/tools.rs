@@ -1,6 +1,10 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
+
+use crate::events::EventHub;
+use crate::runtime::Runtime;
 
 use crate::proposals::{
     MemoryWriteOutcome, ProposeFileInput, ProposeIdentityRequest, create_identity_proposal_ex,
@@ -19,11 +23,13 @@ pub struct ScopedToolOutcome {
     pub output: Value,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct ScopedToolExtras<'a> {
     pub storage: Option<&'a Storage>,
     pub thread_id: Option<&'a str>,
     pub run_id: Option<&'a str>,
+    pub hub: Option<&'a EventHub>,
+    pub runtime: Option<Arc<dyn Runtime>>,
 }
 
 /// Execute a validated Polvo caller tool inside the agent's space boundary:
@@ -78,6 +84,12 @@ pub fn execute_scoped_tool_with(
             crate::runtime::team_tools::handle_list_agents(space_id, space_root, agent_id)
         }
         "create_agent" => crate::runtime::team_tools::handle_create_agent(
+            space_id, space_root, agent_id, input, extras,
+        ),
+        "submit_plan" => crate::runtime::plan_tools::handle_submit_plan(
+            space_id, space_root, agent_id, input, extras,
+        ),
+        "delegate_task" => crate::runtime::plan_tools::handle_delegate_task(
             space_id, space_root, agent_id, input, extras,
         ),
         other => ScopedToolOutcome {

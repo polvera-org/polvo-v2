@@ -131,6 +131,7 @@ fn memory_write_is_direct_and_identity_proposal_does_not_touch_git_files() {
             storage: Some(&fx.storage),
             thread_id: Some(&fx.thread_id),
             run_id: Some("run_test"),
+            ..Default::default()
         },
     );
     assert!(!outcome.is_error, "{:?}", outcome.output);

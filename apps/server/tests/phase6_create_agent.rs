@@ -51,6 +51,7 @@ impl Fixture {
             storage: Some(&self.storage),
             thread_id: None,
             run_id: None,
+            ..Default::default()
         }
     }
 

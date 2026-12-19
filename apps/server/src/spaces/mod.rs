@@ -33,15 +33,19 @@ pub fn spawn_runtime_turn(
         rt_run.run_turn(req_clone, tx).await;
     });
 
+    let runtime_done = runtime.clone();
     tokio::spawn(async move {
         let mut saw_terminal = false;
+        let mut terminal_outcome = None;
         while let Some(ev) = rx.recv().await {
             match ev {
                 RuntimeEvent::RunStarted => {
                     match storage.record_run_started(&space_id, &thread_id, &run_id) {
                         Ok(Some(env)) => hub.publish(env).await,
                         Ok(None) => {}
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist run.started"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist run.started")
+                        }
                     }
                 }
                 RuntimeEvent::MessageCreated {
@@ -58,7 +62,9 @@ pub fn spawn_runtime_turn(
                         &text,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist message.created"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist message.created")
+                        }
                     }
                 }
                 RuntimeEvent::MessageDelta { message_id, text } => {
@@ -70,7 +76,9 @@ pub fn spawn_runtime_turn(
                         &text,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist message.delta"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist message.delta")
+                        }
                     }
                 }
                 RuntimeEvent::MessageCompleted { message_id, text } => {
@@ -82,7 +90,9 @@ pub fn spawn_runtime_turn(
                         &text,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist message.completed"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist message.completed")
+                        }
                     }
                 }
                 RuntimeEvent::ToolStarted {
@@ -103,7 +113,9 @@ pub fn spawn_runtime_turn(
                         &data,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist tool.started"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist tool.started")
+                        }
                     }
                 }
                 RuntimeEvent::ToolFinished {
@@ -124,7 +136,9 @@ pub fn spawn_runtime_turn(
                         &data,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist tool.finished"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist tool.finished")
+                        }
                     }
                 }
                 RuntimeEvent::RunUsage {
@@ -139,7 +153,9 @@ pub fn spawn_runtime_turn(
                         output_tokens,
                     ) {
                         Ok(env) => hub.publish(env).await,
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist run.usage"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist run.usage")
+                        }
                     }
                 }
                 RuntimeEvent::UsageRecorded(rec) => {
@@ -148,21 +164,23 @@ pub fn spawn_runtime_turn(
                     }
                 }
                 RuntimeEvent::NativeSessionUpdated { native_session_id } => {
-                    if let Err(err) = storage.update_native_session_id(
-                        &space_id,
-                        &thread_id,
-                        &native_session_id,
-                    ) {
+                    if let Err(err) =
+                        storage.update_native_session_id(&space_id, &thread_id, &native_session_id)
+                    {
                         error!(error = %err, run_id = %run_id, "failed to persist native_session_id");
                     }
                 }
                 RuntimeEvent::RunFinished { outcome, error } => {
                     saw_terminal = true;
-                    match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, error)
+                    terminal_outcome = Some(outcome.clone());
+                    match storage
+                        .record_run_finished(&space_id, &thread_id, &run_id, outcome, error)
                     {
                         Ok(Some(env)) => hub.publish(env).await,
                         Ok(None) => {}
-                        Err(err) => error!(error = %err, run_id = %run_id, "failed to persist run.finished"),
+                        Err(err) => {
+                            error!(error = %err, run_id = %run_id, "failed to persist run.finished")
+                        }
                     }
                 }
             }
@@ -173,6 +191,7 @@ pub fn spawn_runtime_turn(
                 code: "runtime_stopped".to_string(),
                 message: "Runtime ended without emitting a terminal event".to_string(),
             };
+            terminal_outcome = Some(RunOutcome::Failed);
             if let Ok(Some(env)) = storage.record_run_finished(
                 &space_id,
                 &thread_id,
@@ -182,6 +201,18 @@ pub fn spawn_runtime_turn(
             ) {
                 hub.publish(env).await;
             }
+        }
+        if let Some(outcome) = terminal_outcome {
+            crate::plans::on_child_run_finished(
+                storage,
+                hub,
+                runtime_done,
+                space_id,
+                thread_id,
+                run_id,
+                outcome,
+            )
+            .await;
         }
     });
 }

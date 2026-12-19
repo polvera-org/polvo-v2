@@ -4,14 +4,24 @@
 //! Parsing treats the file as data: it does not dispatch agents, grant access,
 //! or schedule work.
 
+mod complete;
+mod dispatch;
 mod flow;
 mod graph;
+mod launch;
 mod markdown;
+mod prompt;
+mod runtime_slot;
+mod source;
 mod types;
+mod validate;
 
+pub use complete::on_child_run_finished;
+pub use dispatch::{default_dispatcher, dispatch_plan};
+pub use runtime_slot::{install_plan_runtime, installed_plan_hub, installed_plan_runtime};
 pub use types::{
     FLOW_VERSION, MAX_FLOW_BYTES, MAX_PLAN_BYTES, MAX_STEPS, PlanDiagnostic, PlanParse, PlanPhase,
-    PlanStep,
+    PlanStep, is_stable_id,
 };
 
 use flow::parse_flow_yaml;
