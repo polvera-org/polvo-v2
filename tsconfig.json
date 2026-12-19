@@ -11,5 +11,5 @@
     "types": ["vite/client"]
   },
   "include": ["apps/web"],
-  "exclude": ["apps/web/e2e", "apps/web/dist"]
+  "exclude": ["apps/web/e2e", "apps/web/dist", "apps/web/src/**/*.test.ts"]
 }
