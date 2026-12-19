@@ -55,11 +55,13 @@ impl TestHarness {
             .expect("upsert s2");
 
         let hub = EventHub::new();
+        let wiki_index = polvo::wiki::WikiIndexManager::new(dir.path().join("wiki-index"));
         let state = AppState {
             storage: storage.clone(),
             auth,
             hub,
             runtime: Arc::new(ScriptedRuntime::new(delay_ms)),
+            wiki_index,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
             web_dist_dir: dir.path().join("dist"),

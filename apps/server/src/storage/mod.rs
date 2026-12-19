@@ -978,6 +978,294 @@ impl Storage {
         .optional()
         .map_err(Into::into)
     }
+
+    // -----------------------------------------------------------------------
+    // Phase 2: Git space registry (move vs clone), local project bindings, threads
+    // -----------------------------------------------------------------------
+
+    /// Register or open a Git-backed space by canonical `root_path` and `portable_id`.
+    /// - Same `root_path` -> reopen existing local registration.
+    /// - Different `root_path` with matching `portable_id`:
+    ///   - If previous `root_path` no longer exists on disk -> MOVE (preserves local ID & bindings).
+    ///   - If previous `root_path` still exists on disk -> CLONE (new local `space_id`, zero inherited bindings/chats).
+    pub fn register_or_open_space(
+        &self,
+        root_path: &str,
+        portable_id: &str,
+        name: &str,
+        main_agent_id: &str,
+        default_model: &str,
+    ) -> Result<(SpaceRecord, bool)> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+
+        // 1. Exact root_path match -> reopen
+        let by_root: Option<String> = tx
+            .query_row(
+                "SELECT id FROM spaces WHERE root_path = ?1 LIMIT 1",
+                params![root_path],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if let Some(id) = by_root {
+            tx.execute(
+                "UPDATE spaces SET name = ?1, portable_id = ?2, main_agent_id = ?3, default_model = ?4 WHERE id = ?5",
+                params![name, portable_id, main_agent_id, default_model, id],
+            )?;
+            let rec = load_space_record_tx(&tx, &id)?;
+            tx.commit()?;
+            return Ok((rec, false));
+        }
+
+        // 2. Same portable_id at a different path -> move vs clone
+        let existing_same_portable: Vec<(String, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, root_path FROM spaces WHERE portable_id = ?1 AND root_path != ''",
+            )?;
+            let rows = stmt.query_map(params![portable_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
+        for (existing_id, old_root) in &existing_same_portable {
+            if !Path::new(old_root).exists() {
+                // Move detected: old path vanished, update root_path on existing local registration
+                tx.execute(
+                    "UPDATE spaces SET root_path = ?1, name = ?2, main_agent_id = ?3, default_model = ?4 WHERE id = ?5",
+                    params![root_path, name, main_agent_id, default_model, existing_id],
+                )?;
+                let rec = load_space_record_tx(&tx, existing_id)?;
+                tx.commit()?;
+                return Ok((rec, false));
+            }
+        }
+
+        let is_clone = !existing_same_portable.is_empty();
+        let new_id = format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let readonly_placeholder = format!("{root_path}/skills");
+        tx.execute(
+            "INSERT INTO spaces (id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id, default_model, is_clone, next_cursor, min_cursor, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, 0, ?10)",
+            params![
+                new_id,
+                name,
+                root_path,
+                readonly_placeholder,
+                root_path,
+                portable_id,
+                main_agent_id,
+                default_model,
+                if is_clone { 1 } else { 0 },
+                now
+            ],
+        )?;
+
+        let rec = load_space_record_tx(&tx, &new_id)?;
+        tx.commit()?;
+        Ok((rec, is_clone))
+    }
+
+    pub fn update_space_meta(
+        &self,
+        space_id: &str,
+        name: &str,
+        main_agent_id: &str,
+        default_model: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE spaces SET name = ?1, main_agent_id = ?2, default_model = ?3 WHERE id = ?4",
+            params![name, main_agent_id, default_model, space_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn sync_space_agents(&self, space_id: &str, agents: &[(String, String)]) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+        for (agent_id, agent_name) in agents {
+            let exists: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM agents WHERE id = ?1 AND space_id = ?2",
+                    params![agent_id, space_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_some() {
+                tx.execute(
+                    "UPDATE agents SET name = ?1 WHERE id = ?2 AND space_id = ?3",
+                    params![agent_name, agent_id, space_id],
+                )?;
+            } else {
+                // Use composite or space-local agent id if global PK collides across spaces
+                let db_id = if tx
+                    .query_row("SELECT id FROM agents WHERE id = ?1", params![agent_id], |r| r.get::<_, String>(0))
+                    .optional()?
+                    .is_some()
+                {
+                    format!("{space_id}:{agent_id}")
+                } else {
+                    agent_id.clone()
+                };
+                tx.execute(
+                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![db_id, space_id, agent_name, now],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn create_thread(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        title: &str,
+    ) -> Result<ThreadInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+
+        // Resolve DB agent row (either exact agent_id or space_id:agent_id)
+        let db_agent_id: String = tx
+            .query_row(
+                "SELECT id FROM agents WHERE space_id = ?1 AND (id = ?2 OR id = ?3) LIMIT 1",
+                params![space_id, agent_id, format!("{space_id}:{agent_id}")],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| {
+                let id = format!("{space_id}:{agent_id}");
+                let _ = tx.execute(
+                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, space_id, agent_id, now],
+                );
+                id
+            });
+
+        let thread_id = format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let clean_title = if title.trim().is_empty() {
+            "New conversation".to_string()
+        } else {
+            title.trim().to_string()
+        };
+
+        tx.execute(
+            "INSERT INTO threads (id, space_id, agent_id, title, native_session_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5)",
+            params![thread_id, space_id, db_agent_id, clean_title, now],
+        )?;
+        tx.commit()?;
+
+        Ok(ThreadInfo {
+            id: thread_id,
+            space_id: space_id.to_string(),
+            agent_id: agent_id.to_string(),
+            title: clean_title,
+            native_session_id: None,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    pub fn list_threads(&self, space_id: &str) -> Result<Vec<ThreadInfo>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at
+             FROM threads WHERE space_id = ?1 ORDER BY updated_at DESC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![space_id], |row| {
+            let raw_agent: String = row.get(2)?;
+            let clean_agent = raw_agent
+                .strip_prefix(&format!("{space_id}:"))
+                .unwrap_or(&raw_agent)
+                .to_string();
+            Ok(ThreadInfo {
+                id: row.get(0)?,
+                space_id: row.get(1)?,
+                agent_id: clean_agent,
+                title: row.get(3)?,
+                native_session_id: row.get(4)?,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn upsert_project_binding(
+        &self,
+        space_id: &str,
+        project_id: &str,
+        alias: &str,
+        local_path: &str,
+        kind: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let now = now_rfc3339();
+        conn.execute(
+            "INSERT INTO space_projects (space_id, project_id, alias, local_path, kind, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(space_id, project_id) DO UPDATE SET
+               alias = excluded.alias,
+               local_path = excluded.local_path,
+               kind = excluded.kind",
+            params![space_id, project_id, alias, local_path, kind, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_project_bindings(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<(String, String, String, String)>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT project_id, alias, local_path, kind FROM space_projects WHERE space_id = ?1 ORDER BY alias ASC",
+        )?;
+        let rows = stmt.query_map(params![space_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let deleted = conn.execute(
+            "DELETE FROM space_projects WHERE space_id = ?1 AND project_id = ?2",
+            params![space_id, project_id],
+        )?;
+        Ok(deleted > 0)
+    }
+}
+
+fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<SpaceRecord> {
+    conn.query_row(
+        "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
+                default_model, is_clone, next_cursor, min_cursor, created_at
+         FROM spaces WHERE id = ?1",
+        params![space_id],
+        |row| {
+            Ok(SpaceRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                project_dir: row.get(2)?,
+                readonly_dir: row.get(3)?,
+                root_path: row.get(4)?,
+                portable_id: row.get(5)?,
+                main_agent_id: row.get(6)?,
+                default_model: row.get(7)?,
+                is_clone: row.get::<_, i64>(8)? != 0,
+                next_cursor: row.get(9)?,
+                min_cursor: row.get(10)?,
+                created_at: row.get(11)?,
+            })
+        },
+    )
+    .map_err(Into::into)
 }
 
 pub fn payload_hash(value: &impl serde::Serialize) -> String {

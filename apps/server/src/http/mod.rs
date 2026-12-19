@@ -1,3 +1,5 @@
+pub mod phase2;
+
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
@@ -21,6 +23,7 @@ use crate::events::EventHub;
 use crate::runtime::{Runtime, TurnRequest};
 use crate::spaces::spawn_runtime_turn;
 use crate::storage::{EventsReplay, Storage, StorageError, payload_hash};
+use crate::wiki::WikiIndexManager;
 use crate::types::{
     API_VERSION, ApiErrorEnvelope, CommandRequest, EventEnvelope, HealthPrerequisites,
     HealthResponse, PRINCIPAL_OWNER, PairRequest, PairResponse, PrereqStatus, Prerequisite,
@@ -38,6 +41,7 @@ pub struct AppState {
     pub auth: AuthService,
     pub hub: EventHub,
     pub runtime: Arc<dyn Runtime>,
+    pub wiki_index: WikiIndexManager,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
     pub web_dist_dir: PathBuf,
@@ -52,10 +56,68 @@ pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
         .route("/api/v1/auth/pair", post(pair_handler))
         .route("/api/v1/health", get(health_handler))
-        .route("/api/v1/spaces", get(list_spaces_handler))
+        .route(
+            "/api/v1/spaces",
+            get(list_spaces_handler).post(phase2::create_or_open_space_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}",
+            get(phase2::get_space_detail_handler).patch(phase2::update_space_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/threads",
+            post(phase2::create_thread_handler),
+        )
         .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}",
             get(get_thread_snapshot_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/agents",
+            post(phase2::create_agent_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/agents/{agent_id}",
+            patch(phase2::update_agent_handler).delete(phase2::delete_agent_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/projects",
+            post(phase2::attach_project_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/projects/{project_id}",
+            delete(phase2::detach_project_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/history",
+            get(phase2::space_history_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/projects/{project_id}/history",
+            get(phase2::project_history_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/files",
+            get(phase2::list_files_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/file",
+            get(phase2::read_file_handler)
+                .put(phase2::save_file_handler)
+                .post(phase2::create_file_handler)
+                .delete(phase2::delete_file_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/search",
+            get(phase2::wiki_search_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/links",
+            get(phase2::wiki_links_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/reindex",
+            post(phase2::wiki_reindex_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/commands",
@@ -91,7 +153,7 @@ async fn api_security_middleware(
     next.run(req).await
 }
 
-fn error_response(status: StatusCode, envelope: ApiErrorEnvelope) -> Response {
+pub(crate) fn error_response(status: StatusCode, envelope: ApiErrorEnvelope) -> Response {
     (status, Json(envelope)).into_response()
 }
 
@@ -137,7 +199,7 @@ fn check_no_query_creds(uri: &Uri) -> Result<(), Response> {
     Ok(())
 }
 
-async fn authenticate(
+pub(crate) async fn authenticate(
     state: &AppState,
     headers: &HeaderMap,
     uri: &Uri,

@@ -10,6 +10,7 @@ use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, ScriptedRuntime};
 use polvo::storage::Storage;
+use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
 use tokio::net::TcpListener;
 use tracing::info;
@@ -176,11 +177,13 @@ async fn serve(args: ServeArgs) -> Result<()> {
     };
 
     let hub = EventHub::new();
+    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
     let state = AppState {
         storage,
         auth,
         hub,
         runtime,
+        wiki_index,
         data_dir_writable,
         runtime_mode,
         web_dist_dir: default_web_dist_dir(),
