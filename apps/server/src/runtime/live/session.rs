@@ -340,7 +340,7 @@ async fn publish_created_proposal(
     }
 }
 
-async fn reconcile_turn_working_copy(ctx: &TurnExecutionContext) {
+pub(super) async fn reconcile_turn_working_copy(ctx: &TurnExecutionContext) {
     let (Some(storage), Some(space_root), Some(copy)) =
         (&ctx.storage, &ctx.space_root, &ctx.working_copy)
     else {

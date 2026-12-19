@@ -59,6 +59,7 @@ pub fn apply_proposal(
         ProposalState::Applied,
         None,
     )?;
+    let _ = crate::proposals::queue_proposal_notice(storage, &updated, "applied");
     Ok((updated, false))
 }
 
@@ -80,6 +81,7 @@ pub fn reject_proposal(
         ProposalState::Rejected,
         None,
     )?;
+    let _ = crate::proposals::queue_proposal_notice(storage, &updated, "rejected");
     Ok((updated, false))
 }
 
@@ -108,6 +110,7 @@ pub fn steer_proposal(
         ProposalState::Steered,
         Some(feedback),
     )?;
+    let _ = crate::proposals::queue_proposal_notice(storage, &updated, "steered");
     Ok((updated, false))
 }
 

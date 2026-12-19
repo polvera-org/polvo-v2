@@ -9,8 +9,9 @@ use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::proposals::{
     DestinationKind, MemoryWriteOutcome, ProposeFileInput, apply_proposal,
-    classify_agent_destination, create_identity_proposal, merge_unambiguous, reject_proposal,
-    stage_working_copy, steer_proposal, write_memory_checked,
+    classify_agent_destination, compact_memory_for_launch, create_identity_proposal,
+    merge_unambiguous, reject_proposal, stage_working_copy, steer_proposal,
+    take_undelivered_notice_prompt, write_memory_checked,
 };
 use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
@@ -202,6 +203,59 @@ fn steer_stores_feedback_without_applying() {
     assert_eq!(
         std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap(),
         before
+    );
+    let notice = take_undelivered_notice_prompt(&fx.storage, &fx.space_id, "polvo")
+        .unwrap()
+        .expect("steer should queue an author notice");
+    assert!(notice.contains("was steered"));
+    assert!(notice.contains("Keep the planning habit."));
+    assert!(
+        take_undelivered_notice_prompt(&fx.storage, &fx.space_id, "polvo")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn compact_memory_index_lists_notes_without_dumping_bodies() {
+    let fx = SpaceFixture::new();
+    let memory_dir = fx.space_dir.join("agents/polvo/memory");
+    std::fs::create_dir_all(&memory_dir).unwrap();
+    std::fs::write(
+        memory_dir.join("convention.md"),
+        "# Convention\nSECRET_NOTE_BODY_SHOULD_NOT_APPEAR\n",
+    )
+    .unwrap();
+    let index = compact_memory_for_launch("# Memory\nPrefers short reports.\n", &memory_dir);
+    assert!(index.contains("Prefers short reports."));
+    assert!(index.contains("memory/convention.md"));
+    assert!(!index.contains("SECRET_NOTE_BODY_SHOULD_NOT_APPEAR"));
+}
+
+#[test]
+fn ambiguous_memory_conflict_preserves_both_drafts() {
+    let fx = SpaceFixture::new();
+    let path = fx.space_dir.join("agents/polvo/MEMORY.md");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let original_rev = polvo::spaces::schema::sha256_hex(original.as_bytes());
+    std::fs::write(&path, "# Memory\nOwner edit.\n").unwrap();
+    match write_memory_checked(
+        &fx.space_id,
+        &fx.space_dir,
+        "polvo",
+        "MEMORY.md",
+        "# Memory\nAgent edit.\n",
+        Some(&original_rev),
+    ) {
+        MemoryWriteOutcome::NotSaved { conflict_note, .. } => {
+            let note = conflict_note.expect("ambiguous conflict should keep a recoverable draft");
+            assert!(fx.space_dir.join(&note).is_file());
+        }
+        other => panic!("expected conflict draft, got {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "# Memory\nOwner edit.\n"
     );
 }
 

@@ -97,9 +97,16 @@ pub async fn prepare_space_turn(
     }
 
     let memory_text = std::fs::read_to_string(&snap.memory_md).unwrap_or_default();
+    let memory_index = crate::proposals::compact_memory_for_launch(&memory_text, &snap.memory_dir);
     out.system_prompt =
-        compose_space_system_prompt(&snap.agent.soul, &memory_text, snap.is_main_agent);
+        compose_space_system_prompt(&snap.agent.soul, &memory_index, snap.is_main_agent);
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
+    if let Ok(Some(notices)) =
+        crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
+    {
+        out.system_prompt.push_str("\n\n");
+        out.system_prompt.push_str(&notices);
+    }
     mount_snapshot_dirs(&mut out, &snap);
     stage_self_working_copy(&mut out, svc, req, &root);
 

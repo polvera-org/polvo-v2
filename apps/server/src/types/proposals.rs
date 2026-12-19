@@ -103,3 +103,11 @@ pub struct ProposalDecisionResponse {
 pub struct SteerProposalRequest {
     pub feedback: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalNotice {
+    pub id: String,
+    pub proposal_id: String,
+    pub decision: String,
+    pub feedback: Option<String>,
+}

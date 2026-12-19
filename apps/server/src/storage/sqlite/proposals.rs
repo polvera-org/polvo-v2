@@ -339,4 +339,36 @@ impl ProposalStore for SqliteStore {
     ) -> Result<ProposalRecord> {
         SqliteStore::update_proposal_state(self, space_id, proposal_id, state, steer_feedback)
     }
+
+    fn insert_proposal_notice(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        thread_id: Option<&str>,
+        proposal_id: &str,
+        decision: &str,
+        feedback: Option<&str>,
+    ) -> Result<()> {
+        SqliteStore::insert_proposal_notice(
+            self,
+            space_id,
+            agent_id,
+            thread_id,
+            proposal_id,
+            decision,
+            feedback,
+        )
+    }
+
+    fn list_undelivered_proposal_notices(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+    ) -> Result<Vec<crate::types::ProposalNotice>> {
+        SqliteStore::list_undelivered_proposal_notices(self, space_id, agent_id)
+    }
+
+    fn mark_proposal_notices_delivered(&self, ids: &[String]) -> Result<()> {
+        SqliteStore::mark_proposal_notices_delivered(self, ids)
+    }
 }

@@ -310,6 +310,12 @@ impl LiveRuntime {
     }
 }
 
+fn cleanup_working_copy(ctx: &session::TurnExecutionContext) {
+    if let Some(copy) = &ctx.working_copy {
+        let _ = std::fs::remove_dir_all(&copy.root);
+    }
+}
+
 #[async_trait]
 impl Runtime for LiveRuntime {
     async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
@@ -373,7 +379,9 @@ impl Runtime for LiveRuntime {
         if self.pending_cancels.lock().await.remove(&run_id) {
             let _ = handle.close();
             session::wait_for_closed(&mut events).await;
+            session::reconcile_turn_working_copy(&ctx).await;
             self.cleanup_run_resources(&run_id, git_helper_dir).await;
+            cleanup_working_copy(&ctx);
             let _ = sink
                 .send(RuntimeEvent::RunFinished {
                     outcome: RunOutcome::Cancelled,
@@ -392,7 +400,9 @@ impl Runtime for LiveRuntime {
             self.active_handles.lock().await.remove(&run_id);
             let _ = handle.close();
             session::wait_for_closed(&mut events).await;
+            session::reconcile_turn_working_copy(&ctx).await;
             self.cleanup_run_resources(&run_id, git_helper_dir).await;
+            cleanup_working_copy(&ctx);
             let _ = sink
                 .send(RuntimeEvent::RunFinished {
                     outcome: RunOutcome::Failed,
@@ -410,6 +420,7 @@ impl Runtime for LiveRuntime {
         self.active_handles.lock().await.remove(&run_id);
         self.pending_cancels.lock().await.remove(&run_id);
         self.cleanup_run_resources(&run_id, git_helper_dir).await;
+        cleanup_working_copy(&ctx);
     }
 
     async fn cancel(&self, run_id: &str) {

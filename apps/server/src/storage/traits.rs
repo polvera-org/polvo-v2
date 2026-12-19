@@ -10,9 +10,9 @@
 use anyhow::Result;
 
 use crate::types::{
-    CancelAck, EventEnvelope, NewProposal, ProposalRecord, ProposalState, ProviderAccountInfo,
-    RunError, RunOutcome, SendAck, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceInfo, SpaceRecord,
-    SpaceUsageSummaryResponse, ThreadInfo, ThreadSnapshot, UsageRecord,
+    CancelAck, EventEnvelope, NewProposal, ProposalNotice, ProposalRecord, ProposalState,
+    ProviderAccountInfo, RunError, RunOutcome, SendAck, ServiceCredentialInfo, SpaceGitAuthInfo,
+    SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse, ThreadInfo, ThreadSnapshot, UsageRecord,
 };
 
 /// Identifies which persistence backend is currently active.
@@ -325,6 +325,24 @@ pub trait ProposalStore: Send + Sync {
         state: ProposalState,
         steer_feedback: Option<&str>,
     ) -> Result<ProposalRecord>;
+
+    fn insert_proposal_notice(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        thread_id: Option<&str>,
+        proposal_id: &str,
+        decision: &str,
+        feedback: Option<&str>,
+    ) -> Result<()>;
+
+    fn list_undelivered_proposal_notices(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+    ) -> Result<Vec<ProposalNotice>>;
+
+    fn mark_proposal_notices_delivered(&self, ids: &[String]) -> Result<()>;
 }
 
 /// Combined operational store contract implemented by concrete database backends

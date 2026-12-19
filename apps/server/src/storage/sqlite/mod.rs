@@ -7,6 +7,7 @@ mod plans_control;
 mod plans_finish;
 mod plans_resume;
 mod plans_revise;
+mod proposal_notices;
 mod proposals;
 mod runs;
 mod spaces;
@@ -34,6 +35,7 @@ const MIGRATION_0006: &str = include_str!("../../../migrations/sqlite/0006_phase
 const MIGRATION_0007: &str = include_str!("../../../migrations/sqlite/0007_phase6_revise.sql");
 const MIGRATION_0008: &str = include_str!("../../../migrations/sqlite/0008_phase6_git.sql");
 const MIGRATION_0009: &str = include_str!("../../../migrations/sqlite/0009_phase6_resume.sql");
+const MIGRATION_0010: &str = include_str!("../../../migrations/sqlite/0010_phase5_notices.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -156,6 +158,15 @@ impl SqliteStore {
                 .context("failed to apply migration 0009_phase6_resume.sql")?;
             tx.pragma_update(None, "user_version", 9)
                 .context("failed to update PRAGMA user_version to 9")?;
+            tx.commit()?;
+        }
+
+        if user_version < 10 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0010)
+                .context("failed to apply migration 0010_phase5_notices.sql")?;
+            tx.pragma_update(None, "user_version", 10)
+                .context("failed to update PRAGMA user_version to 10")?;
             tx.commit()?;
         }
 
