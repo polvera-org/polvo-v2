@@ -38,3 +38,22 @@ export async function dispatchPlan(
     { method: 'POST', body: JSON.stringify(req) },
   )
 }
+
+export async function cancelPlanRun(spaceId: string, planRunId: string): Promise<PlanRunSnapshot> {
+  return requestJson<PlanRunSnapshot>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/plans/${encodeURIComponent(planRunId)}/cancel`,
+    { method: 'POST' },
+  )
+}
+
+export async function retryPlanNode(
+  spaceId: string,
+  planRunId: string,
+  nodeId: string,
+  graphRevision?: number,
+): Promise<PlanRunSnapshot> {
+  return requestJson<PlanRunSnapshot>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/plans/${encodeURIComponent(planRunId)}/nodes/${encodeURIComponent(nodeId)}/retry`,
+    { method: 'POST', body: JSON.stringify({ graph_revision: graphRevision }) },
+  )
+}

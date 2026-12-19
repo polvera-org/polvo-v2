@@ -5,12 +5,14 @@ import { LiveBackendContext } from '../chat/LiveBackendProvider'
 
 export type PlanRunsContextValue = {
   live: boolean
+  spaceId: string | null
   runs: PlanRunSnapshot[]
   refresh: () => Promise<void>
 }
 
 const defaultPlanRuns: PlanRunsContextValue = {
   live: false,
+  spaceId: null,
   runs: [],
   refresh: async () => {},
 }
@@ -56,6 +58,6 @@ export function PlanRunsProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer)
   }, [refresh, runs, spaceId])
 
-  const value = useMemo(() => ({ live, runs, refresh }), [live, runs, refresh])
+  const value = useMemo(() => ({ live, spaceId, runs, refresh }), [live, spaceId, runs, refresh])
   return <PlanRunsContext.Provider value={value}>{children}</PlanRunsContext.Provider>
 }

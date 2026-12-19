@@ -108,7 +108,13 @@ type Step = {
 }
 export type State = 'Done' | 'Running' | 'Waiting' | 'Needs input' | 'Failed'
 export type Task = Step & { rank: number; state: State; thread?: string }
-export type Flow = { title: string; tasks: Task[] }
+export type Flow = {
+  title: string
+  tasks: Task[]
+  runId?: string
+  graphRevision?: number
+  status?: string
+}
 
 // Execution belongs to the run, not the portable plan definition.
 // Atlas fixture only. Join real progress by plan revision, step and attempt, not

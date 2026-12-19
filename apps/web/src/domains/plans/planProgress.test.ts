@@ -97,6 +97,8 @@ describe('plan snapshot mapping', () => {
     )
     expect(mapped.tasks.map((t) => t.state)).toEqual(['Done', 'Running'])
     expect(mapped.tasks.map((t) => t.thread)).toEqual(['thread_scope', 'thread_build'])
+    expect(mapped.runId).toBe('plan_1')
+    expect(mapped.status).toBe('running')
     expect(flowPercent(mapped)).toBe(50)
     expect(snapshotPercent(snapshot())).toBe(50)
   })

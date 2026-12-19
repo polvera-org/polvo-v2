@@ -4,11 +4,21 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { workPlanLayout } from './workPlanLayout'
 import { WorkPlanFlowMap } from './WorkPlanFlowMap'
 import { WorkPlanTaskDialog } from './WorkPlanTaskDialog'
+import { PlanStopButton } from './PlanRunActions'
 import './work-plan.css'
 
 type Props = { docs: Doc[]; agents: Agent[]; open: Open }
 
-export function WorkPlan({ title, tasks, agents, docs, open }: Props & Flow) {
+export function WorkPlan({
+  title,
+  tasks,
+  agents,
+  docs,
+  open,
+  runId,
+  graphRevision,
+  status,
+}: Props & Flow) {
   const [folded, fold] = useState<string[]>([])
   const [selected, select] = useState<Task>()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -24,6 +34,7 @@ export function WorkPlan({ title, tasks, agents, docs, open }: Props & Flow) {
   }, [selected, tasks])
   return (
     <section className="pv-content-plan" aria-label={title}>
+      <PlanStopButton runId={runId} status={status} />
       <WorkPlanFlowMap
         lines={lines}
         paths={paths}
@@ -42,6 +53,9 @@ export function WorkPlan({ title, tasks, agents, docs, open }: Props & Flow) {
         docs={docs}
         open={open}
         onSelect={showTask}
+        runId={runId}
+        graphRevision={graphRevision}
+        status={status}
       />
     </section>
   )

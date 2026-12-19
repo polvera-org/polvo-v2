@@ -57,6 +57,9 @@ export function applySnapshotToFlow(
   const byId = new Map(snapshot.nodes.map((node) => [node.node_id, node]))
   return {
     ...flow,
+    runId: snapshot.plan_run_id,
+    graphRevision: snapshot.graph_revision,
+    status: snapshot.status,
     tasks: flow.tasks.map((task) => overlayTask(task, byId.get(task.id))),
   }
 }
