@@ -18,9 +18,11 @@ import {
 import ReactMarkdown from 'react-markdown'
 import { Avatar } from './Avatar'
 import { SpacePrefix, type Agent, type Doc, type Item } from './model'
+import { sampleChat, sessionKey, type Chat } from './chats'
 import './content.css'
 
 type ContentProps = {
+  record: (chat: Chat, createOnly?: boolean) => void
   item: Item
   paneKey: string
   header: (tools?: ReactNode) => ReactNode
@@ -93,15 +95,14 @@ function readSession(
   try {
     const raw = localStorage.getItem(key)
     if (raw) return { ...blank, ...(JSON.parse(raw) as Session) }
-    const demo = demoSpace && conversations[index]
-    const ownerKey = `polvo:v2:demo:${agent.id}`
-    const owner = localStorage.getItem(ownerKey)
-    if (demo && !/^new/i.test(paneKey) && (!owner || owner === paneKey)) {
+    const sample = sampleChat(agent.id, paneKey)
+    const demo = demoSpace && (sample ? sample.slice(1) : paneKey === 'main' && conversations[index])
+    if (demo) {
       return {
         ...blank,
         messages: [
           { id: 'intro-user', from: 'user', text: demo[0] },
-          { id: 'intro-agent', from: 'agent', text: demo[1], plan: index === 0 },
+          { id: 'intro-agent', from: 'agent', text: demo[1], plan: !sample && index === 0 },
         ],
       }
     }
@@ -139,7 +140,8 @@ function mockReply(message: Message, index: number, progress?: number) {
 
 export function Content(props: ContentProps) {
   const { item, paneKey, agents, docs, save, open, header } = props
-  const key = `${useContext(SpacePrefix)}polvo:v2:content:${encodeURIComponent(paneKey)}:${encodeURIComponent(item.id)}`
+  const thread = item.thread ?? 'main'
+  const key = sessionKey(useContext(SpacePrefix), item.id, item.kind === 'chat' ? thread : paneKey)
   if (item.kind === 'file') {
     const doc = docs.find(({ path }) => path === item.id)
     return doc ? (
@@ -161,7 +163,8 @@ export function Content(props: ContentProps) {
       key={key}
       storageKey={key}
       header={header}
-      paneKey={paneKey}
+      paneKey={thread}
+      record={props.record}
       agent={agent}
       agents={agents}
       docs={docs}
@@ -178,12 +181,13 @@ export function Content(props: ContentProps) {
 function ChatView({
   storageKey,
   paneKey,
+  record,
   agent,
   agents,
   docs,
   open,
   header,
-}: Pick<ContentProps, 'paneKey' | 'agents' | 'docs' | 'open' | 'header'> & {
+}: Pick<ContentProps, 'paneKey' | 'agents' | 'docs' | 'open' | 'header' | 'record'> & {
   storageKey: string
   agent: Agent
 }) {
@@ -192,6 +196,10 @@ function ChatView({
   const [session, setSession] = useState(() =>
     readSession(storageKey, agent, agentIndex, paneKey, demoSpace),
   )
+  useEffect(() => {
+    if (paneKey.startsWith('new-'))
+      record({ agent: agent.id, thread: paneKey, title: 'New chat', updated: Date.now() }, true)
+  }, [record, paneKey, agent.id])
   const [expanded, setExpanded] = useState<number | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const upload = useRef<HTMLInputElement>(null)
@@ -204,14 +212,11 @@ function ChatView({
 
   useEffect(() => {
     try {
-      const demoKey = `polvo:v2:demo:${agent.id}`
-      if (session.messages[0]?.id === 'intro-user' && !localStorage.getItem(demoKey))
-        localStorage.setItem(demoKey, paneKey)
       localStorage.setItem(storageKey, JSON.stringify(session))
     } catch {
       /* Keep this session usable without storage. */
     }
-  }, [agent.id, paneKey, session, storageKey])
+  }, [session, storageKey])
 
   useEffect(() => {
     if (last?.from !== 'user') return
@@ -240,6 +245,17 @@ function ChatView({
     event?.preventDefault()
     if (thinking || (!draft.trim() && !files.length)) return
     const message: Message = { id: `message-${Date.now()}`, from: 'user', text: draft.trim(), files }
+    const first = messages.find((m) => m.from === 'user') ?? message
+    record({
+      agent: agent.id,
+      thread: paneKey,
+      title:
+        sampleChat(agent.id, paneKey)?.[0] ||
+        first.text.slice(0, 70) ||
+        first.files?.[0] ||
+        'Conversation',
+      updated: Date.now(),
+    })
     setSession((current) => ({
       ...current,
       messages: [...current.messages, message],

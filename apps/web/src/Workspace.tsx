@@ -13,10 +13,12 @@ import {
 } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
 import { SpacePrefix, useStored, type Agent, type Doc, type Item } from './model'
+import { legacyMain, sessionKey, type Chat } from './chats'
 import './workspace.css'
 
 type Mode = 'open' | 'keep' | 'split' | 'new'
 type Props = {
+  chats: Chat[]
   compact: boolean
   agents: Agent[]
   docs: Doc[]
@@ -39,7 +41,10 @@ const external = 'application/x-polvo-item',
   paneDrag = 'application/x-polvo-pane',
   tabDrag = 'application/x-polvo-tab'
 const uid = () => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
-const leaf = (item: Item, fresh = false): Leaf => ({ id: (fresh ? 'new-' : '') + uid(), item })
+const leaf = (item: Item, fresh = false): Leaf => {
+  const id = (fresh ? 'new-' : '') + uid()
+  return { id, item: fresh && item.kind === 'chat' ? { ...item, thread: id } : item }
+}
 const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
 const leaves = (n: Tree): Leaf[] => ('item' in n ? [n] : [...leaves(n.a), ...leaves(n.b)])
 const focused = (t: Tab) => leaves(t.root).find((p) => p.id === t.focus)!
@@ -140,14 +145,16 @@ function open(s: Layout, item: Item, mode: Mode): Layout {
   if (mode === 'open' || mode === 'keep') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
-      const hit = [focused(tab), ...leaves(tab.root)].find((p) => sameItem(p.item, item))
+      const hit = [focused(tab), ...leaves(tab.root)].find(
+        (p) => sameItem(p.item, item) && (p.item.thread ?? 'main') === (item.thread ?? 'main'),
+      )
       if (hit)
         return select(s, { ...tab, preview: mode === 'keep' ? false : tab.preview, focus: hit.id })
     }
     if (mode === 'open') {
       // Reuse a single slot, not the pane's conversation identity.
       const preview = s.tabs.find((t) => t.preview)
-      const root = { item, id: `peek:${item.kind}:${item.id}` }
+      const root = { item, id: `peek:${item.kind}:${item.id}:${item.thread ?? 'main'}` }
       return preview
         ? select(s, { ...preview, root, focus: root.id })
         : insert(s, { ...tabFor(root), preview: true })
@@ -172,8 +179,21 @@ function restore(items: Item[], storage: string, demo: boolean): Layout {
       saved.tabs.every(
         (t) => valid(t.root) && focused(t) && typeof t.group === 'string' && typeof t.title === 'string',
       )
-    )
+    ) {
+      // Preserve earlier layouts whose pane ID doubled as a chat ID.
+      const prefix = storage.slice(0, -'polvo.workspace.v2'.length)
+      for (const tab of saved.tabs)
+        for (const p of leaves(tab.root)) {
+          if (p.item.kind === 'chat' && !p.item.thread) {
+            p.item.thread =
+              p.id !== legacyMain(prefix, p.item.id) &&
+              localStorage.getItem(sessionKey(prefix, p.item.id, p.id))
+                ? p.id
+                : 'main'
+          }
+        }
       return saved
+    }
   } catch {
     /* Storage can be unavailable. */
   }
@@ -204,6 +224,7 @@ function edgeAt(e: DragEvent): Edge {
 }
 
 export function Workspace({
+  chats,
   compact,
   agents,
   docs,
@@ -248,7 +269,13 @@ export function Workspace({
     focus = active && focused(active)
   const groups = [...new Set(tabs.map((t) => t.group).filter(Boolean))]
   const agent = (i: Item) => (i.kind === 'chat' ? agents.find((a) => a.id === i.id) : undefined)
-  const label = (i: Item) => agent(i)?.name ?? i.id.split('/').pop()!
+  const label = (i: Item) => {
+    const a = agent(i)
+    if (!a) return i.id.split('/').pop()!
+    if (!i.thread || i.thread === 'main') return a.name
+    const chat = chats.find((c) => c.agent === i.id && c.thread === i.thread)
+    return `${a.name} · ${chat?.title ?? 'New chat'}`
+  }
   function icon(i: Item) {
     const a = agent(i)
     return a ? <Avatar agent={a} size={21} /> : <FileTextIcon size={17} color="var(--accent)" />
@@ -269,7 +296,12 @@ export function Workspace({
     if (focus && last.current !== focus.id) {
       last.current = focus.id
       onFocus(focus.item)
-      setRecent((prev) => [focus.item, ...prev.filter((i) => !sameItem(i, focus.item))].slice(0, 5))
+      setRecent((prev) =>
+        [
+          { kind: focus.item.kind, id: focus.item.id },
+          ...prev.filter((i) => !sameItem(i, focus.item)),
+        ].slice(0, 5),
+      )
     }
   }, [state, focus, onFocus, storage, setRecent])
   useLayoutEffect(() => {
@@ -365,7 +397,14 @@ export function Workspace({
   function dragged(e: DragEvent) {
     try {
       const i: Item = JSON.parse(e.dataTransfer.getData(external))
-      return items.find((x) => x.id === i.id && x.kind === i.kind)
+      const match = items.find((x) => sameItem(x, i))
+      if (
+        match?.kind === 'chat' &&
+        i.thread &&
+        chats.some((c) => c.agent === i.id && c.thread === i.thread)
+      )
+        return { ...match, thread: i.thread }
+      return match
     } catch {
       return undefined
     }
@@ -618,14 +657,14 @@ export function Workspace({
               <button
                 title="Split right"
                 aria-label="Split right"
-                onClick={() => set(split(state, t, n, leaf(n.item), 'right'))}
+                onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'right'))}
               >
                 <ColumnsIcon size={15} />
               </button>
               <button
                 title="Split down"
                 aria-label="Split down"
-                onClick={() => set(split(state, t, n, leaf(n.item), 'bottom'))}
+                onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'bottom'))}
               >
                 <RowsIcon size={15} />
               </button>

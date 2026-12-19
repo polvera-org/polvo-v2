@@ -8,12 +8,15 @@ import {
   FolderOpenIcon,
   GitBranchIcon,
   PlusIcon,
-  PushPinIcon,
+  ChatCircleIcon,
+  HouseIcon,
+  ChatsIcon,
   SidebarSimpleIcon,
   FilePlusIcon,
   NotePencilIcon,
 } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
+import type { Chat } from './chats'
 import { useStored, type Agent, type Doc, type Item, type Open } from './model'
 
 function draggable(item: Item) {
@@ -40,9 +43,20 @@ export function RailButton({
     </button>
   )
 }
+function age(updated: number) {
+  if (!updated) return ''
+  const min = Math.floor((Date.now() - updated) / 60000)
+  return min < 1
+    ? 'now'
+    : min < 60
+      ? `${min}m`
+      : min < 1440
+        ? `${Math.floor(min / 60)}h`
+        : `${Math.floor(min / 1440)}d`
+}
 export function Roster({
   agents,
-  docs,
+  chats,
   focus,
   open,
   add,
@@ -50,13 +64,15 @@ export function Roster({
   fresh,
 }: {
   agents: Agent[]
-  docs: Doc[]
+  chats: Chat[]
   focus: Item
   open: Open
   add: () => void
   close: () => void
   fresh: (id: string) => void
 }) {
+  const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { polvo: true })
+  const [all, setAll] = useState<string[]>([])
   return (
     <aside className="side roster">
       <div className="side-head">
@@ -73,54 +89,94 @@ export function Roster({
       <div className="side-scroll">
         {agents.map((a) => {
           const item: Item = { kind: 'chat', id: a.id }
+          const rows = chats.filter((c) => c.agent === a.id)
+          const expanded = !!folds[a.id]
+          const showAll = all.includes(a.id)
+          const toggleFold = (value: boolean) => setFolds((old) => ({ ...old, [a.id]: value }))
           return (
-            <div
-              key={a.id}
-              data-lead={a.id === 'polvo'}
-              className={'agent-row ' + (focus.kind === 'chat' && focus.id === a.id ? 'chosen' : '')}
-            >
-              <button
-                {...draggable(item)}
-                className="open-agent"
-                onClick={(e) => open(item, e.shiftKey, e.detail === 2)}
-                title={a.name + ' · ' + (a.active ? 'Working' : 'Idle')}
+            <div key={a.id} className="agent-branch">
+              <div
+                data-lead={a.id === 'polvo'}
+                className={'agent-row ' + (focus.kind === 'chat' && focus.id === a.id ? 'chosen' : '')}
               >
-                <Avatar agent={a} size={a.id === 'polvo' ? 62 : 40} framed />
-                <span className="agent-copy">
-                  <b>{a.name}</b>
-                  <small>{a.role}</small>
-                </span>
-                <i className={a.active ? 'live-dot' : 'live-dot idle'} />
-              </button>
-              <div className="agent-tools">
-                <RailButton title={'New chat with ' + a.name} click={() => fresh(a.id)}>
-                  <NotePencilIcon />
-                </RailButton>
+                <button
+                  {...draggable(item)}
+                  className="open-agent"
+                  onClick={(e) => {
+                    toggleFold(true)
+                    open(item, e.shiftKey, e.detail === 2)
+                  }}
+                  title={a.name + ' · ' + (a.active ? 'Working' : 'Idle')}
+                >
+                  <Avatar agent={a} size={a.id === 'polvo' ? 62 : 40} framed />
+                  <span className="agent-copy">
+                    <b>{a.name}</b>
+                    <small>{a.role}</small>
+                  </span>
+                  <i className={a.active ? 'live-dot' : 'live-dot idle'} />
+                </button>
+                <div className="agent-tools">
+                  <RailButton
+                    title={'New chat with ' + a.name}
+                    click={() => {
+                      toggleFold(true)
+                      fresh(a.id)
+                    }}
+                  >
+                    <NotePencilIcon />
+                  </RailButton>
+                </div>
+                <button
+                  className="tool fold-toggle"
+                  aria-label={`${a.name}: ${expanded ? 'hide' : 'show'} chats`}
+                  aria-expanded={expanded}
+                  onClick={() => toggleFold(!expanded)}
+                >
+                  <CaretRightIcon size={14} className={expanded ? 'turned' : ''} />
+                </button>
               </div>
+              {expanded && (
+                <ul className="chat-tree" aria-label={a.name + ' chats'}>
+                  {(showAll ? rows : rows.slice(0, 5)).map((c) => {
+                    const chat = { ...item, thread: c.thread }
+                    const selected =
+                      focus.kind === 'chat' && focus.id === a.id && (focus.thread ?? 'main') === c.thread
+                    const Mark = c.thread === 'main' ? HouseIcon : ChatCircleIcon
+                    return (
+                      <li key={c.thread}>
+                        <button
+                          {...draggable(chat)}
+                          aria-current={selected ? 'page' : undefined}
+                          title={c.title}
+                          onClick={(e) => open(chat, e.shiftKey, e.detail === 2)}
+                        >
+                          <Mark size={15} weight={selected ? 'fill' : 'regular'} />
+                          <span>{c.title}</span>
+                          <time>{age(c.updated)}</time>
+                        </button>
+                      </li>
+                    )
+                  })}
+                  {rows.length > 5 && (
+                    <li>
+                      <button
+                        className="all-chats"
+                        aria-expanded={showAll}
+                        onClick={() =>
+                          setAll((ids) => (showAll ? ids.filter((id) => id !== a.id) : [...ids, a.id]))
+                        }
+                      >
+                        <ChatsIcon size={15} />
+                        {showAll ? 'Show recent' : 'All chats'}
+                        <small>{rows.length}</small>
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              )}
             </div>
           )
         })}
-        <div className="side-caption">
-          <PushPinIcon size={15} />
-          Pinned
-        </div>
-        {[
-          docs.find((d) => d.path.startsWith('projects/')),
-          docs.find((d) => d.path === 'wiki/Index.md'),
-        ].map(
-          (d) =>
-            d && (
-              <button
-                key={d.path}
-                className="pinned"
-                {...draggable({ kind: 'file', id: d.path })}
-                onClick={(e) => open({ kind: 'file', id: d.path }, e.shiftKey, e.detail === 2)}
-              >
-                <FileTextIcon size={17} />
-                {d.path.startsWith('wiki') ? 'Studio wiki' : d.path.split('/').pop()?.replace('.md', '')}
-              </button>
-            ),
-        )}
       </div>
       <div className="side-foot">
         <span className="live-dot" />

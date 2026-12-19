@@ -23,6 +23,7 @@ import { Files, Roster, RailButton } from './Sidebars'
 import { Overview } from './Overview'
 import { Workspace } from './Workspace'
 import { Content } from './Content'
+import { useChats } from './chats'
 
 type Page = 'Workspace' | 'Settings' | 'Overview'
 type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
@@ -86,6 +87,7 @@ function SpaceApp({
   const [page, setPage] = useState<Page>('Workspace')
   const [section, choose] = useState<Section>('Space')
   const [selected, select] = useState('polvo')
+  const { chats, record } = useChats(agents)
   const [focus, onFocus] = useState<Item>({ kind: 'chat', id: 'polvo' })
   const [request, send] = useState<Request | null>(null)
   const [modal, toggle] = useState<Modal>(null)
@@ -290,7 +292,7 @@ function SpaceApp({
             <>
               <Roster
                 agents={agents}
-                docs={docs}
+                chats={chats}
                 open={open}
                 focus={focus}
                 add={() => toggle('New agent')}
@@ -306,6 +308,7 @@ function SpaceApp({
           )}
           <div className="stage">
             <Workspace
+              chats={chats}
               compact={width <= 760}
               search={() => toggle('Find anything')}
               agents={agents}
@@ -330,6 +333,7 @@ function SpaceApp({
                 <Content
                   item={item}
                   paneKey={key}
+                  record={record}
                   header={header}
                   agents={agents}
                   docs={docs}

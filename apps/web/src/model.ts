@@ -12,7 +12,7 @@ export type Agent = {
   soul: string
 }
 export type Doc = { path: string; text: string }
-export type Item = { kind: 'chat' | 'file'; id: string }
+export type Item = { kind: 'chat' | 'file'; id: string; thread?: string }
 export type Open = (item: Item, split?: boolean, keep?: boolean) => void
 export const models = ['GPT-5.4', 'Claude Sonnet 4.6', 'Gemini 3 Pro']
 export const colors = ['#48cae4', '#ad9df8', '#ffc247', '#ff8fb0', '#6fcf7f', '#ff8a5c']

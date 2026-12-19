@@ -142,8 +142,6 @@ b {
 .side-head,
 .side-foot,
 .side-foot button,
-.pinned,
-.side-caption,
 .tree-row,
 .tree-open,
 .open-agent,
@@ -339,7 +337,7 @@ b {
   margin-bottom: 3px;
 }
 .agent-row[data-lead='true'] {
-  margin-bottom: 14px;
+  margin-bottom: 5px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
   border-radius: 14px;
@@ -350,7 +348,17 @@ b {
 }
 .agent-row[data-lead='true'] .open-agent {
   padding-block: 13px;
-  gap: 11px;
+  gap: 8px;
+  padding-right: 0;
+}
+.agent-row[data-lead='true'] .live-dot {
+  position: absolute;
+  left: 56px;
+  bottom: 18px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.agent-row[data-lead='true'] .agent-tools {
+  top: 14px;
 }
 .agent-row[data-lead='true'] .agent-copy b {
   font-size: 17px;
@@ -359,14 +367,16 @@ b {
 }
 .agent-row[data-lead='true'] .agent-copy small {
   color: var(--accent);
+  font-size: 11.5px;
   font-weight: 540;
 }
 .agent-row[data-lead='true']:hover {
   box-shadow: inset 0 0 0 1px var(--sky);
 }
 .open-agent {
-  width: 100%;
-  padding: 10px 12px 10px 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 8px 10px 7px;
   gap: 10px;
   text-align: left;
 }
@@ -390,7 +400,7 @@ b {
   margin-top: 3px;
 }
 .agent-row:hover,
-.pinned:hover,
+.chat-tree button:hover,
 .tree-row:hover,
 .settings nav button:hover,
 .agent-picks button:hover,
@@ -404,15 +414,34 @@ b {
 }
 .agent-tools {
   position: absolute;
-  right: 3px;
-  display: none;
+  right: 26px;
+  opacity: 0;
+  pointer-events: none;
 }
-.agent-row:hover .agent-tools,
-.agent-row:focus-within .agent-tools {
-  display: block;
+.agent-tools .tool {
+  font-size: 15px;
+}
+.agent-row:is(:hover, :focus-within) .agent-tools {
+  opacity: 1;
+  pointer-events: auto;
 }
 .agent-row:is(:hover, :focus-within) .live-dot {
   visibility: hidden;
+}
+.fold-toggle {
+  margin-right: 3px;
+}
+@media (pointer: coarse) {
+  .agent-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .open-agent .live-dot {
+    visibility: hidden;
+  }
+  .fold-toggle {
+    height: 42px;
+  }
 }
 .live-dot {
   width: 7px;
@@ -425,25 +454,79 @@ b {
   background: transparent;
   border: 1px solid var(--polvo-border-strong);
 }
-.side-caption {
-  margin: 20px 9px 8px;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 560;
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
+/* The same curved elbows and continuous guides as polvo-bot's roster. */
+.chat-tree {
+  --elbow: 11px;
+  --gap: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0 0 0 calc(26px + var(--elbow));
 }
-.pinned {
-  padding: 8px 10px;
+.chat-tree li {
+  position: relative;
+}
+.chat-tree li::before,
+.chat-tree li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--elbow));
+  pointer-events: none;
+  border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+}
+.chat-tree li::before {
+  top: calc(-1 * var(--gap));
+  height: calc(50% + var(--gap));
+  width: var(--elbow);
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+  border-bottom-left-radius: 5px;
+}
+.chat-tree li:first-child::before {
+  top: -6px;
+  height: calc(50% + 6px);
+}
+.chat-tree li:not(:last-child)::after {
+  top: 50%;
+  bottom: calc(-1 * var(--gap));
+}
+.chat-tree button {
+  display: flex;
   width: 100%;
-  gap: 9px;
-  font-size: 13px;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 5px 6px;
   border-radius: 6px;
+  font-size: 12px;
   text-align: left;
-}
-.pinned svg {
   color: var(--muted);
+}
+.chat-tree button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-tree time,
+.chat-tree small {
+  margin-left: auto;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-tree button[aria-current] {
+  color: var(--accent);
+  background: var(--tint);
+  font-weight: 560;
+}
+.chat-tree .all-chats {
+  font-weight: 560;
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .chat-tree button {
+    min-height: 40px;
+  }
 }
 .tree-row {
   border-radius: 6px;
