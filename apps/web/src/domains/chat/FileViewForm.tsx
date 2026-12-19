@@ -17,7 +17,8 @@ export function FileViewForm({
   open,
   loadFile,
   onReloadFile,
-}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & {
+  createFile,
+}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header' | 'createFile'> & {
   doc: Doc
   loadFile?: (path: string) => Promise<void>
   onReloadFile?: (path: string) => Promise<void>
@@ -93,7 +94,13 @@ export function FileViewForm({
             )}
           </article>
           {liveSpaceId && doc.path.startsWith('wiki/') && (
-            <WikiBacklinksPanel spaceId={liveSpaceId} docPath={doc.path} open={open} />
+            <WikiBacklinksPanel
+              spaceId={liveSpaceId}
+              docPath={doc.path}
+              open={open}
+              docs={docs}
+              createFile={createFile}
+            />
           )}
         </div>
       )}

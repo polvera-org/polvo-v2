@@ -20,7 +20,7 @@ export type UseSpaceAppNavigationArgs = {
   rootPath: string
   setRootPath: (v: string) => void
   live: boolean
-  createFile?: (path: string) => Promise<unknown>
+  createFile?: (path: string, text?: string) => Promise<unknown>
   spaces: Space[]
   demo: boolean
   createSpace: (name: string) => void

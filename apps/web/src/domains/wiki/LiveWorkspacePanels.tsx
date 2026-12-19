@@ -1,22 +1,16 @@
 import { useEffect, useState } from 'react'
-import {
-  ArrowSquareOutIcon,
-  GitBranchIcon,
-  LinkIcon,
-  MagnifyingGlassIcon,
-  WarningCircleIcon,
-} from '@phosphor-icons/react'
+import { GitBranchIcon, MagnifyingGlassIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import {
   getSpaceHistory,
-  getWikiLinks,
   searchWiki,
   type GitHistoryResponse,
   type HealthResponse,
   type RevisionConflictResult,
-  type WikiLinksResponse,
   type WikiSearchHit,
 } from '../../api'
 import type { Open } from '../../shared/model'
+
+export { WikiBacklinksPanel } from './WikiBacklinksPanel'
 
 export function LiveHistoryBody({ spaceId }: { spaceId: string }) {
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
@@ -138,100 +132,6 @@ export function LiveWikiSearchBox({ spaceId, open }: { spaceId: string; open: Op
         </div>
       )}
     </div>
-  )
-}
-
-export function WikiBacklinksPanel({
-  spaceId,
-  docPath,
-  open,
-}: {
-  spaceId: string
-  docPath: string
-  open: Open
-}) {
-  const [links, setLinks] = useState<WikiLinksResponse | null>(null)
-
-  useEffect(() => {
-    if (!docPath.startsWith('wiki/')) {
-      setLinks(null)
-      return
-    }
-    let active = true
-    const rel = docPath.slice('wiki/'.length)
-    void getWikiLinks(spaceId, rel)
-      .then((res) => {
-        if (active) setLinks(res)
-      })
-      .catch(() => {
-        if (active) setLinks(null)
-      })
-    return () => {
-      active = false
-    }
-  }, [spaceId, docPath])
-
-  if (!links) return null
-
-  const total = links.backlinks.length + links.outgoing.length + links.unresolved.length
-  return (
-    <details className="pv-wiki-links" data-testid="wiki-backlinks" open={links.backlinks.length > 0}>
-      <summary>
-        <LinkIcon size={14} />
-        <span>
-          Connections ({links.backlinks.length} backlinks · {links.outgoing.length} outgoing
-          {links.unresolved.length > 0 ? ` · ${links.unresolved.length} unresolved` : ''})
-        </span>
-      </summary>
-      {total === 0 ? (
-        <p className="pv-live-muted">No links or backlinks for this note yet.</p>
-      ) : (
-        <div className="pv-wiki-links-body">
-          {links.backlinks.length > 0 && (
-            <div>
-              <strong>Backlinks</strong>
-              {links.backlinks.map((l) => (
-                <button
-                  key={`${l.source_path}-${l.raw_target}`}
-                  type="button"
-                  onClick={(e) => open({ kind: 'file', id: l.source_path }, e.shiftKey)}
-                >
-                  <ArrowSquareOutIcon size={13} />
-                  <span>{l.source_path}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {links.outgoing.length > 0 && (
-            <div>
-              <strong>Outgoing</strong>
-              {links.outgoing.map((l) =>
-                l.resolved_path ? (
-                  <button
-                    key={`${l.raw_target}-${l.resolved_path}`}
-                    type="button"
-                    onClick={(e) => open({ kind: 'file', id: l.resolved_path! }, e.shiftKey)}
-                  >
-                    <ArrowSquareOutIcon size={13} />
-                    <span>{l.display_text || l.resolved_path}</span>
-                  </button>
-                ) : null,
-              )}
-            </div>
-          )}
-          {links.unresolved.length > 0 && (
-            <div>
-              <strong>Unresolved</strong>
-              {links.unresolved.map((l) => (
-                <span key={l.raw_target} className="pv-wiki-unresolved">
-                  [[{l.raw_target}]] ({l.status})
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </details>
   )
 }
 

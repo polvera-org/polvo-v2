@@ -26,6 +26,7 @@ export function SpaceAppWorkspaceStage({
   open,
   loadFile,
   reloadFile,
+  createFile,
 }: {
   chats: Chat[]
   width: number
@@ -45,6 +46,7 @@ export function SpaceAppWorkspaceStage({
   open: (item: Item, split?: boolean, keep?: boolean, fresh?: boolean) => void
   loadFile?: ContentProps['loadFile']
   reloadFile?: ContentProps['reloadFile']
+  createFile?: ContentProps['createFile']
 }) {
   return (
     <div className="stage">
@@ -97,6 +99,7 @@ export function SpaceAppWorkspaceStage({
             open={open}
             loadFile={loadFile}
             reloadFile={reloadFile}
+            createFile={createFile}
           />
         )}
       />

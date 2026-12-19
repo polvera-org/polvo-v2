@@ -33,4 +33,5 @@ export type SpaceAppWorkspaceShellProps = {
   record: ContentProps['record']
   loadFile?: ContentProps['loadFile']
   reloadFile?: ContentProps['reloadFile']
+  createFile?: ContentProps['createFile']
 }

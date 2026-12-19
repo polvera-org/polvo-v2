@@ -29,5 +29,6 @@ export function spaceAppWorkspaceShellProps(app: SpaceAppViewProps['app']) {
     record: app.record,
     loadFile: app.loadFile,
     reloadFile: app.reloadFile,
+    createFile: app.createFile,
   }
 }

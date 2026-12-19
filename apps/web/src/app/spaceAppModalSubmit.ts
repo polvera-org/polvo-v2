@@ -44,7 +44,7 @@ export async function runSpaceAppModalSubmit({
   go: (page: SpacePage) => void
   live?: boolean
   rootPath?: string
-  createFile?: (path: string) => Promise<unknown>
+  createFile?: (path: string, text?: string) => Promise<unknown>
   toggle?: (m: Modal) => void
 }) {
   if (modal === 'Find anything' && hits[0]) open({ kind: hits[0].kind, id: hits[0].id })

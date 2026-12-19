@@ -32,8 +32,8 @@ export function useLiveSpaceOverlay(current: string, spaces: Space[]) {
   }, [live.space, live.status, localChats, models.agents])
 
   const createFile = useCallback(
-    async (path: string) => {
-      const doc = await createLiveDoc(current, path, '')
+    async (path: string, text = '') => {
+      const doc = await createLiveDoc(current, path, text)
       models.setFiles((prev) => [...prev.filter((f) => f.path !== path), doc])
       return doc
     },

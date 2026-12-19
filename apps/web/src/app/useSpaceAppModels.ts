@@ -104,7 +104,7 @@ export function useSpaceAppModels(accounts: Account[], spaces: Space[], current:
     live: false, loading: false, loadError: null as string | null,
     loadFile: undefined as ((path: string) => Promise<void>) | undefined,
     reloadFile: undefined as ((path: string) => Promise<void>) | undefined,
-    createFile: undefined as ((path: string) => Promise<unknown>) | undefined,
+    createFile: undefined as ((path: string, text?: string) => Promise<unknown>) | undefined,
   }
   const backend = useContext(LiveBackendContext)
   const overlay = useLiveSpaceOverlay(current, spaces)

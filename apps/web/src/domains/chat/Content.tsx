@@ -22,6 +22,7 @@ export type ContentProps = {
   createSkill: (agent: Agent, name: string, body: string) => string
   loadFile?: (path: string) => Promise<void>
   reloadFile?: (path: string) => Promise<void>
+  createFile?: (path: string, text?: string) => Promise<unknown>
 }
 
 export function Content(props: ContentProps) {
@@ -41,6 +42,7 @@ export function Content(props: ContentProps) {
         docs={docs}
         loadFile={props.loadFile}
         onReloadFile={props.reloadFile ?? props.loadFile}
+        createFile={props.createFile}
       />
     ) : (
       <section className="pv-content">
