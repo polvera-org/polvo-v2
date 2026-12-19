@@ -18,7 +18,8 @@ export function WikiBacklinksBody({
   open: Open
   onLinkCreated: () => void
 }) {
-  const total = links.backlinks.length + links.outgoing.length + links.unresolved.length
+  const related = links.related ?? []
+  const total = links.backlinks.length + links.outgoing.length + links.unresolved.length + related.length
   if (total === 0) {
     return <p className="pv-live-muted">No links or backlinks for this note yet.</p>
   }
@@ -54,6 +55,21 @@ export function WikiBacklinksBody({
               </button>
             ) : null,
           )}
+        </div>
+      )}
+      {related.length > 0 && (
+        <div>
+          <strong>Related</strong>
+          {related.map((path) => (
+            <button
+              key={path}
+              type="button"
+              onClick={(e) => open({ kind: 'file', id: path.startsWith('wiki/') ? path : `wiki/${path}` }, e.shiftKey)}
+            >
+              <ArrowSquareOutIcon size={13} />
+              <span>{path}</span>
+            </button>
+          ))}
         </div>
       )}
       {links.unresolved.length > 0 && (

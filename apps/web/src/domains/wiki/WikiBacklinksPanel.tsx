@@ -41,18 +41,20 @@ export function WikiBacklinksPanel({
 
   if (!links) return null
 
-  const total = links.backlinks.length + links.outgoing.length + links.unresolved.length
+  const related = links.related ?? []
+  const total = links.backlinks.length + links.outgoing.length + links.unresolved.length + related.length
   return (
     <details
       className="pv-wiki-links"
       data-testid="wiki-backlinks"
-      open={links.backlinks.length > 0 || links.unresolved.length > 0}
+      open={links.backlinks.length > 0 || links.unresolved.length > 0 || related.length > 0}
     >
       <summary>
         <LinkIcon size={14} />
         <span>
           Connections ({links.backlinks.length} backlinks · {links.outgoing.length} outgoing
-          {links.unresolved.length > 0 ? ` · ${links.unresolved.length} unresolved` : ''})
+          {links.unresolved.length > 0 ? ` · ${links.unresolved.length} unresolved` : ''}
+          {related.length > 0 ? ` · ${related.length} related` : ''})
         </span>
       </summary>
       {total === 0 ? (

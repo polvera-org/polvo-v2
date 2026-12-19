@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -8,10 +7,10 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, WikiIndexSummary, WikiLinksResponse, WikiSearchHit,
-    WikiSearchResponse,
+    API_VERSION, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
 };
 use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
+use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
 
 /// Single-writer per-space wiki index manager.
 /// Keeps mutable indexes strictly outside Git under `<index_root>/<space_id>/fts.sqlite3`.
@@ -83,7 +82,12 @@ impl WikiIndexManager {
             let headings_str = note.headings.join(" | ");
             tx.execute(
                 "INSERT INTO notes_fts (path, title, headings, body) VALUES (?1, ?2, ?3, ?4)",
-                params![format!("wiki/{}", note.path), note.title, headings_str, note.body],
+                params![
+                    format!("wiki/{}", note.path),
+                    note.title,
+                    headings_str,
+                    note.body
+                ],
             )?;
         }
         tx.commit()?;
@@ -128,7 +132,9 @@ impl WikiIndexManager {
 
         // Optional qmd container path when explicitly enabled
         if self.prefer_qmd {
-            if let Ok(Some(hits)) = try_qmd_search(wiki_dir, &self.space_index_dir(space_id), trimmed, limit) {
+            if let Ok(Some(hits)) =
+                try_qmd_search(wiki_dir, &self.space_index_dir(space_id), trimmed, limit)
+            {
                 return Ok(WikiSearchResponse {
                     v: API_VERSION,
                     space_id: space_id.to_string(),
@@ -173,8 +179,8 @@ impl WikiIndexManager {
                         let (path, title, _headings, body, rank) = row;
                         let (heading, snippet) = extract_best_snippet(&body, trimmed);
                         // Convert negative BM25 rank to positive 0..1 score
-                        let score = (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0)))
-                            .clamp(0.05, 0.99);
+                        let score =
+                            (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0))).clamp(0.05, 0.99);
                         hits.push(WikiSearchHit {
                             path,
                             title,
@@ -266,10 +272,16 @@ impl WikiIndexManager {
         let mut related_set: HashSet<String> = HashSet::new();
         for l in &all_links {
             if let Some(rp) = &l.resolved_path {
-                if neighbor_set.contains(&l.source_path) && rp != &full_target && !neighbor_set.contains(rp) {
+                if neighbor_set.contains(&l.source_path)
+                    && rp != &full_target
+                    && !neighbor_set.contains(rp)
+                {
                     related_set.insert(rp.clone());
                 }
-                if neighbor_set.contains(rp) && l.source_path != full_target && !neighbor_set.contains(&l.source_path) {
+                if neighbor_set.contains(rp)
+                    && l.source_path != full_target
+                    && !neighbor_set.contains(&l.source_path)
+                {
                     related_set.insert(l.source_path.clone());
                 }
             }
@@ -322,7 +334,10 @@ fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<ParsedNote>) -> Result
         if canon.is_dir() {
             walk_wiki(canon_base, &canon, out)?;
         } else if canon.is_file()
-            && matches!(canon.extension().and_then(|e| e.to_str()), Some("md" | "markdown"))
+            && matches!(
+                canon.extension().and_then(|e| e.to_str()),
+                Some("md" | "markdown")
+            )
         {
             let rel = canon
                 .strip_prefix(canon_base)
@@ -343,7 +358,8 @@ pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     if notes.is_empty() {
         return Ok("Wiki is currently empty.".to_string());
     }
-    let mut lines = vec!["Shared wiki map (use wiki_search / wiki_read for full passages):".to_string()];
+    let mut lines =
+        vec!["Shared wiki map (use wiki_search / wiki_read for full passages):".to_string()];
     for note in notes.iter().take(max_notes) {
         lines.push(format!("- wiki/{} — {}", note.path, note.title));
     }
@@ -405,84 +421,4 @@ fn extract_best_snippet(body: &str, query: &str) -> (Option<String>, String) {
         snippet
     };
     (best_heading, snippet)
-}
-
-fn try_qmd_available() -> bool {
-    Command::new("docker")
-        .args(["image", "inspect", "polvo-probe/qmd:test"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn try_qmd_search(
-    wiki_dir: &Path,
-    index_dir: &Path,
-    query: &str,
-    limit: usize,
-) -> Result<Option<Vec<WikiSearchHit>>> {
-    if !try_qmd_available() {
-        return Ok(None);
-    }
-    std::fs::create_dir_all(index_dir)?;
-    let canon_wiki = std::fs::canonicalize(wiki_dir)?;
-    let canon_idx = std::fs::canonicalize(index_dir)?;
-
-    let out = Command::new("docker")
-        .args([
-            "run",
-            "--rm",
-            "--network=none",
-            "-v",
-            &format!("{}:/wiki:ro", canon_wiki.display()),
-            "-v",
-            &format!("{}:/home/sandcrab/.cache/qmd:rw", canon_idx.display()),
-            "polvo-probe/qmd:test",
-            "sh",
-            "-lc",
-            &format!(
-                "qmd collection add /wiki --name wiki >/dev/null 2>&1 || qmd update >/dev/null 2>&1; qmd search {} --format json --full-path -n {}",
-                shell_quote(query),
-                limit
-            ),
-        ])
-        .output()?;
-
-    if !out.status.success() {
-        return Ok(None);
-    }
-
-    let parsed: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap_or_default();
-    let mut hits = Vec::new();
-    for item in parsed {
-        let file = item
-            .get("file")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim_start_matches("/wiki/");
-        if file.is_empty() {
-            continue;
-        }
-        hits.push(WikiSearchHit {
-            path: format!("wiki/{file}"),
-            title: item
-                .get("title")
-                .and_then(|v| v.as_str())
-                .unwrap_or(file)
-                .to_string(),
-            heading: None,
-            score: item.get("score").and_then(|v| v.as_f64()).unwrap_or(0.5),
-            snippet: item
-                .get("snippet")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-        });
-    }
-    Ok(Some(hits))
-}
-
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
 }

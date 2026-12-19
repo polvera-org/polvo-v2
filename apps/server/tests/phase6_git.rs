@@ -342,6 +342,38 @@ fn restart_releases_held_leases_and_preserves_isolated_checkouts() {
 }
 
 #[test]
+fn denied_push_is_not_reported_as_published() {
+    let fx = RepoFx::new();
+    let remote = fx._tmp.path().join("remote.git");
+    git(
+        fx._tmp.path(),
+        &["init", "--bare", remote.to_str().unwrap()],
+    );
+    git(
+        &fx.repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&fx.repo, &["push", "-u", "origin", "main"]);
+    let hook = remote.join("hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\necho denied >&2\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let live = grant_path(acquire_writers(&fx.storage, &req("writer-a", &fx.repo)).unwrap());
+    let isolated = grant_path(acquire_writers(&fx.storage, &req("writer-b", &fx.repo)).unwrap());
+    write_and_commit(&isolated, "denied.txt", "local only\n", "isolated denied");
+    finish_owner(&fx.storage, "writer-a", true).unwrap();
+    let finished = finish_owner(&fx.storage, "writer-b", true).unwrap();
+    assert_eq!(finished.remote_status, "rejected");
+    assert!(!finished.published);
+    assert!(fx.repo.join("denied.txt").exists());
+    let _ = live;
+}
+
+#[test]
 fn inactive_deferred_turn_is_dropped_without_spawning() {
     let fx = RepoFx::new();
     fx.storage

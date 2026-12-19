@@ -70,11 +70,15 @@ export function LiveWikiSearchBox({ spaceId, open }: { spaceId: string; open: Op
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<WikiSearchHit[]>([])
   const [searching, setSearching] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const [backend, setBackend] = useState<string | null>(null)
 
   useEffect(() => {
     const trimmed = query.trim()
     if (!trimmed) {
       setHits([])
+      setStatus(null)
+      setBackend(null)
       return
     }
     let active = true
@@ -82,10 +86,16 @@ export function LiveWikiSearchBox({ spaceId, open }: { spaceId: string; open: Op
     const timer = window.setTimeout(() => {
       void searchWiki(spaceId, trimmed, 6)
         .then((res) => {
-          if (active) setHits(res.hits)
+          if (!active) return
+          setHits(res.hits)
+          setStatus(res.status)
+          setBackend(res.backend)
         })
         .catch(() => {
-          if (active) setHits([])
+          if (!active) return
+          setHits([])
+          setStatus('unavailable')
+          setBackend(null)
         })
         .finally(() => {
           if (active) setSearching(false)
@@ -110,7 +120,16 @@ export function LiveWikiSearchBox({ spaceId, open }: { spaceId: string; open: Op
         />
       </div>
       {searching && <p className="pv-live-muted">Searching…</p>}
-      {!searching && query.trim() && hits.length === 0 && (
+      {!searching && status === 'unavailable' && (
+        <p className="pv-live-muted">Wiki search is unavailable. You can still open notes from the file tree.</p>
+      )}
+      {!searching && status && status !== 'ready' && status !== 'unavailable' && (
+        <p className="pv-live-muted">Wiki index is {status}. Title and path matches still work.</p>
+      )}
+      {!searching && backend && hits.length > 0 && (
+        <p className="pv-live-muted">Search via {backend === 'qmd' ? 'qmd' : 'full-text index'}</p>
+      )}
+      {!searching && query.trim() && hits.length === 0 && status !== 'unavailable' && (
         <p className="pv-live-muted">No matching wiki notes.</p>
       )}
       {hits.length > 0 && (
