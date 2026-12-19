@@ -7,3 +7,21 @@
 - Events stream: `GET /api/v1/spaces/{space_id}/events?after=<cursor>` honours `Last-Event-ID` and emits `stream.reset` on expired or ahead cursors, or broadcast lag.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
+
+## Phase 2 Additions (Spaces, Projects, Files, Git History, Shared Wiki)
+
+- `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`).
+- `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
+- `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, or atomically promote `main_agent_id`.
+- `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
+- `POST /api/v1/spaces/{space_id}/agents` — stage and publish a new agent directory (`agent.yaml`, `SOUL.md`, `MEMORY.md`).
+- `PATCH /api/v1/spaces/{space_id}/agents/{agent_id}` — update agent config / SOUL with revision check and Git checkpoint.
+- `DELETE /api/v1/spaces/{space_id}/agents/{agent_id}` — delete a non-main agent (rejects current `main_agent_id` with `409 main_agent_protected`).
+- `POST /api/v1/spaces/{space_id}/projects` — attach an existing Git repo, ordinary folder (initialized with local history), or empty dir; stores canonical path in local SQLite only.
+- `DELETE /api/v1/spaces/{space_id}/projects/{project_id}` — detach project binding only (never deletes user files or history).
+- `GET /api/v1/spaces/{space_id}/history` and `GET /api/v1/spaces/{space_id}/projects/{project_id}/history` — collapsed History panel data (branch, commits, dirty count, sync state, plain-language kind).
+- `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`).
+- `GET /api/v1/spaces/{space_id}/file` / `PUT /api/v1/spaces/{space_id}/file` / `POST /api/v1/spaces/{space_id}/file` / `DELETE /api/v1/spaces/{space_id}/file` — root-confined file CRUD with SHA-256 `expected_revision`; `PUT` returns `409 revision_conflict` with `current_revision` and `current_text` without discarding caller draft.
+- `GET /api/v1/spaces/{space_id}/wiki/search?q=...` — offline FTS5 / `qmd` search returning ranked snippets, paths, and heading anchors.
+- `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
+- `POST /api/v1/spaces/{space_id}/wiki/reindex` — trigger single-writer wiki index rebuild.

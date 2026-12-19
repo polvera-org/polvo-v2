@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "error": {
+    "code": "revision_conflict",
+    "message": "File was modified externally since revision rev_old",
+    "retry": "after_change",
+    "repair": "Reload or compare with the latest revision before saving again."
+  },
+  "current_revision": "rev_new",
+  "current_text": "# Updated externally\n"
+}

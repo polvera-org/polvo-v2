@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "root": "wiki",
+  "path": "index.md",
+  "revision": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "text": "# Demo Wiki\n\nWelcome to the shared wiki.\n",
+  "size_bytes": 40,
+  "is_binary": false
+}

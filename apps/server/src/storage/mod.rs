@@ -14,6 +14,7 @@ use crate::types::{
 };
 
 const MIGRATION_0001: &str = include_str!("../../migrations/0001_init.sql");
+const MIGRATION_0002: &str = include_str!("../../migrations/0002_phase2_spaces.sql");
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -102,6 +103,15 @@ impl Storage {
                 .context("failed to apply migration 0001_init.sql")?;
             tx.pragma_update(None, "user_version", 1)
                 .context("failed to update PRAGMA user_version")?;
+            tx.commit()?;
+        }
+
+        if user_version < 2 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0002)
+                .context("failed to apply migration 0002_phase2_spaces.sql")?;
+            tx.pragma_update(None, "user_version", 2)
+                .context("failed to update PRAGMA user_version to 2")?;
             tx.commit()?;
         }
 
@@ -263,7 +273,8 @@ impl Storage {
     pub fn get_space(&self, space_id: &str) -> Result<Option<SpaceRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
-            "SELECT id, name, project_dir, readonly_dir, next_cursor, min_cursor, created_at
+            "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
+                    default_model, is_clone, next_cursor, min_cursor, created_at
              FROM spaces WHERE id = ?1",
             params![space_id],
             |row| {
@@ -272,9 +283,14 @@ impl Storage {
                     name: row.get(1)?,
                     project_dir: row.get(2)?,
                     readonly_dir: row.get(3)?,
-                    next_cursor: row.get(4)?,
-                    min_cursor: row.get(5)?,
-                    created_at: row.get(6)?,
+                    root_path: row.get(4)?,
+                    portable_id: row.get(5)?,
+                    main_agent_id: row.get(6)?,
+                    default_model: row.get(7)?,
+                    is_clone: row.get::<_, i64>(8)? != 0,
+                    next_cursor: row.get(9)?,
+                    min_cursor: row.get(10)?,
+                    created_at: row.get(11)?,
                 })
             },
         )

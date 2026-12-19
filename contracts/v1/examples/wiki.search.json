@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "query": "sandcrab",
+  "backend": "sqlite_fts",
+  "status": "ready",
+  "hits": [
+    {
+      "path": "wiki/architecture.md",
+      "title": "Architecture",
+      "heading": "Sandcrab Runtime",
+      "score": 0.92,
+      "snippet": "Polvo runs isolated Crab sessions inside Sandcrab."
+    }
+  ]
+}

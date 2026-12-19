@@ -32,6 +32,11 @@ anyhow = "1"
 subtle = "2"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
+serde_yaml = "0.9"
+aes-gcm = "0.10"
+base64 = "0.22"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 
 # Pinned Sandcrab crates (no host-sandbox feature!)
 sandcrab-agent = { git = "https://github.com/polvera-org/sandcrab", rev = "d616b4c06034d88e441772438627055faa7573aa", default-features = false, features = ["docker", "libkrun"] }
