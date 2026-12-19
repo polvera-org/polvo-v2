@@ -7,3 +7,4 @@ target/
 .cargo/config.toml
 test-results/
 playwright-report/
+docs/private/
