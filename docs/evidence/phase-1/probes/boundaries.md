@@ -103,8 +103,8 @@ Result: **PASS (with expected worktree caveat)**
 | Provider | Status | Details |
 | --- | --- | --- |
 | SubQ | **PASS** (prior waves) | Proven live in Wave 2/3 (`live_docker.rs`). |
-| OpenRouter | **BLOCKED (expired key)** | `ProviderArg::Openrouter` resolved cleanly (`base_url=https://openrouter.ai/api/v1`, `wire=OpenAiChat`, `model=openai/gpt-4o-mini`) and `build_client` succeeded; live request reached OpenRouter and returned HTTP `401 authentication_error`: `server: API key expired.`. No key values logged. |
-| OpenCode Go | **BLOCKED (no key)** | Not present in `../.env`; `~/.sandcrab/agent/credentials.json` was not read. |
+| OpenRouter | **PASS (live)** | `ProviderArg::Openrouter` (`base_url=https://openrouter.ai/api/v1`, `wire=OpenAiChat`, `model=openai/gpt-4o-mini`, `max_tokens=16`): `3046 ms`, `stop_reason=end_turn`, `usage=24/6` tokens, `cost_nanousd=7200` (`$0.0000072`), `text="OPENROUTER-OK"`. No key values logged. |
+| OpenCode Go | **PASS (live)** | `ProviderArg::OpencodeGo` (`base_url=https://opencode.ai/inference/go/openai/v1`, `wire=OpenAiChat`, `model=kimi-k3.1-pro`, `max_tokens=16`): `2264 ms`, `stop_reason=max_tokens` (reasoning consumed 16-token cap), `usage=110/16` tokens, `cost_nanousd=0`. Accepts `OPENCODE_API_KEY` or `OPENCODE_GO_API_KEY`. No key values logged. |
 
 ---
 

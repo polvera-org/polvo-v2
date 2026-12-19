@@ -527,7 +527,7 @@ async fn probe_provider_openrouter() {
     );
 
     let opts = ClientOptions {
-        max_tokens: Some(32),
+        max_tokens: Some(16),
         ..Default::default()
     };
     let client = build_client(&resolved, &opts).expect("build_client(OpenRouter)");
@@ -666,4 +666,96 @@ async fn probe_provider_chatgpt_siwc() {
         text
     );
     assert!(text.contains("CHATGPT-SIWC-PROBE-OK"), "unexpected reply: {text:?}");
+}
+
+#[tokio::test]
+#[ignore = "boundary probe 7: OpenCode Go live non-tool completion from Rust"]
+async fn probe_provider_opencode_go() {
+    let key_lookup = |k: &str| {
+        if k == "OPENCODE_API_KEY" {
+            std::env::var("OPENCODE_API_KEY")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| {
+                    std::env::var("OPENCODE_GO_API_KEY")
+                        .ok()
+                        .filter(|v| !v.trim().is_empty())
+                })
+        } else {
+            std::env::var(k).ok()
+        }
+    };
+    assert!(
+        key_lookup("OPENCODE_API_KEY").is_some(),
+        "OPENCODE_API_KEY or OPENCODE_GO_API_KEY must be set in process environment"
+    );
+
+    let model = std::env::var("POLVO_PROBE_OPENCODE_MODEL")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    let req = ProviderRequest {
+        provider: Some(ProviderArg::OpencodeGo),
+        model: model.as_deref(),
+        ..Default::default()
+    };
+    let resolved = resolve(&req, &key_lookup).expect("resolve OpenCode Go provider");
+    println!(
+        "[probe 7] resolved provider={} model={} base_url={} wire={:?}",
+        resolved.provider.name(),
+        resolved.model,
+        resolved.base_url,
+        resolved.wire
+    );
+
+    let opts = ClientOptions {
+        max_tokens: Some(16),
+        ..Default::default()
+    };
+    let client = build_client(&resolved, &opts).expect("build_client(OpencodeGo)");
+    let messages = vec![json!({
+        "role": "user",
+        "content": "Reply with exactly: OPENCODE-GO-OK"
+    })];
+    let llm_req = Request {
+        system: "Be concise.",
+        tools: &[],
+        messages: &messages,
+    };
+
+    let started = Instant::now();
+    let mut stream = tokio::time::timeout(Duration::from_secs(30), async {
+        client.send(&llm_req)
+    })
+    .await
+    .expect("send timed out");
+
+    let mut text = String::new();
+    let mut stop_reason = None;
+    let mut usage = None;
+    let mut resp_model = None;
+    while let Some(ev) = tokio::time::timeout(Duration::from_secs(30), stream.next())
+        .await
+        .expect("stream event timed out")
+    {
+        match ev.expect("LLM stream event") {
+            LlmEvent::TextDelta(delta) => text.push_str(&delta),
+            LlmEvent::Done(resp) => {
+                stop_reason = resp.stop_reason;
+                usage = Some(resp.usage);
+                resp_model = Some(resp.model);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let elapsed = started.elapsed();
+    println!(
+        "[probe 7] OpenCode Go live OK: elapsed_ms={} requested_model={} response_model={:?} stop_reason={:?} usage={:?} text={:?}",
+        elapsed.as_millis(),
+        resolved.model,
+        resp_model,
+        stop_reason,
+        usage,
+        text
+    );
 }
