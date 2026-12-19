@@ -2,7 +2,6 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   ArrowUpIcon,
-  CaretDownIcon,
   CircleNotchIcon,
   CodeIcon,
   EyeIcon,
@@ -12,11 +11,12 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
-import { SpacePrefix, type Agent, type Doc, type Item } from './model'
+import { ModelContext, ModelPicker, routeId, type Selection } from './Models'
+import { SpacePrefix, team, type Agent, type Doc, type Item } from './model'
 import { sampleChat, sessionKey, type Chat } from './chats'
 import './content.css'
 import { PlanAttachment, MarkdownDocument } from './PlanDocument'
-import { planPath, launchUpdate } from './flow'
+import { planPath, previousPlanPath, launchUpdate } from './flow'
 
 type ContentProps = {
   record: (chat: Chat, createOnly?: boolean) => void
@@ -28,9 +28,25 @@ type ContentProps = {
   save: (path: string, text: string) => void
   open: (item: Item, split?: boolean, keep?: boolean) => void
   previewPlan: (path: string) => void
+  createSkill: (agent: Agent, name: string, body: string) => string
 }
-type Message = { id: string; from: 'user' | 'agent'; text: string; files?: string[]; plan?: boolean }
-type Session = { messages: Message[]; draft: string; files: string[]; model: string }
+type Message = {
+  id: string
+  from: 'user' | 'agent'
+  text: string
+  files?: string[]
+  plan?: boolean
+  skillResult?: string
+}
+type Session = {
+  messages: Message[]
+  draft: string
+  files: string[]
+  override?: Selection
+  baseline?: string
+  transferred?: number
+  pending?: boolean
+}
 
 const conversations = [
   [
@@ -58,7 +74,7 @@ function readSession(
   paneKey: string,
   demoSpace: boolean,
 ): Session {
-  const blank: Session = { messages: [], draft: '', files: [], model: agent.model }
+  const blank: Session = { messages: [], draft: '', files: [] }
   try {
     const raw = localStorage.getItem(key)
     if (raw) return { ...blank, ...(JSON.parse(raw) as Session) }
@@ -80,6 +96,7 @@ function readSession(
 }
 
 function mockReply(message: Message, index: number, planDocs?: Doc[]) {
+  if (message.skillResult) return message.skillResult
   const text = message.text.toLowerCase()
   if (message.files?.length)
     return `I’ve noted ${message.files.join(', ')} for this conversation. Attachments in this mockup are tracked by name only, so paste any excerpt you’d like me to work with.`
@@ -135,8 +152,8 @@ export function Content(props: ContentProps) {
       header={header}
       paneKey={thread}
       record={props.record}
+      createSkill={props.createSkill}
       agent={agent}
-      agents={agents}
       docs={docs}
       previewPlan={props.previewPlan}
     />
@@ -152,16 +169,17 @@ function ChatView({
   storageKey,
   paneKey,
   record,
+  createSkill,
   agent,
-  agents,
   docs,
   previewPlan,
   header,
-}: Pick<ContentProps, 'paneKey' | 'agents' | 'docs' | 'previewPlan' | 'header' | 'record'> & {
+}: Pick<ContentProps, 'paneKey' | 'docs' | 'previewPlan' | 'header' | 'record' | 'createSkill'> & {
   storageKey: string
   agent: Agent
 }) {
-  const agentIndex = agents.findIndex(({ id }) => id === agent.id)
+  // Demo conversations belong to stable identities, never to roster positions.
+  const agentIndex = team.findIndex(({ id }) => id === agent.id)
   const demoSpace = !useContext(SpacePrefix)
   const [session, setSession] = useState(() =>
     readSession(storageKey, agent, agentIndex, paneKey, demoSpace),
@@ -174,7 +192,14 @@ function ChatView({
   const upload = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const previousMessages = useRef(session.messages)
-  const { messages, draft, files, model } = session
+  const { messages, draft, files } = session
+  const baseline = `${routeId(agent)}:${agent.handoff ?? 0}`
+  const model = session.baseline === baseline && session.override ? session.override : agent
+  const { accounts } = useContext(ModelContext)
+  const disconnected =
+    model.account && model.account !== 'crab' && !accounts.some((a) => a.id === model.account)
+  const handoff =
+    !!messages.length && (session.pending || (agent.handoff ?? 0) > (session.transferred ?? 0))
   const last = messages.at(-1)
   const thinking = last?.from === 'user'
   const plan = docs.find((d) => d.path === planPath)
@@ -212,8 +237,12 @@ function ChatView({
 
   function send(event?: FormEvent) {
     event?.preventDefault()
-    if (thinking || (!draft.trim() && !files.length)) return
+    if (disconnected || thinking || (!draft.trim() && !files.length)) return
     const message: Message = { id: `message-${Date.now()}`, from: 'user', text: draft.trim(), files }
+    const skill = message.text.match(
+      /^create (?:a )?skill (?:called |named )?([^:\n]{1,70}):\s*([\s\S]+)$/i,
+    )
+    if (skill) message.skillResult = createSkill(agent, skill[1].trim(), skill[2].trim())
     const first = messages.find((m) => m.from === 'user') ?? message
     record({
       agent: agent.id,
@@ -228,6 +257,8 @@ function ChatView({
     setSession((current) => ({
       ...current,
       messages: [...current.messages, message],
+      transferred: agent.handoff,
+      pending: false,
       draft: '',
       files: [],
     }))
@@ -290,6 +321,16 @@ function ChatView({
         )}
       </div>
       <div className="pv-content-compose-area">
+        {disconnected && (
+          <p className="pref-warning">
+            Account disconnected. Select another model or reconnect in Credentials.
+          </p>
+        )}
+        {handoff && (
+          <p className="pref-warning">
+            Harness changed. This chat will continue from a summary and may lose context.
+          </p>
+        )}
         <form className="pv-content-compose" onSubmit={send}>
           {files.length > 0 && (
             <div className="pv-content-file-chips">
@@ -346,28 +387,24 @@ function ChatView({
             >
               <PaperclipIcon size={17} />
             </button>
-            <label className="pv-content-model">
-              <select
-                aria-label="Model"
+            <div className="pv-content-model">
+              <ModelPicker
+                scope="chat"
                 value={model}
-                onChange={(event) =>
-                  setSession((current) => ({ ...current, model: event.target.value }))
+                change={(override, switched) =>
+                  setSession((current) => ({
+                    ...current,
+                    override,
+                    baseline,
+                    pending: switched || current.pending,
+                  }))
                 }
-              >
-                {[...new Set([agent.model, 'Claude Sonnet 4.6', 'GPT-5.4', 'Gemini 3 Pro', model])]
-                  .filter(Boolean)
-                  .map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-              <CaretDownIcon size={10} />
-            </label>
+              />
+            </div>
             <button
               type="submit"
               className="pv-content-send"
-              disabled={thinking || (!draft.trim() && !files.length)}
+              disabled={!!disconnected || thinking || (!draft.trim() && !files.length)}
               title="Send message"
               aria-label="Send message"
             >
@@ -392,7 +429,22 @@ function FileView({
   open,
 }: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & { doc: Doc }) {
   const draftKey = `${useContext(SpacePrefix)}polvo:file-draft:${doc.path}`
-  const [working, setWorking] = useState<string | null>(() => sessionStorage.getItem(draftKey))
+  const [working, setWorking] = useState<string | null>(() => {
+    const draft = sessionStorage.getItem(draftKey)
+    if (
+      draft !== null ||
+      draftKey !== `polvo:file-draft:${planPath}` ||
+      docs.some((d) => d.path === previousPlanPath)
+    )
+      return draft
+    const oldKey = `polvo:file-draft:${previousPlanPath}`
+    const old = sessionStorage.getItem(oldKey)
+    if (old !== null) {
+      sessionStorage.setItem(draftKey, old)
+      sessionStorage.removeItem(oldKey)
+    }
+    return old
+  })
   const [mode, setMode] = useState<'preview' | 'raw'>('preview')
   const [editing, setEditing] = useState(working !== null || !doc.text)
   const text = working ?? doc.text

@@ -16,6 +16,7 @@ import {
 import { Avatar } from './Avatar'
 import { SpacePrefix, useStored, type Agent, type Doc, type Item } from './model'
 import { legacyMain, sessionKey, type Chat } from './chats'
+import { planPath, previousPlanPath } from './flow'
 import './workspace.css'
 
 type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
@@ -174,13 +175,23 @@ function open(s: Layout, item: Item, mode: Mode): Layout {
     ? split(s, active, focused(active), leaf(item), 'right')
     : insert(s, tabFor(leaf(item, mode === 'new')))
 }
+function agentOwner(item: Item) {
+  return item.kind === 'chat' ? item.id : item.id.match(/^agents\/([^/]+)\/SOUL\.md$/)?.[1]
+}
 function restore(items: Item[], storage: string, demo: boolean): Layout {
   try {
     const saved: Layout = JSON.parse(localStorage.getItem(storage) || 'null')
+    if (demo && saved && !items.some((i) => i.id === previousPlanPath)) {
+      for (const tab of saved.tabs)
+        for (const pane of leaves(tab.root)) {
+          if (pane.item.kind === 'file' && pane.item.id === previousPlanPath) pane.item.id = planPath
+        }
+    }
     const valid = (n: Tree): boolean =>
       !!n.id &&
       ('item' in n
-        ? items.some((i) => i.kind === n.item.kind && i.id === n.item.id)
+        ? // Membership may have changed from another space. Prune those leaves on mount.
+          !!agentOwner(n.item) || items.some((i) => sameItem(i, n.item))
         : Number.isFinite(n.ratio) && clamp(n.ratio) === n.ratio && valid(n.a) && valid(n.b))
     if (
       saved &&
@@ -243,8 +254,7 @@ function EmptyWorkspace({
   openChat: (id: string) => void
   browseFiles: () => void
 }) {
-  const lead = agents.find((a) => a.id === 'polvo')
-  const team = agents.filter((a) => a !== lead)
+  const [lead, ...team] = agents
   function choice(agent: Agent) {
     const main = agent === lead
     return (
@@ -293,6 +303,31 @@ export function Workspace({
   const prefix = useContext(SpacePrefix)
   const storage = prefix + 'polvo.workspace.v2'
   const [state, set] = useState(() => restore(items, storage, !prefix))
+  // Deleting an agent closes only its chat and identity panes, including in inactive groups.
+  useLayoutEffect(() => {
+    set((previous) => {
+      let next = previous
+      for (const tab of previous.tabs) {
+        let root: Tree | null = tab.root
+        for (const pane of leaves(tab.root)) {
+          const owner = agentOwner(pane.item)
+          if (root && owner && !agents.some((a) => a.id === owner)) root = replace(root, pane.id, null)
+        }
+        if (!root) next = remove(next, tab)
+        else if (root !== tab.root) {
+          const remaining = leaves(root)
+          const focus = remaining.some((p) => p.id === tab.focus) ? tab.focus : remaining[0].id
+          next = {
+            ...next,
+            tabs: next.tabs.map((t) =>
+              t === tab ? { ...t, root, focus, title: remaining.length === 1 ? '' : t.title } : t,
+            ),
+          }
+        }
+      }
+      return next
+    })
+  }, [agents])
   const [recent, setRecent] = useStored<Item[]>(
     'recent',
     prefix

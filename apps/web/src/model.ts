@@ -3,6 +3,13 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { SilhouetteShapeId } from './character/silhouette'
 export type Agent = {
   shape?: SilhouetteShapeId
+  avatar?: string
+  profileId?: string
+  skills?: string[]
+  credentials?: string[]
+  account?: string
+  useDefault?: boolean
+  handoff?: number
   id: string
   name: string
   role: string

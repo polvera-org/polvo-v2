@@ -35,7 +35,7 @@ export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: str
         </small>
       </div>
       <button onClick={() => preview(doc.path)}>
-        Preview plan <ArrowUpRightIcon size={14} />
+        View plan <ArrowUpRightIcon size={14} />
       </button>
       {flow && <Progress value={percent(flow)} />}
     </div>

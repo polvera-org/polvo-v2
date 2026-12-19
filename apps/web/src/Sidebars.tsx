@@ -137,7 +137,7 @@ export function Roster({
   edit: (id: string) => void
 }) {
   const working = agents.filter((a) => a.status === 'working').length
-  const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { polvo: true })
+  const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { [agents[0].id]: true })
   const [all, setAll] = useState<string[]>([])
   return (
     <aside className="side roster">
@@ -162,7 +162,7 @@ export function Roster({
           return (
             <div key={a.id} className="agent-branch">
               <div
-                data-lead={a.id === 'polvo'}
+                data-lead={a === agents[0]}
                 className={'agent-row ' + (focus?.kind === 'chat' && focus.id === a.id ? 'chosen' : '')}
               >
                 <button
@@ -175,7 +175,7 @@ export function Roster({
                   title={`${a.name} · ${statusLabels[a.status]}`}
                 >
                   <span className="agent-portrait">
-                    <Avatar agent={a} size={a.id === 'polvo' ? 62 : 40} framed />
+                    <Avatar agent={a} size={a === agents[0] ? 62 : 40} framed />
                     <Status status={a.status} />
                   </span>
                   <span className="agent-copy">
@@ -256,7 +256,6 @@ export function Roster({
 }
 const labels: Record<string, string> = {
   projects: 'Projects',
-  plans: 'Plans',
   wiki: 'Wiki',
   skills: 'Skills',
   agents: 'Agents',

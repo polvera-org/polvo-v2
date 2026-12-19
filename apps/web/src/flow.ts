@@ -3,7 +3,8 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { toString } from 'mdast-util-to-string'
 import type { Doc } from './model'
 
-export const planPath = 'plans/atlas-launch.plan'
+export const previousPlanPath = 'plans/atlas-launch.plan'
+export const planPath = `projects/Atlas/${previousPlanPath}`
 export const launchPlan: Doc = {
   path: planPath,
   text: `# Atlas product launch
@@ -175,7 +176,7 @@ export function launchUpdate(docs: Doc[]) {
   const file = docs.find((d) => d.path === planPath)
   const flow = file && readPlan(file)
   if (!flow || 'error' in flow)
-    return 'I can’t read the launch flow. Check the polvo:flow block in plans/atlas-launch.plan.'
+    return `I can’t read the launch flow. Check the polvo:flow block in ${planPath}.`
   const running = flow.tasks.filter((t) => t.state === 'Running').map((t) => t.title)
   return (
     `${flow.tasks.filter((t) => t.state === 'Done').length} of ${flow.tasks.length} steps complete.` +

@@ -31,7 +31,8 @@ export function Avatar({
   const shape = shapeOf(agent)
   const px = framed ? Math.round(size * 0.79) : size
   useLayoutEffect(() => {
-    const el = box.current!
+    const el = box.current
+    if (!el) return
     const spec = { ...silhouetteSpecForSeed(agent.id), shape }
     el.style.setProperty(`--polvo-char-sil-${spec.color}`, agent.color)
     if (size < 32) {
@@ -44,7 +45,19 @@ export function Avatar({
       pointer?.dispose()
       handle.dispose()
     }
-  }, [agent.id, agent.color, shape, px, size])
+  }, [agent.id, agent.color, agent.avatar, shape, px, size])
+  if (agent.avatar)
+    return (
+      <img
+        className="agent-avatar"
+        alt=""
+        draggable={false}
+        src={agent.avatar}
+        width={size}
+        height={size}
+        style={{ borderRadius: '50%', objectFit: 'cover', flex: 'none' }}
+      />
+    )
   return (
     <span
       aria-hidden="true"

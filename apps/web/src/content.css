@@ -222,11 +222,9 @@
   align-items: center;
   min-width: 0;
 }
-.pv-content .pv-content-model select {
-  width: 100%;
+.pv-content .pv-content-model .search-trigger {
   max-width: 185px;
-  appearance: none;
-  padding: 5px 22px 5px 8px;
+  padding: 5px 8px;
   background: var(--bg);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -235,12 +233,6 @@
   font-size: 11px;
   text-overflow: ellipsis;
   cursor: pointer;
-}
-.pv-content .pv-content-model svg {
-  position: absolute;
-  right: 7px;
-  color: var(--muted);
-  pointer-events: none;
 }
 .pv-content .pv-content-compose-caption {
   margin: 5px 0 0;
