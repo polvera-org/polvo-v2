@@ -1,5 +1,5 @@
 import type { PlanNodeSnapshot, PlanRunSnapshot } from '../../api/planTypes'
-import type { Flow, State, Task } from './flow'
+import { phases, type Flow, type State, type Task } from './flow'
 
 export function planPercent(done: number, total: number): number {
   if (total <= 0) return 0
@@ -50,27 +50,58 @@ export function applySnapshotToFlow(
   flow: Flow,
   snapshot: PlanRunSnapshot,
   sourcePath: string,
-  sourceRevision?: string,
+  _sourceRevision?: string,
 ): Flow {
   if (snapshot.source_path !== sourcePath) return flow
-  if (sourceRevision && snapshot.source_revision !== sourceRevision) return flow
-  const byId = new Map(snapshot.nodes.map((node) => [node.node_id, node]))
+  return flowFromSnapshot(snapshot, flow.title)
+}
+
+export function flowFromSnapshot(snapshot: PlanRunSnapshot, title = snapshot.title ?? 'Plan'): Flow {
   return {
-    ...flow,
+    title,
     runId: snapshot.plan_run_id,
     graphRevision: snapshot.graph_revision,
     status: snapshot.status,
-    tasks: flow.tasks.map((task) => overlayTask(task, byId.get(task.id))),
+    tasks: rankSnapshotTasks(snapshot.nodes.map(taskFromNode)),
   }
 }
 
-function overlayTask(task: Task, node: PlanNodeSnapshot | undefined): Task {
-  if (!node) return { ...task, state: 'Waiting' }
+function taskFromNode(node: PlanNodeSnapshot): Task {
+  const phase = phases.includes(node.phase as Task['phase'])
+    ? (node.phase as Task['phase'])
+    : 'build'
   return {
-    ...task,
+    id: node.node_id,
+    title: node.title,
+    phase,
+    agent: node.agent_id,
+    depends_on: node.depends_on,
+    detail: node.detail,
+    artifact: node.artifact,
+    rank: 0,
     state: viewerStateFromNode(node),
     thread: node.child_thread_id,
   }
+}
+
+function rankSnapshotTasks(tasks: Task[]): Task[] {
+  const pending = new Map(tasks.map((task) => [task.id, task]))
+  const ranked = new Map<string, Task>()
+  while (pending.size) {
+    const before = pending.size
+    for (const [id, task] of pending) {
+      const parents = task.depends_on.map((dep) => ranked.get(dep))
+      if (!parents.every((parent): parent is Task => !!parent)) continue
+      const rank = 1 + Math.max(-1, ...parents.map((parent) => parent.rank))
+      ranked.set(id, { ...task, rank })
+      pending.delete(id)
+    }
+    if (before === pending.size) {
+      for (const task of pending.values()) ranked.set(task.id, task)
+      break
+    }
+  }
+  return [...ranked.values()]
 }
 
 export function flowPercent(flow: Flow): number {

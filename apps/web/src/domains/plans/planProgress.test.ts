@@ -3,6 +3,7 @@ import type { PlanRunSnapshot } from '../../api/planTypes'
 import type { Flow } from './flow'
 import {
   applySnapshotToFlow,
+  flowFromSnapshot,
   flowPercent,
   snapshotPercent,
   viewerStateFromNode,
@@ -103,17 +104,40 @@ describe('plan snapshot mapping', () => {
     expect(snapshotPercent(snapshot())).toBe(50)
   })
 
-  it('does not overlay a snapshot from another revision or path', () => {
+  it('keeps the live run graph even if the file revision moved', () => {
     expect(
       applySnapshotToFlow(flow, snapshot(), 'projects/Atlas/plans/launch.plan', 'rev-b').tasks.map(
         (t) => t.state,
       ),
-    ).toEqual(['Waiting', 'Waiting'])
+    ).toEqual(['Done', 'Running'])
     expect(
       applySnapshotToFlow(flow, snapshot(), 'projects/Other/plans/launch.plan', 'rev-a').tasks.map(
         (t) => t.state,
       ),
     ).toEqual(['Waiting', 'Waiting'])
+  })
+
+  it('renders nodes added by a live graph revision', () => {
+    const revised = snapshot({
+      graph_revision: 2,
+      nodes: [
+        ...snapshot().nodes,
+        {
+          node_id: 'diagnose',
+          phase: 'review',
+          agent_id: 'polvo',
+          title: 'Diagnose',
+          depends_on: ['scope'],
+          state: 'ready',
+          depth: 1,
+          ancestry: [],
+        },
+      ],
+    })
+    const mapped = flowFromSnapshot(revised, 'Launch')
+    expect(mapped.graphRevision).toBe(2)
+    expect(mapped.tasks.map((t) => t.id)).toEqual(['scope', 'build', 'diagnose'])
+    expect(mapped.tasks.find((t) => t.id === 'diagnose')?.rank).toBe(1)
   })
 
   it('overlays by path when the file revision is not loaded yet', () => {

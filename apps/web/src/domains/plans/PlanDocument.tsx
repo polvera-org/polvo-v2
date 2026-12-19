@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import type { PlanRunSnapshot } from '../../api/planTypes'
 import { planPath, readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
-import { applySnapshotToFlow, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
+import { flowFromSnapshot, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
 import { PlanViewContext, planMarkdownComponents } from './planMarkdown'
 
@@ -26,10 +26,11 @@ function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   return useMemo(() => {
     if (!/\.plan$/i.test(doc.path)) return null
     const parsed = readPlan(doc, !live && doc.path === planPath)
-    if ('error' in parsed || !live) return parsed
+    if (!live) return parsed
     const snapshot = latestRunForPath(runs, doc.path)
     if (!snapshot) return parsed
-    return applySnapshotToFlow(parsed, snapshot, doc.path, doc.revision)
+    const title = 'error' in parsed ? (snapshot.title ?? doc.path) : parsed.title
+    return flowFromSnapshot(snapshot, title)
   }, [doc, live, runs])
 }
 
