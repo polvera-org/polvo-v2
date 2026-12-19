@@ -2,24 +2,21 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   ArrowUpIcon,
-  ArrowUpRightIcon,
   CaretDownIcon,
-  CheckIcon,
   CircleNotchIcon,
-  ClockIcon,
   CodeIcon,
   EyeIcon,
   FileTextIcon,
-  ListChecksIcon,
   PaperclipIcon,
   PencilSimpleIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import ReactMarkdown from 'react-markdown'
 import { Avatar } from './Avatar'
 import { SpacePrefix, type Agent, type Doc, type Item } from './model'
 import { sampleChat, sessionKey, type Chat } from './chats'
 import './content.css'
+import { PlanAttachment, MarkdownDocument } from './PlanDocument'
+import { planPath, launchUpdate } from './flow'
 
 type ContentProps = {
   record: (chat: Chat, createOnly?: boolean) => void
@@ -29,16 +26,16 @@ type ContentProps = {
   agents: Agent[]
   docs: Doc[]
   save: (path: string, text: string) => void
-  open: (item: Item, split?: boolean) => void
+  open: (item: Item, split?: boolean, keep?: boolean) => void
+  previewPlan: (path: string) => void
 }
 type Message = { id: string; from: 'user' | 'agent'; text: string; files?: string[]; plan?: boolean }
-type Session = { messages: Message[]; draft: string; files: string[]; model: string; progress: number }
+type Session = { messages: Message[]; draft: string; files: string[]; model: string }
 
-const briefPath = 'projects/Atlas/Launch brief.md'
 const conversations = [
   [
     'Can you put together a launch plan for Atlas? I’d like a clear story, a landing page, and a checklist so we know what needs to happen before launch.',
-    'I’ll use the launch brief as our source of truth. Nova has the positioning ready; Milo is turning it into a landing page direction. Ada will take it from there, and I’ll pull the final checklist together.',
+    'Nova’s positioning and Ada’s page shell are ready. Milo is working on the visual design while Ada connects signup. I’ll review them together before writing the launch checklist.',
   ],
   [
     'Ada, can you scope the work for the Atlas landing page?',
@@ -54,36 +51,6 @@ const conversations = [
   ],
 ]
 
-const steps = [
-  {
-    title: 'Define launch positioning',
-    note: 'Audience, core story, and messaging',
-    owner: 2,
-    detail:
-      'The launch brief captures the primary audience, product promise, and proof points for the page and announcement.',
-  },
-  {
-    title: 'Design the landing page',
-    note: 'Page structure and visual direction',
-    owner: 3,
-    detail:
-      'Review the headline, product screenshot, and primary call to action before handing the design to engineering.',
-  },
-  {
-    title: 'Build the launch page',
-    note: 'Responsive build and signup flow',
-    owner: 1,
-    detail:
-      'Build from Milo’s design, then verify the signup flow and check the page on mobile and desktop.',
-  },
-  {
-    title: 'Finalize launch checklist',
-    note: 'Owners, timing, and final review',
-    owner: 0,
-    detail: 'Confirm who owns publishing, communications, and the go/no-go decision.',
-  },
-]
-
 function readSession(
   key: string,
   agent: Agent,
@@ -91,7 +58,7 @@ function readSession(
   paneKey: string,
   demoSpace: boolean,
 ): Session {
-  const blank: Session = { messages: [], draft: '', files: [], model: agent.model, progress: 1 }
+  const blank: Session = { messages: [], draft: '', files: [], model: agent.model }
   try {
     const raw = localStorage.getItem(key)
     if (raw) return { ...blank, ...(JSON.parse(raw) as Session) }
@@ -112,17 +79,12 @@ function readSession(
   return blank
 }
 
-function mockReply(message: Message, index: number, progress?: number) {
+function mockReply(message: Message, index: number, planDocs?: Doc[]) {
   const text = message.text.toLowerCase()
   if (message.files?.length)
     return `I’ve noted ${message.files.join(', ')} for this conversation. Attachments in this mockup are tracked by name only, so paste any excerpt you’d like me to work with.`
   if (/status|progress|update/.test(text)) {
-    if (progress === undefined)
-      return 'The Atlas launch brief is our reference for scope and handoffs. Which deliverable would you like an update on?'
-    const running = steps[progress]
-    return running
-      ? `${progress} of ${steps.length} launch steps are complete. “${running.title}” is in progress. You can open that step to see what the handoff needs.`
-      : 'All four launch steps are complete. The brief and final checklist are ready for the go/no-go review.'
+    return planDocs ? launchUpdate(planDocs) : 'Which deliverable would you like an update on?'
   }
   if (/brief|file|doc/.test(text))
     return 'The Atlas launch brief is the source of truth for audience, messaging, and scope. Tell me which section you’d like to refine.'
@@ -145,7 +107,15 @@ export function Content(props: ContentProps) {
   if (item.kind === 'file') {
     const doc = docs.find(({ path }) => path === item.id)
     return doc ? (
-      <FileView key={key} doc={doc} save={save} header={header} />
+      <FileView
+        key={key}
+        doc={doc}
+        save={save}
+        header={header}
+        agents={agents}
+        open={open}
+        docs={docs}
+      />
     ) : (
       <section className="pv-content">
         {header()}
@@ -168,7 +138,7 @@ export function Content(props: ContentProps) {
       agent={agent}
       agents={agents}
       docs={docs}
-      open={open}
+      previewPlan={props.previewPlan}
     />
   ) : (
     <section className="pv-content">
@@ -185,9 +155,9 @@ function ChatView({
   agent,
   agents,
   docs,
-  open,
+  previewPlan,
   header,
-}: Pick<ContentProps, 'paneKey' | 'agents' | 'docs' | 'open' | 'header' | 'record'> & {
+}: Pick<ContentProps, 'paneKey' | 'agents' | 'docs' | 'previewPlan' | 'header' | 'record'> & {
   storageKey: string
   agent: Agent
 }) {
@@ -200,15 +170,14 @@ function ChatView({
     if (paneKey.startsWith('new-'))
       record({ agent: agent.id, thread: paneKey, title: 'New chat', updated: Date.now() }, true)
   }, [record, paneKey, agent.id])
-  const [expanded, setExpanded] = useState<number | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const upload = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const previousMessages = useRef(session.messages)
-  const { messages, draft, files, model, progress } = session
+  const { messages, draft, files, model } = session
   const last = messages.at(-1)
   const thinking = last?.from === 'user'
-  const brief = docs.find(({ path }) => path === briefPath) ?? docs[0]
+  const plan = docs.find((d) => d.path === planPath)
 
   useEffect(() => {
     try {
@@ -223,17 +192,17 @@ function ChatView({
     const timer = window.setTimeout(() => {
       setSession((current) => {
         if (current.messages.at(-1)?.id !== last.id) return current
-        const progress = current.messages.some((message) => message.plan) ? current.progress : undefined
+        const planDocs = current.messages.some((message) => message.plan) ? docs : undefined
         const reply: Message = {
           id: `${last.id}-reply`,
           from: 'agent',
-          text: mockReply(last, agentIndex, progress),
+          text: mockReply(last, agentIndex, planDocs),
         }
         return { ...current, messages: [...current.messages, reply] }
       })
     }, 850)
     return () => window.clearTimeout(timer)
-  }, [agentIndex, last])
+  }, [agentIndex, last, docs])
 
   useEffect(() => {
     if (previousMessages.current !== messages && scroll.current)
@@ -303,106 +272,10 @@ function ChatView({
                   <Avatar agent={agent} size={28} />
                   <div className="pv-content-agent-copy">
                     <div className="pv-content-byline">{agent.name}</div>
-                    <p>{message.text}</p>
-                    {message.plan && (
-                      <div className="pv-content-plan">
-                        <div className="pv-content-plan-head">
-                          <span className="pv-content-plan-icon">
-                            <ListChecksIcon size={18} />
-                          </span>
-                          <div className="pv-content-plan-title">
-                            <span>WORK PLAN</span>
-                            <h3>Atlas product launch</h3>
-                          </div>
-                          <span className="pv-content-plan-count">
-                            {progress} of {steps.length} done
-                          </span>
-                        </div>
-                        <div
-                          className="pv-content-progress"
-                          role="progressbar"
-                          aria-label="Launch plan completion"
-                          aria-valuemin={0}
-                          aria-valuemax={steps.length}
-                          aria-valuenow={progress}
-                        >
-                          <span style={{ width: `${(100 * progress) / steps.length}%` }} />
-                        </div>
-                        <div className="pv-content-steps">
-                          {steps.map((step, index) => {
-                            const owner = agents[step.owner]
-                            const done = index < progress
-                            const active = index === progress
-                            const isExpanded = expanded === index
-                            return (
-                              <div className="pv-content-step" key={step.title}>
-                                <button
-                                  type="button"
-                                  className="pv-content-step-row"
-                                  aria-expanded={isExpanded}
-                                  onClick={() => setExpanded(isExpanded ? null : index)}
-                                >
-                                  <span
-                                    className={`pv-content-step-icon${done ? ' is-done' : active ? ' is-running' : ''}`}
-                                  >
-                                    {done ? (
-                                      <CheckIcon size={12} weight="bold" />
-                                    ) : active ? (
-                                      <CircleNotchIcon size={12} weight="bold" />
-                                    ) : (
-                                      <ClockIcon size={12} />
-                                    )}
-                                  </span>
-                                  <span className="pv-content-step-copy">
-                                    <strong>{step.title}</strong>
-                                    <small>{step.note}</small>
-                                  </span>
-                                  {owner && (
-                                    <span className="pv-content-step-owner" title={owner.name}>
-                                      <Avatar agent={owner} size={19} />
-                                      <span>{owner.name}</span>
-                                    </span>
-                                  )}
-                                  <span
-                                    className={`pv-content-step-status${done ? ' is-done' : active ? ' is-running' : ''}`}
-                                  >
-                                    {done ? 'Done' : active ? 'Running' : 'Queued'}
-                                  </span>
-                                  <CaretDownIcon className="pv-content-step-caret" size={11} />
-                                </button>
-                                {isExpanded && (
-                                  <div className="pv-content-step-detail">
-                                    <p>{step.detail}</p>
-                                    {active && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSession((current) => ({
-                                            ...current,
-                                            progress: Math.min(index + 1, steps.length),
-                                          }))
-                                          setExpanded(null)
-                                        }}
-                                      >
-                                        <CheckIcon size={13} /> Mark complete
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            )
-                          })}
-                        </div>
-                        {brief && (
-                          <div className="pv-content-plan-foot">
-                            <button type="button" onClick={() => open({ kind: 'file', id: brief.path })}>
-                              <FileTextIcon size={14} /> {brief.path.split('/').at(-1)}{' '}
-                              <ArrowUpRightIcon size={11} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    <p>
+                      {message.plan && message.id === 'intro-agent' ? conversations[0][1] : message.text}
+                    </p>
+                    {message.plan && plan && <PlanAttachment doc={plan} preview={previewPlan} />}
                   </div>
                 </div>
               ),
@@ -514,11 +387,10 @@ function FileView({
   doc,
   save,
   header,
-}: {
-  doc: Doc
-  save: ContentProps['save']
-  header: ContentProps['header']
-}) {
+  agents,
+  docs,
+  open,
+}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & { doc: Doc }) {
   const draftKey = `${useContext(SpacePrefix)}polvo:file-draft:${doc.path}`
   const [working, setWorking] = useState<string | null>(() => sessionStorage.getItem(draftKey))
   const [mode, setMode] = useState<'preview' | 'raw'>('preview')
@@ -623,8 +495,8 @@ function FileView({
           <article className="pv-content-markdown">
             {!text.trim() ? (
               <p className="pv-content-md-empty">This file is empty. Choose Edit to start writing.</p>
-            ) : mode === 'preview' && /\.(?:md|markdown)$/i.test(doc.path) ? (
-              <ReactMarkdown>{text}</ReactMarkdown>
+            ) : mode === 'preview' && /\.(?:md|markdown|plan)$/i.test(doc.path) ? (
+              <MarkdownDocument doc={doc} agents={agents} docs={docs} open={open} />
             ) : (
               <pre>
                 <code>{text}</code>

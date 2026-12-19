@@ -6,6 +6,7 @@ Atlas Studio is an example space already working on a launch, not the first-run 
 
 - Click an agent or file to preview it in the reusable italic tab. Double-click the item or its tab to keep it. The + menu offers the five most recent items and global search. Use the space dropdown to create or switch browser-local spaces.
 - Expand an agent with its caret to see up to five recent conversations. **Show more** reveals older threads; **Show less** returns to the latest five. Use the three-dot menu to start a chat or edit the agent.
+- In Polvo’s Atlas launch chat, choose **Preview plan** to open `plans/atlas-launch.plan` beside the chat or in a tab when space is tight. Inspect a node for dependencies, files and agent chat. Raw shows the entire Markdown document, including the `polvo:flow` YAML block and Mermaid diagram. Edit and save to redraw it. Execution is simulated; editing does not run agents.
 - Drag chats, files and agents into a pane or Shift-click to split. Drag tabs to reorder. Drag a split pane's header to an edge to move it, the middle to swap, or the tab bar to detach it.
 - Use the tab actions menu or right-click a tab to group, rename or split. Drag a divider to resize; double-click to reset.
 - Search with Cmd/Ctrl+K. Edit Markdown and save with Cmd/Ctrl+S. Try changing Polvo’s color in Settings, or adjust the example subscription fee and check Overview.

@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   CaretDownIcon,
@@ -22,6 +30,7 @@ import { Files, Roster, RailButton } from './Sidebars'
 import { Overview } from './Overview'
 import { Workspace } from './Workspace'
 import { Content } from './Content'
+import { launchPlan } from './flow'
 import { useChats } from './chats'
 
 function TeamFolderIcon({ size, weight }: { size: number; weight: string }) {
@@ -113,11 +122,18 @@ function SpaceApp({
       ),
     [savedAgents, demo],
   )
-  const [files, setFiles] = useStored(
+  const [storedFiles, setFiles] = useStored(
     'files',
     demo
       ? fileSeed
       : [{ path: 'wiki/Index.md', text: `# ${space}\n\nShared knowledge for this space.` }],
+  )
+  const files = useMemo(
+    () =>
+      demo && !storedFiles.some((d) => d.path === launchPlan.path)
+        ? [...storedFiles, launchPlan]
+        : storedFiles,
+    [demo, storedFiles],
   )
   const [fee, setFee] = useStored('fee', demo ? 20 : 0)
   const [page, setPage] = useState<Page>('Workspace')
@@ -155,7 +171,7 @@ function SpaceApp({
   const save = (path: string, text: string) => {
     const agent = agents.find((a) => path === `agents/${a.id}/SOUL.md`)
     if (agent) update({ ...agent, soul: text })
-    else setFiles((prev) => prev.map((d) => (d.path === path ? { path, text } : d)))
+    else setFiles(files.map((d) => (d.path === path ? { path, text } : d)))
   }
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -180,19 +196,22 @@ function SpaceApp({
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   }, [])
-  const go = (page: Page) => {
+  const go = useCallback((page: Page) => {
     setPage(page)
     toggle(null)
-  }
-  function open(item: Item, split = false, keep = false, fresh = false) {
-    go('Workspace')
-    send((prev) => ({
-      item,
-      seq: (prev?.seq ?? 0) + 1,
-      mode: fresh ? 'new' : split ? 'split' : keep ? 'keep' : 'open',
-    }))
-    setDrawer(null)
-  }
+  }, [])
+  const open = useCallback(
+    (item: Item, split = false, keep = false, fresh = false) => {
+      go('Workspace')
+      send((prev) => ({
+        item,
+        seq: (prev?.seq ?? 0) + 1,
+        mode: fresh ? 'new' : split ? 'split' : keep ? 'keep' : 'open',
+      }))
+      setDrawer(null)
+    },
+    [go],
+  )
   function resize(e: PointerEvent<HTMLDivElement>, side: 'left' | 'right') {
     e.currentTarget.setPointerCapture(e.pointerId)
     const x = e.clientX,
@@ -210,9 +229,11 @@ function SpaceApp({
     }
   }
   const clean = value.trim()
-  const path = /^(projects|wiki|skills)\//.test(clean)
+  const path = /^(projects|wiki|skills|plans)\//.test(clean)
     ? clean
-    : `projects/${demo ? 'Atlas/' : ''}${clean}`
+    : /\.plan$/i.test(clean)
+      ? `plans/${clean}`
+      : `projects/${demo ? 'Atlas/' : ''}${clean}`
   const duplicateSpace = spaces.some((s) => s.name.toLowerCase() === clean.toLowerCase())
   const validPath =
     !path.split('/').some((p) => !p || p === '.' || p === '..') &&
@@ -379,8 +400,9 @@ function SpaceApp({
                   </RailButton>
                 )
               }
-              renderItem={(item, key, header) => (
+              renderItem={(item, key, header, previewPlan) => (
                 <Content
+                  previewPlan={previewPlan}
                   item={item}
                   paneKey={key}
                   record={record}

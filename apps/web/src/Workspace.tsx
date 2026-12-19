@@ -7,6 +7,7 @@ import {
   DotsSixVerticalIcon,
   FileTextIcon,
   FolderOpenIcon,
+  GraphIcon,
   PlusIcon,
   RowsIcon,
   MagnifyingGlassIcon,
@@ -17,7 +18,9 @@ import { SpacePrefix, useStored, type Agent, type Doc, type Item } from './model
 import { legacyMain, sessionKey, type Chat } from './chats'
 import './workspace.css'
 
-type Mode = 'open' | 'keep' | 'split' | 'new'
+type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
+const maxPanes = 8
+const minPreviewPaneWidth = 320
 type Props = {
   chats: Chat[]
   compact: boolean
@@ -28,7 +31,12 @@ type Props = {
   browseFiles: () => void
   leftEdge: ReactNode
   rightEdge: ReactNode
-  renderItem: (item: Item, key: string, header: (tools?: ReactNode) => ReactNode) => ReactNode
+  renderItem: (
+    item: Item,
+    key: string,
+    header: (tools?: ReactNode) => ReactNode,
+    previewPlan: (path: string) => void,
+  ) => ReactNode
   onFocus: (item: Item | null) => void
 }
 type Leaf = { id: string; item: Item }
@@ -144,14 +152,14 @@ function split(
 }
 function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)
-  if (mode === 'open' || mode === 'keep') {
+  if (mode === 'open' || mode === 'keep' || mode === 'beside') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
       const hit = [focused(tab), ...leaves(tab.root)].find(
         (p) => sameItem(p.item, item) && (p.item.thread ?? 'main') === (item.thread ?? 'main'),
       )
       if (hit)
-        return select(s, { ...tab, preview: mode === 'keep' ? false : tab.preview, focus: hit.id })
+        return select(s, { ...tab, preview: mode === 'open' ? tab.preview : false, focus: hit.id })
     }
     if (mode === 'open') {
       // Reuse a single slot, not the pane's conversation identity.
@@ -162,7 +170,7 @@ function open(s: Layout, item: Item, mode: Mode): Layout {
         : insert(s, { ...tabFor(root), preview: true })
     }
   }
-  return mode === 'split' && active
+  return (mode === 'split' || mode === 'beside') && active && leaves(active.root).length < maxPanes
     ? split(s, active, focused(active), leaf(item), 'right')
     : insert(s, tabFor(leaf(item, mode === 'new')))
 }
@@ -321,6 +329,7 @@ export function Workspace({
   }
   function icon(i: Item) {
     const a = agent(i)
+    if (i.kind === 'file' && /\.plan$/i.test(i.id)) return <GraphIcon size={17} color="var(--accent)" />
     return a ? <Avatar agent={a} size={21} /> : <FileTextIcon size={17} color="var(--accent)" />
   }
   useLayoutEffect(() => {
@@ -651,11 +660,23 @@ export function Workspace({
     )
   }
   // Flatten the split tree into keyed siblings so resizing, splitting and swapping preserve live views.
+  const stageRef = useRef<HTMLDivElement>(null)
   const stage: ReactNode[] = []
   function place(t: Tab, n: Tree, x = 0, y = 0, w = 100, h = 100) {
     const style = { left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` }
     if ('item' in n) {
       const selected = t.focus === n.id
+      const previewPlan = (path: string) => {
+        const paneWidth = ((stageRef.current?.clientWidth ?? 0) * w) / 100
+        const beside = !compact && paneWidth >= 2 * minPreviewPaneWidth
+        set(
+          open(
+            select(state, { ...t, focus: n.id }),
+            { kind: 'file', id: path },
+            beside ? 'beside' : 'keep',
+          ),
+        )
+      }
       const activate = () => {
         if (!selected) set(select(state, { ...t, focus: n.id }))
       }
@@ -680,51 +701,56 @@ export function Workspace({
           }}
           onDrop={(e) => dropPane(e, t, n)}
         >
-          {renderItem(n.item, n.id, (tools) => (
-            <header
-              className="pw-handle"
-              draggable={'a' in t.root}
-              onDragStart={(e) => e.dataTransfer.setData(paneDrag, n.id)}
-            >
-              {'a' in t.root && <DotsSixVerticalIcon size={15} aria-label="Drag pane" />}
-              <span title={n.item.kind === 'file' ? n.item.id : label(n.item)}>{label(n.item)}</span>
-              {tools}
-              {compact && 'a' in t.root && (
-                <button
-                  aria-label="Next pane"
-                  onClick={() => {
-                    const list = leaves(t.root)
-                    set(select(state, { ...t, focus: list[(list.indexOf(n) + 1) % list.length].id }))
-                  }}
-                >
-                  Next
-                </button>
-              )}
-              <button
-                title="Split right"
-                aria-label="Split right"
-                onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'right'))}
+          {renderItem(
+            n.item,
+            n.id,
+            (tools) => (
+              <header
+                className="pw-handle"
+                draggable={'a' in t.root}
+                onDragStart={(e) => e.dataTransfer.setData(paneDrag, n.id)}
               >
-                <ColumnsIcon size={15} />
-              </button>
-              <button
-                title="Split down"
-                aria-label="Split down"
-                onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'bottom'))}
-              >
-                <RowsIcon size={15} />
-              </button>
-              {'a' in t.root && (
+                {'a' in t.root && <DotsSixVerticalIcon size={15} aria-label="Drag pane" />}
+                <span title={n.item.kind === 'file' ? n.item.id : label(n.item)}>{label(n.item)}</span>
+                {tools}
+                {compact && 'a' in t.root && (
+                  <button
+                    aria-label="Next pane"
+                    onClick={() => {
+                      const list = leaves(t.root)
+                      set(select(state, { ...t, focus: list[(list.indexOf(n) + 1) % list.length].id }))
+                    }}
+                  >
+                    Next
+                  </button>
+                )}
                 <button
-                  aria-label="Close pane"
-                  title="Close pane"
-                  onClick={() => set(remove(state, t, n))}
+                  title="Split right"
+                  aria-label="Split right"
+                  onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'right'))}
                 >
-                  <XIcon size={13} />
+                  <ColumnsIcon size={15} />
                 </button>
-              )}
-            </header>
-          ))}
+                <button
+                  title="Split down"
+                  aria-label="Split down"
+                  onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'bottom'))}
+                >
+                  <RowsIcon size={15} />
+                </button>
+                {'a' in t.root && (
+                  <button
+                    aria-label="Close pane"
+                    title="Close pane"
+                    onClick={() => set(remove(state, t, n))}
+                  >
+                    <XIcon size={13} />
+                  </button>
+                )}
+              </header>
+            ),
+            previewPlan,
+          )}
         </section>,
       )
       return
@@ -819,6 +845,7 @@ export function Workspace({
         </div>
       </div>
       <div
+        ref={stageRef}
         className="pw-stage"
         role="tabpanel"
         aria-label={active?.title || (focus ? label(focus.item) : 'Empty workspace')}

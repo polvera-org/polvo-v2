@@ -14,6 +14,31 @@
 
 ## 6.2 Spawn only
 
+- [ ] Author one portable `plans/<slug>.plan` file per plan. It is UTF-8 Markdown: H1 title, executive summary, execution flow, then details, technical specifications, optional Mermaid diagrams and acceptance criteria. No companion YAML, opaque package or embedded runtime state. A minimal example:
+
+````markdown
+# Atlas product launch
+
+## Executive summary
+Build the page and signup flow in parallel, then verify the combined result.
+
+## Execution flow
+```polvo:flow
+version: 1
+steps:
+  - { id: scope, phase: plan, agent: polvo, title: Define scope, depends_on: [] }
+  - { id: design, phase: build, agent: milo, title: Design page, depends_on: [scope] }
+  - { id: signup, phase: build, agent: ada, title: Connect signup, depends_on: [scope] }
+  - { id: verify, phase: review, agent: polvo, title: Verify launch, depends_on: [design, signup] }
+  - { id: handoff, phase: document, agent: polvo, title: Record handoff, depends_on: [verify] }
+```
+
+## Acceptance criteria
+The same signup works on desktop and mobile.
+````
+
+- [ ] Parse Markdown structurally in Rust. Require exactly one top-level `polvo:flow` fenced block; reject malformed YAML, unknown versions, duplicate keys or IDs, invalid phases, missing references, cycles and oversized input. Step IDs and agent IDs are stable, not display names. Optional `detail` and `artifact` give instructions and a space-relative evidence link. Treat the file as data: opening, cloning or editing cannot dispatch agents or grant access. Test the same valid and invalid fixtures in the viewer and Rust parser.
+- [ ] Plan, Build, Review and Document label work; they are not implicit barriers. `depends_on` describes work dependencies, not the delegation hierarchy. A step waits for **all** required predecessors. Independent branches can run together subject to worker and resource limits. The same agent may own multiple steps. Pin the source revision at dispatch; map runtime events to plan revision, step ID and attempt locally. File edits never rewrite running attempts; apply validated revisions through §6.3.
 - [ ] Polvo submits a goal and finite nodes: ID, agent, task, expected evidence, projects, access mode and dependencies. Single delegation is a one-node plan. Return durable handles immediately, never a synchronous agent answer masquerading as a tool result.
 - [ ] Represent arbitrary configured delegation edges from the outset. Initially only Polvo dispatches; a worker can request assistance through Polvo. Store root, parent, ancestry and depth. Later enable bounded nesting (candidate: Polvo depth 0, child 1, grandchild 2) with ancestry cycle checks and a shared concurrency budget. Do not advertise nested execution before it ships.
 - [ ] Validate IDs, targets, allowed edges, resources, size and acyclicity before scheduling. Give each child an independent thread, snapshot, journal, sandbox, usage and cancellation. Pass the task, dependency summaries and artifacts, not parent credentials, mounts or full history. Use the child’s own assignments.
@@ -41,7 +66,7 @@
 
 ## 6.5 Visible in the conversation
 
-- [ ] Reuse the children strip and a compact plan card: goal, progress, agent characters, current task, dependencies and outcomes. Expand for revision history, evidence, stop/retry and child links. Open a child in a split and jump back. No new destination.
+- [ ] Update the [phase 3 attachment and document viewer](initial-plan-phase-3.md) from the same run snapshot. Show completed steps / total as a percentage, never infer completion from elapsed time. In the document, render phase labels, agent characters, branches, joins and step states. Distinguish waiting on dependencies from awaiting user input. Collapse completed phases and respect reduced motion. Inspect instructions, prerequisites, evidence and the actual delegated conversation for an attempt. Support revision history, stop/retry and child splits. No manual completion checkboxes or new destination.
 - [ ] Resume Polvo with results, verify the actual outcome against the user’s request, update the shared wiki where useful and report what changed, what was published and what remains unresolved. A failed dependency or missing verification cannot be presented as success.
 
 **Exit demo:** investigate → (fix ∥ document) → verify → integrate. Force a failure and watch Polvo revise the DAG and recover without asking again. Inspect a child proposal, Git history and usage. Repeat with the browser closed and another graph running.

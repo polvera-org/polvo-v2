@@ -12,6 +12,7 @@ agents/polvo/MEMORY.md      # short index and durable facts
 agents/polvo/memory/*.md    # linked personal notes
 skills/<id>/SKILL.md        # optional sibling resources
 wiki/index.md               # shared knowledge entry point
+plans/<slug>.plan           # Markdown + versioned polvo:flow YAML; no live run state
 projects/<id>.yaml          # portable description, optional safe remote, never local path
 ```
 

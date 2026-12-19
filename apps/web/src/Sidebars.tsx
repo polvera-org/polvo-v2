@@ -7,6 +7,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   GitBranchIcon,
+  GraphIcon,
   PlusIcon,
   ChatCircleIcon,
   HouseIcon,
@@ -255,6 +256,7 @@ export function Roster({
 }
 const labels: Record<string, string> = {
   projects: 'Projects',
+  plans: 'Plans',
   wiki: 'Wiki',
   skills: 'Skills',
   agents: 'Agents',
@@ -289,9 +291,11 @@ export function Files({
         ? opened
           ? FolderOpenIcon
           : FolderIcon
-        : path.endsWith('.md')
-          ? FileTextIcon
-          : FileCodeIcon
+        : /\.plan$/i.test(path)
+          ? GraphIcon
+          : path.endsWith('.md')
+            ? FileTextIcon
+            : FileCodeIcon
       const item: Item = { kind: 'file', id: path }
       return (
         <div key={path}>
