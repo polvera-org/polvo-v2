@@ -5,6 +5,7 @@ import {
   listLiveDocs,
   mergeDoc,
   readLiveDoc,
+  retainLoadedDocs,
   saveLiveDoc,
   type FileSaveUiResult,
 } from '../domains/workspace/liveSpaceFiles'
@@ -32,7 +33,7 @@ export function useLiveSpaceModels(current: string) {
       }
       if (live.gitSpace || live.detail) {
         const listed = await listLiveDocs(spaceId)
-        setFiles(listed)
+        setFiles((prev) => retainLoadedDocs(prev, listed))
       } else {
         setFiles([])
       }

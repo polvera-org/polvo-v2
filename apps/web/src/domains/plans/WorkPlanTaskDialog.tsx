@@ -81,11 +81,17 @@ export function WorkPlanTaskDialog({
                   type="button"
                   onClick={() => {
                     dialog.current?.close()
-                    open({ kind: 'chat', id: agent.id }, false, true)
+                    open(
+                      selected.thread
+                        ? { kind: 'chat', id: selected.agent, thread: selected.thread }
+                        : { kind: 'chat', id: agent.id },
+                      Boolean(selected.thread),
+                      true,
+                    )
                   }}
                 >
                   <ChatCircleIcon size={15} />
-                  Chat with {agent.name}
+                  {selected.thread ? 'Open conversation' : `Chat with ${agent.name}`}
                 </button>
               )}
             </footer>

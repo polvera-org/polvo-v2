@@ -56,6 +56,7 @@ function snapshot(partial?: Partial<PlanRunSnapshot>): PlanRunSnapshot {
         title: 'Different title',
         depends_on: [],
         state: 'succeeded',
+        child_thread_id: 'thread_scope',
         depth: 1,
         ancestry: [],
       },
@@ -66,6 +67,7 @@ function snapshot(partial?: Partial<PlanRunSnapshot>): PlanRunSnapshot {
         title: 'Build',
         depends_on: ['scope'],
         state: 'running',
+        child_thread_id: 'thread_build',
         depth: 1,
         ancestry: [],
       },
@@ -94,6 +96,7 @@ describe('plan snapshot mapping', () => {
       'rev-a',
     )
     expect(mapped.tasks.map((t) => t.state)).toEqual(['Done', 'Running'])
+    expect(mapped.tasks.map((t) => t.thread)).toEqual(['thread_scope', 'thread_build'])
     expect(flowPercent(mapped)).toBe(50)
     expect(snapshotPercent(snapshot())).toBe(50)
   })

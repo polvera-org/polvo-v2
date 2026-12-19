@@ -35,10 +35,15 @@ export function PlanRunsProvider({ children }: { children: ReactNode }) {
     try {
       const listed = await listPlanRuns(spaceId)
       setRuns(listed.runs)
+      const known = new Set((backend.space?.threads ?? []).map((thread) => thread.id))
+      const missingChild = listed.runs.some((run) =>
+        run.nodes.some((node) => node.child_thread_id && !known.has(node.child_thread_id)),
+      )
+      if (missingChild) await backend.refresh()
     } catch {
       // Keep the last successful snapshot list if a poll fails.
     }
-  }, [spaceId])
+  }, [backend.refresh, backend.space?.threads, spaceId])
 
   useEffect(() => {
     void refresh()

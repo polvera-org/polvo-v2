@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRightIcon, GraphIcon } from '@phosphor-icons/react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown from 'react-markdown'
 import type { PlanRunSnapshot } from '../../api/planTypes'
-import { planPath, readFlow, readPlan, type Flow } from './flow'
+import { planPath, readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
-import { WorkPlan } from '../plans/WorkPlan'
 import { applySnapshotToFlow, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
+import { PlanViewContext, planMarkdownComponents } from './planMarkdown'
 
 function Progress({ value }: { value: number }) {
   return (
@@ -133,46 +133,19 @@ export function MarkdownDocument({
   open: Open
 }) {
   const plan = usePlanFlow(doc)
-  const components = useMemo<Components>(
-    () => ({
-      h1: ({ children }) => {
-        if (!plan || 'error' in plan) return <h1>{children}</h1>
-        const value = flowPercent(plan)
-        return (
-          <header className="plan-heading">
-            <h1>{children}</h1>
-            <strong>{value}%</strong>
-            <Progress value={value} />
-          </header>
-        )
-      },
-      pre: ({ node, children }) => {
-        const code = node?.children[0]
-        if (code?.type === 'element' && code.tagName === 'code' && code.children[0]?.type === 'text') {
-          const source = code.children[0].value
-          const classes = code.properties.className
-          if (Array.isArray(classes)) {
-            if (classes.includes('language-mermaid')) return <Mermaid key={source} source={source} />
-            if (classes.includes('language-polvo:flow')) {
-              const flow = plan ?? readFlow(source, 'Execution flow')
-              if ('error' in flow) return plan ? null : <p className="flow-error">{flow.error}</p>
-              return <WorkPlan key={source} {...flow} docs={docs} agents={agents} open={open} />
-            }
-          }
-        }
-        return <pre>{children}</pre>
-      },
-    }),
-    [plan, docs, agents, open],
+  const view = useMemo(() => ({ plan, docs, agents, open }), [plan, docs, agents, open])
+  const components = useMemo(
+    () => planMarkdownComponents((source) => <Mermaid key={source} source={source} />),
+    [],
   )
   return (
-    <>
+    <PlanViewContext.Provider value={view}>
       {plan && 'error' in plan && (
         <p className="flow-error" role="alert">
           {plan.error} Choose Edit to correct the plan.
         </p>
       )}
       <ReactMarkdown components={components}>{doc.text}</ReactMarkdown>
-    </>
+    </PlanViewContext.Provider>
   )
 }

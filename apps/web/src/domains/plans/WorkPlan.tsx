@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Flow, Task } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { workPlanLayout } from './workPlanLayout'
@@ -17,6 +17,11 @@ export function WorkPlan({ title, tasks, agents, docs, open }: Props & Flow) {
     select(task)
     dialog.current?.showModal()
   }
+  useEffect(() => {
+    if (!selected) return
+    const next = tasks.find((task) => task.id === selected.id)
+    if (next && next !== selected) select(next)
+  }, [selected, tasks])
   return (
     <section className="pv-content-plan" aria-label={title}>
       <WorkPlanFlowMap

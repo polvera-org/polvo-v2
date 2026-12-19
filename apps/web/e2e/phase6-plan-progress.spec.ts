@@ -157,6 +157,13 @@ test.describe.serial('Phase 6 live plan progress', () => {
     await expect(planPane.getByRole('button', { name: /Define scope · Polvo · / })).toBeVisible()
     await expect(planPane.locator('.plan-heading strong')).toHaveText(/\d+%/)
 
+    await planPane.getByRole('button', { name: /Define scope · Polvo · / }).click()
+    const task = page.getByRole('dialog', { name: 'Define scope' })
+    await expect(task.getByRole('button', { name: 'Open conversation' })).toBeVisible()
+    await task.getByRole('button', { name: 'Open conversation' }).click()
+    await expect(page.getByText('Polvo · scope · Define scope')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('region', { name: 'Chat with Polvo' }).last()).toBeVisible()
+
     const listed = await page.evaluate(async (spaceId) => {
       const response = await fetch(
         `/api/v1/spaces/${spaceId}/plans?source_path=${encodeURIComponent('projects/Launch/plans/launch.plan')}`,

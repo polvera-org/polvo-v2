@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
@@ -17,8 +17,7 @@ function threadForAgent(
 ) {
   const mine = threads.filter((thread) => portableAgentId(spaceId, thread.agent_id) === agentId)
   if (requested && requested !== 'main') {
-    const match = mine.find((thread) => thread.id === requested)
-    if (match) return match
+    return mine.find((thread) => thread.id === requested) ?? null
   }
   return mine.find((thread) => thread.title === 'Main') ?? mine[0] ?? null
 }
@@ -38,6 +37,7 @@ export function LiveAgentChat({
   const space = live.space
   const [thread, setThread] = useState<ThreadInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const lookedUp = useRef<string | null>(null)
 
   useEffect(() => {
     if (!space) return
@@ -45,6 +45,16 @@ export function LiveAgentChat({
     if (existing) {
       setThread(existing)
       setError(null)
+      lookedUp.current = null
+      return
+    }
+    if (threadId && threadId !== 'main') {
+      if (lookedUp.current === threadId) {
+        setError('Conversation not found')
+        return
+      }
+      lookedUp.current = threadId
+      void live.refresh()
       return
     }
     let cancelled = false

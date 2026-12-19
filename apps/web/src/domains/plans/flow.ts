@@ -107,7 +107,7 @@ type Step = {
   artifact?: string
 }
 export type State = 'Done' | 'Running' | 'Waiting' | 'Needs input' | 'Failed'
-export type Task = Step & { rank: number; state: State }
+export type Task = Step & { rank: number; state: State; thread?: string }
 export type Flow = { title: string; tasks: Task[] }
 
 // Execution belongs to the run, not the portable plan definition.

@@ -1,7 +1,8 @@
-import { useCallback, useContext } from 'react'
+import { useCallback, useContext, useMemo } from 'react'
 import { createLiveDoc } from '../domains/workspace/liveSpaceFiles'
 import { listSkills, skillSlug, skillText } from '../domains/skills/Skills'
 import { LiveBackendContext } from '../domains/chat/LiveChatPane'
+import { liveChatsFromThreads } from '../domains/chat/liveChatsFromThreads'
 import { useChats } from '../shared/chats'
 import type { Agent } from '../shared/model'
 import type { Space } from '../shared/agentSpaces'
@@ -22,7 +23,13 @@ export function useLiveSpaceOverlay(current: string, spaces: Space[]) {
     current,
     refresh: refreshAll,
   })
-  const { chats, record } = useChats(models.agents)
+  const { chats: localChats, record } = useChats(models.agents)
+  const chats = useMemo(() => {
+    if (live.status === 'authed' && live.space) {
+      return liveChatsFromThreads(live.space.id, live.space.threads, models.agents)
+    }
+    return localChats
+  }, [live.space, live.status, localChats, models.agents])
 
   const createFile = useCallback(
     async (path: string) => {

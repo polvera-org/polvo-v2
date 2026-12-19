@@ -82,3 +82,12 @@ export function mergeDoc(docs: Doc[], next: Doc): Doc[] {
     ? docs.map((d) => (d.path === next.path ? { ...d, ...next } : d))
     : [...docs, next]
 }
+
+export function retainLoadedDocs(previous: Doc[], listed: Doc[]): Doc[] {
+  return listed.map((entry) => {
+    const current = previous.find((doc) => doc.path === entry.path)
+    if (!current?.loaded) return entry
+    if (current.revision && entry.revision && current.revision !== entry.revision) return entry
+    return { ...entry, text: current.text, loaded: true, revision: current.revision ?? entry.revision }
+  })
+}

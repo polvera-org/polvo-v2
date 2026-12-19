@@ -63,7 +63,11 @@ export function applySnapshotToFlow(
 
 function overlayTask(task: Task, node: PlanNodeSnapshot | undefined): Task {
   if (!node) return { ...task, state: 'Waiting' }
-  return { ...task, state: viewerStateFromNode(node) }
+  return {
+    ...task,
+    state: viewerStateFromNode(node),
+    thread: node.child_thread_id,
+  }
 }
 
 export function flowPercent(flow: Flow): number {
