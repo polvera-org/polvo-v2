@@ -54,6 +54,8 @@ const external = 'application/x-polvo-item',
 const uid = () => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
 const leaf = (item: Item, fresh = false): Leaf => {
   const id = (fresh ? 'new-' : '') + uid()
+  // Only the mock borrows a leaf ID for a fresh thread. Real thread IDs survive
+  // moving, replacing or closing the pane, independently of the running job.
   return { id, item: fresh && item.kind === 'chat' ? { ...item, thread: id } : item }
 }
 const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })

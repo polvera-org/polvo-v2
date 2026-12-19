@@ -48,6 +48,8 @@ export type Connections = {
   agents: Agent[]
 }
 const loginIcons = { ChatGPT: OpenAiLogoIcon, Claude: StarFourIcon, Google: GoogleLogoIcon }
+// Deliberately discarded. Real enrollment sends a write-only value to Rust;
+// account and service records returned to the UI contain references, never secrets.
 function MockSecret({ label }: { label: string }) {
   // Deliberately no name, state or persisted value, not even a key suffix.
   return (

@@ -111,6 +111,8 @@ export type Task = Step & { rank: number; state: State }
 export type Flow = { title: string; tasks: Task[] }
 
 // Execution belongs to the run, not the portable plan definition.
+// Atlas fixture only. Join real progress by plan revision, step and attempt, not
+// by matching step names across documents. Parsing or saving must never dispatch.
 const launchRun = new Map<string, State>([
   ['scope', 'Done'],
   ['story', 'Done'],
@@ -131,6 +133,8 @@ export function readPlan(doc: Doc): Flow | { error: string } {
     return { error: 'Include exactly one top-level polvo:flow code block.' }
   return readFlow(block.value, title, doc.path === planPath)
 }
+// Viewer diagnostics only. Rust must independently validate the graph, agent IDs
+// and launch authority before execution, using shared valid/invalid fixtures.
 export function readFlow(source: string, title: string, demo = false): Flow | { error: string } {
   try {
     const flow = parse(source, { maxAliasCount: 0 })

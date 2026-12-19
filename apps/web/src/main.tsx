@@ -61,6 +61,8 @@ type Page = 'Workspace' | 'Settings' | 'Overview'
 type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
 type Request = { item: Item; seq: number; mode: 'open' | 'keep' | 'split' | 'new' }
 
+// Prototype ownership: accounts span spaces, but service grants and documents do not.
+// Replace domain storage with scoped Rust snapshots; never seed a real space from Atlas.
 function App() {
   const [originalName] = useStored('space', 'Atlas Studio')
   const [registry, setRegistry] = useStored('spaces', {

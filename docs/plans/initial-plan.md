@@ -1,6 +1,6 @@
 # Polvo v2 · Initial plan
 
-**Planning only.** [Brief](../../BRIEF.md) → confirmed product decisions below → execution checklists. All implementation steps remain open. Technical defaults are proposals unless explicitly confirmed.
+**Implementation starts here.** Read the [orchestrator handoff](implementation-handoff.md) before splitting work. The [brief](../../BRIEF.md) explains intent; the confirmed decisions here and specific phase contracts incorporate later decisions. `apps/web` is the working UX baseline, **not** evidence of production integration. Check off phase tasks only with the evidence in their acceptance gates. Technical defaults are proposals unless explicitly confirmed.
 
 ## The experience we are building
 
@@ -10,7 +10,7 @@ The design test: **Can I ignore the machinery while work is going well, and see 
 
 ## Fixed scope
 
-- All product backend code in Rust on Sandcrab. Built-in Crab; Claude Code and Antigravity via ACP. React web app reusing polvo-bot's visual language, character engine and workspace interactions. No legacy backend or Node service.
+- All product backend code in Rust on Sandcrab. Built-in Crab; Claude Code and Antigravity via ACP. Evolve the existing React app. `polvo-bot` is a read-only behavioral reference, never a build dependency or a source tree to transplant. No legacy backend or Node service.
 - Only **Overview · Workspace · Settings** in the strip. Workspace is home. Agents on the left, multiplexed chats and files in the middle, files on the right. Keep the space switcher separate from destinations.
 - Every space is a local Git repo with agents, skills, wiki and projects. User edits are direct. Agent identity/config changes are proposals; memory writes are direct. Spawn only, no agent-as-a-tool. A lead coordinates dependency graphs.
 - Trust agents within their environment. Sandboxing and credential proxying, not per-command approvals. No automations, review queue, live quota integration or placeholders for removed destinations. Only quota may use demo data in production. No port of the plugin marketplace, voice, team administration or old permission system.
@@ -19,9 +19,9 @@ The design test: **Can I ignore the machinery while work is going well, and see 
 
 | Phase | What must work at the exit | Requires |
 |---|---|---|
-| [1 · Prove the foundation](initial-plan-phase-1.md) | A React pane talks to Rust and a real isolated Crab turn edits a fixture | Reuse rights before copying |
+| [1 · Prove the foundation](initial-plan-phase-1.md) | A React pane talks to Rust and a real isolated Crab turn edits a fixture | Confirm rights for existing assets; verify SDK revision |
 | [2 · Spaces and files](initial-plan-phase-2.md) | Create, reopen, edit and relocate a Git space without a second config database | 1 |
-| [3 · Workspace and Settings](initial-plan-phase-3.md) | Navigate real spaces, arrange panes, edit files and configure agents | 1 for extraction, 2 for integration |
+| [3 · Workspace and Settings](initial-plan-phase-3.md) | Navigate real spaces, arrange panes, edit files and configure agents | 1 for UI work, 2 for integration |
 | [4 · Daily-use Crab](initial-plan-phase-4.md) | Start, interrupt and resume real work with configured skills, credentials and memory | 2–3 |
 | [5 · Self-improvement](initial-plan-phase-5.md) | Approve, reject or steer a proposed change in its original chat | 4 |
 | [6 · Spawn and orchestration](initial-plan-phase-6.md) | Observe parallel children, recover failures and deliver a verified result | 4–5 |
@@ -45,9 +45,9 @@ The design test: **Can I ignore the machinery while work is going well, and see 
 
 ## Remaining decisions and working defaults
 
-- **Licensing:** `polvo-bot/apps/web/package.json` declares AGPL-3.0-only. Confirm v2 licensing and rights before copying; separately verify vendor redistribution.
+- **Licensing:** `polvo-bot/apps/web/package.json` declares AGPL-3.0-only. The prototype already contains adapted assets and character code (see [provenance](../../README.md)). Confirm v2 licensing, retention/replacement and distribution rights; separately verify vendor redistribution.
 - **Sync cadence:** automatic local commits are settled. Proposed: agent-directed pushes and explicit sync, not automatic publication of every checkpoint.
-- **Subscription attribution:** proposed manually entered monthly fee per account per space. Decide how to allocate one subscription used across multiple spaces.
+- **Subscription attribution:** use the prototype’s single billing space per account as the working default. Confirm before release whether to support splitting a fee.
 - **New agents:** proposed autonomous creation using inherited defaults within Polvo’s available grants; changes to an existing identity remain proposals. Confirm whether created specialists persist by default.
 
 ## Architecture and ownership
@@ -60,7 +60,7 @@ The design test: **Can I ignore the machinery while work is going well, and see 
 | Local SQLite outside Git (proposed) | Thread index, run events, pending decisions, graph state, usage and local bindings | A competing copy of agent configuration |
 | Sandcrab and harnesses | Sandbox lifecycle, native journals, model calls, tool execution | A second independent delegation authority |
 
-A **space** contains agent definitions. A **thread** is one conversation with one agent. A **run** is one attempt at work in a thread. A **plan** belongs to a lead thread; each ready node spawns a child thread, with retry attempts recorded separately. A **pane** is a view, not an owner of work. Switching spaces or closing a tab never cancels a run. Configuration is snapshotted at launch; changes apply at the next launch, except credential revocation which must take effect immediately at the proxy.
+A **space** contains agent definitions. A **thread** is one conversation with one agent. A **run** is one execution of work in a thread. An explicit retry creates a new run, never reopens the previous one. A **plan** belongs to a lead thread; each ready node spawns a child thread, with retry attempts recorded separately. A **pane** is a view, not an owner of work. Switching spaces or closing a tab never cancels a run. Configuration is snapshotted at launch; changes apply at the next launch, except credential revocation which must take effect immediately at the proxy.
 
 Proposed transport: same-origin JSON commands/queries and a resumable server event stream. Use stable space, agent, thread, run and event IDs, a per-space cursor, and a client request ID for mutating retries. Persist important transitions before broadcasting. Refresh from a snapshot on a cursor gap. Keep native journals authoritative for model context; never feed UI replay back as a new prompt. No background task starts solely because the browser reconnected.
 
@@ -68,8 +68,8 @@ Proposed transport: same-origin JSON commands/queries and a resumable server eve
 
 Paths below are relative to the named sibling; revisions are inspection anchors, not dependency pins.
 
-- `sandcrab` at `112cfaf`: `docs/embedding.md`, `crates/sandcrab-agent/src/builder.rs` and `builder/session.rs` expose session stores, sandbox spawners, caller tools, skills and memory. Prove the combination with real providers; CLI features are not proof of public Rust APIs. `docs/execution.md` distinguishes live mounts from synced copies; `docs/crab.md` describes default networking and auth. `src/cost.rs` in the agent crate distinguishes charges from estimates.
-- `polvo-bot` at `a78809d5`: `apps/web/src/layout/Shell.tsx` couples the frame to calls and presence; `layout/panes/tree.ts` is pure but imports shared schemas. `packages/character/src/index.ts` exposes the rendering engine independently. `packages/launcher-sandcrab/src/mounts.ts` and `packages/plugins/antigravity/src/profile.ts` document mount and login constraints. Use backend code as behavioral evidence, not a porting checklist.
+- `sandcrab` at `d616b4c`: start with `docs/{embedding,ownership,sessions,execution}.md`. [Phase 1](initial-plan-phase-1.md) identifies concrete Rust probes. CLI behavior and support for a backend in isolation do not establish compatibility with this application.
+- `polvo-bot` at `f20aedb0` (v0.5.5; earlier inspection `a78809d5`): `apps/web/src/layout/Shell.tsx` couples the frame to calls and presence; `layout/panes/tree.ts` is pure but imports shared schemas. `packages/character/src/index.ts` exposes the rendering engine independently. `packages/launcher-sandcrab/src/mounts.ts` and `packages/plugins/antigravity/src/profile.ts` document mount and login constraints. Use backend code as behavioral evidence, not a porting checklist.
 
 ## Change rule
 

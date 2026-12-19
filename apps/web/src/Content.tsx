@@ -213,6 +213,8 @@ function ChatView({
   }, [session, storageKey])
 
   useEffect(() => {
+    // Demo only: remounting a pane can restart this timer. In production, send once
+    // from the submit action and reconnect to the existing run, never resubmit from history.
     if (last?.from !== 'user') return
     const timer = window.setTimeout(() => {
       setSession((current) => {

@@ -56,6 +56,8 @@ function catalog(provider: Provider) {
   }
 }
 export const routeId = (s: Selection) => `${s.account ?? 'crab'}:${s.model}`
+// This label drives the handoff warning, not native resume authorization. ChatGPT
+// uses Crab too, but its subscription context is distinct from an API-key session.
 export function sessionMode(s: Selection, accounts: Account[]) {
   const account = accounts.find((a) => a.id === s.account)
   return account

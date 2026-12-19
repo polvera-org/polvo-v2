@@ -24,6 +24,8 @@ function load(id: string): Roster {
 }
 // Local IDs (notably `polvo`) can repeat. Link only deliberately shared identities.
 const identity = (space: string, a: Agent) => a.profileId ?? `${space}/${a.id}`
+// Keep this allowlist narrow. Real linked edits need revision checks in each repo;
+// copying an entire Agent would also propagate space-local capabilities.
 function profile(agent: Agent) {
   const { name, role, color, avatar, soul } = agent
   return { name, role, color, avatar, soul, shape: shapeOf(agent) }

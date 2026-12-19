@@ -17,6 +17,8 @@ Do this before the phase 1 ACP probes, then revisit the findings against the pin
 
 ## 7.1 Common lifecycle
 
+Sandcrab’s `crates/sandcrab-agent/src/acp/` implements a **server** for Crab, not the vendor client. For the phase 1 probes and production client, inspect `crates/sandcrab-sdk/src/{sandbox,process}.rs`: `Sandbox::spawn(ProcessSpec)` returns a `Process` and `OutputStream`. Verify separate stdio, successful initialization, a negotiated request, cancellation and process outcome; obtaining a handle alone proves none of these. Do not substitute `crab acp --host-sandbox`.
+
 - [ ] Extract the smallest shared contract from phase 4: check readiness, start/load, submit a turn, stream events, cancel, close. Express capabilities for resume, models, tools and usage. Keep native Crab embedded; do not force it through ACP for symmetry.
 - [ ] Implement ACP version negotiation and request correlation over guest stdio. Separate stderr diagnostics from protocol frames. Bound message sizes and timeouts, handle malformed output, EOF, late notifications and process exit. Check cancellation before escalating to sandbox teardown.
 - [ ] Translate text, tool updates, usage and stop reasons into existing events. Never execute vendor filesystem/terminal requests against arbitrary host paths. Use guest operations only. Honor routine guest operations without asking; fail unsupported requests explicitly.

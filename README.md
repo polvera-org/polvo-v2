@@ -15,4 +15,9 @@ Atlas Studio is an example space already working on a launch, not the first-run 
 - **Space access** shares an agent’s identity and personality with selected spaces, not chats, models, skills or credentials. Every space has one main agent. Choose **Set as main** on a replacement before removing the current one.
 - Credentials simulates device-wide provider accounts and space-local service access. **Use placeholder values only**: secret inputs are discarded. Switching harnesses shows a handoff warning; the mockup keeps the transcript but never sends it to a provider.
 
-See the [initial plan](docs/plans/initial-plan.md) for the Rust/Sandcrab implementation. The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.
+## Implementation handoff
+
+Start with the [product decisions and phase map](docs/plans/initial-plan.md), then the [orchestrator handoff](docs/plans/implementation-handoff.md). Continue from this frontend. Sandcrab is the planned Rust dependency; `polvo-bot` is for study only. No Rust service or production persistence is implemented yet.
+
+## Prototype provenance
+The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.
