@@ -43,8 +43,16 @@ export interface PlanRunSnapshot {
   graph_revision: number
   status: string
   nodes: PlanNodeSnapshot[]
+  revisions?: PlanRevisionSnapshot[]
   created_at: string
   updated_at: string
+}
+
+export interface PlanRevisionSnapshot {
+  graph_revision: number
+  operation_id: string
+  reason: string
+  created_at: string
 }
 
 export interface PlanRunListQuery {

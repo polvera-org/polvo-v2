@@ -130,8 +130,18 @@ pub struct PlanRunSnapshot {
     pub graph_revision: u32,
     pub status: String,
     pub nodes: Vec<PlanNodeSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revisions: Vec<PlanRevisionSnapshot>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanRevisionSnapshot {
+    pub graph_revision: u32,
+    pub operation_id: String,
+    pub reason: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone)]

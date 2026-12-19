@@ -154,7 +154,11 @@ test.describe.serial('Phase 6 live plan progress', () => {
     await expect(planPane.getByRole('progressbar', { name: 'Plan completion' })).toBeVisible({
       timeout: 10_000,
     })
-    await expect(planPane.getByRole('button', { name: /Define scope · Polvo · / })).toBeVisible()
+    const scopeStep = planPane.getByRole('button', { name: /Define scope · Polvo · / })
+    if (!(await scopeStep.isVisible())) {
+      await planPane.getByRole('button', { name: /completed/ }).click()
+    }
+    await expect(scopeStep).toBeVisible()
     await expect(planPane.locator('.plan-heading strong')).toHaveText(/\d+%/)
 
     await planPane.getByRole('button', { name: /Define scope · Polvo · / }).click()

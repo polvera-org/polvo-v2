@@ -35,7 +35,7 @@ export function WorkPlanTaskBody({
       <div className="flow-owner" data-state={selected.state}>
         {agent && <Avatar agent={agent} size={30} />}
         {agent?.name ?? selected.agent} · {selected.phase} <WorkPlanIndicator state={selected.state} />
-        {selected.state}
+        {selected.state === 'Waiting' ? 'Waiting on dependencies' : selected.state}
       </div>
       {selected.detail && <p>{selected.detail}</p>}
       {selected.depends_on.length > 0 && (

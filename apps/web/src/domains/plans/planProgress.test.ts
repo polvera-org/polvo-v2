@@ -117,6 +117,24 @@ describe('plan snapshot mapping', () => {
     ).toEqual(['Waiting', 'Waiting'])
   })
 
+  it('keeps revision reasons from the live snapshot', () => {
+    const mapped = flowFromSnapshot(
+      snapshot({
+        graph_revision: 2,
+        revisions: [
+          {
+            graph_revision: 2,
+            operation_id: 'rev_1',
+            reason: 'Need a review step',
+            created_at: 't2',
+          },
+        ],
+      }),
+      'Launch',
+    )
+    expect(mapped.revisions).toEqual([{ graphRevision: 2, reason: 'Need a review step' }])
+  })
+
   it('renders nodes added by a live graph revision', () => {
     const revised = snapshot({
       graph_revision: 2,

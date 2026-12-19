@@ -108,12 +108,17 @@ type Step = {
 }
 export type State = 'Done' | 'Running' | 'Waiting' | 'Needs input' | 'Failed'
 export type Task = Step & { rank: number; state: State; thread?: string }
+export type PlanRevision = {
+  graphRevision: number
+  reason: string
+}
 export type Flow = {
   title: string
   tasks: Task[]
   runId?: string
   graphRevision?: number
   status?: string
+  revisions?: PlanRevision[]
 }
 
 // Execution belongs to the run, not the portable plan definition.

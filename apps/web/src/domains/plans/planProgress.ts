@@ -62,6 +62,10 @@ export function flowFromSnapshot(snapshot: PlanRunSnapshot, title = snapshot.tit
     runId: snapshot.plan_run_id,
     graphRevision: snapshot.graph_revision,
     status: snapshot.status,
+    revisions: (snapshot.revisions ?? []).map((revision) => ({
+      graphRevision: revision.graph_revision,
+      reason: revision.reason,
+    })),
     tasks: rankSnapshotTasks(snapshot.nodes.map(taskFromNode)),
   }
 }

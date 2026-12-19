@@ -247,6 +247,26 @@ button.flow-phase:hover {
 .flow-detail button:hover {
   text-decoration: underline;
 }
+.plan-updated {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+}
+.plan-updated span,
+.plan-revisions {
+  color: var(--muted);
+  font-size: 12px;
+}
+.plan-revisions {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
 .flow-error {
   padding: 15px;
   color: var(--muted);

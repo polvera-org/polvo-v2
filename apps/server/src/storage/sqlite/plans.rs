@@ -231,9 +231,30 @@ fn load_plan_run(
         graph_revision: graph_revision as u32,
         status,
         nodes: load_plan_nodes(conn, plan_run_id)?,
+        revisions: load_plan_revisions(conn, plan_run_id)?,
         created_at,
         updated_at,
     }))
+}
+
+fn load_plan_revisions(
+    conn: &rusqlite::Connection,
+    plan_run_id: &str,
+) -> Result<Vec<crate::types::PlanRevisionSnapshot>> {
+    let mut stmt = conn.prepare(
+        "SELECT graph_revision, operation_id, reason, created_at
+         FROM plan_revisions WHERE plan_run_id = ?1
+         ORDER BY graph_revision ASC, created_at ASC",
+    )?;
+    let rows = stmt.query_map(params![plan_run_id], |row| {
+        Ok(crate::types::PlanRevisionSnapshot {
+            graph_revision: row.get::<_, i64>(0)? as u32,
+            operation_id: row.get(1)?,
+            reason: row.get(2)?,
+            created_at: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 fn load_plan_nodes(

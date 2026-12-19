@@ -794,4 +794,8 @@ async fn revise_records_plan_updated_event() {
     assert_eq!(updated.data["reason"], "Need a review step");
     assert_eq!(updated.data["message"], "Plan updated");
     assert_eq!(updated.thread_id, fx.parent_thread_id);
+    let snapshot = fx.snapshot(&run.plan_run_id);
+    assert_eq!(snapshot.revisions.len(), 1);
+    assert_eq!(snapshot.revisions[0].reason, "Need a review step");
+    assert_eq!(snapshot.revisions[0].graph_revision, 2);
 }
