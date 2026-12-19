@@ -3,11 +3,11 @@
 use anyhow::Result;
 
 use crate::types::{
-    ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun, PlanAttemptRecord,
-    PlanNotificationRecord, PlanRunSnapshot,
+    CancelPlanResult, ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun,
+    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot,
 };
 
-/// Plan runs, once-only node claims, and parent completion notifications.
+/// Plan runs, once-only node claims, retries, cancel, and parent notifications.
 pub trait PlanStore: Send + Sync {
     fn insert_plan_run(&self, run: &NewPlanRun) -> Result<PlanRunSnapshot>;
 
@@ -21,12 +21,8 @@ pub trait PlanStore: Send + Sync {
 
     fn list_plan_runs(&self, space_id: &str) -> Result<Vec<PlanRunSnapshot>>;
 
-    fn claim_ready_nodes(
-        &self,
-        space_id: &str,
-        plan_run_id: &str,
-        cap: usize,
-    ) -> Result<Vec<ClaimedPlanNode>>;
+    /// Claim ready nodes across every running graph in the space, fairly, up to `cap`.
+    fn claim_ready_nodes(&self, space_id: &str, cap: usize) -> Result<Vec<ClaimedPlanNode>>;
 
     fn bind_attempt_launch(
         &self,
@@ -65,9 +61,23 @@ pub trait PlanStore: Send + Sync {
         plan_run_id: &str,
     ) -> Result<Vec<PlanNotificationRecord>>;
 
+    fn list_attempts(&self, space_id: &str, plan_run_id: &str) -> Result<Vec<PlanAttemptRecord>>;
+
     fn predecessor_summaries(
         &self,
         plan_run_id: &str,
         depends_on: &[String],
     ) -> Result<Vec<(String, String, String)>>;
+
+    fn cancel_plan_run(&self, space_id: &str, plan_run_id: &str) -> Result<CancelPlanResult>;
+
+    fn retry_plan_node(
+        &self,
+        space_id: &str,
+        plan_run_id: &str,
+        node_id: &str,
+        expected_graph_revision: Option<u32>,
+    ) -> Result<PlanRunSnapshot>;
+
+    fn reconcile_interrupted_plan_attempts(&self) -> Result<Vec<PlanAttemptRecord>>;
 }

@@ -129,6 +129,13 @@ async fn serve(args: ServeArgs) -> Result<()> {
             "marked previously active runs as interrupted (server_restarted)"
         );
     }
+    let interrupted_plans = polvo::plans::reconcile_interrupted_plans(&storage)?;
+    if interrupted_plans > 0 {
+        info!(
+            count = interrupted_plans,
+            "marked previously claimed plan attempts as interrupted (server_restarted)"
+        );
+    }
 
     let mut allowed_mounts: Vec<MountRoot> = Vec::new();
     for (idx, name) in args.dev_spaces.iter().enumerate() {
@@ -196,6 +203,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
         }
     };
     polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());
+    polvo::plans::schedule_spaces_after_restart(&storage, &hub, runtime.clone())?;
 
     let state = AppState {
         storage,

@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-/// Concurrent child-worker cap for the spawn-only launcher.
+/// Concurrent child-worker cap for the durable scheduler.
 pub const MAX_CONCURRENT_PLAN_WORKERS: usize = 3;
+/// Maximum attempts for one node, including the original claim.
+pub const MAX_PLAN_ATTEMPTS: u32 = 3;
 /// Nested execution is stored but rejected until a later checkpoint.
 pub const MAX_PLAN_DISPATCH_DEPTH: u32 = 1;
 
@@ -145,12 +147,25 @@ pub struct ClaimedPlanNode {
     pub depth: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RetryPlanNodeRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_revision: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CancelPlanResult {
+    pub snapshot: PlanRunSnapshot,
+    pub child_run_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PlanAttemptRecord {
     pub id: String,
     pub space_id: String,
     pub plan_run_id: String,
     pub node_id: String,
+    pub attempt_number: u32,
     pub child_thread_id: Option<String>,
     pub child_run_id: Option<String>,
     pub state: String,

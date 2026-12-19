@@ -10,6 +10,34 @@ use crate::spaces::spawn_runtime_turn;
 use crate::storage::{Storage, payload_hash};
 use crate::types::{ClaimedPlanNode, EventEnvelope, MAX_CONCURRENT_PLAN_WORKERS, PlanRunSnapshot};
 
+/// One space-wide scheduling path: claim fairly, then start claimed attempts.
+pub fn schedule_ready_work(
+    storage: &Storage,
+    hub: &EventHub,
+    runtime: Arc<dyn Runtime>,
+    space_id: &str,
+) -> Result<()> {
+    loop {
+        let claimed = storage
+            .store()
+            .claim_ready_nodes(space_id, MAX_CONCURRENT_PLAN_WORKERS)?;
+        if claimed.is_empty() {
+            break;
+        }
+        for node in claimed {
+            let snapshot = storage
+                .store()
+                .get_plan_run(space_id, &node.plan_run_id)?
+                .ok_or_else(|| anyhow::anyhow!("plan run missing after claim"))?;
+            if snapshot.status == "cancelled" {
+                continue;
+            }
+            start_claimed_node(storage, hub, runtime.clone(), space_id, &snapshot, &node)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn launch_ready_nodes(
     storage: &Storage,
     hub: &EventHub,
@@ -17,23 +45,7 @@ pub fn launch_ready_nodes(
     space_id: &str,
     plan_run_id: &str,
 ) -> Result<PlanRunSnapshot> {
-    loop {
-        let claimed = storage.store().claim_ready_nodes(
-            space_id,
-            plan_run_id,
-            MAX_CONCURRENT_PLAN_WORKERS,
-        )?;
-        if claimed.is_empty() {
-            break;
-        }
-        let snapshot = storage
-            .store()
-            .get_plan_run(space_id, plan_run_id)?
-            .ok_or_else(|| anyhow::anyhow!("plan run missing after claim"))?;
-        for node in claimed {
-            start_claimed_node(storage, hub, runtime.clone(), space_id, &snapshot, &node)?;
-        }
-    }
+    schedule_ready_work(storage, hub, runtime, space_id)?;
     storage
         .store()
         .get_plan_run(space_id, plan_run_id)?
@@ -48,6 +60,12 @@ fn start_claimed_node(
     snapshot: &PlanRunSnapshot,
     node: &ClaimedPlanNode,
 ) -> Result<()> {
+    let Some(current) = snapshot.nodes.iter().find(|n| n.node_id == node.node_id) else {
+        return Ok(());
+    };
+    if current.state != "running" || current.attempt_id.as_deref() != Some(&node.attempt_id) {
+        return Ok(());
+    }
     let title = format!("{} · {}", node.node_id, node.title);
     let thread = storage.create_thread(space_id, &node.agent_id, &title)?;
     let prompt = compose_child_prompt(storage.store(), node, snapshot.goal.as_deref());

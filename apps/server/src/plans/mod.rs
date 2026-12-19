@@ -5,6 +5,7 @@
 //! or schedule work.
 
 mod complete;
+mod control;
 mod dispatch;
 mod flow;
 mod graph;
@@ -17,7 +18,11 @@ mod types;
 mod validate;
 
 pub use complete::on_child_run_finished;
+pub use control::{
+    cancel_plan_run, reconcile_interrupted_plans, retry_plan_node, schedule_spaces_after_restart,
+};
 pub use dispatch::{default_dispatcher, dispatch_plan};
+pub use launch::schedule_ready_work;
 pub use runtime_slot::{install_plan_runtime, installed_plan_hub, installed_plan_runtime};
 pub use types::{
     FLOW_VERSION, MAX_FLOW_BYTES, MAX_PLAN_BYTES, MAX_STEPS, PlanDiagnostic, PlanParse, PlanPhase,

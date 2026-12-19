@@ -5,8 +5,8 @@ use uuid::Uuid;
 use super::{SqliteStore, insert_event_tx, now_rfc3339};
 use crate::storage::plan_traits::PlanStore;
 use crate::types::{
-    ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun, PlanAttemptRecord,
-    PlanNotificationRecord, PlanRunSnapshot,
+    CancelPlanResult, ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun,
+    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot,
 };
 
 impl SqliteStore {
@@ -18,7 +18,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
             &conn,
-            "SELECT id, space_id, plan_run_id, node_id, child_thread_id, child_run_id, state, result_summary
+            "SELECT id, space_id, plan_run_id, node_id, attempt_number, child_thread_id, child_run_id, state, result_summary
              FROM plan_attempts WHERE space_id = ?1 AND child_run_id = ?2",
             params![space_id, child_run_id],
         )
@@ -32,7 +32,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
             &conn,
-            "SELECT id, space_id, plan_run_id, node_id, child_thread_id, child_run_id, state, result_summary
+            "SELECT id, space_id, plan_run_id, node_id, attempt_number, child_thread_id, child_run_id, state, result_summary
              FROM plan_attempts WHERE space_id = ?1 AND child_thread_id = ?2
              ORDER BY claimed_at DESC LIMIT 1",
             params![space_id, child_thread_id],
@@ -49,26 +49,42 @@ impl SqliteStore {
         let tx = conn.unchecked_transaction()?;
         let current = load_attempt(
             &tx,
-            "SELECT id, space_id, plan_run_id, node_id, child_thread_id, child_run_id, state, result_summary
+            "SELECT id, space_id, plan_run_id, node_id, attempt_number, child_thread_id, child_run_id, state, result_summary
              FROM plan_attempts WHERE id = ?1",
             params![attempt_id],
         )?;
         let Some(attempt) = current else {
             return Ok(None);
         };
-        if matches!(attempt.state.as_str(), "succeeded" | "failed" | "cancelled") {
+        if is_terminal_attempt(&attempt.state) {
             tx.commit()?;
             return Ok(Some(attempt));
         }
+        let plan_status: String = tx.query_row(
+            "SELECT status FROM plan_runs WHERE id = ?1",
+            params![attempt.plan_run_id],
+            |row| row.get(0),
+        )?;
+        let attempt_state = if plan_status == "cancelled" {
+            "cancelled"
+        } else {
+            state
+        };
+        let node_state = match attempt_state {
+            "interrupted" => "failed",
+            other => other,
+        };
         let now = now_rfc3339();
         tx.execute(
             "UPDATE plan_attempts SET state = ?1, result_summary = ?2, finished_at = ?3 WHERE id = ?4",
-            params![state, summary, now, attempt_id],
+            params![attempt_state, summary, now, attempt_id],
         )?;
         tx.execute(
-            "UPDATE plan_nodes SET state = ?1 WHERE plan_run_id = ?2 AND node_id = ?3",
-            params![state, attempt.plan_run_id, attempt.node_id],
+            "UPDATE plan_nodes SET state = ?1
+             WHERE plan_run_id = ?2 AND node_id = ?3 AND attempt_id = ?4",
+            params![node_state, attempt.plan_run_id, attempt.node_id, attempt_id],
         )?;
+        super::plans_claim::refresh_ready_nodes(&tx, &attempt.plan_run_id)?;
         refresh_plan_status(&tx, &attempt.plan_run_id, &now)?;
         tx.commit()?;
         drop(conn);
@@ -79,7 +95,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
             &conn,
-            "SELECT id, space_id, plan_run_id, node_id, child_thread_id, child_run_id, state, result_summary
+            "SELECT id, space_id, plan_run_id, node_id, attempt_number, child_thread_id, child_run_id, state, result_summary
              FROM plan_attempts WHERE id = ?1",
             params![attempt_id],
         )
@@ -188,17 +204,40 @@ impl SqliteStore {
     }
 }
 
-fn refresh_plan_status(tx: &rusqlite::Transaction<'_>, plan_run_id: &str, now: &str) -> Result<()> {
+pub(super) fn refresh_plan_status(
+    tx: &rusqlite::Transaction<'_>,
+    plan_run_id: &str,
+    now: &str,
+) -> Result<()> {
+    let current: String = tx.query_row(
+        "SELECT status FROM plan_runs WHERE id = ?1",
+        params![plan_run_id],
+        |row| row.get(0),
+    )?;
+    if current == "cancelled" {
+        tx.execute(
+            "UPDATE plan_runs SET updated_at = ?1 WHERE id = ?2",
+            params![now, plan_run_id],
+        )?;
+        return Ok(());
+    }
     let mut stmt = tx.prepare("SELECT state FROM plan_nodes WHERE plan_run_id = ?1")?;
     let states: Vec<String> = stmt
         .query_map(params![plan_run_id], |row| row.get(0))?
         .collect::<std::result::Result<_, _>>()?;
-    let status = if states.iter().any(|s| s == "failed") {
+    let status = if states
+        .iter()
+        .any(|s| matches!(s.as_str(), "running" | "ready" | "claimed"))
+    {
+        "running"
+    } else if states.iter().any(|s| s == "failed") {
         "failed"
+    } else if states.iter().any(|s| s == "blocked") {
+        "running"
     } else if states.iter().all(|s| s == "succeeded") {
         "succeeded"
     } else {
-        "running"
+        "cancelled"
     };
     tx.execute(
         "UPDATE plan_runs SET status = ?1, updated_at = ?2 WHERE id = ?3",
@@ -207,7 +246,11 @@ fn refresh_plan_status(tx: &rusqlite::Transaction<'_>, plan_run_id: &str, now: &
     Ok(())
 }
 
-fn load_attempt(
+fn is_terminal_attempt(state: &str) -> bool {
+    matches!(state, "succeeded" | "failed" | "cancelled" | "interrupted")
+}
+
+pub(super) fn load_attempt(
     conn: &rusqlite::Connection,
     sql: &str,
     params: impl rusqlite::Params,
@@ -218,10 +261,11 @@ fn load_attempt(
             space_id: row.get(1)?,
             plan_run_id: row.get(2)?,
             node_id: row.get(3)?,
-            child_thread_id: row.get(4)?,
-            child_run_id: row.get(5)?,
-            state: row.get(6)?,
-            result_summary: row.get(7)?,
+            attempt_number: row.get::<_, i64>(4)? as u32,
+            child_thread_id: row.get(5)?,
+            child_run_id: row.get(6)?,
+            state: row.get(7)?,
+            result_summary: row.get(8)?,
         })
     })
     .optional()
@@ -249,13 +293,8 @@ impl PlanStore for SqliteStore {
         SqliteStore::list_plan_runs(self, space_id)
     }
 
-    fn claim_ready_nodes(
-        &self,
-        space_id: &str,
-        plan_run_id: &str,
-        cap: usize,
-    ) -> Result<Vec<ClaimedPlanNode>> {
-        SqliteStore::claim_ready_nodes(self, space_id, plan_run_id, cap)
+    fn claim_ready_nodes(&self, space_id: &str, cap: usize) -> Result<Vec<ClaimedPlanNode>> {
+        SqliteStore::claim_ready_nodes(self, space_id, cap)
     }
 
     fn bind_attempt_launch(
@@ -307,11 +346,39 @@ impl PlanStore for SqliteStore {
         SqliteStore::list_plan_notifications(self, space_id, plan_run_id)
     }
 
+    fn list_attempts(&self, space_id: &str, plan_run_id: &str) -> Result<Vec<PlanAttemptRecord>> {
+        SqliteStore::list_attempts(self, space_id, plan_run_id)
+    }
+
     fn predecessor_summaries(
         &self,
         plan_run_id: &str,
         depends_on: &[String],
     ) -> Result<Vec<(String, String, String)>> {
         SqliteStore::predecessor_summaries(self, plan_run_id, depends_on)
+    }
+
+    fn cancel_plan_run(&self, space_id: &str, plan_run_id: &str) -> Result<CancelPlanResult> {
+        SqliteStore::cancel_plan_run(self, space_id, plan_run_id)
+    }
+
+    fn retry_plan_node(
+        &self,
+        space_id: &str,
+        plan_run_id: &str,
+        node_id: &str,
+        expected_graph_revision: Option<u32>,
+    ) -> Result<PlanRunSnapshot> {
+        SqliteStore::retry_plan_node(
+            self,
+            space_id,
+            plan_run_id,
+            node_id,
+            expected_graph_revision,
+        )
+    }
+
+    fn reconcile_interrupted_plan_attempts(&self) -> Result<Vec<PlanAttemptRecord>> {
+        SqliteStore::reconcile_interrupted_plan_attempts(self)
     }
 }

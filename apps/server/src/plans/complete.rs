@@ -44,7 +44,10 @@ async fn finish_child_attempt(
     else {
         return Ok(());
     };
-    if matches!(attempt.state.as_str(), "succeeded" | "failed" | "cancelled") {
+    if matches!(
+        attempt.state.as_str(),
+        "succeeded" | "failed" | "cancelled" | "interrupted"
+    ) {
         return Ok(());
     }
     let state = match outcome {
@@ -59,10 +62,8 @@ async fn finish_child_attempt(
     else {
         return Ok(());
     };
-    notify_parent(storage, hub, space_id, &finished, state, &summary).await?;
-    if state == "succeeded" {
-        launch_ready_nodes(storage, hub, runtime, space_id, &finished.plan_run_id)?;
-    }
+    notify_parent(storage, hub, space_id, &finished, &finished.state, &summary).await?;
+    launch_ready_nodes(storage, hub, runtime, space_id, &finished.plan_run_id)?;
     Ok(())
 }
 

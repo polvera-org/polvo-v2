@@ -6,9 +6,10 @@ use serde::Deserialize;
 
 use crate::http::helpers::load_space_root;
 use crate::http::{AppState, authenticate, error_response};
-use crate::plans::{default_dispatcher, dispatch_plan};
+use crate::plans::{cancel_plan_run, default_dispatcher, dispatch_plan, retry_plan_node};
 use crate::types::{
-    API_VERSION, ApiErrorEnvelope, DispatchPlanRequest, PlanRunListResponse, RetryPolicy,
+    API_VERSION, ApiErrorEnvelope, DispatchPlanRequest, PlanRunListResponse, RetryPlanNodeRequest,
+    RetryPolicy,
 };
 
 const PLAN_LIST_LIMIT: usize = 40;
@@ -148,4 +149,108 @@ pub async fn get_plan_run_handler(
             ),
         ),
     }
+}
+
+pub async fn cancel_plan_run_handler(
+    State(state): State<AppState>,
+    AxumPath((space_id, plan_run_id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    if let Err(resp) = load_space_root(&state, &space_id) {
+        return resp;
+    }
+    match state.storage.store().get_plan_run(&space_id, &plan_run_id) {
+        Ok(None) => {
+            return error_response(
+                StatusCode::NOT_FOUND,
+                ApiErrorEnvelope::new(
+                    "plan_run_not_found",
+                    "Plan run not found",
+                    RetryPolicy::Never,
+                ),
+            );
+        }
+        Err(_) => {
+            return error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ApiErrorEnvelope::new(
+                    "internal_error",
+                    "Failed to load plan run",
+                    RetryPolicy::Safe,
+                ),
+            );
+        }
+        Ok(Some(_)) => {}
+    }
+    match cancel_plan_run(
+        &state.storage,
+        &state.hub,
+        state.runtime.clone(),
+        &space_id,
+        &plan_run_id,
+    )
+    .await
+    {
+        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        Err(_) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorEnvelope::new(
+                "internal_error",
+                "Failed to cancel plan run",
+                RetryPolicy::Safe,
+            ),
+        ),
+    }
+}
+
+pub async fn retry_plan_node_handler(
+    State(state): State<AppState>,
+    AxumPath((space_id, plan_run_id, node_id)): AxumPath<(String, String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+    body: Option<Json<RetryPlanNodeRequest>>,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    if let Err(resp) = load_space_root(&state, &space_id) {
+        return resp;
+    }
+    let graph_revision = body.and_then(|Json(req)| req.graph_revision);
+    match retry_plan_node(
+        &state.storage,
+        &state.hub,
+        state.runtime.clone(),
+        &space_id,
+        &plan_run_id,
+        &node_id,
+        graph_revision,
+    ) {
+        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        Err(e) => map_retry_error(e),
+    }
+}
+
+fn map_retry_error(err: anyhow::Error) -> Response {
+    let message = err.to_string();
+    if message.contains("not found") {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            ApiErrorEnvelope::new("plan_run_not_found", message, RetryPolicy::Never),
+        );
+    }
+    if message.contains("stale graph revision") {
+        return error_response(
+            StatusCode::CONFLICT,
+            ApiErrorEnvelope::new("stale_graph_revision", message, RetryPolicy::AfterChange),
+        );
+    }
+    error_response(
+        StatusCode::BAD_REQUEST,
+        ApiErrorEnvelope::new("invalid_retry", message, RetryPolicy::Never),
+    )
 }

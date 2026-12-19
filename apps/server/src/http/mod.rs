@@ -196,4 +196,12 @@ fn plan_routes() -> Router<AppState> {
             "/api/v1/spaces/{space_id}/plans/{plan_run_id}",
             get(plans::get_plan_run_handler),
         )
+        .route(
+            "/api/v1/spaces/{space_id}/plans/{plan_run_id}/cancel",
+            post(plans::cancel_plan_run_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/plans/{plan_run_id}/nodes/{node_id}/retry",
+            post(plans::retry_plan_node_handler),
+        )
 }
