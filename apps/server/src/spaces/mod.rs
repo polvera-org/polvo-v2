@@ -1,3 +1,4 @@
+pub mod create_agent;
 pub mod fs;
 pub mod git;
 pub mod schema;

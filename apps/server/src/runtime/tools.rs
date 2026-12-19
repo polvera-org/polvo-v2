@@ -31,6 +31,7 @@ pub struct ScopedToolExtras<'a> {
 /// - `create_skill`: creates `skills/<slug>/SKILL.md` and self-assigns to the caller
 /// - `wiki_search` / `wiki_read`: shared wiki retrieval
 /// - `edit_soul` / `edit_agent_config` / `edit_identity` / `propose_identity`: durable proposals
+/// - `list_agents` / `create_agent`: main-agent team inspection and specialist creation
 pub fn execute_scoped_tool(
     space_id: &str,
     space_root: &Path,
@@ -73,6 +74,12 @@ pub fn execute_scoped_tool_with(
         "edit_identity" | "propose_identity" => {
             handle_propose_identity(extras, space_id, space_root, agent_id, input)
         }
+        "list_agents" => {
+            crate::runtime::team_tools::handle_list_agents(space_id, space_root, agent_id)
+        }
+        "create_agent" => crate::runtime::team_tools::handle_create_agent(
+            space_id, space_root, agent_id, input, extras,
+        ),
         other => ScopedToolOutcome {
             is_error: true,
             output: json!({

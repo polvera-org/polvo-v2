@@ -8,7 +8,6 @@ use super::models::{AgentYaml, ProjectYaml, SpaceYaml, atomic_write, sha256_hex,
 use crate::spaces::fs::SpaceFsError;
 use crate::types::{AgentDetail, CreateAgentRequest};
 
-
 /// Atomically promote another existing agent to `main_agent` in `space.yaml`.
 pub fn promote_main_agent(root: &Path, new_main_id: &str) -> Result<SpaceYaml> {
     let target_yaml = root.join("agents").join(new_main_id).join("agent.yaml");
@@ -67,96 +66,214 @@ pub fn stage_and_publish_agent(
         bail!("agent name must not be empty");
     }
 
-    let base_slug = slugify_id(clean_name);
     let agents_dir = root.join("agents");
     std::fs::create_dir_all(&agents_dir)?;
+    let candidate = allocate_agent_id(&agents_dir, clean_name, req.id.as_deref())?;
+    let spec = build_new_agent_spec(root, req, clean_name, &candidate)?;
+    publish_staged_agent(root, &agents_dir, &candidate, &spec)?;
+    Ok(agent_detail_from_spec(local_space_id, candidate, spec))
+}
 
+struct NewAgentSpec {
+    yaml: AgentYaml,
+    yaml_bytes: Vec<u8>,
+    soul_text: String,
+    model: String,
+    use_default_model: bool,
+}
+
+fn allocate_agent_id(
+    agents_dir: &Path,
+    clean_name: &str,
+    requested_id: Option<&str>,
+) -> Result<String> {
+    let requested_id = requested_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(slugify_id);
+    let base_slug = requested_id
+        .clone()
+        .unwrap_or_else(|| slugify_id(clean_name));
+    if requested_id.is_some() {
+        if agents_dir.join(&base_slug).exists() {
+            bail!("agent '{base_slug}' already exists");
+        }
+        return Ok(base_slug);
+    }
     let mut candidate = base_slug.clone();
     let mut suffix = 2u32;
     while agents_dir.join(&candidate).exists() {
         candidate = format!("{base_slug}-{suffix}");
         suffix += 1;
     }
+    Ok(candidate)
+}
 
-    let space_yaml: SpaceYaml = serde_yaml::from_str(&std::fs::read_to_string(root.join("space.yaml"))?)?;
-    let use_default = req.model.as_deref().map(str::trim).unwrap_or("").is_empty();
-    let model = if use_default {
+fn build_new_agent_spec(
+    root: &Path,
+    req: &CreateAgentRequest,
+    clean_name: &str,
+    candidate: &str,
+) -> Result<NewAgentSpec> {
+    let space_yaml: SpaceYaml =
+        serde_yaml::from_str(&std::fs::read_to_string(root.join("space.yaml"))?)?;
+    let use_default_model = req.model.as_deref().map(str::trim).unwrap_or("").is_empty();
+    let model = if use_default_model {
         space_yaml.default_model.clone()
     } else {
-        req.model.clone().unwrap_or_else(|| space_yaml.default_model.clone())
+        req.model
+            .clone()
+            .unwrap_or_else(|| space_yaml.default_model.clone())
     };
+    let yaml = new_agent_yaml(req, clean_name, candidate, &model, use_default_model);
+    let soul_text = first_nonempty(&[req.soul.as_deref(), req.personality.as_deref()])
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("# {clean_name}\n\nFocus on clear, well-tested work.\n"));
+    let yaml_bytes = serde_yaml::to_string(&yaml)?.into_bytes();
+    Ok(NewAgentSpec {
+        yaml,
+        yaml_bytes,
+        soul_text,
+        model,
+        use_default_model,
+    })
+}
 
-    let agent_yaml = AgentYaml {
-        id: candidate.clone(),
+fn new_agent_yaml(
+    req: &CreateAgentRequest,
+    clean_name: &str,
+    candidate: &str,
+    model: &str,
+    use_default_model: bool,
+) -> AgentYaml {
+    let seed = req
+        .character_seed
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let derived = seed.map(character_from_seed);
+    AgentYaml {
+        id: candidate.to_string(),
         name: clean_name.to_string(),
-        role: req
-            .role
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
+        role: first_nonempty(&[req.role.as_deref(), req.purpose.as_deref()])
             .unwrap_or("Specialist")
             .to_string(),
         color: req
             .color
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("#ad9df8")
-            .to_string(),
-        shape: req.shape.clone(),
+            .map(ToOwned::to_owned)
+            .or_else(|| derived.as_ref().map(|(_, color)| color.clone()))
+            .unwrap_or_else(|| "#ad9df8".to_string()),
+        shape: req
+            .shape
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| derived.as_ref().map(|(shape, _)| shape.clone())),
         avatar: None,
-        model: model.clone(),
-        use_default_model: use_default,
+        model: model.to_string(),
+        use_default_model,
         account_alias: None,
-        skills: Vec::new(),
-        projects: Vec::new(),
+        skills: clean_id_list(req.skills.as_deref()),
+        projects: clean_id_list(req.projects.as_deref()),
         delegates: Vec::new(),
         credential_aliases: Vec::new(),
         extra: BTreeMap::new(),
-    };
+    }
+}
 
-    let soul_text = req
-        .soul
-        .clone()
-        .unwrap_or_else(|| format!("# {clean_name}\n\nFocus on clear, well-tested work.\n"));
-
-    // Stage complete directory in .polvo-tmp before publishing
+fn publish_staged_agent(
+    root: &Path,
+    agents_dir: &Path,
+    candidate: &str,
+    spec: &NewAgentSpec,
+) -> Result<()> {
     let tmp_root = root.join(".polvo-tmp");
     std::fs::create_dir_all(&tmp_root)?;
     let stage_dir = tmp_root.join(format!("agent-{}-{}", candidate, Uuid::new_v4().simple()));
     std::fs::create_dir_all(stage_dir.join("memory"))?;
-
-    let yaml_bytes = serde_yaml::to_string(&agent_yaml)?.into_bytes();
-    std::fs::write(stage_dir.join("agent.yaml"), &yaml_bytes)?;
-    std::fs::write(stage_dir.join("SOUL.md"), soul_text.as_bytes())?;
+    std::fs::write(stage_dir.join("agent.yaml"), &spec.yaml_bytes)?;
+    std::fs::write(stage_dir.join("SOUL.md"), spec.soul_text.as_bytes())?;
     std::fs::write(stage_dir.join("MEMORY.md"), b"# Memory\n")?;
     std::fs::write(stage_dir.join("memory/.gitkeep"), b"")?;
-
-    let dest = agents_dir.join(&candidate);
+    let dest = agents_dir.join(candidate);
     std::fs::rename(&stage_dir, &dest).with_context(|| {
         let _ = std::fs::remove_dir_all(&stage_dir);
         format!("failed to publish agent directory {}", dest.display())
     })?;
+    Ok(())
+}
 
-    Ok(AgentDetail {
+fn agent_detail_from_spec(local_space_id: &str, candidate: String, spec: NewAgentSpec) -> AgentDetail {
+    AgentDetail {
         id: candidate,
         space_id: local_space_id.to_string(),
-        name: agent_yaml.name,
-        role: agent_yaml.role,
+        name: spec.yaml.name,
+        role: spec.yaml.role,
         is_main: false,
-        color: agent_yaml.color,
-        shape: agent_yaml.shape,
+        color: spec.yaml.color,
+        shape: spec.yaml.shape,
         avatar: None,
-        model,
-        use_default_model: use_default,
+        model: spec.model,
+        use_default_model: spec.use_default_model,
         account_alias: None,
-        skills: Vec::new(),
-        projects: Vec::new(),
+        skills: spec.yaml.skills,
+        projects: spec.yaml.projects,
         delegates: Vec::new(),
         credential_aliases: Vec::new(),
-        soul: soul_text.clone(),
-        soul_revision: sha256_hex(soul_text.as_bytes()),
-        yaml_revision: sha256_hex(&yaml_bytes),
+        soul: spec.soul_text.clone(),
+        soul_revision: sha256_hex(spec.soul_text.as_bytes()),
+        yaml_revision: sha256_hex(&spec.yaml_bytes),
         profile_id: None,
-    })
+    }
+}
+
+fn first_nonempty<'a>(values: &[Option<&'a str>]) -> Option<&'a str> {
+    values
+        .iter()
+        .copied()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+}
+
+fn clean_id_list(values: Option<&[String]>) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(values) = values else {
+        return out;
+    };
+    for value in values {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let id = slugify_id(trimmed);
+        if !out.iter().any(|existing| existing == &id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+const CHARACTER_SHAPES: &[&str] = &[
+    "ghost", "egg", "mug", "cloud", "bunny", "sprout", "bubble", "cat", "bear", "mushroom",
+    "acorn", "star", "drop", "cactus", "heart", "crab",
+];
+const CHARACTER_COLORS: &[&str] = &[
+    "#7d9b76", "#3d8b8b", "#6b7c93", "#ad9df8", "#b5838d", "#c97b84", "#c4846a", "#d4a373",
+    "#c4a35a", "#6b8f71", "#c2b280", "#8d8a84",
+];
+
+fn character_from_seed(seed: &str) -> (String, String) {
+    let digest = sha256_hex(seed.as_bytes());
+    let shape_idx = usize::from_str_radix(&digest[..8], 16).unwrap_or(0) % CHARACTER_SHAPES.len();
+    let color_idx = usize::from_str_radix(&digest[8..16], 16).unwrap_or(0) % CHARACTER_COLORS.len();
+    (
+        CHARACTER_SHAPES[shape_idx].to_string(),
+        CHARACTER_COLORS[color_idx].to_string(),
+    )
 }
 
 /// Delete a non-main agent directory; strictly rejects deleting the current `main_agent`.

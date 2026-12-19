@@ -139,6 +139,7 @@ fn scoped_caller_tools_memory_direct_skill_self_assign_only_and_identity_refusal
             shape: None,
             model: None,
             soul: None,
+            ..Default::default()
         },
     )
     .unwrap();

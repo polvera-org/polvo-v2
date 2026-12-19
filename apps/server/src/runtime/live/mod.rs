@@ -268,6 +268,11 @@ impl LiveRuntime {
                 builder = builder.caller_tool(def);
             }
         }
+        if prepared.attach_team_tools {
+            for def in context::polvo_team_tool_defs() {
+                builder = builder.caller_tool(def);
+            }
+        }
 
         let agent = builder
             .build()

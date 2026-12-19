@@ -1,10 +1,11 @@
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::helpers::{load_space_root, map_fs_error};
 use crate::http::{AppState, authenticate, error_response};
+use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::schema::{
@@ -47,15 +48,27 @@ pub async fn create_agent_handler(
     let _ = state
         .storage
         .sync_space_agents(&space_id, &[(agent.id.clone(), agent.name.clone())]);
+    let main_id = load_and_validate_space(&root, &space_id)
+        .ok()
+        .map(|loaded| loaded.space_yaml.main_agent)
+        .unwrap_or_else(|| "polvo".to_string());
+    let _ = record_main_delegation(&root, &main_id, &agent.id);
     let agent_rel = format!("agents/{}", agent.id);
+    let main_yaml = format!("agents/{main_id}/agent.yaml");
     let _ = checkpoint_space(
         &root,
         "user",
         &format!("Add agent {}", agent.name),
-        Some(&[agent_rel.as_str()]),
+        Some(&[agent_rel.as_str(), main_yaml.as_str()]),
     );
 
-    (StatusCode::OK, Json(agent)).into_response()
+    match load_and_validate_space(&root, &space_id) {
+        Ok(loaded) => match loaded.agents.into_iter().find(|a| a.id == agent.id) {
+            Some(detail) => (StatusCode::OK, Json(detail)).into_response(),
+            None => (StatusCode::OK, Json(agent)).into_response(),
+        },
+        Err(_) => (StatusCode::OK, Json(agent)).into_response(),
+    }
 }
 
 fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
@@ -120,7 +133,11 @@ pub async fn update_agent_handler(
     if !yaml_path.is_file() {
         return error_response(
             StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("agent_not_found", "Agent not found in space", RetryPolicy::Never),
+            ApiErrorEnvelope::new(
+                "agent_not_found",
+                "Agent not found in space",
+                RetryPolicy::Never,
+            ),
         );
     }
 

@@ -63,6 +63,7 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
             shape: None,
             model: None,
             soul: Some("# Ada\nBuild cleanly.\n".to_string()),
+            ..Default::default()
         },
     )
     .unwrap();

@@ -10,6 +10,7 @@ use crate::types::{RunError, RunOutcome, UsageRecord};
 
 pub mod live;
 pub mod providers;
+pub mod team_tools;
 pub mod tools;
 pub use live::{LiveRuntime, LiveRuntimeConfig};
 

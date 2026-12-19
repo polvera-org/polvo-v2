@@ -24,6 +24,7 @@ pub struct PreparedSpaceTurn {
     pub chosen_model: String,
     pub chosen_alias: Option<String>,
     pub attach_caller_tools: bool,
+    pub attach_team_tools: bool,
     pub git_helper_dir: Option<PathBuf>,
     pub working_copy: Option<WorkingCopy>,
 }
@@ -41,6 +42,7 @@ pub async fn prepare_space_turn(
         chosen_model: default_model.to_string(),
         chosen_alias: None,
         attach_caller_tools: false,
+        attach_team_tools: false,
         git_helper_dir: None,
         working_copy: None,
     };
@@ -86,6 +88,7 @@ pub async fn prepare_space_turn(
 
     out.space_root = Some(root.clone());
     out.attach_caller_tools = true;
+    out.attach_team_tools = snap.is_main_agent;
     if !snap.agent.model.trim().is_empty() {
         out.chosen_model = snap.agent.model.clone();
     }
@@ -96,7 +99,8 @@ pub async fn prepare_space_turn(
     }
 
     let memory_text = std::fs::read_to_string(&snap.memory_md).unwrap_or_default();
-    out.system_prompt = compose_space_system_prompt(&snap.agent.soul, &memory_text);
+    out.system_prompt =
+        compose_space_system_prompt(&snap.agent.soul, &memory_text, snap.is_main_agent);
     mount_snapshot_dirs(&mut out, &snap);
     stage_self_working_copy(&mut out, svc, req, &root);
 
@@ -261,7 +265,7 @@ async fn stage_space_git_helper(svc: &LiveRuntimeServices, req: &TurnRequest) ->
     Some(helper_dir)
 }
 
-fn compose_space_system_prompt(soul_md: &str, memory_md: &str) -> String {
+fn compose_space_system_prompt(soul_md: &str, memory_md: &str, is_main_agent: bool) -> String {
     let mut prompt = String::from(
         "You operate inside an isolated Polvo sandbox. \
 Assigned projects are mounted read/write under /workspace/projects/<alias>, \
@@ -273,6 +277,13 @@ Staged identity edits do not change live tools, grants, or the next launch until
 Report saved, proposed with the proposal ID, or not saved with the reason. \
 Memory never grants credentials. Use create_skill to author a new self-assigned skill, and wiki_search/wiki_read for shared wiki retrieval.",
     );
+    if is_main_agent {
+        prompt.push_str(
+            " Inspect the current team with list_agents before creating a specialist. \
+Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
+Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings.",
+        );
+    }
     if !soul_md.trim().is_empty() {
         prompt.push_str("\n\n## Identity (SOUL.md)\n");
         prompt.push_str(soul_md.trim());
@@ -378,6 +389,41 @@ pub fn polvo_caller_tool_defs() -> Vec<serde_json::Value> {
                     "path": { "type": "string" }
                 },
                 "required": ["path"]
+            }
+        }),
+    ]
+}
+
+pub fn polvo_team_tool_defs() -> Vec<serde_json::Value> {
+    vec![
+        json!({
+            "name": "list_agents",
+            "description": "Inspect existing agents, skills, projects and delegation edges before creating a specialist.",
+            "input_schema": {
+                "type": "object",
+                "properties": {}
+            }
+        }),
+        json!({
+            "name": "create_agent",
+            "description": "Create a specialist with a stable id, or return the existing agent unchanged. Main agent only. Does not overwrite SOUL/yaml or edit Polvo core settings.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Stable agent id; derived from name when omitted" },
+                    "name": { "type": "string" },
+                    "purpose": { "type": "string" },
+                    "role": { "type": "string" },
+                    "personality": { "type": "string" },
+                    "soul": { "type": "string" },
+                    "character_seed": { "type": "string" },
+                    "shape": { "type": "string" },
+                    "color": { "type": "string" },
+                    "model": { "type": "string" },
+                    "skills": { "type": "array", "items": { "type": "string" } },
+                    "projects": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["name"]
             }
         }),
     ]

@@ -1,6 +1,5 @@
-use serde::{Deserialize, Serialize};
 use super::protocol::ThreadInfo;
-
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
 pub struct SpaceRecord {
@@ -155,19 +154,35 @@ pub struct CreateThreadRequest {
     pub title: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct CreateAgentRequest {
+    /// Stable agent id. When omitted, the writer derives a slug from `name`.
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     #[serde(default)]
     pub role: Option<String>,
+    /// Alias for `role` used by Polvo's create-agent tool.
+    #[serde(default)]
+    pub purpose: Option<String>,
     #[serde(default)]
     pub color: Option<String>,
     #[serde(default)]
     pub shape: Option<String>,
+    /// Seed used to derive a stable character when shape/color are omitted.
+    #[serde(default)]
+    pub character_seed: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub soul: Option<String>,
+    /// Alias for `soul` used by Polvo's create-agent tool.
+    #[serde(default)]
+    pub personality: Option<String>,
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
+    #[serde(default)]
+    pub projects: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
