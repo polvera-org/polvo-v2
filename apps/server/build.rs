@@ -7,7 +7,7 @@ fn main() {
     let profile = env::var("PROFILE").unwrap_or_default();
 
     println!("cargo:rerun-if-changed=../web/dist");
-    println!("cargo:rerun-if-changed=migrations/0001_init.sql");
+    println!("cargo:rerun-if-changed=migrations/sqlite");
 
     if profile == "release" && !web_dist_index.exists() {
         panic!(
