@@ -1,11 +1,11 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
@@ -173,26 +173,14 @@ async fn handle_send_command(
         .enqueue_send(space_id, caller_id, request_id, &thread_id, &text, hash)
     {
         Ok(res) => {
+            let ack = res.ack.clone();
             if !res.replayed {
                 state.hub.publish_many(&res.events).await;
-                let turn_req = TurnRequest {
-                    space_id: space_id.to_string(),
-                    agent_id: res.agent_id,
-                    thread_id,
-                    run_id: res.ack.run_id.clone(),
-                    text,
-                    native_session_id: res.native_session_id,
-                    project_dir: res.project_dir,
-                    readonly_dir: res.readonly_dir,
-                };
-                spawn_runtime_turn(
-                    state.storage.clone(),
-                    state.hub.clone(),
-                    state.runtime.clone(),
-                    turn_req,
-                );
+                if let Err(resp) = spawn_coordinated_send(state, space_id, thread_id, text, res) {
+                    return resp;
+                }
             }
-            (StatusCode::OK, Json(res.ack)).into_response()
+            (StatusCode::OK, Json(ack)).into_response()
         }
         Err(StorageError::ThreadNotFound) => error_response(
             StatusCode::NOT_FOUND,
@@ -227,6 +215,56 @@ async fn handle_send_command(
                 RetryPolicy::Safe,
             ),
         ),
+    }
+}
+
+fn spawn_coordinated_send(
+    state: &AppState,
+    space_id: &str,
+    thread_id: String,
+    text: String,
+    res: crate::storage::EnqueueSendResult,
+) -> std::result::Result<(), Response> {
+    match crate::git::prepare_turn_checkout(
+        &state.storage,
+        space_id,
+        "chat",
+        &res.ack.run_id,
+        &res.ack.run_id,
+        &res.project_dir,
+        &thread_id,
+        &res.agent_id,
+        &text,
+        res.native_session_id.as_deref(),
+        &res.readonly_dir,
+    ) {
+        Ok(prepared) if !prepared.deferred => {
+            spawn_runtime_turn(
+                state.storage.clone(),
+                state.hub.clone(),
+                state.runtime.clone(),
+                TurnRequest {
+                    space_id: space_id.to_string(),
+                    agent_id: res.agent_id,
+                    thread_id,
+                    run_id: res.ack.run_id,
+                    text,
+                    native_session_id: res.native_session_id,
+                    project_dir: prepared.project_dir,
+                    readonly_dir: res.readonly_dir,
+                },
+            );
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+        Err(_) => Err(error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorEnvelope::new(
+                "internal_error",
+                "Failed to coordinate Git checkout for send",
+                RetryPolicy::Safe,
+            ),
+        )),
     }
 }
 
@@ -269,6 +307,7 @@ async fn handle_cancel_command(
         Ok(res) => {
             if !res.replayed {
                 state.runtime.cancel(run_id).await;
+                crate::git::drop_deferred_run(&state.storage, run_id);
             }
             (StatusCode::OK, Json(res.ack)).into_response()
         }
@@ -321,7 +360,11 @@ pub(crate) async fn events_handler(
         Err(_) => {
             return error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new("internal_error", "Failed to look up space", RetryPolicy::Safe),
+                ApiErrorEnvelope::new(
+                    "internal_error",
+                    "Failed to look up space",
+                    RetryPolicy::Safe,
+                ),
             );
         }
     }
@@ -338,7 +381,11 @@ pub(crate) async fn events_handler(
         Err(_) => {
             return error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new("internal_error", "Failed to replay events", RetryPolicy::Safe),
+                ApiErrorEnvelope::new(
+                    "internal_error",
+                    "Failed to replay events",
+                    RetryPolicy::Safe,
+                ),
             );
         }
     };
@@ -402,7 +449,11 @@ pub(crate) async fn events_handler(
     );
 
     let mut resp = Sse::new(initial_stream.chain(live_stream))
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive"))
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(15))
+                .text("keepalive"),
+        )
         .into_response();
     resp.headers_mut().insert(
         header::HeaderName::from_static("x-accel-buffering"),

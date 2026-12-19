@@ -136,6 +136,13 @@ async fn serve(args: ServeArgs) -> Result<()> {
             "marked previously claimed plan attempts as interrupted (server_restarted)"
         );
     }
+    let interrupted_git = polvo::git::reconcile_interrupted_git(&storage)?;
+    if interrupted_git > 0 {
+        info!(
+            count = interrupted_git,
+            "released Git writer leases interrupted by server restart"
+        );
+    }
 
     let mut allowed_mounts: Vec<MountRoot> = Vec::new();
     for (idx, name) in args.dev_spaces.iter().enumerate() {

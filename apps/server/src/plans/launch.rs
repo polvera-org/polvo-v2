@@ -90,21 +90,36 @@ fn start_claimed_node(
         .bind_attempt_launch(&node.attempt_id, &thread.id, &enqueued.ack.run_id)?;
     if !enqueued.replayed {
         publish_later(hub.clone(), enqueued.events);
-        spawn_runtime_turn(
-            storage.clone(),
-            hub.clone(),
-            runtime,
-            TurnRequest {
-                space_id: space_id.to_string(),
-                agent_id: node.agent_id.clone(),
-                thread_id: thread.id,
-                run_id: enqueued.ack.run_id,
-                text: prompt,
-                native_session_id: enqueued.native_session_id,
-                project_dir: enqueued.project_dir,
-                readonly_dir: enqueued.readonly_dir,
-            },
-        );
+        let prepared = crate::git::prepare_turn_checkout(
+            storage,
+            space_id,
+            "plan",
+            &enqueued.ack.run_id,
+            &enqueued.ack.run_id,
+            &enqueued.project_dir,
+            &thread.id,
+            &node.agent_id,
+            &prompt,
+            enqueued.native_session_id.as_deref(),
+            &enqueued.readonly_dir,
+        )?;
+        if !prepared.deferred {
+            spawn_runtime_turn(
+                storage.clone(),
+                hub.clone(),
+                runtime,
+                TurnRequest {
+                    space_id: space_id.to_string(),
+                    agent_id: node.agent_id.clone(),
+                    thread_id: thread.id,
+                    run_id: enqueued.ack.run_id,
+                    text: prompt,
+                    native_session_id: enqueued.native_session_id,
+                    project_dir: prepared.project_dir,
+                    readonly_dir: enqueued.readonly_dir,
+                },
+            );
+        }
     }
     Ok(())
 }
