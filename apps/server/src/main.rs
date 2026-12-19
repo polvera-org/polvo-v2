@@ -1,0 +1,197 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use directories::ProjectDirs;
+use polvo::auth::AuthService;
+use polvo::events::EventHub;
+use polvo::http::{AppState, build_router};
+use polvo::runtime::{LiveRuntimePlaceholder, Runtime, ScriptedRuntime};
+use polvo::storage::Storage;
+use tokio::net::TcpListener;
+use tracing::info;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Debug, Parser)]
+#[command(name = "polvo", version, about = "Polvo v2 local server")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Run the loopback HTTP + SSE server
+    Serve(ServeArgs),
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+enum RuntimeKind {
+    Scripted,
+    Live,
+}
+
+#[derive(Debug, Parser)]
+struct ServeArgs {
+    /// TCP port to bind on 127.0.0.1
+    #[arg(long, default_value_t = 4141)]
+    port: u16,
+
+    /// Data directory (defaults to platform ProjectDirs for Polvo)
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Enable dev mode (allows Origin http://localhost:3000)
+    #[arg(long, default_value_t = false)]
+    dev: bool,
+
+    /// Runtime implementation to use
+    #[arg(long, value_enum, default_value_t = RuntimeKind::Scripted)]
+    runtime: RuntimeKind,
+
+    /// Delay in milliseconds between scripted runtime steps
+    #[arg(long, env = "POLVO_SCRIPTED_DELAY_MS", default_value_t = 40)]
+    scripted_delay_ms: u64,
+
+    /// Register or reuse a dev space (repeatable; paired by index with --project and --readonly)
+    #[arg(long = "dev-space")]
+    dev_spaces: Vec<String>,
+
+    /// Writable project directory for the corresponding --dev-space (repeatable)
+    #[arg(long = "project")]
+    projects: Vec<PathBuf>,
+
+    /// Read-only directory for the corresponding --dev-space (repeatable)
+    #[arg(long = "readonly")]
+    readonlys: Vec<PathBuf>,
+}
+
+fn default_data_dir() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("org", "polvera", "Polvo")
+        .context("could not determine platform data directory")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+fn default_web_dist_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist")
+}
+
+fn is_dir_writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(".polvo_write_probe");
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Serve(args) => serve(args).await,
+    }
+}
+
+async fn serve(args: ServeArgs) -> Result<()> {
+    if args.projects.len() > args.dev_spaces.len() || args.readonlys.len() > args.dev_spaces.len() {
+        bail!("--project and --readonly flags must be paired with --dev-space flags");
+    }
+
+    let data_dir = match args.data_dir {
+        Some(dir) => dir,
+        None => default_data_dir()?,
+    };
+
+    let (auth, pairing_code) = AuthService::initialize(&data_dir, args.port, args.dev)?;
+    let data_dir_writable = is_dir_writable(&data_dir);
+
+    let db_path = data_dir.join("polvo.sqlite3");
+    let storage = Storage::open(&db_path)?;
+
+    let interrupted = storage.mark_interrupted_on_startup()?;
+    if !interrupted.is_empty() {
+        info!(
+            count = interrupted.len(),
+            "marked previously active runs as interrupted (server_restarted)"
+        );
+    }
+
+    for (idx, name) in args.dev_spaces.iter().enumerate() {
+        let project_dir = match args.projects.get(idx) {
+            Some(p) => p.clone(),
+            None => {
+                let p = data_dir.join("dev-spaces").join(name).join("project");
+                std::fs::create_dir_all(&p)?;
+                p
+            }
+        };
+        let readonly_dir = match args.readonlys.get(idx) {
+            Some(r) => r.clone(),
+            None => {
+                let r = data_dir.join("dev-spaces").join(name).join("readonly");
+                std::fs::create_dir_all(&r)?;
+                r
+            }
+        };
+        let (space, thread_id) = storage.upsert_dev_space(
+            name,
+            &project_dir.to_string_lossy(),
+            &readonly_dir.to_string_lossy(),
+        )?;
+        info!(space_id = %space.id, name = %space.name, thread_id = %thread_id, "dev space ready");
+    }
+
+    let (runtime, runtime_mode): (Arc<dyn Runtime>, String) = match args.runtime {
+        RuntimeKind::Scripted => (
+            Arc::new(ScriptedRuntime::new(args.scripted_delay_ms)),
+            "scripted".to_string(),
+        ),
+        RuntimeKind::Live => {
+            tracing::warn!("--runtime live requested, but live runtime not wired yet");
+            (Arc::new(LiveRuntimePlaceholder), "live".to_string())
+        }
+    };
+
+    let hub = EventHub::new();
+    let state = AppState {
+        storage,
+        auth,
+        hub,
+        runtime,
+        data_dir_writable,
+        runtime_mode,
+        web_dist_dir: default_web_dist_dir(),
+    };
+
+    let app = build_router(state);
+    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
+    let listener = TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("failed to bind {addr}"))?;
+
+    println!("Polvo server listening on http://{addr}");
+    println!("Pairing code (one-time, 10m TTL): {pairing_code}");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .context("server error")?;
+
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    info!("shutdown signal received");
+}

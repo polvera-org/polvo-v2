@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "error": {
+    "code": "forbidden_origin",
+    "message": "Origin header is not allowed",
+    "retry": "never"
+  }
+}

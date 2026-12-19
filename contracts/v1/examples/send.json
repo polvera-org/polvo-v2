@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "command": "send",
+  "space_id": "space_demo",
+  "thread_id": "thread_demo_main",
+  "request_id": "q1",
+  "text": "Create a hello.txt file in the project directory."
+}

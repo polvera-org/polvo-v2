@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "error": {
+    "code": "request_conflict",
+    "message": "request_id was already used with a different payload",
+    "retry": "never"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 1,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "message.created",
+  "data": {
+    "message_id": "msg_01",
+    "role": "user",
+    "text": "Create a hello.txt file.",
+    "status": "completed"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 4,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "tool.started",
+  "data": {
+    "tool_call_id": "tool_01",
+    "name": "inspect_workspace",
+    "summary": "Scanning workspace metadata (scripted)"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "error": {
+    "code": "sandbox_unavailable",
+    "message": "Sandbox backend is unavailable",
+    "retry": "after_change",
+    "repair": "Start Docker or check the configured sandbox backend."
+  }
+}

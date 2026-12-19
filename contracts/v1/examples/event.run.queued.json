@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 2,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "run.queued",
+  "data": {
+    "run_id": "run_01",
+    "user_message_id": "msg_01"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 3,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "run.started",
+  "data": {
+    "run_id": "run_01"
+  }
+}

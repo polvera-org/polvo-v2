@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 7,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "message.completed",
+  "data": {
+    "message_id": "msg_02",
+    "text": "Done."
+  }
+}

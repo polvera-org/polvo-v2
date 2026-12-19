@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "error": {
+    "code": "thread_not_found",
+    "message": "Thread not found in this space",
+    "retry": "never"
+  }
+}

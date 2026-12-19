@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "error": {
+    "code": "provider_key_missing",
+    "message": "No provider API key is configured",
+    "retry": "after_change",
+    "repair": "Set a supported provider API key environment variable and retry."
+  }
+}

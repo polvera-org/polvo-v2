@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 5,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "tool.finished",
+  "data": {
+    "tool_call_id": "tool_01",
+    "is_error": false,
+    "summary": "Workspace ready (scripted)"
+  }
+}
