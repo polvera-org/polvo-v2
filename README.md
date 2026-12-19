@@ -1,0 +1,12 @@
+# Polvo v2 · Interactive web prototype
+
+Run `npm ci` followed by `npm run dev` with Node 22.12+ and open [localhost:3000](http://localhost:3000). `npm run build` type-checks and builds the web app. No auth, backend, account or sandbox required.
+
+Atlas Studio is an example space already working on a launch, not the first-run experience. Chat replies, activity, credentials, usage and history are simulated. No files are written to a real project. Changes persist in this browser; use a private window to try a clean demo.
+
+- Click an agent or file to preview it in the reusable italic tab. Double-click the item or its tab to keep it. The + menu offers the five most recent items and global search. Use the space dropdown to create or switch browser-local spaces.
+- Drag files and agents into a pane or Shift-click to split. Drag tabs to reorder. Drag a split pane's header to an edge to move it, the middle to swap, or the tab bar to detach it.
+- Use the tab actions menu or right-click a tab to group, rename or split. Drag a divider to resize; double-click to reset.
+- Search with Cmd/Ctrl+K. Edit Markdown and save with Cmd/Ctrl+S. Try changing Polvo’s color in Settings, or adjust the example subscription fee and check Overview.
+
+See the [initial plan](docs/plans/initial-plan.md) for the Rust/Sandcrab implementation. The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.

@@ -1,0 +1,49 @@
+# 4 · Daily-use Crab
+
+[Plan and decisions](initial-plan.md) · Previous: [Web](initial-plan-phase-3.md) · Next: [Proposals](initial-plan-phase-5.md)
+
+**Goal:** real work, one setup, no routine approvals. This is the first dogfood gate.
+
+## 4.1 Connect a model once
+
+- [ ] Use the tested Rust integration from phase 1. Compose `AgentBuilder` with model client, session store, sandbox spawner, skill source and Polvo caller tools. Check default built-ins; disable competing delegation and any execution path outside the sandbox. Avoid a nested sandbox or second model loop.
+- [ ] Settings supports ChatGPT sign-in, OpenCode Go and API keys including OpenRouter. Reuse Sandcrab's provider clients and login mechanisms where public. Verify refresh, cancellation, expired login, provider/model compatibility and actionable reauthentication in the browser.
+- [ ] Keep account material in host-protected storage outside spaces. Persist opaque account references and model defaults. Agents inherit a space default unless overridden. Never send stored key values back to React. Avoid raw request bodies in logs.
+
+**Accept:** live smoke one turn per promised provider, identify the served model or mark it unknown, restart and reconnect. Invalid credentials do not trigger a silent provider change. An agent created with defaults can chat without another setup screen.
+
+## 4.2 Build the working environment
+
+- [ ] Resolve one immutable launch snapshot per attempt. Start a Sandcrab environment on demand, reuse during the active session where supported, release on idle/end and restore from durable state. Browser lifetime is unrelated. Set explicit backend/network mode; fail clearly if any required mount is impossible.
+- [ ] Expose only assigned projects read/write, configured skills read-only, shared wiki read/write with [qmd discovery and maintenance](initial-plan-wiki.md), the agent's own staged files and scratch. Use a staged copy for identity, not a writable bind of `agents/` or the space’s `.git`. Never mount the entire space, host home, runtime database or other agents' folders.
+- [ ] Compose Polvo’s built-in workspace operations independently from user-editable personality and planning guidance. Verify a renamed Polvo with an empty SOUL still understands space navigation, memory, specialist creation and dispatch as those capabilities land. Enable sandbox internet explicitly.
+- [ ] Load SOUL, a concise capability summary, MEMORY index and skill descriptions once. Fetch linked notes, full skill bodies and wiki pages on demand. Bound context, resolve links within roots and detect duplicate project instructions Sandcrab already injects. Show a compact context summary in the thread.
+- [ ] Implement the memory write route now: update `MEMORY.md` and `memory/` without approval, safely persist before teardown and handle conflicts per phase 5. Until proposals ship, non-memory edits report that they cannot be applied, never fake success.
+- [ ] Permit ordinary reads, edits, shell commands, package installs and network use without prompts inside granted boundaries. Document what persists and warn that changes to a directly attached project are real. No separate tool permission matrix.
+
+**Accept:** an assigned project edit appears in the editor; an unassigned sentinel is absent. Skills and notes load on demand. New scratch disappears on fresh launch; durable files remain. A failed mount never broadens the sandbox. Cancel and restart leave no orphaned work.
+
+## 4.3 Broker user credentials
+
+- [ ] Separate model account auth from agent-usable service credentials. Register a named credential with its upstream and injection scheme. Agent YAML lists aliases only. Resolve aliases against space-local bindings and mint a short-lived handle tied to the run and upstream.
+- [ ] Keep the broker separate from control endpoints. Inject the actual secret only at the intended upstream; reject arbitrary targets, credential-forwarding redirects and expired handles. Revoke on removal, cancellation and teardown. Do not claim the proxy filters unrelated internet traffic.
+- [ ] Keep provider-native guest logins exceptional and explicit in Settings. A guest may read such a login; do not describe it as proxy-protected. Document that assigned services can be used without asking and project files may themselves contain credentials.
+
+**Accept:** a local dummy upstream receives the right credential; a different upstream, a sibling agent and a revoked run cannot use it. Canary values are absent from guest env, Git, logs, UI and event storage for proxied credentials. No per-request approval UI.
+
+## 4.4 Space Git integration
+
+- [ ] One optional PAT binding per space, available to agents via the broker. Explain that the owner limits authority at the provider. No extra repo allowlist, protected-branch policy, approval or read-only proxy imposed by Polvo. Provider protections still apply.
+- [ ] Support guest Git HTTPS operations and provider API calls, including list, clone, fetch, push and merge. Give the guest scoped broker access, not a PAT embedded in a URL, env, Git config, history or logs. Keep upstream identity fixed; no forwarding secrets on redirects. Local commits and merges also work offline without a PAT.
+- [ ] Exercise a disposable remote: discover an unattached repository, clone inside the guest, push a branch and merge to main without prompting. Repeat with a restricted PAT and protected branch: surface the provider refusal, preserve local commits and never silently change accounts. Disconnect invalidates broker access immediately.
+
+**Accept:** a project mount limits local filesystem access, not provider authority. A token valid in one space is unavailable in another. Plain folder history works with no provider connected.
+
+## 4.5 Own the run lifecycle and evidence
+
+- [ ] Define `queued → starting → running → succeeded | failed | cancelled | interrupted`. Add `waiting_for_children` in phase 6. A terminal run cannot reopen. One active attempt per thread. User stop requests cancellation and waits for actual teardown; repeated stop is harmless.
+- [ ] Stream ordered text, tool start/result, usage, errors and terminal events. Store bounded display output, not unbounded stdout. Scope native session IDs to space, thread, harness and account. Resume only with current grants; if stored mounts or identity are incompatible, start a visibly linked fresh session instead.
+- [ ] Write a usage record per model response with stable dedupe key, timestamp, space/agent/thread/run, provider, account alias, served model, normalized token categories and cost provenance. Distinguish deltas from cumulative totals. Preserve partial usage on failure. See [Overview](initial-plan-phase-8.md).
+- [ ] On service boot reconcile active attempts; reconnect only when proven live, otherwise mark interrupted and offer explicit retry. Never blindly replay a turn that may have edited a file. Rebuild UI from snapshot plus cursor.
+
+**Exit gate:** dogfood a real project change with a skill. Close the browser mid-run, reconnect, stop a long command, reopen after process restart and continue a thread. Check one usage entry per response, one terminal event per attempt and no duplicate edits after reconnect. Test provider timeout, revoked binding and disk-write failure.
