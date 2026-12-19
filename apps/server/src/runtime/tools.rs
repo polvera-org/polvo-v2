@@ -92,6 +92,9 @@ pub fn execute_scoped_tool_with(
         "delegate_task" => crate::runtime::plan_tools::handle_delegate_task(
             space_id, space_root, agent_id, input, extras,
         ),
+        "revise_plan" => crate::runtime::plan_tools::handle_revise_plan(
+            space_id, space_root, agent_id, input, extras,
+        ),
         other => ScopedToolOutcome {
             is_error: true,
             output: json!({

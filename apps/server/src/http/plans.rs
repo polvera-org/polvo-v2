@@ -6,10 +6,12 @@ use serde::Deserialize;
 
 use crate::http::helpers::load_space_root;
 use crate::http::{AppState, authenticate, error_response};
-use crate::plans::{cancel_plan_run, default_dispatcher, dispatch_plan, retry_plan_node};
+use crate::plans::{
+    cancel_plan_run, default_dispatcher, dispatch_plan, retry_plan_node, revise_plan,
+};
 use crate::types::{
     API_VERSION, ApiErrorEnvelope, DispatchPlanRequest, PlanRunListResponse, RetryPlanNodeRequest,
-    RetryPolicy,
+    RetryPolicy, RevisePlanRequest,
 };
 
 const PLAN_LIST_LIMIT: usize = 40;
@@ -233,6 +235,64 @@ pub async fn retry_plan_node_handler(
         Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
         Err(e) => map_retry_error(e),
     }
+}
+
+pub async fn revise_plan_handler(
+    State(state): State<AppState>,
+    AxumPath((space_id, plan_run_id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<RevisePlanRequest>,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    let root = match load_space_root(&state, &space_id) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    let dispatcher = match default_dispatcher(&root, &space_id) {
+        Ok(id) => id,
+        Err(e) => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                ApiErrorEnvelope::new("invalid_space", e.to_string(), RetryPolicy::AfterChange),
+            );
+        }
+    };
+    match revise_plan(
+        &state.storage,
+        &state.hub,
+        state.runtime.clone(),
+        &space_id,
+        &root,
+        &dispatcher,
+        &plan_run_id,
+        &req,
+    ) {
+        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        Err(e) => map_revise_error(e),
+    }
+}
+
+fn map_revise_error(err: anyhow::Error) -> Response {
+    let message = err.to_string();
+    if message.contains("not found") {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            ApiErrorEnvelope::new("plan_run_not_found", message, RetryPolicy::Never),
+        );
+    }
+    if message.contains("stale graph revision") {
+        return error_response(
+            StatusCode::CONFLICT,
+            ApiErrorEnvelope::new("stale_graph_revision", message, RetryPolicy::AfterChange),
+        );
+    }
+    error_response(
+        StatusCode::BAD_REQUEST,
+        ApiErrorEnvelope::new("invalid_revise", message, RetryPolicy::Never),
+    )
 }
 
 fn map_retry_error(err: anyhow::Error) -> Response {

@@ -20,7 +20,7 @@ use crate::types::{
     ThreadSnapshot, UsageRecord,
 };
 
-pub use plan_traits::PlanStore;
+pub use plan_traits::{PlanStore, StoredReviseResult};
 pub use sqlite::SqliteStore;
 pub use traits::{
     AuthStore, CancelCommandResult, CredentialStore, EnqueueSendResult, EventsReplay, PolvoStore,

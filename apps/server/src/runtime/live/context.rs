@@ -282,7 +282,7 @@ Memory never grants credentials. Use create_skill to author a new self-assigned 
             " Inspect the current team with list_agents before creating a specialist. \
 Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
 Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings. \
-Dispatch work with submit_plan or delegate_task. Those tools return durable handles immediately; child results arrive later as events.",
+Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_plan using the expected graph revision, a reason, and a stable operation ID. Those tools return durable handles immediately; child results arrive later as events.",
         );
     }
     if !soul_md.trim().is_empty() {
@@ -453,6 +453,22 @@ pub fn polvo_team_tool_defs() -> Vec<serde_json::Value> {
                     "artifact": { "type": "string" }
                 },
                 "required": ["agent", "task"]
+            }
+        }),
+        json!({
+            "name": "revise_plan",
+            "description": "Replace a live plan graph. Requires operation_id, graph_revision, reason, and the full desired nodes. Main agent only. Returns the snapshot immediately.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "plan_run_id": { "type": "string" },
+                    "operation_id": { "type": "string" },
+                    "graph_revision": { "type": "integer" },
+                    "reason": { "type": "string" },
+                    "nodes": { "type": "array" },
+                    "cancelled_nodes": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["plan_run_id", "operation_id", "graph_revision", "reason", "nodes"]
             }
         }),
     ]

@@ -12,6 +12,7 @@ mod graph;
 mod launch;
 mod markdown;
 mod prompt;
+mod revise;
 mod runtime_slot;
 mod source;
 mod types;
@@ -23,10 +24,11 @@ pub use control::{
 };
 pub use dispatch::{default_dispatcher, dispatch_plan};
 pub use launch::schedule_ready_work;
+pub use revise::revise_plan;
 pub use runtime_slot::{install_plan_runtime, installed_plan_hub, installed_plan_runtime};
 pub use types::{
-    FLOW_VERSION, MAX_FLOW_BYTES, MAX_PLAN_BYTES, MAX_STEPS, PlanDiagnostic, PlanParse, PlanPhase,
-    PlanStep, is_stable_id,
+    FLOW_VERSION, MAX_FLOW_BYTES, MAX_PLAN_BYTES, MAX_STEPS, MIN_STEPS, PlanDiagnostic, PlanParse,
+    PlanPhase, PlanStep, is_stable_id,
 };
 
 use flow::parse_flow_yaml;

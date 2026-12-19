@@ -4,9 +4,10 @@ use uuid::Uuid;
 
 use super::{SqliteStore, insert_event_tx, now_rfc3339};
 use crate::storage::plan_traits::PlanStore;
+use crate::storage::plan_traits::StoredReviseResult;
 use crate::types::{
     CancelPlanResult, ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun,
-    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot,
+    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot, RevisePlanCommit,
 };
 
 impl SqliteStore {
@@ -234,7 +235,11 @@ pub(super) fn refresh_plan_status(
         "failed"
     } else if states.iter().any(|s| s == "blocked") {
         "running"
-    } else if states.iter().all(|s| s == "succeeded") {
+    } else if states
+        .iter()
+        .all(|s| matches!(s.as_str(), "succeeded" | "cancelled" | "skipped"))
+        && states.iter().any(|s| s == "succeeded")
+    {
         "succeeded"
     } else {
         "cancelled"
@@ -376,6 +381,19 @@ impl PlanStore for SqliteStore {
             node_id,
             expected_graph_revision,
         )
+    }
+
+    fn find_plan_revision_by_operation(
+        &self,
+        space_id: &str,
+        plan_run_id: &str,
+        operation_id: &str,
+    ) -> Result<Option<PlanRunSnapshot>> {
+        SqliteStore::find_plan_revision_by_operation(self, space_id, plan_run_id, operation_id)
+    }
+
+    fn revise_plan_run(&self, commit: &RevisePlanCommit) -> Result<StoredReviseResult> {
+        SqliteStore::revise_plan_run(self, commit)
     }
 
     fn reconcile_interrupted_plan_attempts(&self) -> Result<Vec<PlanAttemptRecord>> {

@@ -153,6 +153,34 @@ pub struct RetryPlanNodeRequest {
     pub graph_revision: Option<u32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RevisePlanRequest {
+    pub operation_id: String,
+    pub graph_revision: u32,
+    pub reason: String,
+    pub nodes: Vec<InlinePlanNode>,
+    #[serde(default)]
+    pub cancelled_nodes: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RevisePlanCommit {
+    pub space_id: String,
+    pub plan_run_id: String,
+    pub operation_id: String,
+    pub expected_graph_revision: u32,
+    pub reason: String,
+    pub nodes: Vec<NewPlanNode>,
+    pub cancelled_nodes: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RevisePlanResult {
+    pub snapshot: PlanRunSnapshot,
+    pub child_run_ids: Vec<String>,
+    pub replayed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct CancelPlanResult {
     pub snapshot: PlanRunSnapshot,

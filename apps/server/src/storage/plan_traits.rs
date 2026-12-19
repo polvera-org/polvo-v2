@@ -4,8 +4,15 @@ use anyhow::Result;
 
 use crate::types::{
     CancelPlanResult, ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun,
-    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot,
+    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot, RevisePlanCommit, RevisePlanResult,
 };
+
+/// Outcome of an atomic live graph revision, including the durable update event.
+#[derive(Debug, Clone)]
+pub struct StoredReviseResult {
+    pub result: RevisePlanResult,
+    pub event: Option<EventEnvelope>,
+}
 
 /// Plan runs, once-only node claims, retries, cancel, and parent notifications.
 pub trait PlanStore: Send + Sync {
@@ -78,6 +85,15 @@ pub trait PlanStore: Send + Sync {
         node_id: &str,
         expected_graph_revision: Option<u32>,
     ) -> Result<PlanRunSnapshot>;
+
+    fn find_plan_revision_by_operation(
+        &self,
+        space_id: &str,
+        plan_run_id: &str,
+        operation_id: &str,
+    ) -> Result<Option<PlanRunSnapshot>>;
+
+    fn revise_plan_run(&self, commit: &RevisePlanCommit) -> Result<StoredReviseResult>;
 
     fn reconcile_interrupted_plan_attempts(&self) -> Result<Vec<PlanAttemptRecord>>;
 }

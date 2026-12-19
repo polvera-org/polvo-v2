@@ -2,10 +2,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::plans::dispatch_plan;
+use crate::plans::{dispatch_plan, revise_plan};
 use crate::runtime::tools::{ScopedToolExtras, ScopedToolOutcome};
 use crate::spaces::create_agent::caller_is_main_agent;
-use crate::types::{DispatchPlanRequest, InlinePlanNode};
+use crate::types::{DispatchPlanRequest, InlinePlanNode, RevisePlanRequest};
 
 pub fn handle_submit_plan(
     space_id: &str,
@@ -25,6 +25,103 @@ pub fn handle_delegate_task(
     extras: ScopedToolExtras<'_>,
 ) -> ScopedToolOutcome {
     dispatch_from_tool(space_id, space_root, agent_id, input, extras, true)
+}
+
+pub fn handle_revise_plan(
+    space_id: &str,
+    space_root: &Path,
+    agent_id: &str,
+    input: &Value,
+    extras: ScopedToolExtras<'_>,
+) -> ScopedToolOutcome {
+    if !caller_is_main_agent(space_root, space_id, agent_id) {
+        return err_out(
+            "main_agent_required",
+            "Only the current main agent can revise a plan",
+        );
+    }
+    let Some(storage) = extras.storage else {
+        return err_out(
+            "storage_unavailable",
+            "Plan revision requires operational storage",
+        );
+    };
+    let owned_hub = extras
+        .hub
+        .cloned()
+        .or_else(crate::plans::installed_plan_hub);
+    let Some(hub) = owned_hub.as_ref() else {
+        return err_out(
+            "runtime_unavailable",
+            "Plan revision requires the event hub",
+        );
+    };
+    let Some(runtime) = extras
+        .runtime
+        .clone()
+        .or_else(crate::plans::installed_plan_runtime)
+    else {
+        return err_out("runtime_unavailable", "Plan revision requires a runtime");
+    };
+    let (plan_run_id, req) = match parse_revise_input(input) {
+        Ok(parsed) => parsed,
+        Err(message) => return err_out("invalid_revise", &message),
+    };
+    match revise_plan(
+        storage,
+        hub,
+        runtime,
+        space_id,
+        space_root,
+        agent_id,
+        &plan_run_id,
+        &req,
+    ) {
+        Ok(snapshot) => ScopedToolOutcome {
+            is_error: false,
+            output: json!({
+                "ok": true,
+                "outcome": "revised",
+                "plan_run_id": snapshot.plan_run_id,
+                "graph_revision": snapshot.graph_revision,
+                "status": snapshot.status,
+                "nodes": snapshot.nodes,
+                "message": "Plan updated. Snapshot returned immediately."
+            }),
+        },
+        Err(e) => err_out("revise_failed", &e.to_string()),
+    }
+}
+
+fn parse_revise_input(input: &Value) -> Result<(String, RevisePlanRequest), String> {
+    let plan_run_id =
+        string_field(input, "plan_run_id").ok_or_else(|| "plan_run_id is required".to_string())?;
+    let operation_id = string_field(input, "operation_id")
+        .ok_or_else(|| "operation_id is required".to_string())?;
+    let graph_revision = input
+        .get("graph_revision")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "graph_revision is required".to_string())? as u32;
+    let reason = string_field(input, "reason").ok_or_else(|| "reason is required".to_string())?;
+    let nodes = input
+        .get("nodes")
+        .ok_or_else(|| "nodes is required".to_string())
+        .and_then(parse_nodes)?;
+    let cancelled_nodes = match input.get("cancelled_nodes") {
+        Some(value) => serde_json::from_value(value.clone())
+            .map_err(|e| format!("invalid cancelled_nodes: {e}"))?,
+        None => Vec::new(),
+    };
+    Ok((
+        plan_run_id,
+        RevisePlanRequest {
+            operation_id,
+            graph_revision,
+            reason,
+            nodes,
+            cancelled_nodes,
+        },
+    ))
 }
 
 fn dispatch_from_tool(
