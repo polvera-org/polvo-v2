@@ -1,4 +1,5 @@
 export * from './types'
+export * from './usageTypes'
 export * from './proposalTypes'
 export * from './errors'
 export * from './client'

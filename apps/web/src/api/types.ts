@@ -463,31 +463,8 @@ export interface SpaceGitAuthInfo {
   updated_at?: string
 }
 
-export interface UsageRecord {
-  dedupe_key: string
-  space_id: string
-  agent_id: string
-  thread_id: string
-  run_id: string
-  provider: string
-  account_alias: string
-  served_model: string
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_write_tokens: number
-  cost_nanousd?: number
-  cost_provenance: string
-  created_at: string
-}
-
-export interface SpaceUsageSummaryResponse {
-  v: number
-  space_id: string
-  total_input_tokens: number
-  total_output_tokens: number
-  total_reported_cost_nanousd: number
-  monthly_subscription_cents: number
-  active_runs: number
-  records: UsageRecord[]
-}
+export type {
+  OverviewAgentActivity,
+  SpaceUsageSummaryResponse,
+  UsageRecord,
+} from './usageTypes'

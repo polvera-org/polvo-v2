@@ -10,9 +10,11 @@ export function OverviewMetricsSection({
   liveUsage,
   inputTokens,
   outputTokens,
+  cacheTokens,
   tokens,
   charges,
   effectiveFee,
+  costPartial,
 }: {
   agents: Agent[]
   active: Agent[]
@@ -21,9 +23,11 @@ export function OverviewMetricsSection({
   liveUsage: import('../../api').SpaceUsageSummaryResponse | null
   inputTokens: number
   outputTokens: number
+  cacheTokens: number
   tokens: number
   charges: number
   effectiveFee: number
+  costPartial: boolean
 }) {
   return (
     <section className="overview-metrics" aria-label="Usage summary">
@@ -43,7 +47,7 @@ export function OverviewMetricsSection({
             Output <b>{liveUsage ? outputTokens.toLocaleString() : demo ? '32.3k' : '0'}</b>
           </span>
           <span>
-            Cache <b>—</b>
+            Cache <b>{liveUsage ? cacheTokens.toLocaleString() : '—'}</b>
           </span>
         </div>
         <div className="overview-card-note">All-time recorded usage</div>
@@ -66,7 +70,11 @@ export function OverviewMetricsSection({
             Subscription fees <b>${effectiveFee.toFixed(2)}</b>
           </span>
         </div>
-        <div className="overview-card-note">Reported charges + configured fees · USD</div>
+        <div className="overview-card-note">
+          {costPartial
+            ? 'Partial total · some charges were not reported'
+            : 'Reported charges + configured fees · USD'}
+        </div>
       </article>
       <article className="overview-card">
         <div className="overview-card-top">
@@ -86,7 +94,7 @@ export function OverviewMetricsSection({
           {active.length === 0 && <span className="overview-card-note">No agents currently active</span>}
         </div>
         <div className="overview-card-note">
-          {active.length} working · {waiting} awaiting your input
+          {active.length} working · {waiting} waiting on children
         </div>
       </article>
     </section>

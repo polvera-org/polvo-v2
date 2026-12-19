@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProviderAccountInfo {
     pub id: String,
@@ -94,13 +93,43 @@ pub struct UsageRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OverviewAgentActivity {
+    pub agent_id: String,
+    pub thread_id: String,
+    pub run_id: String,
+    pub status: String,
+    pub started_at: Option<String>,
+    pub task: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceUsageSummaryResponse {
     pub v: u32,
     pub space_id: String,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
+    #[serde(default)]
+    pub total_cache_read_tokens: u64,
+    #[serde(default)]
+    pub total_cache_write_tokens: u64,
     pub total_reported_cost_nanousd: i64,
     pub monthly_subscription_cents: i64,
+    #[serde(default)]
+    pub month_reported_cost_nanousd: i64,
+    #[serde(default)]
+    pub cost_partial: bool,
     pub active_runs: usize,
+    #[serde(default)]
+    pub as_of: String,
+    #[serde(default)]
+    pub timezone: String,
+    #[serde(default)]
+    pub month_start: String,
+    #[serde(default)]
+    pub month_end: String,
+    #[serde(default)]
+    pub active_agents: Vec<OverviewAgentActivity>,
+    #[serde(default)]
+    pub waiting_agents: Vec<OverviewAgentActivity>,
     pub records: Vec<UsageRecord>,
 }

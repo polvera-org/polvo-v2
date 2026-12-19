@@ -8,28 +8,30 @@ import type { Agent } from '../shared/model'
 import type { Space } from '../shared/agentSpaces'
 import { useLiveAgentActions } from './useLiveAgentActions'
 import { useLiveSpaceModels } from './useLiveSpaceModels'
+import { useLiveAgentStatus } from '../domains/overview/useLiveAgentStatus'
 
 export function useLiveSpaceOverlay(current: string, spaces: Space[]) {
   const live = useContext(LiveBackendContext)
   const models = useLiveSpaceModels(current)
+  const agents = useLiveAgentStatus(models.agents, current)
   const refreshAll = useCallback(async () => {
     await live.refresh()
     await models.reload()
   }, [live, models])
   const actions = useLiveAgentActions({
     spaceId: current,
-    agents: models.agents,
+    agents,
     spaces,
     current,
     refresh: refreshAll,
   })
-  const { chats: localChats, record } = useChats(models.agents)
+  const { chats: localChats, record } = useChats(agents)
   const chats = useMemo(() => {
     if (live.status === 'authed' && live.space) {
-      return liveChatsFromThreads(live.space.id, live.space.threads, models.agents)
+      return liveChatsFromThreads(live.space.id, live.space.threads, agents)
     }
     return localChats
-  }, [live.space, live.status, localChats, models.agents])
+  }, [agents, live.space, live.status, localChats])
 
   const createFile = useCallback(
     async (path: string, text = '') => {
@@ -64,6 +66,7 @@ export function useLiveSpaceOverlay(current: string, spaces: Space[]) {
   return {
     ...models,
     ...actions,
+    agents,
     chats,
     record,
     createFile,

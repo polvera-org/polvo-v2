@@ -85,7 +85,7 @@ function LiveAuthedApp({
   const backend = useContext(LiveBackendContext)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))
   const current = backend.space?.id ?? liveSpaces[0]?.id ?? ''
-  const demo = current === 'atlas'
+  const demo = false
   const switchSpace = (id: string) => backend.selectSpace(id)
   const createSpace = (name: string) => {
     void name

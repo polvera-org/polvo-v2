@@ -1,14 +1,15 @@
-import type { Agent } from '../../shared/model'
 import type { OverviewProps } from './Overview.types'
 import { useOverviewUsage } from './useOverviewUsage'
 import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
+import { applyLiveActivity } from './overviewActivity'
 import './overview.css'
 
 export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) {
-  const { liveUsage, inputTokens, outputTokens, tokens, charges, effectiveFee, month } = useOverviewUsage(fee, demo)
-  const active = agents.filter((agent) => agent.status === 'working')
-  const waiting = agents.filter((agent) => agent.status === 'attention').length
+  const usage = useOverviewUsage(fee, demo)
+  const liveAgents = applyLiveActivity(agents, usage.liveUsage)
+  const active = liveAgents.filter((agent) => agent.status === 'working')
+  const waitingAgents = liveAgents.filter((agent) => agent.status === 'attention')
   return (
     <main className="overview">
       <header className="overview-heading">
@@ -18,22 +19,32 @@ export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) 
           <p>Your workspace at a glance</p>
         </div>
         <div className="overview-period">
-          Month to date <span>{month}</span>
+          Month to date <span>{usage.month}</span>
         </div>
       </header>
       <OverviewMetricsSection
-        agents={agents}
+        agents={liveAgents}
         active={active}
-        waiting={waiting}
+        waiting={waitingAgents.length}
         demo={demo}
-        liveUsage={liveUsage}
-        inputTokens={inputTokens}
-        outputTokens={outputTokens}
-        tokens={tokens}
-        charges={charges}
-        effectiveFee={effectiveFee}
+        liveUsage={usage.liveUsage}
+        inputTokens={usage.inputTokens}
+        outputTokens={usage.outputTokens}
+        cacheTokens={usage.cacheTokens}
+        tokens={usage.tokens}
+        charges={usage.charges}
+        effectiveFee={usage.effectiveFee}
+        costPartial={usage.costPartial}
       />
-      <OverviewLowerSection active={active} open={open} demo={demo} space={space} month={month} />
+      <OverviewLowerSection
+        active={active}
+        waiting={waitingAgents}
+        open={open}
+        demo={demo}
+        space={space}
+        month={usage.month}
+        liveUsage={usage.liveUsage}
+      />
     </main>
   )
 }
