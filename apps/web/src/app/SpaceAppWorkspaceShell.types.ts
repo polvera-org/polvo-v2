@@ -29,6 +29,8 @@ export type SpaceAppWorkspaceShellProps = {
   request: SpaceRequest | null
   onFocus: (item: Item | null) => void
   createSkill: (agent: Agent, name: string, body: string) => string
-  save: (path: string, text: string) => void
+  save: ContentProps['save']
   record: ContentProps['record']
+  loadFile?: ContentProps['loadFile']
+  reloadFile?: ContentProps['reloadFile']
 }

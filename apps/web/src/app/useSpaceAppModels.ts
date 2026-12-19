@@ -1,5 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useContext, useEffect, useMemo } from 'react'
 import { team, fileSeed, useStored, type Agent } from '../shared/model'
+import { LiveBackendContext } from '../domains/chat/LiveChatPane'
+import { useLiveSpaceOverlay } from './useLiveSpaceOverlay'
+import { mergeLiveSpaceModels } from './mergeLiveSpaceModels'
 import { baseModel, resolveAgent, type Account } from '../domains/credentials/Models'
 import { demoServices, type Service } from '../domains/credentials/Credentials'
 import { listSkills, skillSlug, skillText } from '../domains/skills/Skills'
@@ -82,7 +85,7 @@ export function useSpaceAppModels(accounts: Account[], spaces: Space[], current:
     else setFiles(files.map((d) => (d.path === path ? { path, text } : d)))
   }
 
-  return {
+  const proto = {
     space,
     ...agentSpaces,
     agents,
@@ -98,5 +101,12 @@ export function useSpaceAppModels(accounts: Account[], spaces: Space[], current:
     setDefaultModel,
     createSkill,
     save,
+    live: false, loading: false, loadError: null as string | null,
+    loadFile: undefined as ((path: string) => Promise<void>) | undefined,
+    reloadFile: undefined as ((path: string) => Promise<void>) | undefined,
+    createFile: undefined as ((path: string) => Promise<unknown>) | undefined,
   }
+  const backend = useContext(LiveBackendContext)
+  const overlay = useLiveSpaceOverlay(current, spaces)
+  return backend.status === 'authed' ? mergeLiveSpaceModels(proto, overlay) : proto
 }

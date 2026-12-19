@@ -1,5 +1,8 @@
+import { useContext } from 'react'
 import { ModelPicker } from '../credentials/Models'
 import { LiveSpaceGitPanel } from '../credentials/LiveSpaceGitPanel'
+import { LiveBackendContext } from '../chat/LiveChatPane'
+import { LiveSpaceProjects } from './LiveSpaceProjects'
 import type { SettingsProps } from './Settings'
 
 export function SettingsSpaceSection({
@@ -18,6 +21,7 @@ export function SettingsSpaceSection({
   defaultModel: import('../credentials/Models').Selection
 }) {
   const { space, rename, agents, update, setDefaultModel } = props
+  const live = useContext(LiveBackendContext)
   return (
     <>
       <p>Manage this space and its local workspace preferences.</p>
@@ -47,8 +51,19 @@ export function SettingsSpaceSection({
         />
         <p>Used by new agents and agents following the space default.</p>
       </section>
+      {liveAuthed && liveSpaceId && live.gitSpace && (
+        <LiveSpaceProjects
+          spaceId={liveSpaceId}
+          projects={live.projects}
+          onChanged={live.refresh}
+        />
+      )}
       <h3>Version history</h3>
-      <p>Automatic checkpoints keep your work together. This preview uses example history and doesn’t access your files.</p>
+      <p>
+        {liveAuthed && liveSpaceId
+          ? 'Automatic checkpoints keep this space’s files together. Open History in the Files sidebar to see recent commits.'
+          : 'Automatic checkpoints keep your work together. This preview uses example history and doesn’t access your files.'}
+      </p>
       <h3>Git integration</h3>
       {liveAuthed && liveSpaceId ? (
         <LiveSpaceGitPanel spaceId={liveSpaceId} />

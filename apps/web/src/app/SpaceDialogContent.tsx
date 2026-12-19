@@ -2,6 +2,8 @@ import { FileTextIcon } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Item } from '../shared/model'
 import type { Modal } from './SpaceDialogs'
+import { SpaceDialogLiveFields } from './SpaceDialogLiveFields'
+import { SpaceDialogActions } from './SpaceDialogActions'
 
 type Hit = { id: string; kind: Item['kind']; label: string; agent?: Agent }
 
@@ -15,6 +17,9 @@ export function SpaceDialogContent({
   clean,
   validPath,
   path,
+  live,
+  rootPath,
+  setRootPath,
 }: {
   modal: Modal
   value: string
@@ -25,6 +30,9 @@ export function SpaceDialogContent({
   clean: string
   validPath: boolean
   path: string
+  live?: boolean
+  rootPath?: string
+  setRootPath?: (v: string) => void
 }) {
   if (modal === 'Workspace tips') {
     return (
@@ -43,14 +51,18 @@ export function SpaceDialogContent({
       </div>
     )
   }
+  const liveSpace = modal === 'Add space' && live
   return (
     <>
+      {liveSpace && <SpaceDialogLiveFields rootPath={rootPath} setRootPath={setRootPath} />}
       <input
-        autoFocus
+        autoFocus={!liveSpace}
         aria-label={modal ?? ''}
         placeholder={
           modal === 'Add space'
-            ? 'Space name'
+            ? live
+              ? 'Space name (optional)'
+              : 'Space name'
             : modal === 'New agent'
               ? 'Agent name'
               : modal === 'New file'
@@ -71,29 +83,15 @@ export function SpaceDialogContent({
           {!hits.length && <p>No results</p>}
         </div>
       ) : (
-        <>
-          <p>
-            {modal === 'Add space'
-              ? duplicateSpace
-                ? 'A space with that name already exists.'
-                : 'Start with Polvo and a blank wiki in this browser.'
-              : modal === 'New file'
-                ? clean && !validPath
-                  ? 'Choose a unique file path.'
-                  : path
-                : 'You can customize this agent in Settings.'}
-          </p>
-          <button
-            className="primary"
-            disabled={
-              !clean ||
-              (modal === 'New file' && !validPath) ||
-              (modal === 'Add space' && duplicateSpace)
-            }
-          >
-            Create
-          </button>
-        </>
+        <SpaceDialogActions
+          modal={modal}
+          liveSpace={!!liveSpace}
+          duplicateSpace={duplicateSpace}
+          clean={clean}
+          validPath={validPath}
+          path={path}
+          rootPath={rootPath}
+        />
       )}
     </>
   )

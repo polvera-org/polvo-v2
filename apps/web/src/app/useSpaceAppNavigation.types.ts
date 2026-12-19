@@ -17,12 +17,16 @@ export type UseSpaceAppNavigationArgs = {
   dialog: RefObject<HTMLDialogElement | null>
   type: (v: string) => void
   value: string
+  rootPath: string
+  setRootPath: (v: string) => void
+  live: boolean
+  createFile?: (path: string) => Promise<unknown>
   spaces: Space[]
   demo: boolean
   createSpace: (name: string) => void
   agents: Agent[]
   defaultModel: { model: string }
-  addAgent: (a: Agent) => void
+  addAgent: (a: Agent) => void | Promise<string | void>
   select: (id: string) => void
   choose: (s: Section) => void
   files: Doc[]

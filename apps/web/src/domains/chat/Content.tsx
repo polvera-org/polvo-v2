@@ -1,10 +1,11 @@
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { FileTextIcon } from '@phosphor-icons/react'
-import { SpacePrefix, type Agent, type Doc, type Item } from '../../shared/model'
+import { SpacePrefix, type Agent, type Doc, type Item, type SaveFile } from '../../shared/model'
 import { sessionKey, type Chat } from '../../shared/chats'
 import './content.css'
-import { LiveBackendContext, LiveChatPane, PairingChatPane } from './LiveChatPane'
+import { LiveBackendContext, PairingChatPane } from './LiveChatPane'
+import { LiveAgentChat } from './LiveAgentChat'
 import { FileView } from './FileView'
 import { MockChatView as ChatView } from './MockChatView'
 
@@ -15,10 +16,12 @@ export type ContentProps = {
   header: (tools?: ReactNode) => ReactNode
   agents: Agent[]
   docs: Doc[]
-  save: (path: string, text: string) => void
+  save: SaveFile
   open: (item: Item, split?: boolean, keep?: boolean) => void
   previewPlan: (path: string) => void
   createSkill: (agent: Agent, name: string, body: string) => string
+  loadFile?: (path: string) => Promise<void>
+  reloadFile?: (path: string) => Promise<void>
 }
 
 export function Content(props: ContentProps) {
@@ -36,6 +39,8 @@ export function Content(props: ContentProps) {
         agents={agents}
         open={open}
         docs={docs}
+        loadFile={props.loadFile}
+        onReloadFile={props.reloadFile ?? props.loadFile}
       />
     ) : (
       <section className="pv-content">
@@ -58,21 +63,18 @@ export function Content(props: ContentProps) {
       </section>
     )
   }
-  if (agent.id === 'polvo' && thread === 'main') {
-    if (backend.status === 'unauthed') {
-      return <PairingChatPane key={`pair-${key}`} agent={agent} header={header} />
-    }
-    if (backend.status === 'authed' && backend.space && backend.thread) {
-      return (
-        <LiveChatPane
-          key={`live-${backend.space.id}-${backend.thread.id}`}
-          agent={agent}
-          space={backend.space}
-          thread={backend.thread}
-          header={header}
-        />
-      )
-    }
+  if (backend.status === 'unauthed' && agent.id === 'polvo' && thread === 'main') {
+    return <PairingChatPane key={`pair-${key}`} agent={agent} header={header} />
+  }
+  if (backend.status === 'authed' && backend.space) {
+    return (
+      <LiveAgentChat
+        key={`live-${backend.space.id}-${agent.id}-${thread}`}
+        agent={agent}
+        threadId={thread}
+        header={header}
+      />
+    )
   }
   return (
     <ChatView

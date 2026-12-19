@@ -2,8 +2,9 @@ import { colors, type Agent, type Doc, type Item } from '../shared/model'
 import type { Section } from '../domains/settings/Settings'
 import type { Modal } from './SpaceDialogs'
 import type { SpacePage } from './useSpaceApp'
+import { createOrOpenSpace } from '../api'
 
-export function runSpaceAppModalSubmit({
+export async function runSpaceAppModalSubmit({
   modal,
   hits,
   open,
@@ -20,6 +21,10 @@ export function runSpaceAppModalSubmit({
   select,
   choose,
   go,
+  live,
+  rootPath,
+  createFile,
+  toggle,
 }: {
   modal: Modal
   hits: { kind: Item['kind']; id: string }[]
@@ -33,17 +38,27 @@ export function runSpaceAppModalSubmit({
   setFiles: (f: Doc[]) => void
   agents: Agent[]
   defaultModel: { model: string }
-  addAgent: (a: Agent) => void
+  addAgent: (a: Agent) => void | Promise<string | void>
   select: (id: string) => void
   choose: (s: Section) => void
   go: (page: SpacePage) => void
+  live?: boolean
+  rootPath?: string
+  createFile?: (path: string) => Promise<unknown>
+  toggle?: (m: Modal) => void
 }) {
   if (modal === 'Find anything' && hits[0]) open({ kind: hits[0].kind, id: hits[0].id })
-  if (!clean) return
+  if (modal === 'Add space' && live) {
+    if (!rootPath?.trim()) return
+    const detail = await createOrOpenSpace(rootPath.trim(), clean || undefined)
+    toggle?.(null)
+    return detail
+  }
+  if (!clean && !(modal === 'Add space' && live)) return
   if (modal === 'Add space' && !duplicateSpace) createSpace(clean)
   else if (modal === 'New agent') {
     const id = crypto.randomUUID().slice(0, 8)
-    addAgent({
+    const created = await addAgent({
       id,
       name: clean,
       role: 'Specialist',
@@ -53,11 +68,12 @@ export function runSpaceAppModalSubmit({
       useDefault: true,
       soul: '',
     })
-    select(id)
+    select(typeof created === 'string' && created ? created : id)
     choose('Agents')
     go('Settings')
   } else if (modal === 'New file' && validPath) {
-    setFiles([...files, { path, text: '' }])
+    if (live && createFile) await createFile(path)
+    else setFiles([...files, { path, text: '' }])
     open({ kind: 'file', id: path }, false, true)
   }
 }

@@ -9,6 +9,8 @@ import {
 import { SpaceAppWorkspaceShell } from './SpaceAppWorkspaceShell'
 import type { SpaceAppViewProps } from './SpaceAppView.types'
 import { spaceAppViewSettingsProps } from './spaceAppViewSettingsProps'
+import { SpaceAppLoading } from './SpaceAppLoading'
+import { spaceAppWorkspaceShellProps } from './spaceAppWorkspaceShellProps'
 
 export function SpaceAppView({
   app,
@@ -23,6 +25,24 @@ export function SpaceAppView({
   changeTheme,
 }: SpaceAppViewProps) {
   const settingsProps = spaceAppViewSettingsProps(app, rename, theme, changeTheme, current, setAccounts)
+  if (app.live && !app.agents.length) {
+    return (
+      <SpaceAppLoading
+        space={app.space || 'Space'}
+        spaceMenu={app.spaceMenu}
+        spaces={spaces}
+        current={current}
+        page={app.page}
+        demo={demo}
+        live={app.live}
+        switchSpace={switchSpace}
+        toggle={app.toggle}
+        go={app.go}
+        widths={app.widths}
+        message={app.loadError ?? (app.loading ? 'Loading space…' : 'No agents in this space.')}
+      />
+    )
+  }
   return (
     <ModelContext.Provider value={{ accounts, defaultModel: app.defaultModel }}>
       <div className="app" style={spaceAppShellStyle(app.widths)}>
@@ -37,6 +57,7 @@ export function SpaceAppView({
             demo={demo}
             switchSpace={switchSpace}
             toggle={app.toggle}
+            live={app.live}
           />
           <SpaceAppPages
             page={app.page}
@@ -45,35 +66,7 @@ export function SpaceAppView({
             space={app.space}
             fee={app.fee}
             demo={demo}
-            workspaceShell={
-              <SpaceAppWorkspaceShell
-                hidden={app.page !== 'Workspace'}
-                drawer={app.drawer}
-                setDrawer={app.setDrawer}
-                left={app.left}
-                setLeft={app.setLeft}
-                right={app.right}
-                setRight={app.setRight}
-                widths={app.widths}
-                setWidths={app.setWidths}
-                resize={app.resize}
-                agents={app.agents}
-                chats={app.chats}
-                open={app.open}
-                focus={app.focus}
-                toggle={app.toggle}
-                select={app.select}
-                choose={app.choose}
-                go={app.go}
-                width={app.width}
-                docs={app.docs}
-                request={app.request}
-                onFocus={app.onFocus}
-                createSkill={app.createSkill}
-                save={app.save}
-                record={app.record}
-              />
-            }
+            workspaceShell={<SpaceAppWorkspaceShell {...spaceAppWorkspaceShellProps(app)} />}
             settingsProps={settingsProps}
           />
         </div>
@@ -90,6 +83,9 @@ export function SpaceAppView({
           clean={app.clean}
           validPath={app.validPath}
           path={app.path}
+          live={app.live}
+          rootPath={app.rootPath}
+          setRootPath={app.setRootPath}
         />
       </div>
     </ModelContext.Provider>

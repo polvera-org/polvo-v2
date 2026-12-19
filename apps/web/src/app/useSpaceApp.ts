@@ -28,7 +28,7 @@ export function useSpaceApp({
   const models = useSpaceAppModels(accounts, spaces, current, demo)
   const shell = useSpaceAppShell(models.mainId)
   function deleteAgent(id: string) {
-    models.removeAgent(id)
+    void models.removeAgent(id)
     shell.select(models.mainId)
   }
   const nav = useSpaceAppNavigation({
@@ -43,6 +43,10 @@ export function useSpaceApp({
     dialog: shell.dialog,
     type: shell.type,
     value: shell.value,
+    rootPath: shell.rootPath,
+    setRootPath: shell.setRootPath,
+    live: models.live,
+    createFile: models.createFile,
     spaces,
     demo,
     createSpace,

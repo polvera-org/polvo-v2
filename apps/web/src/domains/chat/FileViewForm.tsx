@@ -1,11 +1,12 @@
-import { useContext } from 'react'
-import type { Agent, Doc } from '../../shared/model'
+import { useContext, useEffect } from 'react'
+import type { Agent, Doc, SaveFile } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { LiveBackendContext } from './LiveChatPane'
 import { WikiBacklinksPanel } from '../wiki/LiveWorkspacePanels'
 import type { ContentProps } from './Content'
 import { useFileViewState } from './useFileViewState'
 import { FileViewHeaderTools } from './FileViewHeaderTools'
+import { FileConflictBanner } from './FileConflictBanner'
 
 export function FileViewForm({
   doc,
@@ -14,10 +15,19 @@ export function FileViewForm({
   agents,
   docs,
   open,
-}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & { doc: Doc }) {
+  loadFile,
+  onReloadFile,
+}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & {
+  doc: Doc
+  loadFile?: (path: string) => Promise<void>
+  onReloadFile?: (path: string) => Promise<void>
+}) {
   const backend = useContext(LiveBackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
-  const view = useFileViewState(doc, docs, save)
+  const view = useFileViewState(doc, docs, save as SaveFile)
+  useEffect(() => {
+    if (liveSpaceId && (doc.loaded === false || !doc.revision)) void loadFile?.(doc.path)
+  }, [doc.loaded, doc.path, doc.revision, liveSpaceId, loadFile])
   return (
     <section
       className="pv-content"
@@ -25,7 +35,7 @@ export function FileViewForm({
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
           event.preventDefault()
-          view.saveFile()
+          void view.saveFile()
         }
       }}
     >
@@ -37,10 +47,30 @@ export function FileViewForm({
           setMode={view.setMode}
           setEditing={view.setEditing}
           cancelEdit={view.cancelEdit}
-          saveFile={view.saveFile}
+          saveFile={() => void view.saveFile()}
         />,
       )}
-      {view.editing ? (
+      {view.conflictInfo && (
+        <FileConflictBanner
+          message={view.conflictInfo.message}
+          currentText={view.conflictInfo.current_text}
+          comparing={view.comparing}
+          onCompare={() => view.setComparing(!view.comparing)}
+          onReload={() => {
+            void Promise.resolve(onReloadFile?.(doc.path)).then(() => view.acceptReload())
+          }}
+        />
+      )}
+      {view.saveError && (
+        <div className="pv-live-error" role="alert">
+          {view.saveError}
+        </div>
+      )}
+      {liveSpaceId && doc.loaded === false ? (
+        <div className="pv-content-empty">
+          <strong>Loading file…</strong>
+        </div>
+      ) : view.editing ? (
         <div className="pv-content-editor">
           <textarea
             aria-label={`Edit ${view.name}`}

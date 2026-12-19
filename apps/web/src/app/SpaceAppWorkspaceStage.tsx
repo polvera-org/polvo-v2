@@ -24,6 +24,8 @@ export function SpaceAppWorkspaceStage({
   save,
   record,
   open,
+  loadFile,
+  reloadFile,
 }: {
   chats: Chat[]
   width: number
@@ -38,9 +40,11 @@ export function SpaceAppWorkspaceStage({
   right: boolean
   setRightPane: (show: boolean) => void
   createSkill: (agent: Agent, name: string, body: string) => string
-  save: (path: string, text: string) => void
+  save: ContentProps['save']
   record: ContentProps['record']
   open: (item: Item, split?: boolean, keep?: boolean, fresh?: boolean) => void
+  loadFile?: ContentProps['loadFile']
+  reloadFile?: ContentProps['reloadFile']
 }) {
   return (
     <div className="stage">
@@ -91,6 +95,8 @@ export function SpaceAppWorkspaceStage({
             docs={docs}
             save={save}
             open={open}
+            loadFile={loadFile}
+            reloadFile={reloadFile}
           />
         )}
       />

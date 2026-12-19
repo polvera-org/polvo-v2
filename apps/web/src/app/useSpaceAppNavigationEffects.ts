@@ -10,6 +10,7 @@ export function useSpaceAppNavigationEffects({
   type,
   spaceMenu,
   toggle,
+  setRootPath,
 }: {
   space: string
   page: SpacePage
@@ -18,6 +19,7 @@ export function useSpaceAppNavigationEffects({
   type: (v: string) => void
   spaceMenu: RefObject<HTMLDivElement | null>
   toggle: (m: Modal) => void
+  setRootPath?: (v: string) => void
 }) {
   useEffect(() => {
     document.title = `${page} · ${space} · Polvo`
@@ -25,9 +27,10 @@ export function useSpaceAppNavigationEffects({
   useEffect(() => {
     if (modal) {
       type('')
+      setRootPath?.('')
       dialog.current?.showModal()
     } else dialog.current?.close()
-  }, [modal, dialog, type])
+  }, [modal, dialog, type, setRootPath])
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {

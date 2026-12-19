@@ -1,4 +1,5 @@
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
+import { LiveBackendContext } from '../domains/chat/LiveChatPane'
 import { runSpaceAppModalSubmit } from './spaceAppModalSubmit'
 import { spaceAppModalFields } from './spaceAppModalFields'
 import type { SpacePage } from './useSpaceApp'
@@ -18,6 +19,9 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
     dialog,
     type,
     value,
+    rootPath,
+    live,
+    createFile,
     spaces,
     demo,
     createSpace,
@@ -32,7 +36,16 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
     docs,
   } = args
 
-  useSpaceAppNavigationEffects({ space, page, modal, dialog, type, spaceMenu, toggle })
+  useSpaceAppNavigationEffects({
+    space,
+    page,
+    modal,
+    dialog,
+    type,
+    spaceMenu,
+    toggle,
+    setRootPath: args.setRootPath,
+  })
 
   const go = useCallback(
     (next: SpacePage) => {
@@ -66,26 +79,24 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
     agents,
   })
 
+  const backend = useContext(LiveBackendContext)
+
   function submit() {
-    runSpaceAppModalSubmit({
-      modal,
-      hits,
-      open,
-      clean,
-      duplicateSpace,
-      createSpace,
-      validPath,
-      path,
-      files,
-      setFiles,
-      agents,
-      defaultModel,
-      addAgent,
-      select,
-      choose,
-      go,
-    })
+    void runSpaceAppModalSubmit({
+      modal, hits, open, clean, duplicateSpace, createSpace, validPath, path, files, setFiles,
+      agents, defaultModel, addAgent, select, choose, go, live, rootPath, createFile, toggle,
+    }).then((created) => finishLiveSpaceCreate(created, backend))
   }
 
-  return { go, open, submit, hits, duplicateSpace, clean, validPath, path }
+  return { go, open, submit, hits, duplicateSpace, clean, validPath, path, live }
+}
+
+async function finishLiveSpaceCreate(
+  created: unknown,
+  backend: { selectSpace: (id: string) => void; refresh: () => Promise<void> },
+) {
+  if (created && typeof created === 'object' && 'id' in created) {
+    backend.selectSpace(String((created as { id: string }).id))
+    await backend.refresh()
+  }
 }

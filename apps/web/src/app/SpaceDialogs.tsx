@@ -19,6 +19,9 @@ export function SpaceDialogs({
   clean,
   validPath,
   path,
+  live,
+  rootPath,
+  setRootPath,
 }: {
   dialog: React.RefObject<HTMLDialogElement | null>
   modal: Modal
@@ -32,6 +35,9 @@ export function SpaceDialogs({
   clean: string
   validPath: boolean
   path: string
+  live?: boolean
+  rootPath?: string
+  setRootPath?: (v: string) => void
 }) {
   return (
     <dialog
@@ -64,6 +70,9 @@ export function SpaceDialogs({
           clean={clean}
           validPath={validPath}
           path={path}
+          live={live}
+          rootPath={rootPath}
+          setRootPath={setRootPath}
         />
       </form>
     </dialog>

@@ -42,6 +42,8 @@ export function SpaceAppWorkspaceShell(p: SpaceAppWorkspaceShellProps & { hidden
         save={p.save}
         record={p.record}
         open={p.open}
+        loadFile={p.loadFile}
+        reloadFile={p.reloadFile}
       />
       {p.right && (
         <SpaceAppRightRail

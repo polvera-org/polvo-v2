@@ -18,7 +18,15 @@ export type Agent = {
   model: string
   soul: string
 }
-export type Doc = { path: string; text: string }
+export type Doc = { path: string; text: string; revision?: string; loaded?: boolean }
+export type FileSaveUiResult =
+  | { ok: true; revision?: string; text?: string }
+  | {
+      ok: false
+      conflict?: { current_revision: string; current_text?: string; message: string }
+      error?: string
+    }
+export type SaveFile = (path: string, text: string) => void | Promise<void | FileSaveUiResult>
 export type Item = { kind: 'chat' | 'file'; id: string; thread?: string }
 export type Open = (item: Item, split?: boolean, keep?: boolean) => void
 export const models = ['GPT-5.4', 'Claude Sonnet 4.6', 'Gemini 3 Pro']

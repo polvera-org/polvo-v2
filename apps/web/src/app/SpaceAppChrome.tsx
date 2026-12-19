@@ -57,6 +57,7 @@ export function SpaceAppHeader({
   demo,
   switchSpace,
   toggle,
+  live,
 }: {
   space: string
   spaceMenu: RefObject<HTMLDivElement | null>
@@ -66,6 +67,7 @@ export function SpaceAppHeader({
   demo: boolean
   switchSpace: (id: string) => void
   toggle: (m: Modal) => void
+  live?: boolean
 }) {
   return (
     <header className="app-top">
@@ -103,7 +105,7 @@ export function SpaceAppHeader({
       <span className="slash">/</span>
       <span className="page-name">{page}</span>
       <span className="spacer" />
-      <span className="demo-label">{demo ? 'Demo space' : 'Local preview'}</span>
+      <span className="demo-label">{demo ? 'Demo space' : live ? 'Live space' : 'Local preview'}</span>
       <button className="find" onClick={() => toggle('Find anything')} aria-label="Search workspace">
         <MagnifyingGlassIcon size={16} /> <span>Search</span>
         <kbd>⌘ K</kbd>

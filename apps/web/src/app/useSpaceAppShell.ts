@@ -13,6 +13,7 @@ export function useSpaceAppShell(mainId: string) {
   const [request, send] = useState<SpaceRequest | null>(null)
   const [modal, toggle] = useState<Modal>(null)
   const [value, type] = useState('')
+  const [rootPath, setRootPath] = useState('')
   const [deskLeft, showLeft] = useStored('left', true)
   const [deskRight, showRight] = useStored('right', true)
   const [width, setWidth] = useState(innerWidth)
@@ -68,6 +69,8 @@ export function useSpaceAppShell(mainId: string) {
     toggle,
     value,
     type,
+    rootPath,
+    setRootPath,
     left,
     right,
     setLeft,

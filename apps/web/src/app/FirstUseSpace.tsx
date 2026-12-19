@@ -1,0 +1,69 @@
+import { useState } from 'react'
+import { createOrOpenSpace, mapUnknownError } from '../api'
+
+export function FirstUseSpace({
+  onCreated,
+}: {
+  onCreated: (spaceId: string) => Promise<void>
+}) {
+  const [rootPath, setRootPath] = useState('')
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!rootPath.trim() || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const detail = await createOrOpenSpace(rootPath.trim(), name.trim() || undefined)
+      await onCreated(detail.id)
+    } catch (err) {
+      setError(mapUnknownError(err).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="overview">
+      <header className="overview-heading">
+        <div>
+          <div className="overview-eyebrow">FIRST USE</div>
+          <h1>Create or open a space</h1>
+          <p>Choose a folder on this computer. Polvo keeps the workspace in that directory.</p>
+        </div>
+      </header>
+      <form className="pref-stack" onSubmit={(e) => void submit(e)}>
+        <label>
+          Folder path
+          <input
+            value={rootPath}
+            onChange={(e) => setRootPath(e.target.value)}
+            placeholder="/Users/you/spaces/studio"
+            aria-label="Space folder path"
+            autoFocus
+          />
+        </label>
+        <label>
+          Space name (optional)
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Studio"
+            aria-label="Space name"
+          />
+        </label>
+        {error && (
+          <p className="pv-live-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="primary" disabled={!rootPath.trim() || busy}>
+          {busy ? 'Opening…' : 'Create or open space'}
+        </button>
+      </form>
+    </main>
+  )
+}
