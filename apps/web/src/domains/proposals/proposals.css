@@ -1,0 +1,152 @@
+.pv-proposal-stack {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+.pv-proposal-group {
+  display: grid;
+  gap: 8px;
+}
+.pv-proposal-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pv-proposal-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.pv-proposal-card[data-state='pending'] {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.pv-proposal-kicker {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pv-proposal-reason {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.pv-proposal-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pv-proposal-access span {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.pv-proposal-file details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 6px 8px;
+}
+.pv-proposal-file summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pv-proposal-file pre {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+.pv-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pv-proposal-actions button {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pv-proposal-actions button[data-kind='apply'] {
+  background: var(--solid);
+  color: var(--on-solid);
+  border-color: transparent;
+}
+.pv-proposal-steer {
+  display: grid;
+  gap: 6px;
+}
+.pv-proposal-steer textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.pv-proposal-note,
+.pv-proposal-conflict {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pv-proposal-conflict {
+  color: var(--text);
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #d97706;
+  background: rgba(217, 119, 6, 0.08);
+}
+.pv-proposal-compare {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pv-proposal-compare strong {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.pv-proposal-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 0;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.pv-proposal-resolved summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pv-proposal-resolved .pv-proposal-note {
+  margin: 6px 0 0;
+}
+.chat-tree .pv-proposal-marker {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: none;
+  margin-left: 2px;
+}

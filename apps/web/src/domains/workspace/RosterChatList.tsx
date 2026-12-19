@@ -1,7 +1,11 @@
+import { useContext } from 'react'
 import { ChatCircleIcon, ChatsIcon, HouseIcon } from '@phosphor-icons/react'
 import type { Chat } from '../../shared/chats'
 import type { Agent, Item, Open } from '../../shared/model'
+import { LiveBackendContext } from '../chat/LiveBackendProvider'
+import { chatHasPendingProposal } from '../proposals/proposalGroups'
 import { age, draggable } from './sidebarShared'
+import '../proposals/proposals.css'
 
 export function RosterChatList({
   agent,
@@ -20,6 +24,13 @@ export function RosterChatList({
   showAll: boolean
   setShowAll: (fn: (ids: string[]) => string[]) => void
 }) {
+  const live = useContext(LiveBackendContext)
+  const pending =
+    live.status === 'authed' && live.gitSpace
+      ? live.proposals.filter((proposal) => proposal.state === 'pending')
+      : []
+  const threads = live.space?.threads ?? []
+
   return (
     <ul className="chat-tree" aria-label={agent.name + ' chats'}>
       {(showAll ? rows : rows.slice(0, 5)).map((c) => {
@@ -27,16 +38,20 @@ export function RosterChatList({
         const selected =
           focus?.kind === 'chat' && focus.id === agent.id && (focus.thread ?? 'main') === c.thread
         const Mark = c.thread === 'main' ? HouseIcon : ChatCircleIcon
+        const marked = chatHasPendingProposal({ agent: agent.id, thread: c.thread }, pending, threads)
         return (
           <li key={c.thread}>
             <button
               {...draggable(chat)}
               aria-current={selected ? 'page' : undefined}
-              title={c.title}
+              title={marked ? `${c.title} · pending identity proposal` : c.title}
               onClick={(e) => open(chat, e.shiftKey, e.detail === 2)}
             >
               <Mark size={15} weight={selected ? 'fill' : 'regular'} />
               <span>{c.title}</span>
+              {marked && (
+                <i className="pv-proposal-marker" aria-label="Pending identity proposal" />
+              )}
               <time>{age(c.updated)}</time>
             </button>
           </li>

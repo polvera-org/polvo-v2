@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useLiveThread } from '../../api'
 import type { LiveChatPaneProps } from './LiveChatPane.types'
-import { LiveChatTranscript } from './LiveChatTranscript'
 import { LiveChatPaneCompose } from './LiveChatPaneCompose'
+import { LiveChatPaneScroll } from './LiveChatPaneScroll'
 
 export function LiveChatPaneBody({ agent, space, thread, header }: LiveChatPaneProps) {
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
@@ -59,22 +59,16 @@ export function LiveChatPaneBody({ agent, space, thread, header }: LiveChatPaneP
           {statusLabel}
         </span>,
       )}
-      <div className="pv-content-scroll" ref={scroll}>
-        {!state.messages.length && !activeRunId ? (
-          <div className="pv-content-empty">
-            <strong>Connected to {space.name}</strong>
-            <span>Send a message to start a live run on {thread.title}.</span>
-          </div>
-        ) : (
-          <LiveChatTranscript
-            agent={agent}
-            state={state}
-            activeRun={activeRun}
-            latestRun={latestRun}
-            activeRunId={activeRunId ?? null}
-          />
-        )}
-      </div>
+      <LiveChatPaneScroll
+        agent={agent}
+        space={space}
+        thread={thread}
+        state={state}
+        activeRun={activeRun}
+        latestRun={latestRun}
+        activeRunId={activeRunId ?? null}
+        scroll={scroll}
+      />
       <LiveChatPaneCompose
         agentName={agent.name}
         spaceName={space.name}

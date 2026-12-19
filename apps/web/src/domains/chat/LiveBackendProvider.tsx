@@ -4,10 +4,12 @@ import type {
   HealthResponse,
   MappedApiError,
   ProjectBindingInfo,
+  ProposalRecord,
   SpaceDetailResponse,
   SpaceInfo,
   ThreadInfo,
 } from '../../api'
+import { useSpaceProposals } from '../proposals/useSpaceProposals'
 import { useLiveBackendState } from './useLiveBackendState'
 
 export type BackendStatus = 'checking' | 'absent' | 'unauthed' | 'authed'
@@ -21,6 +23,9 @@ export interface LiveBackendContextValue {
   detail: SpaceDetailResponse | null
   projects: ProjectBindingInfo[]
   gitSpace: boolean
+  proposals: ProposalRecord[]
+  refreshProposals: () => Promise<void>
+  replaceProposal: (proposal: ProposalRecord) => void
   detailError: MappedApiError | null
   error: MappedApiError | null
   isPairing: boolean
@@ -38,6 +43,9 @@ const defaultBackendContext: LiveBackendContextValue = {
   detail: null,
   projects: [],
   gitSpace: false,
+  proposals: [],
+  refreshProposals: async () => {},
+  replaceProposal: () => {},
   detailError: null,
   error: null,
   isPairing: false,
@@ -50,11 +58,17 @@ export const LiveBackendContext = createContext<LiveBackendContextValue>(default
 
 export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const state = useLiveBackendState()
+  const proposalSpaceId =
+    state.status === 'authed' && state.gitSpace ? (state.space?.id ?? null) : null
+  const proposals = useSpaceProposals(proposalSpaceId)
   return (
     <LiveBackendContext.Provider
       value={{
         ...state,
         projects: state.detail?.projects ?? [],
+        proposals: proposals.proposals,
+        refreshProposals: proposals.refresh,
+        replaceProposal: proposals.replaceProposal,
       }}
     >
       {children}
