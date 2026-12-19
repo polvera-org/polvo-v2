@@ -6,8 +6,8 @@ This is the current developer guide for running Polvo v2 on one machine. Phase p
 
 | Mode | Command | Use it for |
 | --- | --- | --- |
-| Scripted server | `cargo run -p polvo -- serve --runtime scripted --port 4141` | Pairing, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
-| Live Crab | `cargo run -p polvo -- serve --runtime live --port 4141` | Real sandbox turns with Docker, `crabd`, and a configured model account |
+| Scripted server | `cargo run -p polvo -- --runtime scripted --port 4141` | Pairing, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
+| Live Crab | `cargo run -p polvo` | Real sandbox turns with Docker, `crabd`, and a configured model account |
 
 `npm run dev` still serves the React app, but without the Polvo server the page asks you to start the backend. The Atlas Studio demo is no longer a production fallback.
 
@@ -15,12 +15,12 @@ The production-shaped start command is:
 
 ```sh
 npm run build
-cargo run -p polvo -- serve --runtime live --port 4141
+cargo run -p polvo
 ```
 
-Open [http://127.0.0.1:4141](http://127.0.0.1:4141). The server prints a one-time pairing code. Enter that code in the browser, then create or open a Git space.
+That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens the browser. The server prints a one-time pairing code. Enter that code in the browser, then create or open a Git space.
 
-`serve` is required. `--runtime` is a flag of `serve`, not of the top-level binary.
+`--runtime` defaults to `live` and can be omitted. `polvo serve` still works. Pass `--no-open` to skip launching a browser.
 
 ## Prerequisites
 

@@ -6,37 +6,34 @@ Supported release targets:
 
 - macOS Apple Silicon (`macos-aarch64`)
 - Linux x86_64 (`linux-x86_64`)
-- Linux aarch64 (`linux-aarch64`)
 
-Intel Mac builds are not part of the current release matrix.
+Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 
 ## Prerequisites
 
-- macOS 13+ or a current Linux distribution with glibc
+- macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
 - For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/base:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 
-Scripted mode (`--runtime scripted`) can pair, create spaces, and exercise the workspace without Docker or a model account.
+The server starts in live mode by default. Pairing, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
-## Install from a release tarball
-
-Download the tarball for your platform from the GitHub Release, then:
+## Install with curl
 
 ```sh
-tar -xzf polvo-0.1.0-macos-aarch64.tar.gz
-cd polvo-0.1.0-macos-aarch64
-./install.sh
+curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | sh
 ```
 
-The default install prefix is `~/.local`. Override it with `PREFIX=/usr/local ./install.sh` if you want a system-wide binary.
+The installer detects macOS Apple Silicon or Linux x86_64, downloads the matching binary, and installs it to `~/.local/bin`. Override the prefix with `PREFIX=/usr/local`. If the GitHub repository or release is private, set `GITHUB_TOKEN` first.
 
-Start the server:
+The installer is interactive. On Linux it offers to install a systemd user service. On macOS it offers to install a LaunchAgent so Polvo starts at login. The service runs `polvo --no-open`.
+
+Then start Polvo:
 
 ```sh
-polvo serve --runtime live --port 4141
+polvo
 ```
 
-Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server.
+That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. Enter the pairing code printed by the server.
 
 ## Data locations
 
@@ -53,7 +50,7 @@ Pass `--data-dir` to keep operational state somewhere else.
 
 ## First run
 
-1. Start `polvo serve --runtime live --port 4141`.
+1. Run `polvo`.
 2. Pair the browser with the one-time code.
 3. Create or open a space folder.
 4. Connect a model account, or continue and add one later.
@@ -63,15 +60,19 @@ Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or
 
 ## Restart and reconnect
 
-Stop the server with Ctrl+C and start the same command again. Pairing is stored in the data directory, so a previously paired browser can reconnect. Interrupted runs stay interrupted and need an explicit retry.
+Stop the server with Ctrl+C and run `polvo` again. Pairing is stored in the data directory, so a previously paired browser can reconnect. Interrupted runs stay interrupted and need an explicit retry.
+
+If you installed the autostart service, stop it with `launchctl bootout gui/$(id -u)/org.polvera.Polvo` on macOS or `systemctl --user stop polvo` on Linux.
 
 ## Uninstall
+
+From an extracted release tarball:
 
 ```sh
 ./uninstall.sh
 ```
 
-Uninstall removes the `polvo` binary only. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
+Uninstall removes the `polvo` binary and any login autostart service. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
 
 To revoke credentials without uninstalling, disconnect the account in Settings → Credentials or remove a Space Git PAT. Also revoke any token that was already used inside a guest.
 
@@ -85,7 +86,7 @@ A Git clone of a space carries agents, memory, skills, wiki notes, logical proje
 npm ci
 npm run build
 cargo build --release -p polvo
-./target/release/polvo serve --runtime live --port 4141
+./target/release/polvo
 ```
 
 See [local development](dev/local.md) for the contributor workflow and [release packaging](release.md) for CI artifacts.

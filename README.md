@@ -2,30 +2,28 @@
 
 Polvo is a local agent workspace: one Rust binary serves the React app, Git spaces hold agents and wiki notes, and Crab runs inside Sandcrab. The browser talks to that local server; without it the page asks you to start Polvo.
 
-Install from a release tarball with [docs/install.md](docs/install.md). For contributor setup, see [docs/dev/local.md](docs/dev/local.md).
+Install with the curl command in [docs/install.md](docs/install.md). For contributor setup, see [docs/dev/local.md](docs/dev/local.md).
 
 ## Install
 
 ```sh
-tar -xzf polvo-0.1.0-macos-aarch64.tar.gz
-cd polvo-0.1.0-macos-aarch64
-./install.sh
-polvo serve --runtime live --port 4141
+curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | sh
+polvo
 ```
 
-Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+The installer supports macOS Apple Silicon and Linux x86_64. It asks whether to install a login service: systemd on Linux, or a LaunchAgent on macOS. Typing `polvo` starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. Enter the pairing code printed by the server. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
-Uninstall with `./uninstall.sh`. Spaces, attached projects, and the Polvo data directory stay in place.
+Uninstall with `./uninstall.sh` from an extracted release tarball. Spaces, attached projects, and the Polvo data directory stay in place.
 
 ## Local server from source
 
 ```sh
 npm ci
 npm run build
-cargo run -p polvo -- serve --runtime live --port 4141
+cargo run -p polvo
 ```
 
-Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server.
+That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4141). Enter the pairing code printed by the server.
 
 ## Workspace
 
@@ -44,11 +42,11 @@ After pairing, Workspace is home. Overview, Workspace and Settings are the only 
 
 ## Server development
 
-The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persistence, one-time pairing / bearer auth, resumable per-space SSE replay, and a Sandcrab/Docker live runtime (`--runtime live`) plus a deterministic offline runtime (`--runtime scripted`). `npm run dev` serves the same React app and still needs the Polvo server for pairing and workspace data.
+The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persistence, one-time pairing / bearer auth, resumable per-space SSE replay, and a Sandcrab/Docker live runtime by default, plus a deterministic offline runtime (`--runtime scripted`). `npm run dev` serves the same React app and still needs the Polvo server for pairing and workspace data.
 
 - **Dev pair:** `npm run dev:all` starts `polvo serve --dev` on `http://127.0.0.1:4141` alongside the Vite dev server on `http://localhost:3000` (with `/api` proxied). Pass extra server flags after `--`, e.g. `npm run dev:all -- --dev-space demo --project /path/to/proj --readonly /path/to/ro`. Repeat `--dev-space`, `--project`, and `--readonly` (matched by index) to register a second dev space for isolation tests.
-- **Production build:** `npm run build && cargo build --release -p polvo && ./target/release/polvo serve` builds and embeds `apps/web/dist` directly into the `polvo` binary (no production Node service).
-- **Release package:** `./scripts/package.sh` writes a host tarball under `dist/release/`. CI builds Linux and macOS artifacts; see [docs/release.md](docs/release.md).
+- **Production build:** `npm run build && cargo build --release -p polvo && ./target/release/polvo` builds and embeds `apps/web/dist` directly into the `polvo` binary (no production Node service).
+- **Release package:** `./scripts/package.sh` writes a host tarball under `dist/release/`. CI builds Linux x86_64 and macOS Apple Silicon artifacts; see [docs/release.md](docs/release.md).
 - **Verification:** `./scripts/check.sh` runs the fixture gate (`npm ci`, `npm run build`, `cargo fmt`, `cargo clippy`, `cargo test -p polvo`, `npm run test:unit`, `npm run test:e2e`, plus absence checks for `polvo-bot`, `host-sandbox`, and `sandcrab-guest`).
 - **Optional sibling override:** See [docs/dev/sandcrab-override.md](docs/dev/sandcrab-override.md).
 

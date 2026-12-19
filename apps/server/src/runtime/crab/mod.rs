@@ -119,7 +119,7 @@ pub fn build_subq_client(api_key: String, model: String) -> Result<Arc<dyn LlmCl
 pub struct CrabRuntime {
     fallback_llm: Option<Arc<dyn LlmClient>>,
     store: Arc<FileSessionStore>,
-    sandcrab: Arc<Sandcrab>,
+    sandcrab: Option<Arc<Sandcrab>>,
     template: String,
     model: String,
     network_policy: NetworkPolicy,
@@ -141,56 +141,59 @@ impl CrabRuntime {
             .with_context(|| format!("failed to create sessions dir {}", sessions_dir.display()))?;
         let store = Arc::new(FileSessionStore::new(sessions_dir));
 
-        let sandcrab_state = config.data_dir.join("sandcrab");
-        let docker_run_dir = sandcrab_state.join("run");
-        std::fs::create_dir_all(&docker_run_dir).with_context(|| {
-            format!(
-                "failed to create sandcrab run dir {}",
-                docker_run_dir.display()
-            )
-        })?;
-
-        let mut docker_cfg = DockerConfig::default();
-        if let Some(crabd) = config.crabd_path {
-            docker_cfg.crabd_path = crabd;
-        } else {
-            bail!(
-                "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
-            );
-        }
-        docker_cfg.state_dir = docker_run_dir;
-        docker_cfg.allow_unpinned_images = config.allow_unpinned_images;
-
-        let mut allowed = config.allowed_mounts;
-        allowed.push(MountRoot {
-            path: config.data_dir.clone(),
-            max_mode: sandcrab_sdk::MountMode::ReadWrite,
-        });
-        let mut canonical_roots = Vec::with_capacity(allowed.len());
-        for root in allowed {
-            let path = std::fs::canonicalize(&root.path).with_context(|| {
-                format!("failed to canonicalize mount root {}", root.path.display())
+        let sandcrab = if let Some(crabd) = config.crabd_path {
+            let sandcrab_state = config.data_dir.join("sandcrab");
+            let docker_run_dir = sandcrab_state.join("run");
+            std::fs::create_dir_all(&docker_run_dir).with_context(|| {
+                format!(
+                    "failed to create sandcrab run dir {}",
+                    docker_run_dir.display()
+                )
             })?;
-            canonical_roots.push(MountRoot {
-                path,
-                max_mode: root.max_mode,
+
+            let mut docker_cfg = DockerConfig::default();
+            docker_cfg.crabd_path = crabd;
+            docker_cfg.state_dir = docker_run_dir;
+            docker_cfg.allow_unpinned_images = config.allow_unpinned_images;
+
+            let mut allowed = config.allowed_mounts;
+            allowed.push(MountRoot {
+                path: config.data_dir.clone(),
+                max_mode: sandcrab_sdk::MountMode::ReadWrite,
             });
-        }
-        let policy = MountPolicy::new(canonical_roots, Vec::new())
-            .context("failed to initialize Sandcrab mount policy")?;
+            let mut canonical_roots = Vec::with_capacity(allowed.len());
+            for root in allowed {
+                let path = std::fs::canonicalize(&root.path).with_context(|| {
+                    format!("failed to canonicalize mount root {}", root.path.display())
+                })?;
+                canonical_roots.push(MountRoot {
+                    path,
+                    max_mode: root.max_mode,
+                });
+            }
+            let policy = MountPolicy::new(canonical_roots, Vec::new())
+                .context("failed to initialize Sandcrab mount policy")?;
 
-        let mut builder = Sandcrab::builder()
-            .state_dir(sandcrab_state)
-            .docker(docker_cfg)
-            .mount_policy(policy);
-        if let Some(templates_dir) = config.templates_dir {
-            builder = builder.templates_dir(templates_dir);
-        }
-        if let Some(pins_dir) = config.template_pins_dir {
-            builder = builder.template_pins_dir(pins_dir);
-        }
+            let mut builder = Sandcrab::builder()
+                .state_dir(sandcrab_state)
+                .docker(docker_cfg)
+                .mount_policy(policy);
+            if let Some(templates_dir) = config.templates_dir {
+                builder = builder.templates_dir(templates_dir);
+            }
+            if let Some(pins_dir) = config.template_pins_dir {
+                builder = builder.template_pins_dir(pins_dir);
+            }
 
-        let sandcrab = Arc::new(builder.build().context("failed to build Sandcrab SDK")?);
+            Some(Arc::new(
+                builder.build().context("failed to build Sandcrab SDK")?,
+            ))
+        } else {
+            tracing::warn!(
+                "crabd binary not found; live turns need SANDCRAB_CRABD or ~/.sandcrab/dist/current/crabd"
+            );
+            None
+        };
         Ok(Self {
             fallback_llm,
             store,
@@ -217,8 +220,8 @@ impl CrabRuntime {
         &self.template
     }
 
-    pub fn sandcrab(&self) -> &Arc<Sandcrab> {
-        &self.sandcrab
+    pub fn sandcrab(&self) -> Option<&Arc<Sandcrab>> {
+        self.sandcrab.as_ref()
     }
 
     pub fn session_store(&self) -> &Arc<FileSessionStore> {
@@ -272,8 +275,13 @@ impl CrabRuntime {
             .resolve_llm(prepared.chosen_alias.as_deref(), &prepared.chosen_model)
             .await?;
 
+        let sandcrab = self.sandcrab.clone().ok_or_else(|| {
+            anyhow::anyhow!(
+                "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
+            )
+        })?;
         let spawner = Arc::new(sandbox::SpaceSandboxSpawner {
-            sandcrab: self.sandcrab.clone(),
+            sandcrab,
             template: self.template.clone(),
             default_cwd: prepared.default_cwd,
             mounts: prepared.mounts,

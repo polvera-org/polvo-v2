@@ -19,7 +19,7 @@ Verified on this machine against the built web app, `./scripts/check.sh --skip-i
 ## Still unverified
 
 - Clean-machine hub journey: create space → attach project → direct chat → parallel plan → inspect child and file → restart → resolve proposal → reconcile Overview
-- Linux install/restart/uninstall rehearsal on a real Linux host. CI is set up to build Linux x86_64 and aarch64 tarballs, but those jobs have not run from this session.
+- Linux install/restart/uninstall rehearsal on a real Linux host. CI is set up to build Linux x86_64 tarballs, but those jobs have not run from this session.
 - Database backup and restore rehearsal
 - Live disposable-remote PAT push
 - Live Docker / SubQ vertical slice unless `POLVO_LIVE=1`
@@ -36,6 +36,5 @@ Verified on this machine against the built web app, `./scripts/check.sh --skip-i
 
 - macOS Apple Silicon
 - Linux x86_64
-- Linux aarch64
 
 See [install.md](../../install.md) and [release.md](../../release.md).

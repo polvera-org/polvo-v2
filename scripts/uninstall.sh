@@ -1,8 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin/polvo"
+
+if [[ -f "$ROOT_DIR/service.sh" ]]; then
+  # shellcheck source=service.sh
+  source "$ROOT_DIR/service.sh"
+elif [[ -f "$ROOT_DIR/scripts/service.sh" ]]; then
+  # shellcheck source=scripts/service.sh
+  source "$ROOT_DIR/scripts/service.sh"
+elif [[ -f "$ROOT_DIR/../scripts/service.sh" ]]; then
+  # shellcheck source=../scripts/service.sh
+  source "$ROOT_DIR/../scripts/service.sh"
+fi
+
+if declare -F uninstall_autostart_service >/dev/null 2>&1; then
+  uninstall_autostart_service
+fi
 
 if [[ -f "$BIN" ]]; then
   rm -f "$BIN"

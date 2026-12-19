@@ -39,7 +39,7 @@ wait_for_pair_code() {
 
 start_server() {
   : > "$LOG"
-  "$PREFIX/bin/polvo" serve --runtime scripted --port "$PORT" --data-dir "$DATA_DIR" >"$LOG" 2>&1 &
+  "$PREFIX/bin/polvo" --runtime scripted --port "$PORT" --data-dir "$DATA_DIR" --no-open >"$LOG" 2>&1 &
   PID=$!
   PAIR_CODE="$(wait_for_pair_code)"
 }
@@ -69,7 +69,7 @@ tar -xzf "$ARCHIVE" -C "$WORKDIR/extract"
 PKG_DIR="$(find "$WORKDIR/extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 
 echo "==> Installing into $PREFIX"
-PREFIX="$PREFIX" "$PKG_DIR/install.sh"
+POLVO_NONINTERACTIVE=1 PREFIX="$PREFIX" "$PKG_DIR/install.sh"
 test -x "$PREFIX/bin/polvo"
 
 mkdir -p "$SPACE_DIR" "$PROJECT_DIR"

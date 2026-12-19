@@ -16,7 +16,7 @@ use crate::types::{RunError, RunOutcome};
 
 #[derive(Clone)]
 pub struct AcpRuntime {
-    sandcrab: Arc<Sandcrab>,
+    sandcrab: Option<Arc<Sandcrab>>,
     template: String,
     model: String,
     services: Option<CrabRuntimeServices>,
@@ -27,7 +27,7 @@ pub struct AcpRuntime {
 impl AcpRuntime {
     pub fn from_crab(live: &CrabRuntime) -> Self {
         Self {
-            sandcrab: live.sandcrab().clone(),
+            sandcrab: live.sandcrab().cloned(),
             template: live.template().to_string(),
             model: live.model().to_string(),
             services: live.services().cloned(),
@@ -244,8 +244,13 @@ impl AcpRuntime {
             env.push(("POLVO_TOOLS_URL".into(), tools.guest_url.clone()));
             env.push(("POLVO_TOOLS_HANDLE".into(), tools.handle.clone()));
         }
+        let sandcrab = self.sandcrab.clone().ok_or_else(|| {
+            anyhow::anyhow!(
+                "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
+            )
+        })?;
         let spawner = guest_spawner(
-            self.sandcrab.clone(),
+            sandcrab,
             self.template.clone(),
             prepared.default_cwd.clone(),
             mounts,

@@ -1,3 +1,4 @@
+use std::io::{self, IsTerminal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,10 +21,18 @@ use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(name = "polvo", version, about = "Polvo v2 local server")]
+#[command(
+    name = "polvo",
+    version,
+    about = "Start the Polvo local server",
+    args_conflicts_with_subcommands = true
+)]
 struct Cli {
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
+
+    #[command(flatten)]
+    serve: ServeArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -32,9 +41,10 @@ enum Commands {
     Serve(ServeArgs),
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq, Default)]
 enum RuntimeKind {
     Scripted,
+    #[default]
     Live,
 }
 
@@ -53,8 +63,16 @@ struct ServeArgs {
     dev: bool,
 
     /// Runtime implementation to use
-    #[arg(long, value_enum, default_value_t = RuntimeKind::Scripted)]
+    #[arg(long, value_enum, default_value_t = RuntimeKind::Live)]
     runtime: RuntimeKind,
+
+    /// Do not open a browser after the server starts
+    #[arg(long, default_value_t = false)]
+    no_open: bool,
+
+    /// Open a browser after the server starts
+    #[arg(long, default_value_t = false)]
+    open: bool,
 
     /// Delay in milliseconds between scripted runtime steps
     #[arg(long, env = "POLVO_SCRIPTED_DELAY_MS", default_value_t = 40)]
@@ -103,17 +121,19 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    match cli.command {
-        Commands::Serve(args) => serve(args).await,
-    }
+    let (args, launched_bare) = match cli.command {
+        Some(Commands::Serve(args)) => (args, false),
+        None => (cli.serve, true),
+    };
+    serve(args, launched_bare).await
 }
 
-async fn serve(args: ServeArgs) -> Result<()> {
+async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     if args.projects.len() > args.dev_spaces.len() || args.readonlys.len() > args.dev_spaces.len() {
         bail!("--project and --readonly flags must be paired with --dev-space flags");
     }
 
-    let data_dir = match args.data_dir {
+    let data_dir = match args.data_dir.clone() {
         Some(dir) => dir,
         None => default_data_dir()?,
     };
@@ -237,7 +257,11 @@ async fn serve(args: ServeArgs) -> Result<()> {
                     data_dir: data_dir.clone(),
                     tools_bridge: tools_bridge.clone(),
                 });
-            info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
+            if live.sandcrab().is_some() {
+                info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
+            } else {
+                info!(model = %live.model(), template = %live.template(), "live runtime started without Sandcrab");
+            }
             (
                 Arc::new(FallbackRuntime::new(
                     Arc::new(RoutedRuntime::new(live)),
@@ -271,9 +295,14 @@ async fn serve(args: ServeArgs) -> Result<()> {
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
 
-    println!("Polvo server listening on http://{addr}");
+    let url = format!("http://{addr}");
+    println!("Polvo server listening on {url}");
     println!("Data directory: {}", data_dir.display());
     println!("Pairing code (one-time, 10m TTL): {pairing_code}");
+
+    if should_open_browser(&args, launched_bare) {
+        open_browser(&url);
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -281,6 +310,38 @@ async fn serve(args: ServeArgs) -> Result<()> {
         .context("server error")?;
 
     Ok(())
+}
+
+fn should_open_browser(args: &ServeArgs, launched_bare: bool) -> bool {
+    if args.no_open {
+        return false;
+    }
+    if args.open {
+        return true;
+    }
+    launched_bare && io::stdout().is_terminal()
+}
+
+fn open_browser(url: &str) {
+    let result = {
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open").arg(url).spawn()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            std::process::Command::new("xdg-open").arg(url).spawn()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            Err(std::io::Error::other(
+                "opening a browser is only supported on macOS and Linux",
+            ))
+        }
+    };
+    if let Err(err) = result {
+        eprintln!("Open {url} in your browser ({err})");
+    }
 }
 
 async fn shutdown_signal() {

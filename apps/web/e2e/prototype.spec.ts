@@ -50,7 +50,7 @@ test.describe('No backend fallback', () => {
   test('asks to start the Polvo server instead of loading a demo space', async ({ page }) => {
     await page.goto(appUrl)
     await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
-    await expect(page.getByText(/polvo serve --runtime live --port 4141/)).toBeVisible()
+    await expect(page.getByText(/Run polvo, then reload/)).toBeVisible()
     await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
   })
 
