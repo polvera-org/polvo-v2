@@ -12,6 +12,8 @@ pub async fn run_host_command_turn(
     system_prompt: &str,
     user_text: &str,
     resume_session: Option<&str>,
+    model: Option<&str>,
+    mcp_servers: &serde_json::Value,
 ) -> Result<(Child, AcpTurnResult)> {
     if argv.is_empty() {
         anyhow::bail!("ACP command is empty");
@@ -40,6 +42,8 @@ pub async fn run_host_command_turn(
         system_prompt,
         user_text,
         resume_session,
+        model,
+        mcp_servers,
     )
     .await?;
     Ok((child, result))

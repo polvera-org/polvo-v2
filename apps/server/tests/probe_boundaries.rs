@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use polvo::runtime::live::{detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::runtime::crab::{detect_crabd_path, detect_sandcrab_template_dirs};
 use sandcrab_agent::llm::provider::{
     ClientOptions, ProviderArg, ProviderRequest, TokenSource, build_client, resolve,
 };
@@ -130,9 +130,7 @@ async fn probe_backend_capabilities() {
     let krun_state = tmp.path().join("sandcrab-krun");
     std::fs::create_dir_all(&krun_state).expect("create krun state");
     let (templates_dir, pins_dir) = detect_sandcrab_template_dirs();
-    let mut builder = Sandcrab::builder()
-        .state_dir(krun_state)
-        .libkrun(krun_cfg);
+    let mut builder = Sandcrab::builder().state_dir(krun_state).libkrun(krun_cfg);
     if let Some(d) = templates_dir {
         builder = builder.templates_dir(d);
     }
@@ -155,10 +153,7 @@ async fn probe_backend_capabilities() {
                     let _ = sb.destroy().await;
                 }
                 Err(e) => {
-                    println!(
-                        "[probe 1] libkrun spawn: ERR ({:?}) {e}",
-                        started.elapsed()
-                    );
+                    println!("[probe 1] libkrun spawn: ERR ({:?}) {e}", started.elapsed());
                 }
             }
         }
@@ -208,10 +203,14 @@ async fn probe_staged_layout_and_mounts() {
 
     // 2a. Valid staged layout: RO skills, RW memory, RW proj-a, RW proj-b.
     let mut cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
-    cfg.host_mounts.push(mount_ro(&skills_c, "/workspace/skills"));
-    cfg.host_mounts.push(mount_rw(&memory_c, "/workspace/memory"));
-    cfg.host_mounts.push(mount_rw(&proj_a_c, "/workspace/proj-a"));
-    cfg.host_mounts.push(mount_rw(&proj_b_c, "/workspace/proj-b"));
+    cfg.host_mounts
+        .push(mount_ro(&skills_c, "/workspace/skills"));
+    cfg.host_mounts
+        .push(mount_rw(&memory_c, "/workspace/memory"));
+    cfg.host_mounts
+        .push(mount_rw(&proj_a_c, "/workspace/proj-a"));
+    cfg.host_mounts
+        .push(mount_rw(&proj_b_c, "/workspace/proj-b"));
 
     let sb = sc.spawn(cfg).await.expect("spawn staged layout sandbox");
 
@@ -253,8 +252,12 @@ async fn probe_staged_layout_and_mounts() {
     let nested_dir = proj_a_c.join("nested");
     std::fs::create_dir_all(&nested_dir).expect("mkdir nested");
     let mut nested_cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
-    nested_cfg.host_mounts.push(mount_rw(&proj_a_c, "/workspace/proj-a"));
-    nested_cfg.host_mounts.push(mount_rw(&nested_dir, "/workspace/proj-a/nested"));
+    nested_cfg
+        .host_mounts
+        .push(mount_rw(&proj_a_c, "/workspace/proj-a"));
+    nested_cfg
+        .host_mounts
+        .push(mount_rw(&nested_dir, "/workspace/proj-a/nested"));
     match sc.spawn(nested_cfg).await {
         Ok(sb) => {
             println!("[probe 2b] nested mount: UNEXPECTEDLY SUCCEEDED");
@@ -267,12 +270,21 @@ async fn probe_staged_layout_and_mounts() {
 
     // 2c. Symlink mount behavior:
     // (i) Passing a symlink path directly inside an allowed root.
-    let mut symlink_inner_cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
-    symlink_inner_cfg.host_mounts.push(mount_ro(&inner_link, "/workspace/linked"));
+    let mut symlink_inner_cfg =
+        SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
+    symlink_inner_cfg
+        .host_mounts
+        .push(mount_ro(&inner_link, "/workspace/linked"));
     match sc.spawn(symlink_inner_cfg).await {
         Ok(sb) => {
-            let (code, out, err) = run_sh(&sb, "ls -la /workspace/linked && cat /workspace/linked/from-target.txt").await;
-            println!("[probe 2c-i] inner symlink mount SUCCEEDED: exit={code:?} out={out:?} err={err:?}");
+            let (code, out, err) = run_sh(
+                &sb,
+                "ls -la /workspace/linked && cat /workspace/linked/from-target.txt",
+            )
+            .await;
+            println!(
+                "[probe 2c-i] inner symlink mount SUCCEEDED: exit={code:?} out={out:?} err={err:?}"
+            );
             let _ = sb.destroy().await;
         }
         Err(e) => {
@@ -381,7 +393,10 @@ async fn probe_guest_broker_reachability() {
     let stats = sb.forward_stats().await.expect("forward_stats");
     println!("[probe 3a] forward_stats: {stats:?}");
     assert_eq!(code, Some(0));
-    assert!(out.contains("BROKER-OK-77"), "expected BROKER-OK-77, got {out:?}");
+    assert!(
+        out.contains("BROKER-OK-77"),
+        "expected BROKER-OK-77, got {out:?}"
+    );
 
     // Confirm no direct egress when disabled.
     let (code, out, err) = run_sh(
@@ -391,7 +406,9 @@ async fn probe_guest_broker_reachability() {
     .await;
     println!("[probe 3a] disabled egress check: exit={code:?} out={out:?} err={err:?}");
 
-    sb.destroy().await.expect("destroy disabled+forward sandbox");
+    sb.destroy()
+        .await
+        .expect("destroy disabled+forward sandbox");
 
     // 3b. NetworkPolicy::Unrestricted: verify netguard blocks host.docker.internal & 169.254.169.254.
     let sb_u = sc
@@ -404,7 +421,9 @@ async fn probe_guest_broker_reachability() {
         &format!("curl -sS --max-time 4 http://host.docker.internal:{broker_port}/"),
     )
     .await;
-    println!("[probe 3b] host.docker.internal:{broker_port}: exit={code:?} out={out:?} err={err:?}");
+    println!(
+        "[probe 3b] host.docker.internal:{broker_port}: exit={code:?} out={out:?} err={err:?}"
+    );
 
     let (code, out, err) = run_sh(
         &sb_u,
@@ -472,7 +491,9 @@ async fn probe_git_and_worktrees() {
 
     let sc = build_docker_sandcrab(&tmp, vec![root_rw(&repo_c), root_rw(&wt_c)]);
     let mut git_cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
-    git_cfg.host_mounts.push(mount_rw(&repo_c, "/workspace/repo"));
+    git_cfg
+        .host_mounts
+        .push(mount_rw(&repo_c, "/workspace/repo"));
     git_cfg.host_mounts.push(mount_rw(&wt_c, "/workspace/wt"));
     let sb = sc.spawn(git_cfg).await.expect("spawn git probe sandbox");
 
@@ -543,11 +564,9 @@ async fn probe_provider_openrouter() {
     };
 
     let started = Instant::now();
-    let mut stream = tokio::time::timeout(Duration::from_secs(30), async {
-        client.send(&llm_req)
-    })
-    .await
-    .expect("send timed out");
+    let mut stream = tokio::time::timeout(Duration::from_secs(30), async { client.send(&llm_req) })
+        .await
+        .expect("send timed out");
 
     let mut text = String::new();
     let mut stop_reason = None;
@@ -596,7 +615,10 @@ async fn probe_provider_chatgpt_siwc() {
     let tok = auth.token().await.expect("SiwcAuth::token (refresh check)");
     let tok_ms = t_tok.elapsed().as_millis();
     assert!(!tok.expose().is_empty(), "siwc access token was empty");
-    println!("[probe 6] siwc token retrieval OK (elapsed_ms={tok_ms}, len={})", tok.expose().len());
+    println!(
+        "[probe 6] siwc token retrieval OK (elapsed_ms={tok_ms}, len={})",
+        tok.expose().len()
+    );
 
     let model = std::env::var("POLVO_PROBE_CHATGPT_MODEL")
         .ok()
@@ -630,11 +652,9 @@ async fn probe_provider_chatgpt_siwc() {
     };
 
     let started = Instant::now();
-    let mut stream = tokio::time::timeout(Duration::from_secs(30), async {
-        client.send(&llm_req)
-    })
-    .await
-    .expect("send timed out");
+    let mut stream = tokio::time::timeout(Duration::from_secs(30), async { client.send(&llm_req) })
+        .await
+        .expect("send timed out");
 
     let mut text = String::new();
     let mut stop_reason = None;
@@ -665,7 +685,10 @@ async fn probe_provider_chatgpt_siwc() {
         usage,
         text
     );
-    assert!(text.contains("CHATGPT-SIWC-PROBE-OK"), "unexpected reply: {text:?}");
+    assert!(
+        text.contains("CHATGPT-SIWC-PROBE-OK"),
+        "unexpected reply: {text:?}"
+    );
 }
 
 #[tokio::test]
@@ -723,11 +746,9 @@ async fn probe_provider_opencode_go() {
     };
 
     let started = Instant::now();
-    let mut stream = tokio::time::timeout(Duration::from_secs(30), async {
-        client.send(&llm_req)
-    })
-    .await
-    .expect("send timed out");
+    let mut stream = tokio::time::timeout(Duration::from_secs(30), async { client.send(&llm_req) })
+        .await
+        .expect("send timed out");
 
     let mut text = String::new();
     let mut stop_reason = None;

@@ -2,7 +2,7 @@ import { useContext } from 'react'
 import { ChatCircleIcon, ChatsIcon, HouseIcon } from '@phosphor-icons/react'
 import type { Chat } from '../../shared/chats'
 import type { Agent, Item, Open } from '../../shared/model'
-import { LiveBackendContext } from '../chat/LiveBackendProvider'
+import { BackendContext } from '../chat/BackendProvider'
 import { chatHasPendingProposal } from '../proposals/proposalGroups'
 import { age, draggable } from './sidebarShared'
 import '../proposals/proposals.css'
@@ -24,7 +24,7 @@ export function RosterChatList({
   showAll: boolean
   setShowAll: (fn: (ids: string[]) => string[]) => void
 }) {
-  const live = useContext(LiveBackendContext)
+  const live = useContext(BackendContext)
   const pending =
     live.status === 'authed' && live.gitSpace
       ? live.proposals.filter((proposal) => proposal.state === 'pending')

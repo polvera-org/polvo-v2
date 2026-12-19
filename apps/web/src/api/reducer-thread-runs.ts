@@ -1,13 +1,13 @@
 import type { EventEnvelope } from './types'
 import type { RunFinishedData, RunQueuedData, RunRecord, RunStartedData, RunUsageData } from './types'
-import type { LiveThreadState } from './reducer'
+import type { ThreadState } from './reducer'
 import { nowIso, upsertRun } from './reducer-thread-upsert'
 
 export function applyRunThreadEvent(
-  state: LiveThreadState,
-  nextBase: LiveThreadState,
+  state: ThreadState,
+  nextBase: ThreadState,
   event: EventEnvelope,
-): LiveThreadState | null {
+): ThreadState | null {
   switch (event.kind) {
     case 'run.queued': {
       const data = event.data as RunQueuedData

@@ -8,7 +8,9 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
+use polvo::runtime::{
+    CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest,
+};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
 use polvo::types::{RunOutcome, SpaceUsageSummaryResponse, UsageRecord};
@@ -49,6 +51,7 @@ async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
         runtime: Arc::new(ScriptedRuntime::new(5)),
         wiki_index,
         secrets,
+        oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
         broker: Some(broker.clone()),
         data_dir_writable: true,
         runtime_mode: "scripted".to_string(),
@@ -76,7 +79,9 @@ async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
             };
             let resp = app.oneshot(b.body(req_body).unwrap()).await.unwrap();
             let status = resp.status();
-            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
             let text = String::from_utf8_lossy(&bytes).to_string();
             (status, text)
         }
@@ -115,6 +120,18 @@ async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let (st, list_txt) = send_req("GET", "/api/v1/credentials/providers", None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(!list_txt.contains(provider_canary));
+
+    let (st, oauth_txt) = send_req(
+        "POST",
+        "/api/v1/credentials/oauth/start",
+        Some(serde_json::json!({
+            "provider": "not-a-provider",
+            "alias": "bad"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(oauth_txt.contains("unsupported oauth provider"));
 
     // 2. Service credential: canary never echoed, delete revokes live broker handle immediately
     let svc_canary = "CANARY_SVC_SECRET_44109";
@@ -161,7 +178,10 @@ async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     assert_eq!(st, StatusCode::OK);
 
     let revoked = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{}/{handle}/graphql", broker.port()))
+        .get(format!(
+            "http://127.0.0.1:{}/{handle}/graphql",
+            broker.port()
+        ))
         .send()
         .await
         .unwrap();
@@ -241,7 +261,7 @@ async fn live_phase4_dogfood_project_edit_usage_dedupe_and_cleanup() {
         )
         .unwrap();
 
-    let cfg = LiveRuntimeConfig::from_env(
+    let cfg = CrabRuntimeConfig::from_env(
         data_dir.clone(),
         vec![
             MountRoot {
@@ -256,7 +276,7 @@ async fn live_phase4_dogfood_project_edit_usage_dedupe_and_cleanup() {
     )
     .expect("SUBQ_API_KEY + crabd required");
 
-    let rt = LiveRuntime::new(cfg).expect("LiveRuntime init");
+    let rt = CrabRuntime::new(cfg).expect("CrabRuntime init");
     let (tx, mut rx) = mpsc::channel(128);
     let req = TurnRequest {
         space_id: sp_info.id.clone(),
@@ -267,6 +287,7 @@ async fn live_phase4_dogfood_project_edit_usage_dedupe_and_cleanup() {
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: skills_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let rt_clone = rt.clone();

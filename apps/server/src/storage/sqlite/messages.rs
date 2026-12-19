@@ -239,5 +239,4 @@ impl SqliteStore {
         tx.commit()?;
         Ok(Some(ev))
     }
-
 }

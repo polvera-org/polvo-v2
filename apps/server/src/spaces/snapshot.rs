@@ -61,7 +61,8 @@ pub fn build_launch_snapshot(
                 projects.push(ProjectMountSpec {
                     project_id: proj_ref.clone(),
                     alias: proj_ref.clone(),
-                    host_path: std::fs::canonicalize(host_path).unwrap_or_else(|_| host_path.clone()),
+                    host_path: std::fs::canonicalize(host_path)
+                        .unwrap_or_else(|_| host_path.clone()),
                 });
             } else {
                 missing_bindings.push(format!(

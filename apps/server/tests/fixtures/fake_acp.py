@@ -17,6 +17,12 @@ for raw in sys.stdin:
         send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "sess_fake"}})
+    elif method == "session/load":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": msg.get("params", {}).get("sessionId", "sess_fake")}})
+    elif method == "session/set_mode":
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+    elif method == "session/set_config_option":
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif method == "session/prompt":
         prompt = msg.get("params", {}).get("prompt", [])
         text = prompt[0].get("text", "") if prompt else ""

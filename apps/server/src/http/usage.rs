@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::{AppState, authenticate, error_response};
 use crate::types::{ApiErrorEnvelope, RetryPolicy};

@@ -1,13 +1,13 @@
 import type { EventEnvelope } from './types'
 import type { ToolFinishedData, ToolRecord, ToolStartedData } from './types'
-import type { LiveThreadState } from './reducer'
+import type { ThreadState } from './reducer'
 import { upsertTool } from './reducer-thread-upsert'
 
 export function applyToolThreadEvent(
-  state: LiveThreadState,
-  nextBase: LiveThreadState,
+  state: ThreadState,
+  nextBase: ThreadState,
   event: EventEnvelope,
-): LiveThreadState | null {
+): ThreadState | null {
   switch (event.kind) {
     case 'tool.started': {
       const data = event.data as ToolStartedData

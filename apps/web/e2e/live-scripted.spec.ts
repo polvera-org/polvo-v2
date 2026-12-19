@@ -216,4 +216,31 @@ test.describe.serial('Live scripted backend integration', () => {
     expect(getDuplicates(userTexts)).toEqual([])
     expect(getDuplicates(agentTexts)).toEqual([])
   })
+
+  test('enumerates three destinations and Settings sections on desktop and a narrow screen', async () => {
+    const mainNav = page.getByRole('navigation', { name: 'Main' })
+    await expect(mainNav.getByRole('button')).toHaveCount(3)
+    await expect(page.getByText('Live space')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
+
+    await mainNav.getByRole('button', { name: 'Settings' }).click()
+    for (const section of ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance']) {
+      await expect(page.getByRole('button', { name: section, exact: true }).first()).toBeVisible()
+    }
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Space access' })).toBeVisible()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(3)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    )
+    expect(overflow).toBe(false)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.keyboard.press('Tab')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Workspace' }).click()
+  })
 })

@@ -9,7 +9,9 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, RoutedRuntime, Runtime, ScriptedRuntime};
+use polvo::runtime::{
+    CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
+};
 use polvo::storage::Storage;
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
@@ -182,12 +184,40 @@ async fn serve(args: ServeArgs) -> Result<()> {
     let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
     let secrets = SecretStore::open_or_create(&data_dir)?;
     let broker = CredentialBroker::start().await.ok();
+    let tools_bridge =
+        polvo::runtime::ToolsBridge::start(storage.clone(), wiki_index.clone(), hub.clone())
+            .await
+            .ok();
     let workcopies_dir = data_dir.join("workcopies");
     std::fs::create_dir_all(&workcopies_dir)?;
     allowed_mounts.push(MountRoot {
         path: workcopies_dir.clone(),
         max_mode: MountMode::ReadWrite,
     });
+    allowed_mounts.push(MountRoot {
+        path: data_dir.clone(),
+        max_mode: MountMode::ReadWrite,
+    });
+    if let Ok(spaces) = storage.list_spaces() {
+        for space in spaces {
+            if let Ok(Some(rec)) = storage.get_space(&space.id) {
+                if !rec.root_path.is_empty() {
+                    allowed_mounts.push(MountRoot {
+                        path: PathBuf::from(&rec.root_path),
+                        max_mode: MountMode::ReadWrite,
+                    });
+                }
+                if let Ok(bindings) = storage.list_project_bindings(&space.id) {
+                    for (_id, _alias, local_path, _kind) in bindings {
+                        allowed_mounts.push(MountRoot {
+                            path: PathBuf::from(local_path),
+                            max_mode: MountMode::ReadWrite,
+                        });
+                    }
+                }
+            }
+        }
+    }
 
     let (runtime, runtime_mode): (Arc<dyn Runtime>, String) = match args.runtime {
         RuntimeKind::Scripted => (
@@ -195,18 +225,26 @@ async fn serve(args: ServeArgs) -> Result<()> {
             "scripted".to_string(),
         ),
         RuntimeKind::Live => {
-            let cfg = LiveRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
+            let cfg = CrabRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
             let live =
-                LiveRuntime::new(cfg)?.with_services(polvo::runtime::live::LiveRuntimeServices {
+                CrabRuntime::new(cfg)?.with_services(polvo::runtime::crab::CrabRuntimeServices {
                     storage: storage.clone(),
                     secrets: secrets.clone(),
                     broker: broker.clone(),
                     wiki_index: wiki_index.clone(),
                     hub: hub.clone(),
                     workcopies_dir: workcopies_dir.clone(),
+                    data_dir: data_dir.clone(),
+                    tools_bridge: tools_bridge.clone(),
                 });
             info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
-            (Arc::new(RoutedRuntime::new(live)), "live".to_string())
+            (
+                Arc::new(FallbackRuntime::new(
+                    Arc::new(RoutedRuntime::new(live)),
+                    storage.clone(),
+                )),
+                "live".to_string(),
+            )
         }
     };
     polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());
@@ -220,6 +258,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
         runtime,
         wiki_index,
         secrets,
+        oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
         broker,
         data_dir_writable,
         runtime_mode,

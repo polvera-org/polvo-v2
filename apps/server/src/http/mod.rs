@@ -1,8 +1,10 @@
 pub mod agents;
+mod context;
 pub mod credentials;
 pub mod files;
 mod health;
 mod helpers;
+pub mod oauth;
 pub mod plans;
 pub mod projects;
 pub mod proposals;
@@ -38,6 +40,7 @@ pub struct AppState {
     pub runtime: Arc<dyn Runtime>,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
+    pub oauth: crate::oauth::OAuthHub,
     pub broker: Option<CredentialBroker>,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
@@ -127,6 +130,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/credentials/providers/{id}",
             delete(credentials::delete_provider_account_handler),
+        )
+        .route(
+            "/api/v1/credentials/oauth/start",
+            post(oauth::start_oauth_handler),
+        )
+        .route(
+            "/api/v1/credentials/oauth/{id}",
+            get(oauth::oauth_status_handler),
+        )
+        .route(
+            "/api/v1/credentials/oauth/{id}/code",
+            post(oauth::submit_oauth_code_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/credentials/services",

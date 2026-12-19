@@ -130,6 +130,7 @@ fn try_resume_one(
                         .to_string_lossy()
                         .to_string(),
                     readonly_dir: item.readonly_dir.clone().unwrap_or_default(),
+                    ..Default::default()
                 },
             );
             Ok(())

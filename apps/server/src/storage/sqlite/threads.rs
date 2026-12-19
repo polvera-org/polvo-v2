@@ -70,7 +70,6 @@ impl SqliteStore {
         Ok(emitted)
     }
 
-
     pub fn get_thread_snapshot(
         &self,
         space_id: &str,
@@ -226,9 +225,9 @@ impl SqliteStore {
             messages,
             runs,
             tools,
+            context_summary: None,
         })
     }
-
 
     pub fn set_min_cursor_for_test(&self, space_id: &str, min_cursor: i64) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -285,13 +284,7 @@ impl SqliteStore {
         Ok(EventsReplay::Events(events))
     }
 
-
-    pub fn create_thread(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        title: &str,
-    ) -> Result<ThreadInfo> {
+    pub fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
@@ -362,5 +355,4 @@ impl SqliteStore {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
-
 }

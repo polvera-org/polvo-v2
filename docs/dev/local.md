@@ -6,9 +6,10 @@ This is the current developer guide for running Polvo v2 on one machine. Phase p
 
 | Mode | Command | Use it for |
 | --- | --- | --- |
-| Browser prototype | `npm run dev` | Atlas Studio UX without a backend |
 | Scripted server | `cargo run -p polvo -- serve --runtime scripted --port 4141` | Pairing, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
 | Live Crab | `cargo run -p polvo -- serve --runtime live --port 4141` | Real sandbox turns with Docker, `crabd`, and a configured model account |
+
+`npm run dev` still serves the React app, but without the Polvo server the page asks you to start the backend. The Atlas Studio demo is no longer a production fallback.
 
 The production-shaped start command is:
 
@@ -42,7 +43,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
 7. Open Overview to see recorded tokens, cache, spend, and active or waiting agents for the selected space.
 
-The standalone Atlas prototype still works when no backend is present. Once the browser is paired to a live or scripted server, Overview and Workspace use that space’s real records.
+Once the browser is paired to a live or scripted server, Overview and Workspace use that space’s real records.
 
 ## Harnesses
 
@@ -52,14 +53,17 @@ Each agent has a `harness` field in `agents/<id>/agent.yaml`:
 - `claude`: Claude Code ACP adapter in the guest
 - `antigravity`: `agy acp` in the guest
 
-Change the harness in Settings → Agents. Switching harness warns that later turns continue from a summary.
+Settings → Agents has one searchable Model list across every configured harness. Choosing a Claude or Antigravity model selects that harness. You can add up to two fallback models. If a limit is hit, or the current model fails three times after exponential backoff, Polvo continues with the next fallback. The same primary picker is in the chat composer. Switching harness warns that later turns continue from a summary.
 
-Vendor harnesses run only inside the sandbox. The guest image does not currently bundle Claude Code or Antigravity. Selecting those harnesses without the pinned adapter installed produces a clear ACP error; Polvo does not silently fall back to Crab.
+Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login.
 
-Pinned probe versions from Phase 1:
+Vendor turns also receive a run-scoped Polvo MCP bridge for wiki, memory, proposals, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
+
+Pinned versions:
 
 - Claude adapter `@agentclientprotocol/claude-agent-acp` `0.112.0` with CLI `2.1.332`
-- Antigravity CLI `1.6.1` via `agy acp --gemini-dir ...`
+- Antigravity CLI `1.6.1` via `agy acp --gemini-dir /auth/antigravity`
+- Node.js `v22.24.0` for the Claude ACP adapter
 
 ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments.
 
@@ -77,8 +81,20 @@ That gate runs the web build, `cargo test -p polvo`, unit tests, and Playwright 
 
 ## Known limits for this local build
 
-- Claude Code and Antigravity still need a guest install of the pinned binaries before a real vendor turn can succeed.
+- The first vendor turn downloads Node, the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
 - Guest Git over HTTPS with a space PAT is implemented and covered by denial tests; a live disposable-remote push is still a separate check.
-- Subscription quota cards remain labeled preview samples. Token, cache, spend, and activity numbers come from local records.
-- Cross-space agent membership is still a Settings prototype and is not yet a durable backend membership model.
-- The `live` / `Live` prefix remains in some module names until the mock fallback is fully retired.
+- Subscription quota cards use connected account labels and remain labeled preview samples. Token, cache, spend, and activity numbers come from local records.
+- Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
+- A clean-machine release rehearsal and a live disposable-remote PAT push are still unverified on this machine.
+
+## Clone, backup, revoke, and recovery
+
+A Git clone of a space carries agents, memory, skills, wiki notes, logical project references, and space history. It does not carry chats, usage, proposals, secrets, pane layouts, wiki indexes, absolute project paths, or profile links. Re-attach project folders and reconnect credentials on the new machine.
+
+Local operational state lives in the platform Polvo data directory: SQLite, encrypted secrets, OAuth homes, vendor payloads, and work copies. Back that directory up if you need chats and credentials. Spaces themselves are ordinary Git repositories and can be copied independently.
+
+Cancelling a run stops the current attempt. Durable file edits already written to a project or wiki stay. Unsaved composer drafts stay in the browser. Interrupted runs are marked interrupted on restart and need an explicit retry.
+
+To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Space Git PAT. Proxy handles for a removed service credential are revoked immediately. A PAT already used inside a guest should also be revoked at the provider.
+
+If a file save hits a revision conflict, Polvo keeps the current disk text and asks you to reload or overwrite. Unsaved editor drafts remain until you discard them.

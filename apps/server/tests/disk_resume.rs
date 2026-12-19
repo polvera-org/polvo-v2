@@ -178,7 +178,10 @@ async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
 
     assert!(finished, "phase 2 did not emit TurnFinished");
     assert!(closed, "phase 2 did not emit Closed");
-    assert!(reply_text.contains("ZEBRA-742"), "unexpected reply: {reply_text}");
+    assert!(
+        reply_text.contains("ZEBRA-742"),
+        "unexpected reply: {reply_text}"
+    );
 
     let requests = model.requests();
     assert_eq!(requests.len(), 1, "expected 1 model request in phase 2");

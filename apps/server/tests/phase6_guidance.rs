@@ -1,4 +1,4 @@
-use polvo::runtime::live::compose_space_system_prompt;
+use polvo::runtime::crab::compose_space_system_prompt;
 use polvo::runtime::scripted_reply_text;
 
 #[test]

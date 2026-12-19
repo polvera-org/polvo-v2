@@ -1,11 +1,11 @@
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::broker::CredentialBroker;
 use crate::http::{AppState, authenticate, error_response};
-use crate::runtime::providers::ALLOWLISTED_API_PROVIDERS;
+use crate::runtime::providers::ALLOWLISTED_STORED_PROVIDERS;
 use crate::types::{
     API_VERSION, ApiErrorEnvelope, RetryPolicy, UpsertProviderAccountRequest,
     UpsertServiceCredentialRequest, UpsertSpaceGitAuthRequest,
@@ -41,7 +41,7 @@ pub async fn upsert_provider_account_handler(
     if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
         return resp;
     }
-    if !ALLOWLISTED_API_PROVIDERS.contains(&req.provider.as_str()) {
+    if !ALLOWLISTED_STORED_PROVIDERS.contains(&req.provider.as_str()) {
         return error_response(
             StatusCode::BAD_REQUEST,
             ApiErrorEnvelope::new(
@@ -107,7 +107,11 @@ pub async fn delete_provider_account_handler(
             .into_response(),
         Ok(false) => error_response(
             StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "Provider account not found", RetryPolicy::Never),
+            ApiErrorEnvelope::new(
+                "not_found",
+                "Provider account not found",
+                RetryPolicy::Never,
+            ),
         ),
         Err(e) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -220,13 +224,19 @@ pub async fn delete_service_credential_handler(
             }
             (
                 StatusCode::OK,
-                Json(serde_json::json!({ "v": API_VERSION, "deleted": id, "revoked_alias": alias })),
+                Json(
+                    serde_json::json!({ "v": API_VERSION, "deleted": id, "revoked_alias": alias }),
+                ),
             )
                 .into_response()
         }
         Ok(None) => error_response(
             StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "Service credential not found", RetryPolicy::Never),
+            ApiErrorEnvelope::new(
+                "not_found",
+                "Service credential not found",
+                RetryPolicy::Never,
+            ),
         ),
         Err(e) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -283,10 +293,12 @@ pub async fn upsert_space_git_auth_handler(
         }
     };
     let username = req.username.as_deref().unwrap_or("x-access-token");
-    match state
-        .storage
-        .upsert_space_git_auth(&space_id, req.provider_host.trim(), username, &encrypted)
-    {
+    match state.storage.upsert_space_git_auth(
+        &space_id,
+        req.provider_host.trim(),
+        username,
+        &encrypted,
+    ) {
         Ok(info) => (StatusCode::OK, Json(info)).into_response(),
         Err(e) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,

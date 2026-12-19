@@ -186,6 +186,7 @@ fn spawn_parent_resume(
                 native_session_id: enqueued.native_session_id,
                 project_dir: prepared.project_dir,
                 readonly_dir: enqueued.readonly_dir,
+                ..Default::default()
             },
         );
     }

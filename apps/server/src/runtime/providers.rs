@@ -18,12 +18,33 @@ pub const ALLOWLISTED_API_PROVIDERS: &[&str] = &[
     "chatgpt_siwc",
 ];
 
+pub const ALLOWLISTED_STORED_PROVIDERS: &[&str] = &[
+    "subq",
+    "openrouter",
+    "opencode_go",
+    "openai",
+    "anthropic",
+    "chatgpt_siwc",
+    "claude",
+    "antigravity",
+];
+
+pub fn is_harness_provider(provider: &str) -> bool {
+    matches!(provider, "claude" | "antigravity")
+}
+
 /// Build an explicit `LlmClient` for a specific bound provider account.
 /// Never silently falls back to another provider or reads `.env` / `~/.sandcrab/credentials.json`.
-pub fn build_provider_client(provider: &str, secret_or_path: &str, model: &str) -> Result<Arc<dyn LlmClient>> {
+pub fn build_provider_client(
+    provider: &str,
+    secret_or_path: &str,
+    model: &str,
+) -> Result<Arc<dyn LlmClient>> {
     let trimmed = secret_or_path.trim();
     if trimmed.is_empty() {
-        bail!("credential for provider '{provider}' is empty; reconnect in Settings -> Credentials");
+        bail!(
+            "credential for provider '{provider}' is empty; reconnect in Settings -> Credentials"
+        );
     }
 
     match provider {
@@ -75,7 +96,9 @@ pub fn build_provider_client(provider: &str, secret_or_path: &str, model: &str) 
             // Explicit file path required: crab ignores SANDCRAB_STATE_DIR.
             let token_path = Path::new(trimmed);
             if !token_path.is_file() {
-                bail!("ChatGPT siwc token file not found; sign in again in Settings -> Credentials");
+                bail!(
+                    "ChatGPT siwc token file not found; sign in again in Settings -> Credentials"
+                );
             }
             let auth = SiwcAuth::new(token_path, Issuer::openai())
                 .context("failed to initialize ChatGPT siwc auth")?;

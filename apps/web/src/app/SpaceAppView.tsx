@@ -1,4 +1,5 @@
 import { ModelContext, type Account } from '../domains/credentials/Models'
+import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { SpaceDialogs } from './SpaceDialogs'
 import {
   SpaceAppDock,
@@ -44,7 +45,13 @@ export function SpaceAppView({
     )
   }
   return (
-    <ModelContext.Provider value={{ accounts, defaultModel: app.defaultModel }}>
+    <ModelContext.Provider
+      value={{
+        accounts,
+        defaultModel: app.live ? resolveDefaultModel(app.defaultModel.model, accounts) : app.defaultModel,
+        live: app.live,
+      }}
+    >
       <div className="app" style={spaceAppShellStyle(app.widths)}>
         <SpaceAppDock page={app.page} go={app.go} />
         <div className="app-body">

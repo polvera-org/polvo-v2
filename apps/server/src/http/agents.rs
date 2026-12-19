@@ -71,6 +71,30 @@ pub async fn create_agent_handler(
     }
 }
 
+fn harness_for_provider(provider: &str) -> String {
+    match provider {
+        "claude" => "claude".to_string(),
+        "antigravity" => "antigravity".to_string(),
+        _ => "crab".to_string(),
+    }
+}
+
+fn infer_harness_from_account(state: &AppState, ay: &mut AgentYaml) {
+    if let Some(alias) = ay.account_alias.as_deref()
+        && let Ok(Some((provider, _, _))) = state.storage.get_provider_account_secret(Some(alias))
+    {
+        ay.harness = harness_for_provider(&provider);
+    }
+    for fallback in &mut ay.fallbacks {
+        if let Some(alias) = fallback.account_alias.as_deref()
+            && let Ok(Some((provider, _, _))) =
+                state.storage.get_provider_account_secret(Some(alias))
+        {
+            fallback.harness = harness_for_provider(&provider);
+        }
+    }
+}
+
 fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
     if let Some(v) = req.name {
         if !v.trim().is_empty() {
@@ -100,6 +124,9 @@ fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
     }
     if let Some(v) = req.harness {
         ay.harness = crate::runtime::acp::normalize_harness(&v);
+    }
+    if let Some(v) = req.fallbacks {
+        ay.fallbacks = crate::spaces::schema::cap_fallbacks(v);
     }
     if let Some(v) = req.skills {
         ay.skills = v;
@@ -178,32 +205,108 @@ pub async fn update_agent_handler(
         Ok(a) => a,
         Err(e) => return map_fs_error(SpaceFsError::InvalidConfig(e.to_string())),
     };
+    let previous_harness = crate::runtime::acp::normalize_harness(&ay.harness);
+    let space_ids = req.space_ids.clone();
     apply_agent_yaml_patch(&mut ay, req);
+    infer_harness_from_account(&state, &mut ay);
+    if crate::runtime::acp::normalize_harness(&ay.harness) != previous_harness {
+        let _ = state
+            .storage
+            .clear_agent_native_sessions(&space_id, &agent_id);
+    }
 
-    let out_yaml = match serde_yaml::to_string(&ay) {
+    let persisted = persist_updated_agent(&root, &space_id, &agent_id, &yaml_path, &ay);
+    if persisted.status() != StatusCode::OK {
+        return persisted;
+    }
+    if let Err(resp) = apply_profile_updates(&state, &space_id, &agent_id, space_ids.as_deref()) {
+        return resp;
+    }
+    agent_detail_response(&state, &root, &space_id, &agent_id)
+}
+
+fn apply_profile_updates(
+    state: &AppState,
+    space_id: &str,
+    agent_id: &str,
+    space_ids: Option<&[String]>,
+) -> Result<(), Response> {
+    if let Some(ids) = space_ids {
+        crate::spaces::profiles::apply_space_access(&state.storage, space_id, agent_id, ids)
+            .map_err(map_profile_error)?;
+    }
+    crate::spaces::profiles::propagate_identity(&state.storage, space_id, agent_id)
+        .map_err(map_profile_error)
+}
+
+fn map_profile_error(err: crate::spaces::profiles::ProfileError) -> Response {
+    use crate::spaces::profiles::ProfileError;
+    match err {
+        ProfileError::MainProtected(msg) => error_response(
+            StatusCode::CONFLICT,
+            ApiErrorEnvelope::new("main_agent_protected", msg, RetryPolicy::AfterChange),
+        ),
+        ProfileError::Diverged(msg) => error_response(
+            StatusCode::CONFLICT,
+            ApiErrorEnvelope::new("profile_diverged", msg, RetryPolicy::AfterChange),
+        ),
+        ProfileError::Invalid(msg) => error_response(
+            StatusCode::BAD_REQUEST,
+            ApiErrorEnvelope::new("invalid_membership", msg, RetryPolicy::AfterChange),
+        ),
+    }
+}
+
+fn agent_detail_response(
+    state: &AppState,
+    root: &std::path::Path,
+    space_id: &str,
+    agent_id: &str,
+) -> Response {
+    match load_and_validate_space(root, space_id) {
+        Ok(loaded) => {
+            let mut agents = loaded.agents;
+            crate::spaces::profiles::attach_profile_ids(&state.storage, space_id, &mut agents);
+            match agents.into_iter().find(|a| a.id == agent_id) {
+                Some(detail) => (StatusCode::OK, Json(detail)).into_response(),
+                None => error_response(
+                    StatusCode::NOT_FOUND,
+                    ApiErrorEnvelope::new("agent_not_found", "Agent not found", RetryPolicy::Never),
+                ),
+            }
+        }
+        Err(e) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorEnvelope::new("internal_error", e.to_string(), RetryPolicy::Safe),
+        ),
+    }
+}
+
+fn persist_updated_agent(
+    root: &std::path::Path,
+    space_id: &str,
+    agent_id: &str,
+    yaml_path: &std::path::Path,
+    ay: &AgentYaml,
+) -> Response {
+    let out_yaml = match serde_yaml::to_string(ay) {
         Ok(s) => s,
         Err(e) => return map_fs_error(SpaceFsError::InvalidConfig(e.to_string())),
     };
-    if let Err(e) = atomic_write(&yaml_path, out_yaml.as_bytes()) {
+    if let Err(e) = atomic_write(yaml_path, out_yaml.as_bytes()) {
         return map_fs_error(SpaceFsError::Io(e));
     }
 
     let agent_rel = format!("agents/{agent_id}");
     let _ = checkpoint_space(
-        &root,
+        root,
         "user",
         &format!("Update agent {}", ay.name),
         Some(&[agent_rel.as_str()]),
     );
 
-    match load_and_validate_space(&root, &space_id) {
-        Ok(loaded) => match loaded.agents.into_iter().find(|a| a.id == agent_id) {
-            Some(detail) => (StatusCode::OK, Json(detail)).into_response(),
-            None => error_response(
-                StatusCode::NOT_FOUND,
-                ApiErrorEnvelope::new("agent_not_found", "Agent not found", RetryPolicy::Never),
-            ),
-        },
+    match load_and_validate_space(root, space_id) {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response(),
         Err(e) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             ApiErrorEnvelope::new("internal_error", e.to_string(), RetryPolicy::Safe),
@@ -228,6 +331,7 @@ pub async fn delete_agent_handler(
     if let Err(err) = delete_agent_dir(&root, &agent_id) {
         return map_fs_error(err);
     }
+    crate::spaces::profiles::unlink_deleted_agent(&state.storage, &space_id, &agent_id);
 
     let _ = checkpoint_space(&root, "user", &format!("Remove agent {agent_id}"), None);
     (

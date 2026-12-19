@@ -1,5 +1,5 @@
 import { Credentials } from '../credentials/Credentials'
-import { LiveCredentialsPanel } from '../credentials/LiveCredentialsPanel'
+import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { SettingsProps } from './Settings'
 import type { Service } from '../credentials/Credentials'
 
@@ -18,7 +18,7 @@ export function SettingsCredentialsSection({
 }) {
   const { agents, services, current, setAccounts, setServices } = props
   if (liveAuthed && liveSpaceId) {
-    return <LiveCredentialsPanel spaceId={liveSpaceId} agents={agents} />
+    return <CredentialsPanel spaceId={liveSpaceId} agents={agents} />
   }
   return (
     <Credentials

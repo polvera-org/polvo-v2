@@ -1,6 +1,7 @@
 import { isSilhouetteShape } from '../../character/silhouette'
 import { colors, type Agent } from '../../shared/model'
 import type { AgentDetail, AgentInfo } from '../../api'
+import { skillFolderId, skillUiId } from '../skills/Skills'
 
 export function mapAgentDetail(detail: AgentDetail): Agent {
   return {
@@ -12,12 +13,17 @@ export function mapAgentDetail(detail: AgentDetail): Agent {
     avatar: detail.avatar,
     model: detail.model,
     useDefault: detail.use_default_model,
-    skills: detail.skills ?? [],
+    skills: (detail.skills ?? []).map(skillUiId),
     credentials: detail.credential_aliases ?? [],
     soul: detail.soul ?? '',
     profileId: detail.profile_id,
     account: detail.account_alias,
     harness: detail.harness ?? 'crab',
+    fallbacks: (detail.fallbacks ?? []).map((item) => ({
+      model: item.model,
+      account: item.account_alias,
+      harness: item.harness,
+    })),
     status: 'idle',
   }
 }
@@ -52,8 +58,14 @@ export function agentPatchFromDraft(agent: Agent): Record<string, unknown> {
     avatar: agent.avatar ?? null,
     model: agent.model,
     use_default_model: agent.useDefault ?? false,
+    account_alias: agent.account ?? null,
     harness: agent.harness ?? 'crab',
-    skills: agent.skills ?? [],
+    fallbacks: (agent.fallbacks ?? []).map((item) => ({
+      model: item.model,
+      account_alias: item.account ?? null,
+      harness: item.harness ?? 'crab',
+    })),
+    skills: (agent.skills ?? []).map(skillFolderId),
     credential_aliases: agent.credentials ?? [],
     soul: agent.soul,
   }

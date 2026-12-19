@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::types::{AgentDetail, DiagnosticItem};
+use crate::types::{AgentDetail, DiagnosticItem, ModelFallback};
 
 pub const SPACE_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_SPACE_MODEL: &str = "subq-savant-latest";
@@ -46,6 +46,8 @@ pub struct AgentYaml {
     pub account_alias: Option<String>,
     #[serde(default = "default_harness")]
     pub harness: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<ModelFallback>,
     #[serde(default)]
     pub skills: Vec<String>,
     #[serde(default)]
@@ -72,6 +74,19 @@ fn default_true() -> bool {
 
 fn default_harness() -> String {
     "crab".to_string()
+}
+
+pub fn cap_fallbacks(fallbacks: Vec<ModelFallback>) -> Vec<ModelFallback> {
+    fallbacks
+        .into_iter()
+        .filter(|item| !item.model.trim().is_empty())
+        .take(2)
+        .map(|mut item| {
+            item.model = item.model.trim().to_string();
+            item.harness = crate::runtime::acp::normalize_harness(&item.harness);
+            item
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -128,10 +143,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("file");
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp_name = format!(".{file_name}.{}.tmp", Uuid::new_v4().simple());
     let tmp_path = path.with_file_name(tmp_name);
     std::fs::write(&tmp_path, bytes)?;

@@ -26,6 +26,8 @@ export function spaceAppViewSettingsProps(
     current,
     files: app.files,
     setFiles: app.setFiles,
+    save: app.save,
+    createFile: app.createFile,
     open: app.open,
     services: app.services,
     setServices: app.setServices,

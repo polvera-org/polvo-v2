@@ -85,7 +85,11 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
     // Corrupt main_agent reference -> deterministic repair picks first valid agent (ada)
     let sy_path = space_dir.join("space.yaml");
     let raw = std::fs::read_to_string(&sy_path).unwrap();
-    std::fs::write(&sy_path, raw.replace("main_agent: ada", "main_agent: ghost")).unwrap();
+    std::fs::write(
+        &sy_path,
+        raw.replace("main_agent: ada", "main_agent: ghost"),
+    )
+    .unwrap();
 
     let repaired = load_and_validate_space(&space_dir, "local_s").unwrap();
     assert_eq!(repaired.space_yaml.main_agent, "ada");
@@ -226,8 +230,7 @@ fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
     // Verify user-staged.txt is STILL staged and was NOT swept into Polvo's commit!
     let still_staged = git_run(&repo, &["diff", "--cached", "--name-only"]).unwrap();
     assert!(still_staged.lines().any(|l| l.trim() == "user-staged.txt"));
-    let last_commit_files =
-        git_run(&repo, &["show", "--pretty=", "--name-only", "HEAD"]).unwrap();
+    let last_commit_files = git_run(&repo, &["show", "--pretty=", "--name-only", "HEAD"]).unwrap();
     assert!(last_commit_files.contains("app-doc.md"));
     assert!(!last_commit_files.contains("user-staged.txt"));
 
@@ -240,8 +243,11 @@ fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
     assert!(!sub.join(".git").exists());
 
     // 4. Merge in progress pauses checkpoints cleanly
-    std::fs::write(repo.join(".git/MERGE_HEAD"), "0000000000000000000000000000000000000000\n")
-        .unwrap();
+    std::fs::write(
+        repo.join(".git/MERGE_HEAD"),
+        "0000000000000000000000000000000000000000\n",
+    )
+    .unwrap();
     assert!(checkpoint_space(&repo, "polvo", "Should pause", None).is_err());
     let paused_hist = read_git_history(&repo, "s1", Some("repo"), "git_repo", 5).unwrap();
     assert!(paused_hist.paused);

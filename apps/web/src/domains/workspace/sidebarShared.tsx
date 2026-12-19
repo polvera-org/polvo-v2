@@ -20,8 +20,8 @@ import {
 import { Avatar } from '../../shared/Avatar'
 import type { Chat } from '../../shared/chats'
 import { useStored, type Agent, type Doc, type Item, type Open } from '../../shared/model'
-import { LiveBackendContext } from '../chat/LiveChatPane'
-import { LiveHistoryBody, LiveWikiSearchBox } from '../wiki/LiveWorkspacePanels'
+import { BackendContext } from '../chat/ChatPane'
+import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 
 export function draggable(item: Item) {
   return {

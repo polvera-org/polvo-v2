@@ -226,7 +226,6 @@ impl SqliteStore {
             replayed: false,
         })
     }
-
 }
 
 impl ThreadRunStore for SqliteStore {
@@ -242,12 +241,7 @@ impl ThreadRunStore for SqliteStore {
         SqliteStore::get_thread_snapshot(self, space_id, thread_id)
     }
 
-    fn create_thread(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        title: &str,
-    ) -> Result<ThreadInfo> {
+    fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo> {
         SqliteStore::create_thread(self, space_id, agent_id, title)
     }
 
@@ -264,7 +258,15 @@ impl ThreadRunStore for SqliteStore {
         text: &str,
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
-        SqliteStore::enqueue_send(self, space_id, caller_id, request_id, thread_id, text, payload_hash)
+        SqliteStore::enqueue_send(
+            self,
+            space_id,
+            caller_id,
+            request_id,
+            thread_id,
+            text,
+            payload_hash,
+        )
     }
 
     fn record_cancel(
@@ -342,7 +344,14 @@ impl ThreadRunStore for SqliteStore {
         input_tokens: u64,
         output_tokens: u64,
     ) -> Result<EventEnvelope> {
-        SqliteStore::record_run_usage(self, space_id, thread_id, run_id, input_tokens, output_tokens)
+        SqliteStore::record_run_usage(
+            self,
+            space_id,
+            thread_id,
+            run_id,
+            input_tokens,
+            output_tokens,
+        )
     }
 
     fn update_native_session_id(
@@ -373,4 +382,3 @@ impl ThreadRunStore for SqliteStore {
         SqliteStore::get_events_after(self, space_id, after_cursor)
     }
 }
-

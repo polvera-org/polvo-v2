@@ -9,6 +9,7 @@ export type Agent = {
   credentials?: string[]
   account?: string
   harness?: string
+  fallbacks?: { model: string; account?: string; harness?: string }[]
   useDefault?: boolean
   handoff?: number
   id: string

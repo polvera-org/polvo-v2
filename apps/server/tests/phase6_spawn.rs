@@ -71,6 +71,7 @@ impl Fixture {
             runtime: runtime.clone(),
             wiki_index: wiki.clone(),
             secrets,
+            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
             broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
@@ -691,6 +692,11 @@ fn list_spaces_returns_portable_agent_ids_on_threads() {
     let fx = Fixture::new(20);
     let listed = fx.storage.list_spaces().unwrap();
     let space = listed.iter().find(|s| s.id == fx.space_id).unwrap();
-    assert!(space.threads.iter().all(|thread| thread.agent_id == "polvo"));
+    assert!(
+        space
+            .threads
+            .iter()
+            .all(|thread| thread.agent_id == "polvo")
+    );
     assert!(space.agents.iter().all(|agent| agent.id == "polvo"));
 }

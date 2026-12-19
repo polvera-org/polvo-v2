@@ -10,7 +10,7 @@ export type Theme = 'light' | 'dark' | 'system'
 
 export type SettingsProps = {
   agents: Agent[]
-  update: (a: Agent, access?: string[]) => void
+  update: (a: Agent, access?: string[]) => void | Promise<void>
   memberships: (a: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void
@@ -26,6 +26,8 @@ export type SettingsProps = {
   current: string
   files: Doc[]
   setFiles: (f: Doc[]) => void
+  save?: (path: string, text: string) => unknown
+  createFile?: (path: string, text?: string) => Promise<unknown>
   open: Open
   setAccounts: (a: Account[]) => void
   services: Service[]

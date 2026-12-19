@@ -49,56 +49,19 @@ test.afterAll(async () => {
 test.describe('Phase 3.1 Desktop characterization (1440×900)', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      window.localStorage.clear()
-      window.sessionStorage.clear()
-    })
+  test('does not load Atlas Studio when the backend is absent', async ({ page }) => {
     await page.goto(appUrl)
-  })
-
-  test('enumerates exactly three destinations and five Settings sections with theme toggle', async ({
-    page,
-  }) => {
-    const mainNav = page.getByRole('navigation', { name: 'Main' })
-    const navButtons = mainNav.getByRole('button')
-    await expect(navButtons).toHaveCount(3)
-    const labels = await navButtons.evaluateAll((els) =>
-      els.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''),
-    )
-    expect(labels).toEqual(['Overview', 'Workspace', 'Settings'])
-
-    // Space switcher is separate from destinations
-    await expect(page.getByRole('button', { name: /Atlas Studio/ })).toBeVisible()
-
-    // Navigate to Settings and verify 5 sections
-    await mainNav.getByRole('button', { name: 'Settings' }).click()
-    for (const sec of ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance']) {
-      await expect(page.getByRole('button', { name: sec, exact: true }).first()).toBeVisible()
-    }
-
-    // Appearance switches Light/Dark
-    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
-    await page.getByRole('button', { name: /Dark/i }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await page.getByRole('button', { name: /Light/i }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
   })
 })
 
 test.describe('Phase 3.1 Mobile characterization (390×844)', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('has exactly three destinations and zero horizontal overflow', async ({ page }) => {
-    await page.addInitScript(() => {
-      window.localStorage.clear()
-      window.sessionStorage.clear()
-    })
+  test('has no horizontal overflow on the unavailable screen', async ({ page }) => {
     await page.goto(appUrl)
-
-    const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(3)
-
+    await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     )

@@ -50,6 +50,8 @@ pub struct AgentDetail {
     pub account_alias: Option<String>,
     #[serde(default = "default_agent_harness")]
     pub harness: String,
+    #[serde(default)]
+    pub fallbacks: Vec<ModelFallback>,
     pub skills: Vec<String>,
     pub projects: Vec<String>,
     pub delegates: Vec<String>,
@@ -63,6 +65,15 @@ pub struct AgentDetail {
 
 fn default_agent_harness() -> String {
     "crab".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModelFallback {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_alias: Option<String>,
+    #[serde(default = "default_agent_harness")]
+    pub harness: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -134,6 +145,24 @@ pub struct SpaceDetailResponse {
     pub repairs: Vec<String>,
     pub diagnostics: Vec<DiagnosticItem>,
     pub missing_bindings: Vec<String>,
+    #[serde(default)]
+    pub memberships: Vec<AgentMembershipGroup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentMembership {
+    pub space_id: String,
+    pub name: String,
+    pub assigned: bool,
+    pub main: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentMembershipGroup {
+    pub agent_id: String,
+    pub spaces: Vec<AgentMembership>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -212,6 +241,8 @@ pub struct UpdateAgentRequest {
     #[serde(default)]
     pub harness: Option<String>,
     #[serde(default)]
+    pub fallbacks: Option<Vec<ModelFallback>>,
+    #[serde(default)]
     pub skills: Option<Vec<String>>,
     #[serde(default)]
     pub projects: Option<Vec<String>>,
@@ -225,6 +256,8 @@ pub struct UpdateAgentRequest {
     pub expected_soul_revision: Option<String>,
     #[serde(default)]
     pub expected_yaml_revision: Option<String>,
+    #[serde(default)]
+    pub space_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -1,15 +1,47 @@
 import { useContext, useMemo, useState } from 'react'
 import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon } from '@phosphor-icons/react'
 import { ModelContext } from '../credentials/Models'
-import { LiveBackendContext } from '../chat/LiveChatPane'
+import { BackendContext } from '../chat/ChatPane'
 import { listSkills, type Skill } from '../skills/Skills'
-import { assignSkillOrCredential, persistService, persistSkill } from './settingsContentHelpers'
+import {
+  assignSkillOrCredential,
+  persistSpaceSkill,
+  persistService,
+  persistSkill,
+} from './settingsContentHelpers'
 import type { Service } from '../credentials/Credentials'
 import './settings.css'
-import { sections, type SettingsProps } from './Settings'
+import { sections, type Section, type SettingsProps } from './Settings'
 import { SettingsSectionPanel } from './SettingsSectionPanel'
 
 const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon]
+
+function SettingsNav({
+  section,
+  choose,
+}: {
+  section: Section
+  choose: (v: Section) => void
+}) {
+  return (
+    <nav aria-label="Settings sections">
+      {sections.map((s, i) => {
+        const Icon = icons[i]
+        return (
+          <button
+            key={s}
+            className={section === s ? 'chosen' : ''}
+            aria-current={section === s ? 'page' : undefined}
+            onClick={() => choose(s)}
+          >
+            <Icon size={19} />
+            {s}
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
 
 export function SettingsContent(props: SettingsProps) {
   const {
@@ -26,6 +58,8 @@ export function SettingsContent(props: SettingsProps) {
     current,
     files,
     setFiles,
+    save,
+    createFile,
     open,
     setAccounts,
     services,
@@ -37,13 +71,14 @@ export function SettingsContent(props: SettingsProps) {
   } = props
   const [name, setName] = useState(space)
   const { defaultModel } = useContext(ModelContext)
-  const live = useContext(LiveBackendContext)
+  const live = useContext(BackendContext)
   const agent = agents.find((a) => a.id === selected) ?? agents[0]
   const skills = useMemo(() => listSkills(files), [files])
   const assign = (kind: 'skills' | 'credentials', id: string, ids: string[]) =>
     assignSkillOrCredential(agents, kind, id, ids, update)
   const saveSkill = (skill: Skill, ids?: string[]) => {
     persistSkill(files, skill, setFiles)
+    if (live.status === 'authed') void persistSpaceSkill(files, skill, save, createFile)
     if (ids) assign('skills', skill.id, ids)
   }
   const saveService = (service: Service, ids?: string[]) => {
@@ -52,22 +87,7 @@ export function SettingsContent(props: SettingsProps) {
   }
   return (
     <div className="settings">
-      <nav aria-label="Settings sections">
-        {sections.map((s, i) => {
-          const Icon = icons[i]
-          return (
-            <button
-              key={s}
-              className={section === s ? 'chosen' : ''}
-              aria-current={section === s ? 'page' : undefined}
-              onClick={() => choose(s)}
-            >
-              <Icon size={19} />
-              {s}
-            </button>
-          )
-        })}
-      </nav>
+      <SettingsNav section={section} choose={choose} />
       <div className="prefs-scroll" key={section}>
         <div className="prefs">
           <div className="pref-heading settings-title">

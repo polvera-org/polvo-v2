@@ -30,11 +30,7 @@ pub struct ApiErrorEnvelope {
 }
 
 impl ApiErrorEnvelope {
-    pub fn new(
-        code: impl Into<String>,
-        message: impl Into<String>,
-        retry: RetryPolicy,
-    ) -> Self {
+    pub fn new(code: impl Into<String>, message: impl Into<String>, retry: RetryPolicy) -> Self {
         Self {
             v: API_VERSION,
             error: ApiErrorBody {
@@ -85,6 +81,8 @@ pub struct HealthPrerequisites {
 pub struct HealthResponse {
     pub v: u32,
     pub version: String,
+    #[serde(default)]
+    pub runtime_mode: String,
     pub prerequisites: HealthPrerequisites,
 }
 
@@ -206,6 +204,20 @@ pub struct ThreadSnapshot {
     pub messages: Vec<MessageRecord>,
     pub runs: Vec<RunRecord>,
     pub tools: Vec<ToolRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_summary: Option<ContextSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContextSummary {
+    pub agent_name: String,
+    pub model: String,
+    pub harness: String,
+    pub soul_loaded: bool,
+    pub memory_notes: usize,
+    pub skills: Vec<String>,
+    pub projects: Vec<String>,
+    pub wiki_notes: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

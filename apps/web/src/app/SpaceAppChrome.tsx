@@ -105,7 +105,9 @@ export function SpaceAppHeader({
       <span className="slash">/</span>
       <span className="page-name">{page}</span>
       <span className="spacer" />
-      <span className="demo-label">{demo ? 'Demo space' : live ? 'Live space' : 'Local preview'}</span>
+      {(demo || !live) && (
+        <span className="demo-label">{demo ? 'Demo space' : 'Local preview'}</span>
+      )}
       <button className="find" onClick={() => toggle('Find anything')} aria-label="Search workspace">
         <MagnifyingGlassIcon size={16} /> <span>Search</span>
         <kbd>⌘ K</kbd>
@@ -134,6 +136,8 @@ export function SpaceAppSettingsPage({
   current,
   files,
   setFiles,
+  save,
+  createFile,
   open,
   services,
   setServices,
@@ -145,7 +149,7 @@ export function SpaceAppSettingsPage({
   makeMain: (id: string) => void
   memberships: ReturnType<typeof import('../shared/agentSpaces').useAgentSpaces>['memberships']
   deleteAgent: (id: string) => void
-  update: (a: Agent) => void
+  update: (a: Agent, access?: string[]) => void | Promise<void>
   space: string
   rename: (name: string) => void
   theme: Theme
@@ -157,6 +161,8 @@ export function SpaceAppSettingsPage({
   current: string
   files: Doc[]
   setFiles: (f: Doc[]) => void
+  save?: (path: string, text: string) => unknown
+  createFile?: (path: string, text?: string) => Promise<unknown>
   open: (item: Item) => void
   services: Service[]
   setServices: (s: Service[]) => void
@@ -183,6 +189,8 @@ export function SpaceAppSettingsPage({
         current,
         files,
         setFiles,
+        save,
+        createFile,
         open,
         services,
         setServices,

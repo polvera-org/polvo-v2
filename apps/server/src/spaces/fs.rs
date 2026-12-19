@@ -98,9 +98,7 @@ pub fn resolve_confined_path(
                     _ => None,
                 })
                 .ok_or(SpaceFsError::InvalidPath)?;
-            let proj_root = project_bindings
-                .get(first)
-                .ok_or(SpaceFsError::NotFound)?;
+            let proj_root = project_bindings.get(first).ok_or(SpaceFsError::NotFound)?;
             let rest: PathBuf = comps.collect();
             if rest.as_os_str().is_empty() {
                 return Err(SpaceFsError::InvalidPath);
@@ -118,7 +116,8 @@ pub fn resolve_confined_path(
 
     // Check symlink escape: canonicalize existing path or nearest existing ancestor
     if candidate.exists() || candidate.symlink_metadata().is_ok() {
-        let canon_target = std::fs::canonicalize(&candidate).map_err(|_| SpaceFsError::SymlinkEscape)?;
+        let canon_target =
+            std::fs::canonicalize(&candidate).map_err(|_| SpaceFsError::SymlinkEscape)?;
         if !canon_target.starts_with(&canon_base) {
             return Err(SpaceFsError::SymlinkEscape);
         }

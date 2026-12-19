@@ -8,7 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import type { Agent, Item } from '../../shared/model'
 import { Avatar } from '../../shared/Avatar'
-import { LiveBackendContext } from '../chat/LiveChatPane'
+import { BackendContext } from '../chat/ChatPane'
 import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
 import './overview.css'
 

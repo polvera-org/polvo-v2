@@ -74,14 +74,26 @@
 .provider-card[data-provider='opencode_go'] {
   --mark: url('/marks/opencode.svg');
 }
-.provider-card[data-provider='openai'] {
-  --mark: url('/marks/openai.svg');
-}
-.provider-card[data-provider='chatgpt_siwc'] {
+.provider-card[data-provider='chatgpt'] {
   --mark: url('/marks/chatgpt.svg');
 }
-.provider-card[data-provider='anthropic'] {
-  --mark: url('/marks/anthropic.svg');
+.provider-card[data-provider='claude'] {
+  --mark: url('/marks/claude.svg');
+}
+.provider-card[data-provider='antigravity'] {
+  --mark: url('/marks/google.svg');
+}
+.oauth-login {
+  display: grid;
+  gap: 12px;
+}
+.oauth-login p {
+  margin: 0;
+}
+.oauth-login .primary,
+.oauth-login .quiet,
+.pref-sheet form > .danger {
+  justify-self: start;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .provider-logo {

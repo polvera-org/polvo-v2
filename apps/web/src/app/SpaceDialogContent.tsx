@@ -2,7 +2,7 @@ import { FileTextIcon } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Item } from '../shared/model'
 import type { Modal } from './SpaceDialogs'
-import { SpaceDialogLiveFields } from './SpaceDialogLiveFields'
+import { SpaceDialogFields } from './SpaceDialogFields'
 import { SpaceDialogActions } from './SpaceDialogActions'
 
 type Hit = { id: string; kind: Item['kind']; label: string; agent?: Agent }
@@ -54,7 +54,7 @@ export function SpaceDialogContent({
   const liveSpace = modal === 'Add space' && live
   return (
     <>
-      {liveSpace && <SpaceDialogLiveFields rootPath={rootPath} setRootPath={setRootPath} />}
+      {liveSpace && <SpaceDialogFields rootPath={rootPath} setRootPath={setRootPath} />}
       <input
         autoFocus={!liveSpace}
         aria-label={modal ?? ''}

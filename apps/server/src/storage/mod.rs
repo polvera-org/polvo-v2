@@ -192,6 +192,15 @@ impl Storage {
             .update_native_session_id(space_id, thread_id, native_session_id)
     }
 
+    pub fn clear_agent_native_sessions(&self, space_id: &str, agent_id: &str) -> Result<()> {
+        for thread in self.list_threads(space_id)? {
+            if thread.agent_id == agent_id {
+                self.update_native_session_id(space_id, &thread.id, "")?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn record_run_finished(
         &self,
         space_id: &str,
@@ -284,6 +293,53 @@ impl Storage {
 
     pub fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
         self.inner.delete_project_binding(space_id, project_id)
+    }
+
+    pub fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
+        self.inner.get_agent_profile_id(space_id, agent_id)
+    }
+
+    pub fn list_profile_links(
+        &self,
+        profile_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
+        self.inner.list_profile_links(profile_id)
+    }
+
+    pub fn list_space_agent_links(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
+        self.inner.list_space_agent_links(space_id)
+    }
+
+    pub fn create_agent_profile(&self, display_name: &str) -> Result<String> {
+        self.inner.create_agent_profile(display_name)
+    }
+
+    pub fn link_space_agent(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        profile_id: &str,
+        revision: &str,
+    ) -> Result<()> {
+        self.inner
+            .link_space_agent(space_id, agent_id, profile_id, revision)
+    }
+
+    pub fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()> {
+        self.inner.unlink_space_agent(space_id, agent_id)
+    }
+
+    pub fn update_link_revision(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        revision: &str,
+    ) -> Result<()> {
+        self.inner
+            .update_link_revision(space_id, agent_id, revision)
     }
 
     // ---- Auth operations ----

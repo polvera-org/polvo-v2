@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { listPlanRuns, type PlanRunSnapshot } from '../../api'
-import { LiveBackendContext } from '../chat/LiveBackendProvider'
+import { BackendContext } from '../chat/BackendProvider'
 
 export type PlanRunsContextValue = {
   live: boolean
@@ -24,7 +24,7 @@ export function usePlanRunsContext() {
 }
 
 export function PlanRunsProvider({ children }: { children: ReactNode }) {
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
   const spaceId = backend.status === 'authed' ? (backend.space?.id ?? null) : null
   const live = Boolean(spaceId)
   const [runs, setRuns] = useState<PlanRunSnapshot[]>([])

@@ -64,6 +64,7 @@ impl TestHarness {
             runtime: Arc::new(ScriptedRuntime::new(delay_ms)),
             wiki_index,
             secrets,
+            oauth: polvo::oauth::OAuthHub::new(dir.path().to_path_buf()),
             broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
@@ -218,10 +219,7 @@ async fn cross_space_thread_returns_404_without_leak() {
     // Try to access t1 via s2 snapshot.
     let req_snap = Request::builder()
         .method("GET")
-        .uri(format!(
-            "/api/v1/spaces/{}/threads/{}",
-            h.space2, h.thread1
-        ))
+        .uri(format!("/api/v1/spaces/{}/threads/{}", h.space2, h.thread1))
         .header(header::HOST, h.host())
         .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
         .body(Body::empty())
@@ -265,14 +263,7 @@ async fn strict_cursor_replay_and_gap_reset() {
 
     let res = h
         .storage
-        .enqueue_send(
-            &h.space1,
-            "owner",
-            "r1",
-            &h.thread1,
-            "hello",
-            "hash1",
-        )
+        .enqueue_send(&h.space1, "owner", "r1", &h.thread1, "hello", "hash1")
         .unwrap();
     assert_eq!(res.events.len(), 2);
     let max_cursor = res.events.last().unwrap().cursor;
@@ -349,7 +340,14 @@ async fn restart_marks_active_runs_interrupted() {
     let h = TestHarness::new(false, 0);
     let res = h
         .storage
-        .enqueue_send(&h.space1, "owner", "r_restart", &h.thread1, "work", "hash_r")
+        .enqueue_send(
+            &h.space1,
+            "owner",
+            "r_restart",
+            &h.thread1,
+            "work",
+            "hash_r",
+        )
         .unwrap();
     let run_id = res.ack.run_id;
 

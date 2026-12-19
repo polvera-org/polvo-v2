@@ -1,37 +1,18 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 import { useStored, SpacePrefix } from '../shared/model'
 import type { Theme } from '../domains/settings/Settings'
-import { initialAccounts, type Account } from '../domains/credentials/Models'
-import { LiveBackendContext } from '../domains/chat/LiveChatPane'
+import { useModelAccounts } from '../domains/credentials/useModelAccounts'
+import { BackendContext } from '../domains/chat/ChatPane'
 import { updateSpace } from '../api'
 import { SpaceApp } from './SpaceApp'
+import { FirstUseProvider } from './FirstUseProvider'
 import { FirstUseSpace } from './FirstUseSpace'
+import { PairingScreen } from './PairingScreen'
+import { BackendUnavailable } from './BackendUnavailable'
 
 export function App() {
-  const backend = useContext(LiveBackendContext)
-  const [originalName] = useStored('space', 'Atlas Studio')
-  const [registry, setRegistry] = useStored('spaces', {
-    current: 'atlas',
-    spaces: [{ id: 'atlas', name: originalName }],
-  })
-  const { current, spaces } = registry
-  const demo = current === 'atlas'
+  const backend = useContext(BackendContext)
   const [theme, changeTheme] = useStored<Theme>('theme', 'light')
-  const [legacyFee] = useStored('fee', 20)
-  const [accounts, setAccounts] = useStored<Account[]>(
-    'provider-accounts',
-    initialAccounts.map((a) => ({ ...a, fee: legacyFee })),
-  )
-  const switchSpace = (id: string) => setRegistry({ ...registry, current: id })
-  const createSpace = (name: string) => {
-    const id = crypto.randomUUID()
-    setRegistry({ current: id, spaces: [...spaces, { id, name }] })
-  }
-  const rename = (name: string) =>
-    setRegistry({
-      ...registry,
-      spaces: spaces.map((s) => (s.id === current ? { ...s, name } : s)),
-    })
 
   if (backend.status === 'checking') {
     return (
@@ -41,51 +22,25 @@ export function App() {
     )
   }
 
-  if (backend.status === 'authed') {
-    return (
-      <LiveAuthedApp
-        accounts={accounts}
-        setAccounts={setAccounts}
-        theme={theme}
-        changeTheme={changeTheme}
-      />
-    )
-  }
+  if (backend.status === 'absent') return <BackendUnavailable />
+  if (backend.status === 'unauthed') return <PairingScreen />
 
-  return (
-    <SpacePrefix.Provider value={demo ? '' : current + ':'}>
-      <SpaceApp
-        key={current}
-        accounts={accounts}
-        setAccounts={setAccounts}
-        spaces={spaces}
-        current={current}
-        demo={demo}
-        switchSpace={switchSpace}
-        createSpace={createSpace}
-        rename={rename}
-        theme={theme}
-        changeTheme={changeTheme}
-      />
-    </SpacePrefix.Provider>
-  )
+  return <AuthedApp theme={theme} changeTheme={changeTheme} />
 }
 
-function LiveAuthedApp({
-  accounts,
-  setAccounts,
+function AuthedApp({
   theme,
   changeTheme,
 }: {
-  accounts: Account[]
-  setAccounts: (a: Account[]) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
 }) {
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
+  const { accounts, ready: accountsReady } = useModelAccounts(true)
+  const [skipProvider, setSkipProvider] = useState(false)
+  const [openCredentials, setOpenCredentials] = useState(false)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))
   const current = backend.space?.id ?? liveSpaces[0]?.id ?? ''
-  const demo = false
   const switchSpace = (id: string) => backend.selectSpace(id)
   const createSpace = (name: string) => {
     void name
@@ -105,20 +60,40 @@ function LiveAuthedApp({
     )
   }
   if (!current) return null
+  if (!accountsReady) {
+    return (
+      <main className="overview">
+        <p>Loading accounts…</p>
+      </main>
+    )
+  }
+  if (backend.health?.runtime_mode === 'live' && !accounts.length && !skipProvider) {
+    return (
+      <FirstUseProvider
+        onConnect={() => {
+          setSkipProvider(true)
+          setOpenCredentials(true)
+        }}
+        onSkip={() => setSkipProvider(true)}
+      />
+    )
+  }
   return (
-    <SpacePrefix.Provider value={demo ? '' : current + ':'}>
+    <SpacePrefix.Provider value={current + ':'}>
       <SpaceApp
-        key={current}
+        key={`${current}-${openCredentials ? 'creds' : 'home'}`}
         accounts={accounts}
-        setAccounts={setAccounts}
+        setAccounts={() => {}}
         spaces={liveSpaces}
         current={current}
-        demo={demo}
+        demo={false}
         switchSpace={switchSpace}
         createSpace={createSpace}
         rename={rename}
         theme={theme}
         changeTheme={changeTheme}
+        initialPage={openCredentials ? 'Settings' : undefined}
+        initialSection={openCredentials ? 'Credentials' : undefined}
       />
     </SpacePrefix.Provider>
   )

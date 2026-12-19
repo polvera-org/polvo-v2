@@ -10,9 +10,9 @@ import type {
   ToolRecord,
 } from './types'
 
-export type LiveConnectionStatus = 'idle' | 'loading' | 'connected' | 'reconnecting' | 'error'
+export type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'reconnecting' | 'error'
 
-export interface LiveThreadState {
+export interface ThreadState {
   spaceId: string
   threadId: string
   cursor: number
@@ -20,24 +20,25 @@ export interface LiveThreadState {
   messages: MessageRecord[]
   runs: RunRecord[]
   tools: ToolRecord[]
+  contextSummary: ThreadSnapshot['context_summary']
   draft: string
-  status: LiveConnectionStatus
+  status: ConnectionStatus
   needsResync: boolean
   resyncReason: string | null
   error: MappedApiError | null
 }
 
-export type LiveThreadAction =
+export type ThreadAction =
   | { type: 'loading' }
   | { type: 'snapshot.loaded'; snapshot: ThreadSnapshot }
   | { type: 'event.received'; event: EventEnvelope }
   | { type: 'draft.changed'; draft: string }
-  | { type: 'connection.status'; status: LiveConnectionStatus }
+  | { type: 'connection.status'; status: ConnectionStatus }
   | { type: 'resync.requested'; reason: string }
   | { type: 'error.set'; error: MappedApiError | null }
   | { type: 'run.cancelling'; runId: string }
 
-export function createInitialLiveThreadState(spaceId: string, threadId: string): LiveThreadState {
+export function createInitialThreadState(spaceId: string, threadId: string): ThreadState {
   return {
     spaceId,
     threadId,
@@ -46,6 +47,7 @@ export function createInitialLiveThreadState(spaceId: string, threadId: string):
     messages: [],
     runs: [],
     tools: [],
+    contextSummary: undefined,
     draft: '',
     status: 'idle',
     needsResync: false,
@@ -54,7 +56,7 @@ export function createInitialLiveThreadState(spaceId: string, threadId: string):
   }
 }
 
-export function applyThreadEvent(state: LiveThreadState, event: EventEnvelope): LiveThreadState {
+export function applyThreadEvent(state: ThreadState, event: EventEnvelope): ThreadState {
   // Ignore events from other spaces.
   if (event.space_id !== state.spaceId) return state
 
@@ -83,7 +85,7 @@ export function applyThreadEvent(state: LiveThreadState, event: EventEnvelope): 
     }
   }
 
-  const nextBase: LiveThreadState = {
+  const nextBase: ThreadState = {
     ...state,
     cursor: event.cursor,
     status: 'connected',
@@ -98,10 +100,10 @@ export function applyThreadEvent(state: LiveThreadState, event: EventEnvelope): 
   return applyThreadEventKind(state, nextBase, event)
 }
 
-export function liveThreadReducer(
-  state: LiveThreadState,
-  action: LiveThreadAction,
-): LiveThreadState {
+export function threadReducer(
+  state: ThreadState,
+  action: ThreadAction,
+): ThreadState {
   switch (action.type) {
     case 'loading':
       return {
@@ -122,6 +124,7 @@ export function liveThreadReducer(
         messages: snapshot.messages,
         runs: snapshot.runs,
         tools: snapshot.tools,
+        contextSummary: snapshot.context_summary,
         // Explicitly preserve the unsent draft across snapshot refetches / stream resets.
         draft: state.draft,
         status: 'connected',
@@ -177,13 +180,13 @@ export function isRunRecordActive(run: RunRecord): boolean {
   )
 }
 
-export function getActiveRun(state: LiveThreadState): RunRecord | undefined {
+export function getActiveRun(state: ThreadState): RunRecord | undefined {
   for (let i = state.runs.length - 1; i >= 0; i -= 1) {
     if (isRunRecordActive(state.runs[i])) return state.runs[i]
   }
   return undefined
 }
 
-export function getLatestRun(state: LiveThreadState): RunRecord | undefined {
+export function getLatestRun(state: ThreadState): RunRecord | undefined {
   return state.runs.at(-1)
 }

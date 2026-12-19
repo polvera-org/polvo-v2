@@ -155,11 +155,7 @@ pub fn is_git_operation_in_progress(repo: &Path) -> bool {
     let git_dir = match git_run(repo, &["rev-parse", "--git-dir"]) {
         Ok(s) => {
             let p = PathBuf::from(s.trim());
-            if p.is_absolute() {
-                p
-            } else {
-                repo.join(p)
-            }
+            if p.is_absolute() { p } else { repo.join(p) }
         }
         Err(_) => return false,
     };
@@ -259,7 +255,9 @@ pub fn checkpoint_space(
                     }
                     let tree_sha = String::from_utf8_lossy(&tree_out.stdout).trim().to_string();
 
-                    let head_sha = git_run(repo, &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string());
+                    let head_sha = git_run(repo, &["rev-parse", "HEAD"])
+                        .ok()
+                        .map(|s| s.trim().to_string());
                     let mut ct = Command::new("git");
                     ct.current_dir(repo)
                         .env("GIT_TERMINAL_PROMPT", "0")
@@ -386,15 +384,18 @@ pub fn read_git_history(
         .unwrap_or(false);
 
     let (ahead, behind) = if has_remote {
-        git_run(repo, &["rev-list", "--left-right", "--count", "HEAD...@{u}"])
-            .ok()
-            .and_then(|s| {
-                let mut parts = s.split_whitespace();
-                let a = parts.next()?.parse::<usize>().ok()?;
-                let b = parts.next()?.parse::<usize>().ok()?;
-                Some((a, b))
-            })
-            .unwrap_or((0, 0))
+        git_run(
+            repo,
+            &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
+        )
+        .ok()
+        .and_then(|s| {
+            let mut parts = s.split_whitespace();
+            let a = parts.next()?.parse::<usize>().ok()?;
+            let b = parts.next()?.parse::<usize>().ok()?;
+            Some((a, b))
+        })
+        .unwrap_or((0, 0))
     } else {
         (0, 0)
     };
@@ -425,9 +426,15 @@ pub fn read_git_history(
     }
 
     let status_hint = if paused {
-        Some("Automatic history saves are paused while a Git merge or rebase is in progress.".to_string())
+        Some(
+            "Automatic history saves are paused while a Git merge or rebase is in progress."
+                .to_string(),
+        )
     } else if kind == "ordinary_folder" {
-        Some("Local history is tracked automatically in this folder (no remote connected).".to_string())
+        Some(
+            "Local history is tracked automatically in this folder (no remote connected)."
+                .to_string(),
+        )
     } else if !has_remote {
         Some("Local commits only; connect a remote to sync.".to_string())
     } else if ahead > 0 {

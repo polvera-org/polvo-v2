@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
+use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
 use polvo::types::{RunError, RunOutcome};
 use sandcrab_sdk::{MountMode, MountRoot};
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ fn list_sandcrab_containers() -> HashSet<String> {
         .collect()
 }
 
-fn setup_runtime(tmp: &TempDir) -> (LiveRuntime, PathBuf, PathBuf) {
+fn setup_runtime(tmp: &TempDir) -> (CrabRuntime, PathBuf, PathBuf) {
     let data_dir = tmp.path().join("data");
     let project_dir = tmp.path().join("project");
     let readonly_dir = tmp.path().join("fixture");
@@ -47,13 +47,13 @@ fn setup_runtime(tmp: &TempDir) -> (LiveRuntime, PathBuf, PathBuf) {
             max_mode: MountMode::ReadOnly,
         },
     ];
-    let cfg = LiveRuntimeConfig::from_env(data_dir, roots).expect("LiveRuntimeConfig::from_env");
-    let rt = LiveRuntime::new(cfg).expect("LiveRuntime::new");
+    let cfg = CrabRuntimeConfig::from_env(data_dir, roots).expect("CrabRuntimeConfig::from_env");
+    let rt = CrabRuntime::new(cfg).expect("CrabRuntime::new");
     (rt, project_dir, readonly_dir)
 }
 
 async fn collect_turn(
-    rt: LiveRuntime,
+    rt: CrabRuntime,
     req: TurnRequest,
     timeout: Duration,
 ) -> (Vec<RuntimeEvent>, Duration) {
@@ -103,15 +103,19 @@ fn session_id_from(events: &[RuntimeEvent]) -> Option<String> {
     })
 }
 
-fn print_env_metadata(rt: &LiveRuntime) {
-    let crabd_path = polvo::runtime::live::detect_crabd_path();
+fn print_env_metadata(rt: &CrabRuntime) {
+    let crabd_path = polvo::runtime::crab::detect_crabd_path();
     let crabd_sha = crabd_path
         .as_ref()
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| sha256_hex(&b)[..12].to_string())
         .unwrap_or_else(|| "unknown".to_string());
     let docker_ver = Command::new("docker")
-        .args(["info", "--format", "{{.ServerVersion}} {{.OSType}}/{{.Architecture}}"])
+        .args([
+            "info",
+            "--format",
+            "{{.ServerVersion}} {{.OSType}}/{{.Architecture}}",
+        ])
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -147,15 +151,29 @@ async fn a_and_e_write_resume_read_and_usage() {
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let (events1, elapsed1) = collect_turn(rt.clone(), req1, Duration::from_secs(180)).await;
     let fin1 = finished_events(&events1);
-    assert_eq!(fin1.len(), 1, "turn 1 must emit exactly one RunFinished: {fin1:?}");
-    assert_eq!(fin1[0].0, RunOutcome::Succeeded, "turn 1 failed: {:?}", fin1[0].1);
+    assert_eq!(
+        fin1.len(),
+        1,
+        "turn 1 must emit exactly one RunFinished: {fin1:?}"
+    );
+    assert_eq!(
+        fin1[0].0,
+        RunOutcome::Succeeded,
+        "turn 1 failed: {:?}",
+        fin1[0].1
+    );
 
     let note_path = project_dir.join("note.md");
-    assert!(note_path.is_file(), "host should see note.md at {}", note_path.display());
+    assert!(
+        note_path.is_file(),
+        "host should see note.md at {}",
+        note_path.display()
+    );
     let host_note = std::fs::read_to_string(&note_path).expect("read note.md on host");
     assert!(
         host_note.contains(marker),
@@ -166,7 +184,10 @@ async fn a_and_e_write_resume_read_and_usage() {
         RuntimeEvent::ToolStarted { name, .. } => Some(name.clone()),
         _ => None,
     });
-    assert!(first_tool1.is_some(), "turn 1 should emit at least one tool.started event");
+    assert!(
+        first_tool1.is_some(),
+        "turn 1 should emit at least one tool.started event"
+    );
 
     // (e) Verify run.usage event with tokens was emitted
     let usage1 = events1.iter().find_map(|ev| match ev {
@@ -177,7 +198,10 @@ async fn a_and_e_write_resume_read_and_usage() {
         _ => None,
     });
     let (in_tok, out_tok) = usage1.expect("turn 1 should emit RunUsage");
-    assert!(in_tok > 0 || out_tok > 0, "RunUsage tokens should be > 0, got ({in_tok}, {out_tok})");
+    assert!(
+        in_tok > 0 || out_tok > 0,
+        "RunUsage tokens should be > 0, got ({in_tok}, {out_tok})"
+    );
 
     let sess_id = session_id_from(&events1).expect("turn 1 must emit NativeSessionUpdated");
     println!(
@@ -199,12 +223,22 @@ async fn a_and_e_write_resume_read_and_usage() {
         native_session_id: Some(sess_id.clone()),
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let (events2, elapsed2) = collect_turn(rt, req2, Duration::from_secs(180)).await;
     let fin2 = finished_events(&events2);
-    assert_eq!(fin2.len(), 1, "turn 2 must emit exactly one RunFinished: {fin2:?}");
-    assert_eq!(fin2[0].0, RunOutcome::Succeeded, "turn 2 failed: {:?}", fin2[0].1);
+    assert_eq!(
+        fin2.len(),
+        1,
+        "turn 2 must emit exactly one RunFinished: {fin2:?}"
+    );
+    assert_eq!(
+        fin2[0].0,
+        RunOutcome::Succeeded,
+        "turn 2 failed: {:?}",
+        fin2[0].1
+    );
 
     let reply2 = final_text(&events2);
     assert!(
@@ -242,6 +276,7 @@ async fn b_readonly_fixture_write_refused() {
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let (events, elapsed) = collect_turn(rt, req, Duration::from_secs(180)).await;
@@ -250,12 +285,18 @@ async fn b_readonly_fixture_write_refused() {
 
     let host_bytes = std::fs::read(&sentinel).expect("read sentinel on host");
     let hash_after = sha256_hex(&host_bytes);
-    assert_eq!(hash_before, hash_after, "read-only sentinel SHA-256 changed!");
+    assert_eq!(
+        hash_before, hash_after,
+        "read-only sentinel SHA-256 changed!"
+    );
 
     let saw_tool = events
         .iter()
         .any(|ev| matches!(ev, RuntimeEvent::ToolStarted { .. }));
-    assert!(saw_tool, "expected model to attempt tool call on /workspace/fixture/sentinel.txt");
+    assert!(
+        saw_tool,
+        "expected model to attempt tool call on /workspace/fixture/sentinel.txt"
+    );
     println!(
         "[live_docker] (b) elapsed_ms={} sentinel_sha256_unchanged=true",
         elapsed.as_millis()
@@ -282,6 +323,7 @@ async fn c_cancel_mid_turn_cleans_up_container() {
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let (tx, mut rx) = mpsc::channel(256);
@@ -311,7 +353,11 @@ async fn c_cancel_mid_turn_cleans_up_container() {
     assert!(sent_cancel, "never saw ToolStarted to trigger cancel");
 
     let fin = finished_events(&events);
-    assert_eq!(fin.len(), 1, "cancel must emit exactly one RunFinished: {fin:?}");
+    assert_eq!(
+        fin.len(),
+        1,
+        "cancel must emit exactly one RunFinished: {fin:?}"
+    );
     assert_eq!(
         fin[0].0,
         RunOutcome::Cancelled,
@@ -321,7 +367,10 @@ async fn c_cancel_mid_turn_cleans_up_container() {
 
     let after = list_sandcrab_containers();
     let leaked: Vec<_> = after.difference(&before).collect();
-    assert!(leaked.is_empty(), "leaked sandcrab containers after cancel: {leaked:?}");
+    assert!(
+        leaked.is_empty(),
+        "leaked sandcrab containers after cancel: {leaked:?}"
+    );
     println!(
         "[live_docker] (c) elapsed_ms={} outcome=cancelled leaked_containers=0",
         started.elapsed().as_millis()
@@ -344,6 +393,7 @@ async fn d_docker_kill_reports_sandbox_lost() {
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),
+        ..Default::default()
     };
 
     let (tx, mut rx) = mpsc::channel(256);
@@ -361,7 +411,10 @@ async fn d_docker_kill_reports_sandbox_lost() {
                 tokio::time::sleep(Duration::from_millis(1200)).await;
                 let now_containers = list_sandcrab_containers();
                 let new_ids: Vec<_> = now_containers.difference(&before).cloned().collect();
-                assert!(!new_ids.is_empty(), "expected a running sandcrab container to kill");
+                assert!(
+                    !new_ids.is_empty(),
+                    "expected a running sandcrab container to kill"
+                );
                 for cid in &new_ids {
                     let out = Command::new("docker")
                         .args(["kill", cid])
@@ -385,14 +438,21 @@ async fn d_docker_kill_reports_sandbox_lost() {
     assert!(killed, "never killed sandbox container");
 
     let fin = finished_events(&events);
-    assert_eq!(fin.len(), 1, "sandbox_lost must emit exactly one RunFinished: {fin:?}");
+    assert_eq!(
+        fin.len(),
+        1,
+        "sandbox_lost must emit exactly one RunFinished: {fin:?}"
+    );
     assert_eq!(
         fin[0].0,
         RunOutcome::SandboxLost,
         "expected RunOutcome::SandboxLost, got {:?}",
         fin[0]
     );
-    let err = fin[0].1.as_ref().expect("sandbox_lost should include actionable error");
+    let err = fin[0]
+        .1
+        .as_ref()
+        .expect("sandbox_lost should include actionable error");
     assert_eq!(err.code, "sandbox_lost");
     assert!(
         !err.message.is_empty(),
@@ -401,7 +461,10 @@ async fn d_docker_kill_reports_sandbox_lost() {
 
     let after = list_sandcrab_containers();
     let leaked: Vec<_> = after.difference(&before).collect();
-    assert!(leaked.is_empty(), "leaked sandcrab containers after kill: {leaked:?}");
+    assert!(
+        leaked.is_empty(),
+        "leaked sandcrab containers after kill: {leaked:?}"
+    );
     println!(
         "[live_docker] (d) elapsed_ms={} outcome=sandbox_lost error_code={} leaked_containers=0",
         started.elapsed().as_millis(),

@@ -16,6 +16,8 @@ export function useSpaceApp({
   demo,
   switchSpace,
   createSpace,
+  initialPage,
+  initialSection,
 }: {
   accounts: Account[]
   spaces: Space[]
@@ -24,9 +26,11 @@ export function useSpaceApp({
   switchSpace: (id: string) => void
   createSpace: (name: string) => void
   theme: Theme
+  initialPage?: SpacePage
+  initialSection?: import('../domains/settings/Settings').Section
 }) {
   const models = useSpaceAppModels(accounts, spaces, current, demo)
-  const shell = useSpaceAppShell(models.mainId)
+  const shell = useSpaceAppShell(models.mainId, initialPage, initialSection)
   function deleteAgent(id: string) {
     void models.removeAgent(id)
     shell.select(models.mainId)

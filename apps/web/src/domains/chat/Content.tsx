@@ -5,8 +5,8 @@ import { SpacePrefix, type Agent, type Doc, type Item, type SaveFile } from '../
 import { sessionKey, type Chat } from '../../shared/chats'
 import './content.css'
 import './chatMarkdown.css'
-import { LiveBackendContext, PairingChatPane } from './LiveChatPane'
-import { LiveAgentChat } from './LiveAgentChat'
+import { BackendContext, PairingChatPane } from './ChatPane'
+import { AgentChat } from './AgentChat'
 import { FileView } from './FileView'
 import { MockChatView as ChatView } from './MockChatView'
 
@@ -56,7 +56,7 @@ export function Content(props: ContentProps) {
       </section>
     )
   }
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
   const agent = agents.find(({ id }) => id === item.id)
   if (!agent) {
     return (
@@ -66,12 +66,12 @@ export function Content(props: ContentProps) {
       </section>
     )
   }
-  if (backend.status === 'unauthed' && agent.id === 'polvo' && thread === 'main') {
+  if (backend.status === 'unauthed') {
     return <PairingChatPane key={`pair-${key}`} agent={agent} header={header} />
   }
   if (backend.status === 'authed' && backend.space) {
     return (
-      <LiveAgentChat
+      <AgentChat
         key={`live-${backend.space.id}-${agent.id}-${thread}`}
         agent={agent}
         threadId={thread}

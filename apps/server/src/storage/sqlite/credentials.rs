@@ -137,7 +137,7 @@ impl SqliteStore {
             .optional()?
         } else {
             conn.query_row(
-                "SELECT provider, alias, encrypted_secret FROM provider_accounts ORDER BY updated_at DESC LIMIT 1",
+                "SELECT provider, alias, encrypted_secret FROM provider_accounts WHERE provider NOT IN ('claude', 'antigravity') ORDER BY updated_at DESC LIMIT 1",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -322,7 +322,6 @@ impl SqliteStore {
         .optional()
         .map_err(Into::into)
     }
-
 }
 
 impl AuthStore for SqliteStore {
@@ -415,13 +414,7 @@ impl CredentialStore for SqliteStore {
         username: &str,
         encrypted_token: &str,
     ) -> Result<SpaceGitAuthInfo> {
-        SqliteStore::upsert_space_git_auth(
-            self,
-            space_id,
-            provider_host,
-            username,
-            encrypted_token,
-        )
+        SqliteStore::upsert_space_git_auth(self, space_id, provider_host, username, encrypted_token)
     }
 
     fn get_space_git_auth(&self, space_id: &str) -> Result<SpaceGitAuthInfo> {
@@ -439,4 +432,3 @@ impl CredentialStore for SqliteStore {
         SqliteStore::get_space_git_auth_secret(self, space_id)
     }
 }
-

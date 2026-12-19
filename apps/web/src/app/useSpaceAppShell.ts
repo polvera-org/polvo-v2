@@ -4,10 +4,14 @@ import { type Section } from '../domains/settings/Settings'
 import type { SpacePage, SpaceRequest } from './useSpaceApp'
 import { type Modal } from './SpaceDialogs'
 
-export function useSpaceAppShell(mainId: string) {
+export function useSpaceAppShell(
+  mainId: string,
+  initialPage: SpacePage = 'Workspace',
+  initialSection: Section = 'Space',
+) {
   const spaceMenu = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState<SpacePage>('Workspace')
-  const [section, choose] = useState<Section>('Space')
+  const [page, setPage] = useState<SpacePage>(initialPage)
+  const [section, choose] = useState<Section>(initialSection)
   const [selected, select] = useState(mainId)
   const [focus, onFocus] = useState<Item | null>(null)
   const [request, send] = useState<SpaceRequest | null>(null)

@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 
 use crate::http::helpers::{load_space_root, map_fs_error, project_binding_map};
@@ -104,7 +104,9 @@ pub async fn save_file_handler(
         let rel = format!("{}/{}", req.root, req.path);
         let _ = checkpoint_space(&root, "user", &format!("Edit {rel}"), Some(&[rel.as_str()]));
         if req.root == "wiki" {
-            let _ = state.wiki_index.reindex_space(&space_id, &root.join("wiki"));
+            let _ = state
+                .wiki_index
+                .reindex_space(&space_id, &root.join("wiki"));
         }
     }
 
@@ -140,7 +142,9 @@ pub async fn create_file_handler(
             Some(&[rel.as_str()]),
         );
         if req.root == "wiki" {
-            let _ = state.wiki_index.reindex_space(&space_id, &root.join("wiki"));
+            let _ = state
+                .wiki_index
+                .reindex_space(&space_id, &root.join("wiki"));
         }
     }
 
@@ -174,7 +178,9 @@ pub async fn delete_file_handler(
             None,
         );
         if query.root == "wiki" {
-            let _ = state.wiki_index.reindex_space(&space_id, &root.join("wiki"));
+            let _ = state
+                .wiki_index
+                .reindex_space(&space_id, &root.join("wiki"));
         }
     }
 

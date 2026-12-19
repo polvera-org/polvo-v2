@@ -2,12 +2,12 @@ import type { OverviewProps } from './Overview.types'
 import { useOverviewUsage } from './useOverviewUsage'
 import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
-import { applyLiveActivity } from './overviewActivity'
+import { applyActivity } from './overviewActivity'
 import './overview.css'
 
 export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) {
   const usage = useOverviewUsage(fee, demo)
-  const liveAgents = applyLiveActivity(agents, usage.liveUsage)
+  const liveAgents = applyActivity(agents, usage.liveUsage)
   const active = liveAgents.filter((agent) => agent.status === 'working')
   const waitingAgents = liveAgents.filter((agent) => agent.status === 'attention')
   return (

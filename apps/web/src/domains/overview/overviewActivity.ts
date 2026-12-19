@@ -1,7 +1,7 @@
 import type { Agent } from '../../shared/model'
 import type { OverviewAgentActivity, SpaceUsageSummaryResponse } from '../../api'
 
-export function applyLiveActivity(agents: Agent[], usage: SpaceUsageSummaryResponse | null): Agent[] {
+export function applyActivity(agents: Agent[], usage: SpaceUsageSummaryResponse | null): Agent[] {
   if (!usage) return agents
   const active = new Set((usage.active_agents ?? []).map((item) => item.agent_id))
   const waiting = new Set((usage.waiting_agents ?? []).map((item) => item.agent_id))

@@ -177,6 +177,7 @@ fn new_agent_yaml(
         use_default_model,
         account_alias: None,
         harness: "crab".to_string(),
+        fallbacks: Vec::new(),
         skills: clean_id_list(req.skills.as_deref()),
         projects: clean_id_list(req.projects.as_deref()),
         delegates: Vec::new(),
@@ -207,7 +208,11 @@ fn publish_staged_agent(
     Ok(())
 }
 
-fn agent_detail_from_spec(local_space_id: &str, candidate: String, spec: NewAgentSpec) -> AgentDetail {
+fn agent_detail_from_spec(
+    local_space_id: &str,
+    candidate: String,
+    spec: NewAgentSpec,
+) -> AgentDetail {
     AgentDetail {
         id: candidate,
         space_id: local_space_id.to_string(),
@@ -221,6 +226,7 @@ fn agent_detail_from_spec(local_space_id: &str, candidate: String, spec: NewAgen
         use_default_model: spec.use_default_model,
         account_alias: None,
         harness: spec.yaml.harness,
+        fallbacks: spec.yaml.fallbacks,
         skills: spec.yaml.skills,
         projects: spec.yaml.projects,
         delegates: Vec::new(),

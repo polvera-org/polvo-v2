@@ -128,7 +128,6 @@ impl SqliteStore {
         .map_err(Into::into)
     }
 
-
     pub fn register_or_open_space(
         &self,
         root_path: &str,
@@ -165,7 +164,8 @@ impl SqliteStore {
             let mut stmt = tx.prepare(
                 "SELECT id, root_path FROM spaces WHERE portable_id = ?1 AND root_path != ''",
             )?;
-            let rows = stmt.query_map(params![portable_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let rows =
+                stmt.query_map(params![portable_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
 
@@ -242,7 +242,11 @@ impl SqliteStore {
             } else {
                 // Use composite or space-local agent id if global PK collides across spaces
                 let db_id = if tx
-                    .query_row("SELECT id FROM agents WHERE id = ?1", params![agent_id], |r| r.get::<_, String>(0))
+                    .query_row(
+                        "SELECT id FROM agents WHERE id = ?1",
+                        params![agent_id],
+                        |r| r.get::<_, String>(0),
+                    )
                     .optional()?
                     .is_some()
                 {
@@ -259,7 +263,6 @@ impl SqliteStore {
         tx.commit()?;
         Ok(())
     }
-
 
     pub fn upsert_project_binding(
         &self,
@@ -309,7 +312,6 @@ impl SqliteStore {
     // -----------------------------------------------------------------------
     // Phase 4: Provider accounts, service credentials, space Git auth, usage dedupe
     // -----------------------------------------------------------------------
-
 }
 
 impl SpaceStore for SqliteStore {
@@ -383,5 +385,44 @@ impl SpaceStore for SqliteStore {
     fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
         SqliteStore::delete_project_binding(self, space_id, project_id)
     }
-}
 
+    fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
+        SqliteStore::get_agent_profile_id(self, space_id, agent_id)
+    }
+
+    fn list_profile_links(
+        &self,
+        profile_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
+        SqliteStore::list_profile_links(self, profile_id)
+    }
+
+    fn list_space_agent_links(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
+        SqliteStore::list_space_agent_links(self, space_id)
+    }
+
+    fn create_agent_profile(&self, display_name: &str) -> Result<String> {
+        SqliteStore::create_agent_profile(self, display_name)
+    }
+
+    fn link_space_agent(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        profile_id: &str,
+        revision: &str,
+    ) -> Result<()> {
+        SqliteStore::link_space_agent(self, space_id, agent_id, profile_id, revision)
+    }
+
+    fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()> {
+        SqliteStore::unlink_space_agent(self, space_id, agent_id)
+    }
+
+    fn update_link_revision(&self, space_id: &str, agent_id: &str, revision: &str) -> Result<()> {
+        SqliteStore::update_link_revision(self, space_id, agent_id, revision)
+    }
+}

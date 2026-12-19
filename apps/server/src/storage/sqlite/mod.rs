@@ -7,6 +7,7 @@ mod plans_control;
 mod plans_finish;
 mod plans_resume;
 mod plans_revise;
+pub mod profiles;
 mod proposal_notices;
 mod proposals;
 mod runs;

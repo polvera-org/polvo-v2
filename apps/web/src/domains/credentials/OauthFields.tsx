@@ -1,0 +1,66 @@
+import type { OAuthSession } from '../../api/oauthClient'
+
+export function OauthFields({
+  session,
+  code,
+  setCode,
+  busy,
+  confirming,
+  error,
+  start,
+  submit,
+  connected,
+}: {
+  session?: OAuthSession
+  code: string
+  setCode: (value: string) => void
+  busy: boolean
+  confirming?: boolean
+  error?: string
+  start: () => Promise<void>
+  submit: () => Promise<void>
+  connected: boolean
+}) {
+  const submitting = busy || !!confirming
+  return (
+    <div className="oauth-login">
+      <p>
+        {connected
+          ? 'This account is connected. Sign in again to replace the saved login.'
+          : 'Sign in opens the provider page in your browser. Finish there, then return here.'}
+      </p>
+      <button className="primary" type="button" disabled={busy || session?.status === 'pending'} onClick={() => void start()}>
+        {session?.status === 'pending' ? 'Waiting for sign-in…' : connected ? 'Sign in again' : 'Sign in'}
+      </button>
+      {session?.url && session.status === 'pending' && (
+        <p>
+          <a href={session.url} target="_blank" rel="noopener noreferrer">
+            Open the sign-in page
+          </a>
+        </p>
+      )}
+      {session?.needs_code && session.status === 'pending' && (
+        <label>
+          Authorization code
+          <input
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="Paste the code or callback URL"
+            disabled={submitting}
+          />
+          <small>If the browser shows a code, paste it here to finish.</small>
+        </label>
+      )}
+      {session?.needs_code && session.status === 'pending' && (
+        <button className="quiet" type="button" disabled={submitting || !code.trim()} aria-busy={submitting} onClick={() => void submit()}>
+          {submitting ? 'Confirming…' : 'Submit code'}
+        </button>
+      )}
+      {session?.status === 'succeeded' && <p role="status">Signed in.</p>}
+      {session?.status === 'failed' && (
+        <p role="alert">{error ?? session.error ?? 'Sign-in did not finish. Start again.'}</p>
+      )}
+      {session?.status !== 'failed' && error && <p role="alert">{error}</p>}
+    </div>
+  )
+}

@@ -1,13 +1,13 @@
 import type { EventEnvelope } from './types'
 import type { MessageCompletedData, MessageCreatedData, MessageDeltaData, MessageRecord } from './types'
-import type { LiveThreadState } from './reducer'
+import type { ThreadState } from './reducer'
 import { nowIso, upsertMessage } from './reducer-thread-upsert'
 
 export function applyMessageThreadEvent(
-  state: LiveThreadState,
-  nextBase: LiveThreadState,
+  state: ThreadState,
+  nextBase: ThreadState,
   event: EventEnvelope,
-): LiveThreadState | null {
+): ThreadState | null {
   switch (event.kind) {
     case 'message.created': {
       const data = event.data as MessageCreatedData

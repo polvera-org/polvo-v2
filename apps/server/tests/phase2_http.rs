@@ -44,6 +44,7 @@ impl Harness {
             runtime: Arc::new(ScriptedRuntime::new(10)),
             wiki_index,
             secrets,
+            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
             broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
@@ -56,7 +57,12 @@ impl Harness {
         }
     }
 
-    async fn req(&self, method: &str, uri: &str, body: Option<serde_json::Value>) -> (StatusCode, serde_json::Value) {
+    async fn req(
+        &self,
+        method: &str,
+        uri: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
         let mut builder = Request::builder()
             .method(method)
             .uri(uri)
@@ -79,7 +85,8 @@ impl Harness {
         let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
             .await
             .unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         (status, json)
     }
 }
@@ -148,7 +155,9 @@ async fn phase2_gate_reopen_move_clone_external_edit_conflict_and_wiki() {
         "# Polvo\nExternal agreement check.\n",
     )
     .unwrap();
-    let (status, body) = h.req("GET", &format!("/api/v1/spaces/{space1_id}"), None).await;
+    let (status, body) = h
+        .req("GET", &format!("/api/v1/spaces/{space1_id}"), None)
+        .await;
     assert_eq!(status, StatusCode::OK);
     let settings_view: SpaceDetailResponse = serde_json::from_value(body).unwrap();
     let (status, body) = h
@@ -222,7 +231,12 @@ async fn phase2_gate_reopen_move_clone_external_edit_conflict_and_wiki() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let links: WikiLinksResponse = serde_json::from_value(body).unwrap();
-    assert!(links.backlinks.iter().any(|l| l.source_path == "wiki/architecture.md"));
+    assert!(
+        links
+            .backlinks
+            .iter()
+            .any(|l| l.source_path == "wiki/architecture.md")
+    );
 
     // 6. History endpoint works
     let (status, body) = h

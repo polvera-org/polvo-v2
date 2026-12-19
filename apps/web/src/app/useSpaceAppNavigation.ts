@@ -1,5 +1,5 @@
 import { useCallback, useContext } from 'react'
-import { LiveBackendContext } from '../domains/chat/LiveChatPane'
+import { BackendContext } from '../domains/chat/ChatPane'
 import { runSpaceAppModalSubmit } from './spaceAppModalSubmit'
 import { spaceAppModalFields } from './spaceAppModalFields'
 import type { SpacePage } from './useSpaceApp'
@@ -79,19 +79,19 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
     agents,
   })
 
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
 
   function submit() {
     void runSpaceAppModalSubmit({
       modal, hits, open, clean, duplicateSpace, createSpace, validPath, path, files, setFiles,
       agents, defaultModel, addAgent, select, choose, go, live, rootPath, createFile, toggle,
-    }).then((created) => finishLiveSpaceCreate(created, backend))
+    }).then((created) => finishSpaceCreate(created, backend))
   }
 
   return { go, open, submit, hits, duplicateSpace, clean, validPath, path, live }
 }
 
-async function finishLiveSpaceCreate(
+async function finishSpaceCreate(
   created: unknown,
   backend: { selectSpace: (id: string) => void; refresh: () => Promise<void> },
 ) {

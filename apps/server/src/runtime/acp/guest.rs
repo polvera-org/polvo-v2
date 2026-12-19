@@ -7,7 +7,7 @@ use sandcrab_sdk::{Output, Process, ProcessSpec, Sandbox, StderrMode, StdinMode}
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
 use super::client::{AcpTurnResult, run_stdio_turn};
-use crate::runtime::live::sandbox::SpaceSandboxSpawner;
+use crate::runtime::crab::sandbox::SpaceSandboxSpawner;
 
 pub struct GuestAcpHandle {
     pub sandbox: Sandbox,
@@ -18,17 +18,21 @@ pub async fn spawn_guest_acp(
     spawner: &SpaceSandboxSpawner,
     argv: &[String],
     cwd: &str,
+    env: &[(String, String)],
 ) -> Result<(
     GuestAcpHandle,
     tokio::io::DuplexStream,
     tokio::io::DuplexStream,
 )> {
     let sandbox = spawner.spawn().await.map_err(|e| anyhow::anyhow!(e))?;
-    let spec = ProcessSpec::new(argv.iter().cloned())
+    let mut spec = ProcessSpec::new(argv.iter().cloned())
         .cwd(cwd)
         .stdin(StdinMode::Pipe)
         .stderr(StderrMode::Stream)
         .timeout(Duration::from_secs(600));
+    for (key, value) in env {
+        spec = spec.env(key, value);
+    }
     let (process, mut output) = sandbox
         .spawn(spec)
         .map_err(|e| anyhow::anyhow!("failed to spawn guest ACP process: {e}"))?;
@@ -72,17 +76,28 @@ pub async fn run_guest_stdio_turn(
     system_prompt: &str,
     user_text: &str,
     resume_session: Option<&str>,
+    model: Option<&str>,
+    mcp_servers: &serde_json::Value,
 ) -> Result<AcpTurnResult> {
-    run_stdio_turn(stdin, stdout, cwd, system_prompt, user_text, resume_session)
-        .await
-        .context("guest ACP turn failed")
+    run_stdio_turn(
+        stdin,
+        stdout,
+        cwd,
+        system_prompt,
+        user_text,
+        resume_session,
+        model,
+        mcp_servers,
+    )
+    .await
+    .context("guest ACP turn failed")
 }
 
 pub fn guest_spawner(
     sandcrab: Arc<sandcrab_sdk::Sandcrab>,
     template: String,
     default_cwd: String,
-    mounts: Vec<crate::runtime::live::sandbox::MountEntry>,
+    mounts: Vec<crate::runtime::crab::sandbox::MountEntry>,
     network_policy: sandcrab_sdk::NetworkPolicy,
 ) -> SpaceSandboxSpawner {
     SpaceSandboxSpawner {

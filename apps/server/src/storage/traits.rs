@@ -106,6 +106,32 @@ pub trait SpaceStore: Send + Sync {
     ) -> Result<Vec<(String, String, String, String)>>;
 
     fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool>;
+
+    fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>>;
+
+    fn list_profile_links(
+        &self,
+        profile_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>>;
+
+    fn list_space_agent_links(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>>;
+
+    fn create_agent_profile(&self, display_name: &str) -> Result<String>;
+
+    fn link_space_agent(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        profile_id: &str,
+        revision: &str,
+    ) -> Result<()>;
+
+    fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()>;
+
+    fn update_link_revision(&self, space_id: &str, agent_id: &str, revision: &str) -> Result<()>;
 }
 
 /// Threads, runs, messages, ordered space event log, and crash recovery.

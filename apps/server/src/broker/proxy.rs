@@ -107,7 +107,8 @@ impl CredentialBroker {
             .host_str()
             .ok_or_else(|| anyhow::anyhow!("upstream_origin must include a host"))?;
         let is_https = parsed.scheme() == "https";
-        let is_loopback_http = parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost");
+        let is_loopback_http =
+            parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost");
         if !is_https && !is_loopback_http {
             bail!("upstream_origin must use https:// (or loopback http:// for local testing)");
         }
@@ -289,7 +290,10 @@ async fn forward_request(
             outbound = outbound.header("Authorization", format!("Basic {encoded}"));
         }
         _ => {
-            return (StatusCode::BAD_REQUEST, "Unsupported credential injection scheme")
+            return (
+                StatusCode::BAD_REQUEST,
+                "Unsupported credential injection scheme",
+            )
                 .into_response();
         }
     }
@@ -301,13 +305,16 @@ async fn forward_request(
     let upstream_resp = match outbound.send().await {
         Ok(r) => r,
         Err(e) => {
-            return (StatusCode::BAD_GATEWAY, format!("Upstream request failed: {e}"))
+            return (
+                StatusCode::BAD_GATEWAY,
+                format!("Upstream request failed: {e}"),
+            )
                 .into_response();
         }
     };
 
-    let status = StatusCode::from_u16(upstream_resp.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
 
     // Never follow redirects and never leak secret headers back
     if status.is_redirection() {

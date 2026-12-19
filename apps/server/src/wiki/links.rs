@@ -252,7 +252,11 @@ pub fn resolve_links(notes: &[ParsedNote]) -> Vec<WikiLinkItem> {
             let rel_candidate = if source_dir.as_os_str().is_empty() {
                 target_with_md.clone()
             } else {
-                format!("{}/{}", source_dir.to_string_lossy().replace('\\', "/"), target_with_md)
+                format!(
+                    "{}/{}",
+                    source_dir.to_string_lossy().replace('\\', "/"),
+                    target_with_md
+                )
             };
 
             let (status, resolved_path) =
@@ -275,7 +279,10 @@ pub fn resolve_links(notes: &[ParsedNote]) -> Vec<WikiLinkItem> {
                     }
                     match candidates.len() {
                         0 => ("unresolved".to_string(), None),
-                        1 => ("resolved".to_string(), Some(format!("wiki/{}", candidates[0]))),
+                        1 => (
+                            "resolved".to_string(),
+                            Some(format!("wiki/{}", candidates[0])),
+                        ),
                         _ => ("ambiguous".to_string(), None),
                     }
                 };

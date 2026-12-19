@@ -473,6 +473,7 @@ impl Harness {
             runtime: Arc::new(ScriptedRuntime::new(10)),
             wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
             secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
+            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
             broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),

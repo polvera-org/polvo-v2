@@ -33,6 +33,7 @@ export interface HealthPrerequisites {
 export interface HealthResponse {
   v: number
   version: string
+  runtime_mode?: string
   prerequisites: HealthPrerequisites
 }
 
@@ -125,6 +126,17 @@ export interface ToolRecord {
   summary: string
 }
 
+export interface ContextSummary {
+  agent_name: string
+  model: string
+  harness: string
+  soul_loaded: boolean
+  memory_notes: number
+  skills: string[]
+  projects: string[]
+  wiki_notes: number
+}
+
 export interface ThreadSnapshot {
   v: number
   space_id: string
@@ -133,6 +145,7 @@ export interface ThreadSnapshot {
   messages: MessageRecord[]
   runs: RunRecord[]
   tools: ToolRecord[]
+  context_summary?: ContextSummary
 }
 
 export interface SendCommand {
@@ -276,6 +289,7 @@ export interface AgentDetail {
   use_default_model: boolean
   account_alias?: string
   harness?: string
+  fallbacks?: { model: string; account_alias?: string; harness: string }[]
   skills: string[]
   projects: string[]
   delegates: string[]
@@ -344,6 +358,20 @@ export interface SpaceDetailResponse {
   repairs: string[]
   diagnostics: DiagnosticItem[]
   missing_bindings: string[]
+  memberships?: AgentMembershipGroup[]
+}
+
+export interface AgentMembership {
+  space_id: string
+  name: string
+  assigned: boolean
+  main: boolean
+  agent_id?: string
+}
+
+export interface AgentMembershipGroup {
+  agent_id: string
+  spaces: AgentMembership[]
 }
 
 export interface FileEntry {

@@ -15,7 +15,8 @@ fn storage_works_through_dyn_polvo_store_trait_boundary() {
     assert_eq!(storage.backend(), StorageBackend::Sqlite);
 
     // SpaceStore via trait
-    let (space, thread_id) = SpaceStore::upsert_dev_space(store.as_ref(), "abs", "/tmp/p", "/tmp/r").unwrap();
+    let (space, thread_id) =
+        SpaceStore::upsert_dev_space(store.as_ref(), "abs", "/tmp/p", "/tmp/r").unwrap();
     assert_eq!(storage.list_spaces().unwrap().len(), 1);
 
     // AuthStore via trait

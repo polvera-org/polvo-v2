@@ -9,7 +9,6 @@ use super::models::{
 };
 use crate::types::{AgentDetail, DiagnosticItem};
 
-
 /// Load and validate a space directory, repairing missing `main_agent` deterministically
 /// without overwriting user files, and collecting diagnostics without blocking browsing.
 pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<LoadedSpace> {
@@ -57,7 +56,9 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 "Unsupported space.yaml version {} (expected {})",
                 space_yaml.version, SPACE_SCHEMA_VERSION
             ),
-            fix: Some(format!("Set version: {SPACE_SCHEMA_VERSION} in space.yaml.")),
+            fix: Some(format!(
+                "Set version: {SPACE_SCHEMA_VERSION} in space.yaml."
+            )),
         });
     }
 
@@ -115,7 +116,9 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                     field: Some("id".to_string()),
                     severity: "error".to_string(),
                     message: "Agent id must not be empty".to_string(),
-                    fix: Some(format!("Set id: {dir_name} in agents/{dir_name}/agent.yaml.")),
+                    fix: Some(format!(
+                        "Set id: {dir_name} in agents/{dir_name}/agent.yaml."
+                    )),
                 });
                 continue;
             }
@@ -123,10 +126,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
             let soul_path = agent_dir.join("SOUL.md");
             let (soul, soul_rev) = if soul_path.is_file() {
                 let b = std::fs::read(&soul_path)?;
-                (
-                    String::from_utf8_lossy(&b).to_string(),
-                    sha256_hex(&b),
-                )
+                (String::from_utf8_lossy(&b).to_string(), sha256_hex(&b))
             } else {
                 (String::new(), sha256_hex(b""))
             };
@@ -148,6 +148,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 use_default_model: agent_yaml.use_default_model,
                 account_alias: agent_yaml.account_alias,
                 harness: crate::runtime::acp::normalize_harness(&agent_yaml.harness),
+                fallbacks: agent_yaml.fallbacks,
                 skills: agent_yaml.skills,
                 projects: agent_yaml.projects,
                 delegates: agent_yaml.delegates,
@@ -182,6 +183,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 use_default_model: true,
                 account_alias: None,
                 harness: "crab".to_string(),
+                fallbacks: Vec::new(),
                 skills: Vec::new(),
                 projects: Vec::new(),
                 delegates: Vec::new(),
@@ -212,6 +214,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 use_default_model: true,
                 account_alias: None,
                 harness: "crab".to_string(),
+                fallbacks: Vec::new(),
                 skills: Vec::new(),
                 projects: Vec::new(),
                 delegates: Vec::new(),
@@ -276,7 +279,10 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
             let entry = entry?;
             let path = entry.path();
             if path.is_file()
-                && matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml"))
+                && matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("yaml" | "yml")
+                )
             {
                 yaml_files.push(path);
             }

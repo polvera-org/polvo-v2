@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::helpers::{build_space_detail, load_space_root};
 use crate::http::{AppState, authenticate, error_response};
@@ -37,7 +37,11 @@ pub async fn create_or_open_space_handler(
         if let Err(err) = bootstrap_space(&raw_path, title) {
             return error_response(
                 StatusCode::BAD_REQUEST,
-                ApiErrorEnvelope::new("bootstrap_failed", err.to_string(), RetryPolicy::AfterChange),
+                ApiErrorEnvelope::new(
+                    "bootstrap_failed",
+                    err.to_string(),
+                    RetryPolicy::AfterChange,
+                ),
             );
         }
     }
@@ -115,14 +119,22 @@ pub async fn get_space_detail_handler(
         Err(_) => {
             return error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new("internal_error", "Failed to look up space", RetryPolicy::Safe),
+                ApiErrorEnvelope::new(
+                    "internal_error",
+                    "Failed to look up space",
+                    RetryPolicy::Safe,
+                ),
             );
         }
     };
     if rec.root_path.is_empty() {
         return error_response(
             StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new("not_git_space", "Space is not a Git space", RetryPolicy::Never),
+            ApiErrorEnvelope::new(
+                "not_git_space",
+                "Space is not a Git space",
+                RetryPolicy::Never,
+            ),
         );
     }
     match build_space_detail(&state, &space_id, Path::new(&rec.root_path), rec.is_clone) {
@@ -165,10 +177,16 @@ pub async fn update_space_handler(
         }
     };
 
-    let _ = state
-        .storage
-        .update_space_meta(&space_id, &sy.title, &sy.main_agent, &sy.default_model);
-    let _ = checkpoint_space(&root, "user", "Update space settings", Some(&["space.yaml"]));
+    let _ =
+        state
+            .storage
+            .update_space_meta(&space_id, &sy.title, &sy.main_agent, &sy.default_model);
+    let _ = checkpoint_space(
+        &root,
+        "user",
+        "Update space settings",
+        Some(&["space.yaml"]),
+    );
 
     match build_space_detail(&state, &space_id, &root, false) {
         Ok(detail) => (StatusCode::OK, Json(detail)).into_response(),

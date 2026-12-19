@@ -1,14 +1,14 @@
 import type { EventEnvelope } from './types'
-import type { LiveThreadState } from './reducer'
+import type { ThreadState } from './reducer'
 import { applyMessageThreadEvent } from './reducer-thread-messages'
 import { applyRunThreadEvent } from './reducer-thread-runs'
 import { applyToolThreadEvent } from './reducer-thread-tools'
 
 export function applyThreadEventKind(
-  state: LiveThreadState,
-  nextBase: LiveThreadState,
+  state: ThreadState,
+  nextBase: ThreadState,
   event: EventEnvelope,
-): LiveThreadState {
+): ThreadState {
   return (
     applyMessageThreadEvent(state, nextBase, event) ??
     applyRunThreadEvent(state, nextBase, event) ??

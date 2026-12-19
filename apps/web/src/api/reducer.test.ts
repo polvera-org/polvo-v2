@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { buildEventsUrl } from './client'
 import {
   applyThreadEvent,
-  createInitialLiveThreadState,
+  createInitialThreadState,
   getActiveRun,
-  liveThreadReducer,
-  type LiveThreadState,
+  threadReducer,
+  type ThreadState,
 } from './reducer'
 import type { EventEnvelope, ThreadSnapshot } from './types'
 
@@ -62,15 +62,15 @@ function makeSnapshot(cursor = 42): ThreadSnapshot {
   }
 }
 
-function loadedState(cursor = 42): LiveThreadState {
-  const initial = createInitialLiveThreadState('space_demo', 'thread_demo_main')
-  return liveThreadReducer(initial, {
+function loadedState(cursor = 42): ThreadState {
+  const initial = createInitialThreadState('space_demo', 'thread_demo_main')
+  return threadReducer(initial, {
     type: 'snapshot.loaded',
     snapshot: makeSnapshot(cursor),
   })
 }
 
-describe('liveThreadReducer', () => {
+describe('threadReducer', () => {
   it('deduplicates replayed and out-of-order cursor 42 without appending anything', () => {
     const state = loadedState(42)
 
@@ -117,7 +117,7 @@ describe('liveThreadReducer', () => {
 
   it('preserves the unsent draft on stream.reset and subsequent snapshot refetch', () => {
     let state = loadedState(42)
-    state = liveThreadReducer(state, {
+    state = threadReducer(state, {
       type: 'draft.changed',
       draft: 'My unsent important message',
     })
@@ -130,14 +130,14 @@ describe('liveThreadReducer', () => {
       kind: 'stream.reset',
       data: { reason: 'cursor_expired', current_cursor: 50 },
     }
-    state = liveThreadReducer(state, { type: 'event.received', event: resetEvent })
+    state = threadReducer(state, { type: 'event.received', event: resetEvent })
     expect(state.needsResync).toBe(true)
     expect(state.resyncReason).toBe('cursor_expired')
     expect(state.status).toBe('reconnecting')
     expect(state.draft).toBe('My unsent important message')
 
     // Refetched snapshot arrives with a newer cursor and still preserves the draft.
-    state = liveThreadReducer(state, {
+    state = threadReducer(state, {
       type: 'snapshot.loaded',
       snapshot: makeSnapshot(50),
     })
@@ -150,7 +150,7 @@ describe('liveThreadReducer', () => {
 
   it('requests resync on cursor gap while preserving the unsent draft', () => {
     let state = loadedState(10)
-    state = liveThreadReducer(state, { type: 'draft.changed', draft: 'keep me' })
+    state = threadReducer(state, { type: 'draft.changed', draft: 'keep me' })
 
     const gapEvent: EventEnvelope = {
       v: 1,

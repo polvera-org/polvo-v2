@@ -7,8 +7,8 @@ import {
   FilePlusIcon,
 } from '@phosphor-icons/react'
 import { useStored } from '../../shared/model'
-import { LiveBackendContext } from '../chat/LiveChatPane'
-import { LiveHistoryBody, LiveWikiSearchBox } from '../wiki/LiveWorkspacePanels'
+import { BackendContext } from '../chat/ChatPane'
+import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 import { RailButton } from './sidebarShared'
 import type { FilesSidebarProps } from './FilesSidebar.types'
 import { renderFilesTree } from './filesTreeRender'
@@ -17,7 +17,7 @@ export function Files({ docs, open, focus, close, create }: FilesSidebarProps) {
   const [expanded, setExpanded] = useStored('expanded', ['projects', 'projects/Atlas', 'wiki'])
   const [history, setHistory] = useState(false)
   const paths = docs.map((d) => d.path)
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
   const tree = renderFilesTree({ prefix: '', depth: 0, paths, expanded, setExpanded, focus, open })
   return (
@@ -32,11 +32,11 @@ export function Files({ docs, open, focus, close, create }: FilesSidebarProps) {
           <SidebarSimpleIcon mirrored />
         </RailButton>
       </div>
-      {liveSpaceId && <LiveWikiSearchBox spaceId={liveSpaceId} open={open} />}
+      {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
       <div className="side-scroll">{tree}</div>
       {history &&
         (liveSpaceId ? (
-          <LiveHistoryBody spaceId={liveSpaceId} />
+          <HistoryBody spaceId={liveSpaceId} />
         ) : (
           <div className="history">
             <b>

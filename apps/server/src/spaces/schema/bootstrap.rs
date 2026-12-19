@@ -9,7 +9,6 @@ use super::models::{
 };
 use crate::spaces::git::{checkpoint_space, git_run};
 
-
 /// Bootstrap a new Git-backed Polvo space in a new or empty directory.
 /// Rejects unrelated non-empty directories without modifying them.
 pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
@@ -58,6 +57,7 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
         use_default_model: true,
         account_alias: None,
         harness: "crab".to_string(),
+        fallbacks: Vec::new(),
         skills: vec!["starter".to_string()],
         projects: Vec::new(),
         delegates: Vec::new(),
@@ -99,10 +99,7 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
     )?;
     std::fs::create_dir_all(root.join("projects"))?;
     atomic_write(&root.join("projects/.gitkeep"), b"")?;
-    atomic_write(
-        &root.join(".gitignore"),
-        b".polvo-tmp/\n*.tmp\n.DS_Store\n",
-    )?;
+    atomic_write(&root.join(".gitignore"), b".polvo-tmp/\n*.tmp\n.DS_Store\n")?;
 
     // Initialize distinct Git repository with local fallback identity (offline, no global git config)
     git_run(root, &["init", "-b", "main"]).or_else(|_| git_run(root, &["init"]))?;

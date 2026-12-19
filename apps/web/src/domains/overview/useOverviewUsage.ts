@@ -1,9 +1,9 @@
 import { useContext, useEffect, useState } from 'react'
-import { LiveBackendContext } from '../chat/LiveChatPane'
+import { BackendContext } from '../chat/ChatPane'
 import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
 
 export function useOverviewUsage(fee: number, demo: boolean) {
-  const live = useContext(LiveBackendContext)
+  const live = useContext(BackendContext)
   const [liveUsage, setLiveUsage] = useState<SpaceUsageSummaryResponse | null>(null)
   useEffect(() => {
     if (live.status !== 'authed' || !live.space) {

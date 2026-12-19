@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::{AppState, error_response};
 use crate::spaces::fs::SpaceFsError;
@@ -97,7 +97,11 @@ pub(super) fn load_space_root(state: &AppState, space_id: &str) -> Result<PathBu
         Err(_) => {
             return Err(error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new("internal_error", "Failed to look up space", RetryPolicy::Safe),
+                ApiErrorEnvelope::new(
+                    "internal_error",
+                    "Failed to look up space",
+                    RetryPolicy::Safe,
+                ),
             ));
         }
     };
@@ -209,9 +213,16 @@ pub(super) fn build_space_detail(
         .map(|a| (a.id.clone(), a.name.clone()))
         .collect();
     let _ = state.storage.sync_space_agents(space_id, &agent_pairs);
+    let mut agents = loaded.agents;
+    crate::spaces::profiles::attach_profile_ids(&state.storage, space_id, &mut agents);
+    let memberships =
+        crate::spaces::profiles::memberships_for_space(&state.storage, space_id, &agents);
 
     let threads = state.storage.list_threads(space_id).unwrap_or_default();
-    let raw_bindings = state.storage.list_project_bindings(space_id).unwrap_or_default();
+    let raw_bindings = state
+        .storage
+        .list_project_bindings(space_id)
+        .unwrap_or_default();
     let (projects, missing_bindings) =
         resolve_project_bindings(space_id, &loaded.projects, raw_bindings);
 
@@ -234,7 +245,8 @@ pub(super) fn build_space_detail(
         main_agent_id: loaded.space_yaml.main_agent,
         default_model: loaded.space_yaml.default_model,
         is_clone,
-        agents: loaded.agents,
+        agents,
+        memberships,
         threads,
         projects,
         wiki_index,

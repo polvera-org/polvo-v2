@@ -134,7 +134,7 @@ test.describe.serial('Phase 3 Workspace & Settings against live scripted Rust ba
     expect(agree.conflictStatus).toBe(409)
     expect(agree.conflictBody.error.code).toBe('revision_conflict')
 
-    // Reload UI so LiveBackendProvider picks up the new Git space
+    // Reload UI so BackendProvider picks up the new Git space
     await page.reload()
 
     // Exactly 3 destinations in Main navigation

@@ -60,7 +60,14 @@ pub(crate) async fn get_thread_snapshot_handler(
     }
 
     match state.storage.get_thread_snapshot(&space_id, &thread_id) {
-        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
+        Ok(mut snapshot) => {
+            snapshot.context_summary = crate::http::context::context_summary_for(
+                &state,
+                &space_id,
+                &snapshot.thread.agent_id,
+            );
+            (StatusCode::OK, Json(snapshot)).into_response()
+        }
         Err(StorageError::ThreadNotFound) => error_response(
             StatusCode::NOT_FOUND,
             ApiErrorEnvelope::new(
@@ -252,6 +259,7 @@ fn spawn_coordinated_send(
                     native_session_id: res.native_session_id,
                     project_dir: prepared.project_dir,
                     readonly_dir: res.readonly_dir,
+                    ..Default::default()
                 },
             );
             Ok(())

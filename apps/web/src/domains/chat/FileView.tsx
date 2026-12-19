@@ -4,8 +4,8 @@ import { CodeIcon, EyeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { SpacePrefix, type Agent, type Doc } from '../../shared/model'
 import { planPath, previousPlanPath } from '../plans/flow'
 import { MarkdownDocument } from '../plans/PlanDocument'
-import { LiveBackendContext } from './LiveChatPane'
-import { WikiBacklinksPanel } from '../wiki/LiveWorkspacePanels'
+import { BackendContext } from './ChatPane'
+import { WikiBacklinksPanel } from '../wiki/WorkspacePanels'
 import type { ContentProps } from './Content'
 
 import type { FileViewProps } from "./FileView.types"

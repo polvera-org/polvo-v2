@@ -3,6 +3,7 @@ import type { Agent, Item } from '../../shared/model'
 import type { SpaceUsageSummaryResponse } from '../../api'
 import { Avatar } from '../../shared/Avatar'
 import { OverviewQuotaDemo } from './OverviewQuotaDemo'
+import { OverviewQuota } from './OverviewQuota'
 import { activityForAgent } from './overviewActivity'
 
 export function OverviewLowerSection({
@@ -51,18 +52,7 @@ export function OverviewLowerSection({
         )}
       </article>
       <div className="overview-side">
-        {demo ? (
-          <OverviewQuotaDemo />
-        ) : (
-          <article className="overview-panel">
-            <h2>Subscription usage</h2>
-            <p>
-              {liveUsage && liveUsage.monthly_subscription_cents > 0
-                ? 'Configured monthly fees are included in spend. Quota is not connected.'
-                : 'No subscriptions connected in this space.'}
-            </p>
-          </article>
-        )}
+        {demo ? <OverviewQuotaDemo /> : <OverviewQuota />}
         <div className="overview-footnote">
           <span>
             Numbers reflect available records for <b>{space}</b>.

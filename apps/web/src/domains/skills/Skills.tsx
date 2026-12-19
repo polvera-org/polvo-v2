@@ -44,6 +44,14 @@ export function skillFromFile(doc: Doc): Skill {
 export function skillText(skill: Skill) {
   return `---\n${stringify({ ...skill.meta, name: skill.name, description: skill.description })}---\n\n${skill.body}`
 }
+export function skillUiId(id: string) {
+  if (/^skills\/[^/]+\/SKILL\.md$/i.test(id)) return id
+  return `skills/${id}/SKILL.md`
+}
+export function skillFolderId(id: string) {
+  const match = /^skills\/([^/]+)\/SKILL\.md$/i.exec(id)
+  return match ? match[1] : id
+}
 export function listSkills(files: Doc[]) {
   return files
     .filter((f) => /^skills\/[^/]+\/SKILL\.md$/.test(f.path))

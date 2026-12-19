@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::{AppState, authenticate};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
@@ -38,6 +38,7 @@ pub(crate) async fn health_handler(
     let resp = HealthResponse {
         v: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
+        runtime_mode: state.runtime_mode.clone(),
         prerequisites: HealthPrerequisites {
             docker,
             template,
@@ -53,9 +54,14 @@ fn probe_runtime_prerequisites(
     runtime_mode: &str,
     has_db_provider: bool,
 ) -> (Prerequisite, Prerequisite, Prerequisite, Prerequisite) {
-    let has_env_key = ["SUBQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
-        .iter()
-        .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
+    let has_env_key = [
+        "SUBQ_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+    ]
+    .iter()
+    .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
 
     let provider_key = if has_db_provider {
         Prerequisite {
@@ -99,7 +105,7 @@ fn probe_runtime_prerequisites(
             &[
                 "image",
                 "inspect",
-                &format!("sandcrab/{}:0.1.0", crate::runtime::live::DEFAULT_TEMPLATE),
+                &format!("sandcrab/{}:0.1.0", crate::runtime::crab::DEFAULT_TEMPLATE),
             ],
         );
     let template = if template_ok {
@@ -107,7 +113,7 @@ fn probe_runtime_prerequisites(
             status: PrereqStatus::Ok,
             hint: format!(
                 "Template image sandcrab/{}:0.1.0 is available",
-                crate::runtime::live::DEFAULT_TEMPLATE
+                crate::runtime::crab::DEFAULT_TEMPLATE
             ),
         }
     } else {
@@ -115,12 +121,12 @@ fn probe_runtime_prerequisites(
             status: PrereqStatus::Missing,
             hint: format!(
                 "Template image sandcrab/{}:0.1.0 not found locally",
-                crate::runtime::live::DEFAULT_TEMPLATE
+                crate::runtime::crab::DEFAULT_TEMPLATE
             ),
         }
     };
 
-    let crabd = match crate::runtime::live::detect_crabd_path() {
+    let crabd = match crate::runtime::crab::detect_crabd_path() {
         Some(_) => Prerequisite {
             status: PrereqStatus::Ok,
             hint: "crabd binary is installed and readable".to_string(),

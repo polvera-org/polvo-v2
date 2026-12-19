@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use polvo::runtime::acp::{
-    normalize_harness, parse_frame, run_host_command_turn, text_from_update,
+    guest_argv, normalize_harness, parse_frame, run_host_command_turn, text_from_update,
+    vendor_model,
 };
 use serde_json::json;
 
@@ -26,6 +27,26 @@ fn parse_frame_reads_request_and_update() {
 }
 
 #[test]
+fn guest_argv_uses_pinned_payload_paths() {
+    let claude = guest_argv("claude").unwrap();
+    assert_eq!(claude[0], "/opt/polvo/bin/node");
+    assert!(claude[1].contains("claude-agent-acp"));
+    let agy = guest_argv("antigravity").unwrap();
+    assert_eq!(agy[0], "/opt/polvo/bin/agy");
+    assert!(agy.contains(&"--gemini-dir".to_string()));
+}
+
+#[test]
+fn vendor_models_fall_back_when_the_agent_still_has_a_crab_model() {
+    assert_eq!(
+        vendor_model("claude", "subq-savant-latest"),
+        "claude-sonnet-5-5"
+    );
+    assert_eq!(vendor_model("claude", "claude-opus-5-5"), "claude-opus-5-5");
+    assert_eq!(vendor_model("antigravity", "GPT-5.4"), "gemini-4-neon");
+}
+
+#[test]
 fn harness_aliases_normalize() {
     assert_eq!(normalize_harness("Claude-Code"), "claude");
     assert_eq!(normalize_harness("agy"), "antigravity");
@@ -37,9 +58,10 @@ fn harness_aliases_normalize() {
 async fn fake_acp_process_completes_a_turn() {
     let script = fixture("fake_acp.py");
     let argv = vec!["python3".to_string(), script.to_string_lossy().to_string()];
-    let (_child, result) = run_host_command_turn(&argv, ".", "system", "ping", None)
-        .await
-        .expect("fake ACP turn");
+    let (_child, result) =
+        run_host_command_turn(&argv, ".", "system", "ping", None, None, &json!([]))
+            .await
+            .expect("fake ACP turn");
     assert_eq!(result.session_id, "sess_fake");
     assert_eq!(result.text, "ACP: ping");
     assert_eq!(result.stop_reason, "end_turn");
@@ -49,7 +71,7 @@ async fn fake_acp_process_completes_a_turn() {
 async fn broken_acp_process_fails_the_turn() {
     let script = fixture("broken_acp.py");
     let argv = vec!["python3".to_string(), script.to_string_lossy().to_string()];
-    let err = run_host_command_turn(&argv, ".", "system", "ping", None)
+    let err = run_host_command_turn(&argv, ".", "system", "ping", None, None, &json!([]))
         .await
         .expect_err("broken ACP should fail");
     let message = err.to_string();

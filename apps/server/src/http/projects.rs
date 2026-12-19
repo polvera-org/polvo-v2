@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::http::helpers::{build_space_detail, load_space_root};
 use crate::http::{AppState, authenticate, error_response};
@@ -142,7 +142,10 @@ pub async fn project_history_handler(
     if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
         return resp;
     }
-    let bindings = state.storage.list_project_bindings(&space_id).unwrap_or_default();
+    let bindings = state
+        .storage
+        .list_project_bindings(&space_id)
+        .unwrap_or_default();
     let Some((_pid, _alias, local_path, kind)) = bindings
         .into_iter()
         .find(|(pid, _, _, _)| pid == &project_id)

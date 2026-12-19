@@ -1,7 +1,7 @@
 import { useContext, useEffect } from 'react'
 import type { Agent, Doc, SaveFile } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
-import { LiveBackendContext } from './LiveChatPane'
+import { BackendContext } from './ChatPane'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from './Content'
 import { useFileViewState } from './useFileViewState'
@@ -23,7 +23,7 @@ export function FileViewForm({
   loadFile?: (path: string) => Promise<void>
   onReloadFile?: (path: string) => Promise<void>
 }) {
-  const backend = useContext(LiveBackendContext)
+  const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
   const view = useFileViewState(doc, docs, save as SaveFile)
   useEffect(() => {

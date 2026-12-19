@@ -72,6 +72,7 @@ impl Fixture {
             runtime: runtime.clone(),
             wiki_index: wiki,
             secrets,
+            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
             broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),

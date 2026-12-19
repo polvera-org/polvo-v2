@@ -30,8 +30,7 @@ pub struct AuthService {
 
 impl AuthService {
     pub fn initialize(data_dir: &Path, port: u16, dev_mode: bool) -> Result<(Self, String)> {
-        fs::create_dir_all(data_dir)
-            .with_context(|| format!("failed to create data directory"))?;
+        fs::create_dir_all(data_dir).with_context(|| format!("failed to create data directory"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

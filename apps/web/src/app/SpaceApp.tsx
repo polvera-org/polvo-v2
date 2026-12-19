@@ -16,6 +16,8 @@ export function SpaceApp(props: {
   rename: (name: string) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
+  initialPage?: import('./useSpaceApp').SpacePage
+  initialSection?: import('../domains/settings/Settings').Section
 }) {
   const app = useSpaceApp({
     accounts: props.accounts,
@@ -25,6 +27,8 @@ export function SpaceApp(props: {
     switchSpace: props.switchSpace,
     createSpace: props.createSpace,
     theme: props.theme,
+    initialPage: props.initialPage,
+    initialSection: props.initialSection,
   })
   useEffect(() => {
     document.documentElement.dataset.theme = props.theme

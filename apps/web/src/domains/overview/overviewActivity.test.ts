@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Agent } from '../../shared/model'
-import { applyLiveActivity } from './overviewActivity'
+import { applyActivity } from './overviewActivity'
 
 const polvo: Agent = {
   id: 'polvo',
@@ -12,9 +12,9 @@ const polvo: Agent = {
   soul: '',
 }
 
-describe('applyLiveActivity', () => {
+describe('applyActivity', () => {
   it('marks working and waiting agents from the usage snapshot', () => {
-    const next = applyLiveActivity([polvo, { ...polvo, id: 'milo', name: 'Milo' }], {
+    const next = applyActivity([polvo, { ...polvo, id: 'milo', name: 'Milo' }], {
       v: 1,
       space_id: 's1',
       total_input_tokens: 0,

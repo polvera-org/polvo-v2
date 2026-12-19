@@ -1,7 +1,7 @@
+use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 
 use crate::http::helpers::load_space_root;
@@ -89,7 +89,10 @@ pub async fn wiki_reindex_handler(
         Ok(r) => r,
         Err(resp) => return resp,
     };
-    match state.wiki_index.reindex_space(&space_id, &root.join("wiki")) {
+    match state
+        .wiki_index
+        .reindex_space(&space_id, &root.join("wiki"))
+    {
         Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
         Err(e) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
