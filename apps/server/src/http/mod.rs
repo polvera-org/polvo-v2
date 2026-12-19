@@ -12,6 +12,7 @@ mod static_assets;
 mod threads;
 pub mod usage;
 pub mod wiki;
+pub mod wiki_rename;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -109,6 +110,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/wiki/reindex",
             post(wiki::wiki_reindex_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/rename-preview",
+            get(wiki_rename::wiki_rename_preview_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/rename",
+            post(wiki_rename::wiki_rename_apply_handler),
         )
         .route(
             "/api/v1/credentials/providers",

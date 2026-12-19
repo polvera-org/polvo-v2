@@ -9,7 +9,7 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, ScriptedRuntime};
+use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, RoutedRuntime, Runtime, ScriptedRuntime};
 use polvo::storage::Storage;
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
@@ -206,7 +206,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
                     workcopies_dir: workcopies_dir.clone(),
                 });
             info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
-            (Arc::new(live), "live".to_string())
+            (Arc::new(RoutedRuntime::new(live)), "live".to_string())
         }
     };
     polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());

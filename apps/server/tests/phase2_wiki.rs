@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use polvo::wiki::{
-    WikiIndexManager, compact_wiki_map, parse_markdown_note, preview_rename, resolve_links,
+    WikiIndexManager, apply_wiki_rename, compact_wiki_map, parse_markdown_note, preview_rename,
+    resolve_links,
 };
 use tempfile::TempDir;
 
@@ -126,4 +129,22 @@ Inline code `[[fake-inline]]` should be ignored.\n\n\
     // Direct resolve_links check
     let all = resolve_links(&[note_a]);
     assert!(!all.is_empty());
+}
+
+#[test]
+fn wiki_rename_rewrites_references_and_moves_the_note() {
+    let tmp = TempDir::new().unwrap();
+    let space = tmp.path().join("space");
+    let wiki = space.join("wiki");
+    std::fs::create_dir_all(&wiki).unwrap();
+    std::fs::write(wiki.join("a.md"), "See [[b|Note B]] and [B](b.md).\n").unwrap();
+    std::fs::write(wiki.join("b.md"), "# Note B\n").unwrap();
+
+    let updated = apply_wiki_rename("s1", &space, &HashMap::new(), "b.md", "b-renamed.md").unwrap();
+    assert!(updated.iter().any(|p| p == "wiki/b-renamed.md"));
+    assert!(!wiki.join("b.md").exists());
+    assert!(wiki.join("b-renamed.md").is_file());
+    let a = std::fs::read_to_string(wiki.join("a.md")).unwrap();
+    assert!(a.contains("[[b-renamed|Note B]]"));
+    assert!(a.contains("(b-renamed.md)"));
 }

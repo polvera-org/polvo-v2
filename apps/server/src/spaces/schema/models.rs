@@ -44,6 +44,8 @@ pub struct AgentYaml {
     pub use_default_model: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_alias: Option<String>,
+    #[serde(default = "default_harness")]
+    pub harness: String,
     #[serde(default)]
     pub skills: Vec<String>,
     #[serde(default)]
@@ -66,6 +68,10 @@ fn default_color() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_harness() -> String {
+    "crab".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

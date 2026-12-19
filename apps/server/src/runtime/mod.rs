@@ -8,11 +8,13 @@ use uuid::Uuid;
 
 use crate::types::{RunError, RunOutcome, UsageRecord};
 
+pub mod acp;
 pub mod live;
 pub mod plan_tools;
 pub mod providers;
 pub mod team_tools;
 pub mod tools;
+pub use acp::RoutedRuntime;
 pub use live::{LiveRuntime, LiveRuntimeConfig};
 
 #[derive(Debug, Clone)]

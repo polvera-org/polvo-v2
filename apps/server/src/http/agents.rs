@@ -98,6 +98,9 @@ fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
     if let Some(v) = req.account_alias {
         ay.account_alias = v;
     }
+    if let Some(v) = req.harness {
+        ay.harness = crate::runtime::acp::normalize_harness(&v);
+    }
     if let Some(v) = req.skills {
         ay.skills = v;
     }

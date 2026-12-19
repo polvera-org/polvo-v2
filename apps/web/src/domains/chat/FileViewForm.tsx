@@ -2,7 +2,7 @@ import { useContext, useEffect } from 'react'
 import type { Agent, Doc, SaveFile } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { LiveBackendContext } from './LiveChatPane'
-import { WikiBacklinksPanel } from '../wiki/LiveWorkspacePanels'
+import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from './Content'
 import { useFileViewState } from './useFileViewState'
 import { FileViewHeaderTools } from './FileViewHeaderTools'
@@ -94,7 +94,7 @@ export function FileViewForm({
             )}
           </article>
           {liveSpaceId && doc.path.startsWith('wiki/') && (
-            <WikiBacklinksPanel
+            <WikiNotePanels
               spaceId={liveSpaceId}
               docPath={doc.path}
               open={open}

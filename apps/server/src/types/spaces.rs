@@ -48,6 +48,8 @@ pub struct AgentDetail {
     pub use_default_model: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_alias: Option<String>,
+    #[serde(default = "default_agent_harness")]
+    pub harness: String,
     pub skills: Vec<String>,
     pub projects: Vec<String>,
     pub delegates: Vec<String>,
@@ -57,6 +59,10 @@ pub struct AgentDetail {
     pub yaml_revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<String>,
+}
+
+fn default_agent_harness() -> String {
+    "crab".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -203,6 +209,8 @@ pub struct UpdateAgentRequest {
     pub use_default_model: Option<bool>,
     #[serde(default)]
     pub account_alias: Option<Option<String>>,
+    #[serde(default)]
+    pub harness: Option<String>,
     #[serde(default)]
     pub skills: Option<Vec<String>>,
     #[serde(default)]

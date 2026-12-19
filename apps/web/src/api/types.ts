@@ -275,6 +275,7 @@ export interface AgentDetail {
   model: string
   use_default_model: boolean
   account_alias?: string
+  harness?: string
   skills: string[]
   projects: string[]
   delegates: string[]

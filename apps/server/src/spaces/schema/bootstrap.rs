@@ -57,6 +57,7 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
         model: DEFAULT_SPACE_MODEL.to_string(),
         use_default_model: true,
         account_alias: None,
+        harness: "crab".to_string(),
         skills: vec!["starter".to_string()],
         projects: Vec::new(),
         delegates: Vec::new(),

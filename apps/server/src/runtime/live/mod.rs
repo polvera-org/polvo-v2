@@ -1,6 +1,6 @@
-mod context;
+pub(crate) mod context;
 pub(super) mod prompt;
-mod sandbox;
+pub(crate) mod sandbox;
 mod session;
 
 use std::collections::{HashMap, HashSet};
@@ -216,6 +216,14 @@ impl LiveRuntime {
 
     pub fn session_store(&self) -> &Arc<FileSessionStore> {
         &self.store
+    }
+
+    pub fn network_policy(&self) -> &NetworkPolicy {
+        &self.network_policy
+    }
+
+    pub fn services(&self) -> Option<&LiveRuntimeServices> {
+        self.services.as_ref()
     }
 
     async fn resolve_llm(

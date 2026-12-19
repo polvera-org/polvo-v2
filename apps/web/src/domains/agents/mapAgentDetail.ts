@@ -17,6 +17,7 @@ export function mapAgentDetail(detail: AgentDetail): Agent {
     soul: detail.soul ?? '',
     profileId: detail.profile_id,
     account: detail.account_alias,
+    harness: detail.harness ?? 'crab',
     status: 'idle',
   }
 }
@@ -51,6 +52,7 @@ export function agentPatchFromDraft(agent: Agent): Record<string, unknown> {
     avatar: agent.avatar ?? null,
     model: agent.model,
     use_default_model: agent.useDefault ?? false,
+    harness: agent.harness ?? 'crab',
     skills: agent.skills ?? [],
     credential_aliases: agent.credentials ?? [],
     soul: agent.soul,

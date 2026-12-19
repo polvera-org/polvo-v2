@@ -31,6 +31,22 @@ export function AgentEditorModelSection({
           Manage providers <ArrowUpRightIcon />
         </button>
       </div>
+      <label className="pref-field">
+        Harness
+        <select
+          value={draft.harness ?? 'crab'}
+          onChange={(e) =>
+            patch({
+              harness: e.target.value,
+              handoff: (agent.harness ?? 'crab') === e.target.value ? agent.handoff : Date.now(),
+            })
+          }
+        >
+          <option value="crab">Crab</option>
+          <option value="claude">Claude Code</option>
+          <option value="antigravity">Antigravity</option>
+        </select>
+      </label>
       <ModelPicker
         scope="agent"
         allowDefault
@@ -49,6 +65,12 @@ export function AgentEditorModelSection({
       {draft.handoff !== agent.handoff && (
         <p className="pref-warning">
           Saving switches all of {agent.name}’s conversations to a summary. Some context may be lost.
+        </p>
+      )}
+      {(draft.harness ?? 'crab') !== 'crab' && (
+        <p className="pref-note">
+          Vendor harnesses run inside the sandbox. The pinned adapter must be installed in the guest
+          before a turn can start.
         </p>
       )}
     </section>

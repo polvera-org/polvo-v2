@@ -8,6 +8,7 @@ export type Agent = {
   skills?: string[]
   credentials?: string[]
   account?: string
+  harness?: string
   useDefault?: boolean
   handoff?: number
   id: string
