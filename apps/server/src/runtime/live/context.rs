@@ -1,0 +1,291 @@
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use sandcrab_sdk::MountMode;
+use serde_json::json;
+
+use crate::broker::build_git_credential_helper_script;
+use crate::runtime::TurnRequest;
+use crate::runtime::live::{LiveRuntimeServices, sandbox};
+use crate::spaces::snapshot::build_launch_snapshot;
+
+pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Polvo, a helpful engineering assistant operating inside an isolated sandbox. \
+Your writable workspace directory is /workspace/project. \
+/workspace/fixture (when mounted) is read-only. \
+Use the sandbox tools carefully and report exact results.";
+
+pub struct PreparedSpaceTurn {
+    pub system_prompt: String,
+    pub default_cwd: String,
+    pub mounts: Vec<sandbox::MountEntry>,
+    pub space_root: Option<PathBuf>,
+    pub chosen_model: String,
+    pub chosen_alias: Option<String>,
+    pub attach_caller_tools: bool,
+    pub git_helper_dir: Option<PathBuf>,
+}
+
+pub async fn prepare_space_turn(
+    svc: Option<&LiveRuntimeServices>,
+    req: &TurnRequest,
+    default_model: &str,
+) -> PreparedSpaceTurn {
+    let mut out = PreparedSpaceTurn {
+        system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
+        default_cwd: "/workspace/project".to_string(),
+        mounts: Vec::new(),
+        space_root: None,
+        chosen_model: default_model.to_string(),
+        chosen_alias: None,
+        attach_caller_tools: false,
+        git_helper_dir: None,
+    };
+
+    let Some(svc) = svc else {
+        add_fallback_mounts(&mut out.mounts, req);
+        return out;
+    };
+    let Ok(Some(space_rec)) = svc.storage.get_space(&req.space_id) else {
+        add_fallback_mounts(&mut out.mounts, req);
+        return out;
+    };
+    if space_rec.root_path.is_empty() {
+        add_fallback_mounts(&mut out.mounts, req);
+        return out;
+    }
+
+    let root = PathBuf::from(&space_rec.root_path);
+    let bindings: HashMap<String, PathBuf> = svc
+        .storage
+        .list_project_bindings(&req.space_id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_pid, alias, local_path, _kind)| (alias, PathBuf::from(local_path)))
+        .collect();
+
+    let all_creds = svc
+        .storage
+        .list_service_credential_secrets(&req.space_id)
+        .unwrap_or_default();
+    let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.0.clone()).collect();
+
+    let Ok(snap) = build_launch_snapshot(&root, &req.space_id, &req.agent_id, &bindings, &bound_aliases)
+    else {
+        add_fallback_mounts(&mut out.mounts, req);
+        return out;
+    };
+
+    out.space_root = Some(root.clone());
+    out.attach_caller_tools = true;
+    if !snap.agent.model.trim().is_empty() {
+        out.chosen_model = snap.agent.model.clone();
+    }
+    if let Some(alias) = snap.agent.account_alias.as_deref()
+        && !alias.trim().is_empty()
+    {
+        out.chosen_alias = Some(alias.to_string());
+    }
+
+    let memory_text = std::fs::read_to_string(&snap.memory_md).unwrap_or_default();
+    out.system_prompt = compose_space_system_prompt(&snap.agent.soul, &memory_text);
+
+    for proj in &snap.projects {
+        if proj.host_path.is_dir() {
+            out.mounts.push(sandbox::MountEntry {
+                host_path: proj.host_path.clone(),
+                guest_path: PathBuf::from(format!("/workspace/projects/{}", proj.alias)),
+                mode: MountMode::ReadWrite,
+            });
+            if out.default_cwd == "/workspace/project" {
+                out.default_cwd = format!("/workspace/projects/{}", proj.alias);
+            }
+        }
+    }
+    for skill in &snap.skills {
+        if skill.host_dir.exists() {
+            out.mounts.push(sandbox::MountEntry {
+                host_path: skill.host_dir.clone(),
+                guest_path: PathBuf::from(format!("/workspace/skills/{}", skill.skill_id)),
+                mode: MountMode::ReadOnly,
+            });
+        }
+    }
+    if snap.wiki_dir.is_dir() {
+        out.mounts.push(sandbox::MountEntry {
+            host_path: snap.wiki_dir.clone(),
+            guest_path: PathBuf::from("/workspace/wiki"),
+            mode: MountMode::ReadWrite,
+        });
+        if out.default_cwd == "/workspace/project" {
+            out.default_cwd = "/workspace/wiki".to_string();
+        }
+    }
+
+    mint_assigned_broker_handles(svc, req, &snap.agent.credential_aliases, all_creds, &mut out.system_prompt).await;
+    out.git_helper_dir = stage_space_git_helper(svc, req).await;
+
+    if out.mounts.is_empty() {
+        add_fallback_mounts(&mut out.mounts, req);
+    }
+    out
+}
+
+fn add_fallback_mounts(mounts: &mut Vec<sandbox::MountEntry>, req: &TurnRequest) {
+    mounts.push(sandbox::MountEntry {
+        host_path: PathBuf::from(&req.project_dir),
+        guest_path: PathBuf::from("/workspace/project"),
+        mode: MountMode::ReadWrite,
+    });
+    mounts.push(sandbox::MountEntry {
+        host_path: PathBuf::from(&req.readonly_dir),
+        guest_path: PathBuf::from("/workspace/fixture"),
+        mode: MountMode::ReadOnly,
+    });
+}
+
+async fn mint_assigned_broker_handles(
+    svc: &LiveRuntimeServices,
+    req: &TurnRequest,
+    assigned_aliases: &[String],
+    all_creds: Vec<(String, String, String, String, String)>,
+    system_prompt: &mut String,
+) {
+    let Some(broker) = &svc.broker else { return };
+    if assigned_aliases.is_empty() {
+        return;
+    }
+    let mut lines = Vec::new();
+    for (alias, origin, scheme, header_name, enc_secret) in all_creds {
+        if assigned_aliases.contains(&alias)
+            && let Ok(secret) = svc.secrets.decrypt(&enc_secret)
+            && let Ok(handle) = broker
+                .mint_handle(
+                    &req.space_id,
+                    &req.agent_id,
+                    &req.run_id,
+                    &alias,
+                    &origin,
+                    &scheme,
+                    &header_name,
+                    secret,
+                    Duration::from_secs(3600),
+                )
+                .await
+        {
+            lines.push(format!(
+                "- `{alias}` ({origin}): http://host.docker.internal:{}/{handle}",
+                broker.port()
+            ));
+        }
+    }
+    if !lines.is_empty() {
+        system_prompt.push_str("\n\nAssigned service credential broker endpoints (never expect raw keys in env):\n");
+        system_prompt.push_str(&lines.join("\n"));
+    }
+}
+
+async fn stage_space_git_helper(svc: &LiveRuntimeServices, req: &TurnRequest) -> Option<PathBuf> {
+    let broker = svc.broker.as_ref()?;
+    let (host, user, enc_tok) = svc
+        .storage
+        .get_space_git_auth_secret(&req.space_id)
+        .ok()??;
+    let tok = svc.secrets.decrypt(&enc_tok).ok()?;
+    let origin = format!("https://{host}");
+    let handle = broker
+        .mint_handle(
+            &req.space_id,
+            &req.agent_id,
+            &req.run_id,
+            "__space_git__",
+            &origin,
+            "basic",
+            "Authorization",
+            format!("{user}:{tok}"),
+            Duration::from_secs(3600),
+        )
+        .await
+        .ok()?;
+    let helper_dir = std::env::temp_dir().join(format!("polvo-git-{}", req.run_id));
+    std::fs::create_dir_all(&helper_dir).ok()?;
+    let script = build_git_credential_helper_script(&host, broker.port(), &handle);
+    let script_path = helper_dir.join("git-credential-polvo");
+    std::fs::write(&script_path, script).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700));
+    }
+    Some(helper_dir)
+}
+
+fn compose_space_system_prompt(soul_md: &str, memory_md: &str) -> String {
+    let mut prompt = String::from(
+        "You operate inside an isolated Polvo sandbox. \
+Assigned projects are mounted read/write under /workspace/projects/<alias>, \
+assigned skills are read-only under /workspace/skills/<name>, and shared wiki is read/write under /workspace/wiki. \
+Use write_memory for personal memory updates, create_skill to author a new self-assigned skill, and wiki_search/wiki_read for shared wiki retrieval.",
+    );
+    if !soul_md.trim().is_empty() {
+        prompt.push_str("\n\n## Identity (SOUL.md)\n");
+        prompt.push_str(soul_md.trim());
+    }
+    if !memory_md.trim().is_empty() {
+        prompt.push_str("\n\n## Memory Index (MEMORY.md)\n");
+        prompt.push_str(memory_md.trim());
+    }
+    prompt
+}
+
+pub fn polvo_caller_tool_defs() -> Vec<serde_json::Value> {
+    vec![
+        json!({
+            "name": "write_memory",
+            "description": "Write or update the agent's own MEMORY.md or memory/<note>.md directly without approval.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "MEMORY.md or memory/<name>.md" },
+                    "content": { "type": "string" }
+                },
+                "required": ["content"]
+            }
+        }),
+        json!({
+            "name": "create_skill",
+            "description": "Create a new SKILL.md and self-assign it to this agent only (overwrites rejected).",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "content": { "type": "string" }
+                },
+                "required": ["name", "content"]
+            }
+        }),
+        json!({
+            "name": "wiki_search",
+            "description": "Search the space's shared Markdown wiki.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer" }
+                },
+                "required": ["query"]
+            }
+        }),
+        json!({
+            "name": "wiki_read",
+            "description": "Read a shared wiki note by relative path (e.g. index.md).",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" }
+                },
+                "required": ["path"]
+            }
+        }),
+    ]
+}

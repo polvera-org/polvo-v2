@@ -314,21 +314,3 @@ pub async fn delete_space_git_auth_handler(
     )
         .into_response()
 }
-
-pub async fn get_space_usage_handler(
-    State(state): State<AppState>,
-    AxumPath(space_id): AxumPath<String>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
-        return resp;
-    }
-    match state.storage.get_space_usage_summary(&space_id) {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(e) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new("internal_error", e.to_string(), RetryPolicy::Safe),
-        ),
-    }
-}

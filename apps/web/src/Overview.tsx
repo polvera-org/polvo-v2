@@ -1,3 +1,4 @@
+import { useContext, useEffect, useState } from 'react'
 import {
   ArrowUpRightIcon,
   LightningIcon,
@@ -7,6 +8,8 @@ import {
 } from '@phosphor-icons/react'
 import type { Agent, Item } from './model'
 import { Avatar } from './Avatar'
+import { LiveBackendContext } from './LiveChatPane'
+import { getSpaceUsage, type SpaceUsageSummaryResponse } from './api'
 import './overview.css'
 
 export function Overview({
@@ -22,10 +25,34 @@ export function Overview({
   fee: number
   demo: boolean
 }) {
+  const live = useContext(LiveBackendContext)
+  const [liveUsage, setLiveUsage] = useState<SpaceUsageSummaryResponse | null>(null)
+
+  useEffect(() => {
+    if (live.status !== 'authed' || !live.space) {
+      setLiveUsage(null)
+      return
+    }
+    let cancelled = false
+    void getSpaceUsage(live.space.id)
+      .then((res) => {
+        if (!cancelled) setLiveUsage(res)
+      })
+      .catch(() => {
+        if (!cancelled) setLiveUsage(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [live.status, live.space])
+
   const active = agents.filter((agent) => agent.status === 'working')
   const waiting = agents.filter((agent) => agent.status === 'attention').length
-  const tokens = demo ? 128_450 : 0
-  const charges = demo ? 4.25 : 0
+  const inputTokens = liveUsage ? liveUsage.total_input_tokens : demo ? 96_200 : 0
+  const outputTokens = liveUsage ? liveUsage.total_output_tokens : demo ? 32_300 : 0
+  const tokens = liveUsage ? inputTokens + outputTokens : demo ? 128_450 : 0
+  const charges = liveUsage ? liveUsage.total_reported_cost_nanousd / 1_000_000_000 : demo ? 4.25 : 0
+  const effectiveFee = liveUsage ? liveUsage.monthly_subscription_cents / 100 : fee
   const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   return (
     <main className="overview">
@@ -50,10 +77,10 @@ export function Overview({
           <strong>{tokens.toLocaleString()}</strong>
           <div className="overview-breakdown">
             <span>
-              Input <b>{demo ? '96.2k' : '0'}</b>
+              Input <b>{liveUsage ? inputTokens.toLocaleString() : demo ? '96.2k' : '0'}</b>
             </span>
             <span>
-              Output <b>{demo ? '32.3k' : '0'}</b>
+              Output <b>{liveUsage ? outputTokens.toLocaleString() : demo ? '32.3k' : '0'}</b>
             </span>
             <span>
               Cache <b>—</b>
@@ -68,7 +95,7 @@ export function Overview({
               <CoinsIcon size={17} weight="duotone" />
             </span>
           </div>
-          <strong>${(fee + charges).toFixed(2)}</strong>
+          <strong>${(effectiveFee + charges).toFixed(2)}</strong>
           <div className="overview-spend">
             <span>
               <i className="spend-dot api-dot" />
@@ -76,7 +103,7 @@ export function Overview({
             </span>
             <span>
               <i className="spend-dot fee-dot" />
-              Subscription fees <b>${fee.toFixed(2)}</b>
+              Subscription fees <b>${effectiveFee.toFixed(2)}</b>
             </span>
           </div>
           <div className="overview-card-note">Reported charges + configured fees · USD</div>

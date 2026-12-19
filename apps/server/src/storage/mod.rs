@@ -318,6 +318,13 @@ impl Storage {
         self.inner.delete_provider_account(id)
     }
 
+    pub fn get_provider_account_secret(
+        &self,
+        alias: Option<&str>,
+    ) -> Result<Option<(String, String, String)>> {
+        self.inner.get_provider_account_secret(alias)
+    }
+
     pub fn upsert_service_credential(
         &self,
         space_id: &str,
@@ -345,6 +352,13 @@ impl Storage {
         self.inner.delete_service_credential(space_id, id)
     }
 
+    pub fn list_service_credential_secrets(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<(String, String, String, String, String)>> {
+        self.inner.list_service_credential_secrets(space_id)
+    }
+
     pub fn upsert_space_git_auth(
         &self,
         space_id: &str,
@@ -362,6 +376,13 @@ impl Storage {
 
     pub fn delete_space_git_auth(&self, space_id: &str) -> Result<bool> {
         self.inner.delete_space_git_auth(space_id)
+    }
+
+    pub fn get_space_git_auth_secret(
+        &self,
+        space_id: &str,
+    ) -> Result<Option<(String, String, String)>> {
+        self.inner.get_space_git_auth_secret(space_id)
     }
 
     // ---- Usage operations ----

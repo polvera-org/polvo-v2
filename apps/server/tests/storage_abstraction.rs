@@ -76,8 +76,39 @@ fn rusqlite_is_confined_to_sqlite_backend_and_disposable_wiki_index() {
     visit_rs_files(&src_root, &src_root, &mut offenders);
     assert!(
         offenders.is_empty(),
-        "rusqlite must stay confined to src/storage/sqlite.rs and src/wiki/index.rs, found in: {offenders:?}"
+        "rusqlite must stay confined to src/storage/sqlite/ and src/wiki/index.rs, found in: {offenders:?}"
     );
+}
+
+#[test]
+fn every_server_source_file_respects_500_line_ceiling() {
+    let src_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut oversized = Vec::new();
+    check_line_limit(&src_root, &src_root, 500, &mut oversized);
+    assert!(
+        oversized.is_empty(),
+        "Source files exceeding 500 lines must be decomposed by domain: {oversized:?}"
+    );
+}
+
+fn check_line_limit(root: &Path, dir: &Path, max_lines: usize, oversized: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_dir() {
+            check_line_limit(root, &path, max_lines, oversized);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let count = std::fs::read_to_string(&path).unwrap().lines().count();
+            if count > max_lines {
+                oversized.push(format!("{rel} ({count} lines)"));
+            }
+        }
+    }
 }
 
 fn visit_rs_files(root: &Path, dir: &Path, offenders: &mut Vec<String>) {
@@ -92,7 +123,7 @@ fn visit_rs_files(root: &Path, dir: &Path, offenders: &mut Vec<String>) {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if rel == "storage/sqlite.rs" || rel == "wiki/index.rs" {
+            if rel.starts_with("storage/sqlite/") || rel == "wiki/index.rs" {
                 continue;
             }
             let contents = std::fs::read_to_string(&path).unwrap();

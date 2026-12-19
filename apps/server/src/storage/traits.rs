@@ -245,6 +245,12 @@ pub trait CredentialStore: Send + Sync {
 
     fn delete_provider_account(&self, id: &str) -> Result<bool>;
 
+    /// Resolve an encrypted provider account secret by optional alias (or first available account).
+    fn get_provider_account_secret(
+        &self,
+        alias: Option<&str>,
+    ) -> Result<Option<(String, String, String)>>;
+
     fn upsert_service_credential(
         &self,
         space_id: &str,
@@ -259,6 +265,12 @@ pub trait CredentialStore: Send + Sync {
 
     fn delete_service_credential(&self, space_id: &str, id: &str) -> Result<Option<String>>;
 
+    /// Return `(alias, upstream_origin, scheme, header_name, encrypted_secret)` for broker minting.
+    fn list_service_credential_secrets(
+        &self,
+        space_id: &str,
+    ) -> Result<Vec<(String, String, String, String, String)>>;
+
     fn upsert_space_git_auth(
         &self,
         space_id: &str,
@@ -270,6 +282,12 @@ pub trait CredentialStore: Send + Sync {
     fn get_space_git_auth(&self, space_id: &str) -> Result<SpaceGitAuthInfo>;
 
     fn delete_space_git_auth(&self, space_id: &str) -> Result<bool>;
+
+    /// Return `(provider_host, username, encrypted_token)` for sandbox Git credential helper setup.
+    fn get_space_git_auth_secret(
+        &self,
+        space_id: &str,
+    ) -> Result<Option<(String, String, String)>>;
 }
 
 /// Billing-deduplicated token & cost usage persistence.

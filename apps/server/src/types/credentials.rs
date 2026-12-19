@@ -1,0 +1,106 @@
+use serde::{Deserialize, Serialize};
+
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderAccountInfo {
+    pub id: String,
+    pub provider: String,
+    pub alias: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_space_id: Option<String>,
+    pub monthly_fee_cents: i64,
+    pub currency: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_month: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpsertProviderAccountRequest {
+    pub provider: String,
+    pub alias: String,
+    pub secret: String,
+    #[serde(default)]
+    pub billing_space_id: Option<String>,
+    #[serde(default)]
+    pub monthly_fee_cents: i64,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub billing_month: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ServiceCredentialInfo {
+    pub id: String,
+    pub space_id: String,
+    pub alias: String,
+    pub upstream_origin: String,
+    pub scheme: String,
+    pub header_name: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpsertServiceCredentialRequest {
+    pub alias: String,
+    pub upstream_origin: String,
+    pub scheme: String, // "bearer" | "api_key_header" | "basic"
+    #[serde(default)]
+    pub header_name: Option<String>,
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpaceGitAuthInfo {
+    pub space_id: String,
+    pub connected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpsertSpaceGitAuthRequest {
+    pub provider_host: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UsageRecord {
+    pub dedupe_key: String,
+    pub space_id: String,
+    pub agent_id: String,
+    pub thread_id: String,
+    pub run_id: String,
+    pub provider: String,
+    pub account_alias: String,
+    pub served_model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_nanousd: Option<i64>,
+    pub cost_provenance: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpaceUsageSummaryResponse {
+    pub v: u32,
+    pub space_id: String,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_reported_cost_nanousd: i64,
+    pub monthly_subscription_cents: i64,
+    pub active_runs: usize,
+    pub records: Vec<UsageRecord>,
+}

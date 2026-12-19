@@ -17,6 +17,9 @@ import { Avatar } from './Avatar'
 import { Identity } from './Identity'
 import { ModelContext, ModelPicker, sessionMode, type Account, type Selection } from './Models'
 import { Credentials, ServiceEditor, type Service } from './Credentials'
+import { LiveBackendContext } from './LiveChatPane'
+import { LiveCredentialsPanel } from './LiveCredentialsPanel'
+import { LiveSpaceGitPanel } from './LiveSpaceGitPanel'
 import { Skills, SkillEditor, listSkills, skillText, type Skill } from './Skills'
 import { Grants, MarkdownEditor, Sheet } from './Preferences'
 import { SearchSelect } from './SearchSelect'
@@ -77,6 +80,7 @@ export function Settings(props: Props) {
   } = props
   const [name, setName] = useState(space)
   const { defaultModel } = useContext(ModelContext)
+  const live = useContext(LiveBackendContext)
   const agent = agents.find((a) => a.id === selected) ?? agents[0]
   const skills = useMemo(() => listSkills(files), [files])
   function assign(kind: 'skills' | 'credentials', id: string, ids: string[]) {
@@ -172,11 +176,15 @@ export function Settings(props: Props) {
                 doesn’t access your files.
               </p>
               <h3>Git integration</h3>
-              <p>
-                Not connected. Git runs inside the sandbox, outside the service proxy. Agents can use the
-                full authority of the configured Git identity, including pushing and merging. No Git
-                credentials are collected here.
-              </p>
+              {live.status === 'authed' && live.space ? (
+                <LiveSpaceGitPanel spaceId={live.space.id} />
+              ) : (
+                <p>
+                  Not connected. Git runs inside the sandbox, outside the service proxy. Agents can use the
+                  full authority of the configured Git identity, including pushing and merging. No Git
+                  credentials are collected here.
+                </p>
+              )}
             </>
           )}
           {section === 'Agents' && (
@@ -225,13 +233,18 @@ export function Settings(props: Props) {
           )}
           {section === 'Skills' && <Skills {...{ agents, skills, files, saveSkill, open }} />}
           {section === 'Credentials' && (
-            <Credentials
-              {...{ agents, services, current, saveService, setAccounts }}
-              removeService={(s) => {
-                setServices(services.filter((v) => v.id !== s.id))
-                assign('credentials', s.id, [])
-              }}
-            />
+            <>
+              {live.status === 'authed' && live.space && (
+                <LiveCredentialsPanel spaceId={live.space.id} />
+              )}
+              <Credentials
+                {...{ agents, services, current, saveService, setAccounts }}
+                removeService={(s) => {
+                  setServices(services.filter((v) => v.id !== s.id))
+                  assign('credentials', s.id, [])
+                }}
+              />
+            </>
           )}
           {section === 'Appearance' && (
             <>

@@ -164,23 +164,31 @@ async fn serve(args: ServeArgs) -> Result<()> {
         info!(space_id = %space.id, name = %space.name, thread_id = %thread_id, "dev space ready");
     }
 
+    let hub = EventHub::new();
+    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
+    let secrets = SecretStore::open_or_create(&data_dir)?;
+    let broker = CredentialBroker::start().await.ok();
+
     let (runtime, runtime_mode): (Arc<dyn Runtime>, String) = match args.runtime {
         RuntimeKind::Scripted => (
             Arc::new(ScriptedRuntime::new(args.scripted_delay_ms)),
             "scripted".to_string(),
         ),
         RuntimeKind::Live => {
-            let cfg = LiveRuntimeConfig::from_env(data_dir.clone(), allowed_mounts)?;
-            let live = LiveRuntime::new(cfg)?;
+            let cfg = LiveRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
+            let live = LiveRuntime::new(cfg)?.with_services(
+                polvo::runtime::live::LiveRuntimeServices {
+                    storage: storage.clone(),
+                    secrets: secrets.clone(),
+                    broker: broker.clone(),
+                    wiki_index: wiki_index.clone(),
+                },
+            );
             info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
             (Arc::new(live), "live".to_string())
         }
     };
 
-    let hub = EventHub::new();
-    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-    let secrets = SecretStore::open_or_create(&data_dir)?;
-    let broker = CredentialBroker::start().await.ok();
     let state = AppState {
         storage,
         auth,

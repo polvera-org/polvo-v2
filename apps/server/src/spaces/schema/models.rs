@@ -1,0 +1,134 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::types::{AgentDetail, DiagnosticItem};
+
+pub const SPACE_SCHEMA_VERSION: u32 = 1;
+pub const DEFAULT_SPACE_MODEL: &str = "subq-savant-latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpaceYaml {
+    pub version: u32,
+    pub id: String,
+    pub title: String,
+    pub main_agent: String,
+    #[serde(default = "default_model")]
+    pub default_model: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
+}
+
+fn default_model() -> String {
+    DEFAULT_SPACE_MODEL.to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AgentYaml {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_role")]
+    pub role: String,
+    #[serde(default = "default_color")]
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default = "default_model")]
+    pub model: String,
+    #[serde(default = "default_true")]
+    pub use_default_model: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_alias: Option<String>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub projects: Vec<String>,
+    #[serde(default)]
+    pub delegates: Vec<String>,
+    #[serde(default)]
+    pub credential_aliases: Vec<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
+}
+
+fn default_role() -> String {
+    "Specialist".to_string()
+}
+
+fn default_color() -> String {
+    "#48cae4".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProjectYaml {
+    pub id: String,
+    pub alias: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_url: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BootstrapResult {
+    pub space_yaml: SpaceYaml,
+    pub initial_commit: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadedSpace {
+    pub space_yaml: SpaceYaml,
+    pub agents: Vec<AgentDetail>,
+    pub projects: Vec<ProjectYaml>,
+    pub repairs: Vec<String>,
+    pub diagnostics: Vec<DiagnosticItem>,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
+}
+
+pub fn slugify_id(input: &str) -> String {
+    let mut out = String::new();
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if (ch == '-' || ch == '_' || ch == ' ') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        format!("item-{}", &Uuid::new_v4().simple().to_string()[..6])
+    } else {
+        trimmed
+    }
+}
+
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let tmp_name = format!(".{file_name}.{}.tmp", Uuid::new_v4().simple());
+    let tmp_path = path.with_file_name(tmp_name);
+    std::fs::write(&tmp_path, bytes)?;
+    std::fs::rename(&tmp_path, path)?;
+    Ok(())
+}

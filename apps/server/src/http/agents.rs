@@ -1,0 +1,218 @@
+use axum::extract::{Path as AxumPath, State};
+use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+
+use crate::http::helpers::{load_space_root, map_fs_error};
+use crate::http::{AppState, authenticate, error_response};
+use crate::spaces::fs::SpaceFsError;
+use crate::spaces::git::checkpoint_space;
+use crate::spaces::schema::{
+    AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
+    stage_and_publish_agent,
+};
+use crate::types::{
+    API_VERSION, ApiErrorEnvelope, CreateAgentRequest, RetryPolicy, UpdateAgentRequest,
+};
+
+pub async fn create_agent_handler(
+    State(state): State<AppState>,
+    AxumPath(space_id): AxumPath<String>,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<CreateAgentRequest>,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    let root = match load_space_root(&state, &space_id) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+
+    let agent = match stage_and_publish_agent(&root, &space_id, &req) {
+        Ok(a) => a,
+        Err(e) => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                ApiErrorEnvelope::new(
+                    "create_agent_failed",
+                    e.to_string(),
+                    RetryPolicy::AfterChange,
+                ),
+            );
+        }
+    };
+
+    let _ = state
+        .storage
+        .sync_space_agents(&space_id, &[(agent.id.clone(), agent.name.clone())]);
+    let agent_rel = format!("agents/{}", agent.id);
+    let _ = checkpoint_space(
+        &root,
+        "user",
+        &format!("Add agent {}", agent.name),
+        Some(&[agent_rel.as_str()]),
+    );
+
+    (StatusCode::OK, Json(agent)).into_response()
+}
+
+fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
+    if let Some(v) = req.name {
+        if !v.trim().is_empty() {
+            ay.name = v.trim().to_string();
+        }
+    }
+    if let Some(v) = req.role {
+        ay.role = v;
+    }
+    if let Some(v) = req.color {
+        ay.color = v;
+    }
+    if let Some(v) = req.shape {
+        ay.shape = v;
+    }
+    if let Some(v) = req.avatar {
+        ay.avatar = v;
+    }
+    if let Some(v) = req.model {
+        ay.model = v;
+    }
+    if let Some(v) = req.use_default_model {
+        ay.use_default_model = v;
+    }
+    if let Some(v) = req.account_alias {
+        ay.account_alias = v;
+    }
+    if let Some(v) = req.skills {
+        ay.skills = v;
+    }
+    if let Some(v) = req.projects {
+        ay.projects = v;
+    }
+    if let Some(v) = req.delegates {
+        ay.delegates = v;
+    }
+    if let Some(v) = req.credential_aliases {
+        ay.credential_aliases = v;
+    }
+}
+
+pub async fn update_agent_handler(
+    State(state): State<AppState>,
+    AxumPath((space_id, agent_id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+    Json(req): Json<UpdateAgentRequest>,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    let root = match load_space_root(&state, &space_id) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+
+    let agent_dir = root.join("agents").join(&agent_id);
+    let yaml_path = agent_dir.join("agent.yaml");
+    let soul_path = agent_dir.join("SOUL.md");
+    if !yaml_path.is_file() {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            ApiErrorEnvelope::new("agent_not_found", "Agent not found in space", RetryPolicy::Never),
+        );
+    }
+
+    let yaml_bytes = match std::fs::read(&yaml_path) {
+        Ok(b) => b,
+        Err(e) => return map_fs_error(SpaceFsError::Io(e)),
+    };
+    let current_yaml_rev = sha256_hex(&yaml_bytes);
+    if let Some(exp) = &req.expected_yaml_revision {
+        if exp != &current_yaml_rev {
+            return map_fs_error(SpaceFsError::RevisionConflict {
+                current_revision: current_yaml_rev,
+                current_text: Some(String::from_utf8_lossy(&yaml_bytes).to_string()),
+            });
+        }
+    }
+
+    if let Some(new_soul) = &req.soul {
+        let current_soul_bytes = std::fs::read(&soul_path).unwrap_or_default();
+        let current_soul_rev = sha256_hex(&current_soul_bytes);
+        if let Some(exp) = &req.expected_soul_revision {
+            if exp != &current_soul_rev {
+                return map_fs_error(SpaceFsError::RevisionConflict {
+                    current_revision: current_soul_rev,
+                    current_text: Some(String::from_utf8_lossy(&current_soul_bytes).to_string()),
+                });
+            }
+        }
+        if let Err(e) = atomic_write(&soul_path, new_soul.as_bytes()) {
+            return map_fs_error(SpaceFsError::Io(e));
+        }
+    }
+
+    let mut ay: AgentYaml = match serde_yaml::from_slice(&yaml_bytes) {
+        Ok(a) => a,
+        Err(e) => return map_fs_error(SpaceFsError::InvalidConfig(e.to_string())),
+    };
+    apply_agent_yaml_patch(&mut ay, req);
+
+    let out_yaml = match serde_yaml::to_string(&ay) {
+        Ok(s) => s,
+        Err(e) => return map_fs_error(SpaceFsError::InvalidConfig(e.to_string())),
+    };
+    if let Err(e) = atomic_write(&yaml_path, out_yaml.as_bytes()) {
+        return map_fs_error(SpaceFsError::Io(e));
+    }
+
+    let agent_rel = format!("agents/{agent_id}");
+    let _ = checkpoint_space(
+        &root,
+        "user",
+        &format!("Update agent {}", ay.name),
+        Some(&[agent_rel.as_str()]),
+    );
+
+    match load_and_validate_space(&root, &space_id) {
+        Ok(loaded) => match loaded.agents.into_iter().find(|a| a.id == agent_id) {
+            Some(detail) => (StatusCode::OK, Json(detail)).into_response(),
+            None => error_response(
+                StatusCode::NOT_FOUND,
+                ApiErrorEnvelope::new("agent_not_found", "Agent not found", RetryPolicy::Never),
+            ),
+        },
+        Err(e) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorEnvelope::new("internal_error", e.to_string(), RetryPolicy::Safe),
+        ),
+    }
+}
+
+pub async fn delete_agent_handler(
+    State(state): State<AppState>,
+    AxumPath((space_id, agent_id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
+        return resp;
+    }
+    let root = match load_space_root(&state, &space_id) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+
+    if let Err(err) = delete_agent_dir(&root, &agent_id) {
+        return map_fs_error(err);
+    }
+
+    let _ = checkpoint_space(&root, "user", &format!("Remove agent {agent_id}"), None);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "v": API_VERSION, "deleted": agent_id })),
+    )
+        .into_response()
+}
