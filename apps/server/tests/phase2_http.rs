@@ -36,12 +36,15 @@ impl Harness {
         let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
         let hub = EventHub::new();
         let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
+        let secrets = polvo::broker::SecretStore::open_or_create(&data_dir).unwrap();
         let state = AppState {
             storage,
             auth,
             hub,
             runtime: Arc::new(ScriptedRuntime::new(10)),
             wiki_index,
+            secrets,
+            broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
             web_dist_dir: tmp.path().join("dist"),

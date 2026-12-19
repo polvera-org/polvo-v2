@@ -6,9 +6,11 @@ use async_trait::async_trait;
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
 
-use crate::types::{RunError, RunOutcome};
+use crate::types::{RunError, RunOutcome, UsageRecord};
 
 pub mod live;
+pub mod providers;
+pub mod tools;
 pub use live::{LiveRuntime, LiveRuntimeConfig};
 
 #[derive(Debug, Clone)]
@@ -53,6 +55,7 @@ pub enum RuntimeEvent {
         input_tokens: u64,
         output_tokens: u64,
     },
+    UsageRecorded(UsageRecord),
     NativeSessionUpdated {
         native_session_id: String,
     },
@@ -216,6 +219,26 @@ impl Runtime for ScriptedRuntime {
                 input_tokens: 42,
                 output_tokens: 24,
             })
+            .await;
+        let _ = sink
+            .send(RuntimeEvent::UsageRecorded(UsageRecord {
+                dedupe_key: format!("{}:resp:1", req.run_id),
+                space_id: req.space_id.clone(),
+                agent_id: req.agent_id.clone(),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                provider: "scripted".to_string(),
+                account_alias: "scripted".to_string(),
+                served_model: "scripted-v1".to_string(),
+                input_tokens: 42,
+                output_tokens: 24,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                cost_nanousd: Some(0),
+                cost_provenance: "reported".to_string(),
+                created_at: chrono::Utc::now()
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            }))
             .await;
 
         let session_id = req

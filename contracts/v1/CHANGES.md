@@ -25,3 +25,10 @@
 - `GET /api/v1/spaces/{space_id}/wiki/search?q=...` — offline FTS5 / `qmd` search returning ranked snippets, paths, and heading anchors.
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
 - `POST /api/v1/spaces/{space_id}/wiki/reindex` — trigger single-writer wiki index rebuild.
+
+## Phase 4 Additions (Provider Accounts, Service Credentials, Space Git Auth, Usage Dedupe)
+
+- `GET /api/v1/credentials/providers` / `POST /api/v1/credentials/providers` / `DELETE /api/v1/credentials/providers/{id}` — manage encrypted reusable AI provider accounts (raw secret values are NEVER returned to React).
+- `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space proxied service credentials; deleting immediately revokes active broker handles.
+- `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); delete revokes immediately.
+- `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).

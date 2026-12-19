@@ -1,4 +1,5 @@
 pub mod phase2;
+pub mod phase4;
 
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::auth::{AuthService, generate_session_token, sha256_hex};
+use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
 use crate::runtime::{Runtime, TurnRequest};
 use crate::spaces::spawn_runtime_turn;
@@ -42,6 +44,8 @@ pub struct AppState {
     pub hub: EventHub,
     pub runtime: Arc<dyn Runtime>,
     pub wiki_index: WikiIndexManager,
+    pub secrets: SecretStore,
+    pub broker: Option<CredentialBroker>,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
     pub web_dist_dir: PathBuf,
@@ -118,6 +122,34 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/wiki/reindex",
             post(phase2::wiki_reindex_handler),
+        )
+        .route(
+            "/api/v1/credentials/providers",
+            get(phase4::list_provider_accounts_handler)
+                .post(phase4::upsert_provider_account_handler),
+        )
+        .route(
+            "/api/v1/credentials/providers/{id}",
+            delete(phase4::delete_provider_account_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/credentials/services",
+            get(phase4::list_service_credentials_handler)
+                .post(phase4::upsert_service_credential_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/credentials/services/{id}",
+            delete(phase4::delete_service_credential_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/git-auth",
+            get(phase4::get_space_git_auth_handler)
+                .put(phase4::upsert_space_git_auth_handler)
+                .delete(phase4::delete_space_git_auth_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/usage",
+            get(phase4::get_space_usage_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/commands",

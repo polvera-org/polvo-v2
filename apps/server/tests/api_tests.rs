@@ -56,12 +56,15 @@ impl TestHarness {
 
         let hub = EventHub::new();
         let wiki_index = polvo::wiki::WikiIndexManager::new(dir.path().join("wiki-index"));
+        let secrets = polvo::broker::SecretStore::open_or_create(dir.path()).expect("secrets");
         let state = AppState {
             storage: storage.clone(),
             auth,
             hub,
             runtime: Arc::new(ScriptedRuntime::new(delay_ms)),
             wiki_index,
+            secrets,
+            broker: None,
             data_dir_writable: true,
             runtime_mode: "scripted".to_string(),
             web_dist_dir: dir.path().join("dist"),

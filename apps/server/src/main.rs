@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
 use polvo::auth::AuthService;
+use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::runtime::{LiveRuntime, LiveRuntimeConfig, Runtime, ScriptedRuntime};
@@ -178,12 +179,16 @@ async fn serve(args: ServeArgs) -> Result<()> {
 
     let hub = EventHub::new();
     let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
+    let secrets = SecretStore::open_or_create(&data_dir)?;
+    let broker = CredentialBroker::start().await.ok();
     let state = AppState {
         storage,
         auth,
         hub,
         runtime,
         wiki_index,
+        secrets,
+        broker,
         data_dir_writable,
         runtime_mode,
         web_dist_dir: default_web_dist_dir(),

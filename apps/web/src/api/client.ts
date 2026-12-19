@@ -16,10 +16,14 @@ import {
   type GitHistoryResponse,
   type HealthResponse,
   type PairResponse,
+  type ProviderAccountInfo,
   type SaveFileOutcome,
   type SendAck,
   type SendCommand,
+  type ServiceCredentialInfo,
   type SpaceDetailResponse,
+  type SpaceGitAuthInfo,
+  type SpaceUsageSummaryResponse,
   type SpacesResponse,
   type ThreadInfo,
   type ThreadSnapshot,
@@ -381,4 +385,84 @@ export async function reindexWiki(spaceId: string): Promise<WikiIndexSummary> {
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/reindex`,
     { method: 'POST' },
   )
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 Credentials, Space Git Auth & Space Usage endpoints
+// ---------------------------------------------------------------------------
+
+export async function listProviderAccounts(): Promise<{ v: number; accounts: ProviderAccountInfo[] }> {
+  return requestJson('/api/v1/credentials/providers', { method: 'GET' })
+}
+
+export async function upsertProviderAccount(req: {
+  provider: string
+  alias: string
+  secret: string
+  billing_space_id?: string
+  monthly_fee_cents?: number
+  currency?: string
+  billing_month?: string
+}): Promise<ProviderAccountInfo> {
+  return requestJson('/api/v1/credentials/providers', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function deleteProviderAccount(id: string): Promise<void> {
+  await requestJson(`/api/v1/credentials/providers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function listServiceCredentials(
+  spaceId: string,
+): Promise<{ v: number; credentials: ServiceCredentialInfo[] }> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/credentials/services`, {
+    method: 'GET',
+  })
+}
+
+export async function upsertServiceCredential(
+  spaceId: string,
+  req: {
+    alias: string
+    upstream_origin: string
+    scheme: 'bearer' | 'api_key_header' | 'basic'
+    header_name?: string
+    secret: string
+  },
+): Promise<ServiceCredentialInfo> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/credentials/services`, {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function deleteServiceCredential(spaceId: string, id: string): Promise<void> {
+  await requestJson(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/credentials/services/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export async function getSpaceGitAuth(spaceId: string): Promise<SpaceGitAuthInfo> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/git-auth`, { method: 'GET' })
+}
+
+export async function upsertSpaceGitAuth(
+  spaceId: string,
+  req: { provider_host: string; username?: string; token: string },
+): Promise<SpaceGitAuthInfo> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/git-auth`, {
+    method: 'PUT',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function deleteSpaceGitAuth(spaceId: string): Promise<void> {
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/git-auth`, { method: 'DELETE' })
+}
+
+export async function getSpaceUsage(spaceId: string): Promise<SpaceUsageSummaryResponse> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/usage`, { method: 'GET' })
 }

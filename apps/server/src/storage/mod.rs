@@ -9,12 +9,14 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::types::{
-    API_VERSION, AgentInfo, CancelAck, EventEnvelope, MessageRecord, RunError, RunOutcome,
-    RunRecord, SendAck, SpaceInfo, SpaceRecord, ThreadInfo, ThreadSnapshot, ToolRecord,
+    API_VERSION, AgentInfo, CancelAck, EventEnvelope, MessageRecord, ProviderAccountInfo,
+    RunError, RunOutcome, RunRecord, SendAck, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceInfo,
+    SpaceRecord, SpaceUsageSummaryResponse, ThreadInfo, ThreadSnapshot, ToolRecord, UsageRecord,
 };
 
 const MIGRATION_0001: &str = include_str!("../../migrations/0001_init.sql");
 const MIGRATION_0002: &str = include_str!("../../migrations/0002_phase2_spaces.sql");
+const MIGRATION_0003: &str = include_str!("../../migrations/0003_phase4_runtime.sql");
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -112,6 +114,15 @@ impl Storage {
                 .context("failed to apply migration 0002_phase2_spaces.sql")?;
             tx.pragma_update(None, "user_version", 2)
                 .context("failed to update PRAGMA user_version to 2")?;
+            tx.commit()?;
+        }
+
+        if user_version < 3 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0003)
+                .context("failed to apply migration 0003_phase4_runtime.sql")?;
+            tx.pragma_update(None, "user_version", 3)
+                .context("failed to update PRAGMA user_version to 3")?;
             tx.commit()?;
         }
 
@@ -1239,6 +1250,332 @@ impl Storage {
             params![space_id, project_id],
         )?;
         Ok(deleted > 0)
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 4: Provider accounts, service credentials, space Git auth, usage dedupe
+    // -----------------------------------------------------------------------
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_provider_account(
+        &self,
+        provider: &str,
+        alias: &str,
+        encrypted_secret: &str,
+        billing_space_id: Option<&str>,
+        monthly_fee_cents: i64,
+        currency: &str,
+        billing_month: Option<&str>,
+    ) -> Result<ProviderAccountInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let now = now_rfc3339();
+        let id = format!("acct_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        conn.execute(
+            "INSERT INTO provider_accounts
+                (id, provider, alias, encrypted_secret, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(provider, alias) DO UPDATE SET
+                encrypted_secret = excluded.encrypted_secret,
+                billing_space_id = excluded.billing_space_id,
+                monthly_fee_cents = excluded.monthly_fee_cents,
+                currency = excluded.currency,
+                billing_month = excluded.billing_month,
+                updated_at = excluded.updated_at",
+            params![
+                id,
+                provider,
+                alias,
+                encrypted_secret,
+                billing_space_id,
+                monthly_fee_cents,
+                currency,
+                billing_month,
+                now
+            ],
+        )?;
+        conn.query_row(
+            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at
+             FROM provider_accounts WHERE provider = ?1 AND alias = ?2",
+            params![provider, alias],
+            |row| {
+                Ok(ProviderAccountInfo {
+                    id: row.get(0)?,
+                    provider: row.get(1)?,
+                    alias: row.get(2)?,
+                    billing_space_id: row.get(3)?,
+                    monthly_fee_cents: row.get(4)?,
+                    currency: row.get(5)?,
+                    billing_month: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    pub fn list_provider_accounts(&self) -> Result<Vec<ProviderAccountInfo>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at
+             FROM provider_accounts ORDER BY provider ASC, alias ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProviderAccountInfo {
+                id: row.get(0)?,
+                provider: row.get(1)?,
+                alias: row.get(2)?,
+                billing_space_id: row.get(3)?,
+                monthly_fee_cents: row.get(4)?,
+                currency: row.get(5)?,
+                billing_month: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn delete_provider_account(&self, id: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let n = conn.execute("DELETE FROM provider_accounts WHERE id = ?1", params![id])?;
+        Ok(n > 0)
+    }
+
+    pub fn upsert_service_credential(
+        &self,
+        space_id: &str,
+        alias: &str,
+        upstream_origin: &str,
+        scheme: &str,
+        header_name: &str,
+        encrypted_secret: &str,
+    ) -> Result<ServiceCredentialInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let now = now_rfc3339();
+        let id = format!("svc_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        conn.execute(
+            "INSERT INTO service_credentials
+                (id, space_id, alias, upstream_origin, scheme, header_name, encrypted_secret, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+             ON CONFLICT(space_id, alias) DO UPDATE SET
+                upstream_origin = excluded.upstream_origin,
+                scheme = excluded.scheme,
+                header_name = excluded.header_name,
+                encrypted_secret = excluded.encrypted_secret,
+                updated_at = excluded.updated_at",
+            params![id, space_id, alias, upstream_origin, scheme, header_name, encrypted_secret, now],
+        )?;
+        conn.query_row(
+            "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
+             FROM service_credentials WHERE space_id = ?1 AND alias = ?2",
+            params![space_id, alias],
+            |row| {
+                Ok(ServiceCredentialInfo {
+                    id: row.get(0)?,
+                    space_id: row.get(1)?,
+                    alias: row.get(2)?,
+                    upstream_origin: row.get(3)?,
+                    scheme: row.get(4)?,
+                    header_name: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                })
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    pub fn list_service_credentials(&self, space_id: &str) -> Result<Vec<ServiceCredentialInfo>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
+             FROM service_credentials WHERE space_id = ?1 ORDER BY alias ASC",
+        )?;
+        let rows = stmt.query_map(params![space_id], |row| {
+            Ok(ServiceCredentialInfo {
+                id: row.get(0)?,
+                space_id: row.get(1)?,
+                alias: row.get(2)?,
+                upstream_origin: row.get(3)?,
+                scheme: row.get(4)?,
+                header_name: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn delete_service_credential(&self, space_id: &str, id: &str) -> Result<Option<String>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let alias: Option<String> = conn
+            .query_row(
+                "SELECT alias FROM service_credentials WHERE space_id = ?1 AND id = ?2",
+                params![space_id, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if alias.is_some() {
+            conn.execute(
+                "DELETE FROM service_credentials WHERE space_id = ?1 AND id = ?2",
+                params![space_id, id],
+            )?;
+        }
+        Ok(alias)
+    }
+
+    pub fn upsert_space_git_auth(
+        &self,
+        space_id: &str,
+        provider_host: &str,
+        username: &str,
+        encrypted_token: &str,
+    ) -> Result<SpaceGitAuthInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let now = now_rfc3339();
+        conn.execute(
+            "INSERT INTO space_git_auth (space_id, provider_host, username, encrypted_token, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT(space_id) DO UPDATE SET
+                provider_host = excluded.provider_host,
+                username = excluded.username,
+                encrypted_token = excluded.encrypted_token,
+                updated_at = excluded.updated_at",
+            params![space_id, provider_host, username, encrypted_token, now],
+        )?;
+        Ok(SpaceGitAuthInfo {
+            space_id: space_id.to_string(),
+            connected: true,
+            provider_host: Some(provider_host.to_string()),
+            username: Some(username.to_string()),
+            updated_at: Some(now),
+        })
+    }
+
+    pub fn get_space_git_auth(&self, space_id: &str) -> Result<SpaceGitAuthInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let row: Option<(String, String, String)> = conn
+            .query_row(
+                "SELECT provider_host, username, updated_at FROM space_git_auth WHERE space_id = ?1",
+                params![space_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match row {
+            Some((host, user, updated)) => Ok(SpaceGitAuthInfo {
+                space_id: space_id.to_string(),
+                connected: true,
+                provider_host: Some(host),
+                username: Some(user),
+                updated_at: Some(updated),
+            }),
+            None => Ok(SpaceGitAuthInfo {
+                space_id: space_id.to_string(),
+                connected: false,
+                provider_host: None,
+                username: None,
+                updated_at: None,
+            }),
+        }
+    }
+
+    pub fn delete_space_git_auth(&self, space_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let n = conn.execute(
+            "DELETE FROM space_git_auth WHERE space_id = ?1",
+            params![space_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Insert a billing-deduplicated usage record. Returns `true` if newly inserted, `false` if deduped.
+    pub fn record_usage_deduped(&self, rec: &UsageRecord) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let inserted = conn.execute(
+            "INSERT OR IGNORE INTO usage_records
+                (dedupe_key, space_id, agent_id, thread_id, run_id, provider, account_alias, served_model,
+                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nanousd, cost_provenance, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                rec.dedupe_key,
+                rec.space_id,
+                rec.agent_id,
+                rec.thread_id,
+                rec.run_id,
+                rec.provider,
+                rec.account_alias,
+                rec.served_model,
+                rec.input_tokens as i64,
+                rec.output_tokens as i64,
+                rec.cache_read_tokens as i64,
+                rec.cache_write_tokens as i64,
+                rec.cost_nanousd,
+                rec.cost_provenance,
+                rec.created_at
+            ],
+        )?;
+        Ok(inserted > 0)
+    }
+
+    pub fn get_space_usage_summary(&self, space_id: &str) -> Result<SpaceUsageSummaryResponse> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT dedupe_key, space_id, agent_id, thread_id, run_id, provider, account_alias, served_model,
+                    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nanousd, cost_provenance, created_at
+             FROM usage_records WHERE space_id = ?1 ORDER BY created_at DESC LIMIT 200",
+        )?;
+        let rows = stmt.query_map(params![space_id], |row| {
+            Ok(UsageRecord {
+                dedupe_key: row.get(0)?,
+                space_id: row.get(1)?,
+                agent_id: row.get(2)?,
+                thread_id: row.get(3)?,
+                run_id: row.get(4)?,
+                provider: row.get(5)?,
+                account_alias: row.get(6)?,
+                served_model: row.get(7)?,
+                input_tokens: row.get::<_, i64>(8)? as u64,
+                output_tokens: row.get::<_, i64>(9)? as u64,
+                cache_read_tokens: row.get::<_, i64>(10)? as u64,
+                cache_write_tokens: row.get::<_, i64>(11)? as u64,
+                cost_nanousd: row.get(12)?,
+                cost_provenance: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        })?;
+        let records = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let (total_in, total_out, total_cost): (i64, i64, i64) = conn.query_row(
+            "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+                    COALESCE(SUM(CASE WHEN cost_provenance = 'reported' THEN COALESCE(cost_nanousd, 0) ELSE 0 END), 0)
+             FROM usage_records WHERE space_id = ?1",
+            params![space_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+
+        let monthly_subscription_cents: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(monthly_fee_cents), 0) FROM provider_accounts WHERE billing_space_id = ?1",
+            params![space_id],
+            |r| r.get(0),
+        )?;
+
+        let active_runs: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM runs WHERE space_id = ?1 AND status IN ('queued', 'running')",
+            params![space_id],
+            |r| r.get(0),
+        )?;
+
+        Ok(SpaceUsageSummaryResponse {
+            v: API_VERSION,
+            space_id: space_id.to_string(),
+            total_input_tokens: total_in as u64,
+            total_output_tokens: total_out as u64,
+            total_reported_cost_nanousd: total_cost,
+            monthly_subscription_cents,
+            active_runs: active_runs as usize,
+            records,
+        })
     }
 }
 

@@ -141,6 +141,11 @@ pub fn spawn_runtime_turn(
                         Err(err) => error!(error = %err, run_id = %run_id, "failed to persist run.usage"),
                     }
                 }
+                RuntimeEvent::UsageRecorded(rec) => {
+                    if let Err(err) = storage.record_usage_deduped(&rec) {
+                        error!(error = %err, run_id = %run_id, "failed to persist deduplicated usage record");
+                    }
+                }
                 RuntimeEvent::NativeSessionUpdated { native_session_id } => {
                     if let Err(err) = storage.update_native_session_id(
                         &space_id,

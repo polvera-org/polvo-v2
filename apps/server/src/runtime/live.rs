@@ -23,7 +23,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use crate::types::{RunError, RunOutcome};
+use crate::types::{RunError, RunOutcome, UsageRecord};
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";
 pub const DEFAULT_TEMPLATE: &str = "base";
@@ -403,6 +403,7 @@ impl Runtime for LiveRuntime {
         let mut current_msg_text = String::new();
         let mut total_input_tokens: u64 = 0;
         let mut total_output_tokens: u64 = 0;
+        let mut usage_seq: u64 = 0;
         let mut saw_usage = false;
         let mut emitted_terminal = false;
         let mut last_error: Option<String> = None;
@@ -496,8 +497,33 @@ impl Runtime for LiveRuntime {
                 }
                 EventKind::Usage { usage, .. } => {
                     saw_usage = true;
+                    usage_seq += 1;
                     total_input_tokens += usage.prompt_tokens();
                     total_output_tokens += usage.output_tokens;
+                    let _ = sink
+                        .send(RuntimeEvent::UsageRecorded(UsageRecord {
+                            dedupe_key: format!("{run_id}:resp:{usage_seq}"),
+                            space_id: req.space_id.clone(),
+                            agent_id: req.agent_id.clone(),
+                            thread_id: req.thread_id.clone(),
+                            run_id: run_id.clone(),
+                            provider: "subq".to_string(),
+                            account_alias: "env:subq".to_string(),
+                            served_model: self.model.clone(),
+                            input_tokens: usage.prompt_tokens(),
+                            output_tokens: usage.output_tokens,
+                            cache_read_tokens: usage.cache_read_input_tokens,
+                            cache_write_tokens: usage.cache_creation_input_tokens,
+                            cost_nanousd: usage.cost_nanousd.map(|c| c as i64),
+                            cost_provenance: if usage.cost_nanousd.is_some() {
+                                "reported".to_string()
+                            } else {
+                                "unknown".to_string()
+                            },
+                            created_at: chrono::Utc::now()
+                                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                        }))
+                        .await;
                     let _ = sink
                         .send(RuntimeEvent::RunUsage {
                             input_tokens: total_input_tokens,
