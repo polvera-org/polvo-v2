@@ -198,8 +198,9 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
         let mut stmt =
             conn.prepare("SELECT id, space_id, name FROM agents WHERE space_id = ?1 ORDER BY id")?;
         let rows = stmt.query_map(params![space_id], |row| {
+            let raw_id: String = row.get(0)?;
             Ok(AgentInfo {
-                id: row.get(0)?,
+                id: portable_agent_id(space_id, &raw_id),
                 space_id: row.get(1)?,
                 name: row.get(2)?,
             })
@@ -213,10 +214,11 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
              FROM threads WHERE space_id = ?1 ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
+            let raw_agent: String = row.get(2)?;
             Ok(ThreadInfo {
                 id: row.get(0)?,
                 space_id: row.get(1)?,
-                agent_id: row.get(2)?,
+                agent_id: portable_agent_id(space_id, &raw_agent),
                 title: row.get(3)?,
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,
@@ -232,6 +234,13 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
         agents,
         threads,
     })
+}
+
+pub(super) fn portable_agent_id(space_id: &str, raw_agent_id: &str) -> String {
+    raw_agent_id
+        .strip_prefix(&format!("{space_id}:"))
+        .unwrap_or(raw_agent_id)
+        .to_string()
 }
 
 pub(super) fn outcome_to_str(outcome: &RunOutcome) -> &'static str {

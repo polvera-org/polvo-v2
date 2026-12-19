@@ -7,4 +7,5 @@ export type LiveChatPaneProps = {
   space: SpaceInfo
   thread: ThreadInfo
   header: (tools?: ReactNode) => ReactNode
+  previewPlan: (path: string) => void
 }

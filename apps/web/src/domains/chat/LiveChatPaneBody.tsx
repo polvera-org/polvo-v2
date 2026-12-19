@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useLiveThread } from '../../api'
+import { usePlanRunsContext } from '../plans/PlanRunsProvider'
 import type { LiveChatPaneProps } from './LiveChatPane.types'
 import { LiveChatPaneCompose } from './LiveChatPaneCompose'
 import { LiveChatPaneScroll } from './LiveChatPaneScroll'
 
-export function LiveChatPaneBody({ agent, space, thread, header }: LiveChatPaneProps) {
+export function LiveChatPaneBody({ agent, space, thread, header, previewPlan }: LiveChatPaneProps) {
+  const plans = usePlanRunsContext()
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
     useLiveThread(space.id, thread.id)
   const scroll = useRef<HTMLDivElement>(null)
@@ -21,6 +23,10 @@ export function LiveChatPaneBody({ agent, space, thread, header }: LiveChatPaneP
     if (sig !== previousCount.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
     previousCount.current = sig
   }, [state.messages])
+
+  useEffect(() => {
+    void plans.refresh()
+  }, [plans.refresh, state.cursor, thread.id])
 
   async function onSubmit(event?: FormEvent) {
     event?.preventDefault()
@@ -67,6 +73,7 @@ export function LiveChatPaneBody({ agent, space, thread, header }: LiveChatPaneP
         activeRun={activeRun}
         latestRun={latestRun}
         activeRunId={activeRunId ?? null}
+        previewPlan={previewPlan}
         scroll={scroll}
       />
       <LiveChatPaneCompose

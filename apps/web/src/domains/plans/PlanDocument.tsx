@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRightIcon, GraphIcon } from '@phosphor-icons/react'
 import ReactMarkdown, { type Components } from 'react-markdown'
-import { readFlow, readPlan, type Flow } from './flow'
+import type { PlanRunSnapshot } from '../../api/planTypes'
+import { planPath, readFlow, readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { WorkPlan } from '../plans/WorkPlan'
+import { applySnapshotToFlow, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
+import { usePlanRunsContext } from './PlanRunsProvider'
 
-function percent(flow: Flow) {
-  return Math.round((100 * flow.tasks.filter((t) => t.state === 'Done').length) / flow.tasks.length)
-}
 function Progress({ value }: { value: number }) {
   return (
     <div
@@ -20,9 +20,23 @@ function Progress({ value }: { value: number }) {
     </div>
   )
 }
+
+function usePlanFlow(doc: Doc): Flow | { error: string } | null {
+  const { live, runs } = usePlanRunsContext()
+  return useMemo(() => {
+    if (!/\.plan$/i.test(doc.path)) return null
+    const parsed = readPlan(doc, !live && doc.path === planPath)
+    if ('error' in parsed || !live) return parsed
+    const snapshot = latestRunForPath(runs, doc.path)
+    if (!snapshot) return parsed
+    return applySnapshotToFlow(parsed, snapshot, doc.path, doc.revision)
+  }, [doc, live, runs])
+}
+
 export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: string) => void }) {
-  const plan = useMemo(() => readPlan(doc), [doc])
-  const flow = 'tasks' in plan ? plan : null
+  const plan = usePlanFlow(doc)
+  const flow = plan && 'tasks' in plan ? plan : null
+  const value = flow ? flowPercent(flow) : 0
   return (
     <div className="plan-attachment" title={doc.path}>
       <GraphIcon className="plan-symbol" size={34} />
@@ -30,14 +44,41 @@ export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: str
         <strong>{flow?.title ?? doc.path.split('/').at(-1)}</strong>
         <small>
           {flow
-            ? `${flow.tasks.length} tasks · ${new Set(flow.tasks.map((t) => t.agent)).size} agents · ${percent(flow)}%`
+            ? `${flow.tasks.length} tasks · ${new Set(flow.tasks.map((t) => t.agent)).size} agents · ${value}%`
             : 'Check plan format'}
         </small>
       </div>
       <button onClick={() => preview(doc.path)}>
         View plan <ArrowUpRightIcon size={14} />
       </button>
-      {flow && <Progress value={percent(flow)} />}
+      {flow && <Progress value={value} />}
+    </div>
+  )
+}
+
+export function PlanRunAttachment({
+  snapshot,
+  preview,
+}: {
+  snapshot: PlanRunSnapshot
+  preview: (path: string) => void
+}) {
+  const path = snapshot.source_path
+  if (!path) return null
+  const value = snapshotPercent(snapshot)
+  return (
+    <div className="plan-attachment" title={path}>
+      <GraphIcon className="plan-symbol" size={34} />
+      <div className="plan-caption">
+        <strong>{snapshot.title ?? path.split('/').at(-1)}</strong>
+        <small>
+          {snapshot.nodes.length} tasks · {snapshotAgentCount(snapshot)} agents · {value}%
+        </small>
+      </div>
+      <button onClick={() => preview(path)}>
+        View plan <ArrowUpRightIcon size={14} />
+      </button>
+      <Progress value={value} />
     </div>
   )
 }
@@ -91,12 +132,12 @@ export function MarkdownDocument({
   agents: Agent[]
   open: Open
 }) {
-  const plan = useMemo(() => (/\.plan$/i.test(doc.path) ? readPlan(doc) : null), [doc])
+  const plan = usePlanFlow(doc)
   const components = useMemo<Components>(
     () => ({
       h1: ({ children }) => {
         if (!plan || 'error' in plan) return <h1>{children}</h1>
-        const value = percent(plan)
+        const value = flowPercent(plan)
         return (
           <header className="plan-heading">
             <h1>{children}</h1>

@@ -73,6 +73,7 @@ export function Content(props: ContentProps) {
         agent={agent}
         threadId={thread}
         header={header}
+        previewPlan={props.previewPlan}
       />
     )
   }

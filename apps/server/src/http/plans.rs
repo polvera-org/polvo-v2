@@ -1,12 +1,23 @@
 use axum::Json;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 
 use crate::http::helpers::load_space_root;
 use crate::http::{AppState, authenticate, error_response};
 use crate::plans::{default_dispatcher, dispatch_plan};
-use crate::types::{ApiErrorEnvelope, DispatchPlanRequest, RetryPolicy};
+use crate::types::{
+    API_VERSION, ApiErrorEnvelope, DispatchPlanRequest, PlanRunListResponse, RetryPolicy,
+};
+
+const PLAN_LIST_LIMIT: usize = 40;
+
+#[derive(Debug, Deserialize)]
+pub struct PlanListQuery {
+    pub source_path: Option<String>,
+    pub parent_thread_id: Option<String>,
+}
 
 pub async fn dispatch_plan_handler(
     State(state): State<AppState>,
@@ -51,6 +62,60 @@ pub async fn dispatch_plan_handler(
         Err(e) => error_response(
             StatusCode::BAD_REQUEST,
             ApiErrorEnvelope::new("invalid_plan", e.to_string(), RetryPolicy::Never),
+        ),
+    }
+}
+
+pub async fn list_plan_runs_handler(
+    State(state): State<AppState>,
+    AxumPath(space_id): AxumPath<String>,
+    Query(query): Query<PlanListQuery>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
+        return resp;
+    }
+    if let Err(resp) = load_space_root(&state, &space_id) {
+        return resp;
+    }
+    match state.storage.store().list_plan_runs(&space_id) {
+        Ok(mut runs) => {
+            if let Some(path) = query
+                .source_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                runs.retain(|run| run.source_path.as_deref() == Some(path));
+            }
+            if let Some(thread_id) = query
+                .parent_thread_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                runs.retain(|run| run.parent_thread_id.as_deref() == Some(thread_id));
+            }
+            runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            runs.truncate(PLAN_LIST_LIMIT);
+            (
+                StatusCode::OK,
+                Json(PlanRunListResponse {
+                    v: API_VERSION,
+                    space_id,
+                    runs,
+                }),
+            )
+                .into_response()
+        }
+        Err(_) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorEnvelope::new(
+                "internal_error",
+                "Failed to list plan runs",
+                RetryPolicy::Safe,
+            ),
         ),
     }
 }

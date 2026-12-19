@@ -96,6 +96,13 @@ pub struct PlanNodeSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanRunListResponse {
+    pub v: u32,
+    pub space_id: String,
+    pub runs: Vec<PlanRunSnapshot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanRunSnapshot {
     pub v: u32,
     pub plan_run_id: String,

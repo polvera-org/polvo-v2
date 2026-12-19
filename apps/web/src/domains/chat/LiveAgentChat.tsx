@@ -4,22 +4,35 @@ import { createThread, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { LiveBackendContext, LiveChatPane } from './LiveChatPane'
 
-function threadForAgent(threads: ThreadInfo[], agentId: string, requested?: string) {
+function portableAgentId(spaceId: string, agentId: string) {
+  const prefix = `${spaceId}:`
+  return agentId.startsWith(prefix) ? agentId.slice(prefix.length) : agentId
+}
+
+function threadForAgent(
+  spaceId: string,
+  threads: ThreadInfo[],
+  agentId: string,
+  requested?: string,
+) {
+  const mine = threads.filter((thread) => portableAgentId(spaceId, thread.agent_id) === agentId)
   if (requested && requested !== 'main') {
-    const match = threads.find((t) => t.id === requested && t.agent_id === agentId)
+    const match = mine.find((thread) => thread.id === requested)
     if (match) return match
   }
-  return threads.find((t) => t.agent_id === agentId) ?? null
+  return mine.find((thread) => thread.title === 'Main') ?? mine[0] ?? null
 }
 
 export function LiveAgentChat({
   agent,
   threadId,
   header,
+  previewPlan,
 }: {
   agent: Agent
   threadId?: string
   header: (tools?: ReactNode) => ReactNode
+  previewPlan: (path: string) => void
 }) {
   const live = useContext(LiveBackendContext)
   const space = live.space
@@ -28,7 +41,7 @@ export function LiveAgentChat({
 
   useEffect(() => {
     if (!space) return
-    const existing = threadForAgent(space.threads, agent.id, threadId)
+    const existing = threadForAgent(space.id, space.threads, agent.id, threadId)
     if (existing) {
       setThread(existing)
       setError(null)
@@ -81,5 +94,13 @@ export function LiveAgentChat({
       </section>
     )
   }
-  return <LiveChatPane agent={agent} space={space} thread={thread} header={header} />
+  return (
+    <LiveChatPane
+      agent={agent}
+      space={space}
+      thread={thread}
+      header={header}
+      previewPlan={previewPlan}
+    />
+  )
 }

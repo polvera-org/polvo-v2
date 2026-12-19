@@ -121,7 +121,7 @@ const launchRun = new Map<string, State>([
   ['signup', 'Running'],
 ])
 const nonempty = (s: unknown): s is string => typeof s === 'string' && !!s.trim()
-export function readPlan(doc: Doc): Flow | { error: string } {
+export function readPlan(doc: Doc, demo = doc.path === planPath): Flow | { error: string } {
   const blocks = fromMarkdown(doc.text).children
   const headings = blocks.filter((b) => b.type === 'heading' && b.depth === 1)
   if (headings.length !== 1 || !toString(headings[0]).trim())
@@ -131,7 +131,7 @@ export function readPlan(doc: Doc): Flow | { error: string } {
   const block = fences[0]
   if (fences.length !== 1 || block.type !== 'code')
     return { error: 'Include exactly one top-level polvo:flow code block.' }
-  return readFlow(block.value, title, doc.path === planPath)
+  return readFlow(block.value, title, demo)
 }
 // Viewer diagnostics only. Rust must independently validate the graph, agent IDs
 // and launch authority before execution, using shared valid/invalid fixtures.

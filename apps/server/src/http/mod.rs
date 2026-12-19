@@ -185,6 +185,10 @@ fn proposal_routes() -> Router<AppState> {
 fn plan_routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/v1/spaces/{space_id}/plans",
+            get(plans::list_plan_runs_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/plans/dispatch",
             post(plans::dispatch_plan_handler),
         )

@@ -620,3 +620,77 @@ steps:
     assert_eq!(run.source_revision, sha256_hex(source.as_bytes()));
     assert_eq!(run.nodes[0].title, "Project task");
 }
+
+#[tokio::test]
+async fn http_list_plan_runs_filters_by_source_path() {
+    let fx = Fixture::new(30);
+    fx.add_agent("ada", "Ada");
+    std::fs::write(
+        fx.space_dir.join("wiki/launch.plan"),
+        "# Wiki pin\n\n## Execution flow\n```polvo:flow\nversion: 1\nsteps:\n  - { id: solo, phase: build, agent: ada, title: Wiki task, depends_on: [] }\n```\n",
+    )
+    .unwrap();
+    let (status, dispatched) = fx
+        .http(
+            "POST",
+            &format!("/api/v1/spaces/{}/plans/dispatch", fx.space_id),
+            Some(json!({
+                "operation_id": "op_list",
+                "parent_thread_id": fx.parent_thread_id,
+                "source_path": "wiki/launch.plan"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{dispatched}");
+    let plan_run_id = dispatched["plan_run_id"].as_str().unwrap();
+
+    let (status, listed) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?source_path=wiki/launch.plan",
+                fx.space_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["runs"][0]["plan_run_id"], plan_run_id);
+    assert_eq!(listed["runs"][0]["source_path"], "wiki/launch.plan");
+
+    let (status, other) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?source_path=wiki/missing.plan",
+                fx.space_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    assert_eq!(other["runs"].as_array().unwrap().len(), 0);
+
+    let (status, by_thread) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?parent_thread_id={}",
+                fx.space_id, fx.parent_thread_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{by_thread}");
+    assert_eq!(by_thread["runs"][0]["plan_run_id"], plan_run_id);
+}
+
+#[test]
+fn list_spaces_returns_portable_agent_ids_on_threads() {
+    let fx = Fixture::new(20);
+    let listed = fx.storage.list_spaces().unwrap();
+    let space = listed.iter().find(|s| s.id == fx.space_id).unwrap();
+    assert!(space.threads.iter().all(|thread| thread.agent_id == "polvo"));
+    assert!(space.agents.iter().all(|agent| agent.id == "polvo"));
+}
