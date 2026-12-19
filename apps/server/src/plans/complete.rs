@@ -63,7 +63,14 @@ async fn finish_child_attempt(
         return Ok(());
     };
     notify_parent(storage, hub, space_id, &finished, &finished.state, &summary).await?;
-    launch_ready_nodes(storage, hub, runtime, space_id, &finished.plan_run_id)?;
+    launch_ready_nodes(
+        storage,
+        hub,
+        runtime.clone(),
+        space_id,
+        &finished.plan_run_id,
+    )?;
+    crate::plans::drain_parent_resumes(storage.clone(), hub.clone(), runtime, space_id, None).await;
     Ok(())
 }
 

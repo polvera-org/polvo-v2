@@ -351,6 +351,22 @@ impl PlanStore for SqliteStore {
         SqliteStore::list_plan_notifications(self, space_id, plan_run_id)
     }
 
+    fn list_unresumed_plan_notifications(
+        &self,
+        space_id: Option<&str>,
+        parent_thread_id: Option<&str>,
+    ) -> Result<Vec<crate::types::PendingPlanResume>> {
+        SqliteStore::list_unresumed_plan_notifications(self, space_id, parent_thread_id)
+    }
+
+    fn mark_plan_notification_resumed(&self, notification_id: &str) -> Result<()> {
+        SqliteStore::mark_plan_notification_resumed(self, notification_id)
+    }
+
+    fn mark_parentless_plan_notifications_resumed(&self) -> Result<usize> {
+        SqliteStore::mark_parentless_plan_notifications_resumed(self)
+    }
+
     fn list_attempts(&self, space_id: &str, plan_run_id: &str) -> Result<Vec<PlanAttemptRecord>> {
         SqliteStore::list_attempts(self, space_id, plan_run_id)
     }

@@ -211,6 +211,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
     };
     polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());
     polvo::plans::schedule_spaces_after_restart(&storage, &hub, runtime.clone())?;
+    polvo::plans::resume_parents_after_restart(&storage, &hub, runtime.clone())?;
 
     let state = AppState {
         storage,

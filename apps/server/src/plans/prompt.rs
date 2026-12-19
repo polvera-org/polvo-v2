@@ -53,6 +53,36 @@ pub fn compose_child_prompt(
     out
 }
 
+pub fn compose_parent_resume_prompt(
+    plan_title: Option<&str>,
+    plan_status: &str,
+    node_id: &str,
+    node_title: Option<&str>,
+    outcome: &str,
+    summary: &str,
+) -> String {
+    let title = plan_title.unwrap_or("Plan");
+    let step = node_title.unwrap_or(node_id);
+    let summary = if summary.trim().is_empty() {
+        "(no summary)"
+    } else {
+        summary.trim()
+    };
+    format!(
+        "A delegated plan step finished.\n\n\
+         Plan: {title}\n\
+         Status: {plan_status}\n\
+         Step: {node_id} · {step}\n\
+         Outcome: {outcome}\n\
+         Summary: {summary}\n\n\
+         Verify the actual outcome against the user's request. \
+         Update the shared wiki where useful. \
+         Report what changed, what was published, and what remains unresolved. \
+         Do not present a failed dependency or missing verification as success. \
+         If the graph needs recovery, revise it."
+    )
+}
+
 pub fn compact_result_summary(text: &str) -> String {
     let trimmed = text.trim();
     if trimmed.len() <= 400 {

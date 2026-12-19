@@ -12,6 +12,7 @@ mod graph;
 mod launch;
 mod markdown;
 mod prompt;
+mod resume;
 mod revise;
 mod runtime_slot;
 mod source;
@@ -24,6 +25,7 @@ pub use control::{
 };
 pub use dispatch::{default_dispatcher, dispatch_plan};
 pub use launch::schedule_ready_work;
+pub use resume::{drain_parent_resumes, resume_parents_after_restart};
 pub use revise::revise_plan;
 pub use runtime_slot::{install_plan_runtime, installed_plan_hub, installed_plan_runtime};
 pub use types::{

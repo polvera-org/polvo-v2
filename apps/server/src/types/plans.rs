@@ -219,3 +219,15 @@ pub struct PlanNotificationRecord {
     pub node_id: String,
     pub payload: serde_json::Value,
 }
+
+/// A parent notification that has not yet resumed Polvo.
+#[derive(Debug, Clone)]
+pub struct PendingPlanResume {
+    pub id: String,
+    pub space_id: String,
+    pub plan_run_id: String,
+    pub attempt_id: String,
+    pub parent_thread_id: Option<String>,
+    pub node_id: String,
+    pub payload: serde_json::Value,
+}

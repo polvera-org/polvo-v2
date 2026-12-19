@@ -4,7 +4,8 @@ use anyhow::Result;
 
 use crate::types::{
     CancelPlanResult, ClaimedPlanNode, EventEnvelope, NewPlanNotification, NewPlanRun,
-    PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot, RevisePlanCommit, RevisePlanResult,
+    PendingPlanResume, PlanAttemptRecord, PlanNotificationRecord, PlanRunSnapshot,
+    RevisePlanCommit, RevisePlanResult,
 };
 
 /// Outcome of an atomic live graph revision, including the durable update event.
@@ -67,6 +68,16 @@ pub trait PlanStore: Send + Sync {
         space_id: &str,
         plan_run_id: &str,
     ) -> Result<Vec<PlanNotificationRecord>>;
+
+    fn list_unresumed_plan_notifications(
+        &self,
+        space_id: Option<&str>,
+        parent_thread_id: Option<&str>,
+    ) -> Result<Vec<PendingPlanResume>>;
+
+    fn mark_plan_notification_resumed(&self, notification_id: &str) -> Result<()>;
+
+    fn mark_parentless_plan_notifications_resumed(&self) -> Result<usize>;
 
     fn list_attempts(&self, space_id: &str, plan_run_id: &str) -> Result<Vec<PlanAttemptRecord>>;
 

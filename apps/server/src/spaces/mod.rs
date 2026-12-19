@@ -205,6 +205,7 @@ pub fn spawn_runtime_turn(
         if let Some(outcome) = terminal_outcome {
             let succeeded = matches!(outcome, RunOutcome::Succeeded);
             crate::git::finish_run_git(&storage, &run_id, succeeded);
+            let resume_thread = thread_id.clone();
             crate::plans::on_child_run_finished(
                 storage.clone(),
                 hub.clone(),
@@ -213,6 +214,14 @@ pub fn spawn_runtime_turn(
                 thread_id,
                 run_id,
                 outcome,
+            )
+            .await;
+            crate::plans::drain_parent_resumes(
+                storage.clone(),
+                hub.clone(),
+                runtime_done.clone(),
+                &space_id,
+                Some(&resume_thread),
             )
             .await;
             crate::git::resume_deferred_turns(storage, hub, runtime_done, &space_id);
