@@ -58,7 +58,7 @@ export function WikiBacklinksPanel({
         </span>
       </summary>
       {total === 0 ? (
-        <p className="pv-live-muted">No links or backlinks for this note yet.</p>
+        <p className="pv-muted">No links or backlinks for this note yet.</p>
       ) : (
         <WikiBacklinksBody
           links={links}

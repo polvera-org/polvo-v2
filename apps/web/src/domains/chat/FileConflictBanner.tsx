@@ -12,10 +12,10 @@ export function FileConflictBanner({
   comparing: boolean
 }) {
   return (
-    <div className="pv-live-error" role="alert">
+    <div className="pv-error" role="alert">
       <div>
         <strong>File changed externally.</strong> {message} Your draft is still here.
-        <div className="pv-live-error-repair">
+        <div className="pv-error-repair">
           <button type="button" className="quiet" onClick={onReload}>
             Reload latest
           </button>{' '}

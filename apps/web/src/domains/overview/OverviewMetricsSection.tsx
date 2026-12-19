@@ -6,7 +6,6 @@ export function OverviewMetricsSection({
   agents,
   active,
   waiting,
-  demo,
   liveUsage,
   inputTokens,
   outputTokens,
@@ -19,7 +18,6 @@ export function OverviewMetricsSection({
   agents: Agent[]
   active: Agent[]
   waiting: number
-  demo: boolean
   liveUsage: import('../../api').SpaceUsageSummaryResponse | null
   inputTokens: number
   outputTokens: number
@@ -41,10 +39,10 @@ export function OverviewMetricsSection({
         <strong>{tokens.toLocaleString()}</strong>
         <div className="overview-breakdown">
           <span>
-            Input <b>{liveUsage ? inputTokens.toLocaleString() : demo ? '96.2k' : '0'}</b>
+            Input <b>{inputTokens.toLocaleString()}</b>
           </span>
           <span>
-            Output <b>{liveUsage ? outputTokens.toLocaleString() : demo ? '32.3k' : '0'}</b>
+            Output <b>{outputTokens.toLocaleString()}</b>
           </span>
           <span>
             Cache <b>{liveUsage ? cacheTokens.toLocaleString() : '—'}</b>
@@ -94,7 +92,7 @@ export function OverviewMetricsSection({
           {active.length === 0 && <span className="overview-card-note">No agents currently active</span>}
         </div>
         <div className="overview-card-note">
-          {active.length} working · {waiting} waiting on children
+          {active.length} working · {liveUsage?.active_runs ?? 0} runs · {waiting} waiting on children
         </div>
       </article>
     </section>

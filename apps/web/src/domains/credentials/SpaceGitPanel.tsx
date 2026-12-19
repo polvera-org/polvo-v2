@@ -61,7 +61,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
   }
 
   return (
-    <section className="pref-group" data-testid="live-space-git-panel">
+    <section className="pref-group" data-testid="space-git-panel">
       {status && <p role="status">{status}</p>}
       <GitSyncStatus history={history} />
       {info?.connected ? (
@@ -110,7 +110,7 @@ function GitSyncStatus({ history }: { history: GitHistoryResponse | null }) {
       : 'In sync with the remote'
     : 'Local only. Commits stay unpublished until a remote is added.'
   return (
-    <p data-testid="live-git-sync-status">
+    <p data-testid="git-sync-status">
       {sync}
       {history.dirty_count > 0 ? ` · ${history.dirty_count} modified` : ''}
     </p>

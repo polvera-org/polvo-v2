@@ -23,8 +23,6 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
     live,
     createFile,
     spaces,
-    demo,
-    createSpace,
     agents,
     defaultModel,
     addAgent,
@@ -72,7 +70,6 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
   const { path, duplicateSpace, validPath, hits } = spaceAppModalFields({
     clean,
     focus,
-    demo,
     files,
     docs,
     spaces,
@@ -83,7 +80,7 @@ export function useSpaceAppNavigation(args: UseSpaceAppNavigationArgs) {
 
   function submit() {
     void runSpaceAppModalSubmit({
-      modal, hits, open, clean, duplicateSpace, createSpace, validPath, path, files, setFiles,
+      modal, hits, open, clean, validPath, path, files, setFiles,
       agents, defaultModel, addAgent, select, choose, go, live, rootPath, createFile, toggle,
     }).then((created) => finishSpaceCreate(created, backend))
   }

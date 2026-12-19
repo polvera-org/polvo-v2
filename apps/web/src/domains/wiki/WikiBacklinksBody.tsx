@@ -21,7 +21,7 @@ export function WikiBacklinksBody({
   const related = links.related ?? []
   const total = links.backlinks.length + links.outgoing.length + links.unresolved.length + related.length
   if (total === 0) {
-    return <p className="pv-live-muted">No links or backlinks for this note yet.</p>
+    return <p className="pv-muted">No links or backlinks for this note yet.</p>
   }
   return (
     <div className="pv-wiki-links-body">

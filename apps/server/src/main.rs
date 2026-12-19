@@ -272,6 +272,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
         .with_context(|| format!("failed to bind {addr}"))?;
 
     println!("Polvo server listening on http://{addr}");
+    println!("Data directory: {}", data_dir.display());
     println!("Pairing code (one-time, 10m TTL): {pairing_code}");
 
     axum::serve(listener, app)

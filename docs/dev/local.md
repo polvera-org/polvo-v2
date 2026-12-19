@@ -77,15 +77,20 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests stay ignored unless their environment is present.
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests stay ignored unless their environment is present.
+
+Release packaging and the Linux/macOS CI workflows are documented in [install.md](../install.md) and [release.md](../release.md).
 
 ## Known limits for this local build
 
 - The first vendor turn downloads Node, the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
 - Guest Git over HTTPS with a space PAT is implemented and covered by denial tests; a live disposable-remote push is still a separate check.
-- Subscription quota cards use connected account labels and remain labeled preview samples. Token, cache, spend, and activity numbers come from local records.
+- Subscription quota cards appear only for ChatGPT, Claude, and Antigravity logins, and remain labeled preview samples. API-key accounts, including Anthropic, do not get quota cards. Token, cache, spend, and activity numbers come from local records.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
-- A clean-machine release rehearsal and a live disposable-remote PAT push are still unverified on this machine.
+- A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
+- A clean-machine hub journey and a live disposable-remote PAT push are still unverified.
+- The repository still has no root license file. Confirm v2 licensing before public distribution.
+- Remaining product decisions stay deferred to the working defaults in the initial plan: AGPL provenance is recorded, subscription fees stay attributed to one billing space, and newly created specialists persist in the space.
 
 ## Clone, backup, revoke, and recovery
 

@@ -72,24 +72,22 @@ export function WorkPlanTaskBody({
             {artifact.path.split('/').at(-1)}
           </button>
         )}
-        {agent && (
-          <button
-            type="button"
-            onClick={() => {
-              close()
-              open(
-                selected.thread
-                  ? { kind: 'chat', id: selected.agent, thread: selected.thread }
-                  : { kind: 'chat', id: agent.id },
-                Boolean(selected.thread),
-                true,
-              )
-            }}
-          >
-            <ChatCircleIcon size={15} />
-            {selected.thread ? 'Open conversation' : `Chat with ${agent.name}`}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            close()
+            open(
+              selected.thread
+                ? { kind: 'chat', id: selected.agent, thread: selected.thread }
+                : { kind: 'chat', id: selected.agent },
+              Boolean(selected.thread),
+              true,
+            )
+          }}
+        >
+          <ChatCircleIcon size={15} />
+          {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
+        </button>
       </footer>
     </>
   )

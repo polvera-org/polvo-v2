@@ -10,8 +10,6 @@ export function SpaceAppLoading({
   spaces,
   current,
   page,
-  demo,
-  live,
   switchSpace,
   toggle,
   go,
@@ -23,8 +21,6 @@ export function SpaceAppLoading({
   spaces: Space[]
   current: string
   page: SpacePage
-  demo: boolean
-  live?: boolean
   switchSpace: (id: string) => void
   toggle: (m: Modal) => void
   go: (page: SpacePage) => void
@@ -41,10 +37,8 @@ export function SpaceAppLoading({
           spaces={spaces}
           current={current}
           page={page}
-          demo={demo}
           switchSpace={switchSpace}
           toggle={toggle}
-          live={live}
         />
         <main className="overview">
           <p>{message}</p>

@@ -2,7 +2,6 @@ import { useContext, useState } from 'react'
 import {
   CaretRightIcon,
   ClockCounterClockwiseIcon,
-  GitBranchIcon,
   SidebarSimpleIcon,
   FilePlusIcon,
 } from '@phosphor-icons/react'
@@ -14,7 +13,7 @@ import type { FilesSidebarProps } from './FilesSidebar.types'
 import { renderFilesTree } from './filesTreeRender'
 
 export function Files({ docs, open, focus, close, create }: FilesSidebarProps) {
-  const [expanded, setExpanded] = useStored('expanded', ['projects', 'projects/Atlas', 'wiki'])
+  const [expanded, setExpanded] = useStored('expanded', ['projects', 'wiki'])
   const [history, setHistory] = useState(false)
   const paths = docs.map((d) => d.path)
   const backend = useContext(BackendContext)
@@ -34,20 +33,7 @@ export function Files({ docs, open, focus, close, create }: FilesSidebarProps) {
       </div>
       {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
       <div className="side-scroll">{tree}</div>
-      {history &&
-        (liveSpaceId ? (
-          <HistoryBody spaceId={liveSpaceId} />
-        ) : (
-          <div className="history">
-            <b>
-              <GitBranchIcon />
-              main
-            </b>
-            <p>Updated launch brief · 3m</p>
-            <p>Added brand notes · 22m</p>
-            <p>Created Atlas project · 2h</p>
-          </div>
-        ))}
+      {history && liveSpaceId && <HistoryBody spaceId={liveSpaceId} />}
       <button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>
         <ClockCounterClockwiseIcon size={16} />
         History

@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { ClockIcon } from '@phosphor-icons/react'
 import { listProviderAccounts, type ProviderAccountInfo } from '../../api'
+import { BackendContext } from '../chat/BackendProvider'
 
 const SAMPLE = [
   { used: 68, window: 'Weekly usage', reset: 'Resets in 4 days' },
   { used: 42, window: 'Session usage', reset: 'Resets in 2 days' },
 ]
+const SUBSCRIPTION_PROVIDERS = new Set(['chatgpt_siwc', 'claude', 'antigravity'])
 
-export function OverviewQuota({ spaceId }: { spaceId?: string }) {
+export function OverviewQuota() {
+  const backend = useContext(BackendContext)
+  const spaceId = backend.status === 'authed' ? (backend.space?.id ?? null) : null
   const [accounts, setAccounts] = useState<ProviderAccountInfo[]>([])
   useEffect(() => {
     let active = true
@@ -15,7 +19,9 @@ export function OverviewQuota({ spaceId }: { spaceId?: string }) {
       .then((res) => {
         if (!active) return
         const scoped = res.accounts.filter(
-          (account) => !spaceId || !account.billing_space_id || account.billing_space_id === spaceId,
+          (account) =>
+            SUBSCRIPTION_PROVIDERS.has(account.provider) &&
+            (!spaceId || !account.billing_space_id || account.billing_space_id === spaceId),
         )
         setAccounts(scoped)
       })
@@ -48,7 +54,7 @@ export function OverviewQuota({ spaceId }: { spaceId?: string }) {
         const sample = SAMPLE[index % SAMPLE.length]
         return (
           <div className="quota-account" key={account.id}>
-            <div className="overview-preview-label">PREVIEW · SAMPLE QUOTA</div>
+            <div className="overview-preview-label">Preview · sample quota</div>
             <div className="quota-title">
               <span>
                 <i className="quota-provider-dot" /> {account.alias} · {account.provider}

@@ -1,59 +1,37 @@
-import { useContext, useEffect, useMemo } from 'react'
-import { team, fileSeed, useStored, type Agent } from '../shared/model'
+import { useContext, useMemo } from 'react'
+import { useStored, type Agent } from '../shared/model'
 import { BackendContext } from '../domains/chat/ChatPane'
 import { useSpaceOverlay } from './useSpaceOverlay'
 import { mergeSpaceModels } from './mergeSpaceModels'
 import { baseModel, resolveAgent, type Account } from '../domains/credentials/Models'
-import { demoServices, type Service } from '../domains/credentials/Credentials'
+import { type Service } from '../domains/credentials/Credentials'
 import { listSkills, skillSlug, skillText } from '../domains/skills/Skills'
 import { useAgentSpaces, type Space } from '../shared/agentSpaces'
-import { launchPlan, previousPlanPath } from '../domains/plans/flow'
 import { useChats } from '../shared/chats'
 
-export function useSpaceAppModels(accounts: Account[], spaces: Space[], current: string, demo: boolean) {
+export function useSpaceAppModels(accounts: Account[], spaces: Space[], current: string) {
   const space = spaces.find((s) => s.id === current)!.name
   const agentSpaces = useAgentSpaces(spaces, current)
   const [defaultModel, setDefaultModel] = useStored('default-model', baseModel)
-  const [services, setServices] = useStored<Service[]>('services', demo ? demoServices : [])
+  const [services, setServices] = useStored<Service[]>('services', [])
   const agents = useMemo(
     () =>
       agentSpaces.roster.map((a) =>
         resolveAgent(
           {
             ...a,
-            status:
-              a.status ?? (demo ? team.find((seed) => seed.id === a.id)?.status : undefined) ?? 'idle',
-            skills:
-              a.skills ??
-              (demo && a.id === 'nova'
-                ? ['skills/Research/SKILL.md', 'skills/Copywriting/SKILL.md']
-                : demo && a.id === 'polvo'
-                  ? ['skills/Research/SKILL.md']
-                  : []),
-            credentials:
-              a.credentials ??
-              (demo && a.id === 'ada' && services.some((s) => s.id === 'linear') ? ['linear'] : []),
+            status: a.status ?? 'idle',
+            skills: a.skills ?? [],
+            credentials: a.credentials ?? [],
           },
           defaultModel,
         ),
       ),
-    [agentSpaces.roster, demo, defaultModel, services],
+    [agentSpaces.roster, defaultModel],
   )
-  const [storedFiles, setFiles] = useStored(
-    'files',
-    demo
-      ? fileSeed
-      : [{ path: 'wiki/Index.md', text: `# ${space}\n\nShared knowledge for this space.` }],
-  )
-  const files = useMemo(() => {
-    if (!demo || storedFiles.some((d) => d.path === launchPlan.path)) return storedFiles
-    if (storedFiles.some((d) => d.path === previousPlanPath))
-      return storedFiles.map((d) => (d.path === previousPlanPath ? { ...d, path: launchPlan.path } : d))
-    return [...storedFiles, launchPlan]
-  }, [demo, storedFiles])
-  useEffect(() => {
-    if (demo && files !== storedFiles) setFiles(files)
-  }, [demo, files, storedFiles, setFiles])
+  const [files, setFiles] = useStored('files', [
+    { path: 'wiki/Index.md', text: `# ${space}\n\nShared knowledge for this space.` },
+  ])
   const fee = accounts.filter((a) => a.billingSpace === current).reduce((sum, a) => sum + a.fee, 0)
   const docs = useMemo(
     () => [...files, ...agents.map((a) => ({ path: `agents/${a.id}/SOUL.md`, text: a.soul }))],
@@ -101,7 +79,9 @@ export function useSpaceAppModels(accounts: Account[], spaces: Space[], current:
     setDefaultModel,
     createSkill,
     save,
-    live: false, loading: false, loadError: null as string | null,
+    live: false,
+    loading: false,
+    loadError: null as string | null,
     loadFile: undefined as ((path: string) => Promise<void>) | undefined,
     reloadFile: undefined as ((path: string) => Promise<void>) | undefined,
     createFile: undefined as ((path: string, text?: string) => Promise<unknown>) | undefined,

@@ -8,7 +8,6 @@ import './chatMarkdown.css'
 import { BackendContext, PairingChatPane } from './ChatPane'
 import { AgentChat } from './AgentChat'
 import { FileView } from './FileView'
-import { MockChatView as ChatView } from './MockChatView'
 
 export type ContentProps = {
   record: (chat: Chat, createOnly?: boolean) => void
@@ -72,7 +71,7 @@ export function Content(props: ContentProps) {
   if (backend.status === 'authed' && backend.space) {
     return (
       <AgentChat
-        key={`live-${backend.space.id}-${agent.id}-${thread}`}
+        key={`${backend.space.id}-${agent.id}-${thread}`}
         agent={agent}
         threadId={thread}
         header={header}
@@ -81,16 +80,12 @@ export function Content(props: ContentProps) {
     )
   }
   return (
-    <ChatView
-      key={key}
-      storageKey={key}
-      header={header}
-      paneKey={thread}
-      record={props.record}
-      createSkill={props.createSkill}
-      agent={agent}
-      docs={docs}
-      previewPlan={props.previewPlan}
-    />
+    <section className="pv-content">
+      {header()}
+      <div className="pv-content-empty">
+        <strong>Chat unavailable</strong>
+        <span>Connect to the Polvo server to continue this conversation.</span>
+      </div>
+    </section>
   )
 }

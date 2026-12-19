@@ -51,9 +51,9 @@ export function ChatTranscript({
             <div className="pv-content-agent-copy">
               <div className="pv-content-byline">{agent.name}</div>
               {tools.length > 0 && (
-                <div className="pv-live-tools">
+                <div className="pv-tools">
                   {tools.map((tool) => (
-                    <span className="pv-live-tool" key={tool.tool_call_id}>
+                    <span className="pv-tool" key={tool.tool_call_id}>
                       <WrenchIcon size={12} />
                       <strong>{tool.name}</strong>
                       <span>· {tool.summary}</span>
@@ -63,7 +63,7 @@ export function ChatTranscript({
               )}
               <ChatMarkdown text={message.text} />
               {showOutcome && (
-                <span className="pv-live-run-outcome" data-outcome={run.outcome}>
+                <span className="pv-run-outcome" data-outcome={run.outcome}>
                   {run.outcome}
                 </span>
               )}
@@ -86,7 +86,7 @@ export function ChatTranscript({
             <Avatar agent={agent} size={28} />
             <div className="pv-content-agent-copy">
               <div className="pv-content-byline">{agent.name}</div>
-              <span className="pv-live-run-outcome" data-outcome={latestRun.outcome}>
+              <span className="pv-run-outcome" data-outcome={latestRun.outcome}>
                 {latestRun.outcome}
               </span>
             </div>

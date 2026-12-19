@@ -25,7 +25,7 @@ export function FileViewForm({
 }) {
   const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
-  const view = useFileViewState(doc, docs, save as SaveFile)
+  const view = useFileViewState(doc, save as SaveFile)
   useEffect(() => {
     if (liveSpaceId && (doc.loaded === false || !doc.revision)) void loadFile?.(doc.path)
   }, [doc.loaded, doc.path, doc.revision, liveSpaceId, loadFile])
@@ -63,7 +63,7 @@ export function FileViewForm({
         />
       )}
       {view.saveError && (
-        <div className="pv-live-error" role="alert">
+        <div className="pv-error" role="alert">
           {view.saveError}
         </div>
       )}

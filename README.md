@@ -2,9 +2,22 @@
 
 Polvo is a local agent workspace: one Rust binary serves the React app, Git spaces hold agents and wiki notes, and Crab runs inside Sandcrab. The browser talks to that local server; without it the page asks you to start Polvo.
 
-For the current local runbook, see [docs/dev/local.md](docs/dev/local.md).
+Install from a release tarball with [docs/install.md](docs/install.md). For contributor setup, see [docs/dev/local.md](docs/dev/local.md).
 
-## Local server
+## Install
+
+```sh
+tar -xzf polvo-0.1.0-macos-aarch64.tar.gz
+cd polvo-0.1.0-macos-aarch64
+./install.sh
+polvo serve --runtime live --port 4141
+```
+
+Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+
+Uninstall with `./uninstall.sh`. Spaces, attached projects, and the Polvo data directory stay in place.
+
+## Local server from source
 
 ```sh
 npm ci
@@ -12,7 +25,7 @@ npm run build
 cargo run -p polvo -- serve --runtime live --port 4141
 ```
 
-Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+Open [http://127.0.0.1:4141](http://127.0.0.1:4141) and enter the pairing code printed by the server.
 
 ## Workspace
 
@@ -35,12 +48,15 @@ The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persis
 
 - **Dev pair:** `npm run dev:all` starts `polvo serve --dev` on `http://127.0.0.1:4141` alongside the Vite dev server on `http://localhost:3000` (with `/api` proxied). Pass extra server flags after `--`, e.g. `npm run dev:all -- --dev-space demo --project /path/to/proj --readonly /path/to/ro`. Repeat `--dev-space`, `--project`, and `--readonly` (matched by index) to register a second dev space for isolation tests.
 - **Production build:** `npm run build && cargo build --release -p polvo && ./target/release/polvo serve` builds and embeds `apps/web/dist` directly into the `polvo` binary (no production Node service).
-- **Verification:** `./scripts/check.sh` runs the full Phase 1 fixture gate (`npm ci`, `npm run build`, `cargo test -p polvo`, `npm run test:unit`, `npm run test:e2e`, plus absence checks for `polvo-bot`, `host-sandbox`, and `sandcrab-guest`). See [docs/evidence/phase-1/gate.md](docs/evidence/phase-1/gate.md) for live and blocked probe results, and [docs/evidence/phase-1/browser-fixtures.md](docs/evidence/phase-1/browser-fixtures.md) for browser test prerequisites.
+- **Release package:** `./scripts/package.sh` writes a host tarball under `dist/release/`. CI builds Linux and macOS artifacts; see [docs/release.md](docs/release.md).
+- **Verification:** `./scripts/check.sh` runs the fixture gate (`npm ci`, `npm run build`, `cargo fmt`, `cargo clippy`, `cargo test -p polvo`, `npm run test:unit`, `npm run test:e2e`, plus absence checks for `polvo-bot`, `host-sandbox`, and `sandcrab-guest`).
 - **Optional sibling override:** See [docs/dev/sandcrab-override.md](docs/dev/sandcrab-override.md).
 
 ## Implementation handoff
 
-Start with the [local runbook](docs/dev/local.md), then the [product decisions and phase map](docs/plans/initial-plan.md) and [orchestrator handoff](docs/plans/implementation-handoff.md). Phase plans and evidence stay in `docs/` as history. Sandcrab is the pinned Rust dependency; `polvo-bot` is for study only. Vendor ACP adapters are wired, and real Claude or Antigravity turns still need the pinned guest binaries installed.
+Start with the [install guide](docs/install.md) or [local runbook](docs/dev/local.md), then the [product decisions and phase map](docs/plans/initial-plan.md) and [orchestrator handoff](docs/plans/implementation-handoff.md). Phase plans and evidence stay in `docs/` as history. Sandcrab is the pinned Rust dependency; `polvo-bot` is for study only. Vendor ACP adapters are wired, and real Claude or Antigravity turns still need the pinned guest binaries installed.
 
 ## Prototype provenance
 The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.
+
+The repository still has no root `LICENSE` file. Confirm v2 licensing, retention of AGPL-adapted assets, and vendor redistribution terms before public distribution. See [docs/evidence/phase-1/rights.md](docs/evidence/phase-1/rights.md).

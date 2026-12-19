@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Item } from '../../shared/model'
 import { legacyMain, sessionKey } from '../../shared/chats'
-import { planPath, previousPlanPath } from '../plans/flow'
 
 export type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
 export const maxPanes = 8
@@ -115,15 +114,9 @@ export function open(s: Layout, item: Item, mode: Mode): Layout {
 export function agentOwner(item: Item) {
   return item.kind === 'chat' ? item.id : item.id.match(/^agents\/([^/]+)\/SOUL\.md$/)?.[1]
 }
-export function restore(items: Item[], storage: string, demo: boolean): Layout {
+export function restore(items: Item[], storage: string): Layout {
   try {
     const saved: Layout = JSON.parse(localStorage.getItem(storage) || 'null')
-    if (demo && saved && !items.some((i) => i.id === previousPlanPath)) {
-      for (const tab of saved.tabs)
-        for (const pane of leaves(tab.root)) {
-          if (pane.item.kind === 'file' && pane.item.id === previousPlanPath) pane.item.id = planPath
-        }
-    }
     const valid = (n: Tree): boolean =>
       !!n.id &&
       ('item' in n
@@ -156,12 +149,6 @@ export function restore(items: Item[], storage: string, demo: boolean): Layout {
   } catch {
     /* Storage can be unavailable. */
   }
-  const tabs = [
-    items[0],
-    demo ? items.find((i) => i.kind === 'file') : undefined,
-    demo ? items.filter((i) => i.kind === 'chat')[1] : undefined,
-  ]
-    .filter((i): i is Item => !!i)
-    .map((i) => tabFor(leaf(i)))
+  const tabs = [items[0]].filter((i): i is Item => !!i).map((i) => tabFor(leaf(i)))
   return { tabs, active: tabs[0]?.id ?? '', folded: [] }
 }

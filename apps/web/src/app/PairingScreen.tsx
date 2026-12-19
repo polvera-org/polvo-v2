@@ -21,7 +21,7 @@ export function PairingScreen() {
         </div>
       </header>
       {error && (
-        <p className="pv-live-error" role="alert">
+        <p className="pv-error" role="alert">
           {error.title}: {error.message}
         </p>
       )}

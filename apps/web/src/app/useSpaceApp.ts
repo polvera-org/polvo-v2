@@ -13,7 +13,6 @@ export function useSpaceApp({
   accounts,
   spaces,
   current,
-  demo,
   switchSpace,
   createSpace,
   initialPage,
@@ -22,14 +21,13 @@ export function useSpaceApp({
   accounts: Account[]
   spaces: Space[]
   current: string
-  demo: boolean
   switchSpace: (id: string) => void
   createSpace: (name: string) => void
   theme: Theme
   initialPage?: SpacePage
   initialSection?: import('../domains/settings/Settings').Section
 }) {
-  const models = useSpaceAppModels(accounts, spaces, current, demo)
+  const models = useSpaceAppModels(accounts, spaces, current)
   const shell = useSpaceAppShell(models.mainId, initialPage, initialSection)
   function deleteAgent(id: string) {
     void models.removeAgent(id)
@@ -52,7 +50,6 @@ export function useSpaceApp({
     live: models.live,
     createFile: models.createFile,
     spaces,
-    demo,
     createSpace,
     agents: models.agents,
     defaultModel: models.defaultModel,
@@ -72,7 +69,6 @@ export function useSpaceApp({
     deleteAgent,
     request: shell.request,
     current,
-    demo,
     switchSpace,
   }
 }

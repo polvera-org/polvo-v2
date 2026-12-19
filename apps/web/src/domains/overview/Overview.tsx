@@ -1,19 +1,6 @@
-import { useContext, useEffect, useState } from 'react'
-import {
-  ArrowUpRightIcon,
-  LightningIcon,
-  CoinsIcon,
-  CircleNotchIcon,
-  ClockIcon,
-} from '@phosphor-icons/react'
-import type { Agent, Item } from '../../shared/model'
-import { Avatar } from '../../shared/Avatar'
-import { BackendContext } from '../chat/ChatPane'
-import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
-import './overview.css'
-
 import type { OverviewProps } from './Overview.types'
 import { OverviewBody } from './OverviewBody'
+import './overview.css'
 
 export function Overview(props: OverviewProps) {
   return <OverviewBody {...props} />

@@ -16,7 +16,7 @@ function load(id: string): Roster {
   } catch {
     /* Recover below. */
   }
-  const agents = Array.isArray(saved) ? saved.filter((a) => a?.id) : id === 'atlas' ? team : []
+  const agents = Array.isArray(saved) ? saved.filter((a) => a?.id) : []
   if (!agents.length) agents.push(starter())
   const main =
     agents.find((a) => a.id === preferred) ?? agents.find((a) => a.id === 'polvo') ?? agents[0]

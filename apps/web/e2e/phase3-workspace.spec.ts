@@ -145,7 +145,7 @@ test.describe.serial('Phase 3 Workspace & Settings against live scripted Rust ba
     const historyBtn = page.getByRole('button', { name: /History/i })
     await expect(historyBtn).toBeVisible()
     await historyBtn.click()
-    await expect(page.getByTestId('live-history')).toContainText('Initial space bootstrap')
+    await expect(page.getByTestId('history')).toContainText('Initial space bootstrap')
 
     // Wiki search box in Files sidebar finds PhraseMarker7731
     const wikiSearch = page.getByRole('searchbox', { name: 'Search wiki' })

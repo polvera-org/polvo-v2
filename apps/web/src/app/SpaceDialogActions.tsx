@@ -21,11 +21,7 @@ export function SpaceDialogActions({
     <>
       <p>
         {modal === 'Add space'
-          ? liveSpace
-            ? 'Create a new folder or open an existing Polvo space.'
-            : duplicateSpace
-              ? 'A space with that name already exists.'
-              : 'Start with Polvo and a blank wiki in this browser.'
+          ? 'Create a new folder or open an existing Polvo space.'
           : modal === 'New file'
             ? clean && !validPath
               ? 'Choose a unique file path.'

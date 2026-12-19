@@ -29,14 +29,14 @@ export function PairingChatPane({
   return (
     <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
       {header(
-        <span className="pv-live-status" data-status="idle">
-          <span className="pv-live-dot" />
+        <span className="pv-status" data-status="idle">
+          <span className="pv-dot" />
           Pairing required
         </span>,
       )}
       <div className="pv-content-scroll" style={{ display: 'flex' }}>
-        <div className="pv-live-pair-card">
-          <div className="pv-live-pair-header">
+        <div className="pv-pair-card">
+          <div className="pv-pair-header">
             <Avatar agent={agent} size={36} />
             <div>
               <strong>Connect to Polvo server</strong>
@@ -44,16 +44,16 @@ export function PairingChatPane({
             </div>
           </div>
           {error && (
-            <div className="pv-live-error" role="alert">
+            <div className="pv-error" role="alert">
               <div>
                 <strong>{error.title}:</strong> {error.message}
               </div>
             </div>
           )}
-          <form className="pv-live-pair-form" onSubmit={onSubmit}>
+          <form className="pv-pair-form" onSubmit={onSubmit}>
             <input
               type="text"
-              className="pv-live-pair-input"
+              className="pv-pair-input"
               value={code}
               onChange={(event) => setCode(event.target.value)}
               placeholder="Pairing code"
@@ -63,13 +63,13 @@ export function PairingChatPane({
             />
             <button
               type="submit"
-              className="pv-live-pair-submit"
+              className="pv-pair-submit"
               disabled={!code.trim() || isPairing}
             >
               {isPairing ? 'Pairing…' : 'Pair'}
             </button>
           </form>
-          <div className="pv-live-hint">
+          <div className="pv-hint">
             Uses an HttpOnly session cookie on this origin. No tokens are placed in URLs.
           </div>
         </div>

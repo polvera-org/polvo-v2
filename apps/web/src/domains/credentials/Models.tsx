@@ -23,9 +23,6 @@ export type Account = {
 }
 export type Selection = { account?: string; model: string; useDefault?: boolean }
 export const baseModel: Selection = { model: models[0], account: 'crab' }
-export const initialAccounts: Account[] = [
-  { id: 'chatgpt-demo', name: 'Personal', provider: 'ChatGPT', fee: 20, day: 1, billingSpace: 'atlas' },
-]
 export const ModelContext = createContext<{ accounts: Account[]; defaultModel: Selection; live?: boolean }>({
   accounts: [],
   defaultModel: baseModel,

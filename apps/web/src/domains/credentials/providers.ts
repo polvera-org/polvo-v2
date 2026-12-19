@@ -2,6 +2,7 @@ export const PROVIDERS = [
   { id: 'subq', label: 'SubQ', hint: 'API key', secretLabel: 'API key' },
   { id: 'openrouter', label: 'OpenRouter', hint: 'API key', secretLabel: 'API key' },
   { id: 'opencode_go', label: 'OpenCode Go', hint: 'API key', secretLabel: 'API key' },
+  { id: 'anthropic', label: 'Anthropic', hint: 'API key', secretLabel: 'API key' },
   { id: 'chatgpt', label: 'ChatGPT', hint: 'Account or API key', secretLabel: 'API key' },
 ] as const
 

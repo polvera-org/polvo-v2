@@ -22,7 +22,6 @@ export type UseSpaceAppNavigationArgs = {
   live: boolean
   createFile?: (path: string, text?: string) => Promise<unknown>
   spaces: Space[]
-  demo: boolean
   createSpace: (name: string) => void
   agents: Agent[]
   defaultModel: { model: string }

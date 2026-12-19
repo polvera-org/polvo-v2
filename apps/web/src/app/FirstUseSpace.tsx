@@ -56,7 +56,7 @@ export function FirstUseSpace({
           />
         </label>
         {error && (
-          <p className="pv-live-error" role="alert">
+          <p className="pv-error" role="alert">
             {error}
           </p>
         )}

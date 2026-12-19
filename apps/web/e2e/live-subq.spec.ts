@@ -134,7 +134,7 @@ test.describe.serial('Live SubQ + Docker vertical slice (POLVO_LIVE=1)', () => {
     const assistantMessages = page.locator('.pv-content-agent-message')
     await expect(assistantMessages).toHaveCount(1, { timeout: 60_000 })
     await expect(page.locator('.pv-content-thinking')).toHaveCount(0, { timeout: 60_000 })
-    await expect(page.locator('.pv-live-tool').first()).toBeVisible()
+    await expect(page.locator('.pv-tool').first()).toBeVisible()
     expect(abortedOnce).toBe(true)
   })
 })

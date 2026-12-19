@@ -203,7 +203,7 @@ test.describe.serial('Live scripted backend integration', () => {
     await expect(stopButton).toBeVisible({ timeout: 5_000 })
     await stopButton.click()
 
-    await expect(transcript.locator('.pv-live-run-outcome[data-outcome="cancelled"]')).toBeVisible({
+    await expect(transcript.locator('.pv-run-outcome[data-outcome="cancelled"]')).toBeVisible({
       timeout: 10_000,
     })
     await expect(chatPane.getByRole('button', { name: 'Send message' })).toBeVisible({

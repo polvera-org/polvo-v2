@@ -14,16 +14,6 @@ export type Service = {
   header: string
   username: string
 }
-export const demoServices: Service[] = [
-  {
-    id: 'linear',
-    name: 'Linear',
-    origin: 'https://api.linear.app',
-    auth: 'Bearer token',
-    header: '',
-    username: '',
-  },
-]
 export type Connections = {
   current: string
   setAccounts: (a: Account[]) => void

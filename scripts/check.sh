@@ -55,8 +55,17 @@ fi
 echo "==> Running npm run build"
 npm run build
 
+echo "==> Checking Rust formatting"
+cargo fmt --all -- --check
+
+echo "==> Running cargo clippy -p polvo --all-targets"
+cargo clippy -p polvo --all-targets
+
 echo "==> Running cargo test -p polvo"
 cargo test -p polvo
+
+echo "==> Building polvo debug binary for browser tests"
+cargo build -p polvo
 
 echo "==> Running npm run test:unit"
 npm run test:unit
@@ -66,7 +75,7 @@ npm run test:e2e
 
 echo ""
 echo "========================================"
-echo "PASS: Polvo v2 Phase 1 fixture gate"
+echo "PASS: Polvo v2 fixture gate"
 echo "  - no polvo-bot in Cargo.toml/package.json"
 echo "  - no host-sandbox feature in polvo"
 echo "  - no sandcrab-guest crate in polvo"
@@ -76,7 +85,10 @@ else
   echo "  - npm ci (skipped)"
 fi
 echo "  - npm run build"
+echo "  - cargo fmt --all -- --check"
+echo "  - cargo clippy -p polvo --all-targets"
 echo "  - cargo test -p polvo"
+echo "  - cargo build -p polvo"
 echo "  - npm run test:unit"
 echo "  - npm run test:e2e"
 echo "========================================"

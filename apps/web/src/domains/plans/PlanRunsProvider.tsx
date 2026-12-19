@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { listPlanRuns, type PlanRunSnapshot } from '../../api'
 import { BackendContext } from '../chat/BackendProvider'
@@ -19,6 +19,10 @@ const defaultPlanRuns: PlanRunsContextValue = {
 
 export const PlanRunsContext = createContext<PlanRunsContextValue>(defaultPlanRuns)
 
+function sameRuns(a: PlanRunSnapshot[], b: PlanRunSnapshot[]) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 export function usePlanRunsContext() {
   return useContext(PlanRunsContext)
 }
@@ -28,6 +32,7 @@ export function PlanRunsProvider({ children }: { children: ReactNode }) {
   const spaceId = backend.status === 'authed' ? (backend.space?.id ?? null) : null
   const live = Boolean(spaceId)
   const [runs, setRuns] = useState<PlanRunSnapshot[]>([])
+  const requestedChildren = useRef(new Set<string>())
 
   const refresh = useCallback(async () => {
     if (!spaceId) {
@@ -36,16 +41,26 @@ export function PlanRunsProvider({ children }: { children: ReactNode }) {
     }
     try {
       const listed = await listPlanRuns(spaceId)
-      setRuns(listed.runs)
+      setRuns((prev) => (sameRuns(prev, listed.runs) ? prev : listed.runs))
       const known = new Set((backend.space?.threads ?? []).map((thread) => thread.id))
-      const missingChild = listed.runs.some((run) =>
-        run.nodes.some((node) => node.child_thread_id && !known.has(node.child_thread_id)),
+      const missing = listed.runs.flatMap((run) =>
+        run.nodes
+          .map((node) => node.child_thread_id)
+          .filter((id): id is string => typeof id === 'string' && !known.has(id)),
       )
-      if (missingChild) await backend.refresh()
+      const unseen = missing.filter((id) => !requestedChildren.current.has(id))
+      if (unseen.length) {
+        for (const id of unseen) requestedChildren.current.add(id)
+        await backend.refresh()
+      }
     } catch {
       // Keep the last successful snapshot list if a poll fails.
     }
   }, [backend.refresh, backend.space?.threads, spaceId])
+
+  useEffect(() => {
+    requestedChildren.current = new Set()
+  }, [spaceId])
 
   useEffect(() => {
     void refresh()

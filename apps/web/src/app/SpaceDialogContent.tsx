@@ -47,11 +47,11 @@ export function SpaceDialogContent({
         </p>
         <p>Single-click to preview an agent or file. Double-click it or its italic tab to keep it open.</p>
         <p>Press ⌘ K or Ctrl K to find files and agents. Drag sidebar edges to resize.</p>
-        <p>This local preview uses simulated chats and files. Changes stay in this browser.</p>
+        <p>Chats and files belong to the current Git space. Closing a pane does not stop a run.</p>
       </div>
     )
   }
-  const liveSpace = modal === 'Add space' && live
+  const liveSpace = modal === 'Add space'
   return (
     <>
       {liveSpace && <SpaceDialogFields rootPath={rootPath} setRootPath={setRootPath} />}
@@ -60,9 +60,7 @@ export function SpaceDialogContent({
         aria-label={modal ?? ''}
         placeholder={
           modal === 'Add space'
-            ? live
-              ? 'Space name (optional)'
-              : 'Space name'
+            ? 'Space name (optional)'
             : modal === 'New agent'
               ? 'Agent name'
               : modal === 'New file'

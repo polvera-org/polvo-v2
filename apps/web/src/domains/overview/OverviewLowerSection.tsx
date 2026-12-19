@@ -2,7 +2,6 @@ import { ArrowUpRightIcon, CircleNotchIcon } from '@phosphor-icons/react'
 import type { Agent, Item } from '../../shared/model'
 import type { SpaceUsageSummaryResponse } from '../../api'
 import { Avatar } from '../../shared/Avatar'
-import { OverviewQuotaDemo } from './OverviewQuotaDemo'
 import { OverviewQuota } from './OverviewQuota'
 import { activityForAgent } from './overviewActivity'
 
@@ -10,7 +9,6 @@ export function OverviewLowerSection({
   active,
   waiting,
   open,
-  demo,
   space,
   month,
   liveUsage,
@@ -18,7 +16,6 @@ export function OverviewLowerSection({
   active: Agent[]
   waiting: Agent[]
   open: (item: Item) => void
-  demo: boolean
   space: string
   month: string
   liveUsage: SpaceUsageSummaryResponse | null
@@ -46,18 +43,18 @@ export function OverviewLowerSection({
         )}
         {waiting.length > 0 && (
           <div className="overview-waiting">
-            <p className="pv-live-muted">Waiting on children</p>
+            <p className="pv-muted">Waiting on children</p>
             <OverviewAgentList agents={waiting} open={open} liveUsage={liveUsage} />
           </div>
         )}
       </article>
       <div className="overview-side">
-        {demo ? <OverviewQuotaDemo /> : <OverviewQuota />}
+        <OverviewQuota />
         <div className="overview-footnote">
           <span>
             Numbers reflect available records for <b>{space}</b>.
           </span>
-          <span>{demo ? `Demo data · ${month}` : `Recorded usage · ${month}`}</span>
+          <span>{`Recorded usage · ${month}`}</span>
         </div>
       </div>
     </section>

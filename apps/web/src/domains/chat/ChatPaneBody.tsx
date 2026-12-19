@@ -57,11 +57,11 @@ export function ChatPaneBody({ agent, space, thread, header, previewPlan }: Chat
     <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
       {header(
         <span
-          className="pv-live-status"
+          className="pv-status"
           data-status={state.status}
           title={`${space.name} · cursor ${state.cursor}`}
         >
-          <span className="pv-live-dot" />
+          <span className="pv-dot" />
           {statusLabel}
         </span>,
       )}

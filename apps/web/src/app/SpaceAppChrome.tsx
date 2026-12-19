@@ -54,20 +54,16 @@ export function SpaceAppHeader({
   spaces,
   current,
   page,
-  demo,
   switchSpace,
   toggle,
-  live,
 }: {
   space: string
   spaceMenu: RefObject<HTMLDivElement | null>
   spaces: Space[]
   current: string
   page: SpacePage
-  demo: boolean
   switchSpace: (id: string) => void
   toggle: (m: Modal) => void
-  live?: boolean
 }) {
   return (
     <header className="app-top">
@@ -105,9 +101,6 @@ export function SpaceAppHeader({
       <span className="slash">/</span>
       <span className="page-name">{page}</span>
       <span className="spacer" />
-      {(demo || !live) && (
-        <span className="demo-label">{demo ? 'Demo space' : 'Local preview'}</span>
-      )}
       <button className="find" onClick={() => toggle('Find anything')} aria-label="Search workspace">
         <MagnifyingGlassIcon size={16} /> <span>Search</span>
         <kbd>⌘ K</kbd>
@@ -208,7 +201,6 @@ export function SpaceAppPages({
   open,
   space,
   fee,
-  demo,
   settingsProps,
   workspaceShell,
 }: {
@@ -217,14 +209,13 @@ export function SpaceAppPages({
   open: (item: Item) => void
   space: string
   fee: number
-  demo: boolean
   settingsProps: Parameters<typeof SpaceAppSettingsPage>[0]
   workspaceShell: ReactNode
 }) {
   return (
     <>
       {workspaceShell}
-      {page === 'Overview' && <Overview agents={agents} open={open} space={space} fee={fee} demo={demo} />}
+      {page === 'Overview' && <Overview agents={agents} open={open} space={space} fee={fee} />}
       {page === 'Settings' && <SpaceAppSettingsPage {...settingsProps} />}
     </>
   )

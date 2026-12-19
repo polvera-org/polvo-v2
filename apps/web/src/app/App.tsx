@@ -86,7 +86,6 @@ function AuthedApp({
         setAccounts={() => {}}
         spaces={liveSpaces}
         current={current}
-        demo={false}
         switchSpace={switchSpace}
         createSpace={createSpace}
         rename={rename}

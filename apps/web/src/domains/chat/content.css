@@ -27,7 +27,7 @@
   background: var(--soft);
   color: var(--text);
 }
-.pv-content .pv-live-context {
+.pv-content .pv-context {
   margin: 12px clamp(16px, 4cqw, 34px) 0;
   color: var(--muted);
   font-size: 12px;

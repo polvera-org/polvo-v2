@@ -1,12 +1,9 @@
-import { Credentials } from '../credentials/Credentials'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { SettingsProps } from './Settings'
 import type { Service } from '../credentials/Credentials'
 
 export function SettingsCredentialsSection({
   props,
-  saveService,
-  assign,
   liveAuthed,
   liveSpaceId,
 }: {
@@ -16,17 +13,8 @@ export function SettingsCredentialsSection({
   liveAuthed: boolean
   liveSpaceId: string | null
 }) {
-  const { agents, services, current, setAccounts, setServices } = props
   if (liveAuthed && liveSpaceId) {
-    return <CredentialsPanel spaceId={liveSpaceId} agents={agents} />
+    return <CredentialsPanel spaceId={liveSpaceId} agents={props.agents} />
   }
-  return (
-    <Credentials
-      {...{ agents, services, current, saveService, setAccounts }}
-      removeService={(s) => {
-        setServices(services.filter((v) => v.id !== s.id))
-        assign('credentials', s.id, [])
-      }}
-    />
-  )
+  return <p>Connect to the Polvo server to manage credentials.</p>
 }

@@ -9,7 +9,6 @@ export type SpaceAppViewProps = {
   setAccounts: (a: Account[]) => void
   spaces: Space[]
   current: string
-  demo: boolean
   switchSpace: (id: string) => void
   rename: (name: string) => void
   theme: Theme

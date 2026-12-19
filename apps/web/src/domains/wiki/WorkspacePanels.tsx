@@ -34,28 +34,28 @@ export function HistoryBody({ spaceId }: { spaceId: string }) {
 
   if (error) {
     return (
-      <div className="history" data-testid="live-history">
-        <p className="pv-live-muted">{error}</p>
+      <div className="history" data-testid="history">
+        <p className="pv-muted">{error}</p>
       </div>
     )
   }
   if (!history) {
     return (
-      <div className="history" data-testid="live-history">
-        <p className="pv-live-muted">Loading history…</p>
+      <div className="history" data-testid="history">
+        <p className="pv-muted">Loading history…</p>
       </div>
     )
   }
   return (
-    <div className="history" data-testid="live-history">
+    <div className="history" data-testid="history">
       <b>
         <GitBranchIcon />
         {history.branch}
         {history.dirty_count > 0 ? ` · ${history.dirty_count} modified` : ''}
       </b>
-      {history.status_hint && <p className="pv-live-muted">{history.status_hint}</p>}
+      {history.status_hint && <p className="pv-muted">{history.status_hint}</p>}
       {history.commits.length === 0 ? (
-        <p className="pv-live-muted">No commits recorded yet.</p>
+        <p className="pv-muted">No commits recorded yet.</p>
       ) : (
         history.commits.slice(0, 6).map((c) => (
           <p key={c.sha} title={`${c.short_sha} · ${c.author}`}>
@@ -126,18 +126,18 @@ export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }
           }}
         />
       </div>
-      {searching && <p className="pv-live-muted">Searching…</p>}
+      {searching && <p className="pv-muted">Searching…</p>}
       {!searching && status === 'unavailable' && (
-        <p className="pv-live-muted">Wiki search is unavailable. You can still open notes from the file tree.</p>
+        <p className="pv-muted">Wiki search is unavailable. You can still open notes from the file tree.</p>
       )}
       {!searching && status && status !== 'ready' && status !== 'unavailable' && (
-        <p className="pv-live-muted">Wiki index is {status}. Title and path matches still work.</p>
+        <p className="pv-muted">Wiki index is {status}. Title and path matches still work.</p>
       )}
       {!searching && backend && hits.length > 0 && (
-        <p className="pv-live-muted">Search via {backend === 'qmd' ? 'qmd' : 'full-text index'}</p>
+        <p className="pv-muted">Search via {backend === 'qmd' ? 'qmd' : 'full-text index'}</p>
       )}
       {!searching && query.trim() && hits.length === 0 && status !== 'unavailable' && (
-        <p className="pv-live-muted">No matching wiki notes.</p>
+        <p className="pv-muted">No matching wiki notes.</p>
       )}
       <WikiSearchHits hits={hits} open={open} />
     </div>

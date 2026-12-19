@@ -161,10 +161,14 @@ test.describe.serial('Phase 6 live plan progress', () => {
     await expect(scopeStep).toBeVisible()
     await expect(planPane.locator('.plan-heading strong')).toHaveText(/\d+%/)
 
-    await planPane.getByRole('button', { name: /Define scope · Polvo · / }).click()
+    if (!(await scopeStep.isVisible())) {
+      await planPane.getByRole('button', { name: /completed/ }).click()
+    }
+    await scopeStep.click()
     const task = page.getByRole('dialog', { name: 'Define scope' })
-    await expect(task.getByRole('button', { name: 'Open conversation' })).toBeVisible()
-    await task.getByRole('button', { name: 'Open conversation' }).click()
+    const conversation = task.getByRole('button', { name: 'Open conversation' })
+    await expect(conversation).toBeVisible()
+    await conversation.click()
     await expect(page.getByText('Polvo · scope · Define scope')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('region', { name: 'Chat with Polvo' }).last()).toBeVisible()
 

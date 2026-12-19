@@ -10,7 +10,6 @@ export function SpaceApp(props: {
   setAccounts: (a: Account[]) => void
   spaces: Space[]
   current: string
-  demo: boolean
   switchSpace: (id: string) => void
   createSpace: (name: string) => void
   rename: (name: string) => void
@@ -23,7 +22,6 @@ export function SpaceApp(props: {
     accounts: props.accounts,
     spaces: props.spaces,
     current: props.current,
-    demo: props.demo,
     switchSpace: props.switchSpace,
     createSpace: props.createSpace,
     theme: props.theme,

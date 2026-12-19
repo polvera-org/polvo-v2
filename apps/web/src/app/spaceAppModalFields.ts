@@ -3,7 +3,6 @@ import type { Agent, Doc, Item } from '../shared/model'
 export function spaceAppModalFields({
   clean,
   focus,
-  demo,
   files,
   docs,
   spaces,
@@ -11,7 +10,6 @@ export function spaceAppModalFields({
 }: {
   clean: string
   focus: Item | null
-  demo: boolean
   files: Doc[]
   docs: Doc[]
   spaces: { name: string }[]
@@ -19,15 +17,13 @@ export function spaceAppModalFields({
 }) {
   const projectRoot =
     (focus?.kind === 'file' && focus.id.match(/^projects\/[^/]+\//)?.[0]) ||
-    (demo
-      ? 'projects/Atlas/'
-      : (files.find((f) => /^projects\/[^/]+\//.test(f.path))?.path.match(/^projects\/[^/]+\//)?.[0] ??
-        'projects/'))
+    (files.find((f) => /^projects\/[^/]+\//.test(f.path))?.path.match(/^projects\/[^/]+\//)?.[0] ??
+      'projects/')
   const path = /^(projects|wiki|skills)\//.test(clean)
     ? clean
     : /\.plan$/i.test(clean)
       ? `${projectRoot}${clean.includes('/') ? '' : 'plans/'}${clean}`
-      : `projects/${demo ? 'Atlas/' : ''}${clean}`
+      : `projects/${clean}`
   const duplicateSpace = spaces.some((s) => s.name.toLowerCase() === clean.toLowerCase())
   const validPath =
     !path.split('/').some((p) => !p || p === '.' || p === '..') &&

@@ -5,8 +5,8 @@ import { OverviewLowerSection } from './OverviewLowerSection'
 import { applyActivity } from './overviewActivity'
 import './overview.css'
 
-export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) {
-  const usage = useOverviewUsage(fee, demo)
+export function OverviewBody({ agents, open, space, fee }: OverviewProps) {
+  const usage = useOverviewUsage(fee)
   const liveAgents = applyActivity(agents, usage.liveUsage)
   const active = liveAgents.filter((agent) => agent.status === 'working')
   const waitingAgents = liveAgents.filter((agent) => agent.status === 'attention')
@@ -26,7 +26,6 @@ export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) 
         agents={liveAgents}
         active={active}
         waiting={waitingAgents.length}
-        demo={demo}
         liveUsage={usage.liveUsage}
         inputTokens={usage.inputTokens}
         outputTokens={usage.outputTokens}
@@ -40,7 +39,6 @@ export function OverviewBody({ agents, open, space, fee, demo }: OverviewProps) 
         active={active}
         waiting={waitingAgents}
         open={open}
-        demo={demo}
         space={space}
         month={usage.month}
         liveUsage={usage.liveUsage}

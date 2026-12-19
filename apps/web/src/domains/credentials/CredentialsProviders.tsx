@@ -31,7 +31,7 @@ export function CredentialsProviders({
   return (
     <section className="pref-group">
       <h3>AI Providers</h3>
-      <p>Models are available across spaces on this device. All connections here are simulated.</p>
+      <p>Models are available across spaces on this device. Secrets stay in local storage.</p>
       {logins.map((provider) => {
         const Icon = loginIcons[provider]
         const linked = accounts.filter((a) => a.provider === provider)

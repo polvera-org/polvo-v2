@@ -19,7 +19,6 @@ export function SpaceAppView({
   setAccounts,
   spaces,
   current,
-  demo,
   switchSpace,
   rename,
   theme,
@@ -34,8 +33,6 @@ export function SpaceAppView({
         spaces={spaces}
         current={current}
         page={app.page}
-        demo={demo}
-        live={app.live}
         switchSpace={switchSpace}
         toggle={app.toggle}
         go={app.go}
@@ -61,10 +58,8 @@ export function SpaceAppView({
             spaces={spaces}
             current={current}
             page={app.page}
-            demo={demo}
             switchSpace={switchSpace}
             toggle={app.toggle}
-            live={app.live}
           />
           <SpaceAppPages
             page={app.page}
@@ -72,7 +67,6 @@ export function SpaceAppView({
             open={app.open}
             space={app.space}
             fee={app.fee}
-            demo={demo}
             workspaceShell={<SpaceAppWorkspaceShell {...spaceAppWorkspaceShellProps(app)} />}
             settingsProps={settingsProps}
           />

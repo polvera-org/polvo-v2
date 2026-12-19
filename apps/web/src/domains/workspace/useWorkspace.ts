@@ -41,14 +41,9 @@ export function useWorkspace(props: WorkspaceProps) {
   const items = workspaceItems(agents, docs)
   const prefix = useContext(SpacePrefix)
   const storage = prefix + 'polvo.workspace.v2'
-  const [state, set] = useState(() => restore(items, storage, !prefix))
+  const [state, set] = useState(() => restore(items, storage))
   useWorkspaceAgentPrune(agents, set)
-  const [recent, setRecent] = useStored<Item[]>(
-    'recent',
-    prefix
-      ? []
-      : [items[0], items[agents.length], items[1], items[agents.length + 1], items[2]].filter(Boolean),
-  )
+  const [recent, setRecent] = useStored<Item[]>('recent', [])
   const [menu, show] = useState<{
     x: number
     y: number

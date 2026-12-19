@@ -17,7 +17,7 @@ export function CredentialsPanel({ spaceId, agents }: { spaceId: string; agents:
   const [service, setService] = useState<Service | null>()
   const services = live.services.map(serviceFromCredential)
   return (
-    <div data-testid="live-credentials-panel">
+    <div data-testid="credentials-panel">
       {live.status && <p role="status">{live.status}</p>}
       <ProviderGrid accounts={live.accounts} open={setProvider} />
       <CredentialsServices agents={agents} services={services} pick={(next) => setService(next)} />

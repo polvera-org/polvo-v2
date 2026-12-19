@@ -9,8 +9,6 @@ export async function runSpaceAppModalSubmit({
   hits,
   open,
   clean,
-  duplicateSpace,
-  createSpace,
   validPath,
   path,
   files,
@@ -30,8 +28,6 @@ export async function runSpaceAppModalSubmit({
   hits: { kind: Item['kind']; id: string }[]
   open: (item: Item, split?: boolean, keep?: boolean, fresh?: boolean) => void
   clean: string
-  duplicateSpace: boolean
-  createSpace: (name: string) => void
   validPath: boolean
   path: string
   files: Doc[]
@@ -48,15 +44,14 @@ export async function runSpaceAppModalSubmit({
   toggle?: (m: Modal) => void
 }) {
   if (modal === 'Find anything' && hits[0]) open({ kind: hits[0].kind, id: hits[0].id })
-  if (modal === 'Add space' && live) {
+  if (modal === 'Add space') {
     if (!rootPath?.trim()) return
     const detail = await createOrOpenSpace(rootPath.trim(), clean || undefined)
     toggle?.(null)
     return detail
   }
-  if (!clean && !(modal === 'Add space' && live)) return
-  if (modal === 'Add space' && !duplicateSpace) createSpace(clean)
-  else if (modal === 'New agent') {
+  if (!clean) return
+  if (modal === 'New agent') {
     const id = crypto.randomUUID().slice(0, 8)
     const created = await addAgent({
       id,
@@ -72,7 +67,7 @@ export async function runSpaceAppModalSubmit({
     choose('Agents')
     go('Settings')
   } else if (modal === 'New file' && validPath) {
-    if (live && createFile) await createFile(path)
+    if (createFile) await createFile(path)
     else setFiles([...files, { path, text: '' }])
     open({ kind: 'file', id: path }, false, true)
   }

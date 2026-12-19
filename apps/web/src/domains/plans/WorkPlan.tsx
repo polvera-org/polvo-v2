@@ -9,6 +9,17 @@ import { PlanRevisionHistory } from './PlanRevisionHistory'
 import { completedPhases } from './completedPhases'
 import './work-plan.css'
 
+function sameTask(a: Task, b: Task) {
+  return (
+    a.id === b.id &&
+    a.state === b.state &&
+    a.thread === b.thread &&
+    a.title === b.title &&
+    a.detail === b.detail &&
+    a.agent === b.agent
+  )
+}
+
 type Props = { docs: Doc[]; agents: Agent[]; open: Open }
 
 export function WorkPlan({
@@ -34,7 +45,7 @@ export function WorkPlan({
   useEffect(() => {
     if (!selected) return
     const next = tasks.find((task) => task.id === selected.id)
-    if (next && next !== selected) select(next)
+    if (next && !sameTask(next, selected)) select(next)
   }, [selected, tasks])
   useEffect(() => {
     const done = completedPhases(tasks)

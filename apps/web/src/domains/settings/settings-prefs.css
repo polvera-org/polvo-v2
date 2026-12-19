@@ -74,6 +74,9 @@
 .provider-card[data-provider='opencode_go'] {
   --mark: url('/marks/opencode.svg');
 }
+.provider-card[data-provider='anthropic'] {
+  --mark: url('/marks/anthropic.svg');
+}
 .provider-card[data-provider='chatgpt'] {
   --mark: url('/marks/chatgpt.svg');
 }

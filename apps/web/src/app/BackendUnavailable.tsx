@@ -7,7 +7,7 @@ export function BackendUnavailable() {
           <h1>Start the Polvo server</h1>
           <p>
             This page needs the local Polvo service. Run{' '}
-            <code>cargo run -p polvo -- serve --runtime live --port 4141</code>, then reload.
+            <code>polvo serve --runtime live --port 4141</code>, then reload.
           </p>
         </div>
       </header>

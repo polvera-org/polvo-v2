@@ -26,25 +26,26 @@ export function WorkPlanTaskDialog({
   graphRevision?: number
   status?: string
 }) {
+  const current = selected ? (tasks.find((task) => task.id === selected.id) ?? selected) : undefined
   return (
     <dialog
       className="flow-detail"
       ref={dialog}
-      aria-label={selected?.title}
+      aria-label={current?.title}
       onClick={(e) => {
         if (e.target === dialog.current) dialog.current.close()
       }}
     >
       <form method="dialog">
         <header>
-          <strong>{selected?.title}</strong>
+          <strong>{current?.title}</strong>
           <button className="tool" aria-label="Close task">
             <XIcon />
           </button>
         </header>
-        {selected && (
+        {current && (
           <WorkPlanTaskBody
-            selected={selected}
+            selected={current}
             tasks={tasks}
             agents={agents}
             docs={docs}

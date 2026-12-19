@@ -40,10 +40,10 @@ export function ChatPaneCompose({
   return (
     <div className="pv-content-compose-area">
       {error && (
-        <div className="pv-live-error" role="alert">
+        <div className="pv-error" role="alert">
           <div>
             <strong>{error.title}:</strong> {error.message}
-            {error.repair && <div className="pv-live-error-repair">{error.repair}</div>}
+            {error.repair && <div className="pv-error-repair">{error.repair}</div>}
           </div>
           <button type="button" aria-label="Dismiss error" onClick={clearError}>
             <XIcon size={14} />
@@ -65,7 +65,7 @@ export function ChatPaneCompose({
           {activeRunId ? (
             <button
               type="button"
-              className="pv-live-stop"
+              className="pv-stop"
               aria-label="Stop run"
               disabled={isCancelling || activeRunStatus === 'cancelling'}
               onClick={() => void cancel(activeRunId)}
