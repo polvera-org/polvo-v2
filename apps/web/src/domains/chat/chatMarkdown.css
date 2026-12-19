@@ -1,0 +1,113 @@
+.pv-content .pv-content-chat-markdown {
+  font-size: 13px;
+  line-height: 1.52;
+}
+.pv-content .pv-content-chat-markdown > * + * {
+  margin-top: 10px;
+}
+.pv-content .pv-content-chat-markdown p {
+  max-width: 64ch;
+  overflow-wrap: anywhere;
+}
+.pv-content .pv-content-chat-markdown h1,
+.pv-content .pv-content-chat-markdown h2,
+.pv-content .pv-content-chat-markdown h3,
+.pv-content .pv-content-chat-markdown h4 {
+  line-height: 1.28;
+  font-weight: 675;
+  letter-spacing: -0.02em;
+  max-width: 64ch;
+}
+.pv-content .pv-content-chat-markdown h1 {
+  font-size: 18px;
+}
+.pv-content .pv-content-chat-markdown h2 {
+  font-size: 16px;
+}
+.pv-content .pv-content-chat-markdown h3,
+.pv-content .pv-content-chat-markdown h4 {
+  font-size: 14px;
+}
+.pv-content .pv-content-chat-markdown a,
+.pv-content .pv-content-markdown a {
+  color: var(--accent);
+}
+.pv-content .pv-content-chat-markdown ul,
+.pv-content .pv-content-chat-markdown ol {
+  padding-left: 20px;
+  max-width: 64ch;
+}
+.pv-content .pv-content-chat-markdown li + li {
+  margin-top: 3px;
+}
+.pv-content .pv-content-chat-markdown blockquote {
+  margin-inline: 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--sky);
+  background: var(--bg);
+  color: var(--muted);
+  max-width: 64ch;
+}
+.pv-content .pv-content-chat-markdown code,
+.pv-content .pv-content-markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--soft);
+  font-size: 0.92em;
+}
+.pv-content .pv-content-chat-markdown pre {
+  padding: 10px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  overflow: auto;
+  max-width: 100%;
+}
+.pv-content .pv-content-chat-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+.pv-content .pv-content-chat-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.pv-content .pv-content-chat-markdown img,
+.pv-content .pv-content-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+.pv-content .pv-content-chat-table,
+.pv-content .pv-content-markdown {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.pv-content .pv-content-chat-markdown table,
+.pv-content .pv-content-markdown table {
+  width: max-content;
+  min-width: min(100%, 28rem);
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.pv-content .pv-content-chat-markdown th,
+.pv-content .pv-content-chat-markdown td,
+.pv-content .pv-content-markdown th,
+.pv-content .pv-content-markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.pv-content .pv-content-chat-markdown th:first-child,
+.pv-content .pv-content-chat-markdown td:first-child {
+  white-space: nowrap;
+}
+.pv-content .pv-content-chat-markdown th,
+.pv-content .pv-content-markdown th {
+  background: var(--soft);
+  font-weight: 650;
+}
+.pv-content .pv-content-chat-markdown tbody tr:nth-child(even) td,
+.pv-content .pv-content-markdown tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--soft) 55%, var(--surface));
+}

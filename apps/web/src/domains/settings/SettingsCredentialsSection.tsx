@@ -17,16 +17,16 @@ export function SettingsCredentialsSection({
   liveSpaceId: string | null
 }) {
   const { agents, services, current, setAccounts, setServices } = props
+  if (liveAuthed && liveSpaceId) {
+    return <LiveCredentialsPanel spaceId={liveSpaceId} agents={agents} />
+  }
   return (
-    <>
-      {liveAuthed && liveSpaceId && <LiveCredentialsPanel spaceId={liveSpaceId} />}
-      <Credentials
-        {...{ agents, services, current, saveService, setAccounts }}
-        removeService={(s) => {
-          setServices(services.filter((v) => v.id !== s.id))
-          assign('credentials', s.id, [])
-        }}
-      />
-    </>
+    <Credentials
+      {...{ agents, services, current, saveService, setAccounts }}
+      removeService={(s) => {
+        setServices(services.filter((v) => v.id !== s.id))
+        assign('credentials', s.id, [])
+      }}
+    />
   )
 }

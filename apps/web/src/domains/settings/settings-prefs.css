@@ -18,6 +18,82 @@
   border-radius: 50%;
   background: #22b56b;
 }
+.connection-off {
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.connection-off::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 10px;
+}
+.provider-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-height: 128px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: left;
+}
+.provider-card:hover {
+  background: var(--soft);
+}
+.provider-card[data-configured='true'] {
+  border-color: color-mix(in srgb, #22b56b 35%, var(--line));
+}
+.provider-card strong {
+  font-size: 13px;
+}
+.provider-logo {
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: #000;
+  mask: var(--mark) center / contain no-repeat;
+  -webkit-mask: var(--mark) center / contain no-repeat;
+}
+.provider-card[data-provider='subq'] {
+  --mark: url('/marks/subq.svg');
+}
+.provider-card[data-provider='openrouter'] {
+  --mark: url('/marks/openrouter.svg');
+}
+.provider-card[data-provider='opencode_go'] {
+  --mark: url('/marks/opencode.svg');
+}
+.provider-card[data-provider='openai'] {
+  --mark: url('/marks/openai.svg');
+}
+.provider-card[data-provider='chatgpt_siwc'] {
+  --mark: url('/marks/chatgpt.svg');
+}
+.provider-card[data-provider='anthropic'] {
+  --mark: url('/marks/anthropic.svg');
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .provider-logo {
+    background: #fff;
+  }
+}
+:root[data-theme='dark'] .provider-logo {
+  background: #fff;
+}
+:root[data-theme='light'] .provider-logo {
+  background: #000;
+}
 .api-divider {
   justify-content: center;
   color: var(--muted);

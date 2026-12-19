@@ -5,13 +5,9 @@ import {
   saveLiveService,
 } from './liveCredentialsHandlers'
 import { useLiveCredentialData } from './useLiveCredentialData'
-import { useLiveCredentialForm } from './useLiveCredentialForm'
-
-export const LIVE_CREDENTIAL_PROVIDERS = ['subq', 'openrouter', 'opencode_go', 'openai', 'anthropic'] as const
 
 export function useLiveCredentials(spaceId: string) {
   const { accounts, services, status, setStatus, refresh } = useLiveCredentialData(spaceId)
-  const form = useLiveCredentialForm()
 
   const run = async (ok: string, fail: string, work: () => Promise<void>) => {
     setStatus(null)
@@ -19,59 +15,54 @@ export function useLiveCredentials(spaceId: string) {
       await work()
       setStatus(ok)
       await refresh()
+      return true
     } catch (err) {
       setStatus(err instanceof Error ? err.message : fail)
+      return false
     }
   }
 
-  async function onSaveProvider(e: React.FormEvent) {
-    e.preventDefault()
-    if (!form.acctAlias.trim() || !form.acctSecret.trim()) return
-    await run(
-      'Provider account saved to encrypted local storage.',
-      'Failed to save provider account',
-      async () => {
-        await saveLiveProvider(spaceId, {
-          provider: form.provider,
-          acctAlias: form.acctAlias,
-          acctSecret: form.acctSecret,
-          monthlyFee: form.monthlyFee,
-        })
-        form.setAcctAlias('')
-        form.setAcctSecret('')
-      },
+  const saveProvider = (input: {
+    provider: string
+    alias: string
+    secret: string
+    monthlyFee: string
+  }) =>
+    run('Provider account saved.', 'Failed to save provider account', () =>
+      saveLiveProvider(spaceId, {
+        provider: input.provider,
+        acctAlias: input.alias,
+        acctSecret: input.secret,
+        monthlyFee: input.monthlyFee,
+      }),
     )
-  }
 
-  const onDeleteProvider = (id: string) =>
-    void run('Provider account removed.', 'Failed to remove provider account', () => removeLiveProvider(id))
+  const deleteProvider = (id: string) =>
+    run('Provider account removed.', 'Failed to remove provider account', () => removeLiveProvider(id))
 
-  async function onSaveService(e: React.FormEvent) {
-    e.preventDefault()
-    if (!form.svcAlias.trim() || !form.svcOrigin.trim() || !form.svcSecret.trim()) return
-    await run(
-      'Service credential saved (broker-proxied; secret never enters sandbox).',
-      'Failed to save service credential',
-      async () => {
-        await saveLiveService(spaceId, {
-          svcAlias: form.svcAlias,
-          svcOrigin: form.svcOrigin,
-          svcScheme: form.svcScheme,
-          svcHeader: form.svcHeader,
-          svcSecret: form.svcSecret,
-        })
-        form.setSvcAlias('')
-        form.setSvcSecret('')
-      },
+  const saveService = (input: {
+    alias: string
+    origin: string
+    scheme: 'bearer' | 'api_key_header' | 'basic'
+    header: string
+    secret: string
+  }) =>
+    run('Service credential saved.', 'Failed to save service credential', () =>
+      saveLiveService(spaceId, {
+        svcAlias: input.alias,
+        svcOrigin: input.origin,
+        svcScheme: input.scheme,
+        svcHeader: input.header,
+        svcSecret: input.secret,
+      }),
     )
-  }
 
-  const onDeleteService = (id: string) =>
-    void run(
-      'Service credential deleted and active broker handles revoked immediately.',
+  const deleteService = (id: string) =>
+    run(
+      'Service credential deleted.',
       'Failed to delete service credential',
       () => removeLiveService(spaceId, id),
     )
 
-  return { accounts, services, status, ...form, onSaveProvider, onDeleteProvider, onSaveService, onDeleteService }
+  return { accounts, services, status, saveProvider, deleteProvider, saveService, deleteService }
 }

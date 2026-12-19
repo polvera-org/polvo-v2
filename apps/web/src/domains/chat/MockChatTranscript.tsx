@@ -2,6 +2,7 @@ import { CircleNotchIcon, FileTextIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent, Doc } from '../../shared/model'
 import { PlanAttachment } from '../plans/PlanDocument'
+import { ChatMarkdown } from './ChatMarkdown'
 import { mockConversations, type MockMessage } from './mockChatDemo'
 
 export function MockChatTranscript({
@@ -48,11 +49,13 @@ export function MockChatTranscript({
                 <Avatar agent={agent} size={28} />
                 <div className="pv-content-agent-copy">
                   <div className="pv-content-byline">{agent.name}</div>
-                  <p>
-                    {message.plan && message.id === 'intro-agent'
-                      ? mockConversations[0][1]
-                      : message.text}
-                  </p>
+                  <ChatMarkdown
+                    text={
+                      message.plan && message.id === 'intro-agent'
+                        ? mockConversations[0][1]
+                        : message.text
+                    }
+                  />
                   {message.plan && plan && <PlanAttachment doc={plan} preview={previewPlan} />}
                 </div>
               </div>

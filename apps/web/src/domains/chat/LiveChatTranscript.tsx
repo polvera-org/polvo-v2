@@ -2,6 +2,7 @@ import { CircleNotchIcon, WrenchIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { LiveThreadState } from '../../api/reducer'
+import { ChatMarkdown } from './ChatMarkdown'
 
 export function LiveChatTranscript({
   agent,
@@ -60,7 +61,7 @@ export function LiveChatTranscript({
                   ))}
                 </div>
               )}
-              <p>{message.text}</p>
+              <ChatMarkdown text={message.text} />
               {showOutcome && (
                 <span className="pv-live-run-outcome" data-outcome={run.outcome}>
                   {run.outcome}

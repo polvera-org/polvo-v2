@@ -1,0 +1,98 @@
+import { useState } from 'react'
+import { Actions, Sheet } from '../../shared/Preferences'
+import type { Service } from './Credentials'
+import { originFor } from './credentialsOrigin'
+import { LiveServiceAuthFields } from './LiveServiceAuthFields'
+import { schemeForAuth } from './liveServiceMap'
+
+export function LiveServiceEditor({
+  initial,
+  save,
+  remove,
+  close,
+}: {
+  initial?: Service
+  save: (input: {
+    alias: string
+    origin: string
+    scheme: 'bearer' | 'api_key_header' | 'basic'
+    header: string
+    secret: string
+  }) => Promise<void>
+  remove?: (id: string) => Promise<void>
+  close: () => void
+}) {
+  const [name, setName] = useState(initial?.name ?? '')
+  const [origin, setOrigin] = useState(initial?.origin ?? '')
+  const [auth, setAuth] = useState<Service['auth']>(initial?.auth ?? 'Bearer token')
+  const [header, setHeader] = useState(initial?.header || 'X-API-Key')
+  const [username, setUsername] = useState('')
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const normalized = originFor(origin)
+  const packedSecret = auth === 'Basic authentication' ? `${username.trim()}:${secret}` : secret.trim()
+  return (
+    <Sheet title={initial ? 'Manage credential' : 'Add credential'} close={close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!normalized || !name.trim() || !packedSecret || busy) return
+          setBusy(true)
+          void save({
+            alias: name.trim(),
+            origin: normalized,
+            scheme: schemeForAuth(auth),
+            header: auth === 'API key header' ? header : 'Authorization',
+            secret: packedSecret,
+          }).finally(() => setBusy(false))
+        }}
+      >
+        <label>
+          Name
+          <input
+            required
+            value={name}
+            placeholder="Linear"
+            readOnly={!!initial}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label>
+          Service URL
+          <input
+            required
+            type="url"
+            value={origin}
+            placeholder="https://api.linear.app"
+            onChange={(event) => setOrigin(event.target.value)}
+          />
+          <small>HTTPS origin only. No paths, query parameters or embedded secrets.</small>
+        </label>
+        <LiveServiceAuthFields
+          auth={auth}
+          setAuth={setAuth}
+          header={header}
+          setHeader={setHeader}
+          username={username}
+          setUsername={setUsername}
+          secret={secret}
+          setSecret={setSecret}
+        />
+        {initial && remove && (
+          <button
+            className="danger"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              void remove(initial.id).finally(() => setBusy(false))
+            }}
+          >
+            Remove credential
+          </button>
+        )}
+        <Actions label="Save credential" disabled={!name.trim() || !normalized || busy} cancel={close} />
+      </form>
+    </Sheet>
+  )
+}

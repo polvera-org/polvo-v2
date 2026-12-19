@@ -1,42 +1,52 @@
+import { useState } from 'react'
+import type { Agent } from '../../shared/model'
+import type { Service } from './Credentials'
+import { CredentialsServices } from './CredentialsServices'
+import { LiveProviderEditor } from './LiveProviderEditor'
+import { LiveProviderGrid } from './LiveProviderGrid'
+import { LiveServiceEditor } from './LiveServiceEditor'
+import { serviceFromLive } from './liveServiceMap'
 import { useLiveCredentials } from './useLiveCredentials'
-import { LiveProviderAccountsSection } from './LiveProviderAccountsSection'
-import { LiveServiceCredentialsSection } from './LiveServiceCredentialsSection'
 
-export function LiveCredentialsPanel({ spaceId }: { spaceId: string }) {
+export function LiveCredentialsPanel({ spaceId, agents }: { spaceId: string; agents: Agent[] }) {
   const live = useLiveCredentials(spaceId)
+  const [provider, setProvider] = useState<string>()
+  const [service, setService] = useState<Service | null>()
+  const services = live.services.map(serviceFromLive)
   return (
-    <section className="pref-group" data-testid="live-credentials-panel">
-      <strong>Live Encrypted Credentials</strong>
-      <p>Secrets are encrypted at rest on the host and never returned to the browser.</p>
+    <div data-testid="live-credentials-panel">
       {live.status && <p role="status">{live.status}</p>}
-      <LiveProviderAccountsSection
-        accounts={live.accounts}
-        provider={live.provider}
-        setProvider={live.setProvider}
-        acctAlias={live.acctAlias}
-        setAcctAlias={live.setAcctAlias}
-        acctSecret={live.acctSecret}
-        setAcctSecret={live.setAcctSecret}
-        monthlyFee={live.monthlyFee}
-        setMonthlyFee={live.setMonthlyFee}
-        onSaveProvider={live.onSaveProvider}
-        onDeleteProvider={live.onDeleteProvider}
+      <LiveProviderGrid accounts={live.accounts} open={setProvider} />
+      <CredentialsServices
+        agents={agents}
+        services={services}
+        pick={(next) => setService(next)}
       />
-      <LiveServiceCredentialsSection
-        services={live.services}
-        svcAlias={live.svcAlias}
-        setSvcAlias={live.setSvcAlias}
-        svcOrigin={live.svcOrigin}
-        setSvcOrigin={live.setSvcOrigin}
-        svcScheme={live.svcScheme}
-        setSvcScheme={live.setSvcScheme}
-        svcHeader={live.svcHeader}
-        setSvcHeader={live.setSvcHeader}
-        svcSecret={live.svcSecret}
-        setSvcSecret={live.setSvcSecret}
-        onSaveService={live.onSaveService}
-        onDeleteService={live.onDeleteService}
-      />
-    </section>
+      {provider && (
+        <LiveProviderEditor
+          provider={provider}
+          accounts={live.accounts}
+          close={() => setProvider(undefined)}
+          save={async (input) => {
+            if (await live.saveProvider(input)) setProvider(undefined)
+          }}
+          remove={async (id) => {
+            if (await live.deleteProvider(id)) setProvider(undefined)
+          }}
+        />
+      )}
+      {service !== undefined && (
+        <LiveServiceEditor
+          initial={service ?? undefined}
+          close={() => setService(undefined)}
+          save={async (input) => {
+            if (await live.saveService(input)) setService(undefined)
+          }}
+          remove={async (id) => {
+            if (await live.deleteService(id)) setService(undefined)
+          }}
+        />
+      )}
+    </div>
   )
 }

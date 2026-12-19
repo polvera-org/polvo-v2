@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRightIcon, GraphIcon } from '@phosphor-icons/react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { PlanRunSnapshot } from '../../api/planTypes'
 import { planPath, readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
@@ -146,7 +147,9 @@ export function MarkdownDocument({
           {plan.error} Choose Edit to correct the plan.
         </p>
       )}
-      <ReactMarkdown components={components}>{doc.text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {doc.text}
+      </ReactMarkdown>
     </PlanViewContext.Provider>
   )
 }
