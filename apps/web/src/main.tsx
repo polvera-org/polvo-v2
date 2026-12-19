@@ -34,6 +34,7 @@ import { Overview } from './Overview'
 import { Workspace } from './Workspace'
 import { useAgentSpaces, type Space } from './agentSpaces'
 import { Content } from './Content'
+import { LiveBackendProvider } from './LiveChatPane'
 import { launchPlan, previousPlanPath } from './flow'
 import { useChats } from './chats'
 
@@ -624,4 +625,8 @@ function SpaceApp({
     </ModelContext.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <LiveBackendProvider>
+    <App />
+  </LiveBackendProvider>,
+)

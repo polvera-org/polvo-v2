@@ -17,6 +17,7 @@ import { sampleChat, sessionKey, type Chat } from './chats'
 import './content.css'
 import { PlanAttachment, MarkdownDocument } from './PlanDocument'
 import { planPath, previousPlanPath, launchUpdate } from './flow'
+import { LiveBackendContext, LiveChatPane, PairingChatPane } from './LiveChatPane'
 
 type ContentProps = {
   record: (chat: Chat, createOnly?: boolean) => void
@@ -144,8 +145,33 @@ export function Content(props: ContentProps) {
       </section>
     )
   }
+  const backend = useContext(LiveBackendContext)
   const agent = agents.find(({ id }) => id === item.id)
-  return agent ? (
+  if (!agent) {
+    return (
+      <section className="pv-content">
+        {header()}
+        <div className="pv-content-empty">Agent not found.</div>
+      </section>
+    )
+  }
+  if (agent.id === 'polvo' && thread === 'main') {
+    if (backend.status === 'unauthed') {
+      return <PairingChatPane key={`pair-${key}`} agent={agent} header={header} />
+    }
+    if (backend.status === 'authed' && backend.space && backend.thread) {
+      return (
+        <LiveChatPane
+          key={`live-${backend.space.id}-${backend.thread.id}`}
+          agent={agent}
+          space={backend.space}
+          thread={backend.thread}
+          header={header}
+        />
+      )
+    }
+  }
+  return (
     <ChatView
       key={key}
       storageKey={key}
@@ -157,11 +183,6 @@ export function Content(props: ContentProps) {
       docs={docs}
       previewPlan={props.previewPlan}
     />
-  ) : (
-    <section className="pv-content">
-      {header()}
-      <div className="pv-content-empty">Agent not found.</div>
-    </section>
   )
 }
 
