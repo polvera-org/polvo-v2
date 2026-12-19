@@ -15,6 +15,7 @@ import {
   pair,
   probeBackend,
   useLiveThread,
+  type HealthResponse,
   type MappedApiError,
   type SpaceInfo,
   type ThreadInfo,
@@ -25,6 +26,8 @@ export type BackendStatus = 'checking' | 'absent' | 'unauthed' | 'authed'
 
 export interface LiveBackendContextValue {
   status: BackendStatus
+  health: HealthResponse | null
+  spaces: SpaceInfo[]
   space: SpaceInfo | null
   thread: ThreadInfo | null
   error: MappedApiError | null
@@ -35,6 +38,8 @@ export interface LiveBackendContextValue {
 
 const defaultBackendContext: LiveBackendContextValue = {
   status: 'absent',
+  health: null,
+  spaces: [],
   space: null,
   thread: null,
   error: null,
@@ -60,6 +65,8 @@ function selectPrimaryTarget(spaces: SpaceInfo[]): {
 
 export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<BackendStatus>('checking')
+  const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [spaces, setSpaces] = useState<SpaceInfo[]>([])
   const [space, setSpace] = useState<SpaceInfo | null>(null)
   const [thread, setThread] = useState<ThreadInfo | null>(null)
   const [error, setError] = useState<MappedApiError | null>(null)
@@ -69,6 +76,8 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     const probe = await probeBackend()
     if (probe.state === 'absent') {
       setStatus('absent')
+      setHealth(null)
+      setSpaces([])
       setSpace(null)
       setThread(null)
       setError(null)
@@ -76,13 +85,17 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     }
     if (probe.state === 'unauthed') {
       setStatus('unauthed')
+      setHealth(null)
+      setSpaces([])
       setSpace(null)
       setThread(null)
       setError(null)
       return
     }
+    setHealth(probe.health)
     try {
       const res = await listSpaces()
+      setSpaces(res.spaces)
       const target = selectPrimaryTarget(res.spaces)
       setSpace(target.space)
       setThread(target.thread)
@@ -123,6 +136,8 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     <LiveBackendContext.Provider
       value={{
         status,
+        health,
+        spaces,
         space,
         thread,
         error,

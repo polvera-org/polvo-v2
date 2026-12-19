@@ -18,6 +18,7 @@ import './content.css'
 import { PlanAttachment, MarkdownDocument } from './PlanDocument'
 import { planPath, previousPlanPath, launchUpdate } from './flow'
 import { LiveBackendContext, LiveChatPane, PairingChatPane } from './LiveChatPane'
+import { WikiBacklinksPanel } from './LiveWorkspacePanels'
 
 type ContentProps = {
   record: (chat: Chat, createOnly?: boolean) => void
@@ -451,6 +452,8 @@ function FileView({
   docs,
   open,
 }: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header'> & { doc: Doc }) {
+  const backend = useContext(LiveBackendContext)
+  const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
   const draftKey = `${useContext(SpacePrefix)}polvo:file-draft:${doc.path}`
   const [working, setWorking] = useState<string | null>(() => {
     const draft = sessionStorage.getItem(draftKey)
@@ -578,6 +581,9 @@ function FileView({
               </pre>
             )}
           </article>
+          {liveSpaceId && doc.path.startsWith('wiki/') && (
+            <WikiBacklinksPanel spaceId={liveSpaceId} docPath={doc.path} open={open} />
+          )}
         </div>
       )}
     </section>

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useContext, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   CaretRightIcon,
   ClockCounterClockwiseIcon,
@@ -20,6 +20,8 @@ import {
 import { Avatar } from './Avatar'
 import type { Chat } from './chats'
 import { useStored, type Agent, type Doc, type Item, type Open } from './model'
+import { LiveBackendContext } from './LiveChatPane'
+import { LiveHistoryBody, LiveWikiSearchBox } from './LiveWorkspacePanels'
 
 function draggable(item: Item) {
   return {
@@ -331,6 +333,8 @@ export function Files({
       )
     })
   }
+  const backend = useContext(LiveBackendContext)
+  const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
   return (
     <aside className="side explorer">
       <div className="side-head">
@@ -343,18 +347,22 @@ export function Files({
           <SidebarSimpleIcon mirrored />
         </RailButton>
       </div>
+      {liveSpaceId && <LiveWikiSearchBox spaceId={liveSpaceId} open={open} />}
       <div className="side-scroll">{renderTree('', 0)}</div>
-      {history && (
-        <div className="history">
-          <b>
-            <GitBranchIcon />
-            main
-          </b>
-          <p>Updated launch brief · 3m</p>
-          <p>Added brand notes · 22m</p>
-          <p>Created Atlas project · 2h</p>
-        </div>
-      )}
+      {history &&
+        (liveSpaceId ? (
+          <LiveHistoryBody spaceId={liveSpaceId} />
+        ) : (
+          <div className="history">
+            <b>
+              <GitBranchIcon />
+              main
+            </b>
+            <p>Updated launch brief · 3m</p>
+            <p>Added brand notes · 22m</p>
+            <p>Created Atlas project · 2h</p>
+          </div>
+        ))}
       <button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>
         <ClockCounterClockwiseIcon size={16} />
         History

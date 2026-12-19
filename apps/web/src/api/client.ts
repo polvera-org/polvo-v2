@@ -6,15 +6,26 @@ import {
 } from './errors'
 import {
   API_VERSION,
+  type AgentDetail,
   type BackendProbeResult,
   type CancelAck,
   type CancelCommand,
+  type FileListResponse,
+  type FileReadResponse,
+  type FileSaveResponse,
+  type GitHistoryResponse,
   type HealthResponse,
   type PairResponse,
+  type SaveFileOutcome,
   type SendAck,
   type SendCommand,
+  type SpaceDetailResponse,
   type SpacesResponse,
+  type ThreadInfo,
   type ThreadSnapshot,
+  type WikiIndexSummary,
+  type WikiLinksResponse,
+  type WikiSearchResponse,
 } from './types'
 
 export function generateRequestId(): string {
@@ -160,4 +171,214 @@ export async function cancelRun(
 export function buildEventsUrl(spaceId: string, afterCursor: number): string {
   const safeCursor = Number.isFinite(afterCursor) && afterCursor >= 0 ? Math.floor(afterCursor) : 0
   return `/api/v1/spaces/${encodeURIComponent(spaceId)}/events?after=${safeCursor}`
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 & 3 Space / Agent / File / History / Wiki endpoints
+// ---------------------------------------------------------------------------
+
+export async function createOrOpenSpace(
+  rootPath: string,
+  name?: string,
+): Promise<SpaceDetailResponse> {
+  return requestJson<SpaceDetailResponse>('/api/v1/spaces', {
+    method: 'POST',
+    body: JSON.stringify({ root_path: rootPath, name }),
+  })
+}
+
+export async function getSpaceDetail(spaceId: string): Promise<SpaceDetailResponse> {
+  return requestJson<SpaceDetailResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {
+    method: 'GET',
+  })
+}
+
+export async function updateSpace(
+  spaceId: string,
+  patch: { name?: string; main_agent_id?: string; default_model?: string },
+): Promise<SpaceDetailResponse> {
+  return requestJson<SpaceDetailResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+export async function createThread(
+  spaceId: string,
+  agentId: string,
+  title?: string,
+): Promise<ThreadInfo> {
+  return requestJson<ThreadInfo>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/threads`, {
+    method: 'POST',
+    body: JSON.stringify({ agent_id: agentId, title }),
+  })
+}
+
+export async function createAgent(
+  spaceId: string,
+  req: { name: string; role?: string; color?: string; shape?: string; model?: string; soul?: string },
+): Promise<AgentDetail> {
+  return requestJson<AgentDetail>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/agents`, {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function updateAgent(
+  spaceId: string,
+  agentId: string,
+  patch: Record<string, unknown>,
+): Promise<AgentDetail> {
+  return requestJson<AgentDetail>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/agents/${encodeURIComponent(agentId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    },
+  )
+}
+
+export async function deleteAgentApi(spaceId: string, agentId: string): Promise<void> {
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/agents/${encodeURIComponent(agentId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function attachProject(
+  spaceId: string,
+  localPath: string,
+  alias?: string,
+  description?: string,
+): Promise<SpaceDetailResponse> {
+  return requestJson<SpaceDetailResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/projects`, {
+    method: 'POST',
+    body: JSON.stringify({ local_path: localPath, alias, description }),
+  })
+}
+
+export async function detachProject(spaceId: string, projectId: string): Promise<void> {
+  await requestJson(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export async function getSpaceHistory(spaceId: string): Promise<GitHistoryResponse> {
+  return requestJson<GitHistoryResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/history`, {
+    method: 'GET',
+  })
+}
+
+export async function getProjectHistory(
+  spaceId: string,
+  projectId: string,
+): Promise<GitHistoryResponse> {
+  return requestJson<GitHistoryResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/history`,
+    { method: 'GET' },
+  )
+}
+
+export async function listSpaceFiles(spaceId: string, root?: string): Promise<FileListResponse> {
+  const qs = root ? `?root=${encodeURIComponent(root)}` : ''
+  return requestJson<FileListResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/files${qs}`,
+    { method: 'GET' },
+  )
+}
+
+export async function readSpaceFile(
+  spaceId: string,
+  root: string,
+  path: string,
+): Promise<FileReadResponse> {
+  const qs = `?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+  return requestJson<FileReadResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/file${qs}`,
+    { method: 'GET' },
+  )
+}
+
+/**
+ * Save a file with expected_revision. On 409 revision_conflict returns `{ conflict: true, current_revision, current_text }`
+ * so the UI never discards the user's draft.
+ */
+export async function saveSpaceFile(
+  spaceId: string,
+  root: string,
+  path: string,
+  text: string,
+  expectedRevision?: string,
+): Promise<SaveFileOutcome> {
+  const response = await fetch(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file`, {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      root,
+      path,
+      text,
+      expected_revision: expectedRevision,
+    }),
+  })
+  const data = await readJsonSafe(response)
+  if (response.status === 409 && data && typeof data === 'object' && 'current_revision' in data) {
+    const d = data as {
+      current_revision: string
+      current_text?: string
+      error?: { message?: string }
+    }
+    return {
+      conflict: true,
+      current_revision: d.current_revision,
+      current_text: d.current_text,
+      message: d.error?.message ?? 'File changed externally',
+    }
+  }
+  if (!response.ok) {
+    if (isApiErrorEnvelope(data)) {
+      throw new PolvoApiError(mapApiErrorBody(data.error, response.status))
+    }
+    throw new PolvoApiError(mapApiErrorCode('internal_error', `HTTP ${response.status}`, response.status))
+  }
+  return { conflict: false, ...(data as FileSaveResponse) }
+}
+
+export async function createSpaceFile(
+  spaceId: string,
+  root: string,
+  path: string,
+  text: string,
+): Promise<FileSaveResponse> {
+  return requestJson<FileSaveResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file`, {
+    method: 'POST',
+    body: JSON.stringify({ root, path, text }),
+  })
+}
+
+export async function searchWiki(
+  spaceId: string,
+  query: string,
+  limit = 12,
+): Promise<WikiSearchResponse> {
+  const qs = `?q=${encodeURIComponent(query)}&limit=${limit}`
+  return requestJson<WikiSearchResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/search${qs}`,
+    { method: 'GET' },
+  )
+}
+
+export async function getWikiLinks(spaceId: string, path: string): Promise<WikiLinksResponse> {
+  const qs = `?path=${encodeURIComponent(path)}`
+  return requestJson<WikiLinksResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/links${qs}`,
+    { method: 'GET' },
+  )
+}
+
+export async function reindexWiki(spaceId: string): Promise<WikiIndexSummary> {
+  return requestJson<WikiIndexSummary>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/reindex`,
+    { method: 'POST' },
+  )
 }

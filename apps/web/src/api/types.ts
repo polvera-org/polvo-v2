@@ -250,3 +250,180 @@ export type BackendProbeResult =
   | { state: 'authed'; health: HealthResponse }
   | { state: 'unauthed' }
   | { state: 'absent' }
+
+// ---------------------------------------------------------------------------
+// Phase 2 & 3 API types: Git spaces, agents, projects, files, history, wiki
+// ---------------------------------------------------------------------------
+
+export interface DiagnosticItem {
+  file: string
+  field?: string
+  severity: 'error' | 'warning' | 'repaired' | string
+  message: string
+  fix?: string
+}
+
+export interface AgentDetail {
+  id: string
+  space_id: string
+  name: string
+  role: string
+  is_main: boolean
+  color: string
+  shape?: string
+  avatar?: string
+  model: string
+  use_default_model: boolean
+  account_alias?: string
+  skills: string[]
+  projects: string[]
+  delegates: string[]
+  credential_aliases: string[]
+  soul: string
+  soul_revision: string
+  yaml_revision: string
+  profile_id?: string
+}
+
+export interface ProjectBindingInfo {
+  id: string
+  alias: string
+  description: string
+  remote_url?: string
+  bound: boolean
+  kind: string
+  branch?: string
+  dirty_count: number
+  missing_hint?: string
+}
+
+export interface GitCommitSummary {
+  sha: string
+  short_sha: string
+  summary: string
+  author: string
+  timestamp: string
+}
+
+export interface GitHistoryResponse {
+  v: number
+  space_id: string
+  project_id?: string
+  kind: string
+  branch: string
+  dirty_count: number
+  ahead: number
+  behind: number
+  has_remote: boolean
+  paused: boolean
+  status_hint?: string
+  commits: GitCommitSummary[]
+}
+
+export interface WikiIndexSummary {
+  backend: string
+  status: string
+  note_count: number
+  last_indexed_at?: string
+  last_error?: string
+}
+
+export interface SpaceDetailResponse {
+  v: number
+  id: string
+  portable_id: string
+  name: string
+  main_agent_id: string
+  default_model: string
+  is_clone: boolean
+  agents: AgentDetail[]
+  threads: ThreadInfo[]
+  projects: ProjectBindingInfo[]
+  wiki_index: WikiIndexSummary
+  repairs: string[]
+  diagnostics: DiagnosticItem[]
+  missing_bindings: string[]
+}
+
+export interface FileEntry {
+  root: string
+  path: string
+  full_path: string
+  is_dir: boolean
+  size_bytes: number
+  revision?: string
+}
+
+export interface FileListResponse {
+  v: number
+  space_id: string
+  root?: string
+  entries: FileEntry[]
+}
+
+export interface FileReadResponse {
+  v: number
+  space_id: string
+  root: string
+  path: string
+  revision: string
+  text?: string
+  size_bytes: number
+  is_binary: boolean
+}
+
+export interface FileSaveResponse {
+  v: number
+  space_id: string
+  root: string
+  path: string
+  revision: string
+  size_bytes: number
+}
+
+export interface RevisionConflictResult {
+  conflict: true
+  current_revision: string
+  current_text?: string
+  message: string
+}
+
+export type SaveFileOutcome =
+  | ({ conflict: false } & FileSaveResponse)
+  | RevisionConflictResult
+
+export interface WikiSearchHit {
+  path: string
+  title: string
+  heading?: string
+  score: number
+  snippet: string
+}
+
+export interface WikiSearchResponse {
+  v: number
+  space_id: string
+  query: string
+  backend: string
+  status: string
+  hits: WikiSearchHit[]
+}
+
+export interface WikiLinkItem {
+  source_path: string
+  raw_target: string
+  resolved_path?: string
+  status: string
+  display_text: string
+  heading?: string
+}
+
+export interface WikiLinksResponse {
+  v: number
+  space_id: string
+  path: string
+  outgoing: WikiLinkItem[]
+  backlinks: WikiLinkItem[]
+  unresolved: WikiLinkItem[]
+  related: string[]
+}
