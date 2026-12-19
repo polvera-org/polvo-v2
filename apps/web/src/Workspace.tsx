@@ -6,6 +6,7 @@ import {
   DotsThreeIcon,
   DotsSixVerticalIcon,
   FileTextIcon,
+  FolderOpenIcon,
   PlusIcon,
   RowsIcon,
   MagnifyingGlassIcon,
@@ -24,10 +25,11 @@ type Props = {
   docs: Doc[]
   request: { item: Item; mode: Mode; seq: number } | null
   search: () => void
+  browseFiles: () => void
   leftEdge: ReactNode
   rightEdge: ReactNode
   renderItem: (item: Item, key: string, header: (tools?: ReactNode) => ReactNode) => ReactNode
-  onFocus: (item: Item) => void
+  onFocus: (item: Item | null) => void
 }
 type Leaf = { id: string; item: Item }
 type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
@@ -175,7 +177,8 @@ function restore(items: Item[], storage: string, demo: boolean): Layout {
     if (
       saved &&
       Array.isArray(saved.folded) &&
-      current(saved) &&
+      Array.isArray(saved.tabs) &&
+      (saved.tabs.length === 0 ? saved.active === '' : current(saved)) &&
       saved.tabs.every(
         (t) => valid(t.root) && focused(t) && typeof t.group === 'string' && typeof t.title === 'string',
       )
@@ -223,6 +226,45 @@ function edgeAt(e: DragEvent): Edge {
           : 'bottom'
 }
 
+function EmptyWorkspace({
+  agents,
+  openChat,
+  browseFiles,
+}: {
+  agents: Agent[]
+  openChat: (id: string) => void
+  browseFiles: () => void
+}) {
+  const lead = agents.find((a) => a.id === 'polvo')
+  const team = agents.filter((a) => a !== lead)
+  function choice(agent: Agent) {
+    const main = agent === lead
+    return (
+      <button
+        key={agent.id}
+        className={main ? 'pw-person pw-lead' : 'pw-person'}
+        onClick={() => openChat(agent.id)}
+        aria-label={`Open chat with ${agent.name}`}
+      >
+        <Avatar agent={agent} size={main ? 128 : 76} />
+        <strong>{agent.name}</strong>
+        <small>{agent.role}</small>
+      </button>
+    )
+  }
+  return (
+    <section className="pw-empty" aria-label="Your team">
+      <h2>Who do you need?</h2>
+      {lead && choice(lead)}
+      {team.length > 0 && <div className="pw-team">{team.map(choice)}</div>}
+      <button className="pw-browse" onClick={browseFiles}>
+        <FolderOpenIcon size={18} />
+        Or browse your files
+      </button>
+    </section>
+  )
+}
+
 export function Workspace({
   chats,
   compact,
@@ -231,6 +273,7 @@ export function Workspace({
   request,
   renderItem,
   search,
+  browseFiles,
   onFocus,
   leftEdge,
   rightEdge,
@@ -293,7 +336,10 @@ export function Workspace({
     } catch {
       /* Private browsing */
     }
-    if (focus && last.current !== focus.id) {
+    if (!focus) {
+      last.current = ''
+      onFocus(null)
+    } else if (last.current !== focus.id) {
       last.current = focus.id
       onFocus(focus.item)
       setRecent((prev) =>
@@ -779,16 +825,18 @@ export function Workspace({
         onDragOver={(e) => over(e)}
         onDrop={(e) => {
           const i = dragged(e)
-          if (!active && i) set(open(state, i, 'new'))
+          if (!active && i) set(open(state, i, 'keep'))
           hintAt(null)
         }}
       >
         {active ? (
           stage
         ) : (
-          <button className="pw-empty" onClick={picker}>
-            <PlusIcon /> New tab
-          </button>
+          <EmptyWorkspace
+            agents={agents}
+            browseFiles={browseFiles}
+            openChat={(id) => set(open(state, { kind: 'chat', id }, 'keep'))}
+          />
         )}
       </div>
       {menu && (

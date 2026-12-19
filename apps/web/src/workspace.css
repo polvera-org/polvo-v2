@@ -16,6 +16,7 @@
   align-items: center;
 }
 .pw-bar {
+  container: tab-rail / inline-size;
   flex: 0 0 44px;
   min-width: 0;
   background: var(--bg);
@@ -35,8 +36,7 @@
 }
 .pw-bar button,
 .pw-handle button,
-.pw-menu button,
-.pw-empty {
+.pw-menu button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,7 +56,7 @@
 .pw-bar button:focus-visible,
 .pw-handle button:focus-visible,
 .pw-divider:focus-visible,
-.pw-empty:focus-visible {
+.pw-empty button:focus-visible {
   outline: 2px solid var(--sky);
   outline-offset: -2px;
 }
@@ -292,14 +292,85 @@
   color: var(--accent);
 }
 .pw-empty {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  gap: 7px;
-  padding: 9px 14px;
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 32px 12px;
+  container-type: inline-size;
+}
+.pw-empty > * {
+  flex: none;
+}
+.pw-empty h2 {
+  margin-top: auto;
+  font-size: 22px;
+  font-weight: 630;
+  letter-spacing: -0.7px;
+}
+.pw-team {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 600px);
+}
+.pw-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 138px;
+  padding: 12px 6px;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.pw-person strong {
+  font-size: 15px;
+  margin-top: 5px;
+  letter-spacing: -0.3px;
+  max-width: 100%;
+}
+.pw-person small {
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 100%;
+}
+.pw-lead {
+  width: 190px;
+}
+.pw-lead strong {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.pw-browse {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 520;
   color: var(--accent);
-  background: var(--tint);
+  margin-bottom: auto;
+  padding: 11px 15px;
+  border-radius: 10px;
+}
+.pw-empty button:hover {
+  background: var(--hover);
+}
+@container (max-width: 440px) {
+  .pw-team {
+    gap: 2px;
+  }
+  .pw-team .pw-person {
+    width: calc((100% - 4px) / 3);
+    min-width: 84px;
+    padding: 8px 2px;
+  }
+  .pw-person small {
+    font-size: 12px;
+  }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .pw-bar {
@@ -369,6 +440,21 @@
   }
   .pw-menu button {
     min-height: 43px;
+  }
+}
+.rail-label {
+  display: none;
+}
+@container tab-rail (min-width: 640px) {
+  .pw-bar .tool {
+    width: auto;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .rail-label {
+    display: inline;
+    font-size: 13px;
+    font-weight: 520;
   }
 }
 @media (pointer: coarse) {

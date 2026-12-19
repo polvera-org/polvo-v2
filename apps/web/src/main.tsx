@@ -124,7 +124,7 @@ function SpaceApp({
   const [section, choose] = useState<Section>('Space')
   const [selected, select] = useState('polvo')
   const { chats, record } = useChats(agents)
-  const [focus, onFocus] = useState<Item>({ kind: 'chat', id: 'polvo' })
+  const [focus, onFocus] = useState<Item | null>(null)
   const [request, send] = useState<Request | null>(null)
   const [modal, toggle] = useState<Modal>(null)
   const [value, type] = useState('')
@@ -353,6 +353,12 @@ function SpaceApp({
               chats={chats}
               compact={width <= 760}
               search={() => toggle('Find anything')}
+              browseFiles={() => {
+                setRight(true)
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
+                )
+              }}
               agents={agents}
               docs={docs}
               request={request}
@@ -361,6 +367,7 @@ function SpaceApp({
                 !left && (
                   <RailButton title="Show agents" click={() => setLeft(true)}>
                     <SidebarSimpleIcon />
+                    <span className="rail-label">Agents</span>
                   </RailButton>
                 )
               }
@@ -368,6 +375,7 @@ function SpaceApp({
                 !right && (
                   <RailButton title="Show files" click={() => setRight(true)}>
                     <SidebarSimpleIcon mirrored />
+                    <span className="rail-label">Files</span>
                   </RailButton>
                 )
               }

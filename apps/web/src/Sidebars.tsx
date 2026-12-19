@@ -128,7 +128,7 @@ export function Roster({
 }: {
   agents: Agent[]
   chats: Chat[]
-  focus: Item
+  focus: Item | null
   open: Open
   add: () => void
   close: () => void
@@ -162,7 +162,7 @@ export function Roster({
             <div key={a.id} className="agent-branch">
               <div
                 data-lead={a.id === 'polvo'}
-                className={'agent-row ' + (focus.kind === 'chat' && focus.id === a.id ? 'chosen' : '')}
+                className={'agent-row ' + (focus?.kind === 'chat' && focus.id === a.id ? 'chosen' : '')}
               >
                 <button
                   {...draggable(item)}
@@ -206,7 +206,9 @@ export function Roster({
                   {(showAll ? rows : rows.slice(0, 5)).map((c) => {
                     const chat = { ...item, thread: c.thread }
                     const selected =
-                      focus.kind === 'chat' && focus.id === a.id && (focus.thread ?? 'main') === c.thread
+                      focus?.kind === 'chat' &&
+                      focus.id === a.id &&
+                      (focus.thread ?? 'main') === c.thread
                     const Mark = c.thread === 'main' ? HouseIcon : ChatCircleIcon
                     return (
                       <li key={c.thread}>
@@ -266,7 +268,7 @@ export function Files({
 }: {
   docs: Doc[]
   open: Open
-  focus: Item
+  focus: Item | null
   close: () => void
   create: () => void
 }) {
@@ -293,7 +295,7 @@ export function Files({
       const item: Item = { kind: 'file', id: path }
       return (
         <div key={path}>
-          <div className={'tree-row ' + (focus.kind === 'file' && focus.id === path ? 'chosen' : '')}>
+          <div className={'tree-row ' + (focus?.kind === 'file' && focus.id === path ? 'chosen' : '')}>
             <button
               className="tree-open"
               style={{ paddingLeft: 6 + depth * 14 }}
