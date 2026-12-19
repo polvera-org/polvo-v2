@@ -1,0 +1,39 @@
+# Phase 1 Gate Record
+
+Each check records the revision, host, dependency versions, exact command, expected vs observed result, and classification: **fixture**, **live**, **blocked**, or **not run**.
+
+## Environment Baseline
+
+- **Date:** 2026-12-19
+- **Repository:** `/Users/nicolas/workspace/code/polvera-org/polvo-v2`
+- **Base revision:** `68784b7` (`main`, 3 commits ahead of origin)
+- **Host:** macOS `arm64` (Apple Silicon), CLT `/Library/Developer/CommandLineTools`
+- **Node:** `v22.19.0`
+- **Rust:** `stable` / `1.100.1` (`aarch64-apple-darwin`)
+- **Docker:** Docker Desktop `29.1.3` (`linux/aarch64`)
+- **Sandcrab pin:** `d616b4c06034d88e441772438627055faa7573aa` (`https://github.com/polvera-org/sandcrab`, Apache-2.0)
+
+## Checks
+
+| ID | Check | Kind | Revision | Host | Deps / Versions | Command | Expected | Observed | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| 1.1.a | Baseline repo & web build | fixture | `68784b7` | macOS arm64 | Node v22.19.0, Vite 7.3.8, TS 5.9.3 | `git rev-parse --show-toplevel && git status -sb && npm ci && npm run build` | Repo root confirmed, clean tree, `npm ci && npm run build` exits 0 | Repo root `/Users/nicolas/workspace/code/polvera-org/polvo-v2`, clean (`main...origin/main [ahead 3]`); 207 packages installed, 0 vulns; `tsc --noEmit && vite build apps/web` built 4911 modules in 6.96s | pass |
+| 1.1.b | Rights & licensing inventory | fixture | `68784b7` | macOS arm64 | see `rights.md` | inspect `package.json`, `node_modules/*/package.json`, `apps/web/src/character/LICENSE`, `../sandcrab/LICENSE` | Direct deps and adapted assets catalogued; open owner decision recorded | Catalogued in `docs/evidence/phase-1/rights.md` | done (open owner decision) |
+| 1.1.c | Rust server scaffold & embedded UI | fixture | TBD | macOS arm64 | TBD | `cargo test -p polvo`, `cargo build --release -p polvo` | Builds cleanly without `host-sandbox` or `sandcrab-guest`, serves `apps/web/dist` | Not yet run | not run |
+| 1.1.d | Fresh checkout build (no `polvo-bot`) | fixture | TBD | macOS arm64 | TBD | `git clone . /tmp/polvo-p1/fresh && npm ci && npm run build && cargo build --release -p polvo` | Clean build with no sibling references | Not yet run | not run |
+| 1.2.a | Sandcrab `review_session` example | fixture | `d616b4c` | macOS arm64 | Sandcrab `d616b4c` | `cargo run -p sandcrab-agent --example review_session` | Exits 0, proves scripted caller loop | Not yet run | not run |
+| 1.2.b | Scripted two-process disk resume | fixture | TBD | macOS arm64 | Sandcrab `d616b4c` | `cargo test -p polvo` (resume test) | Process 2 resumes process 1's `FileSessionStore` journal with matching history | Not yet run | not run |
+| 1.2.c | Live Docker + SubQ guest turn | live | TBD | macOS arm64 | Docker 29.1.3, SubQ `subq-savant-latest` | `cargo test -p polvo --test live_docker -- --ignored --test-threads=1` | Guest writes `note.md`, host sees it, read back on turn 2, RO fixture denied, cancel + teardown clean, `docker kill` yields `sandbox_lost`, usage present | Not yet run | not run |
+| 1.2.d | Web client live-scripted e2e | fixture | TBD | macOS arm64 | Playwright, Vitest | `npm run test:unit && npm run test:e2e` | Send, stream, disconnect/reconnect, reload, cancel, no duplicate messages (2x green) | Not yet run | not run |
+| 1.2.e | First join (UI/API + guest isolation) | live | TBD | macOS arm64 | Docker 29.1.3, SubQ | live server with `s1` and `s2` | Real file edit, disconnect/reconnect, restart+read, cancel, sentinel hash, guest cannot hit control API with credentials | Not yet run | not run |
+| 1.3.a | `backend_capabilities` & mounts | live | TBD | macOS arm64 | Docker 29.1.3 (libkrun TBD) | probe test | Staged RO tree, RW memory, 2 projects, non-nested mounts, device caps, symlinks | Not yet run | not run |
+| 1.3.b | Guest-to-broker reachability | live | TBD | macOS arm64 | Docker 29.1.3 | probe test | Dummy upstream reachable via scoped mechanism, separate from UI API | Not yet run | not run |
+| 1.3.c | qmd in guest image | live | TBD | macOS arm64 | Docker 29.1.3 | derived Dockerfile probe | Image delta, cold start, offline indexing measured | Not yet run | not run |
+| 1.3.d | Git & worktree metadata in guest | live | TBD | macOS arm64 | Docker 29.1.3 | probe test | Git tooling, sandbox identity, worktree metadata visibility verified | Not yet run | not run |
+| 1.3.e | Provider checks (SubQ/OpenRouter/OpenCode Go) | live | TBD | macOS arm64 | Sandcrab `d616b4c` | Rust probe | SubQ live, OpenRouter live, OpenCode Go status | Not yet run | not run |
+| 1.3.f | ACP study (`polvo-bot`) | fixture | `f20aedb0` | macOS arm64 | read-only study | see `acp-study.md` | ACP lifecycle, mounts, antigravity profile, qmd notes documented | Not yet run | not run |
+| 1.3.g | ChatGPT / Claude Code / Antigravity guest probes | blocked | TBD | macOS arm64 | vendor logins needed | guest launch & handshake | Handshake and shutdown inside guest | Pending user logins after ACP study | blocked |
+
+## Remaining Gaps & Notes
+
+- Never copy secrets, API keys, personal projects, or raw provider transcripts into this file.
