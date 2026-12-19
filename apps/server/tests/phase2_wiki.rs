@@ -1,0 +1,109 @@
+use polvo::wiki::{WikiIndexManager, compact_wiki_map, parse_markdown_note, preview_rename, resolve_links};
+use tempfile::TempDir;
+
+#[test]
+fn wiki_space_isolation_and_rebuild_from_markdown_only() {
+    let tmp = TempDir::new().unwrap();
+    let idx_root = tmp.path().join("indexes");
+    let mgr = WikiIndexManager::new(idx_root.clone());
+
+    let wiki_a = tmp.path().join("space_a/wiki");
+    let wiki_b = tmp.path().join("space_b/wiki");
+    std::fs::create_dir_all(&wiki_a).unwrap();
+    std::fs::create_dir_all(&wiki_b).unwrap();
+
+    std::fs::write(
+        wiki_a.join("alpha.md"),
+        "# Alpha Architecture\n\n## Runtime\n\nSentinel phrase: quantum-platypus-delta.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        wiki_b.join("beta.md"),
+        "# Beta Decisions\n\n## Security\n\nSentinel phrase: obsidian-narwhal-omega.\n",
+    )
+    .unwrap();
+
+    let sum_a = mgr.reindex_space("space_a", &wiki_a).unwrap();
+    let sum_b = mgr.reindex_space("space_b", &wiki_b).unwrap();
+    assert_eq!(sum_a.note_count, 1);
+    assert_eq!(sum_b.note_count, 1);
+
+    // Search phrase NOT in title returns ranked snippet with path and heading anchor
+    let res_a = mgr.search("space_a", &wiki_a, "quantum-platypus-delta", 5).unwrap();
+    assert_eq!(res_a.hits.len(), 1);
+    assert_eq!(res_a.hits[0].path, "wiki/alpha.md");
+    assert_eq!(res_a.hits[0].heading.as_deref(), Some("Runtime"));
+
+    // Strict space isolation: space_a never sees space_b's sentinel
+    let cross = mgr.search("space_a", &wiki_a, "obsidian-narwhal-omega", 5).unwrap();
+    assert!(cross.hits.is_empty());
+
+    // Erase index completely -> rebuilds cleanly from canonical Markdown alone
+    std::fs::remove_dir_all(&idx_root).unwrap();
+    let res_b = mgr.search("space_b", &wiki_b, "obsidian-narwhal-omega", 5).unwrap();
+    assert_eq!(res_b.hits.len(), 1);
+    assert_eq!(res_b.hits[0].path, "wiki/beta.md");
+    assert_eq!(res_b.hits[0].heading.as_deref(), Some("Security"));
+}
+
+#[test]
+fn wiki_backlinks_code_block_exclusion_ambiguity_and_rename_preview() {
+    let tmp = TempDir::new().unwrap();
+    let wiki_dir = tmp.path().join("wiki");
+    std::fs::create_dir_all(wiki_dir.join("sub1")).unwrap();
+    std::fs::create_dir_all(wiki_dir.join("sub2")).unwrap();
+
+    let b_content = "# Design B\n\nTarget note content.\n";
+    std::fs::write(wiki_dir.join("b.md"), b_content).unwrap();
+    std::fs::write(
+        wiki_dir.join("a.md"),
+        "# Note A\n\nLinks to [[b|Note B]] and [design](b.md#overview).\n\n\
+Also links to [[missing-note]] and [[dup]].\n\n\
+Inline code `[[fake-inline]]` should be ignored.\n\n\
+```markdown\n[[fake-fenced]] and [nope](b.md)\n```\n",
+    )
+    .unwrap();
+    std::fs::write(wiki_dir.join("sub1/dup.md"), "# Dup One\n").unwrap();
+    std::fs::write(wiki_dir.join("sub2/dup.md"), "# Dup Two\n").unwrap();
+
+    let note_a = parse_markdown_note("a.md", &std::fs::read_to_string(wiki_dir.join("a.md")).unwrap());
+    // Code block & inline code links must NOT be parsed
+    assert!(!note_a.links.iter().any(|l| l.raw_target.contains("fake")));
+
+    let mgr = WikiIndexManager::new(tmp.path().join("idx"));
+    let links_b = mgr.get_links("s1", &wiki_dir, "b.md").unwrap();
+    assert!(links_b.backlinks.iter().any(|l| l.source_path == "wiki/a.md"));
+    // B's file bytes must remain completely untouched
+    assert_eq!(std::fs::read_to_string(wiki_dir.join("b.md")).unwrap(), b_content);
+
+    // Check unresolved and ambiguous links on A
+    let links_a = mgr.get_links("s1", &wiki_dir, "a.md").unwrap();
+    assert!(
+        links_a
+            .unresolved
+            .iter()
+            .any(|l| l.raw_target == "missing-note" && l.status == "unresolved")
+    );
+    assert!(
+        links_a
+            .unresolved
+            .iter()
+            .any(|l| l.raw_target == "dup" && l.status == "ambiguous" && l.resolved_path.is_none())
+    );
+
+    // Rename preview updates references cleanly
+    let patches = preview_rename(&wiki_dir, "b.md", "b-renamed.md").unwrap();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].path, "a.md");
+    assert!(patches[0].updated_text.contains("[[b-renamed|Note B]]"));
+    assert!(patches[0].updated_text.contains("(b-renamed.md#overview)"));
+
+    // Compact map works
+    let map = compact_wiki_map(&wiki_dir, 10).unwrap();
+    assert!(map.contains("wiki/a.md"));
+    assert!(map.contains("wiki/b.md"));
+
+    // Direct resolve_links check
+    let all = resolve_links(&[note_a]);
+    assert!(!all.is_empty());
+}

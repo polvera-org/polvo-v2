@@ -1,3 +1,8 @@
+pub mod fs;
+pub mod git;
+pub mod schema;
+pub mod snapshot;
+
 use std::sync::Arc;
 
 use serde_json::json;
