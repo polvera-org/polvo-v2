@@ -1,11 +1,15 @@
-use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::spaces::fs::{SpaceFsError, create_file, read_file, save_file};
+use crate::proposals::{
+    MemoryWriteOutcome, ProposeFileInput, ProposeIdentityRequest, create_identity_proposal_ex,
+    record_proposal_created, write_memory_checked,
+};
+use crate::spaces::fs::{SpaceFsError, create_file, read_file};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::schema::{AgentYaml, atomic_write, slugify_id};
+use crate::storage::Storage;
 use crate::wiki::WikiIndexManager;
 
 /// Result of executing a scoped Polvo caller tool (`ToolCallWaiting` -> `submit_tool_result`).
@@ -15,12 +19,18 @@ pub struct ScopedToolOutcome {
     pub output: Value,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct ScopedToolExtras<'a> {
+    pub storage: Option<&'a Storage>,
+    pub thread_id: Option<&'a str>,
+    pub run_id: Option<&'a str>,
+}
+
 /// Execute a validated Polvo caller tool inside the agent's space boundary:
-/// - `write_memory`: direct RW to `agents/<agent_id>/MEMORY.md` or `agents/<agent_id>/memory/<note>.md`
-/// - `create_skill`: creates `skills/<slug>/SKILL.md`, rejects overwrites/traversal, self-assigns ONLY to calling agent
-/// - `wiki_search`: bounded full-text retrieval over the space's shared wiki
-/// - `wiki_read`: read a specific note under `wiki/`
-/// - `edit_identity` / any non-memory identity edit: explicitly refused until Phase 5 proposals ship (never fakes success)
+/// - `write_memory`: direct RW to `MEMORY.md` or `memory/<note>.md`
+/// - `create_skill`: creates `skills/<slug>/SKILL.md` and self-assigns to the caller
+/// - `wiki_search` / `wiki_read`: shared wiki retrieval
+/// - `edit_soul` / `edit_agent_config` / `edit_identity` / `propose_identity`: durable proposals
 pub fn execute_scoped_tool(
     space_id: &str,
     space_root: &Path,
@@ -29,18 +39,40 @@ pub fn execute_scoped_tool(
     tool_name: &str,
     input: &Value,
 ) -> ScopedToolOutcome {
+    execute_scoped_tool_with(
+        space_id,
+        space_root,
+        agent_id,
+        wiki_index,
+        tool_name,
+        input,
+        ScopedToolExtras::default(),
+    )
+}
+
+pub fn execute_scoped_tool_with(
+    space_id: &str,
+    space_root: &Path,
+    agent_id: &str,
+    wiki_index: &WikiIndexManager,
+    tool_name: &str,
+    input: &Value,
+    extras: ScopedToolExtras<'_>,
+) -> ScopedToolOutcome {
     match tool_name {
         "write_memory" => handle_write_memory(space_id, space_root, agent_id, input),
         "create_skill" => handle_create_skill(space_id, space_root, agent_id, input),
         "wiki_search" => handle_wiki_search(space_id, space_root, wiki_index, input),
         "wiki_read" => handle_wiki_read(space_id, space_root, input),
-        "edit_soul" | "edit_agent_config" | "edit_identity" => ScopedToolOutcome {
-            is_error: true,
-            output: json!({
-                "error": "proposals_not_enabled",
-                "message": "Core identity and agent.yaml edits require a proposal card (Phase 5) and cannot be applied directly. Use write_memory for personal memory updates."
-            }),
-        },
+        "edit_soul" => {
+            handle_identity_tool(extras, space_id, space_root, agent_id, input, "SOUL.md")
+        }
+        "edit_agent_config" => {
+            handle_identity_tool(extras, space_id, space_root, agent_id, input, "agent.yaml")
+        }
+        "edit_identity" | "propose_identity" => {
+            handle_propose_identity(extras, space_id, space_root, agent_id, input)
+        }
         other => ScopedToolOutcome {
             is_error: true,
             output: json!({
@@ -65,78 +97,151 @@ fn handle_write_memory(
     let content = match input.get("content").and_then(Value::as_str) {
         Some(c) => c,
         None => {
-            return ScopedToolOutcome {
-                is_error: true,
-                output: json!({ "error": "missing_content", "message": "content is required" }),
-            };
+            return err_out("missing_content", "content is required");
         }
     };
-
-    // Confine strictly to this agent's MEMORY.md or memory/*.md
-    let rel_under_agents = if note == "MEMORY.md" || note.is_empty() {
-        format!("{agent_id}/MEMORY.md")
-    } else if let Some(sub) = note.strip_prefix("memory/") {
-        if sub.is_empty() || sub.contains("..") || sub.contains('/') || !sub.ends_with(".md") {
-            return ScopedToolOutcome {
-                is_error: true,
-                output: json!({
-                    "error": "invalid_memory_path",
-                    "message": "Memory notes must be MEMORY.md or memory/<name>.md"
-                }),
-            };
-        }
-        format!("{agent_id}/memory/{sub}")
-    } else {
-        return ScopedToolOutcome {
+    let expected = input.get("expected_revision").and_then(Value::as_str);
+    match write_memory_checked(space_id, space_root, agent_id, note, content, expected) {
+        MemoryWriteOutcome::Saved {
+            path,
+            revision,
+            merged,
+        } => ScopedToolOutcome {
+            is_error: false,
+            output: json!({
+                "ok": true,
+                "outcome": "saved",
+                "path": path,
+                "revision": revision,
+                "merged": merged
+            }),
+        },
+        MemoryWriteOutcome::NotSaved {
+            reason,
+            conflict_note,
+        } => ScopedToolOutcome {
             is_error: true,
             output: json!({
-                "error": "invalid_memory_path",
-                "message": "Only MEMORY.md or memory/<name>.md may be written directly; core identity changes require proposals."
+                "ok": false,
+                "outcome": "not_saved",
+                "reason": reason,
+                "conflict_note": conflict_note
             }),
-        };
-    };
+        },
+    }
+}
 
-    let expected_rev = input.get("expected_revision").and_then(Value::as_str);
-    let empty_bindings = HashMap::new();
-    match save_file(
+fn handle_identity_tool(
+    extras: ScopedToolExtras<'_>,
+    space_id: &str,
+    space_root: &Path,
+    agent_id: &str,
+    input: &Value,
+    default_path: &str,
+) -> ScopedToolOutcome {
+    let content = match input.get("content").and_then(Value::as_str) {
+        Some(c) => c,
+        None => return err_out("missing_content", "content is required"),
+    };
+    let path = input
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or(default_path);
+    let reason = input
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("Agent proposed an identity change");
+    propose_files(
+        extras,
         space_id,
         space_root,
-        &empty_bindings,
-        "agents",
-        &rel_under_agents,
-        content,
-        expected_rev,
-    ) {
-        Ok(saved) => {
-            let git_rel = format!("agents/{rel_under_agents}");
-            let _ = checkpoint_space(
-                space_root,
-                agent_id,
-                &format!("Update memory {note}"),
-                Some(&[git_rel.as_str()]),
-            );
+        agent_id,
+        reason,
+        &[ProposeFileInput {
+            path: path.to_string(),
+            content: content.to_string(),
+        }],
+    )
+}
+
+fn handle_propose_identity(
+    extras: ScopedToolExtras<'_>,
+    space_id: &str,
+    space_root: &Path,
+    agent_id: &str,
+    input: &Value,
+) -> ScopedToolOutcome {
+    let reason = input
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("Agent proposed an identity change");
+    let mut files = Vec::new();
+    if let Some(arr) = input.get("files").and_then(Value::as_array) {
+        for item in arr {
+            let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+            let content = item.get("content").and_then(Value::as_str).unwrap_or("");
+            files.push(ProposeFileInput {
+                path: path.to_string(),
+                content: content.to_string(),
+            });
+        }
+    } else if let Some(content) = input.get("content").and_then(Value::as_str) {
+        let path = input
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or("SOUL.md");
+        files.push(ProposeFileInput {
+            path: path.to_string(),
+            content: content.to_string(),
+        });
+    }
+    if files.is_empty() {
+        return err_out("missing_files", "files or content is required");
+    }
+    propose_files(extras, space_id, space_root, agent_id, reason, &files)
+}
+
+fn propose_files(
+    extras: ScopedToolExtras<'_>,
+    space_id: &str,
+    space_root: &Path,
+    agent_id: &str,
+    reason: &str,
+    files: &[ProposeFileInput],
+) -> ScopedToolOutcome {
+    let Some(storage) = extras.storage else {
+        return err_out(
+            "proposals_unavailable",
+            "Identity proposals require operational storage",
+        );
+    };
+    match create_identity_proposal_ex(&ProposeIdentityRequest {
+        storage,
+        space_id,
+        space_root,
+        agent_id,
+        thread_id: extras.thread_id,
+        run_id: extras.run_id,
+        reason,
+        files,
+    }) {
+        Ok((proposal, created)) => {
+            if created {
+                let _ = record_proposal_created(storage, &proposal);
+            }
             ScopedToolOutcome {
                 is_error: false,
                 output: json!({
                     "ok": true,
-                    "path": git_rel,
-                    "revision": saved.revision,
-                    "size_bytes": saved.size_bytes
+                    "outcome": "proposed",
+                    "proposal_id": proposal.id,
+                    "state": proposal.state.as_str(),
+                    "requested_access": proposal.requested_access,
+                    "message": "Identity change is staged as a proposal and does not affect live tools or grants until the owner applies it."
                 }),
             }
         }
-        Err(SpaceFsError::RevisionConflict { current_revision, .. }) => ScopedToolOutcome {
-            is_error: true,
-            output: json!({
-                "error": "revision_conflict",
-                "current_revision": current_revision,
-                "message": "Memory file changed concurrently; read latest revision and retry."
-            }),
-        },
-        Err(e) => ScopedToolOutcome {
-            is_error: true,
-            output: json!({ "error": "write_failed", "message": e.to_string() }),
-        },
+        Err(e) => err_out("not_saved", &e.to_string()),
     }
 }
 
@@ -146,33 +251,41 @@ fn handle_create_skill(
     agent_id: &str,
     input: &Value,
 ) -> ScopedToolOutcome {
-    let name = input.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    let name = input
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let description = input
         .get("description")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
-    let body = input.get("body").and_then(Value::as_str).unwrap_or("").trim();
+    let body = input
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
 
     if name.is_empty() || body.is_empty() {
-        return ScopedToolOutcome {
-            is_error: true,
-            output: json!({
-                "error": "invalid_skill",
-                "message": "Both 'name' and 'body' are required to create a skill"
-            }),
-        };
+        return err_out(
+            "invalid_skill",
+            "Both 'name' and 'body' are required to create a skill",
+        );
     }
 
     let slug = slugify_id(name);
     let skill_rel = format!("{slug}/SKILL.md");
     let skill_markdown = format!(
         "---\nname: {name}\ndescription: {}\n---\n\n{body}\n",
-        if description.is_empty() { name } else { description }
+        if description.is_empty() {
+            name
+        } else {
+            description
+        }
     );
 
-    let empty_bindings = HashMap::new();
-    // create_file strictly rejects overwriting an existing skill!
+    let empty_bindings = std::collections::HashMap::new();
     let saved = match create_file(
         space_id,
         space_root,
@@ -183,23 +296,16 @@ fn handle_create_skill(
     ) {
         Ok(s) => s,
         Err(SpaceFsError::AlreadyExists) => {
-            return ScopedToolOutcome {
-                is_error: true,
-                output: json!({
-                    "error": "skill_exists",
-                    "message": format!("Skill '{slug}' already exists; overwriting existing skills is not permitted.")
-                }),
-            };
+            return err_out(
+                "skill_exists",
+                &format!(
+                    "Skill '{slug}' already exists; overwriting existing skills is not permitted."
+                ),
+            );
         }
-        Err(e) => {
-            return ScopedToolOutcome {
-                is_error: true,
-                output: json!({ "error": "create_skill_failed", "message": e.to_string() }),
-            };
-        }
+        Err(e) => return err_out("create_skill_failed", &e.to_string()),
     };
 
-    // Self-assign ONLY to the calling agent (never shares with siblings)
     let agent_yaml_path = space_root.join("agents").join(agent_id).join("agent.yaml");
     if let Ok(raw) = std::fs::read_to_string(&agent_yaml_path) {
         if let Ok(mut ay) = serde_yaml::from_str::<AgentYaml>(&raw) {
@@ -239,7 +345,11 @@ fn handle_wiki_search(
     wiki_index: &WikiIndexManager,
     input: &Value,
 ) -> ScopedToolOutcome {
-    let query = input.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    let query = input
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let limit = input
         .get("limit")
         .and_then(Value::as_u64)
@@ -253,17 +363,18 @@ fn handle_wiki_search(
                 "hits": res.hits
             }),
         },
-        Err(e) => ScopedToolOutcome {
-            is_error: true,
-            output: json!({ "error": "wiki_search_failed", "message": e.to_string() }),
-        },
+        Err(e) => err_out("wiki_search_failed", &e.to_string()),
     }
 }
 
 fn handle_wiki_read(space_id: &str, space_root: &Path, input: &Value) -> ScopedToolOutcome {
-    let raw_path = input.get("path").and_then(Value::as_str).unwrap_or("").trim();
+    let raw_path = input
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let rel = raw_path.trim_start_matches("wiki/");
-    let empty_bindings = HashMap::new();
+    let empty_bindings = std::collections::HashMap::new();
     match read_file(space_id, space_root, &empty_bindings, "wiki", rel) {
         Ok(r) => ScopedToolOutcome {
             is_error: false,
@@ -273,9 +384,19 @@ fn handle_wiki_read(space_id: &str, space_root: &Path, input: &Value) -> ScopedT
                 "text": r.text.unwrap_or_default()
             }),
         },
-        Err(e) => ScopedToolOutcome {
-            is_error: true,
-            output: json!({ "error": "wiki_read_failed", "message": e.to_string() }),
-        },
+        Err(e) => err_out("wiki_read_failed", &e.to_string()),
+    }
+}
+
+fn err_out(code: &str, message: &str) -> ScopedToolOutcome {
+    ScopedToolOutcome {
+        is_error: true,
+        output: json!({
+            "ok": false,
+            "outcome": "not_saved",
+            "error": code,
+            "reason": message,
+            "message": message
+        }),
     }
 }

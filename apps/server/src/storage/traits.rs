@@ -10,9 +10,9 @@
 use anyhow::Result;
 
 use crate::types::{
-    CancelAck, EventEnvelope, ProviderAccountInfo, RunError, RunOutcome, SendAck,
-    ServiceCredentialInfo, SpaceGitAuthInfo, SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse,
-    ThreadInfo, ThreadSnapshot, UsageRecord,
+    CancelAck, EventEnvelope, NewProposal, ProposalRecord, ProposalState, ProviderAccountInfo,
+    RunError, RunOutcome, SendAck, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceInfo, SpaceRecord,
+    SpaceUsageSummaryResponse, ThreadInfo, ThreadSnapshot, UsageRecord,
 };
 
 /// Identifies which persistence backend is currently active.
@@ -118,12 +118,7 @@ pub trait ThreadRunStore: Send + Sync {
         thread_id: &str,
     ) -> std::result::Result<ThreadSnapshot, StorageError>;
 
-    fn create_thread(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        title: &str,
-    ) -> Result<ThreadInfo>;
+    fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo>;
 
     fn list_threads(&self, space_id: &str) -> Result<Vec<ThreadInfo>>;
 
@@ -284,10 +279,8 @@ pub trait CredentialStore: Send + Sync {
     fn delete_space_git_auth(&self, space_id: &str) -> Result<bool>;
 
     /// Return `(provider_host, username, encrypted_token)` for sandbox Git credential helper setup.
-    fn get_space_git_auth_secret(
-        &self,
-        space_id: &str,
-    ) -> Result<Option<(String, String, String)>>;
+    fn get_space_git_auth_secret(&self, space_id: &str)
+    -> Result<Option<(String, String, String)>>;
 }
 
 /// Billing-deduplicated token & cost usage persistence.
@@ -297,10 +290,47 @@ pub trait UsageStore: Send + Sync {
     fn get_space_usage_summary(&self, space_id: &str) -> Result<SpaceUsageSummaryResponse>;
 }
 
+/// Identity/config proposals persisted outside Git.
+pub trait ProposalStore: Send + Sync {
+    fn insert_proposal(&self, proposal: &NewProposal) -> Result<ProposalRecord>;
+
+    fn get_proposal(&self, space_id: &str, proposal_id: &str) -> Result<Option<ProposalRecord>>;
+
+    fn list_proposals(
+        &self,
+        space_id: &str,
+        state: Option<ProposalState>,
+        thread_id: Option<&str>,
+    ) -> Result<Vec<ProposalRecord>>;
+
+    fn find_pending_by_hash(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        content_hash: &str,
+    ) -> Result<Option<ProposalRecord>>;
+
+    fn supersede_pending_for_paths(
+        &self,
+        space_id: &str,
+        agent_id: &str,
+        paths: &[String],
+        except_id: Option<&str>,
+    ) -> Result<Vec<ProposalRecord>>;
+
+    fn update_proposal_state(
+        &self,
+        space_id: &str,
+        proposal_id: &str,
+        state: ProposalState,
+        steer_feedback: Option<&str>,
+    ) -> Result<ProposalRecord>;
+}
+
 /// Combined operational store contract implemented by concrete database backends
 /// (`SqliteStore` today; future `PostgresStore` implements this same trait).
 pub trait PolvoStore:
-    SpaceStore + ThreadRunStore + AuthStore + CredentialStore + UsageStore + Send + Sync
+    SpaceStore + ThreadRunStore + AuthStore + CredentialStore + UsageStore + ProposalStore + Send + Sync
 {
     fn backend(&self) -> StorageBackend;
 }

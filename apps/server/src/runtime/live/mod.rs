@@ -18,6 +18,7 @@ use sandcrab_sdk::{DockerConfig, MountPolicy, MountRoot, NetworkPolicy, Sandcrab
 use tokio::sync::{Mutex, mpsc};
 
 use crate::broker::{CredentialBroker, SecretStore};
+use crate::events::EventHub;
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
@@ -35,6 +36,8 @@ pub struct LiveRuntimeServices {
     pub secrets: SecretStore,
     pub broker: Option<CredentialBroker>,
     pub wiki_index: WikiIndexManager,
+    pub hub: EventHub,
+    pub workcopies_dir: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +283,9 @@ impl LiveRuntime {
             served_model: prepared.chosen_model,
             space_root: prepared.space_root,
             wiki_index: self.services.as_ref().map(|s| s.wiki_index.clone()),
+            storage: self.services.as_ref().map(|s| s.storage.clone()),
+            hub: self.services.as_ref().map(|s| s.hub.clone()),
+            working_copy: prepared.working_copy,
         };
 
         Ok((agent, ctx, prepared.git_helper_dir))

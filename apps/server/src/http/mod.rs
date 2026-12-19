@@ -4,6 +4,7 @@ pub mod files;
 mod health;
 mod helpers;
 pub mod projects;
+pub mod proposals;
 mod security;
 pub mod spaces;
 mod static_assets;
@@ -136,11 +137,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/spaces/{space_id}/usage",
             get(usage::get_space_usage_handler),
         )
+        .merge(proposal_routes())
         .route(
             "/api/v1/spaces/{space_id}/commands",
             post(threads::commands_handler),
         )
-        .route("/api/v1/spaces/{space_id}/events", get(threads::events_handler))
+        .route(
+            "/api/v1/spaces/{space_id}/events",
+            get(threads::events_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             security::api_security_middleware,
@@ -149,4 +154,28 @@ pub fn build_router(state: AppState) -> Router {
     api_router
         .fallback(static_assets::static_fallback_handler)
         .with_state(state)
+}
+
+fn proposal_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/spaces/{space_id}/proposals",
+            get(proposals::list_proposals_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/proposals/{proposal_id}",
+            get(proposals::get_proposal_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/proposals/{proposal_id}/apply",
+            post(proposals::apply_proposal_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/proposals/{proposal_id}/reject",
+            post(proposals::reject_proposal_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/proposals/{proposal_id}/steer",
+            post(proposals::steer_proposal_handler),
+        )
 }

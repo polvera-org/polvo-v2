@@ -6,6 +6,7 @@ use sandcrab_sdk::MountMode;
 use serde_json::json;
 
 use crate::broker::build_git_credential_helper_script;
+use crate::proposals::{WorkingCopy, stage_working_copy};
 use crate::runtime::TurnRequest;
 use crate::runtime::live::{LiveRuntimeServices, sandbox};
 use crate::spaces::snapshot::build_launch_snapshot;
@@ -24,6 +25,7 @@ pub struct PreparedSpaceTurn {
     pub chosen_alias: Option<String>,
     pub attach_caller_tools: bool,
     pub git_helper_dir: Option<PathBuf>,
+    pub working_copy: Option<WorkingCopy>,
 }
 
 pub async fn prepare_space_turn(
@@ -40,6 +42,7 @@ pub async fn prepare_space_turn(
         chosen_alias: None,
         attach_caller_tools: false,
         git_helper_dir: None,
+        working_copy: None,
     };
 
     let Some(svc) = svc else {
@@ -70,8 +73,13 @@ pub async fn prepare_space_turn(
         .unwrap_or_default();
     let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.0.clone()).collect();
 
-    let Ok(snap) = build_launch_snapshot(&root, &req.space_id, &req.agent_id, &bindings, &bound_aliases)
-    else {
+    let Ok(snap) = build_launch_snapshot(
+        &root,
+        &req.space_id,
+        &req.agent_id,
+        &bindings,
+        &bound_aliases,
+    ) else {
         add_fallback_mounts(&mut out.mounts, req);
         return out;
     };
@@ -89,7 +97,29 @@ pub async fn prepare_space_turn(
 
     let memory_text = std::fs::read_to_string(&snap.memory_md).unwrap_or_default();
     out.system_prompt = compose_space_system_prompt(&snap.agent.soul, &memory_text);
+    mount_snapshot_dirs(&mut out, &snap);
+    stage_self_working_copy(&mut out, svc, req, &root);
 
+    mint_assigned_broker_handles(
+        svc,
+        req,
+        &snap.agent.credential_aliases,
+        all_creds,
+        &mut out.system_prompt,
+    )
+    .await;
+    out.git_helper_dir = stage_space_git_helper(svc, req).await;
+
+    if out.mounts.is_empty() {
+        add_fallback_mounts(&mut out.mounts, req);
+    }
+    out
+}
+
+fn mount_snapshot_dirs(
+    out: &mut PreparedSpaceTurn,
+    snap: &crate::spaces::snapshot::LaunchSnapshot,
+) {
     for proj in &snap.projects {
         if proj.host_path.is_dir() {
             out.mounts.push(sandbox::MountEntry {
@@ -121,14 +151,23 @@ pub async fn prepare_space_turn(
             out.default_cwd = "/workspace/wiki".to_string();
         }
     }
+}
 
-    mint_assigned_broker_handles(svc, req, &snap.agent.credential_aliases, all_creds, &mut out.system_prompt).await;
-    out.git_helper_dir = stage_space_git_helper(svc, req).await;
-
-    if out.mounts.is_empty() {
-        add_fallback_mounts(&mut out.mounts, req);
+fn stage_self_working_copy(
+    out: &mut PreparedSpaceTurn,
+    svc: &LiveRuntimeServices,
+    req: &TurnRequest,
+    root: &std::path::Path,
+) {
+    let copy_dir = svc.workcopies_dir.join(&req.run_id);
+    if let Ok(copy) = stage_working_copy(root, &req.agent_id, &copy_dir) {
+        out.mounts.push(sandbox::MountEntry {
+            host_path: copy.root.clone(),
+            guest_path: PathBuf::from("/workspace/self"),
+            mode: MountMode::ReadWrite,
+        });
+        out.working_copy = Some(copy);
     }
-    out
 }
 
 fn add_fallback_mounts(mounts: &mut Vec<sandbox::MountEntry>, req: &TurnRequest) {
@@ -180,7 +219,9 @@ async fn mint_assigned_broker_handles(
         }
     }
     if !lines.is_empty() {
-        system_prompt.push_str("\n\nAssigned service credential broker endpoints (never expect raw keys in env):\n");
+        system_prompt.push_str(
+            "\n\nAssigned service credential broker endpoints (never expect raw keys in env):\n",
+        );
         system_prompt.push_str(&lines.join("\n"));
     }
 }
@@ -225,7 +266,12 @@ fn compose_space_system_prompt(soul_md: &str, memory_md: &str) -> String {
         "You operate inside an isolated Polvo sandbox. \
 Assigned projects are mounted read/write under /workspace/projects/<alias>, \
 assigned skills are read-only under /workspace/skills/<name>, and shared wiki is read/write under /workspace/wiki. \
-Use write_memory for personal memory updates, create_skill to author a new self-assigned skill, and wiki_search/wiki_read for shared wiki retrieval.",
+Your own directory is available as a working copy at /workspace/self. \
+Memory is direct: write_memory (or MEMORY.md / memory/*.md in the working copy) saves immediately. \
+Identity is proposed: SOUL.md, agent.yaml, edit_soul, edit_agent_config, and propose_identity create a proposal for the owner. \
+Staged identity edits do not change live tools, grants, or the next launch until the owner applies them. \
+Report saved, proposed with the proposal ID, or not saved with the reason. \
+Memory never grants credentials. Use create_skill to author a new self-assigned skill, and wiki_search/wiki_read for shared wiki retrieval.",
     );
     if !soul_md.trim().is_empty() {
         prompt.push_str("\n\n## Identity (SOUL.md)\n");
@@ -247,9 +293,56 @@ pub fn polvo_caller_tool_defs() -> Vec<serde_json::Value> {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "MEMORY.md or memory/<name>.md" },
-                    "content": { "type": "string" }
+                    "content": { "type": "string" },
+                    "expected_revision": { "type": "string", "description": "SHA-256 of the file you edited from" }
                 },
                 "required": ["content"]
+            }
+        }),
+        json!({
+            "name": "edit_soul",
+            "description": "Propose a change to SOUL.md. Does not apply until the owner accepts. Returns proposed with an ID.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "content": { "type": "string" },
+                    "reason": { "type": "string" }
+                },
+                "required": ["content"]
+            }
+        }),
+        json!({
+            "name": "edit_agent_config",
+            "description": "Propose a change to agent.yaml. Does not change live grants until Apply. Returns proposed with an ID.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "content": { "type": "string" },
+                    "reason": { "type": "string" }
+                },
+                "required": ["content"]
+            }
+        }),
+        json!({
+            "name": "propose_identity",
+            "description": "Propose one or more identity files (SOUL.md, agent.yaml) from a single intent.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "reason": { "type": "string" },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string" },
+                                "content": { "type": "string" }
+                            },
+                            "required": ["path", "content"]
+                        }
+                    }
+                },
+                "required": ["files"]
             }
         }),
         json!({

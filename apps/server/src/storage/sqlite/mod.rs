@@ -1,5 +1,6 @@
 mod credentials;
 mod messages;
+mod proposals;
 mod runs;
 mod spaces;
 mod threads;
@@ -20,6 +21,7 @@ use crate::types::{
 const MIGRATION_0001: &str = include_str!("../../../migrations/sqlite/0001_init.sql");
 const MIGRATION_0002: &str = include_str!("../../../migrations/sqlite/0002_phase2_spaces.sql");
 const MIGRATION_0003: &str = include_str!("../../../migrations/sqlite/0003_phase4_runtime.sql");
+const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/0004_phase5_proposals.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -91,11 +93,19 @@ impl SqliteStore {
             tx.commit()?;
         }
 
+        if user_version < 4 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0004)
+                .context("failed to apply migration 0004_phase5_proposals.sql")?;
+            tx.pragma_update(None, "user_version", 4)
+                .context("failed to update PRAGMA user_version to 4")?;
+            tx.commit()?;
+        }
+
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
     }
-
 }
 
 impl PolvoStore for SqliteStore {
@@ -103,7 +113,6 @@ impl PolvoStore for SqliteStore {
         StorageBackend::Sqlite
     }
 }
-
 
 pub(super) fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<SpaceRecord> {
     conn.query_row(

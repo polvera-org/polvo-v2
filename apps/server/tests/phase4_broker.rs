@@ -159,7 +159,7 @@ fn scoped_caller_tools_memory_direct_skill_self_assign_only_and_identity_refusal
             .contains("Always run cargo test.")
     );
 
-    // 2. Non-memory identity edit is explicitly refused (never fakes success)
+    // 2. Identity edits without storage cannot fake a live apply
     let id_res = execute_scoped_tool(
         "s1",
         &space_dir,
@@ -169,6 +169,8 @@ fn scoped_caller_tools_memory_direct_skill_self_assign_only_and_identity_refusal
         &json!({ "content": "hacked" }),
     );
     assert!(id_res.is_error);
+    let soul_before = std::fs::read_to_string(space_dir.join("agents/polvo/SOUL.md")).unwrap();
+    assert!(!soul_before.contains("hacked"));
 
     // 3. Agent creates and self-assigns a new skill; sibling 'ada' does NOT get it; overwrite rejected
     let sk_res = execute_scoped_tool(

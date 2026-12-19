@@ -2,6 +2,7 @@ pub mod auth;
 pub mod broker;
 pub mod events;
 pub mod http;
+pub mod proposals;
 pub mod runtime;
 pub mod spaces;
 pub mod storage;

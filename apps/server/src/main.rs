@@ -168,6 +168,12 @@ async fn serve(args: ServeArgs) -> Result<()> {
     let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
     let secrets = SecretStore::open_or_create(&data_dir)?;
     let broker = CredentialBroker::start().await.ok();
+    let workcopies_dir = data_dir.join("workcopies");
+    std::fs::create_dir_all(&workcopies_dir)?;
+    allowed_mounts.push(MountRoot {
+        path: workcopies_dir.clone(),
+        max_mode: MountMode::ReadWrite,
+    });
 
     let (runtime, runtime_mode): (Arc<dyn Runtime>, String) = match args.runtime {
         RuntimeKind::Scripted => (
@@ -176,14 +182,15 @@ async fn serve(args: ServeArgs) -> Result<()> {
         ),
         RuntimeKind::Live => {
             let cfg = LiveRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
-            let live = LiveRuntime::new(cfg)?.with_services(
-                polvo::runtime::live::LiveRuntimeServices {
+            let live =
+                LiveRuntime::new(cfg)?.with_services(polvo::runtime::live::LiveRuntimeServices {
                     storage: storage.clone(),
                     secrets: secrets.clone(),
                     broker: broker.clone(),
                     wiki_index: wiki_index.clone(),
-                },
-            );
+                    hub: hub.clone(),
+                    workcopies_dir: workcopies_dir.clone(),
+                });
             info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
             (Arc::new(live), "live".to_string())
         }

@@ -7,8 +7,11 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use crate::events::EventHub;
+use crate::proposals::{WorkingCopy, reconcile_working_copy};
 use crate::runtime::RuntimeEvent;
-use crate::runtime::tools::execute_scoped_tool;
+use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
+use crate::storage::Storage;
 use crate::types::{RunError, RunOutcome, UsageRecord};
 use crate::wiki::WikiIndexManager;
 
@@ -22,6 +25,9 @@ pub struct TurnExecutionContext {
     pub served_model: String,
     pub space_root: Option<PathBuf>,
     pub wiki_index: Option<WikiIndexManager>,
+    pub storage: Option<Storage>,
+    pub hub: Option<EventHub>,
+    pub working_copy: Option<WorkingCopy>,
 }
 
 struct TurnState {
@@ -79,6 +85,7 @@ pub async fn drain_turn_events(
     }
 
     state.flush_message(sink).await;
+    reconcile_turn_working_copy(ctx).await;
 
     if !state.emitted_terminal {
         let _ = sink
@@ -280,15 +287,22 @@ async fn dispatch_caller_tool(
         })
         .await;
 
+    reconcile_turn_working_copy(ctx).await;
+
     let (output, is_error) = match (&ctx.space_root, &ctx.wiki_index) {
         (Some(space_root), Some(wiki_index)) => {
-            let res = execute_scoped_tool(
+            let res = execute_scoped_tool_with(
                 &ctx.space_id,
                 space_root,
                 &ctx.agent_id,
                 wiki_index,
                 name,
                 input,
+                ScopedToolExtras {
+                    storage: ctx.storage.as_ref(),
+                    thread_id: Some(&ctx.thread_id),
+                    run_id: Some(&ctx.run_id),
+                },
             );
             (res.output, res.is_error)
         }
@@ -306,6 +320,42 @@ async fn dispatch_caller_tool(
             summary: summarize_tool_output(&output),
         })
         .await;
+}
+
+async fn publish_created_proposal(
+    ctx: &TurnExecutionContext,
+    storage: &Storage,
+    proposal_id: &str,
+) {
+    let Ok(Some(proposal)) = storage.store().get_proposal(&ctx.space_id, proposal_id) else {
+        return;
+    };
+    let Ok(Some(env)) = crate::proposals::record_proposal_created(storage, &proposal) else {
+        return;
+    };
+    if let Some(hub) = &ctx.hub {
+        hub.publish(env).await;
+    }
+}
+
+async fn reconcile_turn_working_copy(ctx: &TurnExecutionContext) {
+    let (Some(storage), Some(space_root), Some(copy)) =
+        (&ctx.storage, &ctx.space_root, &ctx.working_copy)
+    else {
+        return;
+    };
+    if let Ok(report) = reconcile_working_copy(
+        storage,
+        &ctx.space_id,
+        space_root,
+        copy,
+        Some(&ctx.thread_id),
+        Some(&ctx.run_id),
+    ) {
+        for proposal_id in report.proposed {
+            publish_created_proposal(ctx, storage, &proposal_id).await;
+        }
+    }
 }
 
 pub async fn wait_for_closed(events: &mut Events) {

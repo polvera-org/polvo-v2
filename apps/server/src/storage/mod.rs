@@ -22,7 +22,7 @@ use crate::types::{
 pub use sqlite::SqliteStore;
 pub use traits::{
     AuthStore, CancelCommandResult, CredentialStore, EnqueueSendResult, EventsReplay, PolvoStore,
-    SpaceStore, StorageBackend, StorageError, ThreadRunStore, UsageStore,
+    ProposalStore, SpaceStore, StorageBackend, StorageError, ThreadRunStore, UsageStore,
 };
 
 /// Cloneable, backend-agnostic handle to Polvo's operational store.
@@ -51,8 +51,8 @@ impl Storage {
         self.inner.backend()
     }
 
-    pub fn store(&self) -> &Arc<dyn PolvoStore> {
-        &self.inner
+    pub fn store(&self) -> &(dyn PolvoStore + '_) {
+        self.inner.as_ref()
     }
 
     // ---- Thread & Run operations ----
@@ -69,12 +69,7 @@ impl Storage {
         self.inner.get_thread_snapshot(space_id, thread_id)
     }
 
-    pub fn create_thread(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        title: &str,
-    ) -> Result<ThreadInfo> {
+    pub fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo> {
         self.inner.create_thread(space_id, agent_id, title)
     }
 
@@ -91,8 +86,14 @@ impl Storage {
         text: &str,
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
-        self.inner
-            .enqueue_send(space_id, caller_id, request_id, thread_id, text, payload_hash)
+        self.inner.enqueue_send(
+            space_id,
+            caller_id,
+            request_id,
+            thread_id,
+            text,
+            payload_hash,
+        )
     }
 
     pub fn record_cancel(
@@ -234,8 +235,13 @@ impl Storage {
         main_agent_id: &str,
         default_model: &str,
     ) -> Result<(SpaceRecord, bool)> {
-        self.inner
-            .register_or_open_space(root_path, portable_id, name, main_agent_id, default_model)
+        self.inner.register_or_open_space(
+            root_path,
+            portable_id,
+            name,
+            main_agent_id,
+            default_model,
+        )
     }
 
     pub fn update_space_meta(
