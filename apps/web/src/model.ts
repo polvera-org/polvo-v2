@@ -7,7 +7,7 @@ export type Agent = {
   name: string
   role: string
   color: string
-  active: boolean
+  status: 'working' | 'ready' | 'attention' | 'idle'
   model: string
   soul: string
 }
@@ -22,7 +22,7 @@ export const team: Agent[] = [
     name: 'Polvo',
     role: 'Orchestrator',
     color: colors[0],
-    active: true,
+    status: 'working',
     model: models[0],
     soul: 'Coordinate the team, clarify the goal and confirm the plan before dispatching work. Keep me updated on important decisions.',
   },
@@ -31,7 +31,7 @@ export const team: Agent[] = [
     name: 'Ada',
     role: 'Engineer',
     color: colors[1],
-    active: true,
+    status: 'attention',
     model: models[1],
     soul: 'Build small, tested changes. Document decisions and leave the project in working order.',
   },
@@ -40,7 +40,7 @@ export const team: Agent[] = [
     name: 'Nova',
     role: 'Strategist',
     color: colors[2],
-    active: false,
+    status: 'ready',
     model: models[0],
     soul: 'Research positioning and turn product insights into an actionable launch strategy.',
   },
@@ -49,7 +49,7 @@ export const team: Agent[] = [
     name: 'Milo',
     role: 'Designer',
     color: colors[3],
-    active: true,
+    status: 'working',
     model: models[2],
     soul: 'Develop a consistent visual language and design accessible interfaces.',
   },

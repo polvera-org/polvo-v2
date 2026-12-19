@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   CaretRightIcon,
   ClockCounterClockwiseIcon,
@@ -13,7 +13,8 @@ import {
   ChatsIcon,
   SidebarSimpleIcon,
   FilePlusIcon,
-  NotePencilIcon,
+  DotsThreeIcon,
+  PencilSimpleIcon,
 } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
 import type { Chat } from './chats'
@@ -54,6 +55,67 @@ function age(updated: number) {
         ? `${Math.floor(min / 60)}h`
         : `${Math.floor(min / 1440)}d`
 }
+const statusLabels = {
+  working: 'Working',
+  ready: 'Ready',
+  attention: 'Needs your attention',
+  idle: 'Idle',
+}
+function Status({ status }: { status: Agent['status'] }) {
+  const label = statusLabels[status]
+  return (
+    <span className="agent-status" data-status={status} role="img" title={label} aria-label={label}>
+      {status === 'working' && (
+        <>
+          <i />
+          <i />
+          <i />
+        </>
+      )}
+    </span>
+  )
+}
+function AgentMenu({ name, create, edit }: { name: string; create: () => void; edit: () => void }) {
+  const id = useId()
+  const menu = useRef<HTMLDivElement>(null)
+  return (
+    <>
+      <button
+        className="tool agent-more"
+        aria-label={`Actions for ${name}`}
+        popoverTarget={id}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          const popup = menu.current!
+          popup.style.left = `${Math.max(6, Math.min(rect.right - 192, innerWidth - 198))}px`
+          popup.style.top = `${rect.bottom + 98 > innerHeight ? rect.top - 94 : rect.bottom + 3}px`
+        }}
+      >
+        <DotsThreeIcon size={20} weight="bold" />
+      </button>
+      <div ref={menu} id={id} popover="auto" className="agent-menu" aria-label={`${name} actions`}>
+        <button
+          onClick={() => {
+            menu.current?.hidePopover()
+            create()
+          }}
+        >
+          <PlusIcon />
+          Create new chat
+        </button>
+        <button
+          onClick={() => {
+            menu.current?.hidePopover()
+            edit()
+          }}
+        >
+          <PencilSimpleIcon />
+          <span>Edit {name}</span>
+        </button>
+      </div>
+    </>
+  )
+}
 export function Roster({
   agents,
   chats,
@@ -62,6 +124,7 @@ export function Roster({
   add,
   close,
   fresh,
+  edit,
 }: {
   agents: Agent[]
   chats: Chat[]
@@ -70,7 +133,9 @@ export function Roster({
   add: () => void
   close: () => void
   fresh: (id: string) => void
+  edit: (id: string) => void
 }) {
+  const working = agents.filter((a) => a.status === 'working').length
   const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { polvo: true })
   const [all, setAll] = useState<string[]>([])
   return (
@@ -106,34 +171,35 @@ export function Roster({
                     toggleFold(true)
                     open(item, e.shiftKey, e.detail === 2)
                   }}
-                  title={a.name + ' · ' + (a.active ? 'Working' : 'Idle')}
+                  title={`${a.name} · ${statusLabels[a.status]}`}
                 >
-                  <Avatar agent={a} size={a.id === 'polvo' ? 62 : 40} framed />
+                  <span className="agent-portrait">
+                    <Avatar agent={a} size={a.id === 'polvo' ? 62 : 40} framed />
+                    <Status status={a.status} />
+                  </span>
                   <span className="agent-copy">
                     <b>{a.name}</b>
                     <small>{a.role}</small>
                   </span>
-                  <i className={a.active ? 'live-dot' : 'live-dot idle'} />
                 </button>
                 <div className="agent-tools">
-                  <RailButton
-                    title={'New chat with ' + a.name}
-                    click={() => {
+                  <AgentMenu
+                    name={a.name}
+                    create={() => {
                       toggleFold(true)
                       fresh(a.id)
                     }}
+                    edit={() => edit(a.id)}
+                  />
+                  <button
+                    className="tool fold-toggle"
+                    aria-label={`${a.name}: ${expanded ? 'hide' : 'show'} chats`}
+                    aria-expanded={expanded}
+                    onClick={() => toggleFold(!expanded)}
                   >
-                    <NotePencilIcon />
-                  </RailButton>
+                    <CaretRightIcon size={14} className={expanded ? 'turned' : ''} />
+                  </button>
                 </div>
-                <button
-                  className="tool fold-toggle"
-                  aria-label={`${a.name}: ${expanded ? 'hide' : 'show'} chats`}
-                  aria-expanded={expanded}
-                  onClick={() => toggleFold(!expanded)}
-                >
-                  <CaretRightIcon size={14} className={expanded ? 'turned' : ''} />
-                </button>
               </div>
               {expanded && (
                 <ul className="chat-tree" aria-label={a.name + ' chats'}>
@@ -167,7 +233,7 @@ export function Roster({
                         }
                       >
                         <ChatsIcon size={15} />
-                        {showAll ? 'Show recent' : 'All chats'}
+                        {showAll ? 'Show less' : 'Show more'}
                         <small>{rows.length}</small>
                       </button>
                     </li>
@@ -179,8 +245,8 @@ export function Roster({
         })}
       </div>
       <div className="side-foot">
-        <span className="live-dot" />
-        {agents.filter((a) => a.active).length} working
+        {working > 0 && <Status status="working" />}
+        {working} working
       </div>
     </aside>
   )

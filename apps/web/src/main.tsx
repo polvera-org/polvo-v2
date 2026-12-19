@@ -8,11 +8,10 @@ import {
   GearSixIcon,
   MagnifyingGlassIcon,
   SidebarSimpleIcon,
-  SquaresFourIcon,
+  HouseIcon,
   FileTextIcon,
   XIcon,
   QuestionIcon,
-  ColumnsIcon,
 } from '@phosphor-icons/react'
 import './character/tokens.css'
 import './shell.css'
@@ -24,6 +23,26 @@ import { Overview } from './Overview'
 import { Workspace } from './Workspace'
 import { Content } from './Content'
 import { useChats } from './chats'
+
+function TeamFolderIcon({ size, weight }: { size: number; weight: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={weight === 'fill' ? 2.1 : 1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v2" />
+      <circle cx="13" cy="15" r="3" />
+      <path d="M9 22a4 4 0 0 1 8 0m2-10a3.5 3.5 0 0 1 0 6 5 5 0 0 1 3 4" />
+    </svg>
+  )
+}
 
 type Page = 'Workspace' | 'Settings' | 'Overview'
 type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
@@ -76,7 +95,24 @@ function SpaceApp({
 }) {
   const space = spaces.find((s) => s.id === current)!.name
   const spaceMenu = useRef<HTMLDivElement>(null)
-  const [agents, setAgents] = useStored('agents', demo ? team : [{ ...team[0], active: false }])
+  const [savedAgents, setAgents] = useStored<Agent[]>(
+    'agents',
+    demo ? team : [{ ...team[0], status: 'idle' }],
+  )
+  // Earlier previews stored a boolean rather than the four roster states.
+  const agents = useMemo(
+    () =>
+      savedAgents.map((a) =>
+        a.status
+          ? a
+          : {
+              ...a,
+              status:
+                (demo ? team.find((seed) => seed.id === a.id)?.status : undefined) ?? ('idle' as const),
+            },
+      ),
+    [savedAgents, demo],
+  )
   const [files, setFiles] = useStored(
     'files',
     demo
@@ -198,7 +234,7 @@ function SpaceApp({
           name: clean,
           role: 'Specialist',
           color: colors[agents.length % colors.length],
-          active: false,
+          status: 'idle',
           model: agents[0].model,
           soul: '',
         },
@@ -221,7 +257,7 @@ function SpaceApp({
           <Avatar agent={team[0]} size={38} />
         </div>
         {(['Overview', 'Workspace', 'Settings'] as const).map((name, index) => {
-          const Icon = [SquaresFourIcon, ColumnsIcon, GearSixIcon][index]
+          const Icon = [HouseIcon, TeamFolderIcon, GearSixIcon][index]
           return (
             <button
               key={name}
@@ -298,6 +334,12 @@ function SpaceApp({
                 add={() => toggle('New agent')}
                 close={() => setLeft(false)}
                 fresh={(id) => open({ kind: 'chat', id }, false, false, true)}
+                edit={(id) => {
+                  select(id)
+                  choose('Agents')
+                  setDrawer(null)
+                  go('Settings')
+                }}
               />
               <div
                 className="side-grip left"

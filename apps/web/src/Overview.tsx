@@ -22,7 +22,8 @@ export function Overview({
   fee: number
   demo: boolean
 }) {
-  const active = agents.filter((agent) => agent.active)
+  const active = agents.filter((agent) => agent.status === 'working')
+  const waiting = agents.filter((agent) => agent.status === 'attention').length
   const tokens = demo ? 128_450 : 0
   const charges = demo ? 4.25 : 0
   const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
@@ -99,7 +100,9 @@ export function Overview({
               <span className="overview-card-note">No agents currently active</span>
             )}
           </div>
-          <div className="overview-card-note">{active.length} active · 0 runs waiting</div>
+          <div className="overview-card-note">
+            {active.length} working · {waiting} awaiting your input
+          </div>
         </article>
       </section>
       <section className="overview-lower">
