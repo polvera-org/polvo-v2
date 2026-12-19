@@ -4,7 +4,10 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use polvo::runtime::live::{detect_crabd_path, detect_sandcrab_template_dirs};
-use sandcrab_agent::llm::provider::{ClientOptions, ProviderArg, ProviderRequest, build_client, resolve};
+use sandcrab_agent::llm::provider::{
+    ClientOptions, ProviderArg, ProviderRequest, TokenSource, build_client, resolve,
+};
+use sandcrab_agent::llm::siwc::{Issuer, SiwcAuth};
 use sandcrab_agent::llm::{LlmEvent, Request};
 use sandcrab_sdk::{
     DockerConfig, HostMount, LibkrunConfig, MountDelivery, MountMode, MountPolicy, MountRoot,
@@ -575,4 +578,92 @@ async fn probe_provider_openrouter() {
         usage,
         text
     );
+}
+
+#[tokio::test]
+#[ignore = "boundary probe 6: ChatGPT siwc live non-tool completion from Rust"]
+async fn probe_provider_chatgpt_siwc() {
+    let chatgpt_file = std::env::var_os("POLVO_CHATGPT_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| sandcrab_home().join("agent").join("chatgpt.json"));
+    assert!(
+        chatgpt_file.exists(),
+        "POLVO_CHATGPT_FILE does not exist (run crab login chatgpt first)"
+    );
+
+    let auth = SiwcAuth::new(&chatgpt_file, Issuer::openai()).expect("SiwcAuth::new");
+    let t_tok = Instant::now();
+    let tok = auth.token().await.expect("SiwcAuth::token (refresh check)");
+    let tok_ms = t_tok.elapsed().as_millis();
+    assert!(!tok.expose().is_empty(), "siwc access token was empty");
+    println!("[probe 6] siwc token retrieval OK (elapsed_ms={tok_ms}, len={})", tok.expose().len());
+
+    let model = std::env::var("POLVO_PROBE_CHATGPT_MODEL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "gpt-6.3-astra".to_string());
+
+    let req = ProviderRequest {
+        provider: Some(ProviderArg::Chatgpt),
+        model: Some(&model),
+        chatgpt_file: Some(&chatgpt_file),
+        ..Default::default()
+    };
+    let resolved = resolve(&req, &|k| std::env::var(k).ok()).expect("resolve Chatgpt provider");
+    println!(
+        "[probe 6] resolved provider={} model={} base_url={} wire={:?}",
+        resolved.provider.name(),
+        resolved.model,
+        resolved.base_url,
+        resolved.wire
+    );
+
+    let client = build_client(&resolved, &ClientOptions::default()).expect("build_client(Chatgpt)");
+    let messages = vec![json!({
+        "role": "user",
+        "content": "Reply with exactly: CHATGPT-SIWC-PROBE-OK"
+    })];
+    let llm_req = Request {
+        system: "Be concise.",
+        tools: &[],
+        messages: &messages,
+    };
+
+    let started = Instant::now();
+    let mut stream = tokio::time::timeout(Duration::from_secs(30), async {
+        client.send(&llm_req)
+    })
+    .await
+    .expect("send timed out");
+
+    let mut text = String::new();
+    let mut stop_reason = None;
+    let mut usage = None;
+    let mut resp_model = None;
+    while let Some(ev) = tokio::time::timeout(Duration::from_secs(30), stream.next())
+        .await
+        .expect("stream event timed out")
+    {
+        match ev.expect("LLM stream event") {
+            LlmEvent::TextDelta(delta) => text.push_str(&delta),
+            LlmEvent::Done(resp) => {
+                stop_reason = resp.stop_reason;
+                usage = Some(resp.usage);
+                resp_model = Some(resp.model);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let elapsed = started.elapsed();
+    println!(
+        "[probe 6] ChatGPT siwc live OK: elapsed_ms={} requested_model={} response_model={:?} stop_reason={:?} usage={:?} text={:?}",
+        elapsed.as_millis(),
+        resolved.model,
+        resp_model,
+        stop_reason,
+        usage,
+        text
+    );
+    assert!(text.contains("CHATGPT-SIWC-PROBE-OK"), "unexpected reply: {text:?}");
 }
