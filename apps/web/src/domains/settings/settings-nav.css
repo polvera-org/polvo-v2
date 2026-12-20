@@ -141,8 +141,7 @@
 .pref-actions,
 .pref-warning,
 .pref-empty,
-.pref-row,
-.api-divider {
+.pref-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -220,8 +219,7 @@ button.pref-row:hover {
   background: var(--hover);
   border-radius: 9px;
 }
-.pref-row + .pref-row,
-.provider-block + .provider-block {
+.pref-row + .pref-row {
   border-top: 1px solid var(--line);
 }
 .pref-row > svg {
@@ -255,15 +253,4 @@ button.pref-row:hover {
 }
 .pref-group > .pref-row:last-of-type {
   margin-bottom: 4px;
-}
-.provider-block {
-  padding: 4px 0;
-}
-.provider-block .account-row {
-  margin-left: 36px;
-  width: calc(100% - 36px);
-  padding: 9px 12px;
-  background: var(--bg);
-  border: 0;
-  border-radius: 9px;
 }

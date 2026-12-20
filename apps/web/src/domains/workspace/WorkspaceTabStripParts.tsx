@@ -1,4 +1,4 @@
-import type { DragEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { CaretRightIcon, XIcon } from '@phosphor-icons/react'
 import { focused, leaves, remove, select, tabDrag, type Tab } from './tree'
 import { GroupGlyph } from './WorkspaceGroupGlyph'

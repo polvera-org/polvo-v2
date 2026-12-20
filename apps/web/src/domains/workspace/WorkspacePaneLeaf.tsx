@@ -33,7 +33,7 @@ export function pushWorkspacePaneLeaf({
   stageRef: RefObject<HTMLDivElement | null>
   stage: ReactNode[]
 }) {
-  const { state, set, compact, hint, hintAt, draggingTab, over, dropPane, label, renderItem } = ctx
+  const { state, set, compact, hint, draggingTab, over, dropPane, renderItem } = ctx
   const selected = t.focus === n.id
   const previewPlan = (path: string) => {
     const paneWidth = ((stageRef.current?.clientWidth ?? 0) * w) / 100
@@ -60,7 +60,7 @@ export function pushWorkspacePaneLeaf({
       onSubmit={t.preview ? () => set(select(state, { ...t, preview: false })) : undefined}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
-      onDragOver={(e) => paneDragOver(e, ctx, t, n, draggingTab, over)}
+      onDragOver={(e) => paneDragOver(e, t, n, draggingTab, over)}
       onDrop={(e) => dropPane(e, t, n)}
     >
       {renderItem(
@@ -77,7 +77,6 @@ export function pushWorkspacePaneLeaf({
 
 function paneDragOver(
   e: DragEvent,
-  ctx: PaneLayoutHost,
   t: Tab,
   n: Leaf,
   draggingTab: PaneLayoutHost['draggingTab'],

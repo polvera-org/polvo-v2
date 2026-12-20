@@ -49,7 +49,6 @@ export async function applyListedSpaces(
     spaces: (v: SpaceInfo[]) => void
     space: (v: SpaceInfo | null) => void
     thread: (v: SpaceInfo['threads'][0] | null) => void
-    selectedId: (v: string | null) => void
     detail: (v: SpaceDetailResponse | null) => void
     gitSpace: (v: boolean) => void
     detailError: (v: MappedApiError | null) => void
@@ -61,14 +60,12 @@ export async function applyListedSpaces(
   set.thread(next?.threads[0] ?? null)
   if (!next) {
     writeSelectedSpaceId(null)
-    set.selectedId(null)
     set.detail(null)
     set.gitSpace(false)
     set.detailError(null)
     return
   }
   writeSelectedSpaceId(next.id)
-  set.selectedId(next.id)
   const loaded = await loadDetail(next.id)
   set.detail(loaded.detail)
   set.gitSpace(loaded.gitSpace)

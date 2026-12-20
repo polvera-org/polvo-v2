@@ -27,76 +27,6 @@
 .pv-status[data-status='error'] .pv-dot {
   background: #dc2626;
 }
-
-.pv-pair-card {
-  width: min(100%, 420px);
-  margin: auto;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 6%, transparent);
-  display: grid;
-  gap: 12px;
-}
-.pv-pair-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.pv-pair-header strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text);
-}
-.pv-pair-header span {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
-}
-.pv-pair-form {
-  display: flex;
-  gap: 8px;
-}
-.pv-pair-input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    13px/1 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
-}
-.pv-pair-input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
-}
-.pv-pair-submit {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 8px;
-  background: var(--solid);
-  color: var(--on-solid);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.pv-pair-submit:enabled:hover {
-  background: var(--accent);
-  color: var(--surface);
-}
-.pv-pair-submit:disabled {
-  background: var(--soft);
-  color: var(--muted);
-  cursor: not-allowed;
-}
 .pv-error {
   display: flex;
   align-items: flex-start;
@@ -202,12 +132,8 @@
   color: var(--muted);
   cursor: not-allowed;
 }
-.pv-hint {
-  font-size: 11.5px;
-  color: var(--muted);
-}
 
-/* Wiki Search, Backlinks, Conflict Banner & First-Use Recovery */
+/* Wiki search and backlinks */
 .pv-muted {
   color: var(--muted);
   font-size: 12px;
@@ -329,51 +255,5 @@
 
 .pv-wiki-unresolved {
   color: var(--muted);
-  font-size: 12px;
-}
-
-.pv-conflict-banner {
-  margin: 10px 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #d97706;
-  background: rgba(217, 119, 6, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 12.5px;
-}
-
-.pv-conflict-msg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink);
-}
-
-.pv-conflict-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pv-conflict-compare pre {
-  margin-top: 6px;
-  max-height: 160px;
-  overflow: auto;
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--bg);
-  font-size: 11.5px;
-}
-
-.pv-recovery-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(217, 119, 6, 0.08);
-  color: var(--ink);
   font-size: 12px;
 }

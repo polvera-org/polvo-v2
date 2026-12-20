@@ -14,19 +14,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.pv-content .pv-content-icon {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  border-radius: 7px;
-}
-.pv-content .pv-content-icon:hover {
-  background: var(--soft);
-  color: var(--text);
-}
 .pv-content .pv-context {
   margin: 12px clamp(16px, 4cqw, 34px) 0;
   color: var(--muted);
@@ -86,16 +73,6 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-.pv-content .pv-content-user-file {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  color: var(--accent);
-  font-size: 11px;
-}
-.pv-content .pv-content-bubble p + .pv-content-user-file {
-  margin-top: 5px;
 }
 .pv-content .pv-content-agent-message {
   display: grid;
@@ -258,32 +235,6 @@
 }
 .pv-content .pv-content-compose-caption span {
   padding-inline: 3px;
-}
-.pv-content .pv-content-file-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 1px 3px 5px;
-  max-height: 64px;
-  overflow: auto;
-}
-.pv-content .pv-content-file-chips > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
-  border-radius: 5px;
-  background: var(--tint);
-  color: var(--accent);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.pv-content .pv-content-file-chips button {
-  display: grid;
-  place-items: center;
-}
-.pv-content .pv-content-file-chips button:hover {
-  color: var(--text);
 }
 .pv-content .pv-content-mode {
   display: flex;

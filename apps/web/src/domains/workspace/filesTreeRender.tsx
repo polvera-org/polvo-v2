@@ -1,6 +1,13 @@
-import type { DragEvent, ReactNode } from 'react'
-import { CaretRightIcon, FileCodeIcon, FileTextIcon, FolderIcon, FolderOpenIcon, GraphIcon } from '@phosphor-icons/react'
-import type { Doc, Item, Open } from '../../shared/model'
+import type { ReactNode } from 'react'
+import {
+  CaretRightIcon,
+  FileCodeIcon,
+  FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  GraphIcon,
+} from '@phosphor-icons/react'
+import type { Item, Open } from '../../shared/model'
 import { draggable } from './sidebarShared'
 
 const labels: Record<string, string> = {

@@ -55,8 +55,7 @@ dialog header {
     box-shadow: -8px 0 22px #0001;
     border-left: 1px solid var(--line);
   }
-  .side-grip.right,
-  .demo-label {
+  .side-grip.right {
     display: none;
   }
   .roster {

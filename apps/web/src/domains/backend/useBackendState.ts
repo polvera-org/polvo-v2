@@ -25,7 +25,6 @@ export function useBackendState() {
   const [detailError, setDetailError] = useState<MappedApiError | null>(null)
   const [error, setError] = useState<MappedApiError | null>(null)
   const [isPairing, setIsPairing] = useState(false)
-  const [selectedId, setSelectedId] = useState<string | null>(() => readSelectedSpaceId())
 
   const clearLive = useCallback((next: BackendStatus) => {
     setStatus(next)
@@ -50,7 +49,6 @@ export function useBackendState() {
         spaces: setSpaces,
         space: setSpace,
         thread: setThread,
-        selectedId: setSelectedId,
         detail: setDetail,
         gitSpace: setGitSpace,
         detailError: setDetailError,
@@ -71,7 +69,6 @@ export function useBackendState() {
   const selectSpace = useCallback(
     (id: string) => {
       writeSelectedSpaceId(id)
-      setSelectedId(id)
       const next = spaces.find((s) => s.id === id) ?? null
       setSpace(next)
       setThread(next?.threads[0] ?? null)

@@ -1,26 +1,6 @@
-import { useContext, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import {
-  CaretRightIcon,
-  ClockCounterClockwiseIcon,
-  FileCodeIcon,
-  FileTextIcon,
-  FolderIcon,
-  FolderOpenIcon,
-  GitBranchIcon,
-  GraphIcon,
-  PlusIcon,
-  ChatCircleIcon,
-  HouseIcon,
-  ChatsIcon,
-  SidebarSimpleIcon,
-  FilePlusIcon,
-  DotsThreeIcon,
-  PencilSimpleIcon,
-} from '@phosphor-icons/react'
-import { Avatar } from '../../shared/Avatar'
-import { type Chat, useStored, type Agent, type Doc, type Item, type Open } from '../../shared/model'
-import { BackendContext } from '../backend/BackendProvider'
-import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
+import { useId, useRef, type DragEvent, type ReactNode } from 'react'
+import { PlusIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
+import { type Agent, type Item } from '../../shared/model'
 
 export function draggable(item: Item) {
   return {

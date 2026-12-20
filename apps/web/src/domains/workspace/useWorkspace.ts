@@ -1,6 +1,5 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { SpacePrefix, useStored, type Agent, type Doc, type Item, type Chat } from '../../shared/model'
+import { useContext, useRef, useState } from 'react'
+import { SpacePrefix, useStored, type Item } from '../../shared/model'
 import { type Mode, type Edge, focused, current, open, restore } from './tree'
 import type { WorkspaceProps } from './Workspace'
 import { useWorkspacePaneLayout } from './WorkspacePaneLayout'
@@ -63,7 +62,6 @@ export function useWorkspace(props: WorkspaceProps) {
     show,
     icon,
     label,
-    tabName,
     renameTab,
   })
   const dnd = useWorkspaceDnD({ items, chats, state, set, active, tabs, hintAt })

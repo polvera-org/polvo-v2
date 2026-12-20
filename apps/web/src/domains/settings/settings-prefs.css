@@ -1,9 +1,3 @@
-.provider-block .account-row:hover {
-  background: var(--soft);
-}
-.account-row + .account-row {
-  margin-top: 4px;
-}
 .connection-ok {
   font-size: 11px;
   color: var(--muted);
@@ -108,18 +102,6 @@
 }
 :root[data-theme='light'] .provider-logo {
   background: #000;
-}
-.api-divider {
-  justify-content: center;
-  color: var(--muted);
-  margin: 4px 0;
-}
-.api-divider:before,
-.api-divider:after {
-  content: '';
-  height: 1px;
-  background: var(--line);
-  flex: 1;
 }
 .skill-search {
   margin: 22px 0 10px;
@@ -337,9 +319,6 @@
     font-size: 12px;
     padding: 8px;
   }
-  .pref-sheet .form-row {
-    flex-wrap: wrap;
-  }
   .agent-save {
     gap: 6px;
   }
@@ -361,17 +340,6 @@
   }
 }
 @media (max-width: 480px) {
-  .provider-block .account-row {
-    margin-left: 0;
-    width: 100%;
-  }
-  .provider-block .pref-row:first-child {
-    display: grid;
-    grid-template-columns: auto 1fr;
-  }
-  .provider-block .quiet {
-    grid-column: 1/-1;
-  }
   .pref-sheet.wide {
     width: 96vw;
   }

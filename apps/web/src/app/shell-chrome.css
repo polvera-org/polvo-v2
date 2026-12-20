@@ -4,10 +4,6 @@
 .spacer {
   flex: 1;
 }
-.demo-label {
-  font-size: 11px;
-  color: var(--muted);
-}
 .find {
   gap: 9px;
   color: var(--muted);

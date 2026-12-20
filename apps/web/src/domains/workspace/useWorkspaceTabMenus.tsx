@@ -1,17 +1,7 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import type { Item } from '../../shared/model'
-import {
-  type Tab,
-  type Choice,
-  type Layout,
-  sameItem,
-  leaves,
-  select,
-  remove,
-  insert,
-  open,
-} from './tree'
+import { type Tab, type Choice, type Layout, sameItem, leaves, select, insert, open } from './tree'
 
 export function useWorkspaceTabMenus({
   items,
@@ -25,7 +15,6 @@ export function useWorkspaceTabMenus({
   show,
   icon,
   label,
-  tabName,
   renameTab,
 }: {
   items: Item[]
@@ -44,7 +33,6 @@ export function useWorkspaceTabMenus({
   } | null) => void
   icon: (i: Item) => ReactNode
   label: (i: Item) => string
-  tabName: (t: Tab) => string
   renameTab: (t: Tab) => void
 }) {
   function present(e: ReactMouseEvent<HTMLElement>, choices: Choice[]) {

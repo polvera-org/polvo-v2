@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react'
-import { GitBranchIcon, MagnifyingGlassIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { GitBranchIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import {
   getSpaceHistory,
   searchWiki,
   type GitHistoryResponse,
-  type HealthResponse,
-  type RevisionConflictResult,
   type WikiSearchHit,
 } from '../../api'
 import type { Open } from '../../shared/model'
 import { WikiSearchHits, focusFirstWikiHit } from './WikiSearchHits'
-
-export { WikiBacklinksPanel } from './WikiBacklinksPanel'
 
 export function HistoryBody({ spaceId }: { spaceId: string }) {
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
@@ -140,68 +136,6 @@ export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }
         <p className="pv-muted">No matching wiki notes.</p>
       )}
       <WikiSearchHits hits={hits} open={open} />
-    </div>
-  )
-}
-
-export function ConflictBanner({
-  conflict,
-  onReload,
-  onOverwrite,
-  onDismiss,
-}: {
-  conflict: RevisionConflictResult
-  onReload: () => void
-  onOverwrite: () => void
-  onDismiss: () => void
-}) {
-  return (
-    <div className="pv-conflict-banner" role="alert" data-testid="conflict-banner">
-      <div className="pv-conflict-msg">
-        <WarningCircleIcon size={16} />
-        <span>
-          <strong>External edit detected.</strong> Your draft was preserved. Reload the latest file or
-          overwrite with your draft.
-        </span>
-      </div>
-      <div className="pv-conflict-actions">
-        <button type="button" onClick={onReload}>
-          Reload latest
-        </button>
-        <button type="button" className="primary" onClick={onOverwrite}>
-          Overwrite with my draft
-        </button>
-        <button type="button" onClick={onDismiss}>
-          Keep editing
-        </button>
-      </div>
-      {conflict.current_text !== undefined && (
-        <details className="pv-conflict-compare">
-          <summary>Compare latest on disk ({conflict.current_revision.slice(0, 8)})</summary>
-          <pre>{conflict.current_text}</pre>
-        </details>
-      )}
-    </div>
-  )
-}
-
-export function FirstUseRecoveryBar({ health }: { health: HealthResponse | null }) {
-  if (!health) return null
-  const missing: string[] = []
-  if (health.prerequisites.provider_key.status !== 'ok') {
-    missing.push(health.prerequisites.provider_key.hint)
-  }
-  if (health.prerequisites.docker.status !== 'ok') {
-    missing.push(health.prerequisites.docker.hint)
-  }
-  if (health.prerequisites.crabd.status !== 'ok') {
-    missing.push(health.prerequisites.crabd.hint)
-  }
-  if (missing.length === 0) return null
-  return (
-    <div className="pv-recovery-bar" role="status" data-testid="first-use-recovery">
-      <WarningCircleIcon size={15} />
-      <span>Setup note: {missing[0]}</span>
     </div>
   )
 }
