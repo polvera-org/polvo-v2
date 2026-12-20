@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useState } from 'react'
 import { FileTextIcon, XIcon } from '@phosphor-icons/react'
 import { createOrOpenSpace } from '../api'
 import { BackendContext } from '../domains/backend/BackendProvider'
@@ -6,6 +6,7 @@ import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
 import { newFilePath } from './newFilePath'
 import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 import { Input } from '../ui/Input'
 
 export type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
@@ -23,21 +24,10 @@ type DialogProps = {
 
 export function SpaceDialog(props: DialogProps) {
   const { modal, close } = props
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (modal) dialog.current?.showModal()
-    else dialog.current?.close()
-  }, [modal])
   return (
-    <dialog
-      ref={dialog}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === dialog.current) close()
-      }}
-    >
+    <Dialog open={Boolean(modal)} close={close}>
       {modal && <SpaceDialogForm key={modal} {...props} />}
-    </dialog>
+    </Dialog>
   )
 }
 

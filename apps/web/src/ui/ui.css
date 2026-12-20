@@ -115,3 +115,15 @@ button[draggable='true']:active {
   gap: 12px;
   min-width: 0;
 }
+dialog {
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  width: min(440px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px #0002;
+}
+dialog::backdrop {
+  background: #14161545;
+}

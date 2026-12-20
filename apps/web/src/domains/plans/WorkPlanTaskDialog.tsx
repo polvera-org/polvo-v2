@@ -5,10 +5,11 @@ import { Avatar } from '../../shared/Avatar'
 import { PlanRetryButton } from './PlanRunActions'
 import { WorkPlanIndicator } from './WorkPlanIndicator'
 import { Button } from '../../ui/Button'
+import { Dialog } from '../../ui/Dialog'
 
 export function WorkPlanTaskDialog({
-  dialog,
   selected,
+  close,
   tasks,
   agents,
   docs,
@@ -18,8 +19,8 @@ export function WorkPlanTaskDialog({
   graphRevision,
   status,
 }: {
-  dialog: React.RefObject<HTMLDialogElement | null>
   selected?: Task
+  close: () => void
   tasks: Task[]
   agents: Agent[]
   docs: Doc[]
@@ -31,18 +32,11 @@ export function WorkPlanTaskDialog({
 }) {
   const current = selected ? (tasks.find((task) => task.id === selected.id) ?? selected) : undefined
   return (
-    <dialog
-      className="flow-detail"
-      ref={dialog}
-      aria-label={current?.title}
-      onClick={(e) => {
-        if (e.target === dialog.current) dialog.current.close()
-      }}
-    >
-      <form method="dialog">
+    <Dialog className="flow-detail" open={Boolean(selected)} close={close} aria-label={current?.title}>
+      <form>
         <header>
           <strong>{current?.title}</strong>
-          <Button type="submit" variant="tool" aria-label="Close task">
+          <Button variant="tool" aria-label="Close task" onClick={close}>
             <XIcon />
           </Button>
         </header>
@@ -57,11 +51,11 @@ export function WorkPlanTaskDialog({
             runId={runId}
             graphRevision={graphRevision}
             status={status}
-            close={() => dialog.current?.close()}
+            close={close}
           />
         )}
       </form>
-    </dialog>
+    </Dialog>
   )
 }
 

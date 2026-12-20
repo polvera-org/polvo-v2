@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type ComponentProps } from 'react'
+import { lazy, Suspense, type ReactNode, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
 import type { Agent } from './model'
 import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 
 const RichEditor = lazy(() => import('./MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })))
 export function MarkdownEditor(props: ComponentProps<typeof RichEditor>) {
@@ -25,21 +26,11 @@ export function Sheet({
   children: ReactNode
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
   return createPortal(
-    <dialog
+    <Dialog
       className={'pref-sheet' + (wide ? ' wide' : '')}
       aria-label={title}
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close()
-      }}
+      close={close}
       onKeyDown={(e) => e.stopPropagation()}
     >
       <div>
@@ -51,7 +42,7 @@ export function Sheet({
         </header>
         {children}
       </div>
-    </dialog>,
+    </Dialog>,
     document.body,
   )
 }
