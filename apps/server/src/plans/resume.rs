@@ -7,8 +7,8 @@ use tracing::error;
 use crate::events::EventHub;
 use crate::plans::prompt::compose_parent_resume_prompt;
 use crate::runtime::{Runtime, TurnRequest};
-use crate::spaces::spawn_runtime_turn;
 use crate::storage::{Storage, StorageError, payload_hash};
+use crate::turns::spawn_runtime_turn;
 use crate::types::PendingPlanResume;
 
 pub async fn drain_parent_resumes(

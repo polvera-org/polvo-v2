@@ -5,8 +5,8 @@ use std::time::Duration;
 use polvo::events::EventHub;
 use polvo::runtime::{ScriptedRuntime, TurnRequest};
 use polvo::spaces::leftover_checkouts::find_leftover_checkouts;
-use polvo::spaces::spawn_runtime_turn;
 use polvo::storage::Storage;
+use polvo::turns::spawn_runtime_turn;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
