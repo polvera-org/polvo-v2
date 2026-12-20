@@ -210,33 +210,32 @@ fn parse_dispatch_input(call: &ToolCall<'_>, single: bool) -> Result<DispatchPla
         parent_thread_id: call.extras.thread_id.map(ToOwned::to_owned),
         parent_run_id: call.extras.run_id.map(ToOwned::to_owned),
         dispatcher_agent_id: None,
-        source_path: string_field(input, "source_path").or_else(|| string_field(input, "path")),
-        source: string_field(input, "source"),
+        source_path: None,
+        source: None,
         nodes: None,
-        goal: string_field(input, "goal"),
-        title: string_field(input, "title"),
+        goal: None,
+        title: None,
     };
     if single {
         req.nodes = Some(vec![one_node(input)?]);
-        req.source_path = None;
-        req.source = None;
-    } else if let Some(nodes) = input.get("nodes") {
-        req.nodes = Some(parse_nodes(nodes)?);
-    }
-    if req.source_path.is_none() && req.source.is_none() && req.nodes.is_none() {
-        return Err("submit_plan requires source_path, source, or nodes".to_string());
+    } else {
+        req.source_path = string_field(input, "source_path");
+        req.source = string_field(input, "source");
+        req.goal = string_field(input, "goal");
+        req.nodes = input.get("nodes").map(parse_nodes).transpose()?;
+        if req.source_path.is_none() && req.source.is_none() && req.nodes.is_none() {
+            return Err("submit_plan requires source_path, source, or nodes".to_string());
+        }
     }
     Ok(req)
 }
 
 fn one_node(input: &Value) -> Result<InlinePlanNode, String> {
     let agent = string_field(input, "agent").ok_or_else(|| "agent is required".to_string())?;
-    let task = string_field(input, "task")
-        .or_else(|| string_field(input, "title"))
-        .ok_or_else(|| "task is required".to_string())?;
+    let task = string_field(input, "task").ok_or_else(|| "task is required".to_string())?;
     Ok(InlinePlanNode {
-        id: string_field(input, "id").unwrap_or_else(|| "delegate".to_string()),
-        phase: string_field(input, "phase").unwrap_or_else(|| "build".to_string()),
+        id: "delegate".to_string(),
+        phase: "build".to_string(),
         agent,
         title: task.clone(),
         depends_on: Vec::new(),
