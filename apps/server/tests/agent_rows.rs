@@ -109,6 +109,13 @@ fn text(conn: &Connection, sql: &str, args: &[&str]) -> String {
         .unwrap()
 }
 
+/// Makes the database look like one from a build that tracked `user_version`
+/// and had not merged duplicate agent rows yet, so reopening runs the merge.
+fn mark_as_written_before_the_merge(conn: &Connection) {
+    conn.execute_batch("DROP TABLE schema_migrations; PRAGMA user_version = 10;")
+        .unwrap();
+}
+
 /// Inserts a row for every table that points at an agent, using `agent`.
 fn insert_agent_references(conn: &Connection, space_id: &str, tag: &str, agent: &str) {
     let now = "2026-01-01T00:00:00.000Z";
@@ -227,8 +234,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
             params![format!("{s1}:polvo"), s1],
         )
         .unwrap();
-        // Roll the schema version back to before the merge so reopening runs it.
-        conn.pragma_update(None, "user_version", 10).unwrap();
+        mark_as_written_before_the_merge(&conn);
     }
 
     let store = SqliteStore::open(&db).unwrap();
@@ -400,7 +406,7 @@ fn merging_keeps_the_threads_of_an_agent_whose_id_was_prefixed_twice() {
             )
             .unwrap();
         }
-        conn.pragma_update(None, "user_version", 10).unwrap();
+        mark_as_written_before_the_merge(&conn);
     }
 
     let store = SqliteStore::open(&db).unwrap();
@@ -436,7 +442,7 @@ fn merging_keeps_one_link_when_both_forms_were_linked() {
             )
             .unwrap();
         }
-        conn.pragma_update(None, "user_version", 10).unwrap();
+        mark_as_written_before_the_merge(&conn);
     }
 
     let store = SqliteStore::open(&db).unwrap();

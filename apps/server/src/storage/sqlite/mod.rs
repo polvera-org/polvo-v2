@@ -1,5 +1,8 @@
 mod credentials;
 mod messages;
+#[cfg(test)]
+mod migration_name;
+mod migrations;
 mod plans;
 mod plans_claim;
 mod plans_control;
@@ -26,30 +29,6 @@ use crate::storage::traits::{PolvoStore, StorageBackend, StorageError};
 use crate::types::{
     API_VERSION, AgentInfo, EventEnvelope, RunOutcome, SpaceInfo, SpaceRecord, ThreadInfo,
 };
-
-const MIGRATION_0001: &str =
-    include_str!("../../../migrations/sqlite/202612191209_conversations_runs_and_event_log.sql");
-const MIGRATION_0002: &str =
-    include_str!("../../../migrations/sqlite/202612191313_space_registry_and_project_bindings.sql");
-const MIGRATION_0003: &str =
-    include_str!("../../../migrations/sqlite/202612191339_credentials_and_usage_records.sql");
-const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/202612191426_proposals.sql");
-const MIGRATION_0005: &str =
-    include_str!("../../../migrations/sqlite/202612191617_plan_runs_nodes_and_attempts.sql");
-const MIGRATION_0006: &str = include_str!(
-    "../../../migrations/sqlite/202612191639_plan_multi_attempt_and_fair_claiming.sql"
-);
-const MIGRATION_0007: &str =
-    include_str!("../../../migrations/sqlite/202612191651_plan_revisions.sql");
-const MIGRATION_0008: &str = include_str!(
-    "../../../migrations/sqlite/202612191703_git_leases_checkouts_and_deferred_turns.sql"
-);
-const MIGRATION_0009: &str =
-    include_str!("../../../migrations/sqlite/202612191706_plan_notification_resume_tracking.sql");
-const MIGRATION_0010: &str =
-    include_str!("../../../migrations/sqlite/202612191754_proposal_notices.sql");
-const MIGRATION_0011: &str =
-    include_str!("../../../migrations/sqlite/202612201355_merge_duplicate_agent_rows.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -90,114 +69,7 @@ impl SqliteStore {
         )
         .context("failed to configure sqlite pragmas")?;
 
-        let user_version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .context("failed to read PRAGMA user_version")?;
-
-        if user_version < 1 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0001).context(
-                "failed to apply migration 202612191209_conversations_runs_and_event_log.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 1)
-                .context("failed to update PRAGMA user_version")?;
-            tx.commit()?;
-        }
-
-        if user_version < 2 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0002).context(
-                "failed to apply migration 202612191313_space_registry_and_project_bindings.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 2)
-                .context("failed to update PRAGMA user_version to 2")?;
-            tx.commit()?;
-        }
-
-        if user_version < 3 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0003).context(
-                "failed to apply migration 202612191339_credentials_and_usage_records.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 3)
-                .context("failed to update PRAGMA user_version to 3")?;
-            tx.commit()?;
-        }
-
-        if user_version < 4 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0004)
-                .context("failed to apply migration 202612191426_proposals.sql")?;
-            tx.pragma_update(None, "user_version", 4)
-                .context("failed to update PRAGMA user_version to 4")?;
-            tx.commit()?;
-        }
-
-        if user_version < 5 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0005).context(
-                "failed to apply migration 202612191617_plan_runs_nodes_and_attempts.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 5)
-                .context("failed to update PRAGMA user_version to 5")?;
-            tx.commit()?;
-        }
-
-        if user_version < 6 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0006).context(
-                "failed to apply migration 202612191639_plan_multi_attempt_and_fair_claiming.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 6)
-                .context("failed to update PRAGMA user_version to 6")?;
-            tx.commit()?;
-        }
-
-        if user_version < 7 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0007)
-                .context("failed to apply migration 202612191651_plan_revisions.sql")?;
-            tx.pragma_update(None, "user_version", 7)
-                .context("failed to update PRAGMA user_version to 7")?;
-            tx.commit()?;
-        }
-
-        if user_version < 8 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0008)
-                .context("failed to apply migration 202612191703_git_leases_checkouts_and_deferred_turns.sql")?;
-            tx.pragma_update(None, "user_version", 8)
-                .context("failed to update PRAGMA user_version to 8")?;
-            tx.commit()?;
-        }
-
-        if user_version < 9 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0009).context(
-                "failed to apply migration 202612191706_plan_notification_resume_tracking.sql",
-            )?;
-            tx.pragma_update(None, "user_version", 9)
-                .context("failed to update PRAGMA user_version to 9")?;
-            tx.commit()?;
-        }
-
-        if user_version < 10 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0010)
-                .context("failed to apply migration 202612191754_proposal_notices.sql")?;
-            tx.pragma_update(None, "user_version", 10)
-                .context("failed to update PRAGMA user_version to 10")?;
-            tx.commit()?;
-        }
-
-        if user_version < 11 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0011)
-                .context("failed to apply migration 202612201355_merge_duplicate_agent_rows.sql")?;
-            tx.pragma_update(None, "user_version", 11)
-                .context("failed to update PRAGMA user_version to 11")?;
-            tx.commit()?;
-        }
+        migrations::apply_missing(&conn, migrations::MIGRATIONS)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),

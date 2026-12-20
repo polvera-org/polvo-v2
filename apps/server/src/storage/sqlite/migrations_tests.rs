@@ -1,0 +1,276 @@
+use super::super::migration_name::parse_migration_file_name;
+use super::*;
+use crate::storage::SqliteStore;
+use tempfile::TempDir;
+
+fn connect() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    conn
+}
+
+/// Every table, index, trigger and view with the SQL that created it.
+fn schema(conn: &Connection) -> Vec<(String, String, Option<String>)> {
+    conn.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Tracking rows in the order they were written.
+fn tracking_rows(conn: &Connection) -> Vec<(String, String)> {
+    conn.prepare("SELECT name, applied_at FROM schema_migrations ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn applied_in_order(conn: &Connection) -> Vec<String> {
+    tracking_rows(conn).into_iter().map(|(n, _)| n).collect()
+}
+
+fn names(migrations: &[Migration]) -> Vec<&str> {
+    migrations.iter().map(|m| m.name).collect()
+}
+
+/// Leaves the database as a build that only used `user_version` left it.
+fn write_numbered_database(conn: &Connection, version: usize) {
+    for name in &NUMBERED_MIGRATIONS[..version] {
+        let migration = MIGRATIONS.iter().find(|m| m.name == *name).unwrap();
+        conn.execute_batch(migration.sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", version as i64)
+        .unwrap();
+}
+
+fn fresh() -> Connection {
+    let conn = connect();
+    apply_missing(&conn, MIGRATIONS).unwrap();
+    conn
+}
+
+const FIRST: Migration = Migration {
+    name: "202701010900_first",
+    sql: "CREATE TABLE first (id INTEGER);",
+};
+const LATE: Migration = Migration {
+    name: "202701011000_merged_late",
+    sql: "CREATE TABLE merged_late (id INTEGER);",
+};
+const LAST: Migration = Migration {
+    name: "202701011100_last",
+    sql: "CREATE TABLE last (id INTEGER); INSERT INTO last VALUES (1);",
+};
+
+#[test]
+fn embedded_migrations_are_in_filename_order_and_include_every_numbered_one() {
+    let embedded = names(MIGRATIONS);
+    assert!(embedded.is_sorted(), "{embedded:?}");
+    assert!(NUMBERED_MIGRATIONS.is_sorted());
+    for name in NUMBERED_MIGRATIONS {
+        assert!(
+            embedded.contains(&name),
+            "{name} is missing: renaming it would run it again on existing databases"
+        );
+    }
+}
+
+#[test]
+fn a_fresh_database_applies_every_migration_in_order() {
+    let conn = fresh();
+    assert_eq!(applied_in_order(&conn), names(MIGRATIONS));
+}
+
+#[test]
+fn every_numbered_version_upgrades_to_the_fresh_schema() {
+    let expected = schema(&fresh());
+    for version in 0..=NUMBERED_MIGRATIONS.len() {
+        let conn = connect();
+        write_numbered_database(&conn, version);
+
+        apply_missing(&conn, MIGRATIONS).unwrap_or_else(|e| panic!("from {version}: {e:#}"));
+
+        assert_eq!(schema(&conn), expected, "from user_version {version}");
+        assert_eq!(applied_in_order(&conn), names(MIGRATIONS));
+    }
+}
+
+#[test]
+fn upgrading_a_numbered_database_keeps_its_rows() {
+    for version in 1..=NUMBERED_MIGRATIONS.len() {
+        let conn = connect();
+        write_numbered_database(&conn, version);
+        conn.execute(
+            "INSERT INTO spaces (id, name, project_dir, readonly_dir, created_at)
+             VALUES ('s', 'Kept', '', '', 'now')",
+            [],
+        )
+        .unwrap();
+
+        apply_missing(&conn, MIGRATIONS).unwrap();
+
+        let name: String = conn
+            .query_row("SELECT name FROM spaces WHERE id = 's'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "Kept", "from user_version {version}");
+    }
+}
+
+#[test]
+fn an_upgrade_stopped_after_any_step_continues_on_the_next_open() {
+    let expected = schema(&fresh());
+    for version in 0..=NUMBERED_MIGRATIONS.len() {
+        for stop in version..=MIGRATIONS.len() {
+            let conn = connect();
+            write_numbered_database(&conn, version);
+            // `stop == version` is a crash right after the table was created.
+            ensure_tracking_table(&conn).unwrap();
+            for migration in &MIGRATIONS[version..stop] {
+                apply(&conn, migration).unwrap();
+            }
+
+            apply_missing(&conn, MIGRATIONS).unwrap();
+
+            assert_eq!(schema(&conn), expected, "from {version}, stopped at {stop}");
+            assert_eq!(applied_in_order(&conn), names(MIGRATIONS));
+        }
+    }
+}
+
+#[test]
+fn older_builds_see_the_numbered_migrations_as_applied() {
+    for version in 0..=NUMBERED_MIGRATIONS.len() {
+        let conn = connect();
+        write_numbered_database(&conn, version);
+        apply_missing(&conn, MIGRATIONS).unwrap();
+        assert_eq!(user_version(&conn).unwrap(), 11, "from {version}");
+    }
+}
+
+#[test]
+fn a_higher_user_version_still_opens() {
+    let conn = connect();
+    write_numbered_database(&conn, NUMBERED_MIGRATIONS.len());
+    conn.pragma_update(None, "user_version", 12).unwrap();
+
+    apply_missing(&conn, MIGRATIONS).unwrap();
+
+    assert_eq!(applied_in_order(&conn), names(MIGRATIONS));
+    assert_eq!(user_version(&conn).unwrap(), 12);
+}
+
+#[test]
+fn a_migration_merged_late_runs_after_newer_ones_already_did() {
+    let conn = connect();
+    apply_missing(&conn, &[FIRST, LAST]).unwrap();
+
+    apply_missing(&conn, &[FIRST, LATE, LAST]).unwrap();
+
+    assert_eq!(
+        applied_in_order(&conn),
+        [FIRST.name, LAST.name, LATE.name],
+        "only the missing one runs"
+    );
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM last", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1, "the newer migration must not run again");
+}
+
+#[test]
+fn a_failing_migration_leaves_no_trace_and_is_retried() {
+    let broken = Migration {
+        name: LATE.name,
+        sql: "CREATE TABLE merged_late (id INTEGER); INSERT INTO nowhere VALUES (1);",
+    };
+    let conn = connect();
+    apply_missing(&conn, &[FIRST]).unwrap();
+    let before = schema(&conn);
+
+    let error = apply_missing(&conn, &[FIRST, broken, LAST]).unwrap_err();
+
+    assert!(format!("{error:#}").contains(LATE.name), "{error:#}");
+    assert_eq!(schema(&conn), before);
+    assert_eq!(applied_in_order(&conn), [FIRST.name]);
+
+    apply_missing(&conn, &[FIRST, LATE, LAST]).unwrap();
+    assert_eq!(applied_in_order(&conn), [FIRST.name, LATE.name, LAST.name]);
+}
+
+#[test]
+fn an_unknown_applied_migration_does_not_stop_the_open() {
+    let conn = connect();
+    apply_missing(&conn, &[FIRST, LATE]).unwrap();
+
+    apply_missing(&conn, &[FIRST, LAST]).unwrap();
+
+    assert_eq!(applied_in_order(&conn), [FIRST.name, LATE.name, LAST.name]);
+}
+
+#[test]
+fn opening_a_database_again_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("polvo.sqlite");
+    drop(SqliteStore::open(&path).unwrap());
+    let watcher = Connection::open(&path).unwrap();
+    let data_version = || -> i64 {
+        watcher
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = (data_version(), schema(&watcher), tracking_rows(&watcher));
+
+    let store = SqliteStore::open(&path).unwrap();
+
+    let after = (data_version(), schema(&watcher), tracking_rows(&watcher));
+    assert_eq!(after, before);
+    drop(store);
+}
+
+#[test]
+fn connections_that_open_one_new_database_together_apply_each_migration_once() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("polvo.sqlite");
+    // Set WAL first: switching the journal mode does not wait for a lock.
+    Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "journal_mode", "WAL")
+        .unwrap();
+
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| SqliteStore::open(&path).unwrap());
+        }
+    });
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(applied_in_order(&conn), names(MIGRATIONS));
+}
+
+#[test]
+fn migration_file_names_need_a_utc_timestamp_and_a_description() {
+    assert_eq!(
+        parse_migration_file_name("202601311530_add_thread_labels.sql"),
+        Ok("202601311530_add_thread_labels")
+    );
+    for bad in [
+        "0012_add_thread_labels.sql",
+        "20260131_add_thread_labels.sql",
+        "20260131153000_add_thread_labels.sql",
+        "202613311530_add_thread_labels.sql",
+        "202601312460_add_thread_labels.sql",
+        "202601311530.sql",
+        "202601311530_.sql",
+        "202601311530_add__labels.sql",
+        "202601311530_AddLabels.sql",
+        "202601311530_add-labels.sql",
+        "202601311530_add_thread_labels.txt",
+        "README.md",
+    ] {
+        assert!(parse_migration_file_name(bad).is_err(), "{bad}");
+    }
+}
