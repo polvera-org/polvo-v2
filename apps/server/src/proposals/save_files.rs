@@ -129,8 +129,11 @@ impl Save<'_> {
 
         let yaml_changed = !same_files(&files_in(&live_yaml)?.files, &part(&base, "agent.yaml"))?;
         let paths: BTreeSet<String> = mine.keys().chain(base.keys()).map(|p| unit_of(p)).collect();
-        let (identity, rest): (Vec<_>, Vec<_>) =
+        let (identity, mut rest): (Vec<_>, Vec<_>) =
             paths.iter().partition(|path| kind_of(path) == "identity");
+        // Deletions first: after `a.md` was renamed to `A.md`, both names are one file on a disk
+        // that ignores letter case.
+        rest.sort_by_key(|path| !part(&mine, path).is_empty());
         for path in rest {
             let (mine, base) = (part(&mine, path), part(&base, path));
             match kind_of(path) {

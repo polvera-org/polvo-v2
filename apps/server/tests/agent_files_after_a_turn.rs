@@ -212,6 +212,20 @@ fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
     assert_eq!(read(&fx.agent("memory/old.md")), "Owner edit.\n");
 }
 
+/// Both names are one file on a disk that ignores letter case, as on most Macs.
+#[test]
+fn a_memory_file_renamed_by_letter_case_keeps_its_text() {
+    let fx = fixture();
+    let copy = fx.start();
+    let memory = copy.self_dir().join("memory");
+    std::fs::rename(memory.join("old.md"), memory.join("Old.md")).unwrap();
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory deleted memory/old.md", "memory saved memory/Old.md"]
+    );
+    assert_eq!(read(&fx.agent("memory/Old.md")), "Old fact.\n");
+}
+
 #[test]
 fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     let fx = fixture();
