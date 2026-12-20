@@ -87,7 +87,7 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
 
-A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr`. If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
+A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run` (and so `/run/media`). If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
 
 The prompt names the agents that work in the same projects when the turn starts. When another agent changes code there, it tells the agent to make a worktree in `.worktrees/<task>`, merge it back and remove it. Git ignores that folder through `.git/info/exclude`. If Git refuses, for example over uncommitted changes, the worktree stays and the agent tells you.
 
