@@ -61,16 +61,29 @@ pub struct HealthResponse {
     pub prerequisites: HealthPrerequisites,
 }
 
+/// Answer of `GET /api/v1/auth`, which needs no login.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PairRequest {
+pub struct AuthStatus {
+    pub v: u32,
+    pub password_set: bool,
+}
+
+/// The first sign-in: the pairing code that the server printed, and a new password.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SetupRequest {
     pub code: String,
+    pub password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PairResponse {
-    pub v: u32,
-    pub authenticated: bool,
-    pub principal: String,
+pub struct SignInRequest {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

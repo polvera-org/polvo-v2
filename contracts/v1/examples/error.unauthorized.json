@@ -4,6 +4,6 @@
     "code": "unauthorized",
     "message": "Authentication required",
     "retry": "after_change",
-    "repair": "Pair this browser via POST /api/v1/auth/pair or supply a bearer key."
+    "repair": "Sign in with the owner password, or supply a bearer key."
   }
 }

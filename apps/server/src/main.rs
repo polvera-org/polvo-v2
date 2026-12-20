@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
-use polvo::auth::AuthService;
+use polvo::auth::{AuthService, parse_public_url, reset_password};
 use polvo::http::{AppState, build_router};
 use polvo::plans;
 use polvo::proposals::save_leftover_copies;
@@ -18,6 +18,7 @@ use polvo::runtime::{
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
+use url::Url;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -38,6 +39,12 @@ struct Cli {
 enum Commands {
     /// Run the loopback HTTP + SSE server
     Serve(ServeArgs),
+    /// Delete the owner password. The next start signs every browser out and prints a pairing code
+    ResetPassword {
+        /// Data directory (defaults to platform ProjectDirs for Polvo)
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq, Default)]
@@ -56,6 +63,10 @@ struct ServeArgs {
     /// Data directory (defaults to platform ProjectDirs for Polvo)
     #[arg(long)]
     data_dir: Option<PathBuf>,
+
+    /// The address people open Polvo at, through a reverse proxy, such as https://polvo.example.com
+    #[arg(long, env = "POLVO_PUBLIC_URL", value_parser = parse_public_url)]
+    public_url: Option<Url>,
 
     /// Enable dev mode (allows Origin http://localhost:3000)
     #[arg(long, default_value_t = false)]
@@ -105,11 +116,25 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let (args, launched_bare) = match cli.command {
-        Some(Commands::Serve(args)) => (args, false),
-        None => (cli.serve, true),
-    };
-    serve(args, launched_bare).await
+    match cli.command {
+        Some(Commands::Serve(args)) => serve(args, false).await,
+        Some(Commands::ResetPassword { data_dir }) => {
+            let data_dir = match data_dir {
+                Some(dir) => dir,
+                None => default_data_dir()?,
+            };
+            if reset_password(&data_dir)? {
+                println!("Deleted the Polvo password in {}.", data_dir.display());
+            } else {
+                println!("Polvo has no password in {}.", data_dir.display());
+            }
+            println!(
+                "Restart Polvo. It signs every browser out and prints a pairing code to set a new password."
+            );
+            Ok(())
+        }
+        None => serve(cli.serve, true).await,
+    }
 }
 
 async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
@@ -122,7 +147,9 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         None => default_data_dir()?,
     };
 
-    let (auth, pairing_code) = AuthService::initialize(&data_dir, args.port, args.dev)?;
+    let auth = AuthService::initialize(&data_dir, args.port, args.dev)?
+        .with_public_url(args.public_url.clone());
+    let pairing_code = auth.pairing_code().map(str::to_string);
     let mut services = CrabRuntimeServices::open(data_dir.clone())?;
     let storage = services.storage.clone();
 
@@ -215,8 +242,14 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     let app = build_router(state);
     let url = format!("http://{addr}");
     println!("Polvo server listening on {url}");
+    if let Some(public) = &args.public_url {
+        println!("Public address: {public}");
+    }
     println!("Data directory: {}", data_dir.display());
-    println!("Pairing code (one-time, 10m TTL): {pairing_code}");
+    if let Some(code) = pairing_code {
+        println!("Enter this code with a new password at the first sign-in.");
+        println!("Pairing code: {code}");
+    }
 
     if should_open_browser(&args, launched_bare) {
         open_browser(&url);

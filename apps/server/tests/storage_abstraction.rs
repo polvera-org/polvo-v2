@@ -10,11 +10,19 @@ fn a_fresh_database_keeps_spaces_sessions_accounts_and_usage() {
     let (space, thread_id) = storage.upsert_dev_space("abs", "/tmp/p", "/tmp/r").unwrap();
     assert_eq!(storage.list_spaces().unwrap().len(), 1);
 
-    storage.create_auth_session("hash_1", "local").unwrap();
+    let later = chrono::Utc::now() + chrono::Duration::days(1);
+    storage
+        .create_auth_session("hash_1", "local", later)
+        .unwrap();
     assert_eq!(
         storage.lookup_auth_session("hash_1").unwrap().as_deref(),
         Some("local")
     );
+    let earlier = chrono::Utc::now() - chrono::Duration::seconds(1);
+    storage
+        .create_auth_session("hash_2", "local", earlier)
+        .unwrap();
+    assert_eq!(storage.lookup_auth_session("hash_2").unwrap(), None);
 
     let snap = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
     assert_eq!(snap.thread.id, thread_id);

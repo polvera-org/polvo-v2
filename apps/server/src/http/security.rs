@@ -4,9 +4,16 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use crate::auth::{AuthService, generate_session_token, sha256_hex};
-use crate::http::{ApiError, AppState};
-use crate::types::{API_VERSION, PRINCIPAL_OWNER, PairRequest, PairResponse, RetryPolicy};
+use chrono::{Duration, Utc};
+
+use crate::auth::{
+    Attempt, AuthService, MIN_PASSWORD_CHARS, SESSION_DAYS, generate_session_token, sha256_hex,
+};
+use crate::http::{ApiError, ApiResult, AppState};
+use crate::types::{
+    API_VERSION, AuthStatus, ChangePasswordRequest, PRINCIPAL_OWNER, RetryPolicy, SetupRequest,
+    SignInRequest,
+};
 
 /// The user a request is made for. `require_login` adds it to the request.
 #[derive(Clone)]
@@ -71,7 +78,7 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<String, ApiErro
         return Ok(principal);
     }
     Err(unauthorized("Authentication required")
-        .with_repair("Pair this browser via POST /api/v1/auth/pair or supply a bearer key."))
+        .with_repair("Sign in with the owner password, or supply a bearer key."))
 }
 
 fn unauthorized(message: &str) -> ApiError {
@@ -83,27 +90,147 @@ fn unauthorized(message: &str) -> ApiError {
     )
 }
 
-pub(super) async fn pair_handler(
+/// Says if Polvo has a password yet. It needs no login, so the page knows which form to show.
+pub(super) async fn auth_status_handler(State(state): State<AppState>) -> ApiResult<AuthStatus> {
+    Ok(Json(AuthStatus {
+        v: API_VERSION,
+        password_set: state.auth.password_set(),
+    }))
+}
+
+/// The first sign-in: the pairing code claims Polvo and sets the owner's password.
+pub(super) async fn setup_handler(
     State(state): State<AppState>,
-    Json(req): Json<PairRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    if !state.auth.consume_pairing_code(&req.code).await {
-        return Err(unauthorized(
-            "Pairing code is invalid, expired, or already used",
+    Json(req): Json<SetupRequest>,
+) -> Result<Response, ApiError> {
+    if state.auth.password_set() {
+        return Err(ApiError::conflict(
+            "password_set",
+            "Polvo already has a password. Sign in with it.",
         ));
     }
+    check_new_password(&req.password)?;
+    let auth = state.auth.clone();
+    let attempt = state
+        .auth
+        .attempt(move || {
+            if !auth.is_pairing_code(&req.code) {
+                return Ok(false);
+            }
+            auth.set_password(&req.password)?;
+            Ok(true)
+        })
+        .await;
+    accepted(attempt, "wrong_pairing_code", "The pairing code is wrong.")?;
+    start_session(&state)
+}
 
+pub(super) async fn sign_in_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SignInRequest>,
+) -> Result<Response, ApiError> {
+    if !state.auth.password_set() {
+        return Err(ApiError::conflict(
+            "no_password",
+            "Polvo has no password yet. Enter the pairing code that the server printed and choose one.",
+        ));
+    }
+    let auth = state.auth.clone();
+    let attempt = state
+        .auth
+        .attempt(move || auth.verify_password(&req.password))
+        .await;
+    accepted(attempt, "wrong_password", "The password is wrong.")?;
+    start_session(&state)
+}
+
+/// Ends the session of this browser.
+pub(super) async fn sign_out_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if let Some(token) = AuthService::extract_session_cookie(&headers) {
+        state
+            .storage
+            .end_auth_session(&sha256_hex(&token))
+            .map_err(|_| ApiError::internal("Failed to end the session"))?;
+    }
+    let cookie = state.auth.session_cookie_header("");
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+}
+
+/// Changes the password with the current one, and ends every other session.
+pub(super) async fn change_password_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ChangePasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    check_new_password(&req.new_password)?;
+    let auth = state.auth.clone();
+    let attempt = state
+        .auth
+        .attempt(move || {
+            if !auth.verify_password(&req.current_password)? {
+                return Ok(false);
+            }
+            auth.set_password(&req.new_password)?;
+            Ok(true)
+        })
+        .await;
+    accepted(attempt, "wrong_password", "The current password is wrong.")?;
+    let keep = AuthService::extract_session_cookie(&headers).map(|token| sha256_hex(&token));
+    state
+        .storage
+        .end_auth_sessions(keep.as_deref())
+        .map_err(|_| ApiError::internal("Failed to end the other sessions"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn check_new_password(password: &str) -> Result<(), ApiError> {
+    if password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(ApiError::fixable(
+            "weak_password",
+            format!("A password needs at least {MIN_PASSWORD_CHARS} characters."),
+        ));
+    }
+    Ok(())
+}
+
+fn accepted(attempt: anyhow::Result<Attempt>, code: &str, message: &str) -> Result<(), ApiError> {
+    match attempt {
+        Ok(Attempt::Accepted) => Ok(()),
+        Ok(Attempt::Wrong) => Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            code,
+            message,
+            RetryPolicy::AfterChange,
+        )),
+        Ok(Attempt::TooSoon(wait)) => Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            format!(
+                "Too many wrong tries. Try again in {} s.",
+                wait.as_secs_f64().ceil()
+            ),
+            RetryPolicy::Safe,
+        )),
+        Err(err) => {
+            tracing::error!(error = %err, "password check failed");
+            Err(ApiError::internal("Failed to check the password"))
+        }
+    }
+}
+
+fn start_session(state: &AppState) -> Result<Response, ApiError> {
     let raw_token = generate_session_token();
     state
         .storage
-        .create_auth_session(&sha256_hex(&raw_token), PRINCIPAL_OWNER)
+        .create_auth_session(
+            &sha256_hex(&raw_token),
+            PRINCIPAL_OWNER,
+            Utc::now() + Duration::days(SESSION_DAYS),
+        )
         .map_err(|_| ApiError::internal("Failed to persist session"))?;
-
-    let cookie = AuthService::session_cookie_header(&raw_token);
-    let body = PairResponse {
-        v: API_VERSION,
-        authenticated: true,
-        principal: PRINCIPAL_OWNER.to_string(),
-    };
-    Ok(([(header::SET_COOKIE, cookie)], Json(body)))
+    let cookie = state.auth.session_cookie_header(&raw_token);
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }

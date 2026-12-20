@@ -35,7 +35,6 @@ pub struct Server {
     pub turns: Turns,
     pub app: axum::Router,
     pub bearer: String,
-    pub pairing_code: String,
 }
 
 impl Server {
@@ -50,7 +49,7 @@ impl Server {
     pub fn start(runtime: Arc<dyn Runtime>, dev: bool) -> Self {
         let tmp = TempDir::new().unwrap();
         let data_dir = tmp.path().join("data");
-        let (auth, pairing_code) = AuthService::initialize(&data_dir, 4141, dev).unwrap();
+        let auth = AuthService::initialize(&data_dir, 4141, dev).unwrap();
         let bearer = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data_dir).unwrap();
         let state = AppState::new(auth, services.clone(), runtime, "scripted");
@@ -61,7 +60,6 @@ impl Server {
             turns: state.turns.clone(),
             app: build_router(state),
             bearer,
-            pairing_code,
         }
     }
 
