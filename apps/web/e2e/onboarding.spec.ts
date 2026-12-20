@@ -149,14 +149,19 @@ test.describe('first run', () => {
 
     // A project, which the main agent gets.
     await expect(page.getByRole('heading', { name: 'Bring a project' })).toBeVisible()
-    await page.getByRole('button', { name: 'Choose project folder' }).click()
-    const projects = page.getByRole('group', { name: 'Browse for project folder' })
+    await page.getByRole('button', { name: 'Add project' }).click()
+    const addProject = page.getByRole('dialog', { name: 'Add project' })
+    await expect(addProject.getByRole('button', { name: 'Add', exact: true })).toBeDisabled()
+    await addProject.getByRole('button', { name: 'Choose project folder' }).click()
+    const projects = addProject.getByRole('group', { name: 'Browse for project folder' })
     await projects.getByRole('button', { name: 'code' }).click()
     await projects.getByRole('button', { name: 'app' }).click()
     await projects.getByRole('button', { name: 'Use this folder' }).click()
-    await page.getByRole('button', { name: 'Attach project' }).click()
-    await expect(page.getByRole('listitem').filter({ hasText: 'app' })).toBeVisible()
-    await shots(page, '10-project-done')
+    await shots(page, '10-project-add')
+    await addProject.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(addProject).toHaveCount(0)
+    await expect(page.locator('.pref-row').filter({ hasText: '/code/app' })).toBeVisible()
+    await shots(page, '11-project-done')
     await page.getByRole('button', { name: 'Finish' }).click()
 
     // The app: the renamed agent, a model in the picker, and a first message about the project.
