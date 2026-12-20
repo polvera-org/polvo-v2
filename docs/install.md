@@ -44,7 +44,7 @@ The server prints its data directory on startup.
 | macOS | `~/Library/Application Support/org.polvera.Polvo` |
 | Linux | `${XDG_DATA_HOME:-~/.local/share}/polvo` |
 
-That directory holds SQLite, encrypted secrets, OAuth homes, vendor payloads, and work copies. Spaces themselves are ordinary Git folders wherever you created them.
+That directory holds SQLite, encrypted secrets, OAuth homes, vendor payloads, and work copies. `homes/` has the home folder that the agents of a space share, and `tools/` has `gh`. Spaces themselves are ordinary Git folders wherever you created them.
 
 Pass `--data-dir` to keep operational state somewhere else.
 

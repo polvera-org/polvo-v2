@@ -89,7 +89,7 @@ Every turn starts right away and works in the live project and wiki folders, wit
 
 A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
-Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes as files. After each turn, Polvo commits what changed in `wiki/` and refreshes the search index. It skips this while there is a Git repository inside `wiki/`, because Git would run commands that its config names.
+Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes as files. After each turn, Polvo commits what changed in `wiki/` and refreshes the search index. It leaves out a Git repository inside `wiki/`, because Git would run commands that its config names.
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 
@@ -128,6 +128,16 @@ That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`,
 
 ```sh
 cargo test -p polvo --test turn_environment -- --ignored
+```
+
+These two need real accounts. An agent clones a repository, runs its tests, pushes a branch and opens a pull request, once with Crab and once with Claude Code. The test prints the pull request, closes it and deletes the branch:
+
+```sh
+export POLVO_LIVE_REPO=owner/name         # a small private repository with tests
+export POLVO_LIVE_GITHUB_TOKEN=...        # may push and open pull requests there
+export SUBQ_API_KEY=...                   # for Crab
+export POLVO_LIVE_CLAUDE_LOGIN=...        # <data directory>/oauth/claude, after a sign-in in Settings
+cargo test -p polvo --test live_pull_request -- --ignored --nocapture
 ```
 
 Release packaging and the Linux/macOS CI workflows are documented in [install.md](../install.md) and [release.md](../release.md).
