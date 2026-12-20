@@ -121,7 +121,11 @@ pub(super) async fn setup_handler(
             Ok(true)
         })
         .await;
-    accepted(attempt, "wrong_pairing_code", "The pairing code is wrong.")?;
+    accepted(
+        attempt,
+        "wrong_pairing_code",
+        "Use the code that the server printed at its last start.",
+    )?;
     start_session(&state)
 }
 
@@ -140,7 +144,11 @@ pub(super) async fn sign_in_handler(
         .auth
         .attempt(move || auth.verify_password(&req.password))
         .await;
-    accepted(attempt, "wrong_password", "The password is wrong.")?;
+    accepted(
+        attempt,
+        "wrong_password",
+        "Try again. If it is lost, run polvo reset-password on the server.",
+    )?;
     start_session(&state)
 }
 
@@ -208,10 +216,7 @@ fn accepted(attempt: anyhow::Result<Attempt>, code: &str, message: &str) -> Resu
         Ok(Attempt::TooSoon(wait)) => Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_attempts",
-            format!(
-                "Too many wrong tries. Try again in {} s.",
-                wait.as_secs_f64().ceil()
-            ),
+            format!("Wait {} s and try again.", wait.as_secs_f64().ceil()),
             RetryPolicy::Safe,
         )),
         Err(err) => {

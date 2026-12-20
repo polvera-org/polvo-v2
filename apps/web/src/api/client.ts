@@ -6,6 +6,7 @@ import {
 } from './errors'
 import {
   API_VERSION,
+  type AuthStatus,
   type AgentDetail,
   type BackendProbeResult,
   type CancelAck,
@@ -15,7 +16,6 @@ import {
   type FileSaveResponse,
   type GitHistoryResponse,
   type HealthResponse,
-  type PairResponse,
   type ProviderAccountInfo,
   type SaveFileOutcome,
   type SendAck,
@@ -101,7 +101,8 @@ export async function probeBackend(signal?: AbortSignal): Promise<BackendProbeRe
       return { state: 'authed', health: data as HealthResponse }
     }
     if (response.status === 401 && isApiErrorEnvelope(data)) {
-      return { state: 'unauthed' }
+      const auth = await requestJson<AuthStatus>('/api/v1/auth', { signal })
+      return { state: 'unauthed', passwordSet: auth.password_set }
     }
     return { state: 'absent' }
   } catch {
@@ -109,10 +110,27 @@ export async function probeBackend(signal?: AbortSignal): Promise<BackendProbeRe
   }
 }
 
-export async function pair(code: string): Promise<PairResponse> {
-  return requestJson<PairResponse>('/api/v1/auth/pair', {
+/** The first sign-in: the pairing code that the server printed, and a new password. */
+export async function setUpPassword(code: string, password: string): Promise<void> {
+  await requestJson<null>('/api/v1/auth/setup', {
     method: 'POST',
-    body: JSON.stringify({ code: code.trim() }),
+    body: JSON.stringify({ code: code.trim(), password }),
+  })
+}
+
+export async function signIn(password: string): Promise<void> {
+  await requestJson<null>('/api/v1/auth/sign-in', { method: 'POST', body: JSON.stringify({ password }) })
+}
+
+export async function signOut(): Promise<void> {
+  await requestJson<null>('/api/v1/auth/sign-out', { method: 'POST', body: '{}' })
+}
+
+/** Ends every other session. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await requestJson<null>('/api/v1/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
   })
 }
 

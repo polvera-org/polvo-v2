@@ -2,7 +2,7 @@
   "v": 1,
   "error": {
     "code": "too_many_attempts",
-    "message": "Too many wrong tries. Try again in 2 s.",
+    "message": "Wait 2 s and try again.",
     "retry": "safe"
   }
 }

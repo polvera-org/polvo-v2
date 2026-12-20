@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 function getDuplicates(items: string[]): string[] {
   const seen = new Set<string>()
@@ -32,7 +32,7 @@ test.describe.serial('Live scripted backend integration', () => {
       }
       Object.assign(window, { streams })
     })
-    await pair(page, polvo)
+    await signIn(page, polvo)
 
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })

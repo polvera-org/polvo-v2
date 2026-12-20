@@ -1,7 +1,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 let spaceDir = ''
@@ -18,10 +18,10 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await polvo?.stop()
   })
 
-  test('pairs, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 3 destinations', async ({
+  test('signs in, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 3 destinations', async ({
     page,
   }) => {
-    await pair(page, polvo)
+    await signIn(page, polvo)
 
     // Create a real Git space through the authenticated browser cookie session
     const created = await page.evaluate(

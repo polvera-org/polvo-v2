@@ -7,6 +7,7 @@ const examples = 'contracts/v1/examples'
 
 /** The type of each contract example. Names come from `api/index.ts`. */
 const types: Record<string, string> = {
+  'auth.status.json': 'AuthStatus',
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',
   'error.forbidden_origin.json': 'ApiErrorEnvelope',
@@ -17,6 +18,7 @@ const types: Record<string, string> = {
   'error.run_active.json': 'ApiErrorEnvelope',
   'error.sandbox_unavailable.json': 'ApiErrorEnvelope',
   'error.thread_not_found.json': 'ApiErrorEnvelope',
+  'error.too_many_attempts.json': 'ApiErrorEnvelope',
   'error.unauthorized.json': 'ApiErrorEnvelope',
   'event.agent_files.synced.json': 'EventEnvelope<AgentFilesSyncedData>',
   'event.files.changed.json': 'EventEnvelope<null>',

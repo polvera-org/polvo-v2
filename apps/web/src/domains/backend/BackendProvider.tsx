@@ -28,8 +28,11 @@ export interface BackendContextValue {
   replaceProposal: (proposal: ProposalRecord) => void
   detailError: MappedApiError | null
   error: MappedApiError | null
-  isPairing: boolean
-  submitPairCode: (code: string) => Promise<boolean>
+  /** False until the first sign-in sets the owner's password. */
+  passwordSet: boolean
+  isSigningIn: boolean
+  /** With `code`, the first sign-in: it sets the password. */
+  submitSignIn: (password: string, code?: string) => Promise<boolean>
   refresh: () => Promise<void>
   selectSpace: (id: string) => void
 }
@@ -47,8 +50,9 @@ const defaultBackendContext: BackendContextValue = {
   replaceProposal: () => {},
   detailError: null,
   error: null,
-  isPairing: false,
-  submitPairCode: async () => false,
+  passwordSet: true,
+  isSigningIn: false,
+  submitSignIn: async () => false,
   refresh: async () => {},
   selectSpace: () => {},
 }

@@ -47,12 +47,15 @@ export async function startPolvo(port: number, delayMs: number, ...args: string[
   throw new Error(`Polvo did not start on port ${port}.\n${stderr}`)
 }
 
-/** Opens the app and pairs the browser through the pairing screen. */
-export async function pair(page: Page, polvo: Polvo): Promise<void> {
+export const PASSWORD = 'correct horse'
+
+/** Opens the app and signs in for the first time, with the pairing code and `PASSWORD`. */
+export async function signIn(page: Page, polvo: Polvo): Promise<void> {
   await page.goto(polvo.url)
   const code = page.getByRole('textbox', { name: 'Pairing code' })
   await expect(code).toBeVisible({ timeout: 10_000 })
   await code.fill(polvo.pairingCode)
-  await page.getByRole('button', { name: 'Pair' }).click()
+  await page.getByLabel('New password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Set password and sign in' }).click()
   await expect(code).toHaveCount(0, { timeout: 10_000 })
 }

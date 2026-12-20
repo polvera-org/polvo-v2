@@ -12,6 +12,10 @@ export interface MappedApiError {
 
 const ERROR_TITLES: Record<string, string> = {
   unauthorized: 'Authentication required',
+  wrong_password: 'Wrong password',
+  wrong_pairing_code: 'Wrong pairing code',
+  weak_password: 'Password too short',
+  too_many_attempts: 'Too many tries',
   forbidden_origin: 'Request origin blocked',
   provider_key_missing: 'Provider API key missing',
   sandbox_unavailable: 'Sandbox unavailable',
@@ -30,7 +34,7 @@ const ERROR_TITLES: Record<string, string> = {
 }
 
 const DEFAULT_REPAIR: Record<string, string> = {
-  unauthorized: 'Enter the one-time pairing code shown by the Polvo server.',
+  unauthorized: 'Sign in with the owner password.',
   provider_key_missing: 'Set a supported provider API key environment variable and retry.',
   sandbox_unavailable: 'Start Docker or check the configured sandbox backend.',
 }

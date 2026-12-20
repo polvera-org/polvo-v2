@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 let spaceDir = ''
@@ -56,7 +56,7 @@ test.describe.serial('Identity proposal cards', () => {
   test('shows a pending card in chat, marks the thread, and applies without starting a run', async ({
     page,
   }) => {
-    await pair(page, polvo)
+    await signIn(page, polvo)
 
     const created = await page.evaluate(async ({ rootPath }) => {
       const response = await fetch('/api/v1/spaces', {

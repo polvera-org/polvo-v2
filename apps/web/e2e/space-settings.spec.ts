@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 
@@ -17,7 +17,7 @@ test('the settings of a space change its network and name the variable of a cred
   const spaceDir = join(polvo.dataDir, 'my-space')
   const spaceYaml = () => readFileSync(join(spaceDir, 'space.yaml'), 'utf8')
   const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await pair(page, polvo)
+  await signIn(page, polvo)
   const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
     headers: { Origin: polvo.url },
     data: { root_path: spaceDir, name: 'My space' },
