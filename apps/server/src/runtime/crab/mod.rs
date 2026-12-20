@@ -25,7 +25,7 @@ use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
 use crate::types::RunOutcome;
-use crate::wiki::WikiIndexManager;
+use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub use prompt::compose_space_system_prompt;
 pub use sandbox::{detect_crabd_path, detect_sandcrab_template_dirs, path_is_file};
@@ -118,24 +118,37 @@ pub fn build_subq_client(api_key: String, model: String) -> Result<Arc<dyn LlmCl
 
 /// Both runtimes call this once for every prepared turn, after its sandbox has stopped and before
 /// they report the end of the run.
-pub(crate) async fn save_agent_files(
+pub(crate) async fn save_turn_files(
     svc: Option<&CrabRuntimeServices>,
+    req: &TurnRequest,
     space_root: Option<PathBuf>,
     working_copy: Option<WorkingCopy>,
     succeeded: bool,
     sandbox_stopped: bool,
 ) {
-    let (Some(svc), Some(space_root), Some(copy)) = (svc, space_root, working_copy) else {
+    let (Some(svc), Some(space_root)) = (svc, space_root) else {
         return;
     };
-    let end = if !sandbox_stopped {
-        TurnEnd::SandboxStillRunning
-    } else if succeeded {
-        TurnEnd::Succeeded
-    } else {
-        TurnEnd::Unfinished
-    };
-    save_after_turn(svc.storage.clone(), &svc.hub, space_root, copy, end).await;
+    if let Some(copy) = working_copy {
+        let end = if !sandbox_stopped {
+            TurnEnd::SandboxStillRunning
+        } else if succeeded {
+            TurnEnd::Succeeded
+        } else {
+            TurnEnd::Unfinished
+        };
+        save_after_turn(svc.storage.clone(), &svc.hub, space_root.clone(), copy, end).await;
+    }
+
+    let index = svc.wiki_index.clone();
+    let (space_id, agent_id) = (req.space_id.clone(), req.agent_id.clone());
+    let committed = tokio::task::spawn_blocking(move || {
+        commit_wiki_changes(&index, &space_id, &space_root, &agent_id)
+    })
+    .await;
+    if let Err(err) = committed.map_err(Into::into).flatten() {
+        tracing::warn!(run_id = %req.run_id, error = %err, "wiki changes were not committed and indexed");
+    }
 }
 
 #[derive(Clone)]
@@ -430,8 +443,9 @@ impl Runtime for CrabRuntime {
         if let Some(dir) = git_helper_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
-        save_agent_files(
+        save_turn_files(
             self.services.as_ref(),
+            &req,
             space_root,
             working_copy,
             result.outcome == RunOutcome::Succeeded,

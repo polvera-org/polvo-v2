@@ -5,6 +5,7 @@ use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest,
 };
+use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
 use polvo::types::{AgentFileItem, RunOutcome};
@@ -12,13 +13,14 @@ use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::NetworkPolicy;
 use tempfile::TempDir;
 
-/// An agent without tools. On the first turn it writes memory, its identity and a file
+/// An agent without tools. On the first turn it writes memory, its identity, a wiki note and a file
 /// that Polvo does not know, and creates a skill with a script. On the second turn it edits that
-/// script. It keeps what Polvo sends it in `received`.
+/// script and puts a Git repository in the wiki. It keeps what Polvo sends it in `received`.
 const AGENT: &str = r##"
 import glob, os, runpy, sys
 [mine] = glob.glob(sys.argv[1] + "/*/self")
-received = open(sys.argv[3], "w", buffering=1)
+wiki = sys.argv[3] + "/wiki"
+received = open(sys.argv[4], "w", buffering=1)
 sys.stdin = (received.write(line) and line for line in sys.stdin)
 os.chdir(mine)
 script = "skills/reports/scripts/run.sh"
@@ -30,8 +32,11 @@ if not os.path.exists(script):
     open(script, "w").write("echo one\n")
     os.chmod(script, 0o755)
     open("ideas.txt", "w").write("Charts\n")
+    open(wiki + "/fridays.md", "w").write("# Fridays\nThe zebra report.\n")
 else:
     open(script, "w").write("echo two\n")
+    os.makedirs(wiki + "/clone/.git")
+    open(wiki + "/clone/note.md", "w").write("# Clone\n")
 runpy.run_path(sys.argv[2])
 "##;
 
@@ -46,10 +51,11 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
     std::fs::write(&script, AGENT).unwrap();
     let received = tmp.path().join("received");
     let command = format!(
-        "python3 {} {} {}/tests/fixtures/fake_acp.py {}",
+        "python3 {} {} {}/tests/fixtures/fake_acp.py {} {}",
         script.display(),
         workcopies_dir.display(),
         env!("CARGO_MANIFEST_DIR"),
+        space.display(),
         received.display(),
     );
     // SAFETY: no other thread of this process runs a test or reads the environment yet.
@@ -80,7 +86,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             storage: storage.clone(),
             secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
             broker: None,
-            wiki_index,
+            wiki_index: wiki_index.clone(),
             hub: EventHub::new(),
             workcopies_dir: workcopies_dir.clone(),
             data_dir,
@@ -132,6 +138,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
     };
 
     let prompt = || std::fs::read_to_string(&received).unwrap();
+    let last_commit = |path: &str| git_run(&space, &["log", "-1", "--format=%s", "--", path]);
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         assert_eq!(
@@ -146,9 +153,17 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         assert!(prompt().contains("/workspace/self"));
         assert!(prompt().contains("- polvo (you): Polvo"));
         assert!(!prompt().contains("Not saved after"));
+        assert_eq!(
+            last_commit("wiki/fridays.md").unwrap().trim(),
+            "[polvo] Update the wiki"
+        );
+        let found = wiki_index.search(&rec.id, &space.join("wiki"), "zebra", 5);
+        assert_eq!(found.unwrap().hits.len(), 1);
+
         assert_eq!(turn("second").await, ["saved skills/reports"]);
         assert!(prompt().contains("- ideas.txt: "));
         assert!(prompt().contains("- drafts/ideas.txt"));
+        assert_eq!(last_commit("wiki/clone").unwrap(), "");
     });
 
     let memory = std::fs::read_to_string(space.join("agents/polvo/MEMORY.md")).unwrap();

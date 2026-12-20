@@ -13,7 +13,7 @@ pub fn compose_space_system_prompt(soul_md: &str, memory_md: &str, is_main_agent
         "You operate inside an isolated Polvo sandbox. \
 Assigned projects are mounted read/write under /workspace/projects/<alias>, \
 and the shared wiki is read/write under /workspace/wiki. \
-Read and edit wiki notes as files. \
+Read and edit wiki notes as files; Polvo commits them after your turn. \
 Memory never grants credentials.",
     );
     if is_main_agent {

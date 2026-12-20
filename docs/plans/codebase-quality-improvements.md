@@ -25,7 +25,7 @@ The product works and is covered end to end. The problems below are structural: 
 | F13 | **Web: file-size lint shapes the design.** | `limits.test.ts` enforces 500-line files/100-line functions; result is splits by size not responsibility: `SpaceAppWorkspaceShell{,.types,Props}`, `AgentEditor{AccessSection,GrantsAndDialogs,SaveFooter,Body}`, `reducer-thread-{events,messages,runs,tools,upsert}`. `*.types.ts` siblings for single components. |
 | F14 | **Stale docs read as current.** | `implementation-handoff.md` says "ready to start phase 1… there is no Rust service". `docs/plans/initial-plan-phase-*.md` and `docs/evidence/phase-*` are build history sitting beside live docs. No architecture doc states the dependency rule. |
 | F15 | **Polvo isolated work behind the user's back.** Fixed by step B. | `git/{lease,wire,integrate,recover}.rs` cloned the space repo for overlapping chats, deferred turns when the repo was dirty, merged back, ran the space's `verify.sh` on the host and pushed. |
-| F16 | **Tools duplicate the filesystem.** | 12 Polvo tools; 6 of them write or read files the agent can already reach. `proposals/workcopy.rs` already saves memory edits and turns identity edits into proposals after a turn. Tool schemas (`crab/context.rs`) and handlers (`runtime/tools.rs`) live apart, which is how `create_skill` ended up advertising `content` and requiring `body`. |
+| F16 | **Tools duplicate the filesystem.** Fixed by step C. | 12 Polvo tools; 6 of them write or read files the agent can already reach. `proposals/workcopy.rs` already saves memory edits and turns identity edits into proposals after a turn. Tool schemas (`crab/context.rs`) and handlers (`runtime/tools.rs`) live apart, which is how `create_skill` ended up advertising `content` and requiring `body`. |
 
 **What is already good (keep):** `Runtime` and storage as traits; contract examples in `contracts/v1/` deserialised by both sides' tests; path confinement in `spaces/fs.rs`; secrets never in Git; durable once-only semantics (operation ids, request ids) with real tests.
 
@@ -66,7 +66,7 @@ Agents work in the live folders. If parallel work needs a git worktree, the agen
 
 **Accept:** two chats in one space overlap with a clean and with a dirty repo; nothing in `apps/server/src` clones, merges, pushes or runs `verify.sh` for a turn.
 
-### Step C · Files first, fewer agent tools (F16) — M
+### Step C · Files first, fewer agent tools (F16) — M — done
 
 Rule: if it changes what something *is*, it is a file. If it makes something *happen now*, it is a tool.
 

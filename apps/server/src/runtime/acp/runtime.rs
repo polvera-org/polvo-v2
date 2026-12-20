@@ -12,7 +12,7 @@ use super::guest::{guest_spawner, run_guest_stdio_turn, spawn_guest_acp};
 use super::host::run_host_command_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
 use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
-use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_agent_files};
+use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_turn_files};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::types::{RunError, RunOutcome};
 
@@ -122,8 +122,9 @@ impl Runtime for AcpRuntime {
         }
         self.active.lock().await.remove(&run_id);
         self.pending_cancels.lock().await.remove(&run_id);
-        save_agent_files(
+        save_turn_files(
             self.services.as_ref(),
+            &req,
             space_root,
             working_copy,
             outcome == RunOutcome::Succeeded,
