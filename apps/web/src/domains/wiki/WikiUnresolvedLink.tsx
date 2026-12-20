@@ -5,6 +5,7 @@ import {
   wikiStarterMarkdown,
   wikiUiPathFromLinkTarget,
 } from './wikiLinkCreatePath'
+import { Button } from '../../ui/Button'
 
 export function WikiUnresolvedLink({
   link,
@@ -32,8 +33,7 @@ export function WikiUnresolvedLink({
   }
   return (
     <span className="pv-wiki-unresolved">
-      <button
-        type="button"
+      <Button
         onClick={(e) => {
           void (async () => {
             try {
@@ -50,7 +50,7 @@ export function WikiUnresolvedLink({
         }}
       >
         Create [[{link.raw_target}]]
-      </button>
+      </Button>
     </span>
   )
 }

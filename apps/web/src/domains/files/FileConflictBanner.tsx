@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 export function FileConflictBanner({
   message,
   currentText,
@@ -16,12 +17,12 @@ export function FileConflictBanner({
       <div>
         <strong>File changed externally.</strong> {message} Your draft is still here.
         <div className="pv-error-repair">
-          <button type="button" className="quiet" onClick={onReload}>
+          <Button variant="quiet" onClick={onReload}>
             Reload latest
-          </button>{' '}
-          <button type="button" className="quiet" onClick={onCompare}>
+          </Button>{' '}
+          <Button variant="quiet" onClick={onCompare}>
             {comparing ? 'Hide comparison' : 'Compare'}
-          </button>
+          </Button>
         </div>
         {comparing && currentText !== undefined && (
           <pre>

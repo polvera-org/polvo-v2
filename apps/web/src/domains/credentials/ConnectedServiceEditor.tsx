@@ -5,6 +5,7 @@ import { originFor } from './credentialsOrigin'
 import type { ServiceInput } from './useCredentials'
 import { ConnectedServiceAuthFields } from './ConnectedServiceAuthFields'
 import { schemeForAuth } from './serviceMap'
+import { Button } from '../../ui/Button'
 
 export function ConnectedServiceEditor({
   initial,
@@ -74,9 +75,8 @@ export function ConnectedServiceEditor({
           setSecret={setSecret}
         />
         {initial && remove && (
-          <button
-            className="danger"
-            type="button"
+          <Button
+            variant="danger"
             disabled={busy}
             onClick={() => {
               setBusy(true)
@@ -84,7 +84,7 @@ export function ConnectedServiceEditor({
             }}
           >
             Remove credential
-          </button>
+          </Button>
         )}
         <Actions label="Save credential" disabled={!name.trim() || !normalized || busy} cancel={close} />
       </form>

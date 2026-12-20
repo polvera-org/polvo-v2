@@ -10,6 +10,7 @@ import { BackendContext } from '../backend/BackendProvider'
 import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 import { RailButton } from './sidebarShared'
 import { renderFilesTree } from './filesTreeRender'
+import { Button } from '../../ui/Button'
 
 export function FilesSidebar({
   docs,
@@ -45,12 +46,12 @@ export function FilesSidebar({
       {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
       <div className="side-scroll">{tree}</div>
       {history && liveSpaceId && <HistoryBody spaceId={liveSpaceId} />}
-      <button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>
+      <Button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>
         <ClockCounterClockwiseIcon size={16} />
         History
         <span className="spacer" />
         <CaretRightIcon className={history ? 'turned' : ''} />
-      </button>
+      </Button>
     </aside>
   )
 }

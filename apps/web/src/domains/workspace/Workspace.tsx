@@ -6,6 +6,7 @@ import { type Mode } from './tree'
 import { EmptyWorkspace } from './WorkspaceEmpty'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { useWorkspace } from './useWorkspace'
+import { Button } from '../../ui/Button'
 
 export type WorkspaceRequest = { item: Item; mode: Mode; seq: number }
 
@@ -51,7 +52,7 @@ export function Workspace(props: WorkspaceProps) {
         >
           {w.tabs.map(w.tabView)}
         </div>
-        <button
+        <Button
           className="pw-add"
           title="New tab"
           aria-label="New tab"
@@ -59,16 +60,16 @@ export function Workspace(props: WorkspaceProps) {
           onClick={w.picker}
         >
           <PlusIcon size={17} />
-        </button>
+        </Button>
         <div className="pw-tools">
           {w.active && (
-            <button
+            <Button
               title="Tab actions and groups"
               aria-label="Tab actions and groups"
               onClick={(e) => w.actions(e, w.active!)}
             >
               <DotsThreeIcon size={19} weight="bold" />
-            </button>
+            </Button>
           )}
           {props.rightEdge}
         </div>

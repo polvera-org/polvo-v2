@@ -1,4 +1,5 @@
 import type { OAuthSession } from '../../api/oauthClient'
+import { Button } from '../../ui/Button'
 
 export function OauthFields({
   session,
@@ -29,9 +30,9 @@ export function OauthFields({
           ? 'This account is connected. Sign in again to replace the saved login.'
           : 'Sign in opens the provider page in your browser. Finish there, then return here.'}
       </p>
-      <button className="primary" type="button" disabled={busy || session?.status === 'pending'} onClick={() => void start()}>
+      <Button variant="primary" disabled={busy || session?.status === 'pending'} onClick={() => void start()}>
         {session?.status === 'pending' ? 'Waiting for sign-in…' : connected ? 'Sign in again' : 'Sign in'}
-      </button>
+      </Button>
       {session?.url && session.status === 'pending' && (
         <p>
           <a href={session.url} target="_blank" rel="noopener noreferrer">
@@ -52,9 +53,9 @@ export function OauthFields({
         </label>
       )}
       {session?.needs_code && session.status === 'pending' && (
-        <button className="quiet" type="button" disabled={submitting || !code.trim()} aria-busy={submitting} onClick={() => void submit()}>
+        <Button variant="quiet" disabled={submitting || !code.trim()} aria-busy={submitting} onClick={() => void submit()}>
           {submitting ? 'Confirming…' : 'Submit code'}
-        </button>
+        </Button>
       )}
       {session?.status === 'succeeded' && <p role="status">Signed in.</p>}
       {session?.status === 'failed' && (

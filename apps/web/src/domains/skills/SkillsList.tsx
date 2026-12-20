@@ -2,6 +2,7 @@ import { CaretRightIcon, SparkleIcon } from '@phosphor-icons/react'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
 import type { Skill } from './skill'
+import { Button } from '../../ui/Button'
 
 export function SkillsList({
   available,
@@ -19,7 +20,7 @@ export function SkillsList({
   return (
     <>
       {available.map((s) => (
-        <button
+        <Button
           className="pref-row"
           key={s.id}
           onClick={() => {
@@ -34,7 +35,7 @@ export function SkillsList({
           </span>
           <Faces agents={agents.filter((a) => a.skills?.includes(s.id))} />
           <CaretRightIcon />
-        </button>
+        </Button>
       ))}
       {!available.length && <div className="pref-empty">{emptyMessage}</div>}
     </>

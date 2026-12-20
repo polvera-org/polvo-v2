@@ -1,4 +1,5 @@
 import { CodeIcon, EyeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
+import { Button } from '../../ui/Button'
 
 export function FileViewHeaderTools({
   dirty,
@@ -27,28 +28,28 @@ export function FileViewHeaderTools({
       {!editing ? (
         <>
           <div className="pv-content-mode" role="group" aria-label="File view">
-            <button type="button" title="Preview" aria-label="Preview" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
+            <Button title="Preview" aria-label="Preview" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
               <EyeIcon size={14} />
               <span>Preview</span>
-            </button>
-            <button type="button" title="Raw" aria-label="Raw" aria-pressed={mode === 'raw'} onClick={() => setMode('raw')}>
+            </Button>
+            <Button title="Raw" aria-label="Raw" aria-pressed={mode === 'raw'} onClick={() => setMode('raw')}>
               <CodeIcon size={14} />
               <span>Raw</span>
-            </button>
+            </Button>
           </div>
-          <button type="button" className="pv-content-edit" title="Edit" aria-label="Edit" onClick={() => setEditing(true)}>
+          <Button className="pv-content-edit" title="Edit" aria-label="Edit" onClick={() => setEditing(true)}>
             <PencilSimpleIcon size={14} />
             <span>Edit</span>
-          </button>
+          </Button>
         </>
       ) : (
         <>
-          <button type="button" className="pv-content-cancel" onClick={cancelEdit}>
+          <Button className="pv-content-cancel" onClick={cancelEdit}>
             Cancel
-          </button>
-          <button type="button" className="pv-content-save" disabled={!dirty} onClick={saveFile}>
+          </Button>
+          <Button className="pv-content-save" disabled={!dirty} onClick={saveFile}>
             Save
-          </button>
+          </Button>
         </>
       )}
     </>

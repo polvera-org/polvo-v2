@@ -5,6 +5,7 @@ import { BackendContext } from '../backend/BackendProvider'
 import { chatHasPendingProposal } from '../proposals/proposalGroups'
 import { age, draggable } from './sidebarShared'
 import '../proposals/proposals.css'
+import { Button } from '../../ui/Button'
 
 export function RosterChatList({
   agent,
@@ -40,7 +41,7 @@ export function RosterChatList({
         const marked = chatHasPendingProposal({ agent: agent.id, thread: c.thread }, pending, threads)
         return (
           <li key={c.thread}>
-            <button
+            <Button
               {...draggable(chat)}
               aria-current={selected ? 'page' : undefined}
               title={marked ? `${c.title} · pending identity proposal` : c.title}
@@ -52,13 +53,13 @@ export function RosterChatList({
                 <i className="pv-proposal-marker" aria-label="Pending identity proposal" />
               )}
               <time>{age(c.updated)}</time>
-            </button>
+            </Button>
           </li>
         )
       })}
       {rows.length > 5 && (
         <li>
-          <button
+          <Button
             className="all-chats"
             aria-expanded={showAll}
             onClick={() => setShowAll((ids) => (showAll ? ids.filter((id) => id !== agent.id) : [...ids, agent.id]))}
@@ -66,7 +67,7 @@ export function RosterChatList({
             <ChatsIcon size={15} />
             {showAll ? 'Show less' : 'Show more'}
             <small>{rows.length}</small>
-          </button>
+          </Button>
         </li>
       )}
     </ul>

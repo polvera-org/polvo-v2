@@ -7,6 +7,7 @@ import {
   type GitHistoryResponse,
   type SpaceGitAuthInfo,
 } from '../../api'
+import { Button } from '../../ui/Button'
 
 export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
   const [info, setInfo] = useState<SpaceGitAuthInfo | null>(null)
@@ -67,9 +68,9 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
       {info?.connected ? (
         <p>
           Connected to <strong>{info.provider_host}</strong> as <code>{info.username}</code>.{' '}
-          <button type="button" onClick={() => void onDisconnect()}>
+          <Button onClick={() => void onDisconnect()}>
             Disconnect
-          </button>
+          </Button>
         </p>
       ) : (
         <p>Not connected. Local commits and history still work offline without a PAT.</p>
@@ -94,9 +95,9 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
             required
           />
         </label>
-        <button className="primary" type="submit">
+        <Button variant="primary" type="submit">
           {info?.connected ? 'Update Space Git PAT' : 'Connect Space Git PAT'}
-        </button>
+        </Button>
       </form>
     </section>
   )

@@ -15,6 +15,7 @@ import {
 } from './tree'
 import { edgeAt } from './workspaceDrag'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
+import { Button } from '../../ui/Button'
 
 export function pushWorkspacePaneLeaf({
   ctx,
@@ -111,7 +112,7 @@ function PaneHandle({
       <span title={n.item.kind === 'file' ? n.item.id : label(n.item)}>{label(n.item)}</span>
       {tools}
       {compact && 'a' in t.root && (
-        <button
+        <Button
           aria-label="Next pane"
           onClick={() => {
             const list = leaves(t.root)
@@ -119,26 +120,26 @@ function PaneHandle({
           }}
         >
           Next
-        </button>
+        </Button>
       )}
-      <button
+      <Button
         title="Split right"
         aria-label="Split right"
         onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'right'))}
       >
         <ColumnsIcon size={15} />
-      </button>
-      <button
+      </Button>
+      <Button
         title="Split down"
         aria-label="Split down"
         onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'bottom'))}
       >
         <RowsIcon size={15} />
-      </button>
+      </Button>
       {'a' in t.root && (
-        <button aria-label="Close pane" title="Close pane" onClick={() => set(remove(state, t, n))}>
+        <Button aria-label="Close pane" title="Close pane" onClick={() => set(remove(state, t, n))}>
           <XIcon size={13} />
-        </button>
+        </Button>
       )}
     </header>
   )

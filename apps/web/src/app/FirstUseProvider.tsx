@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 export function FirstUseProvider({
   onConnect,
   onSkip,
@@ -15,12 +16,12 @@ export function FirstUseProvider({
         </div>
       </header>
       <div className="pref-stack">
-        <button className="primary" type="button" onClick={onConnect}>
+        <Button variant="primary" onClick={onConnect}>
           Open Credentials
-        </button>
-        <button type="button" onClick={onSkip}>
+        </Button>
+        <Button onClick={onSkip}>
           Continue without connecting
-        </button>
+        </Button>
       </div>
     </main>
   )

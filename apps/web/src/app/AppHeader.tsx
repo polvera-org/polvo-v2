@@ -11,6 +11,7 @@ import { RailButton } from '../domains/workspace/sidebarShared'
 import type { Space } from '../shared/model'
 import type { Page } from './AppDock'
 import type { Modal } from './SpaceDialog'
+import { Button } from '../ui/Button'
 
 export function AppHeader({
   space,
@@ -41,15 +42,15 @@ export function AppHeader({
   }, [openDialog])
   return (
     <header className="app-top">
-      <button className="space-name" title="Switch space" popoverTarget="space-menu">
+      <Button className="space-name" title="Switch space" popoverTarget="space-menu">
         <CubeIcon size={19} weight="duotone" />
         <strong>{space}</strong>
         <CaretDownIcon size={12} />
-      </button>
+      </Button>
       <div ref={menu} id="space-menu" popover="auto" className="space-menu">
         <strong>Spaces</strong>
         {spaces.map((s) => (
-          <button
+          <Button
             key={s.id}
             aria-current={s.id === current}
             onClick={() => {
@@ -60,9 +61,9 @@ export function AppHeader({
             <CubeIcon size={17} />
             <span>{s.name}</span>
             {s.id === current && <CheckIcon size={15} />}
-          </button>
+          </Button>
         ))}
-        <button
+        <Button
           onClick={() => {
             menu.current?.hidePopover()
             openDialog('Add space')
@@ -70,15 +71,15 @@ export function AppHeader({
         >
           <PlusIcon size={17} />
           Add space
-        </button>
+        </Button>
       </div>
       <span className="slash">/</span>
       <span className="page-name">{page}</span>
       <span className="spacer" />
-      <button className="find" onClick={() => openDialog('Find anything')} aria-label="Search workspace">
+      <Button className="find" onClick={() => openDialog('Find anything')} aria-label="Search workspace">
         <MagnifyingGlassIcon size={16} /> <span>Search</span>
         <kbd>⌘ K</kbd>
-      </button>
+      </Button>
       <RailButton title="Workspace tips" click={() => openDialog('Workspace tips')}>
         <QuestionIcon size={20} />
       </RailButton>

@@ -31,36 +31,12 @@ h4,
 p {
   margin: 0;
 }
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-button {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--sky);
   outline-offset: -2px;
 }
 svg {
   flex-shrink: 0;
-}
-button[draggable='true'] {
-  cursor: grab;
-}
-button[draggable='true']:active {
-  cursor: grabbing;
 }
 button strong,
 strong,
@@ -120,7 +96,6 @@ b {
   margin-top: auto;
 }
 .dock button:hover,
-.tool:hover,
 .find:hover,
 .space-name:hover {
   background: var(--hover);
@@ -132,8 +107,7 @@ b {
 }
 .app-top,
 .space-name,
-.find,
-.tool {
+.find {
   display: flex;
   align-items: center;
 }
@@ -231,15 +205,6 @@ b {
   font-family: inherit;
   margin-left: 22px;
 }
-.tool {
-  justify-content: center;
-  color: var(--muted);
-  font-size: 17px;
-  width: 27px;
-  height: 27px;
-  border-radius: 6px;
-  flex: none;
-}
 .work-shell {
   position: relative;
 }
@@ -272,14 +237,6 @@ dialog input {
   color: var(--muted);
   font-size: 12px;
   margin: 4px 0;
-}
-.primary {
-  background: var(--solid);
-  color: var(--on-solid);
-  font-size: 13px;
-  font-weight: 570;
-  border-radius: 8px;
-  padding: 10px 16px;
 }
 dialog {
   padding: 0;

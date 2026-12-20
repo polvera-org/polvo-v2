@@ -4,6 +4,7 @@ import { BackendContext } from '../backend/BackendProvider'
 import { ModelContext, ModelPicker, type Selection } from '../credentials/Models'
 import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
 import { SpaceProjects } from './SpaceProjects'
+import { Button } from '../../ui/Button'
 
 export function SpaceSettings({
   spaceId,
@@ -36,9 +37,9 @@ export function SpaceSettings({
           Space name
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <button className="primary" disabled={!name.trim() || space === name.trim()}>
+        <Button type="submit" variant="primary" disabled={!name.trim() || space === name.trim()}>
           Save name
-        </button>
+        </Button>
       </form>
       <section className="pref-group">
         <strong>Space default model</strong>

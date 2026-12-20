@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { readSpaceFile, type ProposalFileRecord } from '../../api'
 import { proposalFileApiRef } from './proposalPaths'
+import { Button } from '../../ui/Button'
 
 export function ProposalCompare({
   spaceId,
@@ -32,9 +33,9 @@ export function ProposalCompare({
 
   return (
     <div>
-      <button type="button" className="pv-proposal-link" onClick={() => void loadCompare()}>
+      <Button className="pv-proposal-link" onClick={() => void loadCompare()}>
         {open ? 'Hide comparison' : 'Compare'}
-      </button>
+      </Button>
       {error && <div className="pv-proposal-note">{error}</div>}
       {open &&
         rows.map((row) => (

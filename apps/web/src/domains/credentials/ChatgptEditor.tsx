@@ -5,6 +5,7 @@ import { chatgptAccounts } from './providers'
 import { OauthFields } from './OauthFields'
 import { SecretField } from './SecretField'
 import { useOauth } from './useOauth'
+import { Button } from '../../ui/Button'
 
 export function ChatgptEditor({
   spaceId,
@@ -68,18 +69,18 @@ export function ChatgptEditor({
           <input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
         </label>
         {existing && (
-          <button className="danger" type="button" disabled={busy} onClick={() => {
+          <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)
             void remove(existing.id).finally(() => setBusy(false))
           }}>
             Remove account
-          </button>
+          </Button>
         )}
         {method === 'api_key' ? (
           <Actions label={existing ? 'Save changes' : 'Connect'} disabled={busy} cancel={close} />
         ) : (
           <footer className="pref-actions">
-            <button className="quiet" type="button" onClick={close}>Close</button>
+            <Button variant="quiet" onClick={close}>Close</Button>
           </footer>
         )}
       </form>

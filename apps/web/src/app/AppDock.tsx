@@ -2,6 +2,7 @@ import { GearSixIcon, HouseIcon } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
 import { team } from '../shared/model'
 import { TeamFolderIcon } from './TeamFolderIcon'
+import { Button } from '../ui/Button'
 
 export type Page = 'Overview' | 'Workspace' | 'Settings'
 
@@ -18,7 +19,7 @@ export function AppDock({ page, go }: { page: Page; go: (page: Page) => void }) 
         <Avatar agent={team[0]} size={38} />
       </div>
       {pages.map(([name, Icon]) => (
-        <button
+        <Button
           key={name}
           onClick={() => go(name)}
           title={name}
@@ -26,7 +27,7 @@ export function AppDock({ page, go }: { page: Page; go: (page: Page) => void }) 
           aria-current={page === name ? 'page' : undefined}
         >
           <Icon size={23} weight={page === name ? 'fill' : 'regular'} />
-        </button>
+        </Button>
       ))}
     </nav>
   )

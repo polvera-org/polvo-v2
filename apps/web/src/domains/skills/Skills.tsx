@@ -6,6 +6,7 @@ import type { Skill } from './skill'
 import { importSkillFiles } from './skillsImportFiles'
 import { SkillsList } from './SkillsList'
 import { SkillsImportSheet } from './SkillsImportSheet'
+import { Button } from '../../ui/Button'
 
 export function Skills({
   agents,
@@ -70,20 +71,20 @@ export function Skills({
             e.target.value = ''
           }}
         />
-        <button className="quiet" onClick={() => showImport(true)}>
+        <Button variant="quiet" onClick={() => showImport(true)}>
           <UploadSimpleIcon />
           Import
-        </button>
+        </Button>
         <SkillsImportSheet
           open={importing}
           close={() => showImport(false)}
           onPickFile={() => input.current?.click()}
           onPickFolder={() => folder.current?.click()}
         />
-        <button className="primary" onClick={() => set(null)}>
+        <Button variant="primary" onClick={() => set(null)}>
           <PlusIcon />
           New skill
-        </button>
+        </Button>
       </div>
       {error && <p role="alert">{error}</p>}
       <SkillsList

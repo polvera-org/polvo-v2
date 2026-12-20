@@ -1,5 +1,6 @@
 import { CheckIcon } from '@phosphor-icons/react'
 import { colors, type Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
 
 export function IdentityProfileFields({
   agent,
@@ -25,21 +26,20 @@ export function IdentityProfileFields({
           <strong>Character color</strong>
           <div className="swatches">
             {colors.map((c) => (
-              <button
+              <Button
                 key={c}
                 aria-label={c}
-                type="button"
                 title={c}
                 aria-pressed={agent.color === c}
                 style={{ background: c }}
                 onClick={() => patch({ color: c })}
               >
                 {agent.color === c && <CheckIcon weight="bold" />}
-              </button>
+              </Button>
             ))}
-            <button type="button" title="Custom color" aria-label="Custom color" className="rainbow" onClick={onCustomColor}>
+            <Button title="Custom color" aria-label="Custom color" className="rainbow" onClick={onCustomColor}>
               {!colors.includes(agent.color) && <span style={{ background: agent.color }} />}
-            </button>
+            </Button>
           </div>
         </div>
       )}

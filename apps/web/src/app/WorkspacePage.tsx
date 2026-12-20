@@ -7,6 +7,7 @@ import { RailButton } from '../domains/workspace/sidebarShared'
 import { Workspace, type WorkspaceRequest } from '../domains/workspace/Workspace'
 import { type Chat, useStored, type Agent, type Doc, type Item } from '../shared/model'
 import type { Modal } from './SpaceDialog'
+import { Button } from '../ui/Button'
 
 type Side = 'left' | 'right'
 const defaultWidths = { left: 226, right: 244 }
@@ -94,7 +95,7 @@ export function WorkspacePage({
   return (
     <div className="work-shell" hidden={hidden} style={style}>
       {drawer && (
-        <button className="drawer-backdrop" aria-label="Close sidebar" onClick={() => setDrawer(null)} />
+        <Button className="drawer-backdrop" aria-label="Close sidebar" onClick={() => setDrawer(null)} />
       )}
       {left && (
         <>

@@ -4,6 +4,7 @@ import type { Agent } from '../../shared/model'
 import { Sheet } from '../../shared/Preferences'
 import { CustomColor } from './identityCustomColor'
 import { Crop } from './identityCrop'
+import { Button } from '../../ui/Button'
 
 export function IdentityModals({
   agent,
@@ -28,8 +29,7 @@ export function IdentityModals({
             {SILHOUETTE_SHAPES.map((shape) => {
               const name = SILHOUETTE_SHAPE_TABLE[shape].name
               return (
-                <button
-                  type="button"
+                <Button
                   key={shape}
                   aria-pressed={shapeOf(agent) === shape}
                   title={name}
@@ -40,7 +40,7 @@ export function IdentityModals({
                   }}
                 >
                   <Avatar agent={{ ...agent, shape }} size={44} />
-                </button>
+                </Button>
               )
             })}
           </div>

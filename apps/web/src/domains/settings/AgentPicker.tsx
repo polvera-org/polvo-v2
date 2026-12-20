@@ -1,6 +1,7 @@
 import { CrownSimpleIcon, PlusIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
 
 export function AgentPicker({
   agents,
@@ -16,7 +17,7 @@ export function AgentPicker({
   return (
     <div className="agent-picks">
       {agents.map((a) => (
-        <button
+        <Button
           key={a.id}
           className={a.id === selected ? 'chosen' : ''}
           aria-pressed={a.id === selected}
@@ -31,12 +32,12 @@ export function AgentPicker({
               Main
             </span>
           )}
-        </button>
+        </Button>
       ))}
-      <button onClick={create}>
+      <Button onClick={create}>
         <PlusIcon />
         Add agent
-      </button>
+      </Button>
     </div>
   )
 }

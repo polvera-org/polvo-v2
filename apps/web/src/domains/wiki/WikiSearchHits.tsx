@@ -1,15 +1,15 @@
 import type { KeyboardEvent } from 'react'
 import type { WikiSearchHit } from '../../api'
 import type { Open } from '../../shared/model'
+import { Button } from '../../ui/Button'
 
 export function WikiSearchHits({ hits, open }: { hits: WikiSearchHit[]; open: Open }) {
   if (hits.length === 0) return null
   return (
     <div className="pv-wiki-search-hits">
       {hits.map((hit) => (
-        <button
+        <Button
           key={hit.path}
-          type="button"
           className="pv-wiki-hit"
           onClick={(e) => open({ kind: 'file', id: hit.path }, e.shiftKey)}
           onKeyDown={(e) => moveHitFocus(e)}
@@ -19,7 +19,7 @@ export function WikiSearchHits({ hits, open }: { hits: WikiSearchHit[]; open: Op
             {hit.heading ? ` › ${hit.heading}` : ''}
           </strong>
           <span>{hit.snippet}</span>
-        </button>
+        </Button>
       ))}
     </div>
   )

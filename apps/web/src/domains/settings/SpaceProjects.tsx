@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { attachProject, detachProject, type ProjectBindingInfo } from '../../api'
+import { Button } from '../../ui/Button'
 
 export function SpaceProjects({
   spaceId,
@@ -59,9 +60,9 @@ export function SpaceProjects({
                 {p.alias}
                 {p.missing_hint ? ` · ${p.missing_hint}` : ''}
               </span>{' '}
-              <button type="button" className="quiet" disabled={busy} onClick={() => void detach(p.id)}>
+              <Button variant="quiet" disabled={busy} onClick={() => void detach(p.id)}>
                 Detach
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -88,9 +89,9 @@ export function SpaceProjects({
         {error && (
           <p role="alert">{error}</p>
         )}
-        <button className="primary" disabled={!path.trim() || busy}>
+        <Button type="submit" variant="primary" disabled={!path.trim() || busy}>
           Attach project
-        </button>
+        </Button>
       </form>
     </section>
   )

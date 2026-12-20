@@ -3,6 +3,7 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { Actions, AgentAccess, MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { skillSlug, type Skill } from './skill'
+import { Button } from '../../ui/Button'
 
 export function SkillEditor({
   initial,
@@ -65,13 +66,12 @@ export function SkillEditor({
         <strong>Instructions</strong>
         <MarkdownEditor value={body} change={write} label="Skill instructions" />
         {initial?.id && !assignTo && (
-          <button
-            type="button"
-            className="pref-link"
+          <Button
+            variant="link"
             onClick={() => open({ kind: 'file', id }, false, true)}
           >
             {id} <ArrowUpRightIcon />
-          </button>
+          </Button>
         )}
         {!!initial?.supporting?.length && (
           <details>
@@ -85,13 +85,13 @@ export function SkillEditor({
           <details>
             <summary>Supporting files ({related.length})</summary>
             {related.map((f) => (
-              <button
+              <Button
                 className="pref-row"
                 key={f.path}
                 onClick={() => open({ kind: 'file', id: f.path })}
               >
                 {f.path}
-              </button>
+              </Button>
             ))}
           </details>
         )}

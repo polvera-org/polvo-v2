@@ -11,6 +11,7 @@ import { AgentPicker } from './AgentPicker'
 import { AppearanceSettings } from './AppearanceSettings'
 import { SpaceSettings } from './SpaceSettings'
 import './settings.css'
+import { Button } from '../../ui/Button'
 
 export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance'] as const
 export type Section = (typeof sections)[number]
@@ -62,7 +63,7 @@ export function Settings(props: SettingsProps) {
         {sections.map((s, i) => {
           const Icon = icons[i]
           return (
-            <button
+            <Button
               key={s}
               className={section === s ? 'chosen' : ''}
               aria-current={section === s ? 'page' : undefined}
@@ -70,7 +71,7 @@ export function Settings(props: SettingsProps) {
             >
               <Icon size={19} />
               {s}
-            </button>
+            </Button>
           )
         })}
       </nav>
@@ -79,14 +80,14 @@ export function Settings(props: SettingsProps) {
           <div className="pref-heading settings-title">
             <h1>{section}</h1>
             {section === 'Agents' && agent.id !== agents[0].id && (
-              <button
-                className="quiet"
+              <Button
+                variant="quiet"
                 title={`Make ${agent.name} the main agent instead of ${agents[0].name}`}
                 onClick={() => props.makeMain(agent.id)}
               >
                 <CrownSimpleIcon size={16} />
                 Set as main
-              </button>
+              </Button>
             )}
           </div>
           {section === 'Space' && (

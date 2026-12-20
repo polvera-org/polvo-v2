@@ -9,6 +9,7 @@ import {
 } from '../credentials/modelCatalog'
 import { useContext } from 'react'
 import type { Section } from './Settings'
+import { Button } from '../../ui/Button'
 
 type Fallback = NonNullable<Agent['fallbacks']>[number]
 
@@ -41,14 +42,14 @@ export function AgentModels({
     <section className="pref-group">
       <div className="pref-heading">
         <h3>Default model</h3>
-        <button
-          className="pref-link"
+        <Button
+          variant="link"
           disabled={changed}
           title={changed ? 'Save changes first' : 'Manage providers'}
           onClick={() => choose('Credentials')}
         >
           Manage providers <ArrowUpRightIcon />
-        </button>
+        </Button>
       </div>
       <ModelPicker
         scope="agent"
@@ -70,15 +71,14 @@ export function AgentModels({
         />
       ))}
       {fallbacks.length < 2 && (
-        <button
-          type="button"
-          className="pref-link"
+        <Button
+          variant="link"
           onClick={() =>
             patch({ fallbacks: [...fallbacks, nextFallback(accounts, selection, fallbacks)] })
           }
         >
           + add a fallback model
-        </button>
+        </Button>
       )}
       {draft.handoff !== agent.handoff && (
         <p className="pref-warning">
@@ -111,9 +111,9 @@ function FallbackRow({
         value={{ account: fallback.account, model: fallback.model }}
         change={(next) => onChange(fallbackFromSelection(next, accounts))}
       />
-      <button type="button" className="pref-link" onClick={onRemove}>
+      <Button variant="link" onClick={onRemove}>
         Remove fallback
-      </button>
+      </Button>
     </div>
   )
 }

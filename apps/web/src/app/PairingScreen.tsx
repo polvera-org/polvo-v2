@@ -1,5 +1,6 @@
 import { useContext, useState, type FormEvent } from 'react'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { Button } from '../ui/Button'
 
 export function PairingScreen() {
   const { submitPairCode, isPairing, error } = useContext(BackendContext)
@@ -39,9 +40,9 @@ export function PairingScreen() {
             autoFocus
           />
         </label>
-        <button className="primary" type="submit" disabled={!code.trim() || isPairing}>
+        <Button variant="primary" type="submit" disabled={!code.trim() || isPairing}>
           {isPairing ? 'Pairing…' : 'Pair'}
-        </button>
+        </Button>
       </form>
     </main>
   )

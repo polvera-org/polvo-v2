@@ -3,6 +3,7 @@ import type { ProviderAccountInfo } from '../../api'
 import { Actions, Sheet } from '../../shared/Preferences'
 import { providerById } from './providers'
 import { SecretField } from './SecretField'
+import { Button } from '../../ui/Button'
 
 export function ProviderEditor({
   provider,
@@ -53,9 +54,8 @@ export function ProviderEditor({
           <input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
         </label>
         {existing && (
-          <button
-            className="danger"
-            type="button"
+          <Button
+            variant="danger"
             disabled={busy}
             onClick={() => {
               setBusy(true)
@@ -63,7 +63,7 @@ export function ProviderEditor({
             }}
           >
             Remove account
-          </button>
+          </Button>
         )}
         <Actions label={existing ? 'Save changes' : 'Connect'} disabled={busy} cancel={close} />
       </form>

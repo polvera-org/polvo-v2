@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createOrOpenSpace, mapUnknownError } from '../api'
+import { Button } from '../ui/Button'
 
 export function FirstUseSpace({
   onCreated,
@@ -60,9 +61,9 @@ export function FirstUseSpace({
             {error}
           </p>
         )}
-        <button className="primary" disabled={!rootPath.trim() || busy}>
+        <Button type="submit" variant="primary" disabled={!rootPath.trim() || busy}>
           {busy ? 'Opening…' : 'Create or open space'}
-        </button>
+        </Button>
       </form>
     </main>
   )

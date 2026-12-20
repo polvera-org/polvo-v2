@@ -8,6 +8,7 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { flowFromSnapshot, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
 import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdown'
+import { Button } from '../../ui/Button'
 
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()
@@ -37,9 +38,9 @@ export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: str
             : 'Check plan format'}
         </small>
       </div>
-      <button onClick={() => preview(doc.path)}>
+      <Button onClick={() => preview(doc.path)}>
         View plan <ArrowUpRightIcon size={14} />
-      </button>
+      </Button>
       {flow && <Progress value={value} />}
     </div>
   )
@@ -64,9 +65,9 @@ export function PlanRunAttachment({
           {snapshot.nodes.length} tasks · {snapshotAgentCount(snapshot)} agents · {value}%
         </small>
       </div>
-      <button onClick={() => preview(path)}>
+      <Button onClick={() => preview(path)}>
         View plan <ArrowUpRightIcon size={14} />
-      </button>
+      </Button>
       <Progress value={value} />
     </div>
   )

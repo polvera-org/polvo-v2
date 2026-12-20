@@ -8,6 +8,7 @@ import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
+import { Button } from '../../ui/Button'
 
 export function AgentEditor({
   agents,
@@ -165,18 +166,18 @@ function Personality({
         <h3>Personality</h3>
         <span className="spacer" />
         {defaultSoul && draft.soul !== defaultSoul && (
-          <button className="pref-link" onClick={() => restore(defaultSoul)}>
+          <Button variant="link" onClick={() => restore(defaultSoul)}>
             Restore default
-          </button>
+          </Button>
         )}
-        <button
-          className="pref-link"
+        <Button
+          variant="link"
           disabled={changed}
           title={changed ? 'Save changes first' : path}
           onClick={() => open({ kind: 'file', id: path }, false, true)}
         >
           SOUL.md <ArrowUpRightIcon />
-        </button>
+        </Button>
       </div>
       <MarkdownEditor value={draft.soul} label="Personality" change={(soul) => patch({ soul })} />
       {isMain && (
@@ -208,9 +209,9 @@ function DeleteAgent({
               ? 'Choose another main agent before deleting this one.'
               : `Remove ${agent.name} from this space.`}
           </p>
-          <button className="danger" disabled={isMain} onClick={() => confirm(true)}>
+          <Button variant="danger" disabled={isMain} onClick={() => confirm(true)}>
             Delete agent
-          </button>
+          </Button>
         </div>
       </section>
       {confirming && !isMain && (
@@ -221,12 +222,12 @@ function DeleteAgent({
               credentials are kept. This cannot be undone.
             </p>
             <footer className="pref-actions">
-              <button className="quiet" onClick={() => confirm(false)}>
+              <Button variant="quiet" onClick={() => confirm(false)}>
                 Cancel
-              </button>
-              <button className="danger" onClick={() => deleteAgent(agent.id)}>
+              </Button>
+              <Button variant="danger" onClick={() => deleteAgent(agent.id)}>
                 Delete agent
-              </button>
+              </Button>
             </footer>
           </div>
         </Sheet>
@@ -256,18 +257,18 @@ function SaveFooter({
         <>
           <small>Unsaved changes</small>
           <span className="spacer" />
-          <button className="quiet" onClick={cancel}>
+          <Button variant="quiet" onClick={cancel}>
             Cancel
-          </button>
+          </Button>
         </>
       )}
-      <button
-        className="primary"
+      <Button
+        variant="primary"
         disabled={!changed || !draft.name.trim()}
         onClick={() => (harnessChanged ? confirm(true) : save())}
       >
         Save changes
-      </button>
+      </Button>
       {confirming && (
         <Sheet title="Switch harness?" close={() => confirm(false)}>
           <div className="pref-stack">
@@ -275,18 +276,18 @@ function SaveFooter({
               {agent.name} will continue from a summary. Visible history stays, and some context may be lost.
             </p>
             <div className="pref-actions">
-              <button className="quiet" onClick={() => confirm(false)}>
+              <Button variant="quiet" onClick={() => confirm(false)}>
                 Cancel
-              </button>
-              <button
-                className="primary"
+              </Button>
+              <Button
+                variant="primary"
                 onClick={() => {
                   confirm(false)
                   save()
                 }}
               >
                 Switch harness
-              </button>
+              </Button>
             </div>
           </div>
         </Sheet>

@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { ArrowsOutSimpleIcon, ArrowsInSimpleIcon } from '@phosphor-icons/react'
 import { markdownEditorTools } from './markdownEditorTools'
+import { Button } from '../ui/Button'
 
 export function MarkdownEditor({
   value,
@@ -47,10 +48,9 @@ export function MarkdownEditor({
       <div className="pref-tools" role="group" aria-label="Markdown formatting">
         {!raw &&
           tools.map(([name, Icon, kind, action]) => (
-            <button
+            <Button
               key={name}
-              className="tool"
-              type="button"
+              variant="tool"
               title={name}
               aria-label={name}
               aria-pressed={editor.isActive(
@@ -61,27 +61,25 @@ export function MarkdownEditor({
               onClick={action}
             >
               <Icon size={16} />
-            </button>
+            </Button>
           ))}
         <span className="spacer" />
-        <button
-          type="button"
-          className="quiet"
+        <Button
+          variant="quiet"
           onClick={() => {
             if (raw) editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
             setRaw(!raw)
           }}
         >
           {raw ? 'Visual' : 'Markdown'}
-        </button>
-        <button
-          className="tool"
-          type="button"
+        </Button>
+        <Button
+          variant="tool"
           aria-label={large ? 'Collapse editor' : 'Expand editor'}
           onClick={() => expand(!large)}
         >
           {large ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
-        </button>
+        </Button>
       </div>
       {raw ? (
         <textarea

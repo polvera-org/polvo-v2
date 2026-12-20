@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
 import type { Agent } from './model'
+import { Button } from '../ui/Button'
 
 const RichEditor = lazy(() => import('./MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })))
 export function MarkdownEditor(props: ComponentProps<typeof RichEditor>) {
@@ -44,9 +45,9 @@ export function Sheet({
       <div>
         <header>
           <h2>{title}</h2>
-          <button type="button" aria-label="Close" className="tool" onClick={close}>
+          <Button aria-label="Close" variant="tool" onClick={close}>
             <XIcon />
-          </button>
+          </Button>
         </header>
         {children}
       </div>
@@ -67,17 +68,17 @@ export function Actions({
 }) {
   return (
     <footer className="pref-actions">
-      <button className="quiet" type="button" onClick={cancel}>
+      <Button variant="quiet" onClick={cancel}>
         Cancel
-      </button>
-      <button
-        className="primary"
+      </Button>
+      <Button
+        variant="primary"
         disabled={disabled}
         type={onSave ? 'button' : 'submit'}
         onClick={onSave}
       >
         {label}
-      </button>
+      </Button>
     </footer>
   )
 }
@@ -108,8 +109,7 @@ export function AgentAccess({
       <strong>Assigned agents</strong>
       <div className="agent-picks">
         {agents.map((a) => (
-          <button
-            type="button"
+          <Button
             key={a.id}
             aria-pressed={ids.includes(a.id)}
             className={ids.includes(a.id) ? 'chosen' : ''}
@@ -118,7 +118,7 @@ export function AgentAccess({
             <Avatar agent={a} size={23} />
             {a.name}
             {ids.includes(a.id) && <CheckIcon />}
-          </button>
+          </Button>
         ))}
       </div>
     </div>

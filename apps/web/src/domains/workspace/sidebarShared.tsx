@@ -2,6 +2,7 @@ import { useId, useRef, type DragEvent, type ReactNode } from 'react'
 import { PlusIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { type Agent, type Item } from '../../shared/model'
 import './sidebar.css'
+import { Button } from '../../ui/Button'
 
 export function draggable(item: Item) {
   return {
@@ -22,9 +23,9 @@ export function RailButton({
   children: ReactNode
 }) {
   return (
-    <button className="tool" aria-label={title} title={title} onClick={click}>
+    <Button variant="tool" aria-label={title} title={title} onClick={click}>
       {children}
-    </button>
+    </Button>
   )
 }
 export function age(updated: number) {
@@ -63,8 +64,8 @@ export function AgentMenu({ name, create, edit }: { name: string; create: () => 
   const menu = useRef<HTMLDivElement>(null)
   return (
     <>
-      <button
-        className="tool agent-more"
+      <Button
+        variant="tool" className="agent-more"
         aria-label={`Actions for ${name}`}
         popoverTarget={id}
         onClick={(event) => {
@@ -75,9 +76,9 @@ export function AgentMenu({ name, create, edit }: { name: string; create: () => 
         }}
       >
         <DotsThreeIcon size={20} weight="bold" />
-      </button>
+      </Button>
       <div ref={menu} id={id} popover="auto" className="agent-menu" aria-label={`${name} actions`}>
-        <button
+        <Button
           onClick={() => {
             menu.current?.hidePopover()
             create()
@@ -85,8 +86,8 @@ export function AgentMenu({ name, create, edit }: { name: string; create: () => 
         >
           <PlusIcon />
           Create new chat
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={() => {
             menu.current?.hidePopover()
             edit()
@@ -94,7 +95,7 @@ export function AgentMenu({ name, create, edit }: { name: string; create: () => 
         >
           <PencilSimpleIcon />
           <span>Edit {name}</span>
-        </button>
+        </Button>
       </div>
     </>
   )

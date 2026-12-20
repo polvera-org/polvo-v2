@@ -5,6 +5,7 @@ import { BackendContext } from '../domains/backend/BackendProvider'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
 import { newFilePath } from './newFilePath'
+import { Button } from '../ui/Button'
 
 export type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
 
@@ -80,9 +81,9 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
     >
       <header>
         <h3>{modal}</h3>
-        <button type="button" aria-label="Close" onClick={close}>
+        <Button aria-label="Close" onClick={close}>
           <XIcon size={18} />
-        </button>
+        </Button>
       </header>
       {modal === 'Add space' && (
         <input
@@ -106,10 +107,10 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
       {modal === 'Find anything' && (
         <div className="hits">
           {hits.map((h) => (
-            <button type="button" key={h.id} onClick={(e) => open({ kind: h.kind, id: h.id }, e.shiftKey)}>
+            <Button key={h.id} onClick={(e) => open({ kind: h.kind, id: h.id }, e.shiftKey)}>
               {h.agent ? <Avatar agent={h.agent} size={24} /> : <FileTextIcon size={19} />}
               {h.label}
-            </button>
+            </Button>
           ))}
           {!hits.length && <p>No results</p>}
         </div>
@@ -117,25 +118,25 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
       {modal === 'Add space' && (
         <>
           <p>Create a new folder or open an existing Polvo space.</p>
-          <button className="primary" disabled={!folder.trim()}>
+          <Button type="submit" variant="primary" disabled={!folder.trim()}>
             Create or open
-          </button>
+          </Button>
         </>
       )}
       {modal === 'New file' && (
         <>
           <p>{clean && !file.valid ? 'Choose a unique file path.' : file.path}</p>
-          <button className="primary" disabled={!file.valid}>
+          <Button type="submit" variant="primary" disabled={!file.valid}>
             Create
-          </button>
+          </Button>
         </>
       )}
       {modal === 'New agent' && (
         <>
           <p>You can customize this agent in Settings.</p>
-          <button className="primary" disabled={!clean}>
+          <Button type="submit" variant="primary" disabled={!clean}>
             Create
-          </button>
+          </Button>
         </>
       )}
     </form>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { cancelPlanRun, retryPlanNode } from '../../api'
 import { usePlanRunsContext } from './PlanRunsProvider'
+import { Button } from '../../ui/Button'
 
 export function PlanStopButton({
   runId,
@@ -15,9 +16,8 @@ export function PlanStopButton({
   if (!live || !spaceId || !runId || status !== 'running') return null
   return (
     <>
-      <button
-        type="button"
-        className="quiet"
+      <Button
+        variant="quiet"
         disabled={busy}
         onClick={() => {
           setBusy(true)
@@ -29,7 +29,7 @@ export function PlanStopButton({
         }}
       >
         Stop plan
-      </button>
+      </Button>
       {error && <p role="alert">{error}</p>}
     </>
   )
@@ -54,8 +54,7 @@ export function PlanRetryButton({
   if (!live || !spaceId || !runId || !nodeId || !failed || runStatus === 'cancelled') return null
   return (
     <>
-      <button
-        type="button"
+      <Button
         disabled={busy}
         onClick={() => {
           setBusy(true)
@@ -67,7 +66,7 @@ export function PlanRetryButton({
         }}
       >
         Retry step
-      </button>
+      </Button>
       {error && <p role="alert">{error}</p>}
     </>
   )

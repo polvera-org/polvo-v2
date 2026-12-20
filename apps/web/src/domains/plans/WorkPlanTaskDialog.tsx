@@ -4,6 +4,7 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { Avatar } from '../../shared/Avatar'
 import { PlanRetryButton } from './PlanRunActions'
 import { WorkPlanIndicator } from './WorkPlanIndicator'
+import { Button } from '../../ui/Button'
 
 export function WorkPlanTaskDialog({
   dialog,
@@ -41,9 +42,9 @@ export function WorkPlanTaskDialog({
       <form method="dialog">
         <header>
           <strong>{current?.title}</strong>
-          <button className="tool" aria-label="Close task">
+          <Button type="submit" variant="tool" aria-label="Close task">
             <XIcon />
-          </button>
+          </Button>
         </header>
         {current && (
           <TaskDetails
@@ -103,10 +104,10 @@ function TaskDetails({
           {selected.depends_on.map((id) => {
             const dep = tasks.find((t) => t.id === id)!
             return (
-              <button type="button" key={id} data-state={dep.state} onClick={() => onSelect(dep)}>
+              <Button key={id} data-state={dep.state} onClick={() => onSelect(dep)}>
                 <WorkPlanIndicator state={dep.state} />
                 {dep.title}
-              </button>
+              </Button>
             )
           })}
         </div>
@@ -120,8 +121,7 @@ function TaskDetails({
           runStatus={status}
         />
         {artifact && (
-          <button
-            type="button"
+          <Button
             onClick={() => {
               close()
               open({ kind: 'file', id: artifact.path }, false, true)
@@ -129,10 +129,9 @@ function TaskDetails({
           >
             <FileTextIcon size={14} />
             {artifact.path.split('/').at(-1)}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
+        <Button
           onClick={() => {
             close()
             open(
@@ -146,7 +145,7 @@ function TaskDetails({
         >
           <ChatCircleIcon size={15} />
           {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
-        </button>
+        </Button>
       </footer>
     </>
   )
