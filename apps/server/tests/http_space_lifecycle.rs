@@ -8,7 +8,7 @@ use polvo::types::{
     FileReadResponse, GitHistoryResponse, RevisionConflictEnvelope, SpaceDetailResponse,
     WikiLinksResponse, WikiSearchResponse,
 };
-use support::Server;
+use support::{Fixture, Server};
 use tempfile::TempDir;
 
 #[test]
@@ -212,4 +212,41 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     assert_eq!(moved.id, space1_id);
     assert!(!moved.is_clone);
     assert!(moved.projects[0].bound);
+}
+
+#[tokio::test]
+async fn the_owner_turns_the_network_of_a_space_off() {
+    let fx = Fixture::new(0);
+    let uri = format!("/api/v1/spaces/{}", fx.space_id);
+    let yaml = fx.space_dir.join("space.yaml");
+
+    // A space from before the setting has no `network` line.
+    let old = std::fs::read_to_string(&yaml)
+        .unwrap()
+        .replace("network: true\n", "");
+    assert!(!old.contains("network"));
+    std::fs::write(&yaml, old).unwrap();
+    let (_, detail) = fx.http("GET", &uri, None).await;
+    assert_eq!(detail["network"], true);
+
+    let (status, detail) = fx
+        .http("PATCH", &uri, Some(serde_json::json!({ "network": false })))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["network"], false);
+    assert!(
+        std::fs::read_to_string(&yaml)
+            .unwrap()
+            .contains("network: false")
+    );
+
+    // Another setting leaves it alone.
+    let (_, detail) = fx
+        .http(
+            "PATCH",
+            &uri,
+            Some(serde_json::json!({ "name": "Renamed" })),
+        )
+        .await;
+    assert_eq!(detail["network"], false);
 }

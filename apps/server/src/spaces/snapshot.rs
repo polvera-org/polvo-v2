@@ -21,6 +21,7 @@ pub struct LaunchSnapshot {
     /// Every agent of the space, this one included.
     pub team: Vec<AgentDetail>,
     pub is_main_agent: bool,
+    pub network: bool,
     pub wiki_dir: PathBuf,
     pub memory_md: PathBuf,
     pub memory_dir: PathBuf,
@@ -122,6 +123,7 @@ pub fn build_launch_snapshot(
         agent,
         team: loaded.agents,
         is_main_agent,
+        network: loaded.space_yaml.network,
         wiki_dir: std::fs::canonicalize(&wiki_dir).unwrap_or(wiki_dir),
         memory_md,
         memory_dir,

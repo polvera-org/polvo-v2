@@ -138,6 +138,8 @@ pub struct SpaceDetailResponse {
     pub name: String,
     pub main_agent_id: AgentId,
     pub default_model: String,
+    /// Whether the sandboxes of this space reach the network.
+    pub network: bool,
     pub is_clone: bool,
     pub agents: Vec<AgentDetail>,
     pub threads: Vec<ThreadInfo>,
@@ -181,6 +183,8 @@ pub struct UpdateSpaceRequest {
     pub main_agent_id: Option<AgentId>,
     #[serde(default)]
     pub default_model: Option<String>,
+    #[serde(default)]
+    pub network: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

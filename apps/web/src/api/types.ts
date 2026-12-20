@@ -353,6 +353,8 @@ export interface SpaceDetailResponse {
   name: string
   main_agent_id: string
   default_model: string
+  /** Whether the sandboxes of this space reach the network. */
+  network: boolean
   is_clone: boolean
   agents: AgentDetail[]
   threads: ThreadInfo[]

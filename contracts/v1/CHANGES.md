@@ -12,7 +12,8 @@
 
 - `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`).
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
-- `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, or atomically promote `main_agent_id`.
+- `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
+- `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
 - `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
 - `POST /api/v1/spaces/{space_id}/agents` — stage and publish a new agent directory (`agent.yaml`, `SOUL.md`, `MEMORY.md`).
 - `PATCH /api/v1/spaces/{space_id}/agents/{agent_id}` — update agent config / SOUL with revision check and Git checkpoint.

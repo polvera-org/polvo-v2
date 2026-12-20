@@ -166,6 +166,7 @@ pub(super) fn build_space_detail(
         name: loaded.space_yaml.title,
         main_agent_id: loaded.space_yaml.main_agent,
         default_model: loaded.space_yaml.default_model,
+        network: loaded.space_yaml.network,
         is_clone,
         agents,
         memberships,

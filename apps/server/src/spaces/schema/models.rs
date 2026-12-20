@@ -18,6 +18,9 @@ pub struct SpaceYaml {
     pub main_agent: AgentId,
     #[serde(default = "default_model")]
     pub default_model: String,
+    /// Whether the sandboxes of this space reach the network.
+    #[serde(default = "default_true")]
+    pub network: bool,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }

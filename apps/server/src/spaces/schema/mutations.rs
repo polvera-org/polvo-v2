@@ -25,12 +25,13 @@ pub fn promote_main_agent(root: &Path, new_main_id: &AgentId) -> Result<SpaceYam
     Ok(sy)
 }
 
-/// Update space title or default_model in `space.yaml`, preserving extra fields.
+/// Update the space settings in `space.yaml`, preserving extra fields.
 pub fn update_space_yaml(
     root: &Path,
     title: Option<&str>,
     default_model: Option<&str>,
     main_agent_id: Option<&AgentId>,
+    network: Option<bool>,
 ) -> Result<SpaceYaml> {
     if let Some(new_main) = main_agent_id {
         let target_yaml = root
@@ -56,6 +57,9 @@ pub fn update_space_yaml(
     }
     if let Some(new_main) = main_agent_id {
         sy.main_agent = new_main.clone();
+    }
+    if let Some(network) = network {
+        sy.network = network;
     }
     atomic_write(&space_yaml_path, serde_yaml::to_string(&sy)?.as_bytes())?;
     Ok(sy)

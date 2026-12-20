@@ -42,6 +42,8 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
                     .to_string(),
                 main_agent: "polvo".into(),
                 default_model: DEFAULT_SPACE_MODEL.to_string(),
+                // The unreadable file may say `network: false`.
+                network: false,
                 extra: BTreeMap::new(),
             }
         }

@@ -76,6 +76,7 @@ pub async fn update_space_handler(
             req.name.as_deref(),
             req.default_model.as_deref(),
             req.main_agent_id.as_ref(),
+            req.network,
         )
         .map_err(|e| ApiError::fixable("invalid_space_update", e))?;
         let _ = state.storage.update_space_meta(
