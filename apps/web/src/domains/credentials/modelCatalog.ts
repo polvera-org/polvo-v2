@@ -66,13 +66,6 @@ export function labelForModel(model: string) {
   return labelled.find((item) => item.id === model)?.label ?? model
 }
 
-export function defaultModelForHarness(harness?: string) {
-  const kind = normalizeHarness(harness)
-  if (kind === 'claude') return CLAUDE_DEFAULT_MODEL
-  if (kind === 'antigravity') return ANTIGRAVITY_DEFAULT_MODEL
-  return 'subq-savant-latest'
-}
-
 export function resolveDefaultModel(model: string, accounts: Account[]): Selection {
   const match =
     accounts.find(

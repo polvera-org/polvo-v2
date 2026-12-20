@@ -23,29 +23,6 @@ function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   }, [doc, live, runs])
 }
 
-export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: string) => void }) {
-  const plan = usePlanFlow(doc)
-  const flow = plan && 'tasks' in plan ? plan : null
-  const value = flow ? flowPercent(flow) : 0
-  return (
-    <div className="plan-attachment" title={doc.path}>
-      <GraphIcon className="plan-symbol" size={34} />
-      <div className="plan-caption">
-        <strong>{flow?.title ?? doc.path.split('/').at(-1)}</strong>
-        <small>
-          {flow
-            ? `${flow.tasks.length} tasks · ${new Set(flow.tasks.map((t) => t.agent)).size} agents · ${value}%`
-            : 'Check plan format'}
-        </small>
-      </div>
-      <Button onClick={() => preview(doc.path)}>
-        View plan <ArrowUpRightIcon size={14} />
-      </Button>
-      {flow && <Progress value={value} />}
-    </div>
-  )
-}
-
 export function PlanRunAttachment({
   snapshot,
   preview,

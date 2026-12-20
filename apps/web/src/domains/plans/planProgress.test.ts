@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { PlanRunSnapshot } from '../../api/planTypes'
 import type { Flow } from './flow'
 import {
-  applySnapshotToFlow,
   flowFromSnapshot,
   flowPercent,
   snapshotPercent,
@@ -89,32 +88,14 @@ describe('plan snapshot mapping', () => {
     )
   })
 
-  it('joins progress by source path, revision and step id rather than titles', () => {
-    const mapped = applySnapshotToFlow(
-      flow,
-      snapshot(),
-      'projects/Atlas/plans/launch.plan',
-      'rev-a',
-    )
+  it('takes step states, threads and run status from the snapshot', () => {
+    const mapped = flowFromSnapshot(snapshot())
     expect(mapped.tasks.map((t) => t.state)).toEqual(['Done', 'Running'])
     expect(mapped.tasks.map((t) => t.thread)).toEqual(['thread_scope', 'thread_build'])
     expect(mapped.runId).toBe('plan_1')
     expect(mapped.status).toBe('running')
     expect(flowPercent(mapped)).toBe(50)
     expect(snapshotPercent(snapshot())).toBe(50)
-  })
-
-  it('keeps the live run graph even if the file revision moved', () => {
-    expect(
-      applySnapshotToFlow(flow, snapshot(), 'projects/Atlas/plans/launch.plan', 'rev-b').tasks.map(
-        (t) => t.state,
-      ),
-    ).toEqual(['Done', 'Running'])
-    expect(
-      applySnapshotToFlow(flow, snapshot(), 'projects/Other/plans/launch.plan', 'rev-a').tasks.map(
-        (t) => t.state,
-      ),
-    ).toEqual(['Waiting', 'Waiting'])
   })
 
   it('keeps revision reasons from the live snapshot', () => {
@@ -156,13 +137,5 @@ describe('plan snapshot mapping', () => {
     expect(mapped.graphRevision).toBe(2)
     expect(mapped.tasks.map((t) => t.id)).toEqual(['scope', 'build', 'diagnose'])
     expect(mapped.tasks.find((t) => t.id === 'diagnose')?.rank).toBe(1)
-  })
-
-  it('overlays by path when the file revision is not loaded yet', () => {
-    expect(
-      applySnapshotToFlow(flow, snapshot(), 'projects/Atlas/plans/launch.plan').tasks.map(
-        (t) => t.state,
-      ),
-    ).toEqual(['Done', 'Running'])
   })
 })

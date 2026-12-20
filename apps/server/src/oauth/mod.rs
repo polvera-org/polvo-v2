@@ -18,7 +18,6 @@ use crate::broker::SecretStore;
 use crate::storage::Storage;
 
 pub const OAUTH_PROVIDERS: &[&str] = &["chatgpt_siwc", "claude", "antigravity"];
-pub const HARNESS_PROVIDERS: &[&str] = &["claude", "antigravity"];
 
 #[derive(Clone)]
 pub struct OAuthHub {

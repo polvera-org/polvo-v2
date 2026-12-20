@@ -168,7 +168,6 @@ export interface CancelCommand {
   request_id: string
 }
 
-export type CommandRequest = SendCommand | CancelCommand
 
 export interface SendAck {
   v: number

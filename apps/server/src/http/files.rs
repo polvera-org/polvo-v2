@@ -28,14 +28,17 @@ pub async fn list_files_handler(
     space: Space,
     Query(query): Query<FileListQuery>,
 ) -> ApiResult<FileListResponse> {
-    let bindings = state.storage.project_folders(&space.id);
-    let entries = list_files(&space.root, &bindings, query.root.as_deref())?;
-    Ok(Json(FileListResponse {
-        v: API_VERSION,
-        space_id: space.id,
-        root: query.root,
-        entries,
-    }))
+    blocking(move || {
+        let bindings = state.storage.project_folders(&space.id);
+        let entries = list_files(&space.root, &bindings, query.root.as_deref())?;
+        Ok(Json(FileListResponse {
+            v: API_VERSION,
+            space_id: space.id,
+            root: query.root,
+            entries,
+        }))
+    })
+    .await
 }
 
 pub async fn read_file_handler(
@@ -43,9 +46,12 @@ pub async fn read_file_handler(
     space: Space,
     Query(query): Query<FilePathQuery>,
 ) -> ApiResult<FileReadResponse> {
-    let bindings = state.storage.project_folders(&space.id);
-    let file = read_file(&space.id, &space.root, &bindings, &query.root, &query.path)?;
-    Ok(Json(file))
+    blocking(move || {
+        let bindings = state.storage.project_folders(&space.id);
+        let file = read_file(&space.id, &space.root, &bindings, &query.root, &query.path)?;
+        Ok(Json(file))
+    })
+    .await
 }
 
 pub async fn save_file_handler(

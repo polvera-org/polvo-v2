@@ -45,8 +45,13 @@ pub async fn wiki_rename_preview_handler(
         |path| normalize_wiki_rel(path).map_err(|e| ApiError::invalid("invalid_wiki_path", e));
     let from = normalize(&query.from)?;
     let to = normalize(&query.to)?;
-    let patches = preview_rename(&space.root.join("wiki"), &from, &to)
-        .map_err(|e| ApiError::failed("wiki_rename_preview_failed", e))?;
+    let wiki = space.root.join("wiki");
+    let (old, new) = (from.clone(), to.clone());
+    let patches = blocking(move || {
+        preview_rename(&wiki, &old, &new)
+            .map_err(|e| ApiError::failed("wiki_rename_preview_failed", e))
+    })
+    .await?;
     Ok(Json(WikiRenamePreviewResponse {
         v: API_VERSION,
         space_id: space.id,

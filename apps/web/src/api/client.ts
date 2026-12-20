@@ -272,16 +272,6 @@ export async function getSpaceHistory(spaceId: string): Promise<GitHistoryRespon
   })
 }
 
-export async function getProjectHistory(
-  spaceId: string,
-  projectId: string,
-): Promise<GitHistoryResponse> {
-  return requestJson<GitHistoryResponse>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/history`,
-    { method: 'GET' },
-  )
-}
-
 export async function listSpaceFiles(spaceId: string, root?: string): Promise<FileListResponse> {
   const qs = root ? `?root=${encodeURIComponent(root)}` : ''
   return requestJson<FileListResponse>(
@@ -376,13 +366,6 @@ export async function getWikiLinks(spaceId: string, path: string): Promise<WikiL
   return requestJson<WikiLinksResponse>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/links${qs}`,
     { method: 'GET' },
-  )
-}
-
-export async function reindexWiki(spaceId: string): Promise<WikiIndexSummary> {
-  return requestJson<WikiIndexSummary>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/reindex`,
-    { method: 'POST' },
   )
 }
 

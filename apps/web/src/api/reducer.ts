@@ -191,6 +191,3 @@ export function getActiveRun(state: ThreadState): RunRecord | undefined {
   return undefined
 }
 
-export function getLatestRun(state: ThreadState): RunRecord | undefined {
-  return state.runs.at(-1)
-}

@@ -27,10 +27,6 @@ export async function listProposals(
   return requestJson<ProposalListResponse>(proposalListPath(spaceId, query), { method: 'GET' })
 }
 
-export async function getProposal(spaceId: string, proposalId: string): Promise<ProposalRecord> {
-  return requestJson<ProposalRecord>(proposalPath(spaceId, proposalId), { method: 'GET' })
-}
-
 export async function applyProposal(
   spaceId: string,
   proposalId: string,

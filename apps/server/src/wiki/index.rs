@@ -33,11 +33,6 @@ impl WikiIndexManager {
         }
     }
 
-    pub fn with_prefer_qmd(mut self, prefer: bool) -> Self {
-        self.prefer_qmd = prefer;
-        self
-    }
-
     fn space_lock(&self, space_id: &SpaceId) -> Arc<Mutex<()>> {
         let mut map = self.locks.lock().expect("wiki locks poisoned");
         map.entry(space_id.clone())

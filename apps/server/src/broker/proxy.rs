@@ -167,11 +167,6 @@ impl CredentialBroker {
             .retain(|_, g| !(g.space_id == *space_id && g.alias == alias));
     }
 
-    /// Immediately revoke one specific handle.
-    pub async fn revoke_handle(&self, handle: &str) {
-        self.grants.write().await.remove(handle);
-    }
-
     async fn lookup_active(&self, handle: &str) -> Option<BrokerGrant> {
         let now = Instant::now();
         let map = self.grants.read().await;

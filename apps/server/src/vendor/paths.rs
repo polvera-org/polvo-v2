@@ -16,16 +16,6 @@ pub struct GuestPayload {
     pub root: PathBuf,
 }
 
-impl GuestPayload {
-    pub fn bin_dir(&self) -> PathBuf {
-        self.root.join("bin")
-    }
-
-    pub fn ready_marker(&self) -> PathBuf {
-        self.root.join("READY")
-    }
-}
-
 pub fn linux_arch() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "arm64",

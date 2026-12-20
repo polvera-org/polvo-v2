@@ -3,9 +3,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::protocol::{
-    encode_notification, encode_request, initialize_params, parse_frame, session_load_params,
-    session_new_params, session_prompt_params, session_set_mode_params, session_set_model_params,
-    text_from_update,
+    encode_request, initialize_params, parse_frame, session_load_params, session_new_params,
+    session_prompt_params, session_set_mode_params, session_set_model_params, text_from_update,
 };
 
 #[derive(Debug)]
@@ -74,21 +73,6 @@ where
         text,
         stop_reason,
     })
-}
-
-#[allow(dead_code)]
-pub async fn cancel_session<W: AsyncWriteExt + Unpin>(
-    stdin: &mut W,
-    session_id: &str,
-) -> Result<()> {
-    write_frame(
-        stdin,
-        &encode_notification(
-            "session/cancel",
-            serde_json::json!({ "sessionId": session_id }),
-        )?,
-    )
-    .await
 }
 
 async fn open_session<W, R>(
