@@ -80,6 +80,9 @@
   color: var(--text);
   font-weight: 600;
 }
+.pv-tool > span {
+  overflow-wrap: anywhere;
+}
 .pv-tool.pv-file {
   flex-wrap: wrap;
 }
@@ -93,7 +96,6 @@
 }
 .pv-file-detail {
   flex-basis: 100%;
-  overflow-wrap: anywhere;
 }
 .pv-run-outcome {
   display: inline-flex;

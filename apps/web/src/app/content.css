@@ -15,7 +15,7 @@
   outline-offset: 2px;
 }
 .pv-content .pv-context {
-  margin: 12px clamp(16px, 4cqw, 34px) 0;
+  margin-top: 12px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
@@ -26,7 +26,6 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.pv-content .pv-content-transcript,
 .pv-content .pv-suggestion {
   max-width: 340px;
   padding: 9px 12px;
@@ -54,6 +53,8 @@
   font-size: inherit;
   color: var(--accent);
 }
+.pv-content .pv-context,
+.pv-content .pv-content-transcript,
 .pv-content .pv-content-compose-area {
   width: min(100%, 786px);
   margin-inline: auto;
