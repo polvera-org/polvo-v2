@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { pair, startPolvo, type Polvo } from './polvo'
@@ -27,13 +28,14 @@ test.describe.serial('Live plan progress', () => {
   test.beforeAll(async () => {
     polvo = await startPolvo(4193, 250)
     spaceDir = join(polvo.dataDir, 'space')
-    projectDir = join(polvo.dataDir, 'launch-project')
+    projectDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-project-'))
     mkdirSync(join(projectDir, 'plans'), { recursive: true })
     writeFileSync(join(projectDir, 'plans/launch.plan'), PLAN_SOURCE)
   })
 
   test.afterAll(async () => {
     await polvo?.stop()
+    rmSync(projectDir, { recursive: true, force: true })
   })
 
   test('pairs, opens a Git space, dispatches a .plan, and shows snapshot progress', async ({
