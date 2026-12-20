@@ -381,7 +381,6 @@ pub trait PolvoStore:
     + UsageStore
     + ProposalStore
     + crate::storage::PlanStore
-    + crate::storage::GitStore
     + Send
     + Sync
 {

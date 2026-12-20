@@ -17,7 +17,7 @@ use polvo::storage::Storage;
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
 use tokio::net::TcpListener;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -158,11 +158,10 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
             "marked previously claimed plan attempts as interrupted (server_restarted)"
         );
     }
-    let interrupted_git = polvo::git::reconcile_interrupted_git(&storage)?;
-    if interrupted_git > 0 {
-        info!(
-            count = interrupted_git,
-            "released Git writer leases interrupted by server restart"
+    for path in polvo::spaces::leftover_checkouts::find_leftover_checkouts(&storage) {
+        warn!(
+            path = %path.display(),
+            "found a working copy left by an earlier version; it may hold unmerged commits on a polvo/... branch. Polvo will not merge or delete it"
         );
     }
 

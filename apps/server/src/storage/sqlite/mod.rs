@@ -1,5 +1,4 @@
 mod credentials;
-mod git;
 mod messages;
 mod plans;
 mod plans_claim;
