@@ -4,7 +4,7 @@ use axum::extract::{FromRequestParts, RawPathParams};
 use axum::http::request::Parts;
 
 use crate::http::{ApiError, AppState};
-use crate::spaces::git::read_git_history;
+use crate::spaces::git::current_branch;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::{
     API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
@@ -60,7 +60,6 @@ pub(super) fn find_space(state: &AppState, space_id: &SpaceId) -> Result<SpaceRe
 }
 
 fn resolve_project_bindings(
-    space_id: &SpaceId,
     projects_yaml: &[crate::spaces::schema::ProjectYaml],
     bindings: Vec<ProjectBinding>,
 ) -> (Vec<ProjectBindingInfo>, Vec<String>) {
@@ -70,13 +69,6 @@ fn resolve_project_bindings(
         if let Some(binding) = bindings.iter().find(|b| b.project_id == py.id) {
             let p = PathBuf::from(&binding.local_path);
             let exists = p.is_dir();
-            let (branch, dirty_count) = if exists {
-                read_git_history(&p, space_id, Some(&py.id), &binding.kind, 1)
-                    .map(|h| (Some(h.branch), h.dirty_count))
-                    .unwrap_or((None, 0))
-            } else {
-                (None, 0)
-            };
             let hint = if !exists {
                 let h = format!(
                     "Project '{}' path is missing on this machine; re-attach it in Settings -> Space.",
@@ -94,8 +86,7 @@ fn resolve_project_bindings(
                 remote_url: py.remote_url.clone(),
                 bound: exists,
                 kind: binding.kind.clone(),
-                branch,
-                dirty_count,
+                branch: exists.then(|| current_branch(&p)),
                 missing_hint: hint,
             });
         } else {
@@ -112,7 +103,6 @@ fn resolve_project_bindings(
                 bound: false,
                 kind: "unbound".to_string(),
                 branch: None,
-                dirty_count: 0,
                 missing_hint: Some(hint),
             });
         }
@@ -145,8 +135,7 @@ pub(super) fn build_space_detail(
         .storage
         .list_project_bindings(space_id)
         .unwrap_or_default();
-    let (projects, missing_bindings) =
-        resolve_project_bindings(space_id, &loaded.projects, bindings);
+    let (projects, missing_bindings) = resolve_project_bindings(&loaded.projects, bindings);
 
     let wiki_index = state
         .wiki_index

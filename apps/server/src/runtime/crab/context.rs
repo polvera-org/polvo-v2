@@ -76,7 +76,8 @@ async fn prepare_space(
         .unwrap_or_default();
     let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.alias.clone()).collect();
 
-    // Without readable settings, the owner may have turned the network off.
+    // Without readable settings, the owner may have turned the network off, and the folder to fall
+    // back to is the space itself with its Git config. So the agent gets only its home.
     out.env.network = false;
     let Ok(snap) = build_launch_snapshot(
         &root,
@@ -85,7 +86,6 @@ async fn prepare_space(
         &bindings,
         &bound_aliases,
     ) else {
-        add_fallback_mounts(&mut out.env, req);
         return out;
     };
 

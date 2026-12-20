@@ -88,7 +88,6 @@ pub struct ProjectBindingInfo {
     pub kind: String, // "git_repo" | "ordinary_folder" | "subfolder" | "unbound"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    pub dirty_count: usize,
     pub missing_hint: Option<String>,
 }
 
@@ -109,7 +108,9 @@ pub struct GitHistoryResponse {
     pub project_id: Option<String>,
     pub kind: String, // "space" | "git_repo" | "ordinary_folder" | "subfolder"
     pub branch: String,
-    pub dirty_count: usize,
+    /// Only in the history of the space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirty_count: Option<usize>,
     pub ahead: usize,
     pub behind: usize,
     pub has_remote: bool,

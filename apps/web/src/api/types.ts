@@ -311,7 +311,6 @@ export interface ProjectBindingInfo {
   bound: boolean
   kind: string
   branch?: string
-  dirty_count: number
   missing_hint?: string
 }
 
@@ -329,7 +328,8 @@ export interface GitHistoryResponse {
   project_id?: string
   kind: string
   branch: string
-  dirty_count: number
+  /** Only in the history of the space. */
+  dirty_count?: number
   ahead: number
   behind: number
   has_remote: boolean

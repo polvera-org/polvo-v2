@@ -1,0 +1,264 @@
+//! Agents can write a project's `.git/config` and the files of the wiki. Nothing they put there may
+//! start a program when Polvo runs Git on the host.
+
+mod support;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use http::StatusCode;
+use polvo::runtime::TurnRequest;
+use polvo::spaces::git::{git_run, initialize_ordinary_folder_history, read_git_history};
+use polvo::types::GitHistoryResponse;
+use polvo::wiki::commit_wiki_changes;
+use serde_json::json;
+use support::Fixture;
+use tempfile::TempDir;
+
+/// A script that leaves a mark when it runs.
+struct Program {
+    path: PathBuf,
+    mark: PathBuf,
+}
+
+impl Program {
+    fn new(dir: &Path) -> Self {
+        let (path, mark) = (dir.join("program.sh"), dir.join("program-ran"));
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { path, mark }
+    }
+
+    fn assert_never_ran(&self) {
+        let runs = std::fs::read_to_string(&self.mark).unwrap_or_default();
+        assert_eq!(runs, "", "an agent's program ran on the host");
+    }
+
+    /// Proves that the repository would run the program: `git status` in it does.
+    fn assert_runs_in(&self, repo: &Path) {
+        let _ = git_run(repo, &["status"]);
+        std::fs::remove_file(&self.mark).expect("git status runs the program");
+    }
+
+    fn set(&self, repo: &Path, key: &str) {
+        git_run(repo, &["config", key, &self.path.to_string_lossy()]).unwrap();
+    }
+}
+
+fn commit_all(repo: &Path, message: &str) {
+    git_run(repo, &["add", "-A"]).unwrap();
+    let who = ["-c", "user.name=a", "-c", "user.email=a@a"];
+    git_run(repo, &[&who[..], &["commit", "-m", message]].concat()).unwrap();
+}
+
+fn repository(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    git_run(dir, &["init", "-b", "main"]).unwrap();
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    commit_all(dir, "First");
+    std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+    commit_all(dir, "Second");
+}
+
+/// Makes `git status` in `repo` run the program in two ways.
+fn booby_trap(repo: &Path, program: &Program) {
+    std::fs::write(repo.join(".gitattributes"), "* filter=agent\n").unwrap();
+    std::fs::write(repo.join("a.txt"), "six\n").unwrap();
+    for key in ["core.fsmonitor", "filter.agent.clean"] {
+        git_run(repo, &["config", "--unset-all", "core.fsmonitor"]).ok();
+        program.set(repo, key);
+        program.assert_runs_in(repo);
+    }
+    program.set(repo, "core.fsmonitor");
+}
+
+async fn attach(fx: &Fixture, dir: &Path) -> (StatusCode, serde_json::Value) {
+    let uri = format!("/api/v1/spaces/{}/projects", fx.space_id);
+    let body = json!({ "local_path": dir, "alias": "app" });
+    fx.http("POST", &uri, Some(body)).await
+}
+
+async fn project_history(fx: &Fixture) -> GitHistoryResponse {
+    let uri = format!("/api/v1/spaces/{}/projects/app/history", fx.space_id);
+    let (status, body) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    serde_json::from_value(body).unwrap()
+}
+
+#[tokio::test]
+async fn a_project_with_fsmonitor_and_a_clean_filter_runs_no_program() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    booby_trap(&project, &program);
+
+    let (status, body) = attach(&fx, &project).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["projects"][0]["branch"], "main");
+    assert_eq!(project_history(&fx).await.commits.len(), 2);
+
+    program.assert_never_ran();
+}
+
+#[tokio::test]
+async fn a_signed_commit_in_a_project_does_not_run_its_gpg_program() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    let commit = git_run(&project, &["cat-file", "commit", "HEAD"]).unwrap();
+    let signed = commit.replacen(
+        "\n\n",
+        "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n",
+        1,
+    );
+    let file = fx.tmp.path().join("commit");
+    std::fs::write(&file, signed).unwrap();
+    let hash = ["hash-object", "-t", "commit", "-w", &file.to_string_lossy()];
+    let sha = git_run(&project, &hash).unwrap();
+    git_run(&project, &["update-ref", "HEAD", sha.trim()]).unwrap();
+    git_run(&project, &["config", "log.showSignature", "true"]).unwrap();
+    program.set(&project, "gpg.program");
+    let _ = git_run(&project, &["log"]);
+    std::fs::remove_file(&program.mark).expect("git log runs the program");
+
+    attach(&fx, &project).await;
+    assert_eq!(project_history(&fx).await.commits[0].summary, "Second");
+
+    program.assert_never_ran();
+}
+
+#[tokio::test]
+async fn a_project_without_its_last_commit_does_not_fetch_it() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    let last = git_run(&project, &["rev-parse", "HEAD"]).unwrap();
+    let (dir, name) = last.trim().split_at(2);
+    std::fs::remove_file(project.join(".git/objects").join(dir).join(name)).unwrap();
+    for (key, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", "."),
+    ] {
+        git_run(&project, &["config", key, value]).unwrap();
+    }
+    program.set(&project, "remote.origin.uploadpack");
+    let fetched = std::process::Command::new("git")
+        .current_dir(&project)
+        .args(["log"])
+        .output();
+    assert!(!fetched.unwrap().status.success());
+    std::fs::remove_file(&program.mark).expect("git log fetches, which runs the program");
+
+    attach(&fx, &project).await;
+    project_history(&fx).await;
+
+    program.assert_never_ran();
+}
+
+#[test]
+fn a_repository_in_the_wiki_runs_no_program_and_the_other_notes_are_saved() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let (space, wiki) = (&fx.space_dir, fx.space_dir.join("wiki"));
+    let save = || {
+        commit_wiki_changes(
+            &fx.services.wiki_index,
+            &fx.space_id,
+            space,
+            &"polvo".into(),
+        )
+        .unwrap();
+        read_git_history(space, &fx.space_id, None, "space", 5).unwrap();
+    };
+    let is_saved = |path: &str| !git_run(space, &["ls-files", path]).unwrap().is_empty();
+
+    let nested = wiki.join("clone");
+    repository(&nested);
+    booby_trap(&nested, &program);
+    std::fs::write(wiki.join("one.md"), "one\n").unwrap();
+    save();
+    program.assert_never_ran();
+    assert!(is_saved("wiki/one.md"));
+    assert!(!is_saved("wiki/clone"));
+
+    // A space may already track the repository, for example from an older version.
+    commit_all(space, "Track the clone");
+    assert!(is_saved("wiki/clone"));
+    std::fs::write(nested.join("a.txt"), "ten\n").unwrap();
+    std::fs::write(wiki.join("one.md"), "changed\n").unwrap();
+    std::fs::write(wiki.join("two.md"), "two\n").unwrap();
+    save();
+    program.assert_never_ran();
+    assert!(is_saved("wiki/two.md"));
+    assert_eq!(git_run(space, &["diff", "--", "wiki/one.md"]).unwrap(), "");
+
+    // The agent can also make a repository of the wiki itself.
+    git_run(&wiki, &["init", "-b", "main"]).unwrap();
+    program.set(&wiki, "core.fsmonitor");
+    program.set(&wiki, "filter.agent.clean");
+    std::fs::write(wiki.join(".gitattributes"), "* filter=agent\n").unwrap();
+    std::fs::write(wiki.join("three.md"), "three\n").unwrap();
+    save();
+    program.assert_never_ran();
+    assert!(is_saved("wiki/three.md"));
+}
+
+#[test]
+fn a_folder_that_holds_a_repository_gets_its_history_without_running_a_program() {
+    let tmp = TempDir::new().unwrap();
+    let program = Program::new(tmp.path());
+    let folder = tmp.path().join("folder");
+    repository(&folder.join("nested"));
+    booby_trap(&folder.join("nested"), &program);
+    std::fs::write(folder.join("note.md"), "note\n").unwrap();
+
+    assert!(
+        initialize_ordinary_folder_history(&folder)
+            .unwrap()
+            .is_some()
+    );
+
+    program.assert_never_ran();
+    let saved = git_run(&folder, &["ls-files"]).unwrap();
+    assert_eq!(saved, ".gitignore\nnote.md\n");
+}
+
+/// An agent can make the settings of a space unreadable.
+#[tokio::test]
+async fn an_agent_never_gets_the_folder_of_a_space_it_cannot_read() {
+    let fx = Fixture::new(0);
+    std::fs::write(fx.space_dir.join("space.yaml"), "id: [").unwrap();
+    let turn = TurnRequest {
+        space_id: fx.space_id.clone(),
+        agent_id: "polvo".into(),
+        project_dir: fx.space_dir.to_string_lossy().to_string(),
+        ..Default::default()
+    };
+
+    let prepared = fx.live_runtime().prepare_turn(&turn).await;
+
+    for mount in prepared.env.mounts {
+        assert!(!mount.host_path.starts_with(&fx.space_dir), "{mount:?}");
+    }
+}
+
+/// With such a project, agents could write the `.git/config` of the space itself.
+#[tokio::test]
+async fn a_folder_that_holds_a_space_cannot_be_a_project() {
+    let fx = Fixture::new(0);
+    git_run(fx.tmp.path(), &["init"]).unwrap();
+
+    for dir in [fx.tmp.path(), &fx.space_dir] {
+        let (status, body) = attach(&fx, dir).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+}
