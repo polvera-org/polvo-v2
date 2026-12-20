@@ -183,9 +183,22 @@ async fn handle_send_command(
             let ack = res.ack.clone();
             if !res.replayed {
                 state.hub.publish_many(&res.events).await;
-                if let Err(resp) = spawn_coordinated_send(state, space_id, thread_id, text, res) {
-                    return resp;
-                }
+                spawn_runtime_turn(
+                    state.storage.clone(),
+                    state.hub.clone(),
+                    state.runtime.clone(),
+                    TurnRequest {
+                        space_id: space_id.to_string(),
+                        agent_id: res.agent_id,
+                        thread_id,
+                        run_id: res.ack.run_id,
+                        text,
+                        native_session_id: res.native_session_id,
+                        project_dir: res.project_dir,
+                        readonly_dir: res.readonly_dir,
+                        ..Default::default()
+                    },
+                );
             }
             (StatusCode::OK, Json(ack)).into_response()
         }
@@ -222,57 +235,6 @@ async fn handle_send_command(
                 RetryPolicy::Safe,
             ),
         ),
-    }
-}
-
-fn spawn_coordinated_send(
-    state: &AppState,
-    space_id: &str,
-    thread_id: String,
-    text: String,
-    res: crate::storage::EnqueueSendResult,
-) -> std::result::Result<(), Response> {
-    match crate::git::prepare_turn_checkout(
-        &state.storage,
-        space_id,
-        "chat",
-        &res.ack.run_id,
-        &res.ack.run_id,
-        &res.project_dir,
-        &thread_id,
-        &res.agent_id,
-        &text,
-        res.native_session_id.as_deref(),
-        &res.readonly_dir,
-    ) {
-        Ok(prepared) if !prepared.deferred => {
-            spawn_runtime_turn(
-                state.storage.clone(),
-                state.hub.clone(),
-                state.runtime.clone(),
-                TurnRequest {
-                    space_id: space_id.to_string(),
-                    agent_id: res.agent_id,
-                    thread_id,
-                    run_id: res.ack.run_id,
-                    text,
-                    native_session_id: res.native_session_id,
-                    project_dir: prepared.project_dir,
-                    readonly_dir: res.readonly_dir,
-                    ..Default::default()
-                },
-            );
-            Ok(())
-        }
-        Ok(_) => Ok(()),
-        Err(_) => Err(error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new(
-                "internal_error",
-                "Failed to coordinate Git checkout for send",
-                RetryPolicy::Safe,
-            ),
-        )),
     }
 }
 
@@ -315,7 +277,6 @@ async fn handle_cancel_command(
         Ok(res) => {
             if !res.replayed {
                 state.runtime.cancel(run_id).await;
-                crate::git::drop_deferred_run(&state.storage, run_id);
             }
             (StatusCode::OK, Json(res.ack)).into_response()
         }

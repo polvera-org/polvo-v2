@@ -136,7 +136,7 @@ fn try_resume_one(
         Ok(enqueued) => {
             storage.store().mark_plan_notification_resumed(&note.id)?;
             if !enqueued.replayed {
-                spawn_parent_resume(storage, hub, runtime, note, thread_id, prompt, enqueued)?;
+                spawn_parent_resume(storage, hub, runtime, note, thread_id, prompt, enqueued);
             }
             Ok(ResumeAttempt::Done)
         }
@@ -157,40 +157,24 @@ fn spawn_parent_resume(
     thread_id: &str,
     prompt: String,
     enqueued: crate::storage::EnqueueSendResult,
-) -> Result<()> {
+) {
     publish_later(hub.clone(), enqueued.events);
-    let prepared = crate::git::prepare_turn_checkout(
-        storage,
-        &note.space_id,
-        "plan-resume",
-        &enqueued.ack.run_id,
-        &enqueued.ack.run_id,
-        &enqueued.project_dir,
-        thread_id,
-        &enqueued.agent_id,
-        &prompt,
-        enqueued.native_session_id.as_deref(),
-        &enqueued.readonly_dir,
-    )?;
-    if !prepared.deferred {
-        spawn_runtime_turn(
-            storage.clone(),
-            hub.clone(),
-            runtime,
-            TurnRequest {
-                space_id: note.space_id.clone(),
-                agent_id: enqueued.agent_id,
-                thread_id: thread_id.to_string(),
-                run_id: enqueued.ack.run_id,
-                text: prompt,
-                native_session_id: enqueued.native_session_id,
-                project_dir: prepared.project_dir,
-                readonly_dir: enqueued.readonly_dir,
-                ..Default::default()
-            },
-        );
-    }
-    Ok(())
+    spawn_runtime_turn(
+        storage.clone(),
+        hub.clone(),
+        runtime,
+        TurnRequest {
+            space_id: note.space_id.clone(),
+            agent_id: enqueued.agent_id,
+            thread_id: thread_id.to_string(),
+            run_id: enqueued.ack.run_id,
+            text: prompt,
+            native_session_id: enqueued.native_session_id,
+            project_dir: enqueued.project_dir,
+            readonly_dir: enqueued.readonly_dir,
+            ..Default::default()
+        },
+    );
 }
 
 fn publish_later(hub: EventHub, events: Vec<crate::types::EventEnvelope>) {
