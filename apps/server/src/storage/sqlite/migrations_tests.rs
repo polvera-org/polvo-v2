@@ -86,6 +86,41 @@ fn a_fresh_database_applies_every_migration_in_order() {
 }
 
 #[test]
+fn unused_tables_are_dropped_and_the_records_of_old_checkouts_stay() {
+    let conn = connect();
+    write_numbered_database(&conn, NUMBERED_MIGRATIONS.len());
+    conn.execute(
+        "INSERT INTO git_checkouts (id, lease_id, canonical_path, checkout_path, branch, base_commit, target_branch, owner_id, state, created_at)
+         VALUES ('c', 'l', '/p', '/p/copy', 'b', 'abc', 'main', 'o', 'active', 'now')",
+        [],
+    )
+    .unwrap();
+
+    apply_missing(&conn, MIGRATIONS).unwrap();
+
+    let tables: Vec<String> = schema(&conn)
+        .into_iter()
+        .filter(|(kind, _, _)| kind == "table")
+        .map(|(_, name, _)| name)
+        .collect();
+    for gone in [
+        "wiki_notes",
+        "wiki_links",
+        "wiki_index_state",
+        "git_checkpoints",
+    ] {
+        assert!(!tables.contains(&gone.to_string()), "{gone} is still there");
+    }
+    for kept in ["git_leases", "git_checkouts", "git_deferred"] {
+        assert!(tables.contains(&kept.to_string()), "{kept} is gone");
+    }
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM git_checkouts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+}
+
+#[test]
 fn every_numbered_version_upgrades_to_the_fresh_schema() {
     let expected = schema(&fresh());
     for version in 0..=NUMBERED_MIGRATIONS.len() {
