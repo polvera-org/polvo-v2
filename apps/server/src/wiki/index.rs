@@ -358,8 +358,9 @@ pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     if notes.is_empty() {
         return Ok("Wiki is currently empty.".to_string());
     }
-    let mut lines =
-        vec!["Shared wiki map (use wiki_search / wiki_read for full passages):".to_string()];
+    let mut lines = vec![
+        "Shared wiki map (use wiki_search, or read the files in /workspace/wiki):".to_string(),
+    ];
     for note in notes.iter().take(max_notes) {
         lines.push(format!("- wiki/{} — {}", note.path, note.title));
     }

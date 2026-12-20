@@ -178,7 +178,7 @@ impl AcpRuntime {
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
             system_prompt.push_str(
-                "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki, memory, proposals, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
+                "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki search, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
             );
         }
         let mcp_servers = tools

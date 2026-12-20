@@ -5,11 +5,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use polvo::broker::{CredentialBroker, SecretStore};
-use polvo::runtime::tools::execute_scoped_tool;
-use polvo::spaces::schema::{bootstrap_space, load_and_validate_space, stage_and_publish_agent};
-use polvo::types::CreateAgentRequest;
-use polvo::wiki::WikiIndexManager;
-use serde_json::json;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 
@@ -119,89 +114,4 @@ async fn credential_broker_injects_only_at_bound_origin_blocks_redirects_and_rev
         .await
         .unwrap();
     assert_eq!(revoked_resp.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[test]
-fn scoped_caller_tools_memory_direct_skill_self_assign_only_and_identity_refusal() {
-    let tmp = TempDir::new().unwrap();
-    let space_dir = tmp.path().join("space");
-    bootstrap_space(&space_dir, "Tools Space").unwrap();
-    let wiki_idx = WikiIndexManager::new(tmp.path().join("wiki-idx"));
-
-    // Add a sibling agent 'ada'
-    stage_and_publish_agent(
-        &space_dir,
-        "s1",
-        &CreateAgentRequest {
-            name: "Ada".to_string(),
-            role: Some("Engineer".to_string()),
-            color: None,
-            shape: None,
-            model: None,
-            soul: None,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-
-    // 1. Direct memory write succeeds
-    let mem_res = execute_scoped_tool(
-        "s1",
-        &space_dir,
-        "polvo",
-        &wiki_idx,
-        "write_memory",
-        &json!({ "path": "MEMORY.md", "content": "# Memory\nAlways run cargo test.\n" }),
-    );
-    assert!(!mem_res.is_error);
-    assert!(
-        std::fs::read_to_string(space_dir.join("agents/polvo/MEMORY.md"))
-            .unwrap()
-            .contains("Always run cargo test.")
-    );
-
-    // 2. Identity edits without storage cannot fake a live apply
-    let id_res = execute_scoped_tool(
-        "s1",
-        &space_dir,
-        "polvo",
-        &wiki_idx,
-        "edit_soul",
-        &json!({ "content": "hacked" }),
-    );
-    assert!(id_res.is_error);
-    let soul_before = std::fs::read_to_string(space_dir.join("agents/polvo/SOUL.md")).unwrap();
-    assert!(!soul_before.contains("hacked"));
-
-    // 3. Agent creates and self-assigns a new skill; sibling 'ada' does NOT get it; overwrite rejected
-    let sk_res = execute_scoped_tool(
-        "s1",
-        &space_dir,
-        "polvo",
-        &wiki_idx,
-        "create_skill",
-        &json!({
-            "name": "Rust Debugging",
-            "description": "Debug Rust tests cleanly",
-            "body": "# Rust Debugging\nUse --nocapture."
-        }),
-    );
-    assert!(!sk_res.is_error);
-
-    let loaded = load_and_validate_space(&space_dir, "s1").unwrap();
-    let polvo = loaded.agents.iter().find(|a| a.id == "polvo").unwrap();
-    let ada = loaded.agents.iter().find(|a| a.id == "ada").unwrap();
-    assert!(polvo.skills.contains(&"rust-debugging".to_string()));
-    assert!(!ada.skills.contains(&"rust-debugging".to_string()));
-
-    // Overwriting existing skill is rejected
-    let dup_res = execute_scoped_tool(
-        "s1",
-        &space_dir,
-        "polvo",
-        &wiki_idx,
-        "create_skill",
-        &json!({ "name": "Rust Debugging", "body": "overwrite attempt" }),
-    );
-    assert!(dup_res.is_error);
 }

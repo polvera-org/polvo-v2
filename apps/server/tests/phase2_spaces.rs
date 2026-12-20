@@ -267,6 +267,5 @@ fn launch_snapshot_reports_missing_bindings_and_allows_wiki_only() {
     let snap = build_launch_snapshot(&space_dir, "s1", "polvo", &bindings, &creds).unwrap();
     assert!(snap.missing_bindings.is_empty());
     assert!(snap.projects.is_empty());
-    assert_eq!(snap.skills.len(), 1);
-    assert_eq!(snap.skills[0].skill_id, "starter");
+    assert_eq!(snap.skills, ["starter"]);
 }

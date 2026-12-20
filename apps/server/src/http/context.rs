@@ -39,11 +39,7 @@ pub fn context_summary_for(
         harness: snap.agent.harness,
         soul_loaded: !snap.agent.soul.trim().is_empty(),
         memory_notes: count_markdown(&snap.memory_dir),
-        skills: snap
-            .skills
-            .into_iter()
-            .map(|skill| skill.skill_id)
-            .collect(),
+        skills: snap.skills,
         projects: snap
             .projects
             .into_iter()

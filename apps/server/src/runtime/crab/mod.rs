@@ -312,15 +312,8 @@ impl CrabRuntime {
             .sandbox(spawner)
             .session_store(self.store.clone());
 
-        if prepared.attach_caller_tools {
-            for def in context::polvo_caller_tool_defs() {
-                builder = builder.caller_tool(def);
-            }
-        }
-        if prepared.attach_team_tools {
-            for def in context::polvo_team_tool_defs() {
-                builder = builder.caller_tool(def);
-            }
+        for tool in prepared.tools {
+            builder = builder.caller_tool(tool);
         }
 
         let agent = builder

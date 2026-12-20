@@ -1,7 +1,7 @@
-//! Memory vs identity discrimination and durable identity proposals.
+//! What happens to the files an agent changed about itself.
 //!
-//! Memory (`MEMORY.md`, `memory/*.md`) writes publish immediately.
-//! Identity (`SOUL.md`, `agent.yaml`) edits become proposals until the owner Applies.
+//! Memory and skills are saved after the turn.
+//! Identity (`SOUL.md`, `agent.yaml`) edits become proposals until the owner applies them.
 
 mod apply;
 mod classify;
@@ -27,8 +27,11 @@ pub use create::{
     create_identity_proposal_ex, record_proposal_created,
 };
 pub use diff::unified_diff;
-pub use memory::{MemoryWriteOutcome, merge_unambiguous, write_memory_checked};
+pub use memory::merge_unambiguous;
 pub use memory_index::compact_memory_for_launch;
-pub use notices::{compose_notice_prompt, queue_proposal_notice, take_undelivered_notice_prompt};
+pub use notices::{
+    compose_notice_prompt, queue_proposal_notice, take_undelivered_notice_prompt,
+    unsaved_files_prompt,
+};
 pub use save_files::{TurnEnd, save_after_turn, save_working_copy};
 pub use workcopy::{WorkingCopy, save_leftover_copies, stage_working_copy};

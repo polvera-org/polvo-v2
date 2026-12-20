@@ -3,16 +3,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sandcrab_sdk::MountMode;
-use serde_json::json;
+use serde_json::Value;
 use tracing::warn;
 
 use crate::broker::build_git_credential_helper_script;
-use crate::proposals::{WorkingCopy, stage_working_copy};
+use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_wiki_launch_map, compose_space_system_prompt,
+    DEFAULT_SYSTEM_PROMPT, append_own_files, append_team, append_wiki_launch_map,
+    compose_space_system_prompt,
 };
 use crate::runtime::crab::{CrabRuntimeServices, sandbox};
+use crate::runtime::tools::tool_definitions;
 use crate::spaces::snapshot::build_launch_snapshot;
 
 pub struct PreparedSpaceTurn {
@@ -22,8 +24,7 @@ pub struct PreparedSpaceTurn {
     pub space_root: Option<PathBuf>,
     pub chosen_model: String,
     pub chosen_alias: Option<String>,
-    pub attach_caller_tools: bool,
-    pub attach_team_tools: bool,
+    pub tools: Vec<Value>,
     pub git_helper_dir: Option<PathBuf>,
     pub working_copy: Option<WorkingCopy>,
 }
@@ -40,8 +41,7 @@ pub async fn prepare_space_turn(
         space_root: None,
         chosen_model: default_model.to_string(),
         chosen_alias: None,
-        attach_caller_tools: false,
-        attach_team_tools: false,
+        tools: Vec::new(),
         git_helper_dir: None,
         working_copy: None,
     };
@@ -86,8 +86,7 @@ pub async fn prepare_space_turn(
     };
 
     out.space_root = Some(root.clone());
-    out.attach_caller_tools = true;
-    out.attach_team_tools = snap.is_main_agent;
+    out.tools = tool_definitions(snap.is_main_agent);
     if !snap.agent.model.trim().is_empty() {
         out.chosen_model = snap.agent.model.clone();
     }
@@ -102,6 +101,9 @@ pub async fn prepare_space_turn(
     let memory_index = crate::proposals::compact_memory_for_launch(&memory_text, &snap.memory_dir);
     out.system_prompt =
         compose_space_system_prompt(&snap.agent.soul, &memory_index, snap.is_main_agent);
+    if snap.is_main_agent {
+        append_team(&mut out.system_prompt, &snap.team);
+    }
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
     if let Ok(Some(notices)) =
         crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
@@ -172,15 +174,6 @@ fn mount_snapshot_dirs(
             }
         }
     }
-    for skill in &snap.skills {
-        if skill.host_dir.exists() {
-            out.mounts.push(sandbox::MountEntry {
-                host_path: skill.host_dir.clone(),
-                guest_path: PathBuf::from(format!("/workspace/skills/{}", skill.skill_id)),
-                mode: MountMode::ReadOnly,
-            });
-        }
-    }
     if snap.wiki_dir.is_dir() {
         out.mounts.push(sandbox::MountEntry {
             host_path: snap.wiki_dir.clone(),
@@ -213,6 +206,11 @@ fn stage_self_working_copy(
                 guest_path: PathBuf::from("/workspace/self"),
                 mode: MountMode::ReadWrite,
             });
+            let unsaved = unsaved_files_prompt(&svc.storage, &copy).unwrap_or_else(|err| {
+                warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
+                None
+            });
+            append_own_files(&mut out.system_prompt, unsaved.as_deref());
             out.working_copy = Some(copy);
         }
         Err(err) => {
@@ -310,182 +308,4 @@ async fn stage_space_git_helper(svc: &CrabRuntimeServices, req: &TurnRequest) ->
         let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700));
     }
     Some(helper_dir)
-}
-
-pub fn polvo_caller_tool_defs() -> Vec<serde_json::Value> {
-    vec![
-        json!({
-            "name": "write_memory",
-            "description": "Write or update the agent's own MEMORY.md or memory/<note>.md directly without approval.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": "MEMORY.md or memory/<name>.md" },
-                    "content": { "type": "string" },
-                    "expected_revision": { "type": "string", "description": "SHA-256 of the file you edited from" }
-                },
-                "required": ["content"]
-            }
-        }),
-        json!({
-            "name": "edit_soul",
-            "description": "Propose a change to SOUL.md. Does not apply until the owner accepts. Returns proposed with an ID.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "content": { "type": "string" },
-                    "reason": { "type": "string" }
-                },
-                "required": ["content"]
-            }
-        }),
-        json!({
-            "name": "edit_agent_config",
-            "description": "Propose a change to agent.yaml. Does not change live grants until Apply. Returns proposed with an ID.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "content": { "type": "string" },
-                    "reason": { "type": "string" }
-                },
-                "required": ["content"]
-            }
-        }),
-        json!({
-            "name": "propose_identity",
-            "description": "Propose one or more identity files (SOUL.md, agent.yaml) from a single intent.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "reason": { "type": "string" },
-                    "files": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "path": { "type": "string" },
-                                "content": { "type": "string" }
-                            },
-                            "required": ["path", "content"]
-                        }
-                    }
-                },
-                "required": ["files"]
-            }
-        }),
-        json!({
-            "name": "create_skill",
-            "description": "Create a new SKILL.md and self-assign it to this agent only (overwrites rejected).",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "name": { "type": "string" },
-                    "content": { "type": "string" }
-                },
-                "required": ["name", "content"]
-            }
-        }),
-        json!({
-            "name": "wiki_search",
-            "description": "Search the space's shared Markdown wiki.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string" },
-                    "limit": { "type": "integer" }
-                },
-                "required": ["query"]
-            }
-        }),
-        json!({
-            "name": "wiki_read",
-            "description": "Read a shared wiki note by relative path (e.g. index.md).",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" }
-                },
-                "required": ["path"]
-            }
-        }),
-    ]
-}
-
-pub fn polvo_team_tool_defs() -> Vec<serde_json::Value> {
-    vec![
-        json!({
-            "name": "list_agents",
-            "description": "Inspect existing agents, skills, projects and delegation edges before creating a specialist.",
-            "input_schema": {
-                "type": "object",
-                "properties": {}
-            }
-        }),
-        json!({
-            "name": "create_agent",
-            "description": "Create a specialist with a stable id, or return the existing agent unchanged. Main agent only. Does not overwrite SOUL/yaml or edit Polvo core settings.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string", "description": "Stable agent id; derived from name when omitted" },
-                    "name": { "type": "string" },
-                    "purpose": { "type": "string" },
-                    "role": { "type": "string" },
-                    "personality": { "type": "string" },
-                    "soul": { "type": "string" },
-                    "character_seed": { "type": "string" },
-                    "shape": { "type": "string" },
-                    "color": { "type": "string" },
-                    "model": { "type": "string" },
-                    "skills": { "type": "array", "items": { "type": "string" } },
-                    "projects": { "type": "array", "items": { "type": "string" } }
-                },
-                "required": ["name"]
-            }
-        }),
-        json!({
-            "name": "submit_plan",
-            "description": "Validate and dispatch a .plan file or inline nodes. Returns durable handles immediately. Main agent only. Does not wait for child answers.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "operation_id": { "type": "string" },
-                    "source_path": { "type": "string" },
-                    "source": { "type": "string" },
-                    "goal": { "type": "string" },
-                    "nodes": { "type": "array" }
-                }
-            }
-        }),
-        json!({
-            "name": "delegate_task",
-            "description": "Dispatch a one-node plan to a teammate. Returns a durable handle immediately. Main agent only.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "operation_id": { "type": "string" },
-                    "agent": { "type": "string" },
-                    "task": { "type": "string" },
-                    "artifact": { "type": "string" }
-                },
-                "required": ["agent", "task"]
-            }
-        }),
-        json!({
-            "name": "revise_plan",
-            "description": "Replace a live plan graph. Requires operation_id, graph_revision, reason, and the full desired nodes. Main agent only. Returns the snapshot immediately.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "plan_run_id": { "type": "string" },
-                    "operation_id": { "type": "string" },
-                    "graph_revision": { "type": "integer" },
-                    "reason": { "type": "string" },
-                    "nodes": { "type": "array" },
-                    "cancelled_nodes": { "type": "array", "items": { "type": "string" } }
-                },
-                "required": ["plan_run_id", "operation_id", "graph_revision", "reason", "nodes"]
-            }
-        }),
-    ]
 }

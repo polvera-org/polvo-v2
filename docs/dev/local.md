@@ -57,7 +57,7 @@ Settings → Agents has one searchable Model list across every configured harnes
 
 Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login.
 
-Vendor turns also receive a run-scoped Polvo MCP bridge for wiki, memory, proposals, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
+Vendor turns also receive a run-scoped Polvo MCP bridge for wiki search, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
 
 Pinned versions:
 

@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use serde::Serialize;
 
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
@@ -11,53 +10,12 @@ use crate::spaces::schema::{
 use crate::storage::Storage;
 use crate::types::{AgentDetail, CreateAgentRequest};
 
-/// Inspected team roster used before creating a specialist.
-#[derive(Debug, Clone, Serialize)]
-pub struct TeamCapabilities {
-    pub main_agent_id: String,
-    pub default_model: String,
-    pub agents: Vec<AgentCapability>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct AgentCapability {
-    pub id: String,
-    pub name: String,
-    pub role: String,
-    pub is_main: bool,
-    pub skills: Vec<String>,
-    pub projects: Vec<String>,
-    pub delegates: Vec<String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct CreateSpecialistOutcome {
     pub agent: AgentDetail,
     pub created: bool,
     pub delegated_from: String,
     pub checkpoint: Option<String>,
-}
-
-/// List existing agents, skills, projects and delegation edges.
-pub fn inspect_team_capabilities(root: &Path, space_id: &str) -> Result<TeamCapabilities> {
-    let loaded = load_and_validate_space(root, space_id)?;
-    Ok(TeamCapabilities {
-        main_agent_id: loaded.space_yaml.main_agent.clone(),
-        default_model: loaded.space_yaml.default_model.clone(),
-        agents: loaded
-            .agents
-            .into_iter()
-            .map(|a| AgentCapability {
-                id: a.id,
-                name: a.name,
-                role: a.role,
-                is_main: a.is_main,
-                skills: a.skills,
-                projects: a.projects,
-                delegates: a.delegates,
-            })
-            .collect(),
-    })
 }
 
 pub fn caller_is_main_agent(root: &Path, space_id: &str, agent_id: &str) -> bool {

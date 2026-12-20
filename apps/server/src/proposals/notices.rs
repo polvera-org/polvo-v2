@@ -1,7 +1,11 @@
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 
 use crate::storage::Storage;
 use crate::types::{ProposalNotice, ProposalRecord};
+
+use super::workcopy::{WorkingCopy, files_in};
+
+const MAX_LISTED_DRAFTS: usize = 20;
 
 pub fn queue_proposal_notice(
     storage: &Storage,
@@ -46,6 +50,42 @@ pub fn compose_notice_prompt(notices: &[ProposalNotice]) -> String {
 A steer is feedback for a replacement proposal, not an approval.",
     );
     out
+}
+
+/// What the previous run of this chat could not save, and the drafts in the agent's folder.
+pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Option<String>> {
+    let chat = storage
+        .get_thread_snapshot(&copy.space_id, &copy.thread_id)
+        .map_err(|err| anyhow!("{err:?}"))?;
+    let previous = chat.runs.iter().take_while(|run| run.id != copy.run_id);
+    let last_run = previous.last().map(|run| run.id.as_str());
+    let mut out = String::new();
+    for item in chat
+        .file_syncs
+        .iter()
+        .filter(|sync| Some(sync.run_id.as_str()) == last_run)
+        .flat_map(|sync| &sync.items)
+        .filter(|item| item.action == "not_saved")
+    {
+        let reason = item.reason.as_deref().unwrap_or_default();
+        out.push_str(&format!("- {}: {reason}\n", item.path));
+    }
+    if !out.is_empty() {
+        out.insert_str(0, "Not saved after your last turn in this chat:\n");
+    }
+
+    let drafts = files_in(&copy.self_dir().join("drafts"))?.files;
+    if !drafts.is_empty() {
+        out.push_str("Your drafts:\n");
+        for path in drafts.keys().take(MAX_LISTED_DRAFTS) {
+            out.push_str(&format!("- drafts/{path}\n"));
+        }
+        if drafts.len() > MAX_LISTED_DRAFTS {
+            let more = drafts.len() - MAX_LISTED_DRAFTS;
+            out.push_str(&format!("... and {more} more in drafts/\n"));
+        }
+    }
+    Ok((!out.is_empty()).then_some(out))
 }
 
 fn format_notice(notice: &ProposalNotice) -> String {

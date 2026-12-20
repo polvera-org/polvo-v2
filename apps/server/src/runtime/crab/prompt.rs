@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::types::AgentDetail;
 use crate::wiki::compact_wiki_map;
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Polvo, a helpful engineering assistant operating inside an isolated sandbox. \
@@ -11,13 +12,9 @@ pub fn compose_space_system_prompt(soul_md: &str, memory_md: &str, is_main_agent
     let mut prompt = String::from(
         "You operate inside an isolated Polvo sandbox. \
 Assigned projects are mounted read/write under /workspace/projects/<alias>, \
-assigned skills are read-only under /workspace/skills/<name>, and shared wiki is read/write under /workspace/wiki. \
-Your own directory is available as a working copy at /workspace/self. \
-Memory is direct: write_memory (or MEMORY.md / memory/*.md in the working copy) saves immediately. \
-Identity is proposed: SOUL.md, agent.yaml, edit_soul, edit_agent_config, and propose_identity create a proposal for the owner. \
-Staged identity edits do not change live tools, grants, or the next launch until the owner applies them. \
-Report saved, proposed with the proposal ID, or not saved with the reason. \
-Memory never grants credentials. Use create_skill to author a new self-assigned skill, and wiki_search/wiki_read for shared wiki retrieval.",
+and the shared wiki is read/write under /workspace/wiki. \
+Read and edit wiki notes as files. \
+Memory never grants credentials.",
     );
     if is_main_agent {
         prompt.push_str(
@@ -25,7 +22,7 @@ Memory never grants credentials. Use create_skill to author a new self-assigned 
 propose an outcome and plan in ordinary language, and ask the user to confirm before dispatch. \
 If the user says just do it, or memory records that preference, dispatch immediately. \
 There is no approval token or waiting gate. \
-Inspect the current team with list_agents before creating a specialist. \
+Check the team list before creating a specialist. \
 Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
 Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings. \
 Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_plan using the expected graph revision, a reason, and a stable operation ID. Those tools return durable handles immediately; child results arrive later as events.",
@@ -40,6 +37,47 @@ Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_
         prompt.push_str(memory_md.trim());
     }
     prompt
+}
+
+/// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.
+pub fn append_own_files(prompt: &mut String, unsaved: Option<&str>) {
+    prompt.push_str(
+        "\n\n## Your own files (/workspace/self)\n\
+To change yourself, edit these files. Polvo saves them once, after your turn. \
+Until then, tell the user what you changed, not that it is saved.\n\
+- MEMORY.md and memory/*.md: what you want to remember.\n\
+- skills/<name>/: your skills, each with a SKILL.md and any scripts it needs. Read a skill before a task it covers. \
+A new folder adds a skill to the shared catalog and assigns it to you. Deleting a folder only unassigns the skill.\n\
+- SOUL.md and agent.yaml: your identity and settings. A change becomes a proposal, and has no effect until the owner applies it.\n\
+- drafts/: your versions that Polvo could not save. Put what you still need in its real place, then delete the draft.",
+    );
+    if let Some(unsaved) = unsaved {
+        prompt.push_str("\n\n");
+        prompt.push_str(unsaved);
+    }
+}
+
+pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
+    prompt.push_str("\n\n## Team\n");
+    for agent in team {
+        let you = if agent.is_main { " (you)" } else { "" };
+        prompt.push_str(&format!(
+            "- {}{you}: {}, {}. Skills: {}. Projects: {}.\n",
+            agent.id,
+            agent.name,
+            agent.role,
+            names(&agent.skills),
+            names(&agent.projects)
+        ));
+    }
+}
+
+fn names(list: &[String]) -> String {
+    if list.is_empty() {
+        "none".to_string()
+    } else {
+        list.join(", ")
+    }
 }
 
 pub fn append_wiki_launch_map(prompt: &mut String, wiki_dir: &Path) {

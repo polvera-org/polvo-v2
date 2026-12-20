@@ -8,13 +8,11 @@ use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::proposals::{
-    DestinationKind, MemoryWriteOutcome, ProposeFileInput, TurnEnd, apply_proposal,
-    classify_agent_destination, compact_memory_for_launch, create_identity_proposal,
-    merge_unambiguous, reject_proposal, save_working_copy, stage_working_copy, steer_proposal,
-    take_undelivered_notice_prompt, write_memory_checked,
+    DestinationKind, ProposeFileInput, TurnEnd, apply_proposal, classify_agent_destination,
+    compact_memory_for_launch, create_identity_proposal, merge_unambiguous, reject_proposal,
+    save_working_copy, stage_working_copy, steer_proposal, take_undelivered_notice_prompt,
 };
 use polvo::runtime::ScriptedRuntime;
-use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
@@ -102,60 +100,6 @@ fn memory_merge_only_unambiguous_appends() {
 }
 
 #[test]
-fn memory_write_is_direct_and_identity_proposal_does_not_touch_git_files() {
-    let fx = SpaceFixture::new();
-    match write_memory_checked(
-        &fx.space_id,
-        &fx.space_dir,
-        "polvo",
-        "memory/linked.md",
-        "# Linked\nSee MEMORY.md\n",
-        None,
-    ) {
-        MemoryWriteOutcome::Saved { path, .. } => {
-            assert_eq!(path, "agents/polvo/memory/linked.md");
-        }
-        other => panic!("expected saved, got {other:?}"),
-    }
-    assert!(fx.space_dir.join("agents/polvo/memory/linked.md").is_file());
-
-    let soul_before = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
-    let wiki = WikiIndexManager::new(fx._tmp.path().join("wiki-idx"));
-    let outcome = execute_scoped_tool_with(
-        &fx.space_id,
-        &fx.space_dir,
-        "polvo",
-        &wiki,
-        "edit_soul",
-        &json!({ "content": "# Polvo\nProposed personality.\n", "reason": "Clearer voice" }),
-        ScopedToolExtras {
-            storage: Some(&fx.storage),
-            thread_id: Some(&fx.thread_id),
-            run_id: Some("run_test"),
-            ..Default::default()
-        },
-    );
-    assert!(!outcome.is_error, "{:?}", outcome.output);
-    assert_eq!(outcome.output["outcome"], "proposed");
-    assert!(
-        outcome.output["proposal_id"]
-            .as_str()
-            .unwrap()
-            .starts_with("prop_")
-    );
-    let soul_after = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
-    assert_eq!(soul_before, soul_after);
-
-    let events = fx.storage.get_events_after(&fx.space_id, 0).unwrap();
-    match events {
-        polvo::storage::EventsReplay::Events(evs) => {
-            assert!(evs.iter().any(|e| e.kind == "proposal.created"));
-        }
-        other => panic!("expected events, got {other:?}"),
-    }
-}
-
-#[test]
 fn apply_twice_is_idempotent_and_reject_leaves_files() {
     let fx = SpaceFixture::new();
     let soul_before = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
@@ -230,33 +174,6 @@ fn compact_memory_index_lists_notes_without_dumping_bodies() {
     assert!(index.contains("Prefers short reports."));
     assert!(index.contains("memory/convention.md"));
     assert!(!index.contains("SECRET_NOTE_BODY_SHOULD_NOT_APPEAR"));
-}
-
-#[test]
-fn ambiguous_memory_conflict_preserves_both_drafts() {
-    let fx = SpaceFixture::new();
-    let path = fx.space_dir.join("agents/polvo/MEMORY.md");
-    let original = std::fs::read_to_string(&path).unwrap();
-    let original_rev = polvo::spaces::schema::sha256_hex(original.as_bytes());
-    std::fs::write(&path, "# Memory\nOwner edit.\n").unwrap();
-    match write_memory_checked(
-        &fx.space_id,
-        &fx.space_dir,
-        "polvo",
-        "MEMORY.md",
-        "# Memory\nAgent edit.\n",
-        Some(&original_rev),
-    ) {
-        MemoryWriteOutcome::NotSaved { conflict_note, .. } => {
-            let note = conflict_note.expect("ambiguous conflict should keep a recoverable draft");
-            assert!(fx.space_dir.join(&note).is_file());
-        }
-        other => panic!("expected conflict draft, got {other:?}"),
-    }
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "# Memory\nOwner edit.\n"
-    );
 }
 
 #[test]
@@ -426,35 +343,6 @@ fn staged_credential_alias_does_not_self_grant_until_apply() {
         snap_after.agent.credential_aliases,
         vec!["linear".to_string()]
     );
-}
-
-#[test]
-fn memory_cannot_write_identity_or_grant_credentials() {
-    let fx = SpaceFixture::new();
-    match write_memory_checked(
-        &fx.space_id,
-        &fx.space_dir,
-        "polvo",
-        "SOUL.md",
-        "nope",
-        None,
-    ) {
-        MemoryWriteOutcome::NotSaved { reason, .. } => {
-            assert!(reason.to_lowercase().contains("identity") || reason.contains("proposal"));
-        }
-        other => panic!("expected not saved, got {other:?}"),
-    }
-    match write_memory_checked(
-        &fx.space_id,
-        &fx.space_dir,
-        "polvo",
-        "agent.yaml",
-        "credential_aliases: [linear]\n",
-        None,
-    ) {
-        MemoryWriteOutcome::NotSaved { .. } => {}
-        other => panic!("expected not saved, got {other:?}"),
-    }
 }
 
 #[test]

@@ -17,8 +17,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::events::EventHub;
-use crate::runtime::crab::context::{polvo_caller_tool_defs, polvo_team_tool_defs};
-use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
+use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
 use crate::wiki::WikiIndexManager;
@@ -135,11 +134,8 @@ async fn list_tools(State(bridge): State<ToolsBridge>, Path(handle): Path<String
     let Some(grant) = bridge.lookup(&handle).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let mut tools = polvo_caller_tool_defs();
-    if caller_is_main_agent(&grant.space_root, &grant.space_id, &grant.agent_id) {
-        tools.extend(polvo_team_tool_defs());
-    }
-    Json(json!({ "tools": tools })).into_response()
+    let is_main = caller_is_main_agent(&grant.space_root, &grant.space_id, &grant.agent_id);
+    Json(json!({ "tools": tool_definitions(is_main) })).into_response()
 }
 
 async fn call_tool(
@@ -150,15 +146,6 @@ async fn call_tool(
     let Some(grant) = bridge.lookup(&handle).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if !caller_is_main_agent(&grant.space_root, &grant.space_id, &grant.agent_id)
-        && is_team_tool(&body.name)
-    {
-        return Json(json!({
-            "is_error": true,
-            "output": { "error": "main_agent_required", "message": "Only the current main agent can use this tool" }
-        }))
-        .into_response();
-    }
     let outcome = execute_scoped_tool_with(
         &grant.space_id,
         &grant.space_root,
@@ -175,11 +162,4 @@ async fn call_tool(
         },
     );
     Json(json!({ "is_error": outcome.is_error, "output": outcome.output })).into_response()
-}
-
-fn is_team_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "list_agents" | "create_agent" | "submit_plan" | "delegate_task" | "revise_plan"
-    )
 }

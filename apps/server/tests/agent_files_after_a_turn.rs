@@ -8,9 +8,13 @@ use polvo::proposals::{
 };
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::schema::{AgentYaml, bootstrap_space};
+use polvo::spaces::schema::{
+    AgentYaml, bootstrap_space, load_and_validate_space, stage_and_publish_agent,
+};
 use polvo::storage::Storage;
-use polvo::types::{AgentFileItem, FileSyncRecord, ProposalRecord, ProposalState};
+use polvo::types::{
+    AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState,
+};
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::NetworkPolicy;
 use tempfile::TempDir;
@@ -211,6 +215,11 @@ fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
 #[test]
 fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     let fx = fixture();
+    let sibling = CreateAgentRequest {
+        name: "Ada".to_string(),
+        ..Default::default()
+    };
+    stage_and_publish_agent(&fx.space, "files", &sibling).unwrap();
     let binary = [0u8, 159, 146, 150, 255];
     let add = |copy: &WorkingCopy| {
         let dir = copy.self_dir().join("skills/charts");
@@ -228,6 +237,9 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     assert_eq!(std::fs::read(&tool).unwrap(), binary);
     assert_eq!(tool.metadata().unwrap().permissions().mode() & 0o777, 0o755);
     assert_eq!(fx.skills(), ["reports", "charts"]);
+    let team = load_and_validate_space(&fx.space, "files").unwrap().agents;
+    let other = team.iter().find(|agent| agent.id == "ada").unwrap();
+    assert!(!other.skills.contains(&"charts".to_string()));
 
     assert_eq!(
         lines(&fx.succeed(&second)),
@@ -323,6 +335,21 @@ fn identity_edits_become_a_proposal_or_a_draft() {
     assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
     assert!(apply_proposal(&fx.storage, &fx.space_id, &fx.space, &fx.pending()[0].id).is_err());
     assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
+}
+
+#[test]
+fn an_agent_cannot_give_itself_credentials() {
+    let fx = fixture();
+    let live = read(&fx.agent("agent.yaml"));
+    let copy = fx.start();
+    let mut yaml: AgentYaml = serde_yaml::from_str(&live).unwrap();
+    yaml.credential_aliases = vec!["linear".to_string()];
+    write(
+        &copy.self_dir().join("agent.yaml"),
+        serde_yaml::to_string(&yaml).unwrap(),
+    );
+    assert_eq!(lines(&fx.succeed(&copy)), ["identity proposed agent.yaml"]);
+    assert_eq!(read(&fx.agent("agent.yaml")), live);
 }
 
 #[test]

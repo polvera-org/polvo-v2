@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
-use polvo::spaces::create_agent::{create_specialist_agent, inspect_team_capabilities};
+use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::read_git_history;
 use polvo::spaces::schema::{AgentYaml, bootstrap_space, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
@@ -111,9 +111,9 @@ fn specialist_request() -> CreateAgentRequest {
 #[test]
 fn create_specialist_with_stable_id() {
     let fx = Fixture::new();
-    let before = inspect_team_capabilities(&fx.space_dir, &fx.space_id).unwrap();
+    let before = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
     assert_eq!(before.agents.len(), 1);
-    assert_eq!(before.main_agent_id, "polvo");
+    assert_eq!(before.space_yaml.main_agent, "polvo");
 
     let outcome = create_specialist_agent(
         &fx.space_dir,
@@ -291,10 +291,6 @@ fn worker_caller_cannot_create_agents() {
     assert_eq!(refused.output["error"], "main_agent_required");
     assert!(!fx.space_dir.join("agents/milo").exists());
 
-    let listed = fx.call_tool("ada", "list_agents", json!({}));
-    assert!(listed.is_error);
-    assert_eq!(listed.output["error"], "main_agent_required");
-
     let err = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
@@ -375,10 +371,6 @@ fn creation_does_not_edit_polvo_core_settings() {
 #[test]
 fn delegation_relationship_is_recorded_with_the_new_folder() {
     let fx = Fixture::new();
-    let listed = fx.call_tool("polvo", "list_agents", json!({}));
-    assert!(!listed.is_error);
-    assert_eq!(listed.output["agents"].as_array().unwrap().len(), 1);
-
     let created = fx.call_tool(
         "polvo",
         "create_agent",

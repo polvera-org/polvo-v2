@@ -14,22 +14,19 @@ pub struct ProjectMountSpec {
 }
 
 #[derive(Debug, Clone)]
-pub struct SkillMountSpec {
-    pub skill_id: String,
-    pub host_dir: PathBuf,
-}
-
-#[derive(Debug, Clone)]
 pub struct LaunchSnapshot {
     pub space_id: String,
     pub space_root: PathBuf,
     pub agent: AgentDetail,
+    /// Every agent of the space, this one included.
+    pub team: Vec<AgentDetail>,
     pub is_main_agent: bool,
     pub wiki_dir: PathBuf,
     pub memory_md: PathBuf,
     pub memory_dir: PathBuf,
     pub projects: Vec<ProjectMountSpec>,
-    pub skills: Vec<SkillMountSpec>,
+    /// Folder names of the assigned skills that exist.
+    pub skills: Vec<String>,
     pub missing_bindings: Vec<String>,
 }
 
@@ -41,8 +38,7 @@ pub fn skill_folder_name(skill_ref: &str) -> &str {
 }
 
 /// Build an immutable launch snapshot for one agent attempt:
-/// - ONLY assigned projects (missing local bindings are reported with fix hints; wiki-only needs zero projects)
-/// - ONLY configured skills
+/// - ONLY assigned projects and skills (missing local bindings are reported with fix hints; wiki-only needs zero projects)
 /// - Own identity (`SOUL.md`, `MEMORY.md`, `memory/`)
 /// - Shared `wiki/`
 /// - Never includes other agents' directories or the space `.git` directory.
@@ -56,8 +52,9 @@ pub fn build_launch_snapshot(
     let loaded = load_and_validate_space(space_root, local_space_id)?;
     let agent = loaded
         .agents
-        .into_iter()
+        .iter()
         .find(|a| a.id == agent_id)
+        .cloned()
         .ok_or_else(|| anyhow::anyhow!("agent '{agent_id}' not found in space"))?;
 
     let mut missing_bindings = Vec::new();
@@ -85,13 +82,14 @@ pub fn build_launch_snapshot(
 
     let mut skills = Vec::new();
     for skill_ref in &agent.skills {
-        let skill_id = skill_folder_name(skill_ref).to_string();
-        let host_dir = space_root.join("skills").join(&skill_id);
-        if host_dir.join("SKILL.md").is_file() {
-            skills.push(SkillMountSpec {
-                skill_id,
-                host_dir: std::fs::canonicalize(&host_dir).unwrap_or(host_dir),
-            });
+        let skill = skill_folder_name(skill_ref);
+        if space_root
+            .join("skills")
+            .join(skill)
+            .join("SKILL.md")
+            .is_file()
+        {
+            skills.push(skill.to_string());
         } else {
             missing_bindings.push(format!(
                 "Skill '{skill_ref}' is missing SKILL.md; restore it or remove it from agents/{agent_id}/agent.yaml."
@@ -122,6 +120,7 @@ pub fn build_launch_snapshot(
         space_id: local_space_id.to_string(),
         space_root: std::fs::canonicalize(space_root).unwrap_or_else(|_| space_root.to_path_buf()),
         agent,
+        team: loaded.agents,
         is_main_agent,
         wiki_dir: std::fs::canonicalize(&wiki_dir).unwrap_or(wiki_dir),
         memory_md,
