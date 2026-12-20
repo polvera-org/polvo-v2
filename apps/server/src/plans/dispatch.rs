@@ -9,7 +9,7 @@ use crate::plans::validate::{authorize_dispatch, child_depth, validate_dispatch_
 use crate::spaces::schema::load_and_validate_space;
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, DispatchPlanRequest, NewPlanNode, NewPlanRun, NodeState, PlanRunSnapshot, SpaceId,
+    AgentId, DispatchPlanRequest, NewPlanRun, NodeState, PlanNodeSnapshot, PlanRunSnapshot, SpaceId,
 };
 
 pub fn dispatch_plan(
@@ -86,12 +86,12 @@ pub fn default_dispatcher(space_root: &Path, space_id: &SpaceId) -> Result<Agent
         .main_agent)
 }
 
-fn nodes_from_steps(
+pub(super) fn nodes_from_steps(
     steps: &[PlanStep],
     depth: u32,
     ancestry: &[AgentId],
     dispatcher: &AgentId,
-) -> Vec<NewPlanNode> {
+) -> Vec<PlanNodeSnapshot> {
     steps
         .iter()
         .map(|step| {
@@ -100,7 +100,7 @@ fn nodes_from_steps(
                 node_ancestry.push(dispatcher.clone());
             }
             node_ancestry.push(step.agent.clone());
-            NewPlanNode {
+            PlanNodeSnapshot {
                 node_id: step.id.clone(),
                 phase: step.phase.as_str().to_string(),
                 agent_id: step.agent.clone(),
@@ -108,11 +108,10 @@ fn nodes_from_steps(
                 detail: step.detail.clone(),
                 artifact: step.artifact.clone(),
                 depends_on: step.depends_on.clone(),
-                state: if step.depends_on.is_empty() {
-                    NodeState::Ready
-                } else {
-                    NodeState::Blocked
-                },
+                state: NodeState::Blocked,
+                child_thread_id: None,
+                child_run_id: None,
+                attempt_id: None,
                 depth,
                 ancestry: node_ancestry,
             }

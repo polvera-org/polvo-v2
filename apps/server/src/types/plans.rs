@@ -47,20 +47,6 @@ pub struct DispatchPlanRequest {
 }
 
 #[derive(Debug, Clone)]
-pub struct NewPlanNode {
-    pub node_id: NodeId,
-    pub phase: String,
-    pub agent_id: AgentId,
-    pub title: String,
-    pub detail: Option<String>,
-    pub artifact: Option<String>,
-    pub depends_on: Vec<NodeId>,
-    pub state: NodeState,
-    pub depth: u32,
-    pub ancestry: Vec<AgentId>,
-}
-
-#[derive(Debug, Clone)]
 pub struct NewPlanRun {
     pub space_id: SpaceId,
     pub operation_id: String,
@@ -76,7 +62,7 @@ pub struct NewPlanRun {
     pub source_bytes: Vec<u8>,
     pub title: Option<String>,
     pub goal: Option<String>,
-    pub nodes: Vec<NewPlanNode>,
+    pub nodes: Vec<PlanNodeSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -184,7 +170,7 @@ pub struct RevisePlanCommit {
     pub operation_id: String,
     pub expected_graph_revision: u32,
     pub reason: String,
-    pub nodes: Vec<NewPlanNode>,
+    pub nodes: Vec<PlanNodeSnapshot>,
     pub cancelled_nodes: Vec<NodeId>,
 }
 

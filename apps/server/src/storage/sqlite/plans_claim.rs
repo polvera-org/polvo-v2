@@ -2,8 +2,10 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
+use super::plans::{load_plan_nodes, save_nodes};
 use super::{Storage, now_rfc3339};
-use crate::types::{ClaimedPlanNode, NodeId, NodeState, PlanRunId, PlanState, SpaceId};
+use crate::storage::plan_rules;
+use crate::types::{ClaimedPlanNode, PlanRunId, SpaceId};
 
 impl Storage {
     pub fn claim_ready_nodes(
@@ -51,7 +53,10 @@ fn refresh_space_ready_nodes(tx: &rusqlite::Transaction<'_>, space_id: &SpaceId)
             .collect::<std::result::Result<_, _>>()?
     };
     for plan_run_id in ids {
-        refresh_ready_nodes(tx, &plan_run_id)?;
+        let before = load_plan_nodes(tx, &plan_run_id)?;
+        let mut nodes = before.clone();
+        plan_rules::refresh_ready(&mut nodes);
+        save_nodes(tx, &plan_run_id, &before, &nodes)?;
     }
     Ok(())
 }
@@ -153,64 +158,4 @@ fn claim_one_node(
         params![now, node.plan_run_id],
     )?;
     Ok(Some(node))
-}
-
-pub(super) fn refresh_ready_nodes(
-    tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &PlanRunId,
-) -> Result<()> {
-    let status: Option<PlanState> = tx
-        .query_row(
-            "SELECT status FROM plan_runs WHERE id = ?1",
-            params![plan_run_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if status == Some(PlanState::Cancelled) {
-        return Ok(());
-    }
-    let nodes = load_node_rows(tx, plan_run_id)?;
-    let succeeded: std::collections::HashSet<&NodeId> = nodes
-        .iter()
-        .filter(|n| n.state == NodeState::Succeeded)
-        .map(|n| &n.node_id)
-        .collect();
-    for node in &nodes {
-        if !matches!(node.state, NodeState::Blocked | NodeState::Ready) {
-            continue;
-        }
-        let ready = node.depends_on.iter().all(|dep| succeeded.contains(dep));
-        let next = if ready {
-            NodeState::Ready
-        } else {
-            NodeState::Blocked
-        };
-        if next != node.state {
-            tx.execute(
-                "UPDATE plan_nodes SET state = ?1 WHERE plan_run_id = ?2 AND node_id = ?3",
-                params![next, plan_run_id, node.node_id],
-            )?;
-        }
-    }
-    Ok(())
-}
-
-struct NodeRow {
-    node_id: NodeId,
-    state: NodeState,
-    depends_on: Vec<NodeId>,
-}
-
-fn load_node_rows(conn: &rusqlite::Connection, plan_run_id: &PlanRunId) -> Result<Vec<NodeRow>> {
-    let mut stmt = conn
-        .prepare("SELECT node_id, state, depends_on_json FROM plan_nodes WHERE plan_run_id = ?1")?;
-    let rows = stmt.query_map(params![plan_run_id], |row| {
-        let depends_json: String = row.get(2)?;
-        Ok(NodeRow {
-            node_id: row.get(0)?,
-            state: row.get(1)?,
-            depends_on: serde_json::from_str(&depends_json).unwrap_or_default(),
-        })
-    })?;
-    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }

@@ -2,13 +2,15 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
+use crate::plans::dispatch::nodes_from_steps;
 use crate::plans::launch::schedule_ready_work;
 use crate::plans::validate::{authorize_dispatch, validate_dispatch_targets};
 use crate::plans::{MAX_STEPS, MIN_STEPS, PlanPhase, PlanStep, is_stable_id};
+use crate::storage::plan_rules::check_can_revise;
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, InlinePlanNode, NewPlanNode, NodeState, PlanRunId, PlanRunSnapshot, PlanState,
-    RevisePlanCommit, RevisePlanRequest, SpaceId,
+    AgentId, InlinePlanNode, PlanRunId, PlanRunSnapshot, RevisePlanCommit, RevisePlanRequest,
+    SpaceId,
 };
 
 pub fn revise_plan(
@@ -38,12 +40,7 @@ pub fn revise_plan(
         .storage
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("plan run not found"))?;
-    if current.status == PlanState::Cancelled {
-        bail!("cancelled plan runs cannot be revised");
-    }
-    if req.graph_revision != current.graph_revision {
-        bail!("stale graph revision");
-    }
+    check_can_revise(&current, req.graph_revision)?;
 
     authorize_dispatch(
         &turns.storage,
@@ -61,7 +58,12 @@ pub fn revise_plan(
         operation_id: operation_id.to_string(),
         expected_graph_revision: req.graph_revision,
         reason: req.reason.trim().to_string(),
-        nodes: nodes_from_steps(&steps, &current),
+        nodes: nodes_from_steps(
+            &steps,
+            current.nodes.first().map_or(1, |n| n.depth),
+            &current.ancestry,
+            &current.dispatcher_agent_id,
+        ),
         cancelled_nodes: req.cancelled_nodes.clone(),
     })?;
 
@@ -121,30 +123,4 @@ fn steps_from_inline(nodes: &[InlinePlanNode]) -> Result<Vec<PlanStep>> {
         bail!("invalid plan graph: {}", codes.join(", "));
     }
     Ok(steps)
-}
-
-fn nodes_from_steps(steps: &[PlanStep], current: &PlanRunSnapshot) -> Vec<NewPlanNode> {
-    let depth = current.nodes.first().map(|n| n.depth).unwrap_or(1);
-    steps
-        .iter()
-        .map(|step| {
-            let mut ancestry = current.ancestry.clone();
-            if ancestry.last() != Some(&current.dispatcher_agent_id) {
-                ancestry.push(current.dispatcher_agent_id.clone());
-            }
-            ancestry.push(step.agent.clone());
-            NewPlanNode {
-                node_id: step.id.clone(),
-                phase: step.phase.as_str().to_string(),
-                agent_id: step.agent.clone(),
-                title: step.title.clone(),
-                detail: step.detail.clone(),
-                artifact: step.artifact.clone(),
-                depends_on: step.depends_on.clone(),
-                state: NodeState::Blocked,
-                depth,
-                ancestry,
-            }
-        })
-        .collect()
 }
