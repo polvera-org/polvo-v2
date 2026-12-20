@@ -241,8 +241,14 @@ impl Server {
         let index_dir = std::fs::canonicalize(index_dir)?;
         // Files qmd writes belong to the user who runs Polvo, also on Linux.
         let owner = std::fs::metadata(&index_dir)?;
-        let name = format!("polvo-qmd-{space_id}");
-        // A container left by a Polvo that was killed has the same name.
+        // Two Polvos on one machine may have spaces with the same id, never the same index.
+        let mut hasher = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&index_dir, &mut hasher);
+        let name = format!(
+            "polvo-qmd-{space_id}-{:08x}",
+            std::hash::Hasher::finish(&hasher) as u32
+        );
+        // A container left by this Polvo, if it was killed, has the same name.
         let _ = docker().args(["rm", "-f", &name]).output();
         let mut child = docker()
             .args([

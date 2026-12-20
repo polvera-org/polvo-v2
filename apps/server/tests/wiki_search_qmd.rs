@@ -37,8 +37,7 @@ fn fake_docker() {
     });
 }
 
-/// A space's wiki with two notes, and a manager whose Polvo has qmd. The fake docker names
-/// containers after spaces, so each test has its own space.
+/// A space's wiki with two notes, and a manager whose Polvo has qmd.
 struct Wiki {
     mgr: WikiIndexManager,
     dir: PathBuf,
