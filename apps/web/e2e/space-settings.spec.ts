@@ -41,6 +41,11 @@ test('the settings of a space change its network and name the variable of a cred
   await expect(network).toBeChecked()
   expect(spaceYaml()).not.toContain('network: false')
 
+  // Semantic search is not installed, and says what its install downloads before it starts.
+  const wikiSearch = page.getByTestId('wiki-search-setup')
+  await expect(wikiSearch.getByRole('button', { name: 'Install semantic search' })).toBeVisible()
+  await expect(wikiSearch).toContainText('Downloads 470 MB, takes 1.3 GB on disk.')
+
   await page.getByRole('button', { name: 'Credentials', exact: true }).click()
   await page.getByRole('button', { name: 'Add credential' }).click()
   const editor = page.getByRole('dialog')

@@ -5,6 +5,7 @@ import { ModelContext, ModelPicker, type Selection } from '../credentials/Models
 import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
 import { SpaceNetwork } from './SpaceNetwork'
 import { SpaceProjects } from './SpaceProjects'
+import { SpaceWikiSearch } from './SpaceWikiSearch'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
@@ -61,6 +62,7 @@ export function SpaceSettings({
       {backend.gitSpace && (
         <SpaceProjects spaceId={spaceId} projects={backend.projects} onChanged={backend.refresh} />
       )}
+      <SpaceWikiSearch />
       <h3>Version history</h3>
       <p>
         Automatic checkpoints keep this space’s files together. Open History in the Files sidebar to see recent

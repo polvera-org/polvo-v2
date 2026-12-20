@@ -42,6 +42,7 @@ const types: Record<string, string> = {
   'snapshot.json': 'ThreadSnapshot',
   'usage.summary.json': 'SpaceUsageSummaryResponse',
   'wiki.search.json': 'WikiSearchResponse',
+  'wiki-search.setup.json': 'WikiSearchSetup',
 }
 
 /** Type errors when `json` is assigned to `type`: a missing, unknown or wrongly typed field. */
