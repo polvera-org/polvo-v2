@@ -5,10 +5,8 @@ import type { Agent } from '../../shared/model'
 import './chat.css'
 import type { ChatPaneProps } from './ChatPane.types'
 import { ChatPaneBody } from './ChatPaneBody'
-import { BackendContext } from './BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 
-export type { BackendStatus, BackendContextValue } from './BackendProvider'
-export { BackendContext, BackendProvider } from './BackendProvider'
 
 export function PairingChatPane({
   agent,

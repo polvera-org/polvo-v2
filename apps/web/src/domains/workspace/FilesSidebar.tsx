@@ -6,7 +6,7 @@ import {
   FilePlusIcon,
 } from '@phosphor-icons/react'
 import { useStored } from '../../shared/model'
-import { BackendContext } from '../chat/ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
 import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 import { RailButton } from './sidebarShared'
 import type { FilesSidebarProps } from './FilesSidebar.types'

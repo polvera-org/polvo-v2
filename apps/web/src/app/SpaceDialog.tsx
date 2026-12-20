@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { FileTextIcon, XIcon } from '@phosphor-icons/react'
 import { createOrOpenSpace } from '../api'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
 import { newFilePath } from './newFilePath'

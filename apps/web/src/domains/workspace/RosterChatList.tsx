@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { ChatCircleIcon, ChatsIcon, HouseIcon } from '@phosphor-icons/react'
 import type { Chat, Agent, Item, Open } from '../../shared/model'
-import { BackendContext } from '../chat/BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 import { chatHasPendingProposal } from '../proposals/proposalGroups'
 import { age, draggable } from './sidebarShared'
 import '../proposals/proposals.css'

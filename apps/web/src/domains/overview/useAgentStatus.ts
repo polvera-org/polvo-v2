@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { BackendContext } from '../chat/ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
 import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
 import type { Agent } from '../../shared/model'
 import { applyActivity } from './overviewActivity'

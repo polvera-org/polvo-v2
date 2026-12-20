@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { mapUnknownError, updateSpace } from '../api'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
 import { chatsFromThreads } from '../domains/chat/chatsFromThreads'
 import type { Selection } from '../domains/credentials/Models'
 import { useAgentStatus } from '../domains/overview/useAgentStatus'
@@ -13,7 +13,7 @@ import {
   retainLoadedDocs,
   saveSpaceDoc,
   type FileSaveUiResult,
-} from '../domains/workspace/spaceFiles'
+} from '../domains/files/spaceFiles'
 import type { Agent, Doc } from '../shared/model'
 import { rosterFromDetail, rosterFromListed, soulDocsFromAgents } from './spaceRoster'
 

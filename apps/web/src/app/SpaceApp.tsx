@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from 'react'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'

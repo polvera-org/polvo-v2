@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import { BackendContext } from '../chat/BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 import { groupProposals, proposalsForChat } from './proposalGroups'
 import { ProposalCard } from './ProposalCard'
 import './proposals.css'

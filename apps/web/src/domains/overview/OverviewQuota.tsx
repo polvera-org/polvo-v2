@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import { ClockIcon } from '@phosphor-icons/react'
 import { listProviderAccounts, type ProviderAccountInfo } from '../../api'
-import { BackendContext } from '../chat/BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 
 const SAMPLE = [
   { used: 68, window: 'Weekly usage', reset: 'Resets in 4 days' },

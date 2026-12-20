@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent } from 'react'
 import { SidebarSimpleIcon } from '@phosphor-icons/react'
-import { Content, type ContentProps } from '../domains/chat/Content'
+import { Content, type ContentProps } from './Content'
 import { Files, RailButton, Roster } from '../domains/workspace/Sidebars'
 import { Workspace, type WorkspaceRequest } from '../domains/workspace/Workspace'
 import { type Chat, useStored, type Agent, type Doc, type Item } from '../shared/model'

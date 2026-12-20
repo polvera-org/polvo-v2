@@ -1,5 +1,5 @@
 import { useContext, useState, type FormEvent } from 'react'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
 
 export function PairingScreen() {
   const { submitPairCode, isPairing, error } = useContext(BackendContext)

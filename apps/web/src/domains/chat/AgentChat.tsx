@@ -2,7 +2,8 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
-import { BackendContext, ChatPane } from './ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
+import { ChatPane } from './ChatPane'
 
 function portableAgentId(spaceId: string, agentId: string) {
   const prefix = `${spaceId}:`

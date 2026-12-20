@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { FileTextIcon } from '@phosphor-icons/react'
-import type { Agent, Doc, Item, SaveFile } from '../../shared/model'
+import type { Agent, Doc, Item, SaveFile } from '../shared/model'
 import './content.css'
-import './chatMarkdown.css'
-import { AgentChat } from './AgentChat'
-import { FileView } from './FileView'
+import '../domains/chat/chatMarkdown.css'
+import { AgentChat } from '../domains/chat/AgentChat'
+import { FileView } from '../domains/files/FileView'
 
 export type ContentProps = {
   item: Item

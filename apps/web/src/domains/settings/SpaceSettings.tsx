@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import type { Agent } from '../../shared/model'
-import { BackendContext } from '../chat/ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
 import { ModelContext, ModelPicker, type Selection } from '../credentials/Models'
 import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
 import { SpaceProjects } from './SpaceProjects'

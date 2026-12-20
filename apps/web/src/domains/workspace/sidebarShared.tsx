@@ -19,7 +19,7 @@ import {
 } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import { type Chat, useStored, type Agent, type Doc, type Item, type Open } from '../../shared/model'
-import { BackendContext } from '../chat/ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
 import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 
 export function draggable(item: Item) {
