@@ -55,6 +55,20 @@ async fn invalid_graphs_launch_nothing() {
 }
 
 #[tokio::test]
+async fn the_task_of_an_active_step_is_the_start_of_its_message() {
+    let fx = Fixture::new(250);
+    fx.add_agent("ada", "Ada");
+    let nodes = vec![node("menu", "ada", "Fix the menu", &[])];
+    fx.dispatch(plan(&fx, "op_task", nodes)).unwrap();
+
+    let active = fx.storage.active_agents(&fx.space_id).unwrap();
+    assert!(
+        active[0].task.starts_with("Task `menu`: Fix the menu"),
+        "{active:?}"
+    );
+}
+
+#[tokio::test]
 async fn valid_plan_returns_handles_immediately_with_one_thread_per_started_node() {
     let fx = Fixture::new(250);
     fx.add_agent("ada", "Ada");

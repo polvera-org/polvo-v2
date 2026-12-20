@@ -34,7 +34,7 @@ fn scripted_runtime_asks_before_consequential_work_and_honors_just_do_it() {
     );
 
     let child = scripted_reply_text(
-        "You are starting an independent delegated conversation.\n\nTask `build`: Build page\n",
+        "Task `build`: Build page\n\nThis is an independent delegated conversation.",
     );
     assert!(child.starts_with("Acknowledged:"));
 }

@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusqlite::params;
 
 use super::Storage;
-use crate::types::{SpaceId, SpaceUsageSummaryResponse, UsageRecord};
+use crate::types::{OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse, UsageRecord};
 
 impl Storage {
     pub fn record_usage_deduped(&self, rec: &UsageRecord) -> Result<bool> {
@@ -36,5 +36,10 @@ impl Storage {
     pub fn get_space_usage_summary(&self, space_id: &SpaceId) -> Result<SpaceUsageSummaryResponse> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         super::usage_summary::load_space_usage_summary(&conn, space_id)
+    }
+
+    pub fn active_agents(&self, space_id: &SpaceId) -> Result<Vec<OverviewAgentActivity>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        super::usage_summary::load_active_agents(&conn, space_id)
     }
 }

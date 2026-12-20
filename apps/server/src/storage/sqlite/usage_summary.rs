@@ -147,7 +147,11 @@ fn local_month_bounds() -> (String, String, String) {
     )
 }
 
-fn load_active_agents(conn: &Connection, space_id: &SpaceId) -> Result<Vec<OverviewAgentActivity>> {
+/// The runs that have not ended, oldest first.
+pub fn load_active_agents(
+    conn: &Connection,
+    space_id: &SpaceId,
+) -> Result<Vec<OverviewAgentActivity>> {
     let mut stmt = conn.prepare(
         "SELECT r.agent_id, r.thread_id, r.id, r.status, r.started_at, COALESCE(m.text, '')
          FROM runs r
@@ -207,9 +211,9 @@ fn load_waiting_agents(
 }
 
 fn compact_task(text: &str) -> String {
-    let trimmed = text.trim();
-    if trimmed.chars().count() <= 80 {
-        return trimmed.to_string();
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 80 {
+        return line;
     }
-    format!("{}…", trimmed.chars().take(80).collect::<String>())
+    format!("{}…", line.chars().take(80).collect::<String>())
 }
