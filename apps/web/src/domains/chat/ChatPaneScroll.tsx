@@ -1,11 +1,10 @@
-import { useContext, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { Agent } from '../../shared/model'
 import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
 import { PlanAttachments } from '../plans/PlanAttachments'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
-import { BackendContext } from '../backend/BackendProvider'
 import { Button } from '../../ui/Button'
 
 export function ChatPaneScroll({
@@ -29,7 +28,8 @@ export function ChatPaneScroll({
   scroll: RefObject<HTMLDivElement | null>
   suggest: (prompt: string) => void
 }) {
-  const { projects } = useContext(BackendContext)
+  // The projects the agent sees in a run, as the context line names them.
+  const prompt = firstPrompt(state.contextSummary?.projects[0])
   const proposalCount = useVisibleProposalCount(agent.id, thread.id)
   const empty = !state.messages.length && !activeRunId
   return (
@@ -40,8 +40,8 @@ export function ChatPaneScroll({
           <div className="pv-content-empty">
             <strong>Ask {agent.name} anything about {space.name}</strong>
             <span>Or start with this:</span>
-            <Button className="pv-suggestion" onClick={() => suggest(firstPrompt(projects[0]?.alias))}>
-              {firstPrompt(projects[0]?.alias)}
+            <Button className="pv-suggestion" onClick={() => suggest(prompt)}>
+              {prompt}
             </Button>
           </div>
           <PlanAttachments threadId={thread.id} preview={previewPlan} />

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { getSpaceDetail, mapUnknownError, updateAgent, type SpaceDetailResponse } from '../../api'
 import { mapAgentDetail } from '../agents/mapAgentDetail'
 import { Identity } from '../agents/Identity'
-import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
 import { SpaceProjects } from '../settings/SpaceProjects'
 import { MarkdownEditor } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
@@ -115,16 +114,39 @@ function ProjectStep({
   reload: () => Promise<void>
   done: () => void
 }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // An agent works only in the projects it lists, so the main agent gets the ones attached here.
+  async function finish() {
+    const main = space.agents.find((agent) => agent.id === space.main_agent_id)
+    const projects = [...new Set([...(main?.projects ?? []), ...space.projects.map((project) => project.alias)])]
+    if (!main || projects.length === main.projects.length) return done()
+    setBusy(true)
+    setError(null)
+    try {
+      await updateAgent(space.id, main.id, { projects })
+      done()
+    } catch (err) {
+      setError(mapUnknownError(err).message)
+      setBusy(false)
+    }
+  }
+
   return (
     <WelcomeFrame
       title="Bring a project"
-      lead="Optional. Attach a code folder for the agents to work in, and a GitHub token so they can push. Both stay in Settings › Space."
+      lead="Optional. Attach a code folder for your main agent to work in. Settings › Space keeps the projects and the Git account."
     >
       <SpaceProjects spaceId={space.id} projects={space.projects} onChanged={reload} />
-      <SpaceGitPanel spaceId={space.id} />
+      {error && (
+        <p className="pv-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="welcome-actions">
         <span className="spacer" />
-        <Button variant="primary" onClick={done}>
+        <Button variant="primary" disabled={busy} onClick={() => void finish()}>
           {space.projects.length ? 'Finish' : 'Skip and finish'}
         </Button>
       </div>
