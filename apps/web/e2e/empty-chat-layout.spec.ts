@@ -1,31 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { pair, startPolvo, type Polvo } from './polvo'
 
-const PORT = 4203
-const BASE_URL = `http://127.0.0.1:${PORT}`
 const SHOT_DIR = process.env.POLVO_E2E_SHOTS
-
-async function waitForServer(pairingCodePath: string, timeoutMs = 15_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (existsSync(pairingCodePath)) {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/health`)
-        if (res.status === 401 || res.status === 200) {
-          const code = readFileSync(pairingCodePath, 'utf8').trim()
-          if (code) return code
-        }
-      } catch {
-        // Server still starting.
-      }
-    }
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error('Timed out waiting for Polvo scripted server to start')
-}
 
 function overflow(scroller: Locator) {
   return scroller.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
@@ -45,36 +23,17 @@ async function boundingBoxes(scroller: Locator, empty: Locator) {
 }
 
 test.describe.serial('Empty chat layout', () => {
-  let serverProc: ChildProcess | null = null
-  let dataDir = ''
+  let polvo: Polvo
   let context: BrowserContext
   let page: Page
 
   test.beforeAll(async ({ browser }) => {
-    dataDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-empty-chat-'))
-    serverProc = spawn(
-      resolve(process.cwd(), 'target/debug/polvo'),
-      [
-        'serve',
-        '--runtime',
-        'scripted',
-        '--scripted-delay-ms',
-        '20',
-        '--data-dir',
-        dataDir,
-        '--port',
-        String(PORT),
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    )
-    const pairingCode = await waitForServer(join(dataDir, 'pairing-code'))
+    polvo = await startPolvo(4203, 20)
     context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     page = await context.newPage()
-    await page.goto(BASE_URL)
-    await page.getByRole('textbox', { name: 'Pairing code' }).fill(pairingCode)
-    await page.getByRole('button', { name: 'Pair' }).click()
+    await pair(page, polvo)
     // A space with a folder on disk is what produces the context line.
-    await page.getByRole('textbox', { name: 'Space folder path' }).fill(join(dataDir, 'space'))
+    await page.getByRole('textbox', { name: 'Space folder path' }).fill(join(polvo.dataDir, 'space'))
     await page.getByRole('button', { name: 'Create or open space' }).click()
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
@@ -82,14 +41,7 @@ test.describe.serial('Empty chat layout', () => {
 
   test.afterAll(async () => {
     await context?.close()
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill('SIGTERM')
-      await new Promise<void>((done) => {
-        serverProc?.once('exit', () => done())
-        setTimeout(() => done(), 3_000)
-      })
-    }
-    if (dataDir) rmSync(dataDir, { recursive: true, force: true })
+    await polvo?.stop()
   })
 
   for (const scheme of ['light', 'dark'] as const) {

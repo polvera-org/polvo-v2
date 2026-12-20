@@ -1,11 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { pair, startPolvo, type Polvo } from './polvo'
 
-const PORT = 4193
-const BASE_URL = `http://127.0.0.1:${PORT}`
 const PLAN_SOURCE = `# Launch checklist
 
 ## Executive summary
@@ -20,91 +17,35 @@ steps:
 \`\`\`
 `
 
-let serverProc: ChildProcess | null = null
-let dataDir = ''
+let polvo: Polvo
 let spaceDir = ''
 let projectDir = ''
-let pairingCode = ''
 
-async function startServer(): Promise<void> {
-  dataDir = mkdtempSync(join(tmpdir(), 'polvo-p6-data-'))
-  spaceDir = join(dataDir, 'phase6-space')
-  projectDir = join(dataDir, 'launch-project')
-  mkdirSync(join(projectDir, 'plans'), { recursive: true })
-  writeFileSync(join(projectDir, 'plans/launch.plan'), PLAN_SOURCE)
-  const bin = resolve(process.cwd(), 'target/debug/polvo')
-  serverProc = spawn(
-    bin,
-    [
-      'serve',
-      '--runtime',
-      'scripted',
-      '--scripted-delay-ms',
-      '250',
-      '--port',
-      String(PORT),
-      '--data-dir',
-      dataDir,
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
-  )
-  pairingCode = await new Promise<string>((resolveCode, reject) => {
-    let stdout = ''
-    let stderr = ''
-    const timer = setTimeout(() => reject(new Error(`Server start timeout.\n${stderr}`)), 15_000)
-    serverProc!.stdout?.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString()
-      const match = stdout.match(/Pairing code[^:]*:\s*(\S+)/)
-      if (match) {
-        clearTimeout(timer)
-        resolveCode(match[1])
-      }
-    })
-    serverProc!.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    serverProc!.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`Server exited early (${code}). stderr: ${stderr}`))
-    })
-  })
-}
-
-async function stopServer(): Promise<void> {
-  if (serverProc) {
-    serverProc.kill('SIGTERM')
-    await new Promise((r) => setTimeout(r, 300))
-    serverProc = null
-  }
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true })
-}
-
-test.describe.serial('Phase 6 live plan progress', () => {
+test.describe.serial('Live plan progress', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
   test.beforeAll(async () => {
-    await startServer()
+    polvo = await startPolvo(4193, 250)
+    spaceDir = join(polvo.dataDir, 'space')
+    projectDir = join(polvo.dataDir, 'launch-project')
+    mkdirSync(join(projectDir, 'plans'), { recursive: true })
+    writeFileSync(join(projectDir, 'plans/launch.plan'), PLAN_SOURCE)
   })
 
   test.afterAll(async () => {
-    await stopServer()
+    await polvo?.stop()
   })
 
   test('pairs, opens a Git space, dispatches a .plan, and shows snapshot progress', async ({
     page,
   }) => {
-    await page.goto(BASE_URL)
-    const codeInput = page.locator('input[placeholder*="pairing" i], input[aria-label*="pairing" i]').first()
-    await expect(codeInput).toBeVisible({ timeout: 10_000 })
-    await codeInput.fill(pairingCode)
-    await page.getByRole('button', { name: /pair/i }).click()
-    await expect(codeInput).toHaveCount(0, { timeout: 10_000 })
+    await pair(page, polvo)
 
     const created = await page.evaluate(async ({ rootPath, projectPath }) => {
       const spaceRes = await fetch('/api/v1/spaces', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ root_path: rootPath, name: 'Phase6 Space' }),
+        body: JSON.stringify({ root_path: rootPath, name: 'Plan Progress' }),
       })
       const space = await spaceRes.json()
       const attach = await fetch(`/api/v1/spaces/${space.id}/projects`, {

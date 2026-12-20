@@ -1,30 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-
-const PORT = 4199
-const BASE_URL = `http://127.0.0.1:${PORT}`
-
-async function waitForServer(pairingCodePath: string, timeoutMs = 15_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (existsSync(pairingCodePath)) {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/health`)
-        if (res.status === 401 || res.status === 200) {
-          const code = readFileSync(pairingCodePath, 'utf8').trim()
-          if (code) return code
-        }
-      } catch {
-        // Server still starting.
-      }
-    }
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error('Timed out waiting for Polvo scripted server to start')
-}
+import { pair, startPolvo, type Polvo } from './polvo'
 
 function getDuplicates(items: string[]): string[] {
   const seen = new Set<string>()
@@ -39,44 +14,15 @@ function getDuplicates(items: string[]): string[] {
 test.describe.serial('Live scripted backend integration', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  let serverProc: ChildProcess | null = null
-  let dataDir = ''
+  let polvo: Polvo
   let context: BrowserContext
   let page: Page
 
   test.beforeAll(async ({ browser }) => {
-    dataDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-scripted-'))
-    const binary = resolve(process.cwd(), 'target/debug/polvo')
-    serverProc = spawn(
-      binary,
-      [
-        'serve',
-        '--runtime',
-        'scripted',
-        '--scripted-delay-ms',
-        '220',
-        '--data-dir',
-        dataDir,
-        '--port',
-        String(PORT),
-        '--dev-space',
-        's1',
-      ],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    )
-
-    const pairingCode = await waitForServer(join(dataDir, 'pairing-code'))
+    polvo = await startPolvo(4199, 220, '--dev-space', 's1')
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     page = await context.newPage()
-    await page.goto(BASE_URL)
-
-    // Pair through the browser UI using the one-time pairing code.
-    const pairInput = page.getByRole('textbox', { name: 'Pairing code' })
-    await expect(pairInput).toBeVisible({ timeout: 10_000 })
-    await pairInput.fill(pairingCode)
-    await page.getByRole('button', { name: 'Pair' }).click()
+    await pair(page, polvo)
 
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
@@ -84,16 +30,7 @@ test.describe.serial('Live scripted backend integration', () => {
 
   test.afterAll(async () => {
     await context?.close()
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill('SIGTERM')
-      await new Promise<void>((resolveExit) => {
-        serverProc?.once('exit', () => resolveExit())
-        setTimeout(() => resolveExit(), 3_000)
-      })
-    }
-    if (dataDir) {
-      rmSync(dataDir, { recursive: true, force: true })
-    }
+    await polvo?.stop()
   })
 
   test('sends a message and receives a streamed scripted reply', async () => {

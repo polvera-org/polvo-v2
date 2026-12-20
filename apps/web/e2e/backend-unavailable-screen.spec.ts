@@ -46,25 +46,20 @@ test.afterAll(async () => {
   }
 })
 
-test.describe('Phase 3.1 Desktop characterization (1440×900)', () => {
-  test.use({ viewport: { width: 1440, height: 900 } })
-
-  test('does not load Atlas Studio when the backend is absent', async ({ page }) => {
-    await page.goto(appUrl)
-    await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
-  })
+test('asks to start the Polvo server instead of loading a demo space', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(appUrl)
+  await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
+  await expect(page.getByText(/Run polvo, then reload/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
 })
 
-test.describe('Phase 3.1 Mobile characterization (390×844)', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
-
-  test('has no horizontal overflow on the unavailable screen', async ({ page }) => {
-    await page.goto(appUrl)
-    await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    )
-    expect(overflow).toBe(false)
-  })
+test('has no horizontal overflow on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(appUrl)
+  await expect(page.getByRole('heading', { name: 'Start the Polvo server' })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  )
+  expect(overflow).toBe(false)
 })
