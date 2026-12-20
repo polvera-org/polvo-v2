@@ -6,8 +6,8 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 
 use super::paths::{
-    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, GuestPayload,
-    gh_dir, guest_image, payload_ready, payload_root, tools_root,
+    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir,
+    guest_image, payload_ready, payload_root, tools_root,
 };
 
 const INSTALL_SCRIPT: &str = r#"
@@ -84,13 +84,13 @@ pub async fn ensure_gh(data_dir: &Path) -> Result<()> {
     run_install(&root, GUEST_TOOLS, &script).await
 }
 
-pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<GuestPayload> {
+pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
     let root = payload_root(data_dir);
     // Two first turns can start at once. The second waits and finds the install of the first.
     static INSTALLING: Mutex<()> = Mutex::const_new(());
     let _installing = INSTALLING.lock().await;
     if payload_ready(data_dir) {
-        return Ok(GuestPayload { root });
+        return Ok(());
     }
     std::fs::create_dir_all(&root)
         .with_context(|| format!("failed to create vendor payload dir {}", root.display()))?;
@@ -104,7 +104,7 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<GuestPayload> {
             "guest vendor install finished without the pinned Claude, adapter, and Antigravity binaries"
         );
     }
-    Ok(GuestPayload { root })
+    Ok(())
 }
 
 /// Run a script in the sandbox image, with one folder of the host to write to.

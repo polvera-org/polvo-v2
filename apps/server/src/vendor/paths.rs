@@ -16,11 +16,6 @@ pub const GH_VERSION: &str = "2.108.0";
 /// Where every sandbox sees `tools_root`.
 pub const GUEST_TOOLS: &str = "/opt/polvo-tools";
 
-#[derive(Debug, Clone)]
-pub struct GuestPayload {
-    pub root: PathBuf,
-}
-
 pub fn linux_arch() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "arm64",
