@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::{SqliteStore, now_rfc3339};
 use crate::storage::traits::{AuthStore, CredentialStore};
-use crate::types::{ProviderAccountInfo, ServiceCredentialInfo, SpaceGitAuthInfo};
+use crate::types::{
+    ProviderAccountInfo, ServiceCredentialInfo, ServiceCredentialSecret, SpaceGitAuthInfo,
+};
 
 impl SqliteStore {
     pub fn create_auth_session(&self, token_hash: &str, principal: &str) -> Result<()> {
@@ -26,16 +28,6 @@ impl SqliteStore {
         .optional()
         .map_err(Into::into)
     }
-
-    // -----------------------------------------------------------------------
-    // Git space registry (move vs clone), local project bindings, threads
-    // -----------------------------------------------------------------------
-
-    /// Register or open a Git-backed space by canonical `root_path` and `portable_id`.
-    /// - Same `root_path` -> reopen existing local registration.
-    /// - Different `root_path` with matching `portable_id`:
-    ///   - If previous `root_path` no longer exists on disk -> MOVE (preserves local ID & bindings).
-    ///   - If previous `root_path` still exists on disk -> CLONE (new local `space_id`, zero inherited bindings/chats).
 
     #[allow(clippy::too_many_arguments)]
     pub fn upsert_provider_account(
@@ -232,14 +224,20 @@ impl SqliteStore {
     pub fn list_service_credential_secrets(
         &self,
         space_id: &str,
-    ) -> Result<Vec<(String, String, String, String, String)>> {
+    ) -> Result<Vec<ServiceCredentialSecret>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT alias, upstream_origin, scheme, header_name, encrypted_secret
              FROM service_credentials WHERE space_id = ?1 ORDER BY alias ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok(ServiceCredentialSecret {
+                alias: r.get(0)?,
+                upstream_origin: r.get(1)?,
+                scheme: r.get(2)?,
+                header_name: r.get(3)?,
+                encrypted_secret: r.get(4)?,
+            })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
@@ -403,7 +401,7 @@ impl CredentialStore for SqliteStore {
     fn list_service_credential_secrets(
         &self,
         space_id: &str,
-    ) -> Result<Vec<(String, String, String, String, String)>> {
+    ) -> Result<Vec<ServiceCredentialSecret>> {
         SqliteStore::list_service_credential_secrets(self, space_id)
     }
 

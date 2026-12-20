@@ -283,7 +283,7 @@ fn optional_text(
                 "invalid_step",
                 format!("Step `{step_id}` has an empty {name}."),
                 Some(name),
-                &format!("Omit {name} or provide non-empty text."),
+                format!("Omit {name} or provide non-empty text."),
             ));
             None
         }
@@ -292,7 +292,7 @@ fn optional_text(
                 "oversized_input",
                 format!("Step `{step_id}` {name} exceeds {max} bytes."),
                 Some(name),
-                &format!("Shorten {name}."),
+                format!("Shorten {name}."),
             ));
             None
         }
@@ -306,16 +306,16 @@ fn optional_artifact(
     diagnostics: &mut Vec<PlanDiagnostic>,
 ) -> Option<Option<String>> {
     let text = optional_text(value, "artifact", step_id, MAX_ARTIFACT_LEN, diagnostics)?;
-    if let Some(path) = text.as_deref() {
-        if !is_space_relative(path) {
-            diagnostics.push(PlanDiagnostic::error(
-                "invalid_artifact",
-                format!("Step `{step_id}` artifact `{path}` is not a space-relative path."),
-                Some("artifact"),
-                "Use a space-relative evidence path without .. or a URL.",
-            ));
-            return None;
-        }
+    if let Some(path) = text.as_deref()
+        && !is_space_relative(path)
+    {
+        diagnostics.push(PlanDiagnostic::error(
+            "invalid_artifact",
+            format!("Step `{step_id}` artifact `{path}` is not a space-relative path."),
+            Some("artifact"),
+            "Use a space-relative evidence path without .. or a URL.",
+        ));
+        return None;
     }
     Some(text)
 }

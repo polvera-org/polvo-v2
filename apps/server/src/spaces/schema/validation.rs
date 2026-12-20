@@ -69,12 +69,11 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
         let mut dir_names: Vec<String> = Vec::new();
         for entry in std::fs::read_dir(&agents_dir)? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                if let Some(name) = entry.file_name().to_str() {
-                    if !name.starts_with('.') {
-                        dir_names.push(name.to_string());
-                    }
-                }
+            if entry.file_type()?.is_dir()
+                && let Some(name) = entry.file_name().to_str()
+                && !name.starts_with('.')
+            {
+                dir_names.push(name.to_string());
             }
         }
         dir_names.sort();

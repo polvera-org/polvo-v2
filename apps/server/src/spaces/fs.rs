@@ -169,10 +169,10 @@ pub fn list_files(
                 let mut aliases: Vec<(&String, &PathBuf)> = project_bindings.iter().collect();
                 aliases.sort_by(|a, b| a.0.cmp(b.0));
                 for (alias, path) in aliases {
-                    if path.is_dir() {
-                        if let Ok(canon_base) = std::fs::canonicalize(path) {
-                            walk_root(&canon_base, &canon_base, "projects", alias, &mut entries)?;
-                        }
+                    if path.is_dir()
+                        && let Ok(canon_base) = std::fs::canonicalize(path)
+                    {
+                        walk_root(&canon_base, &canon_base, "projects", alias, &mut entries)?;
                     }
                 }
             }
@@ -305,26 +305,26 @@ pub fn save_file(
     if target.is_file() {
         let current_bytes = std::fs::read(&target)?;
         let current_rev = sha256_hex(&current_bytes);
-        if let Some(expected) = expected_revision {
-            if expected != current_rev {
-                let current_text = if is_probably_binary(&current_bytes) {
-                    None
-                } else {
-                    Some(String::from_utf8_lossy(&current_bytes).to_string())
-                };
-                return Err(SpaceFsError::RevisionConflict {
-                    current_revision: current_rev,
-                    current_text,
-                });
-            }
-        }
-    } else if let Some(expected) = expected_revision {
-        if !expected.is_empty() {
+        if let Some(expected) = expected_revision
+            && expected != current_rev
+        {
+            let current_text = if is_probably_binary(&current_bytes) {
+                None
+            } else {
+                Some(String::from_utf8_lossy(&current_bytes).to_string())
+            };
             return Err(SpaceFsError::RevisionConflict {
-                current_revision: String::new(),
-                current_text: None,
+                current_revision: current_rev,
+                current_text,
             });
         }
+    } else if let Some(expected) = expected_revision
+        && !expected.is_empty()
+    {
+        return Err(SpaceFsError::RevisionConflict {
+            current_revision: String::new(),
+            current_text: None,
+        });
     }
 
     let bytes = text.as_bytes();
@@ -373,14 +373,12 @@ pub fn delete_file(
     rel_path: &str,
 ) -> Result<(), SpaceFsError> {
     // Protect main agent's agent.yaml from deletion
-    if root == "agents" {
-        if let Ok(raw) = std::fs::read_to_string(space_root.join("space.yaml")) {
-            if let Ok(sy) = serde_yaml::from_str::<SpaceYaml>(&raw) {
-                if rel_path == format!("{}/agent.yaml", sy.main_agent) {
-                    return Err(SpaceFsError::MainAgentProtected);
-                }
-            }
-        }
+    if root == "agents"
+        && let Ok(raw) = std::fs::read_to_string(space_root.join("space.yaml"))
+        && let Ok(sy) = serde_yaml::from_str::<SpaceYaml>(&raw)
+        && rel_path == format!("{}/agent.yaml", sy.main_agent)
+    {
+        return Err(SpaceFsError::MainAgentProtected);
     }
 
     let (_base, target) = resolve_confined_path(space_root, project_bindings, root, rel_path)?;

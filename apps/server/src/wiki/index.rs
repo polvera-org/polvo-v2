@@ -131,19 +131,18 @@ impl WikiIndexManager {
         }
 
         // Optional qmd container path when explicitly enabled
-        if self.prefer_qmd {
-            if let Ok(Some(hits)) =
+        if self.prefer_qmd
+            && let Ok(Some(hits)) =
                 try_qmd_search(wiki_dir, &self.space_index_dir(space_id), trimmed, limit)
-            {
-                return Ok(WikiSearchResponse {
-                    v: API_VERSION,
-                    space_id: space_id.to_string(),
-                    query: trimmed.to_string(),
-                    backend: "qmd".to_string(),
-                    status: "ready".to_string(),
-                    hits,
-                });
-            }
+        {
+            return Ok(WikiSearchResponse {
+                v: API_VERSION,
+                space_id: space_id.to_string(),
+                query: trimmed.to_string(),
+                backend: "qmd".to_string(),
+                status: "ready".to_string(),
+                hits,
+            });
         }
 
         let db_path = self.fts_db_path(space_id);
@@ -158,38 +157,36 @@ impl WikiIndexManager {
         let fts_query = sanitize_fts_query(trimmed);
 
         let mut hits = Vec::new();
-        if !fts_query.is_empty() {
-            if let Ok(mut stmt) = conn.prepare(
+        if !fts_query.is_empty()
+            && let Ok(mut stmt) = conn.prepare(
                 "SELECT path, title, headings, body, bm25(notes_fts) AS rank
                  FROM notes_fts
                  WHERE notes_fts MATCH ?1
                  ORDER BY rank ASC
                  LIMIT ?2",
-            ) {
-                if let Ok(rows) = stmt.query_map(params![fts_query, limit as i64], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, f64>(4)?,
-                    ))
-                }) {
-                    for row in rows.flatten() {
-                        let (path, title, _headings, body, rank) = row;
-                        let (heading, snippet) = extract_best_snippet(&body, trimmed);
-                        // Convert negative BM25 rank to positive 0..1 score
-                        let score =
-                            (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0))).clamp(0.05, 0.99);
-                        hits.push(WikiSearchHit {
-                            path,
-                            title,
-                            heading,
-                            score,
-                            snippet,
-                        });
-                    }
-                }
+            )
+            && let Ok(rows) = stmt.query_map(params![fts_query, limit as i64], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, f64>(4)?,
+                ))
+            })
+        {
+            for row in rows.flatten() {
+                let (path, title, _headings, body, rank) = row;
+                let (heading, snippet) = extract_best_snippet(&body, trimmed);
+                // Convert negative BM25 rank to positive 0..1 score
+                let score = (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0))).clamp(0.05, 0.99);
+                hits.push(WikiSearchHit {
+                    path,
+                    title,
+                    heading,
+                    score,
+                    snippet,
+                });
             }
         }
 

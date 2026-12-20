@@ -331,13 +331,13 @@ async fn forward_request(
     let mut out = (status, resp_bytes).into_response();
     for (k, v) in &resp_headers {
         let name = k.as_str().to_ascii_lowercase();
-        if matches!(name.as_str(), "content-type" | "x-request-id") {
-            if let (Ok(hn), Ok(hv)) = (
+        if matches!(name.as_str(), "content-type" | "x-request-id")
+            && let (Ok(hn), Ok(hv)) = (
                 HeaderName::from_bytes(k.as_str().as_bytes()),
                 HeaderValue::from_bytes(v.as_bytes()),
-            ) {
-                out.headers_mut().insert(hn, hv);
-            }
+            )
+        {
+            out.headers_mut().insert(hn, hv);
         }
     }
     out

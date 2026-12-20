@@ -67,7 +67,7 @@ pub enum RuntimeEvent {
         input_tokens: u64,
         output_tokens: u64,
     },
-    UsageRecorded(UsageRecord),
+    UsageRecorded(Box<UsageRecord>),
     NativeSessionUpdated {
         native_session_id: String,
     },
@@ -279,7 +279,7 @@ async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnReques
         })
         .await;
     let _ = sink
-        .send(RuntimeEvent::UsageRecorded(UsageRecord {
+        .send(RuntimeEvent::UsageRecorded(Box::new(UsageRecord {
             dedupe_key: format!("{}:resp:1", req.run_id),
             space_id: req.space_id.clone(),
             agent_id: req.agent_id.clone(),
@@ -295,7 +295,7 @@ async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnReques
             cost_nanousd: Some(0),
             cost_provenance: "reported".to_string(),
             created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        }))
+        })))
         .await;
 }
 

@@ -16,6 +16,7 @@ use crate::runtime::crab::prompt::{
 use crate::runtime::crab::{CrabRuntimeServices, sandbox};
 use crate::runtime::tools::tool_definitions;
 use crate::spaces::snapshot::build_launch_snapshot;
+use crate::types::ServiceCredentialSecret;
 
 pub struct PreparedSpaceTurn {
     pub system_prompt: String,
@@ -72,7 +73,7 @@ pub async fn prepare_space_turn(
         .storage
         .list_service_credential_secrets(&req.space_id)
         .unwrap_or_default();
-    let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.0.clone()).collect();
+    let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.alias.clone()).collect();
 
     let Ok(snap) = build_launch_snapshot(
         &root,
@@ -236,7 +237,7 @@ async fn mint_assigned_broker_handles(
     svc: &CrabRuntimeServices,
     req: &TurnRequest,
     assigned_aliases: &[String],
-    all_creds: Vec<(String, String, String, String, String)>,
+    all_creds: Vec<ServiceCredentialSecret>,
     system_prompt: &mut String,
 ) {
     let Some(broker) = &svc.broker else { return };
@@ -244,9 +245,16 @@ async fn mint_assigned_broker_handles(
         return;
     }
     let mut lines = Vec::new();
-    for (alias, origin, scheme, header_name, enc_secret) in all_creds {
+    for cred in all_creds {
+        let ServiceCredentialSecret {
+            alias,
+            upstream_origin: origin,
+            scheme,
+            header_name,
+            encrypted_secret,
+        } = cred;
         if assigned_aliases.contains(&alias)
-            && let Ok(secret) = svc.secrets.decrypt(&enc_secret)
+            && let Ok(secret) = svc.secrets.decrypt(&encrypted_secret)
             && let Ok(handle) = broker
                 .mint_handle(
                     &req.space_id,

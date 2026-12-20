@@ -95,17 +95,17 @@ pub fn detect_repo_kind(path: &Path) -> Result<ProjectRepoProbe> {
     // Check if an ancestor is a Git repository
     if let Ok(top) = git_run(&canonical, &["rev-parse", "--show-toplevel"]) {
         let top_path = PathBuf::from(top.trim());
-        if let Ok(top_canon) = std::fs::canonicalize(&top_path) {
-            if top_canon != canonical {
-                let remote_url = read_safe_remote_url(&top_canon);
-                return Ok(ProjectRepoProbe {
-                    canonical_path: canonical,
-                    kind: ProjectRepoKind::Subfolder {
-                        parent_repo: top_canon,
-                    },
-                    remote_url,
-                });
-            }
+        if let Ok(top_canon) = std::fs::canonicalize(&top_path)
+            && top_canon != canonical
+        {
+            let remote_url = read_safe_remote_url(&top_canon);
+            return Ok(ProjectRepoProbe {
+                canonical_path: canonical,
+                kind: ProjectRepoKind::Subfolder {
+                    parent_repo: top_canon,
+                },
+                remote_url,
+            });
         }
     }
 

@@ -29,7 +29,7 @@ impl SandboxSpawner for SpaceSandboxSpawner {
         let mut cfg = SandboxConfig::from_template(&self.template)
             .ttl(None)
             .default_cwd(&self.default_cwd)
-            .network(self.network_policy.clone());
+            .network(self.network_policy);
 
         for entry in &self.mounts {
             let canon = std::fs::canonicalize(&entry.host_path).map_err(|e| {

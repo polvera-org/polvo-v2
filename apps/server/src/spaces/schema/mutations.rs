@@ -38,15 +38,15 @@ pub fn update_space_yaml(
     let space_yaml_path = root.join("space.yaml");
     let raw = std::fs::read_to_string(&space_yaml_path)?;
     let mut sy: SpaceYaml = serde_yaml::from_str(&raw)?;
-    if let Some(t) = title {
-        if !t.trim().is_empty() {
-            sy.title = t.trim().to_string();
-        }
+    if let Some(t) = title
+        && !t.trim().is_empty()
+    {
+        sy.title = t.trim().to_string();
     }
-    if let Some(m) = default_model {
-        if !m.trim().is_empty() {
-            sy.default_model = m.trim().to_string();
-        }
+    if let Some(m) = default_model
+        && !m.trim().is_empty()
+    {
+        sy.default_model = m.trim().to_string();
     }
     if let Some(new_main) = main_agent_id {
         sy.main_agent = new_main.to_string();

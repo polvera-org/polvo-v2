@@ -187,10 +187,12 @@ impl CrabRuntime {
                 )
             })?;
 
-            let mut docker_cfg = DockerConfig::default();
-            docker_cfg.crabd_path = crabd;
-            docker_cfg.state_dir = docker_run_dir;
-            docker_cfg.allow_unpinned_images = config.allow_unpinned_images;
+            let docker_cfg = DockerConfig {
+                crabd_path: crabd,
+                state_dir: docker_run_dir,
+                allow_unpinned_images: config.allow_unpinned_images,
+                ..Default::default()
+            };
 
             let mut allowed = config.allowed_mounts;
             allowed.push(MountRoot {
@@ -317,7 +319,7 @@ impl CrabRuntime {
             template: self.template.clone(),
             default_cwd: prepared.default_cwd,
             mounts: prepared.mounts,
-            network_policy: self.network_policy.clone(),
+            network_policy: self.network_policy,
         });
 
         let mut builder = AgentBuilder::new(llm)

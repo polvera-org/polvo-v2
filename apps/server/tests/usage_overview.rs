@@ -3,6 +3,7 @@ use polvo::storage::Storage;
 use polvo::types::UsageRecord;
 use tempfile::TempDir;
 
+#[allow(clippy::too_many_arguments)]
 fn usage(
     space_id: &str,
     dedupe_key: &str,

@@ -213,7 +213,7 @@ async fn handle_event(
             state.total_input_tokens += usage.prompt_tokens();
             state.total_output_tokens += usage.output_tokens;
             let _ = sink
-                .send(RuntimeEvent::UsageRecorded(UsageRecord {
+                .send(RuntimeEvent::UsageRecorded(Box::new(UsageRecord {
                     dedupe_key: format!("{}:resp:{}", ctx.run_id, state.usage_seq),
                     space_id: ctx.space_id.clone(),
                     agent_id: ctx.agent_id.clone(),
@@ -234,7 +234,7 @@ async fn handle_event(
                     },
                     created_at: chrono::Utc::now()
                         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                }))
+                })))
                 .await;
             let _ = sink
                 .send(RuntimeEvent::RunUsage {

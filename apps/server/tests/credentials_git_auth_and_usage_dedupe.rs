@@ -301,7 +301,7 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
         match ev {
             RuntimeEvent::UsageRecorded(rec) => {
                 storage.record_usage_deduped(&rec).unwrap();
-                usage_records.push(rec);
+                usage_records.push(*rec);
             }
             RuntimeEvent::RunFinished { outcome: o, .. } => {
                 outcome = Some(o);

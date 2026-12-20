@@ -2,13 +2,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use async_trait::async_trait;
 use sandcrab_sdk::{Process, Sandcrab};
 use tokio::sync::{Mutex, mpsc};
 use tracing::warn;
 use uuid::Uuid;
 
-use super::guest::{guest_spawner, run_guest_stdio_turn, spawn_guest_acp};
+use super::client::run_stdio_turn;
+use super::guest::{guest_spawner, spawn_guest_acp};
 use super::host::run_host_command_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
 use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
@@ -225,6 +227,7 @@ impl AcpRuntime {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_guest_turn(
         &self,
         req: &TurnRequest,
@@ -281,7 +284,7 @@ impl AcpRuntime {
             .lock()
             .await
             .insert(req.run_id.clone(), handle.process.clone());
-        let result = run_guest_stdio_turn(
+        let result = run_stdio_turn(
             &mut stdin,
             stdout,
             &prepared.default_cwd,
@@ -291,7 +294,8 @@ impl AcpRuntime {
             Some(model),
             mcp_servers,
         )
-        .await;
+        .await
+        .context("guest ACP turn failed");
         let _ = handle.process.close_stdin().await;
         *sandbox_stopped =
             match tokio::time::timeout(SANDBOX_STOP_LIMIT, handle.sandbox.destroy()).await {

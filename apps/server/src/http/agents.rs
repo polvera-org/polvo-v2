@@ -98,10 +98,10 @@ fn infer_harness_from_account(state: &AppState, ay: &mut AgentYaml) {
 }
 
 fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
-    if let Some(v) = req.name {
-        if !v.trim().is_empty() {
-            ay.name = v.trim().to_string();
-        }
+    if let Some(v) = req.name
+        && !v.trim().is_empty()
+    {
+        ay.name = v.trim().to_string();
     }
     if let Some(v) = req.role {
         ay.role = v;
@@ -179,25 +179,25 @@ pub async fn update_agent_handler(
         Err(e) => return map_fs_error(SpaceFsError::Io(e)),
     };
     let current_yaml_rev = sha256_hex(&yaml_bytes);
-    if let Some(exp) = &req.expected_yaml_revision {
-        if exp != &current_yaml_rev {
-            return map_fs_error(SpaceFsError::RevisionConflict {
-                current_revision: current_yaml_rev,
-                current_text: Some(String::from_utf8_lossy(&yaml_bytes).to_string()),
-            });
-        }
+    if let Some(exp) = &req.expected_yaml_revision
+        && exp != &current_yaml_rev
+    {
+        return map_fs_error(SpaceFsError::RevisionConflict {
+            current_revision: current_yaml_rev,
+            current_text: Some(String::from_utf8_lossy(&yaml_bytes).to_string()),
+        });
     }
 
     if let Some(new_soul) = &req.soul {
         let current_soul_bytes = std::fs::read(&soul_path).unwrap_or_default();
         let current_soul_rev = sha256_hex(&current_soul_bytes);
-        if let Some(exp) = &req.expected_soul_revision {
-            if exp != &current_soul_rev {
-                return map_fs_error(SpaceFsError::RevisionConflict {
-                    current_revision: current_soul_rev,
-                    current_text: Some(String::from_utf8_lossy(&current_soul_bytes).to_string()),
-                });
-            }
+        if let Some(exp) = &req.expected_soul_revision
+            && exp != &current_soul_rev
+        {
+            return map_fs_error(SpaceFsError::RevisionConflict {
+                current_revision: current_soul_rev,
+                current_text: Some(String::from_utf8_lossy(&current_soul_bytes).to_string()),
+            });
         }
         if let Err(e) = atomic_write(&soul_path, new_soul.as_bytes()) {
             return map_fs_error(SpaceFsError::Io(e));

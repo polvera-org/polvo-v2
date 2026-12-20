@@ -31,10 +31,12 @@ fn build_docker_sandcrab(tmp: &TempDir, roots: Vec<MountRoot>) -> Sandcrab {
     std::fs::create_dir_all(&run_dir).expect("create run dir");
 
     let crabd = detect_crabd_path().expect("crabd binary not found");
-    let mut docker_cfg = DockerConfig::default();
-    docker_cfg.crabd_path = crabd;
-    docker_cfg.state_dir = run_dir;
-    docker_cfg.allow_unpinned_images = false;
+    let docker_cfg = DockerConfig {
+        crabd_path: crabd,
+        state_dir: run_dir,
+        allow_unpinned_images: false,
+        ..Default::default()
+    };
 
     let policy = MountPolicy::new(roots, Vec::new()).expect("MountPolicy::new");
 

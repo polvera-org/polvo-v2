@@ -15,6 +15,7 @@ pub struct AcpTurnResult {
     pub stop_reason: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run_stdio_turn<W, R>(
     stdin: &mut W,
     stdout: R,

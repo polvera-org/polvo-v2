@@ -130,6 +130,11 @@ impl SqliteStore {
         .map_err(Into::into)
     }
 
+    /// Register or open a Git-backed space by canonical `root_path` and `portable_id`.
+    /// - Same `root_path` -> reopen existing local registration.
+    /// - Different `root_path` with matching `portable_id`:
+    ///   - If previous `root_path` no longer exists on disk -> MOVE (preserves local ID & bindings).
+    ///   - If previous `root_path` still exists on disk -> CLONE (new local `space_id`, zero inherited bindings/chats).
     pub fn register_or_open_space(
         &self,
         root_path: &str,

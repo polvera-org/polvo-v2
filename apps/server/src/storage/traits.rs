@@ -11,8 +11,9 @@ use anyhow::Result;
 
 use crate::types::{
     CancelAck, EventEnvelope, NewProposal, ProposalNotice, ProposalRecord, ProposalState,
-    ProviderAccountInfo, RunError, RunOutcome, SendAck, ServiceCredentialInfo, SpaceGitAuthInfo,
-    SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse, ThreadInfo, ThreadSnapshot, UsageRecord,
+    ProviderAccountInfo, RunError, RunOutcome, SendAck, ServiceCredentialInfo,
+    ServiceCredentialSecret, SpaceGitAuthInfo, SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse,
+    ThreadInfo, ThreadSnapshot, UsageRecord,
 };
 
 /// Identifies which persistence backend is currently active.
@@ -286,11 +287,10 @@ pub trait CredentialStore: Send + Sync {
 
     fn delete_service_credential(&self, space_id: &str, id: &str) -> Result<Option<String>>;
 
-    /// Return `(alias, upstream_origin, scheme, header_name, encrypted_secret)` for broker minting.
     fn list_service_credential_secrets(
         &self,
         space_id: &str,
-    ) -> Result<Vec<(String, String, String, String, String)>>;
+    ) -> Result<Vec<ServiceCredentialSecret>>;
 
     fn upsert_space_git_auth(
         &self,

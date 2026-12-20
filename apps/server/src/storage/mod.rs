@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 
 use crate::types::{
     EventEnvelope, ProviderAccountInfo, RunError, RunOutcome, ServiceCredentialInfo,
-    SpaceGitAuthInfo, SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse, ThreadInfo,
-    ThreadSnapshot, UsageRecord,
+    ServiceCredentialSecret, SpaceGitAuthInfo, SpaceInfo, SpaceRecord, SpaceUsageSummaryResponse,
+    ThreadInfo, ThreadSnapshot, UsageRecord,
 };
 
 pub use plan_traits::{PlanStore, StoredReviseResult};
@@ -419,7 +419,7 @@ impl Storage {
     pub fn list_service_credential_secrets(
         &self,
         space_id: &str,
-    ) -> Result<Vec<(String, String, String, String, String)>> {
+    ) -> Result<Vec<ServiceCredentialSecret>> {
         self.inner.list_service_credential_secrets(space_id)
     }
 

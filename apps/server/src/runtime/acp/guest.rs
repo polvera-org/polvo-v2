@@ -1,12 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{Output, Process, ProcessSpec, Sandbox, StderrMode, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
-use super::client::{AcpTurnResult, run_stdio_turn};
 use crate::runtime::crab::sandbox::SpaceSandboxSpawner;
 
 pub struct GuestAcpHandle {
@@ -67,30 +66,6 @@ pub async fn spawn_guest_acp(
         }
     });
     Ok((GuestAcpHandle { sandbox, process }, host_stdin, host_stdout))
-}
-
-pub async fn run_guest_stdio_turn(
-    stdin: &mut tokio::io::DuplexStream,
-    stdout: tokio::io::DuplexStream,
-    cwd: &str,
-    system_prompt: &str,
-    user_text: &str,
-    resume_session: Option<&str>,
-    model: Option<&str>,
-    mcp_servers: &serde_json::Value,
-) -> Result<AcpTurnResult> {
-    run_stdio_turn(
-        stdin,
-        stdout,
-        cwd,
-        system_prompt,
-        user_text,
-        resume_session,
-        model,
-        mcp_servers,
-    )
-    .await
-    .context("guest ACP turn failed")
 }
 
 pub fn guest_spawner(

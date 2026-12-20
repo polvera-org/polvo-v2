@@ -13,6 +13,7 @@ use crate::types::{
     InlinePlanNode, NewPlanNode, PlanRunSnapshot, RevisePlanCommit, RevisePlanRequest,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub fn revise_plan(
     storage: &Storage,
     hub: &EventHub,

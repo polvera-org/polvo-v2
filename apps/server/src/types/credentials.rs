@@ -42,6 +42,16 @@ pub struct ServiceCredentialInfo {
     pub updated_at: String,
 }
 
+/// A stored service credential with its encrypted secret, for minting broker handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceCredentialSecret {
+    pub alias: String,
+    pub upstream_origin: String,
+    pub scheme: String,
+    pub header_name: String,
+    pub encrypted_secret: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpsertServiceCredentialRequest {
     pub alias: String,
