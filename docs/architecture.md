@@ -65,6 +65,8 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 
 `insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it.
 
+Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It leaves out what the Files tab leaves out, follows no links and ignores reads. The page then lists the files again and reads the open ones. When the projects of the space change, the page opens a new stream, so the folders are the current ones. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched, and folders such as `node_modules` count.
+
 The server ends the stream of a page that falls behind, and all streams when it stops.
 
 ## Where things go

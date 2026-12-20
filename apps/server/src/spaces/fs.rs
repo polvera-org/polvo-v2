@@ -8,6 +8,11 @@ use crate::types::{API_VERSION, FileEntry, FileReadResponse, FileSaveResponse, S
 const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".polvo-tmp", "dist"];
 
+/// Files shows no file or folder with such a name, and nothing inside such a folder.
+pub(super) fn is_hidden(name: &str) -> bool {
+    SKIP_DIRS.contains(&name) || name == ".gitkeep" || name.ends_with(".tmp")
+}
+
 #[derive(Debug)]
 pub enum SpaceFsError {
     InvalidPath,
@@ -200,7 +205,7 @@ fn walk_root(
         let (Some(name), Ok(kind)) = (name.to_str(), child.file_type()) else {
             continue;
         };
-        if SKIP_DIRS.contains(&name) || name == ".gitkeep" || name.ends_with(".tmp") {
+        if is_hidden(name) {
             continue;
         }
         let path = format!("{prefix}{name}");

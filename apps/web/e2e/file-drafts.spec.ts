@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -23,6 +23,12 @@ async function screenshots(page: Page, shot: (name: string) => string, name: str
     await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
     await page.screenshot({ path: shot(`${name}-${theme}.png`), animations: 'disabled' })
   }
+}
+
+/** Keeps the page from hearing about changes, as when someone writes just before a save. */
+async function loseEvents(page: Page) {
+  await page.route('**/events', (route) => route.abort())
+  await page.reload()
 }
 
 test.describe.serial('Files that change on disk', () => {
@@ -54,6 +60,8 @@ test.describe.serial('Files that change on disk', () => {
     rmSync(project, { recursive: true, force: true })
   })
 
+  test.afterEach(() => page.unrouteAll())
+
   test.beforeEach(async () => {
     for (const name of ['one.md', 'two.md']) writeFileSync(onDisk(name), `${name} at first\n`)
     await page.evaluate(() => {
@@ -64,7 +72,32 @@ test.describe.serial('Files that change on disk', () => {
     await row(page, 'app').click()
   })
 
+  test('changes from outside show up by themselves, and a draft stays', async ({}, testInfo) => {
+    const soon = { timeout: 2000 }
+    await edit(page, 'one.md', 'mine\n')
+    await row(page, 'two.md').dblclick()
+    const two = pane(page, 'two.md').getByRole('article')
+    await expect(two).toContainText('two.md at first')
+
+    writeFileSync(onDisk('two.md'), 'two.md from an agent\n')
+    await expect(two).toContainText('two.md from an agent', soon)
+    writeFileSync(onDisk('new.md'), 'new\n')
+    await expect(row(page, 'new.md')).toBeVisible(soon)
+    renameSync(onDisk('new.md'), onDisk('moved.md'))
+    await expect(row(page, 'moved.md')).toBeVisible(soon)
+    await expect(row(page, 'new.md')).toHaveCount(0)
+    rmSync(onDisk('moved.md'))
+    await expect(row(page, 'moved.md')).toHaveCount(0, soon)
+
+    writeFileSync(onDisk('one.md'), 'theirs\n')
+    await page.getByRole('tab', { name: 'one.md' }).click()
+    await expect(pane(page, 'one.md').getByRole('alert')).toContainText('This file changed on disk.', soon)
+    await expect(editor(page, 'one.md')).toHaveValue('mine\n')
+    await screenshots(page, (name) => testInfo.outputPath(name), 'live-conflict')
+  })
+
   test('a save is refused after someone else changed the file, and the user chooses', async ({}, testInfo) => {
+    await loseEvents(page)
     await edit(page, 'one.md', 'mine\n')
     await edit(page, 'two.md', 'mine too\n')
     writeFileSync(onDisk('one.md'), 'theirs\n')
@@ -94,6 +127,7 @@ test.describe.serial('Files that change on disk', () => {
   })
 
   test('the draft of a deleted file stays visible and can be saved', async ({}, testInfo) => {
+    await loseEvents(page)
     await edit(page, 'one.md', 'still here\n')
     rmSync(onDisk('one.md'))
     await page.reload()

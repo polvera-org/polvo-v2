@@ -244,6 +244,7 @@ export type EventKind =
   | 'tool.started'
   | 'tool.finished'
   | 'agent_files.synced'
+  | 'files.changed'
   | 'plans.changed'
   | string
 

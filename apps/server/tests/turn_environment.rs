@@ -4,6 +4,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::{
@@ -405,6 +406,60 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             (ended, _) => panic!("{text}: {ended:?}"),
         }
     }
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+async fn live_pages_hear_about_files_an_agent_writes_in_its_sandbox() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx, "app").await;
+    std::fs::write(app.join("old.md"), "old\n").unwrap();
+    send(
+        &fx,
+        "PATCH",
+        "/agents/polvo",
+        json!({ "projects": ["app"] }),
+    )
+    .await;
+    let crab = docker_runtime(fx.services.clone());
+    let turn = crab.prepare_turn(&request(&fx, "one")).await.unwrap();
+    let (_spawner, sandbox) = start(&crab, &turn.env).await;
+
+    let quiet = Duration::from_millis(1_500);
+    let mut stream = fx.open_stream(&fx.space_id).await;
+    while stream.next(quiet).await.is_ok() {}
+
+    let dir = app.display();
+    for command in [
+        format!("cat {dir}/old.md && ls -R {dir} && grep -r old {dir}"),
+        format!("mkdir -p {dir}/node_modules && echo x > {dir}/node_modules/x.js"),
+    ] {
+        bash(&sandbox, &command).await;
+        assert!(stream.next(quiet).await.is_err(), "{command}");
+    }
+    for command in [
+        format!("echo new > {dir}/new.md"),
+        format!("echo more >> {dir}/new.md"),
+        format!("echo other > {dir}/old.md"),
+        format!("mv {dir}/new.md {dir}/moved.md"),
+        format!("rm {dir}/old.md"),
+    ] {
+        let started = std::time::Instant::now();
+        bash(&sandbox, &command).await;
+        let event = stream.next(Duration::from_secs(2)).await;
+        let event = event.unwrap_or_else(|_| panic!("{command}")).unwrap();
+        assert_eq!(event.kind, "files.changed");
+        println!("{command}: {} ms", started.elapsed().as_millis());
+        while stream.next(quiet).await.is_ok() {}
+    }
+    let uri = format!("/api/v1/spaces/{}/files", fx.space_id);
+    let (_, files) = fx.http("GET", &uri, None).await;
+    let files = files.to_string();
+    assert!(
+        files.contains("app/moved.md") && !files.contains("old.md"),
+        "{files}"
+    );
     sandbox.destroy().await.unwrap();
 }
 

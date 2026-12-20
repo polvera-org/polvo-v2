@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
+use axum::body::{Body, BodyDataStream};
+use futures_util::StreamExt;
 use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
@@ -18,11 +19,12 @@ use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{
-    AttemptState, CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, NodeId, PlanRunId,
-    PlanRunSnapshot, SpaceId, ThreadId,
+    AttemptState, CreateAgentRequest, DispatchPlanRequest, EventEnvelope, InlinePlanNode, NodeId,
+    PlanRunId, PlanRunSnapshot, SpaceId, ThreadId,
 };
 use serde_json::Value;
 use tempfile::TempDir;
+use tokio::time::error::Elapsed;
 use tower::ServiceExt;
 
 /// A server without spaces, in a temporary folder.
@@ -87,6 +89,19 @@ impl Server {
         (status, body)
     }
 
+    /// Opens the event stream of a space, as a page does.
+    pub async fn open_stream(&self, space_id: &SpaceId) -> EventStream {
+        let request = Request::builder()
+            .uri(format!("/api/v1/spaces/{space_id}/events"))
+            .header(header::HOST, "127.0.0.1:4141")
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer))
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        EventStream(response.into_body().into_data_stream())
+    }
+
     /// The live runtime with this server's services, without sandboxes.
     pub fn live_runtime(&self) -> CrabRuntime {
         CrabRuntime::new(CrabRuntimeConfig {
@@ -99,6 +114,19 @@ impl Server {
         })
         .unwrap()
         .with_services(self.services.clone())
+    }
+}
+
+pub struct EventStream(BodyDataStream);
+
+impl EventStream {
+    /// The next event, `None` at the end of the stream, or an error if nothing comes in time.
+    pub async fn next(&mut self, timeout: Duration) -> Result<Option<EventEnvelope>, Elapsed> {
+        let frame = tokio::time::timeout(timeout, self.0.next()).await?;
+        Ok(frame.map(|frame| {
+            let text = String::from_utf8(frame.unwrap().to_vec()).unwrap();
+            serde_json::from_str(text.strip_prefix("data: ").unwrap()).unwrap()
+        }))
     }
 }
 

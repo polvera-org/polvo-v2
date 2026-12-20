@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { mapUnknownError, updateSpace } from '../api'
+import { listenToSpace, mapUnknownError, updateSpace } from '../api'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { chatsFromThreads } from '../domains/chat/chatsFromThreads'
 import type { Selection } from '../domains/credentials/Models'
@@ -46,6 +46,16 @@ export function useSpace(spaceId: string) {
   useEffect(() => {
     void reload()
   }, [reload, detail])
+  useEffect(
+    () =>
+      listenToSpace(spaceId, {
+        open: () => void reload(),
+        event: (event) => {
+          if (event.kind === 'files.changed') void reload()
+        },
+      }),
+    [reload, spaceId],
+  )
 
   /** Shows what a write left on disk. Reloads that started before it are out of date. */
   const wrote = useCallback(

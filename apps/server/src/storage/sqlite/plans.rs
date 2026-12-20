@@ -5,8 +5,8 @@ use uuid::Uuid;
 use super::{Storage, now_rfc3339};
 use crate::storage::plan_rules;
 use crate::types::{
-    API_VERSION, AttemptId, NewPlanRun, NodeId, PlanNodeSnapshot, PlanRunId, PlanRunSnapshot,
-    RunId, SpaceId, ThreadId,
+    API_VERSION, AttemptId, EventEnvelope, NewPlanRun, NodeId, PlanNodeSnapshot, PlanRunId,
+    PlanRunSnapshot, RunId, SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -141,7 +141,8 @@ impl Storage {
         space_id: &SpaceId,
     ) -> Result<()> {
         tx.commit()?;
-        self.hub.publish_change(space_id, "plans.changed");
+        self.hub
+            .publish(EventEnvelope::change(space_id, "plans.changed"));
         Ok(())
     }
 }

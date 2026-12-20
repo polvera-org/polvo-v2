@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::Json;
@@ -7,12 +8,13 @@ use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 
 use crate::http::context::context_summary_for;
-use crate::http::helpers::find_space;
+use crate::http::helpers::{blocking, find_space};
 use crate::http::security::Principal;
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::spaces::watch::FileWatch;
 use crate::storage::payload_hash;
 use crate::types::{
-    API_VERSION, CommandRequest, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
+    API_VERSION, CommandRequest, EventEnvelope, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
 };
 
 pub(super) async fn list_spaces_handler(
@@ -104,16 +106,27 @@ pub(super) async fn events_handler(
     State(state): State<AppState>,
     Path(space_id): Path<SpaceId>,
 ) -> Result<impl IntoResponse, ApiError> {
-    find_space(&state, &space_id)?;
+    let space = find_space(&state, &space_id)?;
+    let rx = state.storage.hub.subscribe(&space_id);
+    let mut folders: Vec<PathBuf> = state
+        .storage
+        .project_folders(&space_id)
+        .into_values()
+        .collect();
+    folders.push(space.root_path.into());
+    let files = blocking(move || Ok(FileWatch::start(folders))).await?;
 
-    let events = stream::unfold(
-        state.storage.hub.subscribe(&space_id),
-        |mut rx| async move {
-            // A client that fell behind has lost events, so its stream ends and it opens a new one.
-            let event = rx.recv().await.ok()?;
-            Some((Event::default().json_data(event), rx))
-        },
-    );
+    let events = stream::unfold((rx, files), move |(mut rx, mut files)| {
+        let files_changed = EventEnvelope::change(&space_id, "files.changed");
+        async move {
+            let event = tokio::select! {
+                // A client that fell behind has lost events, so its stream ends and it opens a new one.
+                event = rx.recv() => event.ok()?,
+                () = files.changed() => files_changed,
+            };
+            Some((Event::default().json_data(event), (rx, files)))
+        }
+    });
     let events = Sse::new(events).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))

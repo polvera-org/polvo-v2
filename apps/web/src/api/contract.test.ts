@@ -19,6 +19,7 @@ const types: Record<string, string> = {
   'error.thread_not_found.json': 'ApiErrorEnvelope',
   'error.unauthorized.json': 'ApiErrorEnvelope',
   'event.agent_files.synced.json': 'EventEnvelope<AgentFilesSyncedData>',
+  'event.files.changed.json': 'EventEnvelope<null>',
   'event.message.completed.json': 'EventEnvelope<MessageCompletedData>',
   'event.message.created.json': 'EventEnvelope<MessageCreatedData>',
   'event.message.delta.json': 'EventEnvelope<MessageDeltaData>',

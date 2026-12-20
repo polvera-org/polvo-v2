@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use support::Server;
 use tower::ServiceExt;
 
+const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 struct TestHarness {
     server: Server,
     space1: SpaceId,
@@ -230,31 +232,6 @@ async fn cross_space_thread_returns_404_without_leak() {
     );
 }
 
-async fn open_stream(h: &TestHarness) -> Body {
-    let request = Request::builder()
-        .uri(format!("/api/v1/spaces/{}/events", h.space1))
-        .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
-        .body(Body::empty())
-        .unwrap();
-    let response = h.server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    response.into_body()
-}
-
-/// The next message of a stream, or `None` at its end.
-async fn next_frame(body: &mut Body) -> Option<String> {
-    let frame = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        std::future::poll_fn(|cx| {
-            axum::body::HttpBody::poll_frame(std::pin::Pin::new(&mut *body), cx)
-        }),
-    )
-    .await
-    .expect("the stream sent nothing")?;
-    Some(String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap())
-}
-
 #[tokio::test]
 async fn stream_sends_only_what_happens_after_it_opens() {
     let h = TestHarness::new(false, 0);
@@ -275,7 +252,7 @@ async fn stream_sends_only_what_happens_after_it_opens() {
         .storage
         .get_thread_snapshot(&h.space1, &h.thread1)
         .unwrap();
-    let mut stream = open_stream(&h).await;
+    let mut stream = h.server.open_stream(&h.space1).await;
     let other = h
         .server
         .storage
@@ -283,8 +260,7 @@ async fn stream_sends_only_what_happens_after_it_opens() {
         .unwrap();
     send(&other.id, "after");
 
-    let first = next_frame(&mut stream).await.unwrap();
-    let event: EventEnvelope = serde_json::from_str(&first["data: ".len()..]).unwrap();
+    let event = stream.next(WAIT).await.unwrap().unwrap();
     assert_eq!(event.kind, "message.created");
     assert_eq!(event.data["text"], "after");
     assert_eq!(event.cursor, before.cursor + 1);
@@ -293,7 +269,7 @@ async fn stream_sends_only_what_happens_after_it_opens() {
 #[tokio::test]
 async fn stream_ends_when_its_client_falls_behind() {
     let h = TestHarness::new(false, 0);
-    let mut stream = open_stream(&h).await;
+    let mut stream = h.server.open_stream(&h.space1).await;
     for cursor in 1..=1_000 {
         h.server.storage.hub.publish(EventEnvelope {
             v: 1,
@@ -305,7 +281,7 @@ async fn stream_ends_when_its_client_falls_behind() {
             data: json!({}),
         });
     }
-    assert_eq!(next_frame(&mut stream).await, None);
+    assert_eq!(stream.next(WAIT).await, Ok(None));
 }
 
 #[tokio::test]
@@ -481,6 +457,7 @@ fn contract_v1_examples_deserialize() {
         "event.run.usage.json",
         "event.run.finished.json",
         "event.agent_files.synced.json",
+        "event.files.changed.json",
         "event.plans.changed.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();

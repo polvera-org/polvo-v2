@@ -6,3 +6,4 @@ pub mod lock;
 pub mod profiles;
 pub mod schema;
 pub mod snapshot;
+pub mod watch;
