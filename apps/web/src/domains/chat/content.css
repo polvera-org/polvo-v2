@@ -149,8 +149,12 @@
     transform: rotate(360deg);
   }
 }
+.pv-content .pv-content-scroll:has(> .pv-content-empty) {
+  display: flex;
+  flex-direction: column;
+}
 .pv-content .pv-content-empty {
-  height: 100%;
+  flex: 1 0 auto;
   min-height: 120px;
   display: grid;
   align-content: center;
