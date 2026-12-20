@@ -50,6 +50,30 @@ ask_yes_no() {
   [[ "$reply" == "y" || "$reply" == "yes" ]]
 }
 
+# The service writes the pairing code into its data folder until a password is set. The link
+# carries it after `#`, so the browser keeps it and the first screen asks only for a password.
+print_first_run_link() {
+  local address="${1%/}" code_file code="" tries=0
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    code_file="$HOME/Library/Application Support/org.polvera.Polvo/pairing-code"
+  else
+    code_file="${XDG_DATA_HOME:-$HOME/.local/share}/polvo/pairing-code"
+  fi
+  while [[ $tries -lt 20 ]]; do
+    if [[ -s "$code_file" ]]; then
+      code="$(tr -d '[:space:]' <"$code_file")"
+      break
+    fi
+    sleep 0.5
+    tries=$((tries + 1))
+  done
+  if [[ -n "$code" ]]; then
+    echo "Open this link to set your password: $address/#code=$code"
+  else
+    echo "Open $address and sign in."
+  fi
+}
+
 mkdir -p "$BIN_DIR"
 install -m 755 "$SRC" "$BIN_DIR/polvo"
 
@@ -68,7 +92,7 @@ fi
 
 if [[ "${POLVO_INSTALL_SERVICE:-}" == "1" ]] || ask_yes_no "$service_prompt" "n"; then
   install_autostart_service "$BIN_DIR/polvo"
-  echo "Open ${POLVO_PUBLIC_URL:-http://127.0.0.1:4141}. On the first run, enter the pairing code from the service logs and choose a password."
+  print_first_run_link "${POLVO_PUBLIC_URL:-http://127.0.0.1:4141}"
 else
   echo "Start Polvo by typing: polvo"
 fi
