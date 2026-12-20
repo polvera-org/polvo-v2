@@ -8,9 +8,9 @@ use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::proposals::{
-    DestinationKind, ProposeFileInput, TurnEnd, apply_proposal, classify_agent_destination,
-    compact_memory_for_launch, create_identity_proposal, merge_unambiguous, reject_proposal,
-    save_working_copy, stage_working_copy, steer_proposal, take_undelivered_notice_prompt,
+    ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal, compact_memory_for_launch,
+    create_identity_proposal, identity_file, merge_unambiguous, reject_proposal, save_working_copy,
+    stage_working_copy, steer_proposal, take_undelivered_notice_prompt,
 };
 use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
@@ -21,6 +21,28 @@ use polvo::wiki::WikiIndexManager;
 use serde_json::json;
 use tempfile::TempDir;
 use tower::ServiceExt;
+
+/// Proposes identity file changes for the `polvo` agent.
+fn propose(
+    storage: &Storage,
+    space_id: &str,
+    space_root: &std::path::Path,
+    thread_id: Option<&str>,
+    reason: &str,
+    files: &[ProposeFileInput],
+) -> anyhow::Result<polvo::types::ProposalRecord> {
+    create_identity_proposal(&ProposeIdentityRequest {
+        storage,
+        space_id,
+        space_root,
+        agent_id: "polvo",
+        thread_id,
+        run_id: None,
+        reason,
+        files,
+    })
+    .map(|(proposal, _)| proposal)
+}
 
 struct SpaceFixture {
     _tmp: TempDir,
@@ -60,13 +82,11 @@ impl SpaceFixture {
     }
 
     fn propose_soul(&self, text: &str) -> polvo::types::ProposalRecord {
-        create_identity_proposal(
+        propose(
             &self.storage,
             &self.space_id,
             &self.space_dir,
-            "polvo",
             Some(&self.thread_id),
-            Some("run_test"),
             "Tighten standing instructions",
             &[ProposeFileInput {
                 path: "SOUL.md".to_string(),
@@ -78,18 +98,22 @@ impl SpaceFixture {
 }
 
 #[test]
-fn classify_memory_direct_identity_proposed_and_rejects_traversal() {
-    let mem = classify_agent_destination("polvo", "MEMORY.md").unwrap();
-    assert_eq!(mem.kind, DestinationKind::Memory);
-    let note = classify_agent_destination("polvo", "memory/notes.md").unwrap();
-    assert_eq!(note.kind, DestinationKind::Memory);
-    let soul = classify_agent_destination("polvo", "SOUL.md").unwrap();
-    assert_eq!(soul.kind, DestinationKind::Identity);
-    let yaml = classify_agent_destination("polvo", "agents/polvo/agent.yaml").unwrap();
-    assert_eq!(yaml.kind, DestinationKind::Identity);
-    assert!(classify_agent_destination("polvo", "../SOUL.md").is_err());
-    assert!(classify_agent_destination("polvo", "memory/../SOUL.md").is_err());
-    assert!(classify_agent_destination("polvo", "secrets.txt").is_err());
+fn only_soul_and_agent_yaml_are_identity_files() {
+    assert_eq!(identity_file("polvo", "SOUL.md").unwrap(), "SOUL.md");
+    assert_eq!(
+        identity_file("polvo", "agents/polvo/agent.yaml").unwrap(),
+        "agent.yaml"
+    );
+    for path in [
+        "MEMORY.md",
+        "memory/notes.md",
+        "../SOUL.md",
+        "memory/../SOUL.md",
+        "agents/other/SOUL.md",
+        "secrets.txt",
+    ] {
+        assert!(identity_file("polvo", path).is_err(), "{path}");
+    }
 }
 
 #[test]
@@ -204,12 +228,10 @@ fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
     let yaml_path = fx.space_dir.join("agents/polvo/agent.yaml");
     let yaml = std::fs::read_to_string(&yaml_path).unwrap() + "credential_aliases: [mail]\n";
     let yaml = yaml.replacen("credential_aliases: []\n", "", 1);
-    let first = create_identity_proposal(
+    let first = propose(
         &fx.storage,
         &fx.space_id,
         &fx.space_dir,
-        "polvo",
-        None,
         None,
         "Both files",
         &[
@@ -244,13 +266,11 @@ fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
 #[test]
 fn invalid_yaml_is_rejected_at_propose_and_apply() {
     let fx = SpaceFixture::new();
-    let err = create_identity_proposal(
+    let err = propose(
         &fx.storage,
         &fx.space_id,
         &fx.space_dir,
-        "polvo",
         Some(&fx.thread_id),
-        None,
         "broken yaml",
         &[ProposeFileInput {
             path: "agent.yaml".to_string(),
@@ -298,13 +318,11 @@ fn staged_credential_alias_does_not_self_grant_until_apply() {
     ay["credential_aliases"] =
         serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("linear".to_string())]);
     let proposed_yaml = serde_yaml::to_string(&ay).unwrap();
-    let proposal = create_identity_proposal(
+    let proposal = propose(
         &fx.storage,
         &fx.space_id,
         &fx.space_dir,
-        "polvo",
         Some(&fx.thread_id),
-        None,
         "Need Linear access",
         &[ProposeFileInput {
             path: "agent.yaml".to_string(),
@@ -502,13 +520,11 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     assert_eq!(listed["proposals"].as_array().unwrap().len(), 0);
 
     let thread_id = detail.threads[0].id.clone();
-    let proposal = create_identity_proposal(
+    let proposal = propose(
         &h.storage,
         &space_id,
         &space_dir,
-        "polvo",
         Some(&thread_id),
-        None,
         "HTTP apply path",
         &[ProposeFileInput {
             path: "SOUL.md".to_string(),
@@ -551,13 +567,11 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["idempotent"], true);
 
-    let reject_prop = create_identity_proposal(
+    let reject_prop = propose(
         &h.storage,
         &space_id,
         &space_dir,
-        "polvo",
         Some(&thread_id),
-        None,
         "HTTP reject path",
         &[ProposeFileInput {
             path: "SOUL.md".to_string(),
@@ -582,13 +596,11 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
         "# Polvo\nApplied over HTTP.\n"
     );
 
-    let steer_prop = create_identity_proposal(
+    let steer_prop = propose(
         &h.storage,
         &space_id,
         &space_dir,
-        "polvo",
         Some(&thread_id),
-        None,
         "HTTP steer path",
         &[ProposeFileInput {
             path: "SOUL.md".to_string(),

@@ -7,10 +7,8 @@ use crate::spaces::schema::{AgentYaml, sha256_hex};
 use crate::storage::Storage;
 use crate::types::{NewProposal, NewProposalFile, ProposalRecord, ProposalState};
 
-use super::identity::{
-    DestinationKind, classify_agent_destination, reject_symlink, reject_unsafe_bytes,
-};
 use super::diff::unified_diff;
+use super::identity::{identity_file, reject_symlink, reject_unsafe_bytes};
 
 pub struct ProposeFileInput {
     pub path: String,
@@ -28,18 +26,11 @@ pub struct ProposeIdentityRequest<'a> {
     pub files: &'a [ProposeFileInput],
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Returns the proposal and whether it is new: the same files proposed again give the pending one.
 pub fn create_identity_proposal(
-    storage: &Storage,
-    space_id: &str,
-    space_root: &Path,
-    agent_id: &str,
-    thread_id: Option<&str>,
-    run_id: Option<&str>,
-    reason: &str,
-    files: &[ProposeFileInput],
-) -> Result<ProposalRecord> {
-    create_identity_proposal_ex(&ProposeIdentityRequest {
+    req: &ProposeIdentityRequest<'_>,
+) -> Result<(ProposalRecord, bool)> {
+    let ProposeIdentityRequest {
         storage,
         space_id,
         space_root,
@@ -48,21 +39,7 @@ pub fn create_identity_proposal(
         run_id,
         reason,
         files,
-    })
-    .map(|(p, _)| p)
-}
-
-pub fn create_identity_proposal_ex(
-    req: &ProposeIdentityRequest<'_>,
-) -> Result<(ProposalRecord, bool)> {
-    let storage = req.storage;
-    let space_id = req.space_id;
-    let space_root = req.space_root;
-    let agent_id = req.agent_id;
-    let thread_id = req.thread_id;
-    let run_id = req.run_id;
-    let reason = req.reason;
-    let files = req.files;
+    } = *req;
     if files.is_empty() {
         bail!("at least one identity file is required");
     }
@@ -134,20 +111,14 @@ fn prepare_identity_file(
     agent_id: &str,
     file: &ProposeFileInput,
 ) -> Result<(NewProposalFile, Vec<String>)> {
-    let dest =
-        classify_agent_destination(agent_id, &file.path).map_err(|e| anyhow::anyhow!(e.message))?;
-    if dest.kind != DestinationKind::Identity {
-        bail!(
-            "'{}' is a direct memory path, not an identity proposal",
-            dest.agent_rel
-        );
-    }
-    reject_unsafe_bytes(file.content.as_bytes()).map_err(|e| anyhow::anyhow!(e.message))?;
-    let abs = space_root.join(&dest.space_rel);
-    reject_symlink(&abs).map_err(|e| anyhow::anyhow!(e.message))?;
+    let name = identity_file(agent_id, &file.path)?;
+    let space_rel = format!("agents/{agent_id}/{name}");
+    reject_unsafe_bytes(file.content.as_bytes())?;
+    let abs = space_root.join(&space_rel);
+    reject_symlink(&abs)?;
 
     let mut requested = Vec::new();
-    if dest.agent_rel == "agent.yaml" {
+    if name == "agent.yaml" {
         requested = validate_proposed_yaml(space_root, agent_id, &file.content)?;
     }
 
@@ -160,10 +131,10 @@ fn prepare_identity_file(
     let current_text = String::from_utf8_lossy(&current_bytes);
     Ok((
         NewProposalFile {
-            path: dest.space_rel.clone(),
+            path: space_rel.clone(),
             base_revision,
             proposed_bytes: file.content.as_bytes().to_vec(),
-            diff_text: unified_diff(&dest.space_rel, &current_text, &file.content),
+            diff_text: unified_diff(&space_rel, &current_text, &file.content),
         },
         requested,
     ))

@@ -4,9 +4,9 @@
 //! Identity (`SOUL.md`, `agent.yaml`) edits become proposals until the owner applies them.
 
 mod apply;
-mod identity;
 mod create;
 mod diff;
+mod identity;
 mod memory;
 mod memory_index;
 mod notices;
@@ -18,15 +18,11 @@ pub use apply::{
     ApplyError, apply_error_message, apply_proposal, record_proposal_resolved, reject_proposal,
     steer_proposal,
 };
-pub use identity::{
-    ClassifiedDestination, ClassifyError, DestinationKind, classify_agent_destination,
-    reject_symlink, reject_unsafe_bytes,
-};
 pub use create::{
-    ProposeFileInput, ProposeIdentityRequest, create_identity_proposal,
-    create_identity_proposal_ex, record_proposal_created,
+    ProposeFileInput, ProposeIdentityRequest, create_identity_proposal, record_proposal_created,
 };
 pub use diff::unified_diff;
+pub use identity::identity_file;
 pub use memory::merge_unambiguous;
 pub use memory_index::compact_memory_for_launch;
 pub use notices::{

@@ -10,7 +10,7 @@ use crate::spaces::schema::{AgentYaml, load_and_validate_space, sha256_hex};
 use crate::storage::Storage;
 use crate::types::{EventEnvelope, ProposalRecord, ProposalState};
 
-use super::identity::{DestinationKind, classify_agent_destination, reject_symlink};
+use super::identity::{identity_file, reject_symlink};
 
 #[derive(Debug)]
 pub enum ApplyError {
@@ -154,15 +154,10 @@ fn load_owned(
 
 fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), ApplyError> {
     for file in &proposal.files {
-        let dest = classify_agent_destination(&proposal.agent_id, &file.path)
-            .map_err(|e| ApplyError::InvalidSchema(e.message))?;
-        if dest.kind != DestinationKind::Identity {
-            return Err(ApplyError::InvalidSchema(
-                "proposal contains a non-identity path".to_string(),
-            ));
-        }
+        let name = identity_file(&proposal.agent_id, &file.path)
+            .map_err(|e| ApplyError::InvalidSchema(e.to_string()))?;
         let abs = space_root.join(&file.path);
-        reject_symlink(&abs).map_err(|e| ApplyError::InvalidSchema(e.message))?;
+        reject_symlink(&abs).map_err(|e| ApplyError::InvalidSchema(e.to_string()))?;
         let current = std::fs::read(&abs).unwrap_or_default();
         let current_rev = if abs.is_file() {
             sha256_hex(&current)
@@ -175,7 +170,7 @@ fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), App
                 current_revision: current_rev,
             });
         }
-        if dest.agent_rel == "agent.yaml" {
+        if name == "agent.yaml" {
             let parsed: AgentYaml = serde_yaml::from_str(&file.proposed_text)
                 .map_err(|e| ApplyError::InvalidSchema(format!("invalid YAML: {e}")))?;
             if parsed.id != proposal.agent_id {

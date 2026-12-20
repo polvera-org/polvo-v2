@@ -2,10 +2,10 @@
 
 use anyhow::Result;
 
-use super::identity::reject_unsafe_bytes;
 use super::create::{
-    ProposeFileInput, ProposeIdentityRequest, create_identity_proposal_ex, record_proposal_created,
+    ProposeFileInput, ProposeIdentityRequest, create_identity_proposal, record_proposal_created,
 };
+use super::identity::reject_unsafe_bytes;
 use super::memory::merge_unambiguous;
 use super::save_files::{Outcome, Save, kind_of};
 use super::workcopy::{Files, files_in, same_files};
@@ -38,7 +38,7 @@ impl Save<'_> {
         if kind_of(path) == "memory"
             && let Err(err) = reject_unsafe_bytes(&std::fs::read(my_file)?)
         {
-            return Ok(Outcome::Draft(err.message));
+            return Ok(Outcome::Draft(err.to_string()));
         }
         if unchanged || same_files(&live, mine)? {
             self.copy_in(mine, &target)?;
@@ -150,7 +150,7 @@ impl Save<'_> {
     }
 
     fn propose(&mut self, path: &str, content: String, reason: &str) -> Result<()> {
-        let (proposal, created) = create_identity_proposal_ex(&ProposeIdentityRequest {
+        let (proposal, created) = create_identity_proposal(&ProposeIdentityRequest {
             storage: self.storage,
             space_id: &self.copy.space_id,
             space_root: self.space_root,
