@@ -5,6 +5,10 @@ use axum::response::{IntoResponse, Response};
 use crate::http::{AppState, error_response};
 use crate::types::{ApiErrorEnvelope, RetryPolicy};
 
+// Debug builds read the web app from disk. Release builds embed it.
+#[cfg(debug_assertions)]
+use rust_embed as _;
+
 #[cfg(not(debug_assertions))]
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../web/dist"]
