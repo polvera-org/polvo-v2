@@ -7,17 +7,15 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
 use polvo::auth::AuthService;
-use polvo::broker::{CredentialBroker, SecretStore};
-use polvo::events::EventHub;
+use polvo::broker::CredentialBroker;
 use polvo::http::{AppState, build_router};
 use polvo::plans;
 use polvo::proposals::save_leftover_copies;
+use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
+    ToolsBridge,
 };
-use polvo::storage::Storage;
-use polvo::turns::Turns;
-use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot, ReapScope};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -100,21 +98,6 @@ fn default_data_dir() -> Result<PathBuf> {
     Ok(dirs.data_dir().to_path_buf())
 }
 
-fn default_web_dist_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist")
-}
-
-fn is_dir_writable(dir: &std::path::Path) -> bool {
-    let probe = dir.join(".polvo_write_probe");
-    match std::fs::write(&probe, b"ok") {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -142,10 +125,8 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     };
 
     let (auth, pairing_code) = AuthService::initialize(&data_dir, args.port, args.dev)?;
-    let data_dir_writable = is_dir_writable(&data_dir);
-
-    let db_path = data_dir.join("polvo.sqlite3");
-    let storage = Storage::open(&db_path)?;
+    let mut services = CrabRuntimeServices::open(data_dir.clone())?;
+    let storage = services.storage.clone();
 
     // Before anything touches the turns of the last process: if it still runs, this fails here.
     let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
@@ -208,17 +189,12 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         info!(space_id = %space.id, name = %space.name, thread_id = %thread_id, "dev space ready");
     }
 
-    let hub = EventHub::new();
-    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-    let secrets = SecretStore::open_or_create(&data_dir)?;
-    let broker = CredentialBroker::start().await.ok();
-    let tools_bridge = polvo::runtime::ToolsBridge::start(storage.clone(), wiki_index.clone())
+    services.broker = CredentialBroker::start().await.ok();
+    services.tools_bridge = ToolsBridge::start(storage.clone(), services.wiki_index.clone())
         .await
         .ok();
-    let workcopies_dir = data_dir.join("workcopies");
-    std::fs::create_dir_all(&workcopies_dir)?;
     allowed_mounts.push(MountRoot {
-        path: workcopies_dir.clone(),
+        path: services.workcopies_dir.clone(),
         max_mode: MountMode::ReadWrite,
     });
     allowed_mounts.push(MountRoot {
@@ -246,28 +222,18 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         }
     }
 
-    let (runtime, runtime_mode): (Arc<dyn Runtime>, String) = match args.runtime {
+    let (runtime, runtime_mode): (Arc<dyn Runtime>, &str) = match args.runtime {
         RuntimeKind::Scripted => (
             Arc::new(ScriptedRuntime::new(args.scripted_delay_ms)),
-            "scripted".to_string(),
+            "scripted",
         ),
         RuntimeKind::Live => {
             let cfg = CrabRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
-            let live =
-                CrabRuntime::new(cfg)?.with_services(polvo::runtime::crab::CrabRuntimeServices {
-                    storage: storage.clone(),
-                    secrets: secrets.clone(),
-                    broker: broker.clone(),
-                    wiki_index: wiki_index.clone(),
-                    hub: hub.clone(),
-                    workcopies_dir: workcopies_dir.clone(),
-                    data_dir: data_dir.clone(),
-                    tools_bridge: tools_bridge.clone(),
-                });
+            let live = CrabRuntime::new(cfg)?.with_services(services.clone());
             if let Some(sandcrab) = live.sandcrab() {
                 // An agent whose sandbox outlived the last process could still write its files.
                 match sandcrab.reap_orphans(ReapScope::Owned).await {
-                    Ok(_) => save_leftover_copies(&storage, &workcopies_dir)?,
+                    Ok(_) => save_leftover_copies(&storage, &services.workcopies_dir)?,
                     Err(err) => {
                         warn!(error = %err, "agent files left by a crash are saved at the next start, when Docker is available")
                     }
@@ -281,27 +247,13 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
                     Arc::new(RoutedRuntime::new(live)),
                     storage.clone(),
                 )),
-                "live".to_string(),
+                "live",
             )
         }
     };
-    let turns = Turns::new(storage.clone(), hub.clone(), runtime, plans::TURN_HOOKS);
-    plans::schedule_spaces_after_restart(&turns)?;
-    plans::resume_parents_after_restart(&turns)?;
-
-    let state = AppState {
-        storage,
-        auth,
-        hub,
-        turns,
-        wiki_index,
-        secrets,
-        oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-        broker,
-        data_dir_writable,
-        runtime_mode,
-        web_dist_dir: default_web_dist_dir(),
-    };
+    let state = AppState::new(auth, services, runtime, runtime_mode);
+    plans::schedule_spaces_after_restart(&state.turns)?;
+    plans::resume_parents_after_restart(&state.turns)?;
 
     let app = build_router(state);
     let url = format!("http://{addr}");

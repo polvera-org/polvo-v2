@@ -1,39 +1,25 @@
+mod support;
+
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use polvo::events::EventHub;
 use polvo::proposals::{
     TurnEnd, WorkingCopy, apply_proposal, save_leftover_copies, save_working_copy,
     stage_working_copy,
 };
-use polvo::runtime::crab::CrabRuntimeServices;
-use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::schema::{
-    AgentYaml, bootstrap_space, load_and_validate_space, stage_and_publish_agent,
-};
-use polvo::storage::Storage;
+use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use polvo::spaces::schema::{AgentYaml, load_and_validate_space, stage_and_publish_agent};
 use polvo::types::{
     AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState,
 };
-use polvo::wiki::WikiIndexManager;
-use sandcrab_sdk::NetworkPolicy;
-use tempfile::TempDir;
+use support::Fixture;
 
 const SKILL: &str = "---\nname: reports\ndescription: Write reports\n---\nRun run.sh.\n";
 
-struct Fixture {
-    tmp: TempDir,
-    space: PathBuf,
-    storage: Storage,
-    space_id: String,
-    thread_id: String,
-}
-
 /// A space whose main agent has one assigned skill, `reports`, with a script.
 fn fixture() -> Fixture {
-    let tmp = TempDir::new().unwrap();
-    let space = tmp.path().join("space");
-    bootstrap_space(&space, "Files").unwrap();
+    let fx = Fixture::new(0);
+    let space = &fx.space_dir;
     write(&space.join("skills/reports/SKILL.md"), SKILL);
     write(&space.join("skills/reports/scripts/run.sh"), "echo one\n");
     write(&space.join("agents/polvo/memory/old.md"), "Old fact.\n");
@@ -41,19 +27,7 @@ fn fixture() -> Fixture {
     let mut yaml: AgentYaml = serde_yaml::from_str(&read(&yaml_path)).unwrap();
     yaml.skills = vec!["reports".to_string()];
     write(&yaml_path, serde_yaml::to_string(&yaml).unwrap());
-
-    let storage = Storage::open(&tmp.path().join("db.sqlite3")).unwrap();
-    let (rec, _) = storage
-        .register_or_open_space(&space.to_string_lossy(), "files", "Files", "polvo", "m")
-        .unwrap();
-    let thread_id = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
-    Fixture {
-        tmp,
-        space,
-        storage,
-        space_id: rec.id,
-        thread_id,
-    }
+    fx
 }
 
 fn write(path: &Path, text: impl AsRef<[u8]>) {
@@ -67,13 +41,13 @@ fn read(path: &Path) -> String {
 
 impl Fixture {
     fn workcopies(&self) -> PathBuf {
-        self.tmp.path().join("workcopies")
+        self.services.workcopies_dir.clone()
     }
 
     fn start(&self) -> WorkingCopy {
         stage_working_copy(
             &self.workcopies(),
-            &self.space,
+            &self.space_dir,
             &self.space_id,
             "polvo",
             &self.thread_id,
@@ -84,7 +58,7 @@ impl Fixture {
 
     fn end(&self, copy: &WorkingCopy, end: TurnEnd) -> Vec<AgentFileItem> {
         let before = self.syncs().len();
-        save_working_copy(&self.storage, &self.space, copy, end);
+        save_working_copy(&self.storage, &self.space_dir, copy, end);
         self.syncs()
             .split_off(before)
             .pop()
@@ -103,7 +77,7 @@ impl Fixture {
     }
 
     fn agent(&self, rel: &str) -> PathBuf {
-        self.space.join("agents/polvo").join(rel)
+        self.space_dir.join("agents/polvo").join(rel)
     }
 
     fn skills(&self) -> Vec<String> {
@@ -268,7 +242,7 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
         name: "Ada".to_string(),
         ..Default::default()
     };
-    stage_and_publish_agent(&fx.space, "files", &sibling).unwrap();
+    stage_and_publish_agent(&fx.space_dir, "files", &sibling).unwrap();
     let binary = [0u8, 159, 146, 150, 255];
     let add = |copy: &WorkingCopy| {
         let dir = copy.self_dir().join("skills/charts");
@@ -282,11 +256,13 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     write(&second.self_dir().join("skills/charts/SKILL.md"), "Other\n");
 
     assert_eq!(lines(&fx.succeed(&first)), ["skill added skills/charts"]);
-    let tool = fx.space.join("skills/charts/bin/draw");
+    let tool = fx.space_dir.join("skills/charts/bin/draw");
     assert_eq!(std::fs::read(&tool).unwrap(), binary);
     assert_eq!(tool.metadata().unwrap().permissions().mode() & 0o777, 0o755);
     assert_eq!(fx.skills(), ["reports", "charts"]);
-    let team = load_and_validate_space(&fx.space, "files").unwrap().agents;
+    let team = load_and_validate_space(&fx.space_dir, "files")
+        .unwrap()
+        .agents;
     let other = team.iter().find(|agent| agent.id == "ada").unwrap();
     assert!(!other.skills.contains(&"charts".to_string()));
 
@@ -294,7 +270,10 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
         lines(&fx.succeed(&second)),
         ["skill not_saved skills/charts -> agents/polvo/drafts/skills/charts"]
     );
-    assert_eq!(read(&fx.space.join("skills/charts/SKILL.md")), "Charts\n");
+    assert_eq!(
+        read(&fx.space_dir.join("skills/charts/SKILL.md")),
+        "Charts\n"
+    );
     assert_eq!(read(&fx.agent("drafts/skills/charts/SKILL.md")), "Other\n");
     assert_eq!(fx.kept_copies(), 0);
 }
@@ -332,7 +311,7 @@ fn an_edited_skill_replaces_the_folder_or_becomes_a_draft() {
     );
 
     assert_eq!(lines(&fx.succeed(&first)), ["skill saved skills/reports"]);
-    let live = fx.space.join("skills/reports");
+    let live = fx.space_dir.join("skills/reports");
     assert_eq!(read(&live.join("run.py")), "print(2)\n");
     assert!(!live.join("scripts").exists());
 
@@ -352,14 +331,17 @@ fn a_deleted_skill_is_unassigned_and_stays_in_the_catalog() {
     let fx = fixture();
     let copy = fx.start();
     std::fs::remove_dir_all(copy.self_dir().join("skills/reports")).unwrap();
-    write(&fx.space.join("skills/reports/SKILL.md"), "Owner edit\n");
+    write(
+        &fx.space_dir.join("skills/reports/SKILL.md"),
+        "Owner edit\n",
+    );
     assert_eq!(
         lines(&fx.succeed(&copy)),
         ["skill unassigned skills/reports"]
     );
     assert!(fx.skills().is_empty());
     assert_eq!(
-        read(&fx.space.join("skills/reports/SKILL.md")),
+        read(&fx.space_dir.join("skills/reports/SKILL.md")),
         "Owner edit\n"
     );
 }
@@ -382,7 +364,15 @@ fn identity_edits_become_a_proposal_or_a_draft() {
         ["identity not_saved SOUL.md -> agents/polvo/drafts/SOUL.md"]
     );
     assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
-    assert!(apply_proposal(&fx.storage, &fx.space_id, &fx.space, &fx.pending()[0].id).is_err());
+    assert!(
+        apply_proposal(
+            &fx.storage,
+            &fx.space_id,
+            &fx.space_dir,
+            &fx.pending()[0].id
+        )
+        .is_err()
+    );
     assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
 }
 
@@ -425,7 +415,7 @@ fn an_agent_yaml_proposal_keeps_the_new_skill_list() {
 
     let pending = fx.pending();
     assert_eq!(pending.len(), 1);
-    apply_proposal(&fx.storage, &fx.space_id, &fx.space, &pending[0].id).unwrap();
+    apply_proposal(&fx.storage, &fx.space_id, &fx.space_dir, &pending[0].id).unwrap();
     let yaml: AgentYaml = serde_yaml::from_str(&read(&fx.agent("agent.yaml"))).unwrap();
     assert_eq!(yaml.name, "Renamed");
     assert_eq!(yaml.skills, ["reports", "one", "two"]);
@@ -452,7 +442,7 @@ fn assert_unfinished_turn_saved(fx: &Fixture, items: &[AgentFileItem]) {
     );
     assert_eq!(read(&fx.agent("MEMORY.md")), "Learned.\n");
     assert!(fx.agent("memory/old.md").exists());
-    assert!(!fx.space.join("skills/half").exists());
+    assert!(!fx.space_dir.join("skills/half").exists());
     assert_eq!(fx.skills(), ["reports"]);
     assert_eq!(fx.kept_copies(), 0);
 }
@@ -531,14 +521,14 @@ fn links_in_the_working_copy_are_never_followed() {
     );
     assert_eq!(read(&fx.agent("memory/old.md")), "Old fact.\n");
     assert!(fx.agent("MEMORY.md").is_file());
-    let mixed: Vec<_> = std::fs::read_dir(fx.space.join("skills/mixed"))
+    let mixed: Vec<_> = std::fs::read_dir(fx.space_dir.join("skills/mixed"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(mixed, ["SKILL.md"]);
     let found = std::process::Command::new("grep")
         .args(["-r", "TOP SECRET"])
-        .arg(&fx.space)
+        .arg(&fx.space_dir)
         .output()
         .unwrap();
     assert!(found.stdout.is_empty(), "{found:?}");
@@ -557,7 +547,7 @@ fn a_skill_behind_a_link_in_the_space_is_not_given_to_the_agent() {
     let fx = fixture();
     let outside = fx.tmp.path().join("outside");
     write(&outside.join("reports/SKILL.md"), "PRIVATE\n");
-    let skills = fx.space.join("skills");
+    let skills = fx.space_dir.join("skills");
 
     std::fs::remove_dir_all(skills.join("reports")).unwrap();
     symlink(outside.join("reports"), skills.join("reports")).unwrap();
@@ -698,31 +688,6 @@ fn two_attempts_of_one_run_have_their_own_copies() {
 #[tokio::test]
 async fn a_turn_that_cannot_start_leaves_no_working_copy() {
     let fx = fixture();
-    let data_dir = fx.tmp.path().join("data");
-    std::fs::create_dir_all(fx.workcopies()).unwrap();
-    let runtime = CrabRuntime::new(CrabRuntimeConfig {
-        data_dir: data_dir.clone(),
-        model: "subq/test".to_string(),
-        template: "base".to_string(),
-        crabd_path: None,
-        templates_dir: None,
-        template_pins_dir: None,
-        api_key: "test".to_string(),
-        allowed_mounts: Vec::new(),
-        allow_unpinned_images: false,
-        network_policy: NetworkPolicy::Disabled,
-    })
-    .unwrap()
-    .with_services(CrabRuntimeServices {
-        storage: fx.storage.clone(),
-        secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
-        broker: None,
-        wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
-        hub: EventHub::new(),
-        workcopies_dir: fx.workcopies(),
-        data_dir,
-        tools_bridge: None,
-    });
     let (sink, mut events) = tokio::sync::mpsc::channel(64);
     let request = TurnRequest {
         space_id: fx.space_id.clone(),
@@ -731,14 +696,14 @@ async fn a_turn_that_cannot_start_leaves_no_working_copy() {
         run_id: "run".to_string(),
         text: "hello".to_string(),
         native_session_id: None,
-        project_dir: fx.space.to_string_lossy().to_string(),
+        project_dir: fx.space_dir.to_string_lossy().to_string(),
         readonly_dir: String::new(),
         harness_override: None,
         model_override: None,
         account_override: None,
         plans: None,
     };
-    runtime.run_turn(request, sink).await;
+    fx.live_runtime().run_turn(request, sink).await;
     let mut last = None;
     while let Some(event) = events.recv().await {
         last = Some(event);

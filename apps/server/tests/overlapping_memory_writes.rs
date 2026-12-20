@@ -1,46 +1,12 @@
-use std::path::{Path, PathBuf};
+mod support;
+
+use std::path::Path;
 use std::sync::{Arc, Barrier};
 
 use polvo::proposals::{TurnEnd, WorkingCopy, save_working_copy, stage_working_copy};
-use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
 use polvo::types::AgentFileItem;
-use tempfile::TempDir;
-
-struct Fixture {
-    tmp: TempDir,
-    space_dir: PathBuf,
-    storage: Storage,
-    space_id: String,
-    thread_id: String,
-}
-
-fn fixture() -> Fixture {
-    let tmp = TempDir::new().unwrap();
-    let space_dir = tmp.path().join("space");
-    bootstrap_space(&space_dir, "Memory Space").unwrap();
-    let storage = Storage::open(&tmp.path().join("db.sqlite3")).unwrap();
-    let (space, _) = storage
-        .register_or_open_space(
-            &space_dir.to_string_lossy(),
-            "memory-space",
-            "Memory Space",
-            "polvo",
-            "test-model",
-        )
-        .unwrap();
-    let thread_id = storage
-        .create_thread(&space.id, "polvo", "Chat")
-        .unwrap()
-        .id;
-    Fixture {
-        tmp,
-        space_dir,
-        storage,
-        space_id: space.id,
-        thread_id,
-    }
-}
+use support::Fixture;
 
 fn append(path: &Path, text: &str) {
     let mut current = std::fs::read_to_string(path).unwrap();
@@ -78,7 +44,7 @@ fn memory_file(fx: &Fixture) -> String {
 
 #[test]
 fn memory_lines_from_turns_that_end_one_after_the_other_are_both_kept() {
-    let fx = fixture();
+    let fx = Fixture::new(0);
     let chat_a = start_turn(&fx, "chat-a", "fact from chat A\n");
     let chat_b = start_turn(&fx, "chat-b", "fact from chat B\n");
 
@@ -95,7 +61,7 @@ fn memory_lines_from_turns_that_end_one_after_the_other_are_both_kept() {
 #[test]
 fn memory_lines_from_turns_that_end_together_are_all_kept() {
     for round in 0..10 {
-        let fx = fixture();
+        let fx = Fixture::new(0);
         let turns = 4;
         let start = Arc::new(Barrier::new(turns));
         let handles: Vec<_> = (0..turns)
@@ -125,7 +91,7 @@ fn memory_lines_from_turns_that_end_together_are_all_kept() {
 
 #[test]
 fn an_edit_that_started_from_an_uncommitted_file_is_kept_as_a_draft_not_written_over_the_file() {
-    let fx = fixture();
+    let fx = Fixture::new(0);
     let memory_path = fx.space_dir.join("agents/polvo/MEMORY.md");
     // The owner has an uncommitted edit when the chat copies the file, then rewrites it again.
     // The text the chat started from is in no commit.

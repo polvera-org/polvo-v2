@@ -1,17 +1,11 @@
+mod support;
+
 use std::os::unix::fs::PermissionsExt;
 
-use polvo::events::EventHub;
-use polvo::runtime::crab::CrabRuntimeServices;
-use polvo::runtime::{
-    CrabRuntime, CrabRuntimeConfig, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest,
-};
+use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::git_run;
-use polvo::spaces::schema::bootstrap_space;
-use polvo::storage::Storage;
 use polvo::types::{AgentFileItem, RunOutcome};
-use polvo::wiki::WikiIndexManager;
-use sandcrab_sdk::NetworkPolicy;
-use tempfile::TempDir;
+use support::Fixture;
 
 /// An agent without tools. On the first turn it writes memory, its identity, a wiki note and a file
 /// that Polvo does not know, and creates a skill with a script. On the second turn it edits that
@@ -43,13 +37,12 @@ runpy.run_path(sys.argv[2])
 /// The only test in this file, because it sets an environment variable.
 #[test]
 fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
-    let tmp = TempDir::new().unwrap();
-    let (space, data_dir) = (tmp.path().join("space"), tmp.path().join("data"));
-    let workcopies_dir = data_dir.join("workcopies");
-    std::fs::create_dir_all(&workcopies_dir).unwrap();
-    let script = tmp.path().join("agent.py");
+    let fx = Fixture::new(0);
+    let (space, storage) = (&fx.space_dir, &fx.storage);
+    let workcopies_dir = &fx.services.workcopies_dir;
+    let script = fx.tmp.path().join("agent.py");
     std::fs::write(&script, AGENT).unwrap();
-    let received = tmp.path().join("received");
+    let received = fx.tmp.path().join("received");
     let command = format!(
         "python3 {} {} {}/tests/fixtures/fake_acp.py {} {}",
         script.display(),
@@ -61,49 +54,25 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
     // SAFETY: no other thread of this process runs a test or reads the environment yet.
     unsafe { std::env::set_var("POLVO_ACP_COMMAND", command) };
 
-    bootstrap_space(&space, "Acceptance").unwrap();
-    let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-    let (rec, _) = storage
-        .register_or_open_space(&space.to_string_lossy(), "a", "Acceptance", "polvo", "m")
-        .unwrap();
-    let thread = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
-    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-    let runtime = RoutedRuntime::new(
-        CrabRuntime::new(CrabRuntimeConfig {
-            data_dir: data_dir.clone(),
-            model: "subq/test".to_string(),
-            template: "base".to_string(),
-            crabd_path: None,
-            templates_dir: None,
-            template_pins_dir: None,
-            api_key: String::new(),
-            allowed_mounts: Vec::new(),
-            allow_unpinned_images: false,
-            network_policy: NetworkPolicy::Disabled,
-        })
-        .unwrap()
-        .with_services(CrabRuntimeServices {
-            storage: storage.clone(),
-            secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
-            broker: None,
-            wiki_index: wiki_index.clone(),
-            hub: EventHub::new(),
-            workcopies_dir: workcopies_dir.clone(),
-            data_dir,
-            tools_bridge: None,
-        }),
-    );
+    let runtime = RoutedRuntime::new(fx.live_runtime());
 
     // Runs a turn. The sink holds one event, so the runtime cannot run ahead of this loop: what is
     // on disk when the end arrives was saved before it.
     let turn = async |request_id: &str| -> Vec<String> {
-        let sent = storage.enqueue_send(&rec.id, "me", request_id, &thread, "hello", request_id);
+        let sent = storage.enqueue_send(
+            &fx.space_id,
+            "me",
+            request_id,
+            &fx.thread_id,
+            "hello",
+            request_id,
+        );
         let run_id = sent.unwrap().ack.run_id;
         let (sink, mut events) = tokio::sync::mpsc::channel(1);
         let request = TurnRequest {
-            space_id: rec.id.clone(),
+            space_id: fx.space_id.clone(),
             agent_id: "polvo".to_string(),
-            thread_id: thread.clone(),
+            thread_id: fx.thread_id.clone(),
             run_id: run_id.clone(),
             text: "hello".to_string(),
             native_session_id: None,
@@ -119,10 +88,10 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
                 if let RuntimeEvent::RunFinished { outcome, error } = event {
                     assert_eq!(outcome, RunOutcome::Succeeded, "{error:?}");
                     storage
-                        .record_run_finished(&rec.id, &thread, &run_id, outcome, error)
+                        .record_run_finished(&fx.space_id, &fx.thread_id, &run_id, outcome, error)
                         .unwrap();
                     let syncs = storage
-                        .get_thread_snapshot(&rec.id, &thread)
+                        .get_thread_snapshot(&fx.space_id, &fx.thread_id)
                         .unwrap()
                         .file_syncs;
                     let sync = syncs
@@ -139,7 +108,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
     };
 
     let prompt = || std::fs::read_to_string(&received).unwrap();
-    let last_commit = |path: &str| git_run(&space, &["log", "-1", "--format=%s", "--", path]);
+    let last_commit = |path: &str| git_run(space, &["log", "-1", "--format=%s", "--", path]);
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         assert_eq!(
@@ -159,7 +128,10 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             last_commit("wiki/fridays.md").unwrap().trim(),
             "[polvo] Update the wiki"
         );
-        let found = wiki_index.search(&rec.id, &space.join("wiki"), "zebra", 5);
+        let found = fx
+            .services
+            .wiki_index
+            .search(&fx.space_id, &space.join("wiki"), "zebra", 5);
         assert_eq!(found.unwrap().hits.len(), 1);
 
         assert_eq!(turn("second").await, ["saved skills/reports"]);
@@ -178,5 +150,5 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         script.metadata().unwrap().permissions().mode() & 0o777,
         0o755
     );
-    assert_eq!(std::fs::read_dir(&workcopies_dir).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(workcopies_dir).unwrap().count(), 0);
 }

@@ -1,27 +1,22 @@
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::{TURN_HOOKS, dispatch_plan};
+use http::StatusCode;
+use polvo::plans::dispatch_plan;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
-use polvo::storage::Storage;
-use polvo::turns::Turns;
-use polvo::types::{CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, RunOutcome};
-use polvo::wiki::WikiIndexManager;
+use polvo::types::{DispatchPlanRequest, RunOutcome};
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use support::{Server, add_agent, node, wait_until};
 use tokio::sync::{Barrier, Notify, mpsc};
-use tower::ServiceExt;
+
+const LIMIT: Duration = Duration::from_secs(5);
 
 /// Finishes no turn until two turns run at the same time.
 struct TwoAtOnceRuntime {
@@ -81,24 +76,18 @@ fn succeeded() -> RuntimeEvent {
 }
 
 struct Space {
-    tmp: TempDir,
+    server: Server,
     project: PathBuf,
-    storage: Storage,
-    turns: Turns,
     id: String,
-    app: axum::Router,
-    bearer: String,
 }
 
 impl Space {
     fn new(runtime: Arc<dyn Runtime>, prepare: impl FnOnce(&Path)) -> Self {
-        let tmp = TempDir::new().unwrap();
-        let project = tmp.path().join("project");
+        let server = Server::with_runtime(runtime);
+        let project = server.tmp.path().join("project");
         prepare(&project);
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let (rec, _) = storage
+        let (rec, _) = server
+            .storage
             .register_or_open_space(
                 &project.to_string_lossy(),
                 "portable",
@@ -107,36 +96,16 @@ impl Space {
                 "model",
             )
             .unwrap();
-        let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = auth.install_key().to_string();
-        let hub = EventHub::new();
-        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
-        let app = build_router(AppState {
-            storage: storage.clone(),
-            auth,
-            hub: hub.clone(),
-            turns: turns.clone(),
-            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
-            secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "test".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        });
         Self {
-            tmp,
+            server,
             project,
-            storage,
-            turns,
             id: rec.id,
-            app,
-            bearer,
         }
     }
 
     fn new_thread(&self, title: &str) -> String {
-        self.storage
+        self.server
+            .storage
             .create_thread(&self.id, "polvo", title)
             .unwrap()
             .id
@@ -151,24 +120,13 @@ impl Space {
             "request_id": request_id,
             "text": "hello"
         });
-        let request = Request::builder()
-            .method("POST")
-            .uri(format!("/api/v1/spaces/{}/commands", self.id))
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer))
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap();
-        let response = self.app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
+        let uri = format!("/api/v1/spaces/{}/commands", self.id);
+        self.server.http("POST", &uri, Some(body)).await
     }
 
     fn run_statuses(&self, thread_id: &str) -> Vec<String> {
-        self.storage
+        self.server
+            .storage
             .get_thread_snapshot(&self.id, thread_id)
             .unwrap()
             .runs
@@ -182,7 +140,7 @@ impl Space {
         let second = self.new_thread("Second");
         assert_eq!(self.send(&first, "q1").await.0, StatusCode::OK);
         assert_eq!(self.send(&second, "q2").await.0, StatusCode::OK);
-        wait_until(|| {
+        wait_until(LIMIT, || {
             self.run_statuses(&first) == ["succeeded"]
                 && self.run_statuses(&second) == ["succeeded"]
         })
@@ -192,19 +150,8 @@ impl Space {
     fn assert_turns_used_the_live_folder(&self, runtime: &TwoAtOnceRuntime) {
         let live = self.project.to_string_lossy().to_string();
         assert_eq!(runtime.project_dirs(), vec![live.clone(), live]);
-        assert!(!self.tmp.path().join(".polvo-git-checkouts").exists());
+        assert!(!self.server.tmp.path().join(".polvo-git-checkouts").exists());
     }
-}
-
-async fn wait_until(mut reached: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
-        if reached() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("condition not reached in time");
 }
 
 #[tokio::test]
@@ -214,7 +161,7 @@ async fn thread_accepts_the_next_message_only_after_the_runtime_returns() {
     let thread = space.new_thread("Chat");
 
     assert_eq!(space.send(&thread, "q1").await.0, StatusCode::OK);
-    wait_until(|| runtime.reported.load(Ordering::SeqCst) == 1).await;
+    wait_until(LIMIT, || runtime.reported.load(Ordering::SeqCst) == 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let (status, body) = space.send(&thread, "q2").await;
@@ -222,7 +169,7 @@ async fn thread_accepts_the_next_message_only_after_the_runtime_returns() {
     assert_eq!(body["error"]["code"], "run_active");
 
     runtime.release.notify_one();
-    wait_until(|| space.run_statuses(&thread) == ["succeeded"]).await;
+    wait_until(LIMIT, || space.run_statuses(&thread) == ["succeeded"]).await;
     assert_eq!(space.send(&thread, "q3").await.0, StatusCode::OK);
 }
 
@@ -275,7 +222,7 @@ async fn two_chats_in_one_space_overlap_with_a_clean_repo() {
 
     space.assert_turns_used_the_live_folder(&runtime);
     assert_eq!(git_state(&space), before);
-    assert!(!space.tmp.path().join("verify-ran").exists());
+    assert!(!space.server.tmp.path().join("verify-ran").exists());
 }
 
 #[tokio::test]
@@ -295,7 +242,7 @@ async fn two_chats_in_one_space_overlap_with_uncommitted_files() {
 
     space.assert_turns_used_the_live_folder(&runtime);
     assert_eq!(git_state(&space), before);
-    assert!(!space.tmp.path().join("verify-ran").exists());
+    assert!(!space.server.tmp.path().join("verify-ran").exists());
 }
 
 #[tokio::test]
@@ -316,31 +263,15 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
         bootstrap_space(dir, "Siblings").unwrap();
         std::fs::write(dir.join("wiki/unfinished.md"), "draft\n").unwrap();
     });
-    create_specialist_agent(
+    add_agent(
+        &space.server.storage,
         &space.project,
         &space.id,
-        "polvo",
-        &CreateAgentRequest {
-            id: Some("ada".to_string()),
-            name: "Ada".to_string(),
-            purpose: Some("Research".to_string()),
-            ..Default::default()
-        },
-        Some(&space.storage),
-    )
-    .unwrap();
-    let node = |id: &str| InlinePlanNode {
-        id: id.to_string(),
-        phase: "build".to_string(),
-        agent: "ada".to_string(),
-        title: id.to_string(),
-        depends_on: Vec::new(),
-        detail: None,
-        artifact: None,
-    };
-
+        "ada",
+        "Ada",
+    );
     let plan = dispatch_plan(
-        &space.turns,
+        &space.server.turns,
         &space.id,
         &space.project,
         "polvo",
@@ -351,15 +282,19 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
             dispatcher_agent_id: None,
             source_path: None,
             source: None,
-            nodes: Some(vec![node("left"), node("right")]),
+            nodes: Some(vec![
+                node("left", "ada", "Left", &[]),
+                node("right", "ada", "Right", &[]),
+            ]),
             goal: None,
             title: Some("Siblings".to_string()),
         },
     )
     .unwrap();
 
-    wait_until(|| {
+    wait_until(LIMIT, || {
         space
+            .server
             .storage
             .get_plan_run(&space.id, &plan.plan_run_id)
             .unwrap()

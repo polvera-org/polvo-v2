@@ -1,115 +1,17 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+mod support;
 
-use polvo::events::EventHub;
-use polvo::plans::{TURN_HOOKS, dispatch_plan, drain_parent_resumes};
-use polvo::runtime::ScriptedRuntime;
-use polvo::spaces::create_agent::create_specialist_agent;
-use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
-use polvo::storage::{Storage, payload_hash};
-use polvo::turns::Turns;
-use polvo::types::{
-    CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RunOutcome,
-};
+use std::time::Duration;
+
+use polvo::plans::drain_parent_resumes;
+use polvo::storage::payload_hash;
+use polvo::types::{PlanRunSnapshot, RunOutcome};
 use serde_json::json;
-use tempfile::TempDir;
-
-struct Fixture {
-    _tmp: TempDir,
-    space_dir: PathBuf,
-    storage: Storage,
-    space_id: String,
-    parent_thread_id: String,
-    turns: Turns,
-}
+use support::{Fixture, node, plan, wait_until};
 
 impl Fixture {
-    fn new(delay_ms: u64) -> Self {
-        let tmp = TempDir::new().unwrap();
-        let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Plan Resume").unwrap();
-        let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let (rec, _) = storage
-            .register_or_open_space(
-                &space_dir.to_string_lossy(),
-                &loaded.space_yaml.id,
-                &loaded.space_yaml.title,
-                &loaded.space_yaml.main_agent,
-                &loaded.space_yaml.default_model,
-            )
-            .unwrap();
-        let parent = storage
-            .create_thread(&rec.id, "polvo", "Parent conversation")
-            .unwrap();
-        let hub = EventHub::new();
-        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
-        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
-        create_specialist_agent(
-            &space_dir,
-            &rec.id,
-            "polvo",
-            &CreateAgentRequest {
-                id: Some("ada".to_string()),
-                name: "Ada".to_string(),
-                purpose: Some("Ada".to_string()),
-                ..Default::default()
-            },
-            Some(&storage),
-        )
-        .unwrap();
-        Self {
-            _tmp: tmp,
-            space_dir,
-            storage,
-            space_id: rec.id,
-            parent_thread_id: parent.id,
-            turns,
-        }
-    }
-
-    fn dispatch(&self, operation_id: &str) -> PlanRunSnapshot {
-        dispatch_plan(
-            &self.turns,
-            &self.space_id,
-            &self.space_dir,
-            "polvo",
-            &DispatchPlanRequest {
-                operation_id: operation_id.to_string(),
-                parent_thread_id: Some(self.parent_thread_id.clone()),
-                parent_run_id: None,
-                dispatcher_agent_id: None,
-                source_path: None,
-                source: None,
-                nodes: Some(vec![InlinePlanNode {
-                    id: "solo".to_string(),
-                    phase: "build".to_string(),
-                    agent: "ada".to_string(),
-                    title: "Finish me".to_string(),
-                    depends_on: vec![],
-                    detail: Some("Finish me".to_string()),
-                    artifact: None,
-                }]),
-                goal: Some("Resume parent".to_string()),
-                title: Some("Resume parent".to_string()),
-            },
-        )
-        .unwrap()
-    }
-
-    fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
-        self.storage
-            .get_plan_run(&self.space_id, plan_run_id)
-            .unwrap()
-            .unwrap()
-    }
-
     fn parent_texts(&self) -> Vec<String> {
         self.storage
-            .get_thread_snapshot(&self.space_id, &self.parent_thread_id)
+            .get_thread_snapshot(&self.space_id, &self.thread_id)
             .unwrap()
             .messages
             .into_iter()
@@ -125,24 +27,16 @@ impl Fixture {
     }
 }
 
-async fn wait_until<F>(timeout: Duration, mut pred: F)
-where
-    F: FnMut() -> bool,
-{
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if pred() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("condition not reached in time");
+fn dispatch(fx: &Fixture, operation_id: &str) -> PlanRunSnapshot {
+    fx.add_agent("ada", "Ada");
+    let nodes = vec![node("solo", "ada", "Finish me", &[])];
+    fx.dispatch(plan(fx, operation_id, nodes)).unwrap()
 }
 
 #[tokio::test]
 async fn child_completion_resumes_parent_once_with_the_result() {
     let fx = Fixture::new(20);
-    let run = fx.dispatch("op_resume");
+    let run = dispatch(&fx, "op_resume");
     wait_until(Duration::from_secs(5), || {
         fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
     })
@@ -156,14 +50,14 @@ async fn child_completion_resumes_parent_once_with_the_result() {
     );
     wait_until(Duration::from_secs(5), || {
         fx.storage
-            .get_thread_snapshot(&fx.space_id, &fx.parent_thread_id)
+            .get_thread_snapshot(&fx.space_id, &fx.thread_id)
             .unwrap()
             .messages
             .iter()
             .any(|m| m.role == "assistant" && !m.text.trim().is_empty())
     })
     .await;
-    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.parent_thread_id));
+    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.thread_id));
     assert_eq!(fx.resume_prompts().len(), 1);
 }
 
@@ -177,12 +71,12 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
             &fx.space_id,
             "owner",
             "hold-parent",
-            &fx.parent_thread_id,
+            &fx.thread_id,
             "hold parent",
             &hash,
         )
         .unwrap();
-    let run = fx.dispatch("op_busy_resume");
+    let run = dispatch(&fx, "op_busy_resume");
     wait_until(Duration::from_secs(5), || {
         fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
     })
@@ -190,7 +84,7 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
     assert!(fx.resume_prompts().is_empty());
     assert_eq!(
         fx.storage
-            .list_unresumed_plan_notifications(Some(&fx.space_id), Some(&fx.parent_thread_id))
+            .list_unresumed_plan_notifications(Some(&fx.space_id), Some(&fx.thread_id))
             .unwrap()
             .len(),
         1
@@ -198,12 +92,12 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
     fx.storage
         .record_run_finished(
             &fx.space_id,
-            &fx.parent_thread_id,
+            &fx.thread_id,
             &held.ack.run_id,
             RunOutcome::Succeeded,
             None,
         )
         .unwrap();
-    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.parent_thread_id));
+    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.thread_id));
     wait_until(Duration::from_secs(5), || fx.resume_prompts().len() == 1).await;
 }

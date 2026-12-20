@@ -1,24 +1,15 @@
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::TURN_HOOKS;
-use polvo::runtime::ScriptedRuntime;
-use polvo::spaces::create_agent::create_specialist_agent;
+use http::StatusCode;
 use polvo::spaces::git::{checkpoint_space, git_run, read_git_history};
-use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
-use polvo::storage::Storage;
-use polvo::turns::Turns;
-use polvo::types::CreateAgentRequest;
-use polvo::wiki::WikiIndexManager;
+use polvo::spaces::schema::bootstrap_space;
+use support::Fixture;
 use tempfile::TempDir;
-use tower::ServiceExt;
 
 fn bootstrapped_space(tmp: &TempDir) -> PathBuf {
     let space = tmp.path().join("space");
@@ -46,86 +37,16 @@ fn status(repo: &Path) -> String {
     git_run(repo, &["status", "--porcelain"]).unwrap()
 }
 
-struct HttpSpace {
-    _tmp: TempDir,
-    space_dir: PathBuf,
-    space_id: String,
-    app: axum::Router,
-    bearer: String,
+fn space_with_ada() -> Fixture {
+    let fx = Fixture::new(0);
+    fx.add_agent("ada", "Ada");
+    fx
 }
 
-impl HttpSpace {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let space_dir = bootstrapped_space(&tmp);
-        let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let (rec, _) = storage
-            .register_or_open_space(
-                &space_dir.to_string_lossy(),
-                &loaded.space_yaml.id,
-                &loaded.space_yaml.title,
-                &loaded.space_yaml.main_agent,
-                &loaded.space_yaml.default_model,
-            )
-            .unwrap();
-        create_specialist_agent(
-            &space_dir,
-            &rec.id,
-            "polvo",
-            &CreateAgentRequest {
-                id: Some("ada".to_string()),
-                name: "Ada".to_string(),
-                purpose: Some("Research".to_string()),
-                ..Default::default()
-            },
-            Some(&storage),
-        )
-        .unwrap();
-        let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = auth.install_key().to_string();
-        let hub = EventHub::new();
-        let turns = Turns::new(
-            storage.clone(),
-            hub.clone(),
-            Arc::new(ScriptedRuntime::new(0)),
-            TURN_HOOKS,
-        );
-        let app = build_router(AppState {
-            storage,
-            auth,
-            hub,
-            turns,
-            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
-            secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        });
-        Self {
-            _tmp: tmp,
-            space_dir,
-            space_id: rec.id,
-            app,
-            bearer,
-        }
-    }
-
-    async fn delete(&self, path: &str) {
-        let request = Request::builder()
-            .method("DELETE")
-            .uri(format!("/api/v1/spaces/{}/{path}", self.space_id))
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer))
-            .body(Body::empty())
-            .unwrap();
-        let response = self.app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-    }
+async fn delete(fx: &Fixture, path: &str) {
+    let uri = format!("/api/v1/spaces/{}/{path}", fx.space_id);
+    let (status, body) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[test]
@@ -252,13 +173,13 @@ fn checkpoint_of_no_paths_commits_nothing() {
 
 #[tokio::test]
 async fn deleting_a_file_leaves_other_uncommitted_files_out() {
-    let space = HttpSpace::new();
+    let space = space_with_ada();
     let repo = &space.space_dir;
     std::fs::write(repo.join("wiki/old.md"), "old\n").unwrap();
     checkpoint_space(repo, "user", "Create old", Some(&["wiki/old.md"])).unwrap();
     std::fs::write(repo.join("wiki/unfinished.md"), "draft\n").unwrap();
 
-    space.delete("file?root=wiki&path=old.md").await;
+    delete(&space, "file?root=wiki&path=old.md").await;
 
     assert_eq!(files_in_commit(repo, "HEAD"), vec!["wiki/old.md"]);
     assert_eq!(status(repo), "?? wiki/unfinished.md\n");
@@ -266,11 +187,11 @@ async fn deleting_a_file_leaves_other_uncommitted_files_out() {
 
 #[tokio::test]
 async fn deleting_an_agent_leaves_other_uncommitted_files_out() {
-    let space = HttpSpace::new();
+    let space = space_with_ada();
     let repo = &space.space_dir;
     std::fs::write(repo.join("wiki/unfinished.md"), "draft\n").unwrap();
 
-    space.delete("agents/ada").await;
+    delete(&space, "agents/ada").await;
 
     let committed = files_in_commit(repo, "HEAD");
     assert!(!committed.is_empty());

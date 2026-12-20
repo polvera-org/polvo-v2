@@ -1,103 +1,15 @@
-use std::path::PathBuf;
-use std::sync::Arc;
+mod support;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::TURN_HOOKS;
-use polvo::runtime::ScriptedRuntime;
+use std::path::PathBuf;
+
+use http::StatusCode;
 use polvo::spaces::git::git_run;
-use polvo::storage::Storage;
-use polvo::turns::Turns;
 use polvo::types::{
     FileReadResponse, GitHistoryResponse, RevisionConflictEnvelope, SpaceDetailResponse,
     WikiLinksResponse, WikiSearchResponse,
 };
-use polvo::wiki::WikiIndexManager;
+use support::Server;
 use tempfile::TempDir;
-use tower::ServiceExt;
-
-struct Harness {
-    _tmp: TempDir,
-    app: axum::Router,
-    bearer: String,
-}
-
-impl Harness {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let (auth, _code) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = std::fs::read_to_string(data_dir.join("install.key"))
-            .unwrap()
-            .trim()
-            .to_string();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let hub = EventHub::new();
-        let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-        let secrets = polvo::broker::SecretStore::open_or_create(&data_dir).unwrap();
-        let turns = Turns::new(
-            storage.clone(),
-            hub.clone(),
-            Arc::new(ScriptedRuntime::new(10)),
-            TURN_HOOKS,
-        );
-        let state = AppState {
-            storage,
-            auth,
-            hub,
-            turns,
-            wiki_index,
-            secrets,
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        };
-        Self {
-            _tmp: tmp,
-            app: build_router(state),
-            bearer,
-        }
-    }
-
-    async fn req(
-        &self,
-        method: &str,
-        uri: &str,
-        body: Option<serde_json::Value>,
-    ) -> (StatusCode, serde_json::Value) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::ORIGIN, "http://127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer));
-        let req_body = if let Some(b) = body {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&b).unwrap())
-        } else {
-            Body::empty()
-        };
-        let resp = self
-            .app
-            .clone()
-            .oneshot(builder.body(req_body).unwrap())
-            .await
-            .unwrap();
-        let status = resp.status();
-        let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
-            .await
-            .unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
-        (status, json)
-    }
-}
 
 #[test]
 fn space_contract_fixtures_deserialize() {
@@ -116,7 +28,7 @@ fn space_contract_fixtures_deserialize() {
 
 #[tokio::test]
 async fn reopen_move_clone_external_edit_conflict_and_wiki() {
-    let h = Harness::new();
+    let h = Server::new(10);
     let tmp = TempDir::new().unwrap();
     let space1_dir = tmp.path().join("space-one");
     let proj_dir = tmp.path().join("ordinary-proj");
@@ -125,7 +37,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
 
     // 1. Create Git space via HTTP
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             "/api/v1/spaces",
             Some(serde_json::json!({
@@ -143,7 +55,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
 
     // 2. Attach ordinary project folder
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             &format!("/api/v1/spaces/{space1_id}/projects"),
             Some(serde_json::json!({
@@ -164,12 +76,12 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     )
     .unwrap();
     let (status, body) = h
-        .req("GET", &format!("/api/v1/spaces/{space1_id}"), None)
+        .http("GET", &format!("/api/v1/spaces/{space1_id}"), None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let settings_view: SpaceDetailResponse = serde_json::from_value(body).unwrap();
     let (status, body) = h
-        .req(
+        .http(
             "GET",
             &format!("/api/v1/spaces/{space1_id}/file?root=agents&path=polvo/SOUL.md"),
             None,
@@ -184,7 +96,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
 
     // 4. Stale save returns 409 revision_conflict with current_revision & current_text without clobbering
     let (status, body) = h
-        .req(
+        .http(
             "PUT",
             &format!("/api/v1/spaces/{space1_id}/file"),
             Some(serde_json::json!({
@@ -206,7 +118,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
 
     // 5. Wiki create + backlinks + search over HTTP
     let (status, _) = h
-        .req(
+        .http(
             "POST",
             &format!("/api/v1/spaces/{space1_id}/file"),
             Some(serde_json::json!({
@@ -219,7 +131,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     assert_eq!(status, StatusCode::OK);
 
     let (status, body) = h
-        .req(
+        .http(
             "GET",
             &format!("/api/v1/spaces/{space1_id}/wiki/search?q=UniqueToken9941"),
             None,
@@ -231,7 +143,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     assert_eq!(search.hits[0].path, "wiki/architecture.md");
 
     let (status, body) = h
-        .req(
+        .http(
             "GET",
             &format!("/api/v1/spaces/{space1_id}/wiki/links?path=index.md"),
             None,
@@ -248,7 +160,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
 
     // 6. History endpoint works
     let (status, body) = h
-        .req("GET", &format!("/api/v1/spaces/{space1_id}/history"), None)
+        .http("GET", &format!("/api/v1/spaces/{space1_id}/history"), None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let hist: GitHistoryResponse = serde_json::from_value(body).unwrap();
@@ -266,7 +178,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     )
     .unwrap();
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             "/api/v1/spaces",
             Some(serde_json::json!({
@@ -287,7 +199,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     let moved_dir = tmp.path().join("space-one-moved");
     std::fs::rename(&space1_dir, &moved_dir).unwrap();
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             "/api/v1/spaces",
             Some(serde_json::json!({

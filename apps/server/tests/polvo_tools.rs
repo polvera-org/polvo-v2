@@ -1,15 +1,10 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+mod support;
 
-use polvo::events::EventHub;
-use polvo::plans::TURN_HOOKS;
-use polvo::runtime::{ScriptedRuntime, ToolsBridge, TurnRequest};
-use polvo::spaces::schema::bootstrap_space;
-use polvo::storage::Storage;
-use polvo::turns::Turns;
-use polvo::wiki::WikiIndexManager;
+use std::collections::HashMap;
+
+use polvo::runtime::{ToolsBridge, TurnRequest};
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use support::Fixture;
 
 struct Tools {
     url: String,
@@ -72,29 +67,21 @@ fn input_for(schema: &Value, values: &HashMap<&str, Value>) -> Value {
 
 #[tokio::test]
 async fn every_tool_works_with_an_input_made_from_its_own_schema() {
-    let tmp = TempDir::new().unwrap();
-    let space = tmp.path().join("space");
-    bootstrap_space(&space, "Tools").unwrap();
-    let storage = Storage::open(&tmp.path().join("db.sqlite3")).unwrap();
-    let (rec, _) = storage
-        .register_or_open_space(&space.to_string_lossy(), "t", "Tools", "polvo", "m")
-        .unwrap();
-    let thread = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
     // The nodes are still running when the plan is revised.
-    let runtime = Arc::new(ScriptedRuntime::new(60_000));
-    let turns = Turns::new(storage.clone(), EventHub::new(), runtime, TURN_HOOKS);
-    let wiki = WikiIndexManager::new(tmp.path().join("wiki-index"));
-    let bridge = ToolsBridge::start(storage, wiki).await.unwrap();
+    let fx = Fixture::new(60_000);
+    let bridge = ToolsBridge::start(fx.storage.clone(), fx.services.wiki_index.clone())
+        .await
+        .unwrap();
     let tools_of = async |agent: &str| {
         let turn = TurnRequest {
-            space_id: rec.id.clone(),
+            space_id: fx.space_id.clone(),
             agent_id: agent.to_string(),
-            thread_id: thread.clone(),
+            thread_id: fx.thread_id.clone(),
             run_id: "run".to_string(),
-            plans: Some(turns.plan_caller()),
+            plans: Some(fx.turns.plan_caller()),
             ..Default::default()
         };
-        let handle = bridge.mint(&turn, space.clone()).await;
+        let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
         Tools {
             url: format!("{}/{handle}", bridge.host_base_url()),
             http: reqwest::Client::new(),
@@ -128,7 +115,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
     );
     let refused = worker.call("create_agent", json!({ "name": "Milo" })).await;
     assert_eq!(refused["output"]["error"], "main_agent_required");
-    assert!(!space.join("agents/milo").exists());
+    assert!(!fx.space_dir.join("agents/milo").exists());
 
     let unknown = tools.call("write_memory", json!({ "content": "x" })).await;
     assert_eq!(unknown["is_error"], true);

@@ -1,26 +1,21 @@
+mod support;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::broker::{CredentialBroker, SecretStore};
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::TURN_HOOKS;
+use http::StatusCode;
+use polvo::broker::CredentialBroker;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest,
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
-use polvo::turns::Turns;
 use polvo::types::{RunOutcome, SpaceUsageSummaryResponse, UsageRecord};
-use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
+use support::Server;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
-use tower::ServiceExt;
 
 #[test]
 fn credentials_contract_fixtures_deserialize() {
@@ -32,71 +27,17 @@ fn credentials_contract_fixtures_deserialize() {
 
 #[tokio::test]
 async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
-    let tmp = TempDir::new().unwrap();
-    let data_dir = tmp.path().join("data");
-    std::fs::create_dir_all(&data_dir).unwrap();
-    let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-    let bearer = std::fs::read_to_string(data_dir.join("install.key"))
-        .unwrap()
-        .trim()
-        .to_string();
-    let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-    let hub = EventHub::new();
-    let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-    let secrets = SecretStore::open_or_create(&data_dir).unwrap();
     let broker = CredentialBroker::start().await.unwrap();
-
-    let turns = Turns::new(
-        storage.clone(),
-        hub.clone(),
-        Arc::new(ScriptedRuntime::new(5)),
-        TURN_HOOKS,
-    );
-    let state = AppState {
-        storage: storage.clone(),
-        auth,
-        hub,
-        turns,
-        wiki_index,
-        secrets,
-        oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-        broker: Some(broker.clone()),
-        data_dir_writable: true,
-        runtime_mode: "scripted".to_string(),
-        web_dist_dir: tmp.path().join("dist"),
-    };
-    let app = build_router(state);
-
-    let send_req = |method: &str, uri: &str, body: Option<serde_json::Value>| {
-        let app = app.clone();
-        let bearer = bearer.clone();
-        let method = method.to_string();
-        let uri = uri.to_string();
-        async move {
-            let mut b = Request::builder()
-                .method(method.as_str())
-                .uri(&uri)
-                .header(header::HOST, "127.0.0.1:4141")
-                .header(header::ORIGIN, "http://127.0.0.1:4141")
-                .header(header::AUTHORIZATION, format!("Bearer {bearer}"));
-            let req_body = if let Some(v) = body {
-                b = b.header(header::CONTENT_TYPE, "application/json");
-                Body::from(serde_json::to_vec(&v).unwrap())
-            } else {
-                Body::empty()
-            };
-            let resp = app.oneshot(b.body(req_body).unwrap()).await.unwrap();
-            let status = resp.status();
-            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
-                .await
-                .unwrap();
-            let text = String::from_utf8_lossy(&bytes).to_string();
-            (status, text)
-        }
+    let runtime = Arc::new(ScriptedRuntime::new(5));
+    let server = Server::start(runtime, false, Some(broker.clone()));
+    let storage = &server.storage;
+    let send_req = async |method: &str, uri: &str, body: Option<serde_json::Value>| {
+        let (status, body) = server.http(method, uri, body).await;
+        (status, body.to_string())
     };
 
     // Create a Git space
-    let space_dir = tmp.path().join("dogfood-space");
+    let space_dir = server.tmp.path().join("dogfood-space");
     let (st, txt) = send_req(
         "POST",
         "/api/v1/spaces",

@@ -45,6 +45,25 @@ pub struct CrabRuntimeServices {
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
 }
 
+impl CrabRuntimeServices {
+    /// Opens what a server keeps in its data directory. The broker and the tools bridge listen on
+    /// a port, so `main` starts them.
+    pub fn open(data_dir: PathBuf) -> Result<Self> {
+        let workcopies_dir = data_dir.join("workcopies");
+        std::fs::create_dir_all(&workcopies_dir)?;
+        Ok(Self {
+            storage: Storage::open(&data_dir.join("polvo.sqlite3"))?,
+            secrets: SecretStore::open_or_create(&data_dir)?,
+            broker: None,
+            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
+            hub: EventHub::new(),
+            workcopies_dir,
+            data_dir,
+            tools_bridge: None,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CrabRuntimeConfig {
     pub data_dir: PathBuf,

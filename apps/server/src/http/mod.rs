@@ -16,7 +16,8 @@ pub mod usage;
 pub mod wiki;
 pub mod wiki_rename;
 
-use std::path::PathBuf;
+use std::path::Path;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware;
@@ -25,6 +26,9 @@ use axum::routing::{delete, get, patch, post};
 use crate::auth::AuthService;
 use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
+use crate::oauth::OAuthHub;
+use crate::runtime::Runtime;
+use crate::runtime::crab::CrabRuntimeServices;
 use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::wiki::WikiIndexManager;
@@ -39,11 +43,45 @@ pub struct AppState {
     pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
-    pub oauth: crate::oauth::OAuthHub,
+    pub oauth: OAuthHub,
     pub broker: Option<CredentialBroker>,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
-    pub web_dist_dir: PathBuf,
+}
+
+impl AppState {
+    pub fn new(
+        auth: AuthService,
+        services: CrabRuntimeServices,
+        runtime: Arc<dyn Runtime>,
+        runtime_mode: &str,
+    ) -> Self {
+        let turns = Turns::new(
+            services.storage.clone(),
+            services.hub.clone(),
+            runtime,
+            crate::plans::TURN_HOOKS,
+        );
+        Self {
+            storage: services.storage,
+            auth,
+            hub: services.hub,
+            turns,
+            wiki_index: services.wiki_index,
+            secrets: services.secrets,
+            broker: services.broker,
+            data_dir_writable: is_dir_writable(&services.data_dir),
+            oauth: OAuthHub::new(services.data_dir),
+            runtime_mode: runtime_mode.to_string(),
+        }
+    }
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(".polvo_write_probe");
+    let written = std::fs::write(&probe, b"ok").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    written
 }
 
 pub fn build_router(state: AppState) -> Router {

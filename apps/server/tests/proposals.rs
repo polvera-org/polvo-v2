@@ -1,28 +1,18 @@
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
+mod support;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::TURN_HOOKS;
+use std::collections::{HashMap, HashSet};
+
+use http::StatusCode;
 use polvo::proposals::{
     ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal, compact_memory_for_launch,
     create_identity_proposal, identity_file, merge_unambiguous, reject_proposal, save_working_copy,
     stage_working_copy, steer_proposal, take_undelivered_notice_prompt,
 };
-use polvo::runtime::ScriptedRuntime;
-use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
-use polvo::turns::Turns;
 use polvo::types::{ProposalState, SpaceDetailResponse};
-use polvo::wiki::WikiIndexManager;
 use serde_json::json;
-use tempfile::TempDir;
-use tower::ServiceExt;
+use support::{Fixture, Server};
 
 /// Proposes identity file changes for the `polvo` agent.
 fn propose(
@@ -46,43 +36,7 @@ fn propose(
     .map(|(proposal, _)| proposal)
 }
 
-struct SpaceFixture {
-    _tmp: TempDir,
-    space_dir: PathBuf,
-    db_path: PathBuf,
-    storage: Storage,
-    space_id: String,
-    thread_id: String,
-}
-
-impl SpaceFixture {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Proposals Space").unwrap();
-        let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
-        let db_path = tmp.path().join("polvo.sqlite3");
-        let storage = Storage::open(&db_path).unwrap();
-        let (rec, _) = storage
-            .register_or_open_space(
-                &space_dir.to_string_lossy(),
-                &loaded.space_yaml.id,
-                &loaded.space_yaml.title,
-                &loaded.space_yaml.main_agent,
-                &loaded.space_yaml.default_model,
-            )
-            .unwrap();
-        let thread = storage.create_thread(&rec.id, "polvo", "Main").unwrap();
-        Self {
-            _tmp: tmp,
-            space_dir,
-            db_path,
-            storage,
-            space_id: rec.id,
-            thread_id: thread.id,
-        }
-    }
-
+impl Fixture {
     fn propose_soul(&self, text: &str) -> polvo::types::ProposalRecord {
         propose(
             &self.storage,
@@ -127,7 +81,7 @@ fn memory_merge_only_unambiguous_appends() {
 
 #[test]
 fn apply_twice_is_idempotent_and_reject_leaves_files() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let soul_before = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
     let proposal = fx.propose_soul("# Polvo\nApplied soul.\n");
     let (applied, idem) =
@@ -155,7 +109,7 @@ fn apply_twice_is_idempotent_and_reject_leaves_files() {
 
 #[test]
 fn steer_stores_feedback_without_applying() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let before = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
     let proposal = fx.propose_soul("# Polvo\nSteer me.\n");
     let (steered, _) = steer_proposal(
@@ -188,7 +142,7 @@ fn steer_stores_feedback_without_applying() {
 
 #[test]
 fn compact_memory_index_lists_notes_without_dumping_bodies() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let memory_dir = fx.space_dir.join("agents/polvo/memory");
     std::fs::create_dir_all(&memory_dir).unwrap();
     std::fs::write(
@@ -204,7 +158,7 @@ fn compact_memory_index_lists_notes_without_dumping_bodies() {
 
 #[test]
 fn stale_base_and_owner_edit_during_review_do_not_overwrite() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let proposal = fx.propose_soul("# Polvo\nAgent draft.\n");
     std::fs::write(
         fx.space_dir.join("agents/polvo/SOUL.md"),
@@ -226,7 +180,7 @@ fn stale_base_and_owner_edit_during_review_do_not_overwrite() {
 
 #[test]
 fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let yaml_path = fx.space_dir.join("agents/polvo/agent.yaml");
     let yaml = std::fs::read_to_string(&yaml_path).unwrap() + "credential_aliases: [mail]\n";
     let yaml = yaml.replacen("credential_aliases: []\n", "", 1);
@@ -266,7 +220,7 @@ fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
 
 #[test]
 fn invalid_yaml_is_rejected_at_propose_and_apply() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let err = propose(
         &fx.storage,
         &fx.space_id,
@@ -284,10 +238,9 @@ fn invalid_yaml_is_rejected_at_propose_and_apply() {
 
 #[test]
 fn restart_keeps_pending_proposal() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let proposal = fx.propose_soul("# Polvo\nPending across restart.\n");
-    drop(fx.storage);
-    let reopened = Storage::open(&fx.db_path).unwrap();
+    let reopened = Storage::open(&fx.services.data_dir.join("polvo.sqlite3")).unwrap();
     let loaded = reopened
         .get_proposal(&fx.space_id, &proposal.id)
         .unwrap()
@@ -301,7 +254,7 @@ fn restart_keeps_pending_proposal() {
 
 #[test]
 fn staged_credential_alias_does_not_self_grant_until_apply() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     fx.storage
         .upsert_service_credential(
             &fx.space_id,
@@ -365,9 +318,9 @@ fn staged_credential_alias_does_not_self_grant_until_apply() {
 
 #[test]
 fn working_copy_scan_proposes_identity_and_saves_memory() {
-    let fx = SpaceFixture::new();
+    let fx = Fixture::new(10);
     let copy = stage_working_copy(
-        &fx._tmp.path().join("workcopies"),
+        &fx.tmp.path().join("workcopies"),
         &fx.space_dir,
         &fx.space_id,
         "polvo",
@@ -400,92 +353,12 @@ fn working_copy_scan_proposes_identity_and_saves_memory() {
     );
 }
 
-struct Harness {
-    _tmp: TempDir,
-    app: axum::Router,
-    bearer: String,
-    storage: Storage,
-}
-
-impl Harness {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let (auth, _code) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = std::fs::read_to_string(data_dir.join("install.key"))
-            .unwrap()
-            .trim()
-            .to_string();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let hub = EventHub::new();
-        let turns = Turns::new(
-            storage.clone(),
-            hub.clone(),
-            Arc::new(ScriptedRuntime::new(10)),
-            TURN_HOOKS,
-        );
-        let state = AppState {
-            storage: storage.clone(),
-            auth,
-            hub,
-            turns,
-            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
-            secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        };
-        Self {
-            _tmp: tmp,
-            app: build_router(state),
-            bearer,
-            storage,
-        }
-    }
-
-    async fn req(
-        &self,
-        method: &str,
-        uri: &str,
-        body: Option<serde_json::Value>,
-    ) -> (StatusCode, serde_json::Value) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::ORIGIN, "http://127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer));
-        let req_body = if let Some(b) = body {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&b).unwrap())
-        } else {
-            Body::empty()
-        };
-        let resp = self
-            .app
-            .clone()
-            .oneshot(builder.body(req_body).unwrap())
-            .await
-            .unwrap();
-        let status = resp.status();
-        let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
-            .await
-            .unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
-        (status, json)
-    }
-}
-
 #[tokio::test]
 async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
-    let h = Harness::new();
-    let space_dir = h._tmp.path().join("http-space");
+    let h = Server::new(10);
+    let space_dir = h.tmp.path().join("http-space");
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             "/api/v1/spaces",
             Some(json!({
@@ -500,7 +373,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
 
     // User file pane edit bypasses proposals and writes immediately.
     let (status, _) = h
-        .req(
+        .http(
             "PUT",
             &format!("/api/v1/spaces/{space_id}/file"),
             Some(json!({
@@ -517,7 +390,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     );
 
     let (status, listed) = h
-        .req(
+        .http(
             "GET",
             &format!("/api/v1/spaces/{space_id}/proposals?state=pending"),
             None,
@@ -541,7 +414,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     .unwrap();
 
     let (status, body) = h
-        .req(
+        .http(
             "GET",
             &format!("/api/v1/spaces/{space_id}/proposals/{}", proposal.id),
             None,
@@ -551,7 +424,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     assert_eq!(body["id"], proposal.id);
 
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             &format!("/api/v1/spaces/{space_id}/proposals/{}/apply", proposal.id),
             None,
@@ -565,7 +438,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     );
 
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             &format!("/api/v1/spaces/{space_id}/proposals/{}/apply", proposal.id),
             None,
@@ -587,7 +460,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     )
     .unwrap();
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             &format!(
                 "/api/v1/spaces/{space_id}/proposals/{}/reject",
@@ -616,7 +489,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
     )
     .unwrap();
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             &format!(
                 "/api/v1/spaces/{space_id}/proposals/{}/steer",

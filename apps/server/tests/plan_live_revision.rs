@@ -1,116 +1,15 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+mod support;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::{TURN_HOOKS, dispatch_plan, revise_plan, schedule_ready_work};
-use polvo::runtime::ScriptedRuntime;
+use std::time::Duration;
+
+use http::StatusCode;
+use polvo::plans::revise_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
-use polvo::spaces::create_agent::create_specialist_agent;
-use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
-use polvo::storage::Storage;
-use polvo::turns::Turns;
-use polvo::types::{
-    CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RevisePlanRequest,
-};
-use polvo::wiki::WikiIndexManager;
+use polvo::types::{InlinePlanNode, PlanRunSnapshot, RevisePlanRequest};
 use serde_json::json;
-use tempfile::TempDir;
-use tower::ServiceExt;
-
-struct Fixture {
-    _tmp: TempDir,
-    space_dir: PathBuf,
-    storage: Storage,
-    space_id: String,
-    parent_thread_id: String,
-    turns: Turns,
-    wiki: WikiIndexManager,
-    app: axum::Router,
-    bearer: String,
-}
+use support::{Fixture, node, plan, wait_until};
 
 impl Fixture {
-    fn new(delay_ms: u64) -> Self {
-        let tmp = TempDir::new().unwrap();
-        let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Plan Revision").unwrap();
-        let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let (rec, _) = storage
-            .register_or_open_space(
-                &space_dir.to_string_lossy(),
-                &loaded.space_yaml.id,
-                &loaded.space_yaml.title,
-                &loaded.space_yaml.main_agent,
-                &loaded.space_yaml.default_model,
-            )
-            .unwrap();
-        let parent = storage
-            .create_thread(&rec.id, "polvo", "Parent conversation")
-            .unwrap();
-        let hub = EventHub::new();
-        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
-        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
-        let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = std::fs::read_to_string(data_dir.join("install.key"))
-            .unwrap()
-            .trim()
-            .to_string();
-        let wiki = WikiIndexManager::new(data_dir.join("wiki-idx"));
-        let secrets = polvo::broker::SecretStore::open_or_create(&data_dir).unwrap();
-        let state = AppState {
-            storage: storage.clone(),
-            auth,
-            hub: hub.clone(),
-            turns: turns.clone(),
-            wiki_index: wiki.clone(),
-            secrets,
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        };
-        Self {
-            _tmp: tmp,
-            space_dir,
-            storage,
-            space_id: rec.id,
-            parent_thread_id: parent.id,
-            turns,
-            wiki,
-            app: build_router(state),
-            bearer,
-        }
-    }
-
-    fn add_agent(&self, id: &str, name: &str) {
-        create_specialist_agent(
-            &self.space_dir,
-            &self.space_id,
-            "polvo",
-            &CreateAgentRequest {
-                id: Some(id.to_string()),
-                name: name.to_string(),
-                purpose: Some(name.to_string()),
-                ..Default::default()
-            },
-            Some(&self.storage),
-        )
-        .unwrap();
-    }
-
-    fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(&self.turns, &self.space_id, &self.space_dir, "polvo", &req)
-    }
-
     fn revise(&self, plan_run_id: &str, req: RevisePlanRequest) -> anyhow::Result<PlanRunSnapshot> {
         revise_plan(
             &self.turns,
@@ -120,13 +19,6 @@ impl Fixture {
             plan_run_id,
             &req,
         )
-    }
-
-    fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
-        self.storage
-            .get_plan_run(&self.space_id, plan_run_id)
-            .unwrap()
-            .unwrap()
     }
 
     fn node<'a>(
@@ -139,68 +31,6 @@ impl Fixture {
             .iter()
             .find(|n| n.node_id == node_id)
             .unwrap()
-    }
-
-    async fn http(
-        &self,
-        method: &str,
-        uri: &str,
-        body: Option<serde_json::Value>,
-    ) -> (StatusCode, serde_json::Value) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::ORIGIN, "http://127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer));
-        let req_body = if let Some(b) = body {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&b).unwrap())
-        } else {
-            Body::empty()
-        };
-        let resp = self
-            .app
-            .clone()
-            .oneshot(builder.body(req_body).unwrap())
-            .await
-            .unwrap();
-        let status = resp.status();
-        let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
-            .await
-            .unwrap();
-        let value = serde_json::from_slice(&bytes).unwrap_or(json!({}));
-        (status, value)
-    }
-}
-
-fn node(id: &str, agent: &str, title: &str, depends_on: &[&str]) -> InlinePlanNode {
-    InlinePlanNode {
-        id: id.to_string(),
-        phase: "build".to_string(),
-        agent: agent.to_string(),
-        title: title.to_string(),
-        depends_on: depends_on.iter().map(|s| s.to_string()).collect(),
-        detail: Some(title.to_string()),
-        artifact: None,
-    }
-}
-
-fn dispatch_req(
-    fx: &Fixture,
-    operation_id: &str,
-    nodes: Vec<InlinePlanNode>,
-) -> DispatchPlanRequest {
-    DispatchPlanRequest {
-        operation_id: operation_id.to_string(),
-        parent_thread_id: Some(fx.parent_thread_id.clone()),
-        parent_run_id: None,
-        dispatcher_agent_id: None,
-        source_path: None,
-        source: None,
-        nodes: Some(nodes),
-        goal: Some("Revise test".to_string()),
-        title: Some("Revise test".to_string()),
     }
 }
 
@@ -219,36 +49,12 @@ fn revise_req(
     }
 }
 
-async fn wait_until<F>(timeout: Duration, mut pred: F)
-where
-    F: FnMut() -> bool,
-{
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if pred() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("condition not reached in time");
-}
-
-fn fail_running_node(fx: &Fixture, plan_run_id: &str, node_id: &str) {
-    let snap = fx.snapshot(plan_run_id);
-    let node = snap.nodes.iter().find(|n| n.node_id == node_id).unwrap();
-    let attempt_id = node.attempt_id.clone().expect("running attempt");
-    fx.storage
-        .finish_attempt(&attempt_id, "failed", "forced failure")
-        .unwrap();
-    schedule_ready_work(&fx.turns, &fx.space_id).unwrap();
-}
-
 #[tokio::test]
 async fn add_recovery_node_after_failed_test_keeps_succeeded_sibling() {
     let fx = Fixture::new(250);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_recover",
             vec![
@@ -266,7 +72,7 @@ async fn add_recovery_node_after_failed_test_keeps_succeeded_sibling() {
         fx.node(&fx.snapshot(&run.plan_run_id), "test").state == "running"
     })
     .await;
-    fail_running_node(&fx, &run.plan_run_id, "test");
+    fx.fail_running_node(&run.plan_run_id, "test");
     let before = fx.snapshot(&run.plan_run_id);
     let docs_attempt = fx.node(&before, "docs").attempt_id.clone();
     let revised = fx
@@ -310,7 +116,7 @@ async fn replace_pending_worker() {
     fx.add_agent("ada", "Ada");
     fx.add_agent("milo", "Milo");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_replace",
             vec![
@@ -347,7 +153,7 @@ async fn change_pending_dependencies() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_deps",
             vec![
@@ -385,7 +191,7 @@ async fn stale_graph_revision_is_rejected_and_running_work_unchanged() {
     let fx = Fixture::new(500);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_stale",
             vec![node("solo", "ada", "Solo", &[])],
@@ -439,7 +245,7 @@ async fn cyclic_update_is_rejected_and_previous_graph_intact() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_cycle",
             vec![
@@ -478,7 +284,7 @@ async fn duplicate_operation_id_is_idempotent() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_dup_base",
             vec![
@@ -510,7 +316,7 @@ async fn cannot_rewrite_succeeded_node() {
     fx.add_agent("ada", "Ada");
     fx.add_agent("milo", "Milo");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_succeeded",
             vec![node("solo", "ada", "Solo", &[])],
@@ -547,7 +353,7 @@ async fn http_revise_and_get_snapshot() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_http",
             vec![
@@ -600,7 +406,7 @@ async fn worker_cannot_revise() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_worker",
             vec![node("solo", "ada", "Solo", &[])],
@@ -610,7 +416,7 @@ async fn worker_cannot_revise() {
         &fx.space_id,
         &fx.space_dir,
         "ada",
-        &fx.wiki,
+        &fx.services.wiki_index,
         "revise_plan",
         &json!({
             "plan_run_id": run.plan_run_id,
@@ -627,7 +433,7 @@ async fn worker_cannot_revise() {
         }),
         ScopedToolExtras {
             storage: Some(&fx.storage),
-            thread_id: Some(&fx.parent_thread_id),
+            thread_id: Some(&fx.thread_id),
             run_id: None,
             plans: Some(&fx.turns.plan_caller()),
         },
@@ -645,7 +451,7 @@ async fn same_operation_id_on_another_run_does_not_replay_the_first() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let first = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_scope_a",
             vec![
@@ -655,7 +461,7 @@ async fn same_operation_id_on_another_run_does_not_replay_the_first() {
         ))
         .unwrap();
     let second = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_scope_b",
             vec![
@@ -704,7 +510,7 @@ async fn cancelled_running_node_can_be_replaced() {
     let fx = Fixture::new(500);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_cancel_replace",
             vec![
@@ -745,7 +551,7 @@ async fn revise_records_plan_updated_event() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
-        .dispatch(dispatch_req(
+        .dispatch(plan(
             &fx,
             "op_event",
             vec![
@@ -779,7 +585,7 @@ async fn revise_records_plan_updated_event() {
         .expect("plan.updated event");
     assert_eq!(updated.data["reason"], "Need a review step");
     assert_eq!(updated.data["message"], "Plan updated");
-    assert_eq!(updated.thread_id, fx.parent_thread_id);
+    assert_eq!(updated.thread_id, fx.thread_id);
     let snapshot = fx.snapshot(&run.plan_run_id);
     assert_eq!(snapshot.revisions.len(), 1);
     assert_eq!(snapshot.revisions[0].reason, "Need a review step");

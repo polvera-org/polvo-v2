@@ -1,102 +1,13 @@
-use std::sync::Arc;
+mod support;
 
-use axum::body::Body;
-use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
-use polvo::plans::TURN_HOOKS;
-use polvo::runtime::ScriptedRuntime;
-use polvo::storage::Storage;
-use polvo::turns::Turns;
+use http::StatusCode;
 use polvo::types::SpaceDetailResponse;
-use polvo::wiki::WikiIndexManager;
+use support::Server;
 use tempfile::TempDir;
-use tower::ServiceExt;
 
-struct Harness {
-    _tmp: TempDir,
-    app: axum::Router,
-    bearer: String,
-}
-
-impl Harness {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let data_dir = tmp.path().join("data");
-        std::fs::create_dir_all(&data_dir).unwrap();
-        let (auth, _code) = AuthService::initialize(&data_dir, 4141, false).unwrap();
-        let bearer = std::fs::read_to_string(data_dir.join("install.key"))
-            .unwrap()
-            .trim()
-            .to_string();
-        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
-        let hub = EventHub::new();
-        let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
-        let secrets = polvo::broker::SecretStore::open_or_create(&data_dir).unwrap();
-        let turns = Turns::new(
-            storage.clone(),
-            hub.clone(),
-            Arc::new(ScriptedRuntime::new(10)),
-            TURN_HOOKS,
-        );
-        let state = AppState {
-            storage,
-            auth,
-            hub,
-            turns,
-            wiki_index,
-            secrets,
-            oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: tmp.path().join("dist"),
-        };
-        Self {
-            _tmp: tmp,
-            app: build_router(state),
-            bearer,
-        }
-    }
-
-    async fn req(
-        &self,
-        method: &str,
-        uri: &str,
-        body: Option<serde_json::Value>,
-    ) -> (StatusCode, serde_json::Value) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::HOST, "127.0.0.1:4141")
-            .header(header::ORIGIN, "http://127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer));
-        let req_body = if let Some(b) = body {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&b).unwrap())
-        } else {
-            Body::empty()
-        };
-        let resp = self
-            .app
-            .clone()
-            .oneshot(builder.body(req_body).unwrap())
-            .await
-            .unwrap();
-        let status = resp.status();
-        let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
-            .await
-            .unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
-        (status, json)
-    }
-}
-
-async fn create_space(h: &Harness, path: &std::path::Path, name: &str) -> SpaceDetailResponse {
+async fn create_space(h: &Server, path: &std::path::Path, name: &str) -> SpaceDetailResponse {
     let (status, body) = h
-        .req(
+        .http(
             "POST",
             "/api/v1/spaces",
             Some(serde_json::json!({
@@ -111,13 +22,13 @@ async fn create_space(h: &Harness, path: &std::path::Path, name: &str) -> SpaceD
 
 #[tokio::test]
 async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
-    let h = Harness::new();
+    let h = Server::new(10);
     let tmp = TempDir::new().unwrap();
     let one = create_space(&h, &tmp.path().join("one"), "One").await;
     let two = create_space(&h, &tmp.path().join("two"), "Two").await;
 
     let (status, created) = h
-        .req(
+        .http(
             "POST",
             &format!("/api/v1/spaces/{}/agents", one.id),
             Some(serde_json::json!({
@@ -131,7 +42,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
     let ada_id = created["id"].as_str().unwrap().to_string();
 
     let (status, shared) = h
-        .req(
+        .http(
             "PATCH",
             &format!("/api/v1/spaces/{}/agents/{ada_id}", one.id),
             Some(serde_json::json!({
@@ -144,7 +55,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
     assert!(shared["profile_id"].as_str().is_some());
 
     let (status, dest) = h
-        .req("GET", &format!("/api/v1/spaces/{}", two.id), None)
+        .http("GET", &format!("/api/v1/spaces/{}", two.id), None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let dest: SpaceDetailResponse = serde_json::from_value(dest).unwrap();
@@ -161,7 +72,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
     assert_ne!(linked.id, "polvo");
 
     let (status, renamed) = h
-        .req(
+        .http(
             "PATCH",
             &format!("/api/v1/spaces/{}/agents/{ada_id}", one.id),
             Some(serde_json::json!({ "name": "Ada Lovelace" })),
@@ -169,7 +80,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
         .await;
     assert_eq!(status, StatusCode::OK, "{renamed}");
     let (status, dest) = h
-        .req("GET", &format!("/api/v1/spaces/{}", two.id), None)
+        .http("GET", &format!("/api/v1/spaces/{}", two.id), None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let dest: SpaceDetailResponse = serde_json::from_value(dest).unwrap();
@@ -189,12 +100,12 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
 
 #[tokio::test]
 async fn cannot_unshare_a_main_agent() {
-    let h = Harness::new();
+    let h = Server::new(10);
     let tmp = TempDir::new().unwrap();
     let one = create_space(&h, &tmp.path().join("one"), "One").await;
     let two = create_space(&h, &tmp.path().join("two"), "Two").await;
     let (status, body) = h
-        .req(
+        .http(
             "PATCH",
             &format!("/api/v1/spaces/{}/agents/polvo", one.id),
             Some(serde_json::json!({ "space_ids": [two.id] })),

@@ -1,52 +1,19 @@
+mod support;
+
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Barrier;
 
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::read_git_history;
-use polvo::spaces::schema::{AgentYaml, bootstrap_space, load_and_validate_space};
+use polvo::spaces::schema::{AgentYaml, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
-use polvo::storage::Storage;
 use polvo::types::CreateAgentRequest;
-use polvo::wiki::WikiIndexManager;
 use serde_json::json;
-use tempfile::TempDir;
-
-struct Fixture {
-    _tmp: TempDir,
-    space_dir: PathBuf,
-    storage: Storage,
-    space_id: String,
-    wiki: WikiIndexManager,
-}
+use support::Fixture;
 
 impl Fixture {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Specialist Space").unwrap();
-        let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
-        let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
-        let (rec, _) = storage
-            .register_or_open_space(
-                &space_dir.to_string_lossy(),
-                &loaded.space_yaml.id,
-                &loaded.space_yaml.title,
-                &loaded.space_yaml.main_agent,
-                &loaded.space_yaml.default_model,
-            )
-            .unwrap();
-        let wiki = WikiIndexManager::new(tmp.path().join("wiki-idx"));
-        Self {
-            _tmp: tmp,
-            space_dir,
-            storage,
-            space_id: rec.id,
-            wiki,
-        }
-    }
-
     fn extras(&self) -> ScopedToolExtras<'_> {
         ScopedToolExtras {
             storage: Some(&self.storage),
@@ -66,7 +33,7 @@ impl Fixture {
             &self.space_id,
             &self.space_dir,
             agent_id,
-            &self.wiki,
+            &self.services.wiki_index,
             tool,
             &input,
             self.extras(),
@@ -110,7 +77,7 @@ fn specialist_request() -> CreateAgentRequest {
 
 #[test]
 fn create_specialist_with_stable_id() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     let before = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
     assert_eq!(before.agents.len(), 1);
     assert_eq!(before.space_yaml.main_agent, "polvo");
@@ -160,7 +127,7 @@ fn create_specialist_with_stable_id() {
 
 #[test]
 fn retry_create_is_idempotent_for_folder_roster_and_checkpoint() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     let req = specialist_request();
     let first = create_specialist_agent(
         &fx.space_dir,
@@ -229,7 +196,7 @@ fn retry_create_is_idempotent_for_folder_roster_and_checkpoint() {
 
 #[test]
 fn existing_agent_is_not_overwritten() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
@@ -272,7 +239,7 @@ fn existing_agent_is_not_overwritten() {
 
 #[test]
 fn worker_caller_cannot_create_agents() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
@@ -308,7 +275,7 @@ fn worker_caller_cannot_create_agents() {
 
 #[test]
 fn creation_does_not_edit_polvo_core_settings() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     let soul_before = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
     let yaml_before =
         std::fs::read_to_string(fx.space_dir.join("agents/polvo/agent.yaml")).unwrap();
@@ -370,7 +337,7 @@ fn creation_does_not_edit_polvo_core_settings() {
 
 #[test]
 fn delegation_relationship_is_recorded_with_the_new_folder() {
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     let created = fx.call_tool(
         "polvo",
         "create_agent",
@@ -405,7 +372,7 @@ fn delegation_relationship_is_recorded_with_the_new_folder() {
 #[test]
 fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
     const CREATORS: usize = 6;
-    let fx = Fixture::new();
+    let fx = Fixture::new(0);
     let start = Barrier::new(CREATORS);
 
     std::thread::scope(|scope| {
