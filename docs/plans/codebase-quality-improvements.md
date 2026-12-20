@@ -1,6 +1,6 @@
 # Codebase quality improvements
 
-Status: in progress · Tracks: issue #1 · Scope: `apps/server` (Rust), `apps/web` (TS), tests, migrations, docs · Rule: [the simplest approach that works](../../AGENTS.md)
+Status: done · Tracks: issue #1 · Scope: `apps/server` (Rust), `apps/web` (TS), tests, migrations, docs · Rule: [the simplest approach that works](../../AGENTS.md)
 
 The product works and is covered end to end. The problems below are structural: they make change slower and riskier than it needs to be. Steps A–C come first: they fix bugs and delete code, so later steps do not clean up code that is about to go. Steps 1–11 follow, ordered by leverage (impact ÷ cost). Every step must leave `scripts/check.sh` green and be shippable on its own.
 
