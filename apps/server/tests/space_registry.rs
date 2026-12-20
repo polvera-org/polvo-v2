@@ -183,6 +183,18 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
             .iter()
             .any(|d| d.file == "agents/broken/agent.yaml" && d.severity == "error")
     );
+
+    // Settings that cannot be read are never replaced, even if the main agent is not known
+    let space_yaml = space_dir.join("space.yaml");
+    let settings = std::fs::read(&space_yaml).unwrap();
+    std::fs::write(&space_yaml, "id: [").unwrap();
+    std::fs::rename(space_dir.join("agents/polvo"), tmp.path().join("polvo")).unwrap();
+    load_and_validate_space(&space_dir, &"s1".into()).unwrap();
+    assert_eq!(std::fs::read_to_string(&space_yaml).unwrap(), "id: [");
+    std::fs::remove_dir_all(space_dir.join("agents/polvo")).unwrap();
+    std::fs::rename(tmp.path().join("polvo"), space_dir.join("agents/polvo")).unwrap();
+    std::fs::write(&space_yaml, settings).unwrap();
+
     let entries = list_files(&space_dir, &bindings, None).unwrap();
     assert!(entries.iter().any(|e| e.full_path == "wiki/index.md"));
 

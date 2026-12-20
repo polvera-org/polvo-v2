@@ -51,6 +51,12 @@ pub fn build_launch_snapshot(
     bound_credential_aliases: &HashSet<String>,
 ) -> Result<LaunchSnapshot> {
     let loaded = load_and_validate_space(space_root, local_space_id)?;
+    let agent_file = format!("agents/{agent_id}/agent.yaml");
+    if let Some(problem) = loaded.diagnostics.iter().find(|item| {
+        item.severity == "error" && (item.file == "space.yaml" || item.file == agent_file)
+    }) {
+        bail!("{}", problem.message);
+    }
     let agent = loaded
         .agents
         .iter()

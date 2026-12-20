@@ -27,7 +27,7 @@ use crate::runtime::providers::build_provider_client;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::{SecretStore, Storage};
-use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
+use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome};
 use crate::vendor::{SANDBOX_TEMPLATE, ensure_gh};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
@@ -251,14 +251,13 @@ impl CrabRuntime {
         Ok(())
     }
 
-    pub async fn prepare_turn(&self, req: &TurnRequest) -> context::PreparedSpaceTurn {
-        context::prepare_space_turn(
-            self.services.as_ref(),
-            req,
-            &self.config.data_dir,
-            &self.config.model,
-        )
-        .await
+    /// Fails if the files of the space or of the agent are not valid.
+    pub async fn prepare_turn(
+        &self,
+        req: &TurnRequest,
+    ) -> Result<context::PreparedSpaceTurn, RunError> {
+        let (data_dir, model) = (&self.config.data_dir, &self.config.model);
+        context::prepare_space_turn(self.services.as_ref(), req, data_dir, model).await
     }
 
     /// Every harness starts its sandbox here.
@@ -468,10 +467,15 @@ impl Runtime for CrabRuntime {
         let _ = sink.send(RuntimeEvent::RunStarted).await;
 
         let mut cancel = self.cancels.signal(run_id);
-        let mut prepared = self.prepare_turn(&req).await;
-        let space_root = prepared.space_root.clone();
-        let working_copy = prepared.working_copy.take();
-        let result = self.execute_turn(&req, prepared, &mut cancel, &sink).await;
+        let (mut space_root, mut working_copy) = (None, None);
+        let result = match self.prepare_turn(&req).await {
+            Ok(mut prepared) => {
+                space_root = prepared.space_root.clone();
+                working_copy = prepared.working_copy.take();
+                self.execute_turn(&req, prepared, &mut cancel, &sink).await
+            }
+            Err(err) => session::TurnResult::not_started(&err.code, err.message),
+        };
         let (outcome, error) =
             self.cancels
                 .end_run(run_id, &cancel, (result.outcome, result.error));

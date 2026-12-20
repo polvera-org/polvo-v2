@@ -73,17 +73,26 @@ async fn add_accounts(fx: &Fixture) {
 #[tokio::test]
 async fn the_prompt_names_the_accounts_of_the_agent_but_no_secret() {
     let fx = Fixture::new(0);
-    let before = fx.live_runtime().prepare_turn(&request(&fx, "one")).await;
+    let before = fx
+        .live_runtime()
+        .prepare_turn(&request(&fx, "one"))
+        .await
+        .unwrap();
     assert!(
         before
             .system_prompt
             .contains("Git and gh are not signed in")
     );
     assert!(before.system_prompt.contains("The network is on"));
+    assert!(!before.system_prompt.contains("Missing in this turn"));
 
     add_accounts(&fx).await;
     send(&fx, "PATCH", "", json!({ "network": false })).await;
-    let turn = fx.live_runtime().prepare_turn(&request(&fx, "two")).await;
+    let turn = fx
+        .live_runtime()
+        .prepare_turn(&request(&fx, "two"))
+        .await
+        .unwrap();
     let prompt = &turn.system_prompt;
     for text in [
         "/workspace/wiki, /workspace/self",
@@ -97,6 +106,23 @@ async fn the_prompt_names_the_accounts_of_the_agent_but_no_secret() {
         assert!(!prompt.contains(text), "{text} is in the prompt");
     }
     assert!(!turn.env.variables.contains_key("NOT_ASSIGNED"));
+}
+
+#[tokio::test]
+async fn the_prompt_says_which_projects_and_credentials_are_missing() {
+    let fx = Fixture::new(0);
+    let wanted = json!({ "projects": ["gone"], "credential_aliases": ["linear"] });
+    send(&fx, "PATCH", "/agents/polvo", wanted).await;
+
+    let turn = fx.live_runtime().prepare_turn(&request(&fx, "one")).await;
+
+    let prompt = turn.unwrap().system_prompt;
+    for text in [
+        "Project 'gone' has no folder on this machine",
+        "Service credential 'linear' is not bound",
+    ] {
+        assert!(prompt.contains(text), "{text} is not in: {prompt}");
+    }
 }
 
 #[tokio::test]
@@ -173,7 +199,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     ensure_gh(&services.data_dir).await.unwrap();
 
     let req = request(&fx, "one");
-    let mut turn = crab.prepare_turn(&req).await;
+    let mut turn = crab.prepare_turn(&req).await.unwrap();
     let servers = attach_run_tools(Some(&services), &req, &mut turn)
         .await
         .unwrap();
@@ -261,7 +287,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
 
     // A later turn, without network, has the same home and nothing else of the first sandbox.
     send(&fx, "PATCH", "", json!({ "network": false })).await;
-    let turn = crab.prepare_turn(&request(&fx, "two")).await;
+    let turn = crab.prepare_turn(&request(&fx, "two")).await.unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;
     assert_eq!(
         bash(&sandbox, "cat ~/note && semver 1.2.3").await,

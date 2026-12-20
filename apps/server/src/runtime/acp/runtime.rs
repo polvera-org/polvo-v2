@@ -93,38 +93,22 @@ impl Runtime for AcpRuntime {
         let run_id = req.run_id.clone();
         let _ = sink.send(RuntimeEvent::RunStarted).await;
         let mut cancel = self.crab.cancels.signal(&run_id);
-        let mut prepared = self.crab.prepare_turn(&req).await;
-        let space_root = prepared.space_root.clone();
-        let working_copy = prepared.working_copy.take();
+        let (mut space_root, mut working_copy) = (None, None);
         let mut sandbox_stopped = true;
-        let end = if prepared.env.network {
-            match self
-                .execute_turn(
-                    &req,
-                    &mut prepared,
-                    &mut cancel,
-                    &sink,
-                    &mut sandbox_stopped,
-                )
-                .await
-            {
-                Ok(outcome) => map_turn_outcome(outcome, None),
-                Err(err) => (
-                    RunOutcome::Failed,
-                    Some(RunError {
-                        code: "acp_unavailable".to_string(),
-                        message: format!("{err:#}"),
-                    }),
-                ),
+        let end = match self.crab.prepare_turn(&req).await {
+            Ok(mut prepared) => {
+                space_root = prepared.space_root.clone();
+                working_copy = prepared.working_copy.take();
+                let stopped = &mut sandbox_stopped;
+                match self
+                    .execute_turn(&req, &mut prepared, &mut cancel, &sink, stopped)
+                    .await
+                {
+                    Ok(outcome) => map_turn_outcome(outcome, None),
+                    Err(error) => (RunOutcome::Failed, Some(error)),
+                }
             }
-        } else {
-            (
-                RunOutcome::Failed,
-                Some(RunError {
-                    code: NETWORK_OFF.to_string(),
-                    message: "The network of this space is off, and Claude Code and Antigravity need it to reach their models. Turn it on in the space settings, or choose a Crab model.".to_string(),
-                }),
-            )
+            Err(error) => (RunOutcome::Failed, Some(error)),
         };
         if let Some(svc) = self.crab.services()
             && let Some(bridge) = &svc.tools_bridge
@@ -153,6 +137,28 @@ impl Runtime for AcpRuntime {
 
 impl AcpRuntime {
     async fn execute_turn(
+        &self,
+        req: &TurnRequest,
+        prepared: &mut context::PreparedSpaceTurn,
+        cancel: &mut watch::Receiver<bool>,
+        sink: &mpsc::Sender<RuntimeEvent>,
+        sandbox_stopped: &mut bool,
+    ) -> Result<TurnOutcome, RunError> {
+        if !prepared.env.network {
+            return Err(RunError {
+                code: NETWORK_OFF.to_string(),
+                message: "The network of this space is off, and Claude Code and Antigravity need it to reach their models. Turn it on in the space settings, or choose a Crab model.".to_string(),
+            });
+        }
+        self.run_harness(req, prepared, cancel, sink, sandbox_stopped)
+            .await
+            .map_err(|err| RunError {
+                code: "acp_unavailable".to_string(),
+                message: format!("{err:#}"),
+            })
+    }
+
+    async fn run_harness(
         &self,
         req: &TurnRequest,
         prepared: &mut context::PreparedSpaceTurn,

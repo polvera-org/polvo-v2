@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use http::StatusCode;
-use polvo::runtime::TurnRequest;
+use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::{git_run, initialize_ordinary_folder_history, read_git_history};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::types::GitHistoryResponse;
@@ -237,22 +237,33 @@ fn a_folder_that_holds_a_repository_gets_its_history_without_running_a_program()
     assert_eq!(saved, ".gitignore\nnote.md\n");
 }
 
-/// An agent can make the settings of a space unreadable.
+/// An agent can make the settings of a space unreadable. The turn would not know its network.
 #[tokio::test]
-async fn an_agent_never_gets_the_folder_of_a_space_it_cannot_read() {
+async fn a_turn_in_a_space_it_cannot_read_fails_and_says_why() {
     let fx = Fixture::new(0);
     std::fs::write(fx.space_dir.join("space.yaml"), "id: [").unwrap();
-    let turn = TurnRequest {
-        space_id: fx.space_id.clone(),
-        agent_id: "polvo".into(),
-        project_dir: fx.space_dir.to_string_lossy().to_string(),
-        ..Default::default()
-    };
+    let runtime = RoutedRuntime::new(fx.live_runtime());
+    for harness in ["crab", "claude"] {
+        let turn = TurnRequest {
+            space_id: fx.space_id.clone(),
+            agent_id: "polvo".into(),
+            run_id: harness.into(),
+            project_dir: fx.space_dir.to_string_lossy().to_string(),
+            harness_override: Some(harness.to_string()),
+            ..Default::default()
+        };
+        let (sink, mut events) = tokio::sync::mpsc::channel(8);
+        runtime.run_turn(turn, sink).await;
 
-    let prepared = fx.live_runtime().prepare_turn(&turn).await;
-
-    for mount in prepared.env.mounts {
-        assert!(!mount.host_path.starts_with(&fx.space_dir), "{mount:?}");
+        let mut end = None;
+        while let Some(event) = events.recv().await {
+            if let RuntimeEvent::RunFinished { error, .. } = event {
+                end = error;
+            }
+        }
+        let error = end.unwrap();
+        assert_eq!(error.code, "invalid_space", "{harness}");
+        assert!(error.message.contains("space.yaml"), "{}", error.message);
     }
 }
 
@@ -308,7 +319,7 @@ async fn a_link_that_an_agent_left_in_place_of_a_project_is_not_followed() {
         ..Default::default()
     };
     let crab = fx.live_runtime();
-    let before = crab.prepare_turn(&turn).await;
+    let before = crab.prepare_turn(&turn).await.unwrap();
     let files = format!(
         "/api/v1/spaces/{}/file?root=projects&path=inner/a.txt",
         fx.space_id
@@ -325,7 +336,7 @@ async fn a_link_that_an_agent_left_in_place_of_a_project_is_not_followed() {
     let error = crab.sandbox_spawner(&before.env).await.err().unwrap();
     assert!(error.to_string().contains("a link replaced"), "{error:#}");
     // A later turn.
-    let after = crab.prepare_turn(&turn).await;
+    let after = crab.prepare_turn(&turn).await.unwrap();
     let secret = secret.canonicalize().unwrap();
     assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
     assert!(

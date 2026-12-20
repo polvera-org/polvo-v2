@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
 use sandcrab_sdk::MountMode;
 use serde_json::Value;
 use tracing::warn;
@@ -9,13 +10,13 @@ use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::GUEST_HOME;
 use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_computer, append_own_files, append_team, append_wiki_launch_map,
-    compose_space_system_prompt,
+    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_team,
+    append_wiki_launch_map, compose_space_system_prompt,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
 use crate::spaces::snapshot::build_launch_snapshot;
-use crate::types::ServiceCredentialSecret;
+use crate::types::{RunError, ServiceCredentialSecret};
 
 pub struct PreparedSpaceTurn {
     pub system_prompt: String,
@@ -32,10 +33,15 @@ pub async fn prepare_space_turn(
     req: &TurnRequest,
     data_dir: &Path,
     default_model: &str,
-) -> PreparedSpaceTurn {
-    let mut out = prepare_space(svc, req, data_dir, default_model).await;
+) -> Result<PreparedSpaceTurn, RunError> {
+    let mut out = prepare_space(svc, req, data_dir, default_model)
+        .await
+        .map_err(|err| RunError {
+            code: "invalid_space".to_string(),
+            message: format!("{err:#}"),
+        })?;
     append_computer(&mut out.system_prompt, &out.env);
-    out
+    Ok(out)
 }
 
 async fn prepare_space(
@@ -43,7 +49,7 @@ async fn prepare_space(
     req: &TurnRequest,
     data_dir: &Path,
     default_model: &str,
-) -> PreparedSpaceTurn {
+) -> Result<PreparedSpaceTurn> {
     let mut out = PreparedSpaceTurn {
         system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
         env: TurnEnvironment::new(data_dir, &req.space_id),
@@ -56,15 +62,15 @@ async fn prepare_space(
 
     let Some(svc) = svc else {
         add_fallback_mounts(&mut out.env, req);
-        return out;
+        return Ok(out);
     };
     let Ok(Some(space_rec)) = svc.storage.get_space(&req.space_id) else {
         add_fallback_mounts(&mut out.env, req);
-        return out;
+        return Ok(out);
     };
     if space_rec.root_path.is_empty() {
         add_fallback_mounts(&mut out.env, req);
-        return out;
+        return Ok(out);
     }
 
     let root = PathBuf::from(&space_rec.root_path);
@@ -76,18 +82,13 @@ async fn prepare_space(
         .unwrap_or_default();
     let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.alias.clone()).collect();
 
-    // Without readable settings, the owner may have turned the network off, and the folder to fall
-    // back to is the space itself with its Git config. So the agent gets only its home.
-    out.env.network = false;
-    let Ok(snap) = build_launch_snapshot(
+    let snap = build_launch_snapshot(
         &root,
         &req.space_id,
         &req.agent_id,
         &bindings,
         &bound_aliases,
-    ) else {
-        return out;
-    };
+    )?;
 
     out.space_root = Some(root.clone());
     out.env.network = snap.network;
@@ -116,6 +117,7 @@ async fn prepare_space(
         out.system_prompt.push_str("\n\n");
         out.system_prompt.push_str(&notices);
     }
+    append_missing(&mut out.system_prompt, &snap.missing_bindings);
     mount_snapshot_dirs(&mut out, &snap);
     stage_self_working_copy(&mut out, svc, req, &root).await;
 
@@ -126,7 +128,7 @@ async fn prepare_space(
         &snap.agent.credential_aliases,
         all_creds,
     );
-    out
+    Ok(out)
 }
 
 fn apply_turn_overrides(out: &mut PreparedSpaceTurn, req: &TurnRequest) {

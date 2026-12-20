@@ -94,6 +94,17 @@ A new folder adds a skill to the shared catalog and assigns it to you. Deleting 
     }
 }
 
+/// Tells the agent what its settings name but this turn does not have.
+pub fn append_missing(prompt: &mut String, missing: &[String]) {
+    if missing.is_empty() {
+        return;
+    }
+    prompt.push_str("\n\n## Missing in this turn\nTell the user if a task needs one of these.\n");
+    for line in missing {
+        prompt.push_str(&format!("- {line}\n"));
+    }
+}
+
 pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
     prompt.push_str("\n\n## Team\n");
     for agent in team {
