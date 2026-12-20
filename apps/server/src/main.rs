@@ -7,7 +7,6 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
 use polvo::auth::AuthService;
-use polvo::broker::CredentialBroker;
 use polvo::http::{AppState, build_router};
 use polvo::plans;
 use polvo::proposals::save_leftover_copies;
@@ -16,7 +15,6 @@ use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
     ToolsBridge,
 };
-use sandcrab_sdk::{MountMode, MountRoot, ReapScope};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -155,7 +153,6 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         );
     }
 
-    let mut allowed_mounts: Vec<MountRoot> = Vec::new();
     for (idx, name) in args.dev_spaces.iter().enumerate() {
         let project_dir = match args.projects.get(idx) {
             Some(p) => p.clone(),
@@ -173,14 +170,6 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
                 r
             }
         };
-        allowed_mounts.push(MountRoot {
-            path: project_dir.clone(),
-            max_mode: MountMode::ReadWrite,
-        });
-        allowed_mounts.push(MountRoot {
-            path: readonly_dir.clone(),
-            max_mode: MountMode::ReadOnly,
-        });
         let (space, thread_id) = storage.upsert_dev_space(
             name,
             &project_dir.to_string_lossy(),
@@ -189,38 +178,9 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         info!(space_id = %space.id, name = %space.name, thread_id = %thread_id, "dev space ready");
     }
 
-    services.broker = CredentialBroker::start().await.ok();
     services.tools_bridge = ToolsBridge::start(storage.clone(), services.wiki_index.clone())
         .await
         .ok();
-    allowed_mounts.push(MountRoot {
-        path: services.workcopies_dir.clone(),
-        max_mode: MountMode::ReadWrite,
-    });
-    allowed_mounts.push(MountRoot {
-        path: data_dir.clone(),
-        max_mode: MountMode::ReadWrite,
-    });
-    if let Ok(spaces) = storage.list_spaces() {
-        for space in spaces {
-            if let Ok(Some(rec)) = storage.get_space(&space.id) {
-                if !rec.root_path.is_empty() {
-                    allowed_mounts.push(MountRoot {
-                        path: PathBuf::from(&rec.root_path),
-                        max_mode: MountMode::ReadWrite,
-                    });
-                }
-                if let Ok(bindings) = storage.list_project_bindings(&space.id) {
-                    for binding in bindings {
-                        allowed_mounts.push(MountRoot {
-                            path: PathBuf::from(binding.local_path),
-                            max_mode: MountMode::ReadWrite,
-                        });
-                    }
-                }
-            }
-        }
-    }
 
     let (runtime, runtime_mode): (Arc<dyn Runtime>, &str) = match args.runtime {
         RuntimeKind::Scripted => (
@@ -228,20 +188,16 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
             "scripted",
         ),
         RuntimeKind::Live => {
-            let cfg = CrabRuntimeConfig::from_env_or_store(data_dir.clone(), allowed_mounts)?;
+            let cfg = CrabRuntimeConfig::from_env_or_store(data_dir.clone())?;
             let live = CrabRuntime::new(cfg)?.with_services(services.clone());
-            if let Some(sandcrab) = live.sandcrab() {
-                // An agent whose sandbox outlived the last process could still write its files.
-                match sandcrab.reap_orphans(ReapScope::Owned).await {
-                    Ok(_) => save_leftover_copies(&storage, &services.workcopies_dir)?,
-                    Err(err) => {
-                        warn!(error = %err, "agent files left by a crash are saved at the next start, when Docker is available")
-                    }
+            // An agent whose sandbox outlived the last process could still write its files.
+            match live.remove_leftover_sandboxes().await {
+                Ok(()) => save_leftover_copies(&storage, &services.workcopies_dir)?,
+                Err(err) => {
+                    warn!(error = %err, "agent files left by a crash are saved at the next start, when sandboxes are available")
                 }
-                info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
-            } else {
-                info!(model = %live.model(), template = %live.template(), "live runtime started without Sandcrab");
             }
+            info!(model = %live.model(), "live runtime ready");
             (
                 Arc::new(FallbackRuntime::new(
                     Arc::new(RoutedRuntime::new(live)),

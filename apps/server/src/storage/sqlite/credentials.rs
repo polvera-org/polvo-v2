@@ -1,11 +1,11 @@
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
     ProviderAccountInfo, ProviderAccountSecret, ServiceCredentialInfo, ServiceCredentialSecret,
-    SpaceGitAuthInfo, SpaceGitAuthSecret, SpaceId,
+    SpaceGitAuthInfo, SpaceGitAuthSecret, SpaceId, variable_name,
 };
 
 impl Storage {
@@ -174,18 +174,7 @@ impl Storage {
             "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
              FROM service_credentials WHERE space_id = ?1 AND alias = ?2",
             params![space_id, alias],
-            |row| {
-                Ok(ServiceCredentialInfo {
-                    id: row.get(0)?,
-                    space_id: row.get(1)?,
-                    alias: row.get(2)?,
-                    upstream_origin: row.get(3)?,
-                    scheme: row.get(4)?,
-                    header_name: row.get(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            },
+            service_credential_info,
         )
         .map_err(Into::into)
     }
@@ -199,41 +188,17 @@ impl Storage {
             "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
              FROM service_credentials WHERE space_id = ?1 ORDER BY alias ASC",
         )?;
-        let rows = stmt.query_map(params![space_id], |row| {
-            Ok(ServiceCredentialInfo {
-                id: row.get(0)?,
-                space_id: row.get(1)?,
-                alias: row.get(2)?,
-                upstream_origin: row.get(3)?,
-                scheme: row.get(4)?,
-                header_name: row.get(5)?,
-                created_at: row.get(6)?,
-                updated_at: row.get(7)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![space_id], service_credential_info)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    pub fn delete_service_credential(
-        &self,
-        space_id: &SpaceId,
-        id: &str,
-    ) -> Result<Option<String>> {
+    pub fn delete_service_credential(&self, space_id: &SpaceId, id: &str) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let alias: Option<String> = conn
-            .query_row(
-                "SELECT alias FROM service_credentials WHERE space_id = ?1 AND id = ?2",
-                params![space_id, id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if alias.is_some() {
-            conn.execute(
-                "DELETE FROM service_credentials WHERE space_id = ?1 AND id = ?2",
-                params![space_id, id],
-            )?;
-        }
-        Ok(alias)
+        let n = conn.execute(
+            "DELETE FROM service_credentials WHERE space_id = ?1 AND id = ?2",
+            params![space_id, id],
+        )?;
+        Ok(n > 0)
     }
 
     pub fn list_service_credential_secrets(
@@ -341,4 +306,19 @@ impl Storage {
         .optional()
         .map_err(Into::into)
     }
+}
+
+fn service_credential_info(row: &Row<'_>) -> rusqlite::Result<ServiceCredentialInfo> {
+    let alias: String = row.get(2)?;
+    Ok(ServiceCredentialInfo {
+        id: row.get(0)?,
+        space_id: row.get(1)?,
+        variable: variable_name(&alias),
+        alias,
+        upstream_origin: row.get(3)?,
+        scheme: row.get(4)?,
+        header_name: row.get(5)?,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
 }

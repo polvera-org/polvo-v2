@@ -44,7 +44,7 @@ export function AgentGrants({
       />
       <Grants
         kind="credential"
-        items={services.map((s) => ({ id: s.name, name: s.name, description: s.origin }))}
+        items={services.map((s) => ({ id: s.name, name: s.name, description: `${s.variable} · ${s.origin}` }))}
         ids={draft.credentials ?? []}
         change={(credentials) => patch({ credentials })}
         create={() => create('credential')}
@@ -66,6 +66,7 @@ export function AgentGrants({
       )}
       {creating === 'credential' && (
         <ConnectedServiceEditor
+          status={status}
           save={async (input) => {
             if (!(await saveService(input))) return
             patch({ credentials: [...new Set([...(draft.credentials ?? []), input.alias])] })

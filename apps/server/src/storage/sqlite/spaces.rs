@@ -292,7 +292,7 @@ impl Storage {
         self.list_project_bindings(space_id)
             .unwrap_or_default()
             .into_iter()
-            .map(|b| (b.alias, PathBuf::from(b.local_path)))
+            .filter_map(|binding| Some((binding.alias.clone(), binding.folder()?)))
             .collect()
     }
 

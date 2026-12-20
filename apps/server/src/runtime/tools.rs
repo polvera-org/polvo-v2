@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::runtime::plan_tools::PlanCaller;
-use crate::runtime::{plan_tools, team_tools};
+use crate::runtime::{TurnRequest, plan_tools, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
@@ -95,6 +95,32 @@ pub fn execute_scoped_tool_with(
         input,
         extras,
     })
+}
+
+/// Runs a tool for the agent of a turn.
+pub(super) fn execute_turn_tool(
+    turn: &TurnRequest,
+    space_root: &Path,
+    storage: &Storage,
+    wiki_index: &WikiIndexManager,
+    name: &str,
+    input: &Value,
+) -> ScopedToolOutcome {
+    let extras = ScopedToolExtras {
+        storage: Some(storage),
+        thread_id: Some(&turn.thread_id),
+        run_id: Some(&turn.run_id),
+        plans: turn.plans.as_ref(),
+    };
+    execute_scoped_tool_with(
+        &turn.space_id,
+        space_root,
+        &turn.agent_id,
+        wiki_index,
+        name,
+        input,
+        extras,
+    )
 }
 
 fn wiki_search() -> Tool {

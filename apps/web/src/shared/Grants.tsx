@@ -71,8 +71,8 @@ export function Grants({
       })}
       {kind === 'credential' && (
         <p>
-          Agents can use assigned services without asking. The proxy sends secrets directly to each
-          service. Git runs separately in the sandbox.
+          This agent gets each assigned credential as an environment variable, and can use it without
+          asking.
         </p>
       )}
       {picking && (

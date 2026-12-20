@@ -21,6 +21,7 @@ pub struct LaunchSnapshot {
     /// Every agent of the space, this one included.
     pub team: Vec<AgentDetail>,
     pub is_main_agent: bool,
+    pub network: bool,
     pub wiki_dir: PathBuf,
     pub memory_md: PathBuf,
     pub memory_dir: PathBuf,
@@ -50,6 +51,12 @@ pub fn build_launch_snapshot(
     bound_credential_aliases: &HashSet<String>,
 ) -> Result<LaunchSnapshot> {
     let loaded = load_and_validate_space(space_root, local_space_id)?;
+    let agent_file = format!("agents/{agent_id}/agent.yaml");
+    if let Some(problem) = loaded.diagnostics.iter().find(|item| {
+        item.severity == "error" && (item.file == "space.yaml" || item.file == agent_file)
+    }) {
+        bail!("{}", problem.message);
+    }
     let agent = loaded
         .agents
         .iter()
@@ -60,23 +67,15 @@ pub fn build_launch_snapshot(
     let mut missing_bindings = Vec::new();
     let mut projects = Vec::new();
     for proj_ref in &agent.projects {
-        if let Some(host_path) = project_bindings.get(proj_ref) {
-            if host_path.is_dir() {
-                projects.push(ProjectMountSpec {
-                    project_id: proj_ref.clone(),
-                    alias: proj_ref.clone(),
-                    host_path: std::fs::canonicalize(host_path)
-                        .unwrap_or_else(|_| host_path.clone()),
-                });
-            } else {
-                missing_bindings.push(format!(
-                    "Project '{proj_ref}' local path is missing; re-attach it in Settings -> Space."
-                ));
-            }
-        } else {
-            missing_bindings.push(format!(
-                "Project '{proj_ref}' is not bound on this machine; attach its local folder in Settings -> Space."
-            ));
+        match project_bindings.get(proj_ref) {
+            Some(host_path) if host_path.is_dir() => projects.push(ProjectMountSpec {
+                project_id: proj_ref.clone(),
+                alias: proj_ref.clone(),
+                host_path: host_path.clone(),
+            }),
+            _ => missing_bindings.push(format!(
+                "Project '{proj_ref}' has no folder on this machine, or a link replaced its folder; attach it again in Settings -> Space."
+            )),
         }
     }
 
@@ -122,6 +121,7 @@ pub fn build_launch_snapshot(
         agent,
         team: loaded.agents,
         is_main_agent,
+        network: loaded.space_yaml.network,
         wiki_dir: std::fs::canonicalize(&wiki_dir).unwrap_or(wiki_dir),
         memory_md,
         memory_dir,

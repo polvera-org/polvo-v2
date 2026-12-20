@@ -42,10 +42,14 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
                     .to_string(),
                 main_agent: "polvo".into(),
                 default_model: DEFAULT_SPACE_MODEL.to_string(),
+                // The unreadable file may say `network: false`.
+                network: false,
                 extra: BTreeMap::new(),
             }
         }
     };
+
+    let readable = diagnostics.is_empty();
 
     if space_yaml.version != SPACE_SCHEMA_VERSION {
         diagnostics.push(DiagnosticItem {
@@ -228,20 +232,23 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
 
         let old = space_yaml.main_agent.clone();
         space_yaml.main_agent = repaired_id.clone();
-        if let Ok(serialized) = serde_yaml::to_string(&space_yaml) {
-            let _ = atomic_write(&space_yaml_path, serialized.as_bytes());
+        // A file that cannot be read stays as it is, for its owner to fix.
+        if readable {
+            if let Ok(serialized) = serde_yaml::to_string(&space_yaml) {
+                let _ = atomic_write(&space_yaml_path, serialized.as_bytes());
+            }
+            let msg = format!(
+                "Repaired missing main_agent reference ('{old}' -> '{repaired_id}') in space.yaml"
+            );
+            repairs.push(msg.clone());
+            diagnostics.push(DiagnosticItem {
+                file: "space.yaml".to_string(),
+                field: Some("main_agent".to_string()),
+                severity: "repaired".to_string(),
+                message: msg,
+                fix: None,
+            });
         }
-        let msg = format!(
-            "Repaired missing main_agent reference ('{old}' -> '{repaired_id}') in space.yaml"
-        );
-        repairs.push(msg.clone());
-        diagnostics.push(DiagnosticItem {
-            file: "space.yaml".to_string(),
-            field: Some("main_agent".to_string()),
-            severity: "repaired".to_string(),
-            message: msg,
-            fix: None,
-        });
     }
 
     // Mark main agent and sort so main agent is always first, rest alphabetical by id

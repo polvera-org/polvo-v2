@@ -1,50 +1,39 @@
 use std::process::Stdio;
 
 use anyhow::{Context, Result};
-use tokio::process::{Child, Command};
+use sandcrab_agent::engine::TurnOutcome;
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
+use tokio::sync::watch;
 
-use super::client::AcpTurnResult;
-use super::client::run_stdio_turn;
+use super::client::{AcpTurn, explain_exit, run_stdio_turn};
+use crate::runtime::turn_output::TurnOutput;
 
-pub async fn run_host_command_turn(
+/// Runs the turn with an agent on the host, for tests and development.
+pub async fn run_host_turn(
     argv: &[String],
-    cwd: &str,
-    system_prompt: &str,
-    user_text: &str,
-    resume_session: Option<&str>,
-    model: Option<&str>,
-    mcp_servers: &serde_json::Value,
-) -> Result<(Child, AcpTurnResult)> {
-    if argv.is_empty() {
-        anyhow::bail!("ACP command is empty");
-    }
-    let mut child = Command::new(&argv[0])
-        .args(&argv[1..])
-        .current_dir(cwd)
+    turn: &AcpTurn<'_>,
+    cancel: &mut watch::Receiver<bool>,
+    output: &mut TurnOutput<'_>,
+) -> Result<TurnOutcome> {
+    let (program, args) = argv.split_first().context("ACP command is empty")?;
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(turn.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .with_context(|| format!("failed to start ACP command {}", argv[0]))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .context("ACP command stdin was not piped")?;
-    let stdout = child
-        .stdout
-        .take()
-        .context("ACP command stdout was not piped")?;
-    let result = run_stdio_turn(
-        &mut stdin,
-        stdout,
-        cwd,
-        system_prompt,
-        user_text,
-        resume_session,
-        model,
-        mcp_servers,
-    )
-    .await?;
-    Ok((child, result))
+        .with_context(|| format!("failed to start ACP command {program}"))?;
+    let stdin = child.stdin.take().context("stdin was not piped")?;
+    let stdout = child.stdout.take().context("stdout was not piped")?;
+    let mut stderr = child.stderr.take().context("stderr was not piped")?;
+    let errors = tokio::spawn(async move {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes).await;
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
+    explain_exit(result, async { errors.await.unwrap_or_default() }).await
 }

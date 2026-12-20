@@ -1,42 +1,120 @@
 #!/usr/bin/env python3
+"""An ACP agent without a model. The text of the prompt says what it does."""
 import json
 import sys
 
+lines = iter(sys.stdin)
+session = "sess_fake"
+
+
 def send(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", **obj}) + "\n")
     sys.stdout.flush()
 
-for raw in sys.stdin:
-    line = raw.strip()
-    if not line:
-        continue
+
+def update(kind, /, **fields):
+    params = {"sessionId": session, "update": {"sessionUpdate": kind, **fields}}
+    send({"method": "session/update", "params": params})
+
+
+def say(text, message_id="m1", kind="agent_message_chunk"):
+    update(kind, messageId=message_id, content={"type": "text", "text": text})
+
+
+def ask(method, params):
+    """Sends a request to Polvo and returns its answer."""
+    send({"id": method, "method": method, "params": params})
+    answer = json.loads(next(lines))
+    assert answer["id"] == method, answer
+    return answer
+
+
+def use_tools():
+    say("Let me ")
+    print("npm warn something", flush=True)
+    print("[1, 2]", flush=True)
+    print("x" * (17 * 1024 * 1024), flush=True)
+    say("look.")
+    update("agent_thought_chunk", content={"type": "text", "text": "a secret thought"})
+    update("tool_call", toolCallId="t1", name="Bash", title="Terminal", kind="execute", rawInput={}, status="pending")
+    update("tool_call_update", toolCallId="t1", title="`ls`", rawInput={"command": "ls", "description": "List"})
+    options = [
+        {"optionId": "no", "name": "No", "kind": "reject_once"},
+        {"optionId": "always", "name": "Always", "kind": "allow_always"},
+        {"optionId": "yes", "name": "Yes", "kind": "allow_once"},
+    ]
+    permission = ask("session/request_permission", {"sessionId": session, "options": options})
+    assert permission["result"]["outcome"] == {"outcome": "selected", "optionId": "yes"}, permission
+    assert ask("fs/read_text_file", {"path": "/x"})["error"]["code"] == -32601
+    update("tool_call_update", toolCallId="t1", status="in_progress")
+    update("tool_call_update", toolCallId="t1", status="completed", rawOutput="README.md\n")
+    update("tool_call_update", toolCallId="t1", _meta={"claudeCode": {"toolResponse": {}}})
+    update("tool_call", toolCallId="t2", kind="edit", title="Edit notes", status="pending")
+    failure = [{"type": "content", "content": {"type": "text", "text": "File not found"}}]
+    update("tool_call_update", toolCallId="t2", status="failed", content=failure)
+    say("Done.", "m2")
+    say("One more thing.", "m3")
+
+
+def wait_for_cancel():
+    say("Working")
+    assert json.loads(next(lines))["method"] == "session/cancel"
+
+
+def tokens(sent, cached, written, received, cache_name):
+    return {"inputTokens": sent, cache_name: cached, "cachedWriteTokens": written, "outputTokens": received}
+
+
+for line in lines:
     msg = json.loads(line)
-    method = msg.get("method")
-    mid = msg.get("id")
+    method, params = msg["method"], msg["params"]
+    result = {}
+    if method in ("session/new", "session/load"):
+        prompt = params["systemPrompt"]["content"][0]["text"]
+        assert prompt and params["_meta"]["antigravity"]["systemPrompt"] == {"append": prompt}, params
     if method == "initialize":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+        result = {"protocolVersion": 1, "agentCapabilities": {}}
     elif method == "session/new":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "sess_fake"}})
+        result = {"sessionId": session}
     elif method == "session/load":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": msg.get("params", {}).get("sessionId", "sess_fake")}})
+        if params["sessionId"] == "sess_lost":
+            send({"id": msg["id"], "error": {"code": -32002, "message": "Resource not found"}})
+            continue
+        session = params["sessionId"]
+        say("old question", kind="user_message_chunk")
+        say("old answer")
+        update("tool_call", toolCallId="old", name="Bash", rawInput={"command": "old"}, status="completed")
     elif method == "session/set_mode":
-        send({"jsonrpc": "2.0", "id": mid, "result": {}})
-    elif method == "session/set_config_option":
-        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        assert params["modeId"] == "bypassPermissions"
     elif method == "session/prompt":
-        prompt = msg.get("params", {}).get("prompt", [])
-        text = prompt[0].get("text", "") if prompt else ""
-        send({
-            "jsonrpc": "2.0",
-            "method": "session/update",
-            "params": {
-                "sessionId": "sess_fake",
-                "update": {
-                    "sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": "ACP: " + text},
-                },
-            },
-        })
-        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
-    elif method == "session/cancel":
-        continue
+        text = params["prompt"][0]["text"]
+        result = {"stopReason": "end_turn", "usage": tokens(5, 20, 3, 7, "cachedReadTokens")}
+        if text == "use tools":
+            use_tools()
+            models = [
+                {"model": "big", "token_count": tokens(10, 100, 5, 20, "cachedInputTokens")},
+                {"model": "small", "token_count": tokens(1, 0, 0, 2, "cachedInputTokens")},
+            ]
+            result["_meta"] = {"quota": {"model_usage": models}}
+        elif text == "wait":
+            wait_for_cancel()
+            result["stopReason"] = "cancelled"
+        elif text == "ignore the cancel":
+            wait_for_cancel()
+            continue
+        elif text == "stop reading":
+            say("Working")
+            while True:
+                send({"id": "x" * 1000, "method": "fs/read_text_file", "params": {}})
+        elif text == "refuse":
+            result["stopReason"] = "refusal"
+        elif text == "crash":
+            say("Half an ans")
+            sys.exit("boom: no space left")
+        elif text == "fail":
+            data = {"errorKind": "rate_limit"}
+            send({"id": msg["id"], "error": {"code": -32603, "message": "You hit your limit", "data": data}})
+            continue
+        else:
+            say("ACP: " + text)
+    send({"id": msg["id"], "result": result})

@@ -1,57 +1,43 @@
-use anyhow::{Result, bail};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub const MAX_FRAME_BYTES: usize = 1_048_576;
-
-#[derive(Debug, Clone)]
+/// A request, a notification or a response.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct RpcMessage {
     pub id: Option<Value>,
     pub method: Option<String>,
     pub params: Value,
-    pub result: Option<Value>,
+    pub result: Value,
     pub error: Option<Value>,
 }
 
-pub fn encode_request(id: u64, method: &str, params: Value) -> Result<Vec<u8>> {
-    let mut line = serde_json::to_vec(&json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "method": method,
-        "params": params,
-    }))?;
-    line.push(b'\n');
-    if line.len() > MAX_FRAME_BYTES {
-        bail!("ACP request exceeded {MAX_FRAME_BYTES} bytes");
-    }
-    Ok(line)
+pub fn request(id: u64, method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
-#[allow(dead_code)]
-pub fn encode_notification(method: &str, params: Value) -> Result<Vec<u8>> {
-    let mut line = serde_json::to_vec(&json!({
-        "jsonrpc": "2.0",
-        "method": method,
-        "params": params,
-    }))?;
-    line.push(b'\n');
-    Ok(line)
+pub fn notification(method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "method": method, "params": params })
 }
 
-pub fn parse_frame(line: &str) -> Result<RpcMessage> {
-    if line.len() > MAX_FRAME_BYTES {
-        bail!("ACP frame exceeded {MAX_FRAME_BYTES} bytes");
+/// The answer to a request of the agent. The sandbox is the boundary, so every permission is given.
+pub fn answer(id: &Value, method: &str, params: &Value) -> Value {
+    if method != "session/request_permission" {
+        return json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32601, "message": format!("Method not found: {method}") }
+        });
     }
-    let value: Value = serde_json::from_str(line)?;
-    Ok(RpcMessage {
-        id: value.get("id").cloned(),
-        method: value
-            .get("method")
-            .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned),
-        params: value.get("params").cloned().unwrap_or(Value::Null),
-        result: value.get("result").cloned(),
-        error: value.get("error").cloned(),
-    })
+    let option = |kind: &str| {
+        let options = params["options"].as_array()?;
+        options.iter().find(|option| option["kind"] == kind)
+    };
+    let outcome = match option("allow_once").or_else(|| option("allow_always")) {
+        Some(option) => json!({ "outcome": "selected", "optionId": option["optionId"] }),
+        None => json!({ "outcome": "cancelled" }),
+    };
+    json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": outcome } })
 }
 
 pub fn initialize_params() -> Value {
@@ -65,14 +51,17 @@ pub fn initialize_params() -> Value {
     })
 }
 
-pub fn session_new_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
+/// For `session/new`, and with a `sessionId` for `session/load`. Claude Code reads `systemPrompt`,
+/// Antigravity reads `_meta`.
+pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
     json!({
         "cwd": cwd,
         "mcpServers": mcp_servers,
         "systemPrompt": {
             "mode": "append",
             "content": [{ "type": "text", "text": system_prompt }]
-        }
+        },
+        "_meta": { "antigravity": { "systemPrompt": { "append": system_prompt } } }
     })
 }
 
@@ -80,23 +69,6 @@ pub fn session_prompt_params(session_id: &str, text: &str) -> Value {
     json!({
         "sessionId": session_id,
         "prompt": [{ "type": "text", "text": text }]
-    })
-}
-
-pub fn session_load_params(
-    session_id: &str,
-    cwd: &str,
-    system_prompt: &str,
-    mcp_servers: &Value,
-) -> Value {
-    json!({
-        "sessionId": session_id,
-        "cwd": cwd,
-        "mcpServers": mcp_servers,
-        "systemPrompt": {
-            "mode": "append",
-            "content": [{ "type": "text", "text": system_prompt }]
-        }
     })
 }
 
@@ -115,19 +87,6 @@ pub fn session_set_model_params(session_id: &str, model: &str) -> Value {
     })
 }
 
-pub fn text_from_update(params: &Value) -> Option<String> {
-    let update = params.get("update").unwrap_or(params);
-    let kind = update
-        .get("sessionUpdate")
-        .or_else(|| update.get("session_update"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    if kind != "agent_message_chunk" && kind != "agentMessageChunk" {
-        return None;
-    }
-    update
-        .get("content")
-        .and_then(|c| c.get("text"))
-        .and_then(|v| v.as_str())
-        .map(ToOwned::to_owned)
+pub fn session_cancel_params(session_id: &str) -> Value {
+    json!({ "sessionId": session_id })
 }

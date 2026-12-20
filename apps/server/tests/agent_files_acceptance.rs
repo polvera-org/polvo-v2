@@ -11,7 +11,7 @@ use support::Fixture;
 /// that Polvo does not know, and creates a skill with a script. On the second turn it edits that
 /// script and puts a Git repository in the wiki. It keeps what Polvo sends it in `received`.
 const AGENT: &str = r##"
-import glob, os, runpy, sys
+import glob, os, runpy, subprocess, sys
 [mine] = glob.glob(sys.argv[1] + "/*/self")
 wiki = sys.argv[3] + "/wiki"
 received = open(sys.argv[4], "w", buffering=1)
@@ -29,7 +29,7 @@ if not os.path.exists(script):
     open(wiki + "/fridays.md", "w").write("# Fridays\nThe zebra report.\n")
 else:
     open(script, "w").write("echo two\n")
-    os.makedirs(wiki + "/clone/.git")
+    subprocess.run(["git", "init", wiki + "/clone"], check=True, stdout=sys.stderr)
     open(wiki + "/clone/note.md", "w").write("# Clone\n")
 runpy.run_path(sys.argv[2])
 "##;

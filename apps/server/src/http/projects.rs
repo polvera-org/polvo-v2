@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
+use std::fs::canonicalize;
 use std::path::Path;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use serde_json::{Value, json};
 
-use crate::http::helpers::{Space, blocking, build_space_detail};
+use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::{
     ProjectRepoKind, checkpoint_space, detect_repo_kind, initialize_ordinary_folder_history,
@@ -24,6 +25,17 @@ pub async fn attach_project_handler(
     blocking(move || {
         let probe = detect_repo_kind(Path::new(&req.local_path))
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
+        // Agents can write everything in a project, and Polvo trusts the Git config of a space.
+        let spaces = state.storage.list_spaces().map_err(ApiError::internal)?;
+        for info in spaces {
+            let root = find_space(&state, &info.id)?.root_path;
+            if canonicalize(&root).is_ok_and(|root| root.starts_with(&probe.canonical_path)) {
+                return Err(ApiError::fixable(
+                    "project_attach_failed",
+                    format!("This folder holds the space {root}. Attach a folder without a space."),
+                ));
+            }
+        }
         let kind = match &probe.kind {
             ProjectRepoKind::GitRepo { .. } => "git_repo",
             ProjectRepoKind::Subfolder { .. } => "subfolder",
@@ -103,14 +115,11 @@ pub async fn project_history_handler(
             .into_iter()
             .find(|b| b.project_id == project_id)
             .ok_or_else(|| ApiError::not_found("project_not_found", "Project binding not found"))?;
-        let history = read_git_history(
-            Path::new(&binding.local_path),
-            &space_id,
-            Some(&project_id),
-            &binding.kind,
-            25,
-        )
-        .map_err(|e| ApiError::failed("git_history_failed", e))?;
+        let folder = binding.folder().ok_or_else(|| {
+            ApiError::not_found("project_not_found", "The folder of the project is missing")
+        })?;
+        let history = read_git_history(&folder, &space_id, Some(&project_id), &binding.kind, 25)
+            .map_err(|e| ApiError::failed("git_history_failed", e))?;
         Ok(history)
     })
     .await

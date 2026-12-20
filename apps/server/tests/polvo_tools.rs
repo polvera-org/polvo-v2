@@ -83,7 +83,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
         };
         let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
         Tools {
-            url: format!("{}/{handle}", bridge.host_base_url()),
+            url: format!("http://127.0.0.1:{}/{handle}", bridge.port()),
             http: reqwest::Client::new(),
         }
     };

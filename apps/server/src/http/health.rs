@@ -4,6 +4,7 @@ use axum::extract::State;
 use crate::http::helpers::blocking;
 use crate::http::{ApiResult, AppState};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
+use crate::vendor::SANDBOX_TEMPLATE;
 
 pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<HealthResponse> {
     let data_dir = if state.data_dir_writable {
@@ -96,7 +97,7 @@ fn probe_runtime_prerequisites(
             &[
                 "image",
                 "inspect",
-                &format!("sandcrab/{}:0.1.0", crate::runtime::crab::DEFAULT_TEMPLATE),
+                &format!("sandcrab/{}:0.1.0", SANDBOX_TEMPLATE),
             ],
         );
     let template = if template_ok {
@@ -104,7 +105,7 @@ fn probe_runtime_prerequisites(
             status: PrereqStatus::Ok,
             hint: format!(
                 "Template image sandcrab/{}:0.1.0 is available",
-                crate::runtime::crab::DEFAULT_TEMPLATE
+                SANDBOX_TEMPLATE
             ),
         }
     } else {
@@ -112,7 +113,7 @@ fn probe_runtime_prerequisites(
             status: PrereqStatus::Missing,
             hint: format!(
                 "Template image sandcrab/{}:0.1.0 not found locally",
-                crate::runtime::crab::DEFAULT_TEMPLATE
+                SANDBOX_TEMPLATE
             ),
         }
     };

@@ -1,44 +1,38 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
-use anyhow::Result;
-use sandcrab_agent::engine::SandboxSpawner;
-use sandcrab_sdk::{Output, Process, ProcessSpec, Sandbox, StderrMode, StdinMode};
+use anyhow::{Result, anyhow};
+use sandcrab_agent::engine::TurnOutcome;
+use sandcrab_sdk::{Output, ProcessSpec, Sandbox, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+use tokio::sync::watch;
 
-use crate::runtime::crab::sandbox::SpaceSandboxSpawner;
+use super::client::{AcpTurn, explain_exit, run_stdio_turn};
+use crate::runtime::turn_output::TurnOutput;
 
-pub struct GuestAcpHandle {
-    pub sandbox: Sandbox,
-    pub process: Arc<Process>,
-}
-
-pub async fn spawn_guest_acp(
-    spawner: &SpaceSandboxSpawner,
+/// Runs the turn with an agent in the sandbox.
+pub async fn run_sandbox_turn(
+    sandbox: &Sandbox,
     argv: &[String],
-    cwd: &str,
-    env: &[(String, String)],
-) -> Result<(
-    GuestAcpHandle,
-    tokio::io::DuplexStream,
-    tokio::io::DuplexStream,
-)> {
-    let sandbox = spawner.spawn().await.map_err(|e| anyhow::anyhow!(e))?;
+    variables: &BTreeMap<String, String>,
+    turn: &AcpTurn<'_>,
+    cancel: &mut watch::Receiver<bool>,
+    output: &mut TurnOutput<'_>,
+) -> Result<TurnOutcome> {
     let mut spec = ProcessSpec::new(argv.iter().cloned())
-        .cwd(cwd)
-        .stdin(StdinMode::Pipe)
-        .stderr(StderrMode::Stream)
-        .timeout(Duration::from_secs(600));
-    for (key, value) in env {
+        .cwd(turn.cwd)
+        .stdin(StdinMode::Pipe);
+    // The process starts with an empty environment, not with the one of the sandbox.
+    for (key, value) in variables {
         spec = spec.env(key, value);
     }
-    let (process, mut output) = sandbox
+    let (process, mut chunks) = sandbox
         .spawn(spec)
-        .map_err(|e| anyhow::anyhow!("failed to spawn guest ACP process: {e}"))?;
+        .map_err(|e| anyhow!("failed to start the agent in the sandbox: {e}"))?;
     let process = Arc::new(process);
 
-    let (host_stdin, mut guest_stdin) = duplex(64 * 1024);
-    let (mut guest_stdout, host_stdout) = duplex(64 * 1024);
+    let (stdin, mut guest_stdin) = duplex(64 * 1024);
+    let (mut guest_stdout, stdout) = duplex(64 * 1024);
     let writer = process.clone();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 4096];
@@ -57,7 +51,7 @@ pub async fn spawn_guest_acp(
         }
     });
     tokio::spawn(async move {
-        while let Some(chunk) = output.next().await {
+        while let Some(chunk) = chunks.next().await {
             if let Output::Stdout(bytes) = chunk
                 && guest_stdout.write_all(&bytes).await.is_err()
             {
@@ -65,21 +59,13 @@ pub async fn spawn_guest_acp(
             }
         }
     });
-    Ok((GuestAcpHandle { sandbox, process }, host_stdin, host_stdout))
-}
-
-pub fn guest_spawner(
-    sandcrab: Arc<sandcrab_sdk::Sandcrab>,
-    template: String,
-    default_cwd: String,
-    mounts: Vec<crate::runtime::crab::sandbox::MountEntry>,
-    network_policy: sandcrab_sdk::NetworkPolicy,
-) -> SpaceSandboxSpawner {
-    SpaceSandboxSpawner {
-        sandcrab,
-        template,
-        default_cwd,
-        mounts,
-        network_policy,
-    }
+    let result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
+    let stderr = async {
+        let exit = process.exit().await;
+        match exit.exit_record() {
+            Some(record) => record.stderr_tail.clone(),
+            None => format!("{exit:?}"),
+        }
+    };
+    explain_exit(result, stderr).await
 }

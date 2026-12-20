@@ -198,7 +198,7 @@ export async function getSpaceDetail(spaceId: string): Promise<SpaceDetailRespon
 
 export async function updateSpace(
   spaceId: string,
-  patch: { name?: string; main_agent_id?: string; default_model?: string },
+  patch: { name?: string; main_agent_id?: string; default_model?: string; network?: boolean },
 ): Promise<SpaceDetailResponse> {
   return requestJson<SpaceDetailResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {
     method: 'PATCH',

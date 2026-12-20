@@ -21,7 +21,7 @@ pub fn docker_login_argv(data_dir: &Path, provider: &str) -> Result<(PathBuf, Ve
         "-e".into(),
         "HOME=/tmp".into(),
         "-e".into(),
-        "PATH=/opt/polvo/node/bin:/opt/polvo/bin:/usr/bin:/bin".into(),
+        "PATH=/opt/polvo/bin:/usr/local/bin:/usr/bin:/bin".into(),
     ];
     match provider {
         "claude" => {

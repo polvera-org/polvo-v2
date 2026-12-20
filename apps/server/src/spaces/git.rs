@@ -23,6 +23,8 @@ fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
+/// Agents can write the config of a project and put repositories in the wiki, and Git runs programs
+/// that a config names. So in a project, use only commands that do not read its working files.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .current_dir(repo)
@@ -31,6 +33,10 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         // Paths are file names, so `[a].md` must not match `a.md`.
         .env("GIT_LITERAL_PATHSPECS", "1")
+        // A partial clone fetches missing objects with a command from its config.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        // `git status` otherwise starts Git in each nested repository.
+        .args(["-c", "diff.ignoreSubmodules=all"])
         .args(args)
         .output()
         .with_context(|| format!("failed to spawn git {:?} in {}", args, repo.display()))?;
@@ -136,27 +142,7 @@ pub fn initialize_ordinary_folder_history(folder: &Path) -> Result<Option<String
     }
 
     git_run(folder, &["init", "-b", "main"]).or_else(|_| git_run(folder, &["init"]))?;
-    git_run(folder, &["add", "-A"])?;
-
-    let status = git_run(folder, &["status", "--porcelain"])?;
-    if status.trim().is_empty() {
-        return Ok(None);
-    }
-
-    git_run(
-        folder,
-        &[
-            "-c",
-            "user.name=Polvo",
-            "-c",
-            "user.email=polvo@local",
-            "commit",
-            "-m",
-            "Polvo: initial folder history baseline",
-        ],
-    )?;
-    let sha = git_run(folder, &["rev-parse", "HEAD"])?.trim().to_string();
-    Ok(Some(sha))
+    commit_changes(folder, "Polvo: initial folder history baseline", None)
 }
 
 /// Detect merge, rebase, cherry-pick, or revert in progress so automatic commits pause safely.
@@ -184,6 +170,7 @@ pub fn is_git_operation_in_progress(repo: &Path) -> bool {
 /// Commit changes to a repository, one Polvo checkpoint at a time per repository.
 /// - Never creates empty commits (returns `Ok(None)` when clean).
 /// - Pauses cleanly if a merge/rebase is in progress.
+/// - Leaves nested repositories out.
 /// - When `paths` is `Some(...)`, commits only those paths. Other changed or staged files stay as
 ///   they are, because the owner or another agent may still be working on them.
 pub fn checkpoint_space(
@@ -226,29 +213,42 @@ fn commit_changes(repo: &Path, message: &str, paths: Option<&[&str]>) -> Result<
         bail!("git merge or rebase in progress; automatic checkpoints are paused");
     }
 
-    // `git add` rejects the whole list if one path is missing and was never tracked.
+    // `git commit` rejects the whole list if one path is missing and was never tracked.
     let mut changed = Vec::new();
+    let mut untracked = Vec::new();
     for path in paths.unwrap_or(&["."]) {
-        let status = git_run(repo, &["status", "--porcelain", "--", path])?;
-        if !status.trim().is_empty() {
+        let status = git_run(
+            repo,
+            &[
+                "status",
+                "--porcelain",
+                "-z",
+                "--no-renames",
+                "--untracked-files=all",
+                "--",
+                path,
+            ],
+        )?;
+        // Git lists files here, so a folder is a nested repository.
+        let entries: Vec<&str> = status
+            .split_terminator('\0')
+            .filter(|entry| !(entry.starts_with("?? ") && entry.ends_with('/')))
+            .collect();
+        if !entries.is_empty() {
             changed.push(*path);
         }
+        let new_files = entries.iter().filter_map(|entry| entry.strip_prefix("?? "));
+        untracked.extend(new_files.map(str::to_string));
     }
     if changed.is_empty() {
         return Ok(None);
     }
 
-    git_run(repo, &[&["add", "--"], changed.as_slice()].concat())?;
-    let staged = git_run(
-        repo,
-        &[
-            &["diff", "--cached", "--name-only", "--"],
-            changed.as_slice(),
-        ]
-        .concat(),
-    )?;
-    if staged.trim().is_empty() {
-        return Ok(None);
+    // Name each new file: `git add` of a folder starts Git in the repositories it already tracks.
+    // In groups, because the system limits the length of a command.
+    for files in untracked.chunks(1000) {
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        git_run(repo, &[&["add", "--"], files.as_slice()].concat())?;
     }
 
     let commit = [
@@ -283,6 +283,14 @@ pub fn read_safe_remote_url(repo: &Path) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+pub fn current_branch(repo: &Path) -> String {
+    git_run(repo, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "main".to_string())
+}
+
+/// The count of modified files is only for the space itself, because `git status` in a project can
+/// run programs that an agent chose.
 pub fn read_git_history(
     repo: &Path,
     space_id: &SpaceId,
@@ -291,13 +299,13 @@ pub fn read_git_history(
     limit: usize,
 ) -> Result<GitHistoryResponse> {
     let paused = is_git_operation_in_progress(repo);
-    let branch = git_run(repo, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| "main".to_string());
+    let branch = current_branch(repo);
 
-    let dirty_count = git_run(repo, &["status", "--porcelain"])
-        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
-        .unwrap_or(0);
+    let dirty_count = project_id.is_none().then(|| {
+        git_run(repo, &["status", "--porcelain"])
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    });
 
     let has_remote = git_run(repo, &["remote"])
         .map(|s| !s.trim().is_empty())
@@ -321,12 +329,14 @@ pub fn read_git_history(
     };
 
     let limit_arg = format!("-n{}", limit.clamp(1, 100));
+    // Not `git log`: its settings can run a program to check signatures.
     let log_out = git_run(
         repo,
         &[
-            "log",
+            "rev-list",
             &limit_arg,
             "--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI",
+            "HEAD",
         ],
     )
     .unwrap_or_default();

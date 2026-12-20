@@ -49,7 +49,7 @@ export function HistoryBody({ spaceId }: { spaceId: string }) {
       <b>
         <GitBranchIcon />
         {history.branch}
-        {history.dirty_count > 0 ? ` · ${history.dirty_count} modified` : ''}
+        {history.dirty_count ? ` · ${history.dirty_count} modified` : ''}
       </b>
       {history.status_hint && <p className="pv-muted">{history.status_hint}</p>}
       {history.commits.length === 0 ? (

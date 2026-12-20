@@ -43,6 +43,7 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
         title: clean_title.clone(),
         main_agent: "polvo".into(),
         default_model: DEFAULT_SPACE_MODEL.to_string(),
+        network: true,
         extra: BTreeMap::new(),
     };
 

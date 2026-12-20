@@ -25,7 +25,7 @@ struct TestHarness {
 impl TestHarness {
     fn new(dev_mode: bool, delay_ms: u64) -> Self {
         let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
-        let server = Server::start(runtime, dev_mode, None);
+        let server = Server::start(runtime, dev_mode);
         let (dir, storage) = (&server.tmp, &server.storage);
 
         let proj1 = dir.path().join("s1_proj");

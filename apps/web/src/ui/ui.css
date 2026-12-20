@@ -84,6 +84,32 @@ button[draggable='true']:active {
   background: var(--hover);
   color: var(--text);
 }
+.switch {
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--muted);
+  flex: none;
+}
+.switch::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 0.12s;
+}
+.switch[aria-checked='true'] {
+  background: var(--accent);
+}
+.switch[aria-checked='true']::before {
+  transform: translateX(16px);
+}
+.switch:focus-visible {
+  outline-offset: 2px;
+}
 
 .input:where(:not([type='range'])) {
   display: block;

@@ -3,6 +3,7 @@ import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { ModelContext, ModelPicker, type Selection } from '../credentials/Models'
 import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
+import { SpaceNetwork } from './SpaceNetwork'
 import { SpaceProjects } from './SpaceProjects'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
@@ -54,6 +55,9 @@ export function SpaceSettings({
         />
         <p>Used by new agents and agents following the space default.</p>
       </section>
+      {backend.detail && (
+        <SpaceNetwork spaceId={spaceId} network={backend.detail.network} onChanged={backend.refresh} />
+      )}
       {backend.gitSpace && (
         <SpaceProjects spaceId={spaceId} projects={backend.projects} onChanged={backend.refresh} />
       )}

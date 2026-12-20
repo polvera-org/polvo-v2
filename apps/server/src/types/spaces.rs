@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::protocol::ThreadInfo;
 use crate::types::{AgentId, SpaceId};
 use serde::{Deserialize, Serialize};
@@ -88,7 +90,6 @@ pub struct ProjectBindingInfo {
     pub kind: String, // "git_repo" | "ordinary_folder" | "subfolder" | "unbound"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    pub dirty_count: usize,
     pub missing_hint: Option<String>,
 }
 
@@ -109,7 +110,9 @@ pub struct GitHistoryResponse {
     pub project_id: Option<String>,
     pub kind: String, // "space" | "git_repo" | "ordinary_folder" | "subfolder"
     pub branch: String,
-    pub dirty_count: usize,
+    /// Only in the history of the space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirty_count: Option<usize>,
     pub ahead: usize,
     pub behind: usize,
     pub has_remote: bool,
@@ -138,6 +141,8 @@ pub struct SpaceDetailResponse {
     pub name: String,
     pub main_agent_id: AgentId,
     pub default_model: String,
+    /// Whether the sandboxes of this space reach the network.
+    pub network: bool,
     pub is_clone: bool,
     pub agents: Vec<AgentDetail>,
     pub threads: Vec<ThreadInfo>,
@@ -181,6 +186,8 @@ pub struct UpdateSpaceRequest {
     pub main_agent_id: Option<AgentId>,
     #[serde(default)]
     pub default_model: Option<String>,
+    #[serde(default)]
+    pub network: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -284,4 +291,14 @@ pub struct ProjectBinding {
     pub alias: String,
     pub local_path: String,
     pub kind: String,
+}
+
+impl ProjectBinding {
+    /// The attached folder. Agents can replace a project inside another one with a link to any
+    /// folder of the host, so a path that no longer leads to itself gives nothing.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let path = PathBuf::from(&self.local_path);
+        let real = path.canonicalize().ok()?;
+        (real == path && path.is_dir()).then_some(path)
+    }
 }

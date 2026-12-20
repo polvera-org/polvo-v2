@@ -1,0 +1,270 @@
+//! What the sandbox of one turn gets: its folders, variables and network.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use sandcrab_sdk::MountMode;
+use tracing::warn;
+
+use crate::types::{ServiceCredentialSecret, SpaceId, variable_name};
+use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
+
+pub(super) const GUEST_HOME: &str = "/home/sandcrab";
+const IMAGE_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+#[derive(Debug, Clone)]
+pub struct MountEntry {
+    pub host_path: PathBuf,
+    pub guest_path: PathBuf,
+    pub mode: MountMode,
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnEnvironment {
+    pub default_cwd: String,
+    pub mounts: Vec<MountEntry>,
+    pub variables: BTreeMap<String, String>,
+    pub network: bool,
+    /// A port on the host's 127.0.0.1 that the sandbox reaches as its own 127.0.0.1.
+    pub tools_port: Option<u16>,
+    /// The host that Git is signed in to.
+    pub git_host: Option<String>,
+    /// How to use each service credential variable, without its secret.
+    pub credentials: Vec<String>,
+}
+
+impl TurnEnvironment {
+    /// The home of the space and the tools that every sandbox has.
+    pub fn new(data_dir: &Path, space_id: &SpaceId) -> Self {
+        let home = data_dir.join("homes").join(space_id.as_str());
+        let tools = tools_root(data_dir);
+        let prepared = std::fs::create_dir_all(&home)
+            .and_then(|()| std::fs::create_dir_all(&tools))
+            .and_then(|()| write_git_identity(&home));
+        if let Err(err) = prepared {
+            warn!(%space_id, error = %err, "the home of the space is not complete");
+        }
+        let mut env = Self {
+            default_cwd: GUEST_HOME.to_string(),
+            mounts: Vec::new(),
+            variables: BTreeMap::new(),
+            network: true,
+            tools_port: None,
+            git_host: None,
+            credentials: Vec::new(),
+        };
+        env.mount(home, GUEST_HOME, MountMode::ReadWrite);
+        env.mount(tools, GUEST_TOOLS, MountMode::ReadOnly);
+        env.set("HOME", GUEST_HOME);
+        env.set("NPM_CONFIG_PREFIX", format!("{GUEST_HOME}/.local"));
+        env.set(
+            "PATH",
+            format!(
+                "{GUEST_HOME}/.local/bin:{GUEST_TOOLS}/{}:{IMAGE_PATH}",
+                gh_dir()
+            ),
+        );
+        env
+    }
+
+    /// Links on the way to the folder are followed now, and never again when the sandbox starts.
+    pub fn mount(
+        &mut self,
+        host_path: impl Into<PathBuf>,
+        guest_path: impl Into<PathBuf>,
+        mode: MountMode,
+    ) {
+        let host_path = host_path.into();
+        self.mounts.push(MountEntry {
+            host_path: host_path.canonicalize().unwrap_or(host_path),
+            guest_path: guest_path.into(),
+            mode,
+        });
+    }
+
+    pub fn set(&mut self, name: &str, value: impl Into<String>) {
+        self.variables.insert(name.to_string(), value.into());
+    }
+
+    /// Signs Git and gh in to one host. The token is only in a variable, never in a file.
+    pub fn sign_in_to_git(&mut self, host: &str, username: &str, token: String) {
+        // gh reads GH_TOKEN for github.com and ghe.com, and the other name for every other server.
+        let token_name = if host == "github.com" || host.ends_with(".ghe.com") {
+            "GH_TOKEN"
+        } else {
+            "GH_ENTERPRISE_TOKEN"
+        };
+        self.set(token_name, token);
+        if host != "github.com" {
+            self.set("GH_HOST", host);
+        }
+        let https = format!("https://{host}");
+        let config = [
+            (format!("credential.{https}.username"), username.to_string()),
+            (
+                format!("credential.{https}.helper"),
+                format!("!f() {{ echo \"password=${token_name}\"; }}; f"),
+            ),
+            (format!("url.{https}/.insteadOf"), format!("git@{host}:")),
+            (
+                format!("url.{https}/.insteadOf"),
+                format!("ssh://git@{host}/"),
+            ),
+        ];
+        self.set("GIT_CONFIG_COUNT", config.len().to_string());
+        for (index, (key, value)) in config.into_iter().enumerate() {
+            self.set(&format!("GIT_CONFIG_KEY_{index}"), key);
+            self.set(&format!("GIT_CONFIG_VALUE_{index}"), value);
+        }
+        self.git_host = Some(host.to_string());
+    }
+
+    /// Puts a service credential in a variable named after its alias. A name in use keeps its value.
+    pub fn add_credential(&mut self, credential: &ServiceCredentialSecret, secret: String) {
+        let name = variable_name(&credential.alias);
+        if self.variables.contains_key(&name) {
+            warn!(alias = %credential.alias, "the service credential is left out: its variable {name} is already in use");
+            return;
+        }
+        let usage = match credential.scheme.as_str() {
+            "basic" => format!("`Authorization: Basic` with the base64 of `${name}`"),
+            "api_key_header" => match credential.header_name.trim() {
+                "" => format!("`X-API-Key: ${name}`"),
+                header => format!("`{header}: ${name}`"),
+            },
+            _ => format!("`Authorization: Bearer ${name}`"),
+        };
+        self.credentials.push(format!(
+            "`{name}` is for {}. Send {usage}.",
+            credential.upstream_origin
+        ));
+        self.variables.insert(name, secret);
+    }
+}
+
+/// Names that Polvo sets for some turn. A service credential cannot use them.
+pub fn is_reserved_variable(name: &str) -> bool {
+    matches!(
+        name,
+        "HOME"
+            | "PATH"
+            | "NPM_CONFIG_PREFIX"
+            | "GH_TOKEN"
+            | "GH_ENTERPRISE_TOKEN"
+            | "GH_HOST"
+            | "DISABLE_AUTOUPDATER"
+            | "DISABLE_UPDATES"
+            | "CLAUDE_CONFIG_DIR"
+            | "AGY_CLI_DISABLE_AUTO_UPDATE"
+    ) || name.starts_with("GIT_CONFIG_")
+        || name.starts_with("CLAUDE_CODE_")
+}
+
+/// Gives a new home the owner's Git name and email, so commits carry them.
+fn write_git_identity(home: &Path) -> std::io::Result<()> {
+    let path = home.join(".gitconfig");
+    // Agents write in this folder. A link they left here must not be followed.
+    if path.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    let (Some(name), Some(email)) = (host_git_config("user.name"), host_git_config("user.email"))
+    else {
+        return Ok(());
+    };
+    match File::create_new(&path) {
+        Ok(mut file) => write!(file, "[user]\n\tname = {name}\n\temail = {email}\n"),
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+/// A value of the host's global Git config, quoted for a config file.
+fn host_git_config(key: &str) -> Option<String> {
+    let output = Command::new("git")
+        .args(["config", "--global", "--get", key])
+        .output()
+        .ok()?;
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim().replace('\\', "\\\\").replace('"', "\\\"");
+    (!value.is_empty()).then(|| format!("\"{value}\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn credential(alias: &str, scheme: &str) -> ServiceCredentialSecret {
+        ServiceCredentialSecret {
+            alias: alias.to_string(),
+            upstream_origin: "https://api.example.com".to_string(),
+            scheme: scheme.to_string(),
+            header_name: "X-Key".to_string(),
+            encrypted_secret: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_credential_never_replaces_a_variable_of_polvo() {
+        let data = tempfile::TempDir::new().unwrap();
+        let mut env = TurnEnvironment::new(data.path(), &"space".into());
+        env.sign_in_to_git("github.com", "x-access-token", "git-secret".to_string());
+        let path = env.variables["PATH"].clone();
+
+        env.add_credential(&credential("path", "bearer"), "a".to_string());
+        env.add_credential(&credential("gh-token", "bearer"), "b".to_string());
+        env.add_credential(&credential("my-api.key", "api_key_header"), "c".to_string());
+        env.add_credential(&credential("2fa", "basic"), "d".to_string());
+
+        assert_eq!(env.variables["PATH"], path);
+        assert_eq!(env.variables["GH_TOKEN"], "git-secret");
+        assert_eq!(env.variables["MY_API_KEY"], "c");
+        assert_eq!(env.variables["_2FA"], "d");
+        assert_eq!(
+            env.credentials,
+            [
+                "`MY_API_KEY` is for https://api.example.com. Send `X-Key: $MY_API_KEY`.",
+                "`_2FA` is for https://api.example.com. Send `Authorization: Basic` with the base64 of `$_2FA`.",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_variable_of_polvo_is_reserved() {
+        let data = tempfile::TempDir::new().unwrap();
+        let mut env = TurnEnvironment::new(data.path(), &"space".into());
+        for host in ["github.com", "git.example.com"] {
+            env.sign_in_to_git(host, "me", "secret".to_string());
+        }
+        for harness in ["claude", "antigravity"] {
+            crate::runtime::acp::prepare::add_harness(data.path(), harness, &mut env).unwrap();
+        }
+        for name in env.variables.keys() {
+            assert!(is_reserved_variable(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn another_git_server_gets_its_own_gh_variables() {
+        let data = tempfile::TempDir::new().unwrap();
+        let mut env = TurnEnvironment::new(data.path(), &"space".into());
+        env.sign_in_to_git("git.example.com", "me", "secret".to_string());
+        assert_eq!(env.variables["GH_HOST"], "git.example.com");
+        assert_eq!(env.variables["GH_ENTERPRISE_TOKEN"], "secret");
+        assert!(!env.variables.contains_key("GH_TOKEN"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_an_agent_left_as_gitconfig_is_not_followed() {
+        let data = tempfile::TempDir::new().unwrap();
+        let home = data.path().join("homes/space");
+        std::fs::create_dir_all(&home).unwrap();
+        let outside = data.path().join("outside");
+        std::os::unix::fs::symlink(&outside, home.join(".gitconfig")).unwrap();
+        TurnEnvironment::new(data.path(), &"space".into());
+        assert!(!outside.exists());
+    }
+}

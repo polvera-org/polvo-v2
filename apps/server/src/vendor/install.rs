@@ -3,29 +3,23 @@ use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
 use tokio::process::Command;
+use tokio::sync::Mutex;
 
 use super::paths::{
-    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GuestPayload, NODE_VERSION, guest_image,
-    payload_ready, payload_root,
+    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir,
+    guest_image, payload_ready, payload_root, tools_root,
 };
 
 const INSTALL_SCRIPT: &str = r#"
 set -euo pipefail
 ARCH=$(uname -m)
 case "$ARCH" in
-  aarch64) NODE_ARCH=linux-arm64; AGY_ARCH=linux_arm64 ;;
-  x86_64) NODE_ARCH=linux-x64; AGY_ARCH=linux_amd64 ;;
+  aarch64) AGY_ARCH=linux_arm64 ;;
+  x86_64) AGY_ARCH=linux_amd64 ;;
   *) echo "unsupported guest arch $ARCH" >&2; exit 1 ;;
 esac
-mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home /opt/polvo/node
+mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home
 cd /opt/polvo/tmp
-curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-${NODE_ARCH}.tar.xz" -o node.tar.xz
-tar -xJf node.tar.xz
-NODE_DIR=$(echo node-${NODE_VERSION}-*)
-cp -a "$NODE_DIR"/. /opt/polvo/node/
-ln -sfn /opt/polvo/node/bin/node /opt/polvo/bin/node
-ln -sfn /opt/polvo/node/bin/npm /opt/polvo/bin/npm
-export PATH="/opt/polvo/node/bin:/opt/polvo/bin:$PATH"
 export HOME=/opt/polvo/home
 npm install --prefix /opt/polvo/claude-agent-acp --omit=optional --no-audit --no-fund \
   "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}"
@@ -54,34 +48,69 @@ cp "$AGY_REAL" /opt/polvo/bin/agy
 chmod 755 /opt/polvo/bin/agy
 /opt/polvo/bin/claude --version >/opt/polvo/claude.version
 /opt/polvo/bin/agy --version >/opt/polvo/agy.version || true
-printf 'claude=%s\nacp=%s\nnode=%s\nagy=%s\n' "$CLAUDE_CLI_VERSION" "$CLAUDE_ACP_VERSION" "$NODE_VERSION" "$AGY_VERSION" > /opt/polvo/READY
+printf 'claude=%s\nacp=%s\nagy=%s\n' "${CLAUDE_CLI_VERSION}" "${CLAUDE_ACP_VERSION}" "${AGY_VERSION}" > /opt/polvo/READY
 rm -rf /opt/polvo/tmp /opt/polvo/home
 "#;
 
-pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<GuestPayload> {
+const GH_INSTALL_SCRIPT: &str = r#"
+set -euo pipefail
+case "$(uname -m)" in
+  aarch64) ARCH=arm64; SHA=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02 ;;
+  x86_64) ARCH=amd64; SHA=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e ;;
+  *) echo "unsupported guest arch $(uname -m)" >&2; exit 1 ;;
+esac
+NAME="gh_${GH_VERSION}_linux_${ARCH}"
+TMP=$(mktemp -d /opt/polvo-tools/.gh-XXXXXX)
+trap 'rm -rf "$TMP"' EXIT
+cd "$TMP"
+curl -fsSL --connect-timeout 10 --max-time 120 -o gh.tgz \
+  "https://github.com/cli/cli/releases/download/v${GH_VERSION}/$NAME.tar.gz"
+echo "$SHA  gh.tgz" | sha256sum -c - >/dev/null
+tar -xzf gh.tgz
+chmod 755 "$NAME/bin" "$NAME/bin/gh"
+mv "$NAME/bin" "/opt/polvo-tools/gh-${GH_VERSION}"
+"#;
+
+/// Install the pinned gh under `tools_root`, once.
+pub async fn ensure_gh(data_dir: &Path) -> Result<()> {
+    static INSTALLING: Mutex<()> = Mutex::const_new(());
+    let _installing = INSTALLING.lock().await;
+    let root = tools_root(data_dir);
+    if root.join(gh_dir()).join("gh").is_file() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&root)?;
+    let script = GH_INSTALL_SCRIPT.replace("${GH_VERSION}", GH_VERSION);
+    run_install(&root, GUEST_TOOLS, &script).await
+}
+
+pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
     let root = payload_root(data_dir);
+    // Two first turns can start at once. The second waits and finds the install of the first.
+    static INSTALLING: Mutex<()> = Mutex::const_new(());
+    let _installing = INSTALLING.lock().await;
     if payload_ready(data_dir) {
-        return Ok(GuestPayload { root });
+        return Ok(());
     }
     std::fs::create_dir_all(&root)
         .with_context(|| format!("failed to create vendor payload dir {}", root.display()))?;
-    run_install(&root).await?;
-    if !payload_ready(data_dir) {
-        bail!(
-            "guest vendor install finished without the pinned Claude, adapter, Node, and Antigravity binaries"
-        );
-    }
-    Ok(GuestPayload { root })
-}
-
-async fn run_install(root: &Path) -> Result<()> {
-    let image = guest_image();
-    let mount = format!("{}:/opt/polvo", root.display());
     let script = INSTALL_SCRIPT
-        .replace("${NODE_VERSION}", NODE_VERSION)
         .replace("${CLAUDE_ACP_VERSION}", CLAUDE_ACP_VERSION)
         .replace("${CLAUDE_CLI_VERSION}", CLAUDE_CLI_VERSION)
         .replace("${AGY_VERSION}", AGY_VERSION);
+    run_install(&root, "/opt/polvo", &script).await?;
+    if !payload_ready(data_dir) {
+        bail!(
+            "guest vendor install finished without the pinned Claude, adapter, and Antigravity binaries"
+        );
+    }
+    Ok(())
+}
+
+/// Run a script in the sandbox image, with one folder of the host to write to.
+async fn run_install(root: &Path, guest_root: &str, script: &str) -> Result<()> {
+    let image = guest_image();
+    let mount = format!("{}:{guest_root}", root.display());
     let output = Command::new("docker")
         .args([
             "run",
@@ -92,14 +121,14 @@ async fn run_install(root: &Path) -> Result<()> {
             &image,
             "bash",
             "-lc",
-            &script,
+            script,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
         .await
-        .context("failed to start guest vendor install")?;
+        .context("failed to start the install container")?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         let clipped: String = err
@@ -110,7 +139,7 @@ async fn run_install(root: &Path) -> Result<()> {
             .chars()
             .rev()
             .collect();
-        bail!("guest vendor install failed: {clipped}");
+        bail!("install failed: {clipped}");
     }
     Ok(())
 }
@@ -122,7 +151,7 @@ mod tests {
     #[test]
     fn guest_image_matches_host_arch() {
         let image = guest_image();
-        assert!(image.starts_with("sandcrab/base:0.1.0-"));
+        assert!(image.starts_with("sandcrab/ts-dev:0.1.0-"));
         assert!(image.ends_with(linux_arch()));
     }
 }

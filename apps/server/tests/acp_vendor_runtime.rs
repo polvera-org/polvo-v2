@@ -1,35 +1,15 @@
-use std::path::PathBuf;
-
-use polvo::runtime::acp::{
-    guest_argv, parse_frame, run_host_command_turn, text_from_update, vendor_model,
-};
+use polvo::runtime::acp::{AcpTurn, guest_argv, run_host_turn, vendor_model};
+use polvo::runtime::turn_output::TurnOutput;
+use polvo::runtime::{RuntimeEvent, TurnRequest};
 use polvo::spaces::schema::normalize_harness;
+use sandcrab_agent::engine::TurnOutcome;
 use serde_json::json;
-
-fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
-}
-
-#[test]
-fn parse_frame_reads_request_and_update() {
-    let req = parse_frame(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#).unwrap();
-    assert_eq!(req.method.as_deref(), Some("initialize"));
-    let update = json!({
-        "sessionId": "s1",
-        "update": {
-            "sessionUpdate": "agent_message_chunk",
-            "content": { "type": "text", "text": "hello" }
-        }
-    });
-    assert_eq!(text_from_update(&update).as_deref(), Some("hello"));
-}
+use tokio::sync::{mpsc, watch};
 
 #[test]
 fn guest_argv_uses_pinned_payload_paths() {
     let claude = guest_argv("claude").unwrap();
-    assert_eq!(claude[0], "/opt/polvo/bin/node");
+    assert_eq!(claude[0], "/usr/local/bin/node");
     assert!(claude[1].contains("claude-agent-acp"));
     let agy = guest_argv("antigravity").unwrap();
     assert_eq!(agy[0], "/opt/polvo/bin/agy");
@@ -54,35 +34,156 @@ fn harness_aliases_normalize() {
     assert_eq!(normalize_harness(""), "crab");
 }
 
-#[tokio::test]
-async fn fake_acp_process_completes_a_turn() {
-    let script = fixture("fake_acp.py");
-    let argv = vec!["python3".to_string(), script.to_string_lossy().to_string()];
-    let (_child, result) =
-        run_host_command_turn(&argv, ".", "system", "ping", None, None, &json!([]))
-            .await
-            .expect("fake ACP turn");
-    assert_eq!(result.session_id, "sess_fake");
-    assert_eq!(result.text, "ACP: ping");
-    assert_eq!(result.stop_reason, "end_turn");
+/// Runs a turn and returns how it ended and one line for each event.
+async fn run(
+    argv: &[&str],
+    text: &str,
+    resume_session: Option<&str>,
+    cancel: &mut watch::Receiver<bool>,
+) -> (Result<TurnOutcome, String>, Vec<String>) {
+    let argv: Vec<String> = argv.iter().map(ToString::to_string).collect();
+    let req = TurnRequest {
+        run_id: "run".into(),
+        ..TurnRequest::default()
+    };
+    let turn = AcpTurn {
+        cwd: ".",
+        system_prompt: "system",
+        text,
+        text_with_history: &format!("history, {text}"),
+        resume_session,
+        model: "asked-model",
+        mcp_servers: &json!([]),
+    };
+    let (sink, mut events) = mpsc::channel(256);
+    let mut output = TurnOutput::new(&req, "claude", "work", &sink);
+    let outcome = run_host_turn(&argv, &turn, cancel, &mut output).await;
+    drop(sink);
+    let mut lines = Vec::new();
+    while let Some(event) = events.recv().await {
+        lines.push(match event {
+            RuntimeEvent::MessageCreated { .. } => "message".to_string(),
+            RuntimeEvent::MessageDelta { text, .. } => format!("+ {text}"),
+            RuntimeEvent::MessageCompleted { text, .. } => format!("= {text}"),
+            RuntimeEvent::ToolStarted {
+                tool_call_id,
+                name,
+                summary,
+            } => format!("{tool_call_id} {name}: {summary}"),
+            RuntimeEvent::ToolFinished {
+                tool_call_id,
+                is_error,
+                summary,
+            } => format!("{tool_call_id} error={is_error}: {summary}"),
+            RuntimeEvent::UsageRecorded(usage) => format!(
+                "{} {} {} {} in={} out={} read={} write={}",
+                usage.dedupe_key,
+                usage.provider,
+                usage.account_alias,
+                usage.served_model,
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cache_read_tokens,
+                usage.cache_write_tokens,
+            ),
+            RuntimeEvent::RunUsage {
+                input_tokens,
+                output_tokens,
+            } => format!("total in={input_tokens} out={output_tokens}"),
+            RuntimeEvent::NativeSessionUpdated { native_session_id } => native_session_id,
+            other => format!("{other:?}"),
+        });
+    }
+    (outcome.map_err(|err| format!("{err:#}")), lines)
 }
 
+const FAKE: &[&str] = &[
+    "python3",
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_acp.py"),
+];
+
+const USAGE: [&str; 2] = [
+    "run:resp:1 claude work asked-model in=28 out=7 read=20 write=3",
+    "total in=28 out=7",
+];
+
 #[tokio::test]
-async fn broken_acp_process_fails_the_turn() {
-    let script = fixture("broken_acp.py");
-    let argv = vec!["python3".to_string(), script.to_string_lossy().to_string()];
-    let err = run_host_command_turn(&argv, ".", "system", "ping", None, None, &json!([]))
-        .await
-        .expect_err("broken ACP should fail");
-    let message = err.to_string();
-    assert!(
-        message.contains("ACP") || message.contains("closed") || message.contains("EOF"),
-        "unexpected error: {message}"
+async fn a_turn_reports_text_tools_and_usage_and_is_never_stuck_on_a_question() {
+    let (_cancel, mut never) = watch::channel(false);
+    let (outcome, events) = run(FAKE, "use tools", Some("sess_old"), &mut never).await;
+    assert_eq!(outcome, Ok(TurnOutcome::Done));
+    assert_eq!(
+        events,
+        [
+            "message",
+            "+ Let me ",
+            "+ look.",
+            "= Let me look.",
+            "t1 Bash: Terminal",
+            "t1 Bash: ls",
+            "t1 error=false: README.md",
+            "t2 edit: Edit notes",
+            "t2 error=true: File not found",
+            "message",
+            "+ Done.",
+            "= Done.",
+            "message",
+            "+ One more thing.",
+            "= One more thing.",
+            "sess_old",
+            "run:resp:1 claude work big in=115 out=20 read=100 write=5",
+            "total in=115 out=20",
+            "run:resp:2 claude work small in=1 out=2 read=0 write=0",
+            "total in=116 out=22",
+        ]
     );
 }
 
-#[test]
-fn oversized_acp_frame_is_rejected() {
-    let huge = "x".repeat(1_048_577);
-    assert!(parse_frame(&huge).is_err());
+#[tokio::test]
+async fn only_an_agent_that_lost_its_session_gets_the_history() {
+    let (_cancel, mut never) = watch::channel(false);
+    for (resume, reply, session) in [
+        (Some("sess_old"), "ACP: hi", "sess_old"),
+        (Some("sess_lost"), "ACP: history, hi", "sess_fake"),
+        (None, "ACP: history, hi", "sess_fake"),
+    ] {
+        let (outcome, events) = run(FAKE, "hi", resume, &mut never).await;
+        assert_eq!(outcome, Ok(TurnOutcome::Done));
+        let (delta, whole) = (format!("+ {reply}"), format!("= {reply}"));
+        let expected = ["message", &delta, &whole, session, USAGE[0], USAGE[1]];
+        assert_eq!(events, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_failed_turn_says_why_and_keeps_its_text() {
+    let (_cancel, mut never) = watch::channel(false);
+    let session = Some("sess_old");
+    let (outcome, _) = run(FAKE, "refuse", session, &mut never).await;
+    assert_eq!(outcome, Ok(TurnOutcome::Refused));
+
+    let (outcome, events) = run(FAKE, "fail", session, &mut never).await;
+    assert_eq!(
+        outcome.unwrap_err(),
+        r#"You hit your limit {"errorKind":"rate_limit"}"#
+    );
+    assert!(events.is_empty(), "{events:?}");
+
+    let (outcome, events) = run(FAKE, "crash", session, &mut never).await;
+    let error = outcome.unwrap_err();
+    assert!(error.ends_with("boom: no space left"), "{error}");
+    assert_eq!(events, ["message", "+ Half an ans", "= Half an ans"]);
+}
+
+#[tokio::test]
+async fn a_cancel_ends_the_turn_while_the_agent_starts() {
+    let (cancel, mut cancelled) = watch::channel(false);
+    let cancel_soon = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        cancel.send_replace(true);
+    };
+    let silent = run(&["sleep", "60"], "hi", None, &mut cancelled);
+    let ((outcome, events), ()) = tokio::join!(silent, cancel_soon);
+    assert_eq!(outcome, Ok(TurnOutcome::Interrupted));
+    assert!(events.is_empty(), "{events:?}");
 }

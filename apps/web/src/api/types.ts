@@ -311,7 +311,6 @@ export interface ProjectBindingInfo {
   bound: boolean
   kind: string
   branch?: string
-  dirty_count: number
   missing_hint?: string
 }
 
@@ -329,7 +328,8 @@ export interface GitHistoryResponse {
   project_id?: string
   kind: string
   branch: string
-  dirty_count: number
+  /** Only in the history of the space. */
+  dirty_count?: number
   ahead: number
   behind: number
   has_remote: boolean
@@ -353,6 +353,8 @@ export interface SpaceDetailResponse {
   name: string
   main_agent_id: string
   default_model: string
+  /** Whether the sandboxes of this space reach the network. */
+  network: boolean
   is_clone: boolean
   agents: AgentDetail[]
   threads: ThreadInfo[]
@@ -444,6 +446,8 @@ export interface ServiceCredentialInfo {
   id: string
   space_id: string
   alias: string
+  /** The environment variable that holds the secret. */
+  variable: string
   upstream_origin: string
   scheme: string
   header_name: string

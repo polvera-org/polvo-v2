@@ -1,0 +1,129 @@
+use std::collections::HashMap;
+
+use sandcrab_agent::llm::Usage;
+use serde_json::{Value, json};
+
+use crate::runtime::turn_output::{TurnOutput, summarize_tool_input};
+
+/// Turns the `session/update` messages of one turn into events.
+#[derive(Default)]
+pub struct Updates {
+    message_id: Option<String>,
+    tools: HashMap<String, Tool>,
+}
+
+#[derive(Default)]
+struct Tool {
+    name: String,
+    summary: String,
+    finished: bool,
+}
+
+impl Updates {
+    pub async fn report(&mut self, update: &Value, output: &mut TurnOutput<'_>) {
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => self.text(update, output).await,
+            Some("tool_call" | "tool_call_update") => self.tool(update, output).await,
+            _ => {}
+        }
+    }
+
+    async fn text(&mut self, update: &Value, output: &mut TurnOutput<'_>) {
+        let Some(text) = update["content"]["text"].as_str() else {
+            return;
+        };
+        let message_id = update["messageId"].as_str();
+        if message_id != self.message_id.as_deref() {
+            output.finish_message().await;
+            self.message_id = message_id.map(ToOwned::to_owned);
+        }
+        if !text.is_empty() {
+            output.text(text.to_string()).await;
+        }
+    }
+
+    /// The input of a tool can arrive in parts, after the tool was announced.
+    async fn tool(&mut self, update: &Value, output: &mut TurnOutput<'_>) {
+        let Some(id) = update["toolCallId"].as_str() else {
+            return;
+        };
+        let tool = self.tools.entry(id.to_string()).or_default();
+        if tool.finished {
+            return;
+        }
+        let is_new = tool.name.is_empty();
+        if is_new {
+            let name = update["name"].as_str().or(update["kind"].as_str());
+            tool.name = name.unwrap_or("tool").to_string();
+        }
+        let input = &update["rawInput"];
+        let summary = if input.as_object().is_some_and(|input| !input.is_empty()) {
+            summarize_tool_input(&tool.name, input)
+        } else if is_new {
+            update["title"].as_str().unwrap_or(&tool.name).to_string()
+        } else {
+            tool.summary.clone()
+        };
+        if is_new || summary != tool.summary {
+            tool.summary = summary.clone();
+            output.tool_started(id, &tool.name, summary).await;
+        }
+        if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
+            tool.finished = true;
+            output
+                .tool_finished(id, status == "failed", &tool_output(update))
+                .await;
+        }
+    }
+}
+
+fn tool_output(update: &Value) -> Value {
+    let raw = &update["rawOutput"];
+    if raw.is_object() {
+        return raw.clone();
+    }
+    let text = text_of(raw).or_else(|| text_of(&update["content"]));
+    json!({ "output": text.as_deref().unwrap_or("(no output)") })
+}
+
+/// The text of a string, or of a list of text blocks.
+fn text_of(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| block["text"].as_str().or(block["content"]["text"].as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// Records what the prompt used: one record per model when the agent lists them.
+pub async fn report_usage(result: &Value, model: &str, output: &mut TurnOutput<'_>) {
+    if let Some(rows) = result["_meta"]["quota"]["model_usage"].as_array()
+        && !rows.is_empty()
+    {
+        for row in rows {
+            let usage = usage(&row["token_count"], "cachedInputTokens");
+            output
+                .usage(row["model"].as_str().unwrap_or(model), &usage)
+                .await;
+        }
+    } else if result["usage"].is_object() {
+        let usage = usage(&result["usage"], "cachedReadTokens");
+        output.usage(model, &usage).await;
+    }
+}
+
+fn usage(tokens: &Value, cache_read: &str) -> Usage {
+    let count = |name: &str| tokens[name].as_u64().unwrap_or(0);
+    Usage {
+        input_tokens: count("inputTokens"),
+        output_tokens: count("outputTokens"),
+        cache_creation_input_tokens: count("cachedWriteTokens"),
+        cache_read_input_tokens: count(cache_read),
+        ..Usage::default()
+    }
+}

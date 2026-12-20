@@ -43,6 +43,8 @@ pub struct ServiceCredentialInfo {
     pub id: String,
     pub space_id: SpaceId,
     pub alias: String,
+    /// The environment variable that holds the secret.
+    pub variable: String,
     pub upstream_origin: String,
     pub scheme: String,
     pub header_name: String,
@@ -50,7 +52,25 @@ pub struct ServiceCredentialInfo {
     pub updated_at: String,
 }
 
-/// A stored service credential with its encrypted secret, for minting broker handles.
+/// The environment variable of a service credential: `my-api` is `MY_API`.
+pub fn variable_name(alias: &str) -> String {
+    let mut name: String = alias
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if name.starts_with(|c: char| c.is_ascii_digit()) {
+        name.insert(0, '_');
+    }
+    name
+}
+
+/// A stored service credential with its encrypted secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceCredentialSecret {
     pub alias: String,

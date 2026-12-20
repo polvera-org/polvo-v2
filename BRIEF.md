@@ -25,7 +25,7 @@ The base for this will be /Users/nicolas/workspace/code/polvera-org/sandcrab - p
 The closest UI and experience to target is /Users/nicolas/workspace/code/polvera-org/polvo-bot in terms of the web app alone, the whole backend implementation has it's problems
 it's too heavy on the sandboxing, excessively pedantic on the permissions. This new project will be YOLO-BY-DEFAULT
 
-Very important that we loosen the permission requirements, the sandbox and the credential proxy are the only boundaries. Some credentials can live in the sandbox like the provider login if the harness needs it (like agy and maybe claude)
+Very important that we loosen the permission requirements, the sandbox is the only boundary. Some credentials can live in the sandbox like the provider login if the harness needs it (like agy and maybe claude)
 but the user can register credentials and give them to agents (set in agents.yml like any other setting in the agents)
 Creating an agent in the settings page becomes just creating a new folder, setting the prompt becomes just updating SOUL.md, updating any setting becomes updating agent.yml
 

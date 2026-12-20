@@ -121,6 +121,38 @@ fn unused_tables_are_dropped_and_the_records_of_old_checkouts_stay() {
 }
 
 #[test]
+fn a_git_account_keeps_only_its_host() {
+    let conn = connect();
+    write_numbered_database(&conn, NUMBERED_MIGRATIONS.len());
+    let hosts = [
+        ("github.com", "github.com"),
+        (" https://GitHub.com/org/ ", "github.com"),
+        ("git.example.com:8443/", "git.example.com:8443"),
+    ];
+    conn.pragma_update(None, "foreign_keys", false).unwrap();
+    for (typed, _) in hosts {
+        conn.execute(
+            "INSERT INTO space_git_auth VALUES (?1, ?1, 'me', 'token', 'now', 'now')",
+            [typed],
+        )
+        .unwrap();
+    }
+
+    apply_missing(&conn, MIGRATIONS).unwrap();
+
+    for (typed, host) in hosts {
+        let kept: String = conn
+            .query_row(
+                "SELECT provider_host FROM space_git_auth WHERE space_id = ?1",
+                [typed],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, host);
+    }
+}
+
+#[test]
 fn every_numbered_version_upgrades_to_the_fresh_schema() {
     let expected = schema(&fresh());
     for version in 0..=NUMBERED_MIGRATIONS.len() {

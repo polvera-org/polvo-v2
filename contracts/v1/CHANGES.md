@@ -10,16 +10,18 @@
 
 ## Spaces, projects, files, Git history and shared wiki
 
-- `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`).
+- `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`). A folder inside an attached project is refused.
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
-- `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, or atomically promote `main_agent_id`.
+- `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
+- `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
+- A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
 - `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
 - `POST /api/v1/spaces/{space_id}/agents` — stage and publish a new agent directory (`agent.yaml`, `SOUL.md`, `MEMORY.md`).
 - `PATCH /api/v1/spaces/{space_id}/agents/{agent_id}` — update agent config / SOUL with revision check and Git checkpoint.
 - `DELETE /api/v1/spaces/{space_id}/agents/{agent_id}` — delete a non-main agent (rejects current `main_agent_id` with `409 main_agent_protected`).
-- `POST /api/v1/spaces/{space_id}/projects` — attach an existing Git repo, ordinary folder (initialized with local history), or empty dir; stores canonical path in local SQLite only.
+- `POST /api/v1/spaces/{space_id}/projects` — attach an existing Git repo, ordinary folder (initialized with local history), or empty dir; stores canonical path in local SQLite only. A folder that holds a space is refused.
 - `DELETE /api/v1/spaces/{space_id}/projects/{project_id}` — detach project binding only (never deletes user files or history).
-- `GET /api/v1/spaces/{space_id}/history` and `GET /api/v1/spaces/{space_id}/projects/{project_id}/history` — collapsed History panel data (branch, commits, dirty count, sync state, plain-language kind).
+- `GET /api/v1/spaces/{space_id}/history` and `GET /api/v1/spaces/{space_id}/projects/{project_id}/history` — collapsed History panel data (branch, commits, sync state, plain-language kind). Only the history of the space has `dirty_count`; `git status` in a project could run programs that an agent put in its config.
 - `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`).
 - `GET /api/v1/spaces/{space_id}/file` / `PUT /api/v1/spaces/{space_id}/file` / `POST /api/v1/spaces/{space_id}/file` / `DELETE /api/v1/spaces/{space_id}/file` — root-confined file CRUD with SHA-256 `expected_revision`; `PUT` returns `409 revision_conflict` with `current_revision` and `current_text` without discarding caller draft.
 - `GET /api/v1/spaces/{space_id}/wiki/search?q=...` — offline FTS5 / `qmd` search returning ranked snippets, paths, and heading anchors.
@@ -29,8 +31,8 @@
 ## Provider accounts, service credentials, space Git auth and usage dedupe
 
 - `GET /api/v1/credentials/providers` / `POST /api/v1/credentials/providers` / `DELETE /api/v1/credentials/providers/{id}` — manage encrypted reusable AI provider accounts (raw secret values are NEVER returned to React).
-- `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space proxied service credentials; deleting immediately revokes active broker handles.
-- `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); delete revokes immediately.
+- `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space service credentials. The turns of an assigned agent get each one as the environment variable in `variable`; a running turn keeps it until it ends. A name is refused with `variable_in_use` if Polvo or another credential of the space uses its variable.
+- `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); `provider_host` must be a host without a path. A running turn keeps the token until it ends.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
 
 ## Agent file results

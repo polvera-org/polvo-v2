@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
 use polvo::types::{RunError, RunOutcome};
-use sandcrab_sdk::{MountMode, MountRoot};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -37,17 +36,7 @@ fn setup_runtime(tmp: &TempDir) -> (CrabRuntime, PathBuf, PathBuf) {
     std::fs::create_dir_all(&project_dir).expect("create project_dir");
     std::fs::create_dir_all(&readonly_dir).expect("create readonly_dir");
 
-    let roots = vec![
-        MountRoot {
-            path: project_dir.clone(),
-            max_mode: MountMode::ReadWrite,
-        },
-        MountRoot {
-            path: readonly_dir.clone(),
-            max_mode: MountMode::ReadOnly,
-        },
-    ];
-    let cfg = CrabRuntimeConfig::from_env(data_dir, roots).expect("CrabRuntimeConfig::from_env");
+    let cfg = CrabRuntimeConfig::from_env(data_dir).expect("CrabRuntimeConfig::from_env");
     let rt = CrabRuntime::new(cfg).expect("CrabRuntime::new");
     (rt, project_dir, readonly_dir)
 }
@@ -125,7 +114,7 @@ fn print_env_metadata(rt: &CrabRuntime) {
         docker_ver,
         std::env::consts::OS,
         std::env::consts::ARCH,
-        rt.template(),
+        polvo::vendor::SANDBOX_TEMPLATE,
         rt.model(),
         crabd_sha,
     );

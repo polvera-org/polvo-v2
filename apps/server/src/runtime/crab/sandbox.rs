@@ -1,58 +1,31 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
-use sandcrab_sdk::{
-    HostMount, MountDelivery, MountMode, NetworkPolicy, Sandbox, SandboxConfig, Sandcrab,
-};
+use sandcrab_sdk::{Sandbox, SandboxConfig, Sandcrab};
+use tokio::net::TcpStream;
 
-#[derive(Debug, Clone)]
-pub struct MountEntry {
-    pub host_path: PathBuf,
-    pub guest_path: PathBuf,
-    pub mode: MountMode,
-}
-
-#[derive(Debug, Clone)]
+/// Starts the sandbox of one turn. Dropping `sandcrab` removes the sandboxes it started.
+#[derive(Debug)]
 pub struct SpaceSandboxSpawner {
-    pub sandcrab: Arc<Sandcrab>,
-    pub template: String,
-    pub default_cwd: String,
-    pub mounts: Vec<MountEntry>,
-    pub network_policy: NetworkPolicy,
+    pub(super) sandcrab: Sandcrab,
+    pub(super) config: SandboxConfig,
 }
 
 #[async_trait]
 impl SandboxSpawner for SpaceSandboxSpawner {
     async fn spawn(&self) -> Result<Sandbox, String> {
-        let mut cfg = SandboxConfig::from_template(&self.template)
-            .ttl(None)
-            .default_cwd(&self.default_cwd)
-            .network(self.network_policy);
-
-        for entry in &self.mounts {
-            let canon = std::fs::canonicalize(&entry.host_path).map_err(|e| {
-                format!(
-                    "failed to canonicalize mount path {}: {e}",
-                    entry.host_path.display()
-                )
-            })?;
-            cfg.host_mounts.push(HostMount {
-                path: canon,
-                guest_path: Some(entry.guest_path.clone()),
-                mode: entry.mode,
-                delivery: MountDelivery::Live,
-                sync: None,
-            });
+        let sandbox = self
+            .sandcrab
+            .spawn(self.config.clone())
+            .await
+            .map_err(|e| format!("failed to start the sandbox: {e}"))?;
+        if !self.config.forwards.is_empty() {
+            sandbox
+                .serve_forwards_with(|port| TcpStream::connect(("127.0.0.1", port)))
+                .map_err(|e| format!("failed to serve the ports of the sandbox: {e}"))?;
         }
-
-        self.sandcrab.spawn(cfg).await.map_err(|e| {
-            format!(
-                "failed to spawn sandbox from template `{}`: {e}",
-                self.template
-            )
-        })
+        Ok(sandbox)
     }
 }
 

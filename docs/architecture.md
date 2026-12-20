@@ -11,10 +11,9 @@ Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and
 ```mermaid
 flowchart TD
   main --> http --> plans --> turns --> runtime
-  http --> oauth --> broker
+  http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
-  runtime --> broker
   oauth --> vendor
   runtime --> vendor
   spaces --> storage --> types
@@ -32,18 +31,30 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
 | `wiki` | Search index, links and renames of wiki notes. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
-| `storage` | The SQLite database, and the rules that change a plan. |
-| `auth`, `broker` | Owner login. Secrets, and the proxy that gives agents access without showing them. |
-| `vendor`, `events` | Install of vendor command-line tools. Live event stream. |
+| `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
+| `auth` | Owner login. |
+| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. Live event stream. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 
 ## The dependency rule
 
 A module uses only the modules after it in this list:
 
-`http plans turns runtime oauth proposals wiki spaces storage auth broker vendor events types`
+`http plans turns runtime oauth proposals wiki spaces storage auth vendor events types`
 
 `scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `plans::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `plans`.
+
+## The sandbox of a turn
+
+`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host.
+
+The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
+
+Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. In a project, never use a command that reads the working files, such as `git status`.
+
+Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
+
+Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. Polvo allows every permission they ask for.
 
 ## Where things go
 
@@ -54,6 +65,7 @@ A module uses only the modules after it in this list:
 | SQL | `storage/sqlite/`, in the file of its subject. Only the wiki search index, a separate file, has its own in `wiki/index.rs`. |
 | A rule about plan steps (ready, retry, cancel, revise) | `storage/plan_rules.rs`, as a plain function with a unit test |
 | A check or change of files in a space | `spaces/` |
+| Something every agent finds in its sandbox | `runtime/crab/environment.rs` |
 | Something that happens before, during or after a turn | `turns.rs` |
 | Setup at startup and command-line flags | `main.rs` |
 | A part of the page | `apps/web/src/domains/<subject>/` |
