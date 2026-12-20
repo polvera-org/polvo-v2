@@ -48,7 +48,7 @@ cp "$AGY_REAL" /opt/polvo/bin/agy
 chmod 755 /opt/polvo/bin/agy
 /opt/polvo/bin/claude --version >/opt/polvo/claude.version
 /opt/polvo/bin/agy --version >/opt/polvo/agy.version || true
-printf 'claude=%s\nacp=%s\nagy=%s\n' "$CLAUDE_CLI_VERSION" "$CLAUDE_ACP_VERSION" "$AGY_VERSION" > /opt/polvo/READY
+printf 'claude=%s\nacp=%s\nagy=%s\n' "${CLAUDE_CLI_VERSION}" "${CLAUDE_ACP_VERSION}" "${AGY_VERSION}" > /opt/polvo/READY
 rm -rf /opt/polvo/tmp /opt/polvo/home
 "#;
 
