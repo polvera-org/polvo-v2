@@ -76,6 +76,14 @@ fn default_harness() -> String {
     "crab".to_string()
 }
 
+pub fn normalize_harness(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "claude" | "claude-code" | "claude_code" => "claude".to_string(),
+        "antigravity" | "agy" | "google" => "antigravity".to_string(),
+        _ => "crab".to_string(),
+    }
+}
+
 pub fn cap_fallbacks(fallbacks: Vec<ModelFallback>) -> Vec<ModelFallback> {
     fallbacks
         .into_iter()
@@ -83,7 +91,7 @@ pub fn cap_fallbacks(fallbacks: Vec<ModelFallback>) -> Vec<ModelFallback> {
         .take(2)
         .map(|mut item| {
             item.model = item.model.trim().to_string();
-            item.harness = crate::runtime::acp::normalize_harness(&item.harness);
+            item.harness = normalize_harness(&item.harness);
             item
         })
         .collect()

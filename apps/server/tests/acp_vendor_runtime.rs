@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use polvo::runtime::acp::{
-    guest_argv, normalize_harness, parse_frame, run_host_command_turn, text_from_update,
-    vendor_model,
+    guest_argv, parse_frame, run_host_command_turn, text_from_update, vendor_model,
 };
+use polvo::spaces::schema::normalize_harness;
 use serde_json::json;
 
 fn fixture(name: &str) -> PathBuf {

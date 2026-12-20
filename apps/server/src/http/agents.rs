@@ -10,8 +10,8 @@ use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
-    AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
-    stage_and_publish_agent,
+    AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, normalize_harness,
+    sha256_hex, stage_and_publish_agent,
 };
 use crate::types::{
     API_VERSION, ApiErrorEnvelope, CreateAgentRequest, RetryPolicy, UpdateAgentRequest,
@@ -124,7 +124,7 @@ fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
         ay.account_alias = v;
     }
     if let Some(v) = req.harness {
-        ay.harness = crate::runtime::acp::normalize_harness(&v);
+        ay.harness = normalize_harness(&v);
     }
     if let Some(v) = req.fallbacks {
         ay.fallbacks = crate::spaces::schema::cap_fallbacks(v);
@@ -207,11 +207,11 @@ pub async fn update_agent_handler(
         Ok(a) => a,
         Err(e) => return map_fs_error(SpaceFsError::InvalidConfig(e.to_string())),
     };
-    let previous_harness = crate::runtime::acp::normalize_harness(&ay.harness);
+    let previous_harness = normalize_harness(&ay.harness);
     let space_ids = req.space_ids.clone();
     apply_agent_yaml_patch(&mut ay, req);
     infer_harness_from_account(&state, &mut ay);
-    if crate::runtime::acp::normalize_harness(&ay.harness) != previous_harness {
+    if normalize_harness(&ay.harness) != previous_harness {
         let _ = state
             .storage
             .clear_agent_native_sessions(&space_id, &agent_id);

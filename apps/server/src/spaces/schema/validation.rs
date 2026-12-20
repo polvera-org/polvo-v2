@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 
 use super::models::{
     AgentYaml, DEFAULT_SPACE_MODEL, LoadedSpace, ProjectYaml, SPACE_SCHEMA_VERSION, SpaceYaml,
-    atomic_write, sha256_hex,
+    atomic_write, normalize_harness, sha256_hex,
 };
 use crate::types::{AgentDetail, DiagnosticItem};
 
@@ -146,7 +146,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 },
                 use_default_model: agent_yaml.use_default_model,
                 account_alias: agent_yaml.account_alias,
-                harness: crate::runtime::acp::normalize_harness(&agent_yaml.harness),
+                harness: normalize_harness(&agent_yaml.harness),
                 fallbacks: agent_yaml.fallbacks,
                 skills: agent_yaml.skills,
                 projects: agent_yaml.projects,

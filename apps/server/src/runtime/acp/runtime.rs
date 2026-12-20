@@ -16,6 +16,7 @@ use super::launch::{agent_harness, guest_argv, vendor_model};
 use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
 use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_turn_files};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::spaces::schema::normalize_harness;
 use crate::types::{RunError, RunOutcome};
 
 #[derive(Clone)]
@@ -55,7 +56,7 @@ impl RoutedRuntime {
 
     fn harness_for(&self, req: &TurnRequest) -> String {
         if let Some(harness) = req.harness_override.as_deref() {
-            return super::normalize_harness(harness);
+            return normalize_harness(harness);
         }
         let Some(svc) = self.live.services() else {
             return "crab".to_string();
@@ -159,7 +160,7 @@ impl AcpRuntime {
             .map(|root| {
                 req.harness_override
                     .as_deref()
-                    .map(super::normalize_harness)
+                    .map(normalize_harness)
                     .unwrap_or_else(|| agent_harness(root, &req.space_id, &req.agent_id))
             })
             .unwrap_or_else(|| "crab".to_string());
