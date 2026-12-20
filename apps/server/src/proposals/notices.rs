@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 
 use crate::storage::Storage;
-use crate::types::{ProposalNotice, ProposalRecord};
+use crate::types::{ProposalNotice, ProposalRecord, ProposalState};
 
 use super::workcopy::{WorkingCopy, files_in};
 
@@ -52,7 +52,8 @@ A steer is feedback for a replacement proposal, not an approval.",
     out
 }
 
-/// What the previous run of this chat could not save, and the drafts in the agent's folder.
+/// What the previous run of this chat could not save, the drafts in the agent's folder, and the
+/// identity changes that wait for the owner.
 pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Option<String>> {
     let chat = storage
         .get_thread_snapshot(&copy.space_id, &copy.thread_id)
@@ -84,6 +85,22 @@ pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Opt
             let more = drafts.len() - MAX_LISTED_DRAFTS;
             out.push_str(&format!("... and {more} more in drafts/\n"));
         }
+    }
+
+    let pending =
+        storage
+            .store()
+            .list_proposals(&copy.space_id, Some(ProposalState::Pending), None)?;
+    for file in pending
+        .iter()
+        .filter(|proposal| proposal.agent_id == copy.agent_id)
+        .flat_map(|proposal| &proposal.files)
+    {
+        out.push_str(&format!(
+            "Your change to {} waits for the owner and is not in /workspace/self. \
+If you edit that file again, your new version replaces this one, so repeat what you want to keep:\n{}\n",
+            file.path, file.diff_text
+        ));
     }
     Ok((!out.is_empty()).then_some(out))
 }

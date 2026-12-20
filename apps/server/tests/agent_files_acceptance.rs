@@ -153,6 +153,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         assert!(prompt().contains("/workspace/self"));
         assert!(prompt().contains("- polvo (you): Polvo"));
         assert!(!prompt().contains("Not saved after"));
+        assert!(!prompt().contains("+Writes reports."));
         assert_eq!(
             last_commit("wiki/fridays.md").unwrap().trim(),
             "[polvo] Update the wiki"
@@ -163,6 +164,8 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         assert_eq!(turn("second").await, ["saved skills/reports"]);
         assert!(prompt().contains("- ideas.txt: "));
         assert!(prompt().contains("- drafts/ideas.txt"));
+        // The agent can only keep a change that still waits for the owner if it sees it.
+        assert!(prompt().contains("+Writes reports."));
         assert_eq!(last_commit("wiki/clone").unwrap(), "");
     });
 
