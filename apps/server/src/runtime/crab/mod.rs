@@ -25,6 +25,7 @@ use tokio::sync::{Mutex, mpsc};
 use crate::events::EventHub;
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
+use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::{SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
@@ -437,7 +438,10 @@ impl CrabRuntime {
                 &req.text,
             );
             match handle.prompt(&prompt) {
-                Ok(_) => session::drain_turn_events(&ctx, &handle, &mut events, sink).await,
+                Ok(_) => {
+                    let output = TurnOutput::new(req, &ctx.provider, &ctx.account_alias, sink);
+                    session::drain_turn_events(&ctx, &handle, &mut events, output).await
+                }
                 Err(err) => session::TurnResult::failed(
                     "engine_stopped",
                     format!("failed to send prompt to session engine: {err}"),
