@@ -21,12 +21,14 @@ pub async fn create_or_open_space_handler(
         if raw_path.as_os_str().is_empty() {
             return Err(ApiError::invalid("invalid_path", "root_path is required"));
         }
-        if !raw_path.join("space.yaml").is_file() {
-            bootstrap_space(raw_path, req.name.as_deref().unwrap_or("New Space"))
-                .map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
-        }
+        std::fs::create_dir_all(raw_path).map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
         let canon =
             std::fs::canonicalize(raw_path).map_err(|e| ApiError::invalid("invalid_path", e))?;
+        refuse_folder_in_a_project(&state, &canon)?;
+        if !canon.join("space.yaml").is_file() {
+            bootstrap_space(&canon, req.name.as_deref().unwrap_or("New Space"))
+                .map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
+        }
         let space = load_and_validate_space(&canon, &"pending".into())
             .map_err(|e| ApiError::fixable("invalid_space", e))?
             .space_yaml;
@@ -54,6 +56,26 @@ pub async fn create_or_open_space_handler(
     })
     .await
     .map(Json)
+}
+
+/// Agents can write everything in a project, and Polvo trusts the Git config of a space.
+fn refuse_folder_in_a_project(state: &AppState, folder: &Path) -> Result<(), ApiError> {
+    for space in state.storage.list_spaces().map_err(ApiError::internal)? {
+        let projects = state
+            .storage
+            .list_project_bindings(&space.id)
+            .map_err(ApiError::internal)?;
+        if let Some(project) = projects.iter().find(|p| folder.starts_with(&p.local_path)) {
+            return Err(ApiError::fixable(
+                "invalid_path",
+                format!(
+                    "This folder is inside the project {}. Choose a folder outside it.",
+                    project.local_path
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub async fn get_space_detail_handler(

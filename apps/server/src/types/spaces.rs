@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::protocol::ThreadInfo;
 use crate::types::{AgentId, SpaceId};
 use serde::{Deserialize, Serialize};
@@ -289,4 +291,14 @@ pub struct ProjectBinding {
     pub alias: String,
     pub local_path: String,
     pub kind: String,
+}
+
+impl ProjectBinding {
+    /// The attached folder. Agents can replace a project inside another one with a link to any
+    /// folder of the host, so a path that no longer leads to itself gives nothing.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let path = PathBuf::from(&self.local_path);
+        let real = path.canonicalize().ok()?;
+        (real == path && path.is_dir()).then_some(path)
+    }
 }

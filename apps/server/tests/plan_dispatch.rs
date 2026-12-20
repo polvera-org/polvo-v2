@@ -439,7 +439,7 @@ steps:
             &fx.space_id,
             "atlas",
             "Atlas",
-            &project.to_string_lossy(),
+            &project.canonicalize().unwrap().to_string_lossy(),
             "ordinary_folder",
         )
         .unwrap();

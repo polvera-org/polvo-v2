@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use http::StatusCode;
 use polvo::runtime::TurnRequest;
 use polvo::spaces::git::{git_run, initialize_ordinary_folder_history, read_git_history};
+use polvo::spaces::schema::bootstrap_space;
 use polvo::types::GitHistoryResponse;
 use polvo::wiki::commit_wiki_changes;
 use serde_json::json;
@@ -76,10 +77,14 @@ fn booby_trap(repo: &Path, program: &Program) {
     program.set(repo, "core.fsmonitor");
 }
 
-async fn attach(fx: &Fixture, dir: &Path) -> (StatusCode, serde_json::Value) {
+async fn attach_as(fx: &Fixture, dir: &Path, alias: &str) -> (StatusCode, serde_json::Value) {
     let uri = format!("/api/v1/spaces/{}/projects", fx.space_id);
-    let body = json!({ "local_path": dir, "alias": "app" });
+    let body = json!({ "local_path": dir, "alias": alias });
     fx.http("POST", &uri, Some(body)).await
+}
+
+async fn attach(fx: &Fixture, dir: &Path) -> (StatusCode, serde_json::Value) {
+    attach_as(fx, dir, "app").await
 }
 
 async fn project_history(fx: &Fixture) -> GitHistoryResponse {
@@ -261,4 +266,75 @@ async fn a_folder_that_holds_a_space_cannot_be_a_project() {
         let (status, body) = attach(&fx, dir).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
+}
+
+/// Agents can write the `.git/config` of a space in a project.
+#[tokio::test]
+async fn a_space_cannot_be_in_a_project() {
+    let fx = Fixture::new(0);
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    attach(&fx, &project).await;
+    let old = project.join("old");
+    bootstrap_space(&old, "Old").unwrap();
+    let link = fx.tmp.path().join("link");
+    std::os::unix::fs::symlink(&project, &link).unwrap();
+
+    for dir in [project.join("new"), old, link.join("new")] {
+        let body = json!({ "root_path": dir });
+        let (status, body) = fx.http("POST", "/api/v1/spaces", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert!(!project.join("new/space.yaml").exists());
+}
+
+#[tokio::test]
+async fn a_link_that_an_agent_left_in_place_of_a_project_is_not_followed() {
+    let fx = Fixture::new(0);
+    let (project, inner) = (fx.tmp.path().join("app"), fx.tmp.path().join("app/inner"));
+    let secret = fx.tmp.path().join("secret");
+    for dir in [&project, &inner, &secret] {
+        repository(dir);
+    }
+    attach(&fx, &project).await;
+    attach_as(&fx, &inner, "inner").await;
+    let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
+    let both = json!({ "projects": ["app", "inner"] });
+    let (status, body) = fx.http("PATCH", &uri, Some(both)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let turn = TurnRequest {
+        space_id: fx.space_id.clone(),
+        agent_id: "polvo".into(),
+        ..Default::default()
+    };
+    let crab = fx.live_runtime();
+    let before = crab.prepare_turn(&turn).await;
+    let files = format!(
+        "/api/v1/spaces/{}/file?root=projects&path=inner/a.txt",
+        fx.space_id
+    );
+    let (_, read) = fx.http("GET", &files, None).await;
+    assert_eq!(read["text"], "two\n", "{read}");
+    let inner_real = inner.canonicalize().unwrap();
+    assert!(before.env.mounts.iter().any(|m| m.host_path == inner_real));
+
+    std::fs::rename(&inner, project.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&secret, &inner).unwrap();
+
+    // A turn that was prepared before the swap.
+    let error = crab.sandbox_spawner(&before.env).await.err().unwrap();
+    assert!(error.to_string().contains("a link replaced"), "{error:#}");
+    // A later turn.
+    let after = crab.prepare_turn(&turn).await;
+    let secret = secret.canonicalize().unwrap();
+    assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
+    assert!(
+        after
+            .env
+            .mounts
+            .iter()
+            .all(|m| !m.guest_path.ends_with("inner"))
+    );
+    let (status, read) = fx.http("GET", &files, None).await;
+    assert_ne!(status, StatusCode::OK, "{read}");
 }

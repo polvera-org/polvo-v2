@@ -115,14 +115,11 @@ pub async fn project_history_handler(
             .into_iter()
             .find(|b| b.project_id == project_id)
             .ok_or_else(|| ApiError::not_found("project_not_found", "Project binding not found"))?;
-        let history = read_git_history(
-            Path::new(&binding.local_path),
-            &space_id,
-            Some(&project_id),
-            &binding.kind,
-            25,
-        )
-        .map_err(|e| ApiError::failed("git_history_failed", e))?;
+        let folder = binding.folder().ok_or_else(|| {
+            ApiError::not_found("project_not_found", "The folder of the project is missing")
+        })?;
+        let history = read_git_history(&folder, &space_id, Some(&project_id), &binding.kind, 25)
+            .map_err(|e| ApiError::failed("git_history_failed", e))?;
         Ok(history)
     })
     .await

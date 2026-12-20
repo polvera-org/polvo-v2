@@ -67,26 +67,22 @@ fn resolve_project_bindings(
     let mut projects = Vec::new();
     for py in projects_yaml {
         if let Some(binding) = bindings.iter().find(|b| b.project_id == py.id) {
-            let p = PathBuf::from(&binding.local_path);
-            let exists = p.is_dir();
-            let hint = if !exists {
-                let h = format!(
-                    "Project '{}' path is missing on this machine; re-attach it in Settings -> Space.",
+            let folder = binding.folder();
+            let hint = folder.is_none().then(|| {
+                format!(
+                    "Project '{}' has no folder on this machine, or a link replaced its folder; attach it again in Settings -> Space.",
                     py.alias
-                );
-                missing_bindings.push(h.clone());
-                Some(h)
-            } else {
-                None
-            };
+                )
+            });
+            missing_bindings.extend(hint.clone());
             projects.push(ProjectBindingInfo {
                 id: py.id.clone(),
                 alias: binding.alias.clone(),
                 description: py.description.clone(),
                 remote_url: py.remote_url.clone(),
-                bound: exists,
+                bound: folder.is_some(),
                 kind: binding.kind.clone(),
-                branch: exists.then(|| current_branch(&p)),
+                branch: folder.map(|folder| current_branch(&folder)),
                 missing_hint: hint,
             });
         } else {

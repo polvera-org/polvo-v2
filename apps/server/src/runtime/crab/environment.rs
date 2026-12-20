@@ -70,14 +70,16 @@ impl TurnEnvironment {
         env
     }
 
+    /// Links on the way to the folder are followed now, and never again when the sandbox starts.
     pub fn mount(
         &mut self,
         host_path: impl Into<PathBuf>,
         guest_path: impl Into<PathBuf>,
         mode: MountMode,
     ) {
+        let host_path = host_path.into();
         self.mounts.push(MountEntry {
-            host_path: host_path.into(),
+            host_path: host_path.canonicalize().unwrap_or(host_path),
             guest_path: guest_path.into(),
             mode,
         });

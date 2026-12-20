@@ -286,6 +286,9 @@ impl CrabRuntime {
         for mount in &env.mounts {
             let path = std::fs::canonicalize(&mount.host_path)
                 .with_context(|| format!("failed to open folder {}", mount.host_path.display()))?;
+            if path != mount.host_path {
+                bail!("a link replaced the folder {}", mount.host_path.display());
+            }
             folders.push(MountRoot {
                 path: path.clone(),
                 max_mode: mount.mode,

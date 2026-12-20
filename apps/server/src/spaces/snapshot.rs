@@ -61,23 +61,15 @@ pub fn build_launch_snapshot(
     let mut missing_bindings = Vec::new();
     let mut projects = Vec::new();
     for proj_ref in &agent.projects {
-        if let Some(host_path) = project_bindings.get(proj_ref) {
-            if host_path.is_dir() {
-                projects.push(ProjectMountSpec {
-                    project_id: proj_ref.clone(),
-                    alias: proj_ref.clone(),
-                    host_path: std::fs::canonicalize(host_path)
-                        .unwrap_or_else(|_| host_path.clone()),
-                });
-            } else {
-                missing_bindings.push(format!(
-                    "Project '{proj_ref}' local path is missing; re-attach it in Settings -> Space."
-                ));
-            }
-        } else {
-            missing_bindings.push(format!(
-                "Project '{proj_ref}' is not bound on this machine; attach its local folder in Settings -> Space."
-            ));
+        match project_bindings.get(proj_ref) {
+            Some(host_path) if host_path.is_dir() => projects.push(ProjectMountSpec {
+                project_id: proj_ref.clone(),
+                alias: proj_ref.clone(),
+                host_path: host_path.clone(),
+            }),
+            _ => missing_bindings.push(format!(
+                "Project '{proj_ref}' has no folder on this machine, or a link replaced its folder; attach it again in Settings -> Space."
+            )),
         }
     }
 
