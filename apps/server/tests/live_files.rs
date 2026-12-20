@@ -72,6 +72,21 @@ async fn pages_hear_when_files_change() {
 }
 
 #[tokio::test]
+async fn pages_hear_changes_in_a_project_attached_after_they_opened() {
+    let fx = Fixture::new(0);
+    let mut stream = open_quiet_stream(&fx).await;
+    let app = add_project(&fx).await;
+    let mut kinds = Vec::new();
+    while let Ok(Some(event)) = stream.next(QUIET).await {
+        kinds.push(event.kind);
+    }
+    assert!(kinds.contains(&"projects.changed".to_string()), "{kinds:?}");
+
+    std::fs::write(app.join("two.md"), "two\n").unwrap();
+    expect_change(&mut stream, "a new file in the new project").await;
+}
+
+#[tokio::test]
 async fn pages_hear_nothing_when_files_are_read_or_hidden() {
     let fx = Fixture::new(0);
     let app = add_project(&fx).await;

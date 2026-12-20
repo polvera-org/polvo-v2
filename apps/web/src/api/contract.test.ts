@@ -24,6 +24,7 @@ const types: Record<string, string> = {
   'event.message.created.json': 'EventEnvelope<MessageCreatedData>',
   'event.message.delta.json': 'EventEnvelope<MessageDeltaData>',
   'event.plans.changed.json': 'EventEnvelope<null>',
+  'event.projects.changed.json': 'EventEnvelope<null>',
   'event.run.finished.json': 'EventEnvelope<RunFinishedData>',
   'event.run.queued.json': 'EventEnvelope<RunQueuedData>',
   'event.run.started.json': 'EventEnvelope<RunStartedData>',

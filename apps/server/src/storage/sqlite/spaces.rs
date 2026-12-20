@@ -8,7 +8,9 @@ use uuid::Uuid;
 use super::{
     Storage, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
 };
-use crate::types::{AgentId, ProjectBinding, SpaceId, SpaceInfo, SpaceRecord, ThreadId};
+use crate::types::{
+    AgentId, EventEnvelope, ProjectBinding, SpaceId, SpaceInfo, SpaceRecord, ThreadId,
+};
 
 impl Storage {
     pub fn upsert_dev_space(
@@ -266,6 +268,8 @@ impl Storage {
                kind = excluded.kind",
             params![space_id, project_id, alias, local_path, kind, now],
         )?;
+        self.hub
+            .publish(EventEnvelope::change(space_id, "projects.changed"));
         Ok(())
     }
 
@@ -300,6 +304,10 @@ impl Storage {
             "DELETE FROM space_projects WHERE space_id = ?1 AND project_id = ?2",
             params![space_id, project_id],
         )?;
+        if deleted > 0 {
+            self.hub
+                .publish(EventEnvelope::change(space_id, "projects.changed"));
+        }
         Ok(deleted > 0)
     }
 }

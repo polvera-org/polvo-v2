@@ -459,6 +459,7 @@ fn contract_v1_examples_deserialize() {
         "event.agent_files.synced.json",
         "event.files.changed.json",
         "event.plans.changed.json",
+        "event.projects.changed.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();
         assert_eq!(ev.v, 1);

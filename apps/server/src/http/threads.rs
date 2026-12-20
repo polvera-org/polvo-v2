@@ -106,24 +106,33 @@ pub(super) async fn events_handler(
     State(state): State<AppState>,
     Path(space_id): Path<SpaceId>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let space = find_space(&state, &space_id)?;
+    let root: PathBuf = find_space(&state, &space_id)?.root_path.into();
     let rx = state.storage.hub.subscribe(&space_id);
-    let mut folders: Vec<PathBuf> = state
-        .storage
-        .project_folders(&space_id)
-        .into_values()
-        .collect();
-    folders.push(space.root_path.into());
-    let files = blocking(move || Ok(FileWatch::start(folders))).await?;
+    let storage = state.storage.clone();
+    let id = space_id.clone();
+    let watch = move || {
+        let mut folders: Vec<PathBuf> = storage.project_folders(&id).into_values().collect();
+        folders.push(root.clone());
+        FileWatch::start(folders)
+    };
+    let files = blocking({
+        let watch = watch.clone();
+        move || Ok(watch())
+    })
+    .await?;
 
     let events = stream::unfold((rx, files), move |(mut rx, mut files)| {
         let files_changed = EventEnvelope::change(&space_id, "files.changed");
+        let watch = watch.clone();
         async move {
             let event = tokio::select! {
                 // A client that fell behind has lost events, so its stream ends and it opens a new one.
                 event = rx.recv() => event.ok()?,
                 () = files.changed() => files_changed,
             };
+            if event.kind == "projects.changed" {
+                files = tokio::task::spawn_blocking(watch).await.ok()?;
+            }
             Some((Event::default().json_data(event), (rx, files)))
         }
     });

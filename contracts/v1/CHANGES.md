@@ -7,6 +7,7 @@
 - Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind.
 - Event `plans.changed`: a plan of the space was started, changed or moved on; load `GET …/plans` again. It has no data and belongs to no thread, so its `cursor` is 0 and its `thread_id` is empty.
 - Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
+- Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
 

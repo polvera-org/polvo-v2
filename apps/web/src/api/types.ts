@@ -246,6 +246,7 @@ export type EventKind =
   | 'agent_files.synced'
   | 'files.changed'
   | 'plans.changed'
+  | 'projects.changed'
   | string
 
 export interface EventEnvelope<T = unknown> {
