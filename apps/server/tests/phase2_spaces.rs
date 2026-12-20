@@ -229,7 +229,7 @@ fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
 
     // Verify user-staged.txt is STILL staged and was NOT swept into Polvo's commit!
     let still_staged = git_run(&repo, &["diff", "--cached", "--name-only"]).unwrap();
-    assert!(still_staged.lines().any(|l| l.trim() == "user-staged.txt"));
+    assert_eq!(still_staged.trim(), "user-staged.txt");
     let last_commit_files = git_run(&repo, &["show", "--pretty=", "--name-only", "HEAD"]).unwrap();
     assert!(last_commit_files.contains("app-doc.md"));
     assert!(!last_commit_files.contains("user-staged.txt"));

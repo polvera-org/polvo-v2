@@ -171,11 +171,12 @@ pub async fn delete_file_handler(
     }
 
     if matches!(query.root.as_str(), "wiki" | "skills" | "agents") {
+        let rel = format!("{}/{}", query.root, query.path);
         let _ = checkpoint_space(
             &root,
             "user",
-            &format!("Delete {}/{}", query.root, query.path),
-            None,
+            &format!("Delete {rel}"),
+            Some(&[rel.as_str()]),
         );
         if query.root == "wiki" {
             let _ = state

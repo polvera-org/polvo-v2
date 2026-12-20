@@ -333,7 +333,13 @@ pub async fn delete_agent_handler(
     }
     crate::spaces::profiles::unlink_deleted_agent(&state.storage, &space_id, &agent_id);
 
-    let _ = checkpoint_space(&root, "user", &format!("Remove agent {agent_id}"), None);
+    let agent_rel = format!("agents/{agent_id}");
+    let _ = checkpoint_space(
+        &root,
+        "user",
+        &format!("Remove agent {agent_id}"),
+        Some(&[agent_rel.as_str()]),
+    );
     (
         StatusCode::OK,
         Json(serde_json::json!({ "v": API_VERSION, "deleted": agent_id })),

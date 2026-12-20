@@ -2,10 +2,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use tracing::warn;
 
 use crate::types::{API_VERSION, GitCommitSummary, GitHistoryResponse};
+
+const GIT_LOCK_RETRIES: usize = 5;
+const GIT_LOCK_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 static REPO_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
 
@@ -22,6 +27,10 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Reads such as `git status` must not take the index lock that a commit needs.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Paths are file names, so `[a].md` must not match `a.md`.
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .args(args)
         .output()
         .with_context(|| format!("failed to spawn git {:?} in {}", args, repo.display()))?;
@@ -172,11 +181,11 @@ pub fn is_git_operation_in_progress(repo: &Path) -> bool {
     .any(|marker| git_dir.join(marker).exists())
 }
 
-/// Serialize a local Git checkpoint.
+/// Commit changes to a repository, one Polvo checkpoint at a time per repository.
 /// - Never creates empty commits (returns `Ok(None)` when clean).
 /// - Pauses cleanly if a merge/rebase is in progress.
-/// - When `paths` is `Some(...)`, commits ONLY those paths using `--only` so unrelated user staging
-///   in an existing Git repository is preserved untouched!
+/// - When `paths` is `Some(...)`, commits only those paths. Other changed or staged files stay as
+///   they are, because the owner or another agent may still be working on them.
 pub fn checkpoint_space(
     repo: &Path,
     actor: &str,
@@ -186,165 +195,76 @@ pub fn checkpoint_space(
     let lock = lock_for_repo(repo);
     let _guard = lock.lock().expect("git repo lock poisoned");
 
+    let message = format!("[{actor}] {purpose}");
+    let result = commit_when_unlocked(repo, &message, paths);
+    if let Err(err) = &result {
+        warn!(repo = %repo.display(), purpose, error = %err, "checkpoint was not saved");
+    }
+    result
+}
+
+/// Other programs, such as the owner's editor, hold Git's own lock files for short moments.
+/// Wait for them, and never delete a lock that Polvo did not create.
+fn commit_when_unlocked(
+    repo: &Path,
+    message: &str,
+    paths: Option<&[&str]>,
+) -> Result<Option<String>> {
+    for _ in 0..GIT_LOCK_RETRIES {
+        match commit_changes(repo, message, paths) {
+            Err(err) if err.to_string().contains(".lock") => {
+                std::thread::sleep(GIT_LOCK_RETRY_DELAY);
+            }
+            result => return result,
+        }
+    }
+    commit_changes(repo, message, paths)
+}
+
+fn commit_changes(repo: &Path, message: &str, paths: Option<&[&str]>) -> Result<Option<String>> {
     if is_git_operation_in_progress(repo) {
         bail!("git merge or rebase in progress; automatic checkpoints are paused");
     }
 
-    let message = format!("[{actor}] {purpose}");
-
-    match paths {
-        Some(path_list) if !path_list.is_empty() => {
-            // Check whether any of the specified paths have working-tree changes
-            let mut status_args = vec!["status", "--porcelain", "--"];
-            status_args.extend_from_slice(path_list);
-            let status = git_run(repo, &status_args)?;
-            if status.trim().is_empty() {
-                return Ok(None);
-            }
-
-            // Use `git commit --only -- <paths>` if all paths are already tracked, or stage only
-            // untracked files from `path_list` via a temporary index? Better: check if there are
-            // unrelated staged changes. If not, normal add + commit; if there ARE unrelated staged
-            // changes, use GIT_INDEX_FILE copy or `git commit --only` after `git add -N` so the
-            // user's existing staging area is NEVER swept into the commit!
-            let staged_other = has_unrelated_staged_changes(repo, path_list);
-            if staged_other {
-                // Use an isolated temporary index seeded from HEAD so unrelated user staging is untouched
-                let tmp_index = repo.join(format!(
-                    ".git/.polvo-index-{}",
-                    uuid::Uuid::new_v4().simple()
-                ));
-                let commit_res = (|| -> Result<String> {
-                    // Seed temp index from HEAD (if HEAD exists)
-                    let mut read_tree = Command::new("git");
-                    read_tree
-                        .current_dir(repo)
-                        .env("GIT_TERMINAL_PROMPT", "0")
-                        .env("GIT_INDEX_FILE", &tmp_index)
-                        .args(["read-tree", "HEAD"]);
-                    let _ = read_tree.output();
-
-                    // Add ONLY target paths into temp index
-                    let mut add_cmd = Command::new("git");
-                    add_cmd
-                        .current_dir(repo)
-                        .env("GIT_TERMINAL_PROMPT", "0")
-                        .env("GIT_INDEX_FILE", &tmp_index)
-                        .arg("add")
-                        .arg("--");
-                    for p in path_list {
-                        add_cmd.arg(p);
-                    }
-                    let add_out = add_cmd.output()?;
-                    if !add_out.status.success() {
-                        bail!(
-                            "git add (isolated index) failed: {}",
-                            String::from_utf8_lossy(&add_out.stderr)
-                        );
-                    }
-
-                    // Write tree and commit-tree
-                    let tree_out = Command::new("git")
-                        .current_dir(repo)
-                        .env("GIT_TERMINAL_PROMPT", "0")
-                        .env("GIT_INDEX_FILE", &tmp_index)
-                        .args(["write-tree"])
-                        .output()?;
-                    if !tree_out.status.success() {
-                        bail!("git write-tree failed");
-                    }
-                    let tree_sha = String::from_utf8_lossy(&tree_out.stdout).trim().to_string();
-
-                    let head_sha = git_run(repo, &["rev-parse", "HEAD"])
-                        .ok()
-                        .map(|s| s.trim().to_string());
-                    let mut ct = Command::new("git");
-                    ct.current_dir(repo)
-                        .env("GIT_TERMINAL_PROMPT", "0")
-                        .env("GIT_AUTHOR_NAME", "Polvo")
-                        .env("GIT_AUTHOR_EMAIL", "polvo@local")
-                        .env("GIT_COMMITTER_NAME", "Polvo")
-                        .env("GIT_COMMITTER_EMAIL", "polvo@local")
-                        .arg("commit-tree")
-                        .arg(&tree_sha);
-                    if let Some(parent) = &head_sha {
-                        ct.arg("-p").arg(parent);
-                    }
-                    ct.arg("-m").arg(&message);
-                    let ct_out = ct.output()?;
-                    if !ct_out.status.success() {
-                        bail!("git commit-tree failed");
-                    }
-                    let new_sha = String::from_utf8_lossy(&ct_out.stdout).trim().to_string();
-
-                    // Advance HEAD ref without touching the user's real index!
-                    git_run(repo, &["update-ref", "HEAD", &new_sha])?;
-                    Ok(new_sha)
-                })();
-                let _ = std::fs::remove_file(&tmp_index);
-                return Ok(Some(commit_res?));
-            }
-
-            let mut add_args = vec!["add", "--"];
-            add_args.extend_from_slice(path_list);
-            git_run(repo, &add_args)?;
-
-            let diff_cached = git_run(repo, &["diff", "--cached", "--name-only"])?;
-            if diff_cached.trim().is_empty() {
-                return Ok(None);
-            }
-
-            git_run(
-                repo,
-                &[
-                    "-c",
-                    "user.name=Polvo",
-                    "-c",
-                    "user.email=polvo@local",
-                    "commit",
-                    "-m",
-                    &message,
-                ],
-            )?;
-        }
-        _ => {
-            git_run(repo, &["add", "-A"])?;
-            let diff_cached = git_run(repo, &["diff", "--cached", "--name-only"])?;
-            if diff_cached.trim().is_empty() {
-                return Ok(None);
-            }
-            git_run(
-                repo,
-                &[
-                    "-c",
-                    "user.name=Polvo",
-                    "-c",
-                    "user.email=polvo@local",
-                    "commit",
-                    "-m",
-                    &message,
-                ],
-            )?;
+    // `git add` rejects the whole list if one path is missing and was never tracked.
+    let mut changed = Vec::new();
+    for path in paths.unwrap_or(&["."]) {
+        let status = git_run(repo, &["status", "--porcelain", "--", path])?;
+        if !status.trim().is_empty() {
+            changed.push(*path);
         }
     }
+    if changed.is_empty() {
+        return Ok(None);
+    }
 
+    git_run(repo, &[&["add", "--"], changed.as_slice()].concat())?;
+    let staged = git_run(
+        repo,
+        &[
+            &["diff", "--cached", "--name-only", "--"],
+            changed.as_slice(),
+        ]
+        .concat(),
+    )?;
+    if staged.trim().is_empty() {
+        return Ok(None);
+    }
+
+    let commit = [
+        "-c",
+        "user.name=Polvo",
+        "-c",
+        "user.email=polvo@local",
+        "commit",
+        "--only",
+        "-m",
+        message,
+        "--",
+    ];
+    git_run(repo, &[&commit, changed.as_slice()].concat())?;
     let sha = git_run(repo, &["rev-parse", "HEAD"])?.trim().to_string();
     Ok(Some(sha))
-}
-
-fn has_unrelated_staged_changes(repo: &Path, target_paths: &[&str]) -> bool {
-    let Ok(staged) = git_run(repo, &["diff", "--cached", "--name-only"]) else {
-        return false;
-    };
-    for line in staged.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let is_target = target_paths
-            .iter()
-            .any(|tp| line == *tp || line.starts_with(&format!("{tp}/")));
-        if !is_target {
-            return true;
-        }
-    }
-    false
 }
 
 /// Strip any embedded credentials from a remote URL before storing in portable `projects/<id>.yaml`.

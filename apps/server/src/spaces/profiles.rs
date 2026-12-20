@@ -302,11 +302,12 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    let agent_rel = format!("agents/{}", link.agent_id);
     let _ = checkpoint_space(
         &root,
         "user",
         &format!("Remove shared agent {}", link.agent_id),
-        None,
+        Some(&[agent_rel.as_str()]),
     );
     Ok(())
 }
