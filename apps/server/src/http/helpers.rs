@@ -42,6 +42,15 @@ impl FromRequestParts<AppState> for Space {
     }
 }
 
+/// Runs git and file work on a thread that may wait, so other requests do not wait with it.
+pub(super) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(ApiError::internal)?
+}
+
 pub(super) fn find_space(state: &AppState, space_id: &str) -> Result<SpaceRecord, ApiError> {
     state
         .storage

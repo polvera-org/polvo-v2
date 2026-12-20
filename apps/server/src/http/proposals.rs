@@ -1,12 +1,11 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
+use tokio::runtime::Handle;
 
-use crate::http::helpers::Space;
+use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::proposals::{
-    ApplyError, apply_proposal, record_proposal_resolved, reject_proposal, steer_proposal,
-};
+use crate::proposals::{apply_proposal, record_proposal_resolved, reject_proposal, steer_proposal};
 use crate::types::{
     API_VERSION, ProposalDecisionResponse, ProposalListResponse, ProposalRecord, ProposalState,
     SteerProposalRequest,
@@ -59,8 +58,12 @@ pub async fn apply_proposal_handler(
     space: Space,
     Path((_, proposal_id)): Path<(String, String)>,
 ) -> ApiResult<ProposalDecisionResponse> {
-    let decided = apply_proposal(&state.storage, &space.id, &space.root, &proposal_id);
-    decision_response(&state, decided).await
+    // The event belongs to the decision, so it is sent even when the caller hangs up.
+    blocking(move || {
+        let decided = apply_proposal(&state.storage, &space.id, &space.root, &proposal_id)?;
+        Handle::current().block_on(decision_response(&state, decided))
+    })
+    .await
 }
 
 pub async fn reject_proposal_handler(
@@ -68,7 +71,7 @@ pub async fn reject_proposal_handler(
     space: Space,
     Path((_, proposal_id)): Path<(String, String)>,
 ) -> ApiResult<ProposalDecisionResponse> {
-    let decided = reject_proposal(&state.storage, &space.id, &proposal_id);
+    let decided = reject_proposal(&state.storage, &space.id, &proposal_id)?;
     decision_response(&state, decided).await
 }
 
@@ -78,15 +81,14 @@ pub async fn steer_proposal_handler(
     Path((_, proposal_id)): Path<(String, String)>,
     Json(req): Json<SteerProposalRequest>,
 ) -> ApiResult<ProposalDecisionResponse> {
-    let decided = steer_proposal(&state.storage, &space.id, &proposal_id, &req.feedback);
+    let decided = steer_proposal(&state.storage, &space.id, &proposal_id, &req.feedback)?;
     decision_response(&state, decided).await
 }
 
 async fn decision_response(
     state: &AppState,
-    decided: Result<(ProposalRecord, bool), ApplyError>,
+    (proposal, idempotent): (ProposalRecord, bool),
 ) -> ApiResult<ProposalDecisionResponse> {
-    let (proposal, idempotent) = decided?;
     if !idempotent
         && let Ok(Some(env)) =
             record_proposal_resolved(&state.storage, &proposal, proposal.state.as_str())

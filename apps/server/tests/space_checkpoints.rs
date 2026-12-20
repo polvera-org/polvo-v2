@@ -2,12 +2,14 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, mpsc};
 use std::time::Duration;
 
 use http::StatusCode;
 use polvo::spaces::git::{checkpoint_space, git_run, read_git_history};
+use polvo::spaces::lock::lock_agent_files;
 use polvo::spaces::schema::bootstrap_space;
+use serde_json::json;
 use support::Fixture;
 use tempfile::TempDir;
 
@@ -200,4 +202,33 @@ async fn deleting_an_agent_leaves_other_uncommitted_files_out() {
         "{committed:?}"
     );
     assert_eq!(status(repo), "?? wiki/unfinished.md\n");
+}
+
+#[tokio::test]
+async fn other_requests_do_not_wait_for_a_file_save() {
+    let fx = Fixture::new(0);
+    let (locked, wait_for_lock) = mpsc::channel();
+    let (release, wait_for_release) = mpsc::channel();
+    let space_dir = fx.space_dir.clone();
+    let holder = std::thread::spawn(move || {
+        let _guard = lock_agent_files(&space_dir);
+        locked.send(()).unwrap();
+        wait_for_release.recv_timeout(Duration::from_secs(5))
+    });
+    wait_for_lock.recv().unwrap();
+
+    let uri = format!("/api/v1/spaces/{}/file", fx.space_id);
+    let body = json!({ "root": "wiki", "path": "held.md", "text": "x" });
+    let (saved, listed) = tokio::join!(fx.http("POST", &uri, Some(body)), async {
+        let listed = fx.http("GET", "/api/v1/spaces", None).await;
+        let _ = release.send(());
+        listed
+    });
+
+    assert_eq!(saved.0, StatusCode::OK);
+    assert_eq!(listed.0, StatusCode::OK);
+    assert!(
+        holder.join().unwrap().is_ok(),
+        "the list waited for the save"
+    );
 }

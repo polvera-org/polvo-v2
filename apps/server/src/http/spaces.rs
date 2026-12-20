@@ -3,7 +3,7 @@ use std::path::Path;
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 
-use crate::http::helpers::{Space, build_space_detail, find_space};
+use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::{checkpoint_space, read_git_history};
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
@@ -16,47 +16,53 @@ pub async fn create_or_open_space_handler(
     State(state): State<AppState>,
     Json(req): Json<CreateOrOpenSpaceRequest>,
 ) -> ApiResult<SpaceDetailResponse> {
-    let raw_path = Path::new(req.root_path.trim());
-    if raw_path.as_os_str().is_empty() {
-        return Err(ApiError::invalid("invalid_path", "root_path is required"));
-    }
-    if !raw_path.join("space.yaml").is_file() {
-        bootstrap_space(raw_path, req.name.as_deref().unwrap_or("New Space"))
-            .map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
-    }
-    let canon =
-        std::fs::canonicalize(raw_path).map_err(|e| ApiError::invalid("invalid_path", e))?;
-    let space = load_and_validate_space(&canon, "pending")
-        .map_err(|e| ApiError::fixable("invalid_space", e))?
-        .space_yaml;
+    blocking(move || {
+        let raw_path = Path::new(req.root_path.trim());
+        if raw_path.as_os_str().is_empty() {
+            return Err(ApiError::invalid("invalid_path", "root_path is required"));
+        }
+        if !raw_path.join("space.yaml").is_file() {
+            bootstrap_space(raw_path, req.name.as_deref().unwrap_or("New Space"))
+                .map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
+        }
+        let canon =
+            std::fs::canonicalize(raw_path).map_err(|e| ApiError::invalid("invalid_path", e))?;
+        let space = load_and_validate_space(&canon, "pending")
+            .map_err(|e| ApiError::fixable("invalid_space", e))?
+            .space_yaml;
 
-    let (rec, is_clone) = state
-        .storage
-        .register_or_open_space(
-            &canon.to_string_lossy(),
-            &space.id,
-            &space.title,
-            &space.main_agent,
-            &space.default_model,
-        )
-        .map_err(ApiError::internal)?;
-    if state
-        .storage
-        .list_threads(&rec.id)
-        .is_ok_and(|threads| threads.is_empty())
-    {
-        let _ = state
+        let (rec, is_clone) = state
             .storage
-            .create_thread(&rec.id, &space.main_agent, "Main");
-    }
-    build_space_detail(&state, &rec.id, &canon, is_clone).map(Json)
+            .register_or_open_space(
+                &canon.to_string_lossy(),
+                &space.id,
+                &space.title,
+                &space.main_agent,
+                &space.default_model,
+            )
+            .map_err(ApiError::internal)?;
+        if state
+            .storage
+            .list_threads(&rec.id)
+            .is_ok_and(|threads| threads.is_empty())
+        {
+            let _ = state
+                .storage
+                .create_thread(&rec.id, &space.main_agent, "Main");
+        }
+        build_space_detail(&state, &rec.id, &canon, is_clone)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn get_space_detail_handler(
     State(state): State<AppState>,
     space: Space,
 ) -> ApiResult<SpaceDetailResponse> {
-    build_space_detail(&state, &space.id, &space.root, space.is_clone).map(Json)
+    blocking(move || build_space_detail(&state, &space.id, &space.root, space.is_clone))
+        .await
+        .map(Json)
 }
 
 pub async fn update_space_handler(
@@ -64,26 +70,30 @@ pub async fn update_space_handler(
     space: Space,
     Json(req): Json<UpdateSpaceRequest>,
 ) -> ApiResult<SpaceDetailResponse> {
-    let yaml = update_space_yaml(
-        &space.root,
-        req.name.as_deref(),
-        req.default_model.as_deref(),
-        req.main_agent_id.as_deref(),
-    )
-    .map_err(|e| ApiError::fixable("invalid_space_update", e))?;
-    let _ = state.storage.update_space_meta(
-        &space.id,
-        &yaml.title,
-        &yaml.main_agent,
-        &yaml.default_model,
-    );
-    let _ = checkpoint_space(
-        &space.root,
-        "user",
-        "Update space settings",
-        Some(&["space.yaml"]),
-    );
-    build_space_detail(&state, &space.id, &space.root, false).map(Json)
+    blocking(move || {
+        let yaml = update_space_yaml(
+            &space.root,
+            req.name.as_deref(),
+            req.default_model.as_deref(),
+            req.main_agent_id.as_deref(),
+        )
+        .map_err(|e| ApiError::fixable("invalid_space_update", e))?;
+        let _ = state.storage.update_space_meta(
+            &space.id,
+            &yaml.title,
+            &yaml.main_agent,
+            &yaml.default_model,
+        );
+        let _ = checkpoint_space(
+            &space.root,
+            "user",
+            "Update space settings",
+            Some(&["space.yaml"]),
+        );
+        build_space_detail(&state, &space.id, &space.root, false)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn create_thread_handler(
@@ -101,7 +111,11 @@ pub async fn create_thread_handler(
 }
 
 pub async fn space_history_handler(space: Space) -> ApiResult<GitHistoryResponse> {
-    let history = read_git_history(&space.root, &space.id, None, "space", 25)
-        .map_err(|e| ApiError::failed("git_history_failed", e))?;
-    Ok(Json(history))
+    blocking(move || {
+        let history = read_git_history(&space.root, &space.id, None, "space", 25)
+            .map_err(|e| ApiError::failed("git_history_failed", e))?;
+        Ok(history)
+    })
+    .await
+    .map(Json)
 }

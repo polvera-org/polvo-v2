@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use serde_json::{Value, json};
 
-use crate::http::helpers::Space;
+use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::fs::SpaceFsError;
@@ -22,30 +22,34 @@ pub async fn create_agent_handler(
     space: Space,
     Json(req): Json<CreateAgentRequest>,
 ) -> ApiResult<AgentDetail> {
-    let _guard = lock_agent_files(&space.root);
-    let agent = stage_and_publish_agent(&space.root, &space.id, &req)
-        .map_err(|e| ApiError::fixable("create_agent_failed", e))?;
+    blocking(move || {
+        let _guard = lock_agent_files(&space.root);
+        let agent = stage_and_publish_agent(&space.root, &space.id, &req)
+            .map_err(|e| ApiError::fixable("create_agent_failed", e))?;
 
-    let _ = state
-        .storage
-        .sync_space_agents(&space.id, &[(agent.id.clone(), agent.name.clone())]);
-    let main_id = load_and_validate_space(&space.root, &space.id)
-        .map(|loaded| loaded.space_yaml.main_agent)
-        .unwrap_or_else(|_| "polvo".to_string());
-    let _ = record_main_delegation(&space.root, &main_id, &agent.id);
-    let agent_rel = format!("agents/{}", agent.id);
-    let main_yaml = format!("agents/{main_id}/agent.yaml");
-    let _ = checkpoint_space(
-        &space.root,
-        "user",
-        &format!("Add agent {}", agent.name),
-        Some(&[agent_rel.as_str(), main_yaml.as_str()]),
-    );
+        let _ = state
+            .storage
+            .sync_space_agents(&space.id, &[(agent.id.clone(), agent.name.clone())]);
+        let main_id = load_and_validate_space(&space.root, &space.id)
+            .map(|loaded| loaded.space_yaml.main_agent)
+            .unwrap_or_else(|_| "polvo".to_string());
+        let _ = record_main_delegation(&space.root, &main_id, &agent.id);
+        let agent_rel = format!("agents/{}", agent.id);
+        let main_yaml = format!("agents/{main_id}/agent.yaml");
+        let _ = checkpoint_space(
+            &space.root,
+            "user",
+            &format!("Add agent {}", agent.name),
+            Some(&[agent_rel.as_str(), main_yaml.as_str()]),
+        );
 
-    let saved = load_and_validate_space(&space.root, &space.id)
-        .ok()
-        .and_then(|loaded| loaded.agents.into_iter().find(|a| a.id == agent.id));
-    Ok(Json(saved.unwrap_or(agent)))
+        let saved = load_and_validate_space(&space.root, &space.id)
+            .ok()
+            .and_then(|loaded| loaded.agents.into_iter().find(|a| a.id == agent.id));
+        Ok(saved.unwrap_or(agent))
+    })
+    .await
+    .map(Json)
 }
 
 fn harness_for_provider(provider: &str) -> String {
@@ -124,53 +128,57 @@ pub async fn update_agent_handler(
     AxumPath((_, agent_id)): AxumPath<(String, String)>,
     Json(req): Json<UpdateAgentRequest>,
 ) -> ApiResult<AgentDetail> {
-    let agent_dir = space.root.join("agents").join(&agent_id);
-    let yaml_path = agent_dir.join("agent.yaml");
-    if !yaml_path.is_file() {
-        return Err(ApiError::not_found(
-            "agent_not_found",
-            "Agent not found in space",
-        ));
-    }
+    blocking(move || {
+        let agent_dir = space.root.join("agents").join(&agent_id);
+        let yaml_path = agent_dir.join("agent.yaml");
+        if !yaml_path.is_file() {
+            return Err(ApiError::not_found(
+                "agent_not_found",
+                "Agent not found in space",
+            ));
+        }
 
-    let guard = lock_agent_files(&space.root);
-    let yaml_bytes = std::fs::read(&yaml_path)?;
-    check_revision(req.expected_yaml_revision.as_deref(), &yaml_bytes)?;
-    if let Some(new_soul) = &req.soul {
-        let soul_path = agent_dir.join("SOUL.md");
-        let current_soul = std::fs::read(&soul_path).unwrap_or_default();
-        check_revision(req.expected_soul_revision.as_deref(), &current_soul)?;
-        atomic_write(&soul_path, new_soul.as_bytes())?;
-    }
+        let guard = lock_agent_files(&space.root);
+        let yaml_bytes = std::fs::read(&yaml_path)?;
+        check_revision(req.expected_yaml_revision.as_deref(), &yaml_bytes)?;
+        if let Some(new_soul) = &req.soul {
+            let soul_path = agent_dir.join("SOUL.md");
+            let current_soul = std::fs::read(&soul_path).unwrap_or_default();
+            check_revision(req.expected_soul_revision.as_deref(), &current_soul)?;
+            atomic_write(&soul_path, new_soul.as_bytes())?;
+        }
 
-    let invalid_config = |e: serde_yaml::Error| SpaceFsError::InvalidConfig(e.to_string());
-    let mut ay: AgentYaml = serde_yaml::from_slice(&yaml_bytes).map_err(invalid_config)?;
-    let previous_harness = normalize_harness(&ay.harness);
-    let space_ids = req.space_ids.clone();
-    apply_agent_yaml_patch(&mut ay, req);
-    infer_harness_from_account(&state, &mut ay);
-    if normalize_harness(&ay.harness) != previous_harness {
-        let _ = state
-            .storage
-            .clear_agent_native_sessions(&space.id, &agent_id);
-    }
-    let yaml = serde_yaml::to_string(&ay).map_err(invalid_config)?;
-    atomic_write(&yaml_path, yaml.as_bytes())?;
-    let _ = checkpoint_space(
-        &space.root,
-        "user",
-        &format!("Update agent {}", ay.name),
-        Some(&[format!("agents/{agent_id}").as_str()]),
-    );
-    load_and_validate_space(&space.root, &space.id).map_err(ApiError::internal)?;
-    // A shared profile writes to other spaces and takes their locks.
-    drop(guard);
+        let invalid_config = |e: serde_yaml::Error| SpaceFsError::InvalidConfig(e.to_string());
+        let mut ay: AgentYaml = serde_yaml::from_slice(&yaml_bytes).map_err(invalid_config)?;
+        let previous_harness = normalize_harness(&ay.harness);
+        let space_ids = req.space_ids.clone();
+        apply_agent_yaml_patch(&mut ay, req);
+        infer_harness_from_account(&state, &mut ay);
+        if normalize_harness(&ay.harness) != previous_harness {
+            let _ = state
+                .storage
+                .clear_agent_native_sessions(&space.id, &agent_id);
+        }
+        let yaml = serde_yaml::to_string(&ay).map_err(invalid_config)?;
+        atomic_write(&yaml_path, yaml.as_bytes())?;
+        let _ = checkpoint_space(
+            &space.root,
+            "user",
+            &format!("Update agent {}", ay.name),
+            Some(&[format!("agents/{agent_id}").as_str()]),
+        );
+        load_and_validate_space(&space.root, &space.id).map_err(ApiError::internal)?;
+        // A shared profile writes to other spaces and takes their locks.
+        drop(guard);
 
-    if let Some(ids) = space_ids {
-        apply_space_access(&state.storage, &space.id, &agent_id, &ids)?;
-    }
-    propagate_identity(&state.storage, &space.id, &agent_id)?;
-    agent_detail(&state, &space, &agent_id).map(Json)
+        if let Some(ids) = space_ids {
+            apply_space_access(&state.storage, &space.id, &agent_id, &ids)?;
+        }
+        propagate_identity(&state.storage, &space.id, &agent_id)?;
+        agent_detail(&state, &space, &agent_id)
+    })
+    .await
+    .map(Json)
 }
 
 fn check_revision(expected: Option<&str>, current: &[u8]) -> Result<(), SpaceFsError> {
@@ -200,14 +208,18 @@ pub async fn delete_agent_handler(
     space: Space,
     AxumPath((_, agent_id)): AxumPath<(String, String)>,
 ) -> ApiResult<Value> {
-    let _guard = lock_agent_files(&space.root);
-    delete_agent_dir(&space.root, &agent_id)?;
-    unlink_deleted_agent(&state.storage, &space.id, &agent_id);
-    let _ = checkpoint_space(
-        &space.root,
-        "user",
-        &format!("Remove agent {agent_id}"),
-        Some(&[format!("agents/{agent_id}").as_str()]),
-    );
-    Ok(Json(json!({ "v": API_VERSION, "deleted": agent_id })))
+    blocking(move || {
+        let _guard = lock_agent_files(&space.root);
+        delete_agent_dir(&space.root, &agent_id)?;
+        unlink_deleted_agent(&state.storage, &space.id, &agent_id);
+        let _ = checkpoint_space(
+            &space.root,
+            "user",
+            &format!("Remove agent {agent_id}"),
+            Some(&[format!("agents/{agent_id}").as_str()]),
+        );
+        Ok(json!({ "v": API_VERSION, "deleted": agent_id }))
+    })
+    .await
+    .map(Json)
 }

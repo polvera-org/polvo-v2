@@ -131,19 +131,28 @@ async fn call_tool(
     let Some(grant) = bridge.lookup(&handle).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let outcome = execute_scoped_tool_with(
-        &grant.turn.space_id,
-        &grant.space_root,
-        &grant.turn.agent_id,
-        &bridge.wiki_index,
-        &body.name,
-        &body.arguments,
-        ScopedToolExtras {
-            storage: Some(&bridge.storage),
-            thread_id: Some(&grant.turn.thread_id),
-            run_id: Some(&grant.turn.run_id),
-            plans: grant.turn.plans.as_ref(),
-        },
-    );
-    Json(json!({ "is_error": outcome.is_error, "output": outcome.output })).into_response()
+    // A tool may commit to the space repo.
+    let outcome = tokio::task::spawn_blocking(move || {
+        execute_scoped_tool_with(
+            &grant.turn.space_id,
+            &grant.space_root,
+            &grant.turn.agent_id,
+            &bridge.wiki_index,
+            &body.name,
+            &body.arguments,
+            ScopedToolExtras {
+                storage: Some(&bridge.storage),
+                thread_id: Some(&grant.turn.thread_id),
+                run_id: Some(&grant.turn.run_id),
+                plans: grant.turn.plans.as_ref(),
+            },
+        )
+    })
+    .await;
+    match outcome {
+        Ok(outcome) => {
+            Json(json!({ "is_error": outcome.is_error, "output": outcome.output })).into_response()
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }

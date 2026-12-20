@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::extract::State;
 
-use crate::http::AppState;
+use crate::http::helpers::blocking;
+use crate::http::{ApiResult, AppState};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
 
-pub(super) async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
+pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<HealthResponse> {
     let data_dir = if state.data_dir_writable {
         Prerequisite {
             status: PrereqStatus::Ok,
@@ -22,10 +23,11 @@ pub(super) async fn health_handler(State(state): State<AppState>) -> Json<Health
         .list_provider_accounts()
         .map(|a| !a.is_empty())
         .unwrap_or(false);
+    let runtime_mode = state.runtime_mode.clone();
     let (docker, template, crabd, provider_key) =
-        probe_runtime_prerequisites(&state.runtime_mode, has_db_provider);
+        blocking(move || Ok(probe_runtime_prerequisites(&runtime_mode, has_db_provider))).await?;
 
-    Json(HealthResponse {
+    Ok(Json(HealthResponse {
         v: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
         runtime_mode: state.runtime_mode.clone(),
@@ -36,7 +38,7 @@ pub(super) async fn health_handler(State(state): State<AppState>) -> Json<Health
             provider_key,
             data_dir,
         },
-    })
+    }))
 }
 
 fn probe_runtime_prerequisites(

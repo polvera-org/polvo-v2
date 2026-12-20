@@ -3,7 +3,7 @@ use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::http::helpers::Space;
+use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::checkpoint_space;
 use crate::types::API_VERSION;
@@ -68,14 +68,16 @@ pub async fn wiki_rename_apply_handler(
     space: Space,
     Json(req): Json<WikiRenameRequest>,
 ) -> ApiResult<Value> {
-    let bindings = state.storage.project_folders(&space.id);
-    let paths = apply_wiki_rename(&space.id, &space.root, &bindings, &req.from, &req.to)?;
-    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let _ = checkpoint_space(&space.root, "user", "Rename wiki note", Some(&refs));
-    let _ = state
-        .wiki_index
-        .reindex_space(&space.id, &space.root.join("wiki"));
-    Ok(Json(
-        json!({ "v": API_VERSION, "space_id": space.id, "paths": paths }),
-    ))
+    blocking(move || {
+        let bindings = state.storage.project_folders(&space.id);
+        let paths = apply_wiki_rename(&space.id, &space.root, &bindings, &req.from, &req.to)?;
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let _ = checkpoint_space(&space.root, "user", "Rename wiki note", Some(&refs));
+        let _ = state
+            .wiki_index
+            .reindex_space(&space.id, &space.root.join("wiki"));
+        Ok(json!({ "v": API_VERSION, "space_id": space.id, "paths": paths }))
+    })
+    .await
+    .map(Json)
 }

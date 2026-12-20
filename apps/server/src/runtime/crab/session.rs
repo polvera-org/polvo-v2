@@ -17,6 +17,7 @@ use crate::wiki::WikiIndexManager;
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
 pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
+#[derive(Clone)]
 pub struct TurnExecutionContext {
     pub space_id: String,
     pub agent_id: String,
@@ -274,6 +275,30 @@ async fn handle_event(
     None
 }
 
+fn run_caller_tool(ctx: &TurnExecutionContext, name: &str, input: &Value) -> (Value, bool) {
+    let (Some(space_root), Some(wiki_index)) = (&ctx.space_root, &ctx.wiki_index) else {
+        return (
+            json!({ "ok": false, "output": "Scoped workspace tools require a Git space." }),
+            true,
+        );
+    };
+    let res = execute_scoped_tool_with(
+        &ctx.space_id,
+        space_root,
+        &ctx.agent_id,
+        wiki_index,
+        name,
+        input,
+        ScopedToolExtras {
+            storage: ctx.storage.as_ref(),
+            thread_id: Some(&ctx.thread_id),
+            run_id: Some(&ctx.run_id),
+            plans: ctx.plans.as_ref(),
+        },
+    );
+    (res.output, res.is_error)
+}
+
 async fn dispatch_caller_tool(
     ctx: &TurnExecutionContext,
     handle: &EngineHandle,
@@ -291,29 +316,12 @@ async fn dispatch_caller_tool(
         })
         .await;
 
-    let (output, is_error) = match (&ctx.space_root, &ctx.wiki_index) {
-        (Some(space_root), Some(wiki_index)) => {
-            let res = execute_scoped_tool_with(
-                &ctx.space_id,
-                space_root,
-                &ctx.agent_id,
-                wiki_index,
-                name,
-                input,
-                ScopedToolExtras {
-                    storage: ctx.storage.as_ref(),
-                    thread_id: Some(&ctx.thread_id),
-                    run_id: Some(&ctx.run_id),
-                    plans: ctx.plans.as_ref(),
-                },
-            );
-            (res.output, res.is_error)
-        }
-        _ => (
-            json!({ "ok": false, "output": "Scoped workspace tools require a Git space." }),
-            true,
-        ),
-    };
+    // A tool may commit to the space repo.
+    let (tool_ctx, name, input) = (ctx.clone(), name.to_string(), input.clone());
+    let (output, is_error) =
+        tokio::task::spawn_blocking(move || run_caller_tool(&tool_ctx, &name, &input))
+            .await
+            .unwrap_or_else(|err| (json!({ "ok": false, "output": err.to_string() }), true));
 
     let _ = handle.submit_tool_result(id, output.clone(), is_error);
     let _ = sink

@@ -107,7 +107,7 @@ pub async fn prepare_space_turn(
         out.system_prompt.push_str(&notices);
     }
     mount_snapshot_dirs(&mut out, &snap);
-    stage_self_working_copy(&mut out, svc, req, &root);
+    stage_self_working_copy(&mut out, svc, req, &root).await;
 
     mint_assigned_broker_handles(
         svc,
@@ -181,20 +181,27 @@ fn mount_snapshot_dirs(
     }
 }
 
-fn stage_self_working_copy(
+async fn stage_self_working_copy(
     out: &mut PreparedSpaceTurn,
     svc: &CrabRuntimeServices,
     req: &TurnRequest,
     root: &std::path::Path,
 ) {
-    match stage_working_copy(
-        &svc.workcopies_dir,
-        root,
-        &req.space_id,
-        &req.agent_id,
-        &req.thread_id,
-        &req.run_id,
-    ) {
+    let (workcopies_dir, root, turn) =
+        (svc.workcopies_dir.clone(), root.to_path_buf(), req.clone());
+    // It waits for the agent files' lock, which a commit may hold.
+    let staged = tokio::task::spawn_blocking(move || {
+        stage_working_copy(
+            &workcopies_dir,
+            &root,
+            &turn.space_id,
+            &turn.agent_id,
+            &turn.thread_id,
+            &turn.run_id,
+        )
+    })
+    .await;
+    match staged.map_err(anyhow::Error::from).flatten() {
         Ok(copy) => {
             out.mounts.push(sandbox::MountEntry {
                 host_path: copy.self_dir(),

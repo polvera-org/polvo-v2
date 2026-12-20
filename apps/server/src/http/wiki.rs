@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 use serde::Deserialize;
 
-use crate::http::helpers::Space;
+use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{WikiIndexSummary, WikiLinksResponse, WikiSearchResponse};
 
@@ -27,11 +27,15 @@ pub async fn wiki_search_handler(
     space: Space,
     Query(query): Query<WikiSearchQuery>,
 ) -> ApiResult<WikiSearchResponse> {
-    let found = state
-        .wiki_index
-        .search(&space.id, &space.root.join("wiki"), &query.q, query.limit)
-        .map_err(|e| ApiError::failed("wiki_search_failed", e))?;
-    Ok(Json(found))
+    blocking(move || {
+        let found = state
+            .wiki_index
+            .search(&space.id, &space.root.join("wiki"), &query.q, query.limit)
+            .map_err(|e| ApiError::failed("wiki_search_failed", e))?;
+        Ok(found)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn wiki_links_handler(
@@ -39,20 +43,28 @@ pub async fn wiki_links_handler(
     space: Space,
     Query(query): Query<WikiLinksQuery>,
 ) -> ApiResult<WikiLinksResponse> {
-    let links = state
-        .wiki_index
-        .get_links(&space.id, &space.root.join("wiki"), &query.path)
-        .map_err(|e| ApiError::failed("wiki_links_failed", e))?;
-    Ok(Json(links))
+    blocking(move || {
+        let links = state
+            .wiki_index
+            .get_links(&space.id, &space.root.join("wiki"), &query.path)
+            .map_err(|e| ApiError::failed("wiki_links_failed", e))?;
+        Ok(links)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn wiki_reindex_handler(
     State(state): State<AppState>,
     space: Space,
 ) -> ApiResult<WikiIndexSummary> {
-    let summary = state
-        .wiki_index
-        .reindex_space(&space.id, &space.root.join("wiki"))
-        .map_err(|e| ApiError::failed("wiki_reindex_failed", e))?;
-    Ok(Json(summary))
+    blocking(move || {
+        let summary = state
+            .wiki_index
+            .reindex_space(&space.id, &space.root.join("wiki"))
+            .map_err(|e| ApiError::failed("wiki_reindex_failed", e))?;
+        Ok(summary)
+    })
+    .await
+    .map(Json)
 }
