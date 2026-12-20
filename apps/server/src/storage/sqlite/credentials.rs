@@ -20,7 +20,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let now = now_rfc3339();
         conn.execute(
-            "DELETE FROM auth_sessions WHERE expires_at IS NULL OR expires_at <= ?1",
+            "DELETE FROM auth_sessions WHERE expires_at <= ?1",
             params![now],
         )?;
         conn.execute(
