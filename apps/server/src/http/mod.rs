@@ -25,12 +25,12 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
 use crate::auth::AuthService;
-use crate::broker::{CredentialBroker, SecretStore};
+use crate::broker::CredentialBroker;
 use crate::events::EventHub;
 use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
 use crate::runtime::crab::CrabRuntimeServices;
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 use crate::turns::Turns;
 use crate::wiki::WikiIndexManager;
 

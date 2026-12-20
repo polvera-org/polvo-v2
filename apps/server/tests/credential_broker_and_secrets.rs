@@ -4,7 +4,8 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
-use polvo::broker::{CredentialBroker, SecretStore};
+use polvo::broker::CredentialBroker;
+use polvo::storage::SecretStore;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 

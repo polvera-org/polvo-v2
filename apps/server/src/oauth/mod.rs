@@ -14,8 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::broker::SecretStore;
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 
 pub const OAUTH_PROVIDERS: &[&str] = &["chatgpt_siwc", "claude", "antigravity"];
 

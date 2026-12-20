@@ -18,12 +18,12 @@ use sandcrab_agent::{AgentBuilder, SessionOptions};
 use sandcrab_sdk::{DockerConfig, MountPolicy, MountRoot, NetworkPolicy, Sandcrab};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::broker::{CredentialBroker, SecretStore};
+use crate::broker::CredentialBroker;
 use crate::events::EventHub;
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 

@@ -2,12 +2,14 @@
 //! `sqlite/`, one file per subject.
 
 pub(crate) mod plan_rules;
+mod secrets;
 mod sqlite;
 
 use sha2::{Digest, Sha256};
 
 use crate::types::{AgentId, CancelAck, EventEnvelope, RevisePlanResult, RunId, SendAck};
 
+pub use secrets::SecretStore;
 pub use sqlite::Storage;
 
 #[derive(Debug)]
