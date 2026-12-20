@@ -38,8 +38,8 @@ impl Storage {
         } else {
             let id: SpaceId = format!("space_{}", slugify(name)).into();
             tx.execute(
-                "INSERT INTO spaces (id, name, project_dir, readonly_dir, next_cursor, min_cursor, created_at)
-                 VALUES (?1, ?2, ?3, ?4, 1, 0, ?5)",
+                "INSERT INTO spaces (id, name, project_dir, readonly_dir, next_cursor, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 1, ?5)",
                 params![id, name, project_dir, readonly_dir, now],
             )?;
             id
@@ -106,7 +106,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
-                    default_model, is_clone, next_cursor, min_cursor, created_at
+                    default_model, is_clone, created_at
              FROM spaces WHERE id = ?1",
             params![space_id],
             |row| {
@@ -120,9 +120,7 @@ impl Storage {
                     main_agent_id: row.get(6)?,
                     default_model: row.get(7)?,
                     is_clone: row.get::<_, i64>(8)? != 0,
-                    next_cursor: row.get(9)?,
-                    min_cursor: row.get(10)?,
-                    created_at: row.get(11)?,
+                    created_at: row.get(9)?,
                 })
             },
         )
@@ -194,8 +192,8 @@ impl Storage {
             format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
         let readonly_placeholder = format!("{root_path}/skills");
         tx.execute(
-            "INSERT INTO spaces (id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id, default_model, is_clone, next_cursor, min_cursor, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, 0, ?10)",
+            "INSERT INTO spaces (id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id, default_model, is_clone, next_cursor, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10)",
             params![
                 new_id,
                 name,

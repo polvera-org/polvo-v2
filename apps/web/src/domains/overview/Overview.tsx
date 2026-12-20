@@ -2,7 +2,6 @@ import type { Agent, Item } from '../../shared/model'
 import { useOverviewUsage } from './useOverviewUsage'
 import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
-import { applyActivity } from './overviewActivity'
 import './overview.css'
 
 export function Overview({
@@ -17,9 +16,8 @@ export function Overview({
   fee: number
 }) {
   const usage = useOverviewUsage(fee)
-  const liveAgents = applyActivity(agents, usage.liveUsage)
-  const active = liveAgents.filter((agent) => agent.status === 'working')
-  const waitingAgents = liveAgents.filter((agent) => agent.status === 'attention')
+  const active = agents.filter((agent) => agent.status === 'working')
+  const waitingAgents = agents.filter((agent) => agent.status === 'attention')
   return (
     <main className="overview">
       <header className="overview-heading">
@@ -33,7 +31,7 @@ export function Overview({
         </div>
       </header>
       <OverviewMetricsSection
-        agents={liveAgents}
+        agents={agents}
         active={active}
         waiting={waitingAgents.length}
         liveUsage={usage.liveUsage}

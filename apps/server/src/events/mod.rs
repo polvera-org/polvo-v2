@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::broadcast::{Receiver, Sender, channel};
 
-use crate::types::{EventEnvelope, SpaceId};
+use crate::types::{API_VERSION, EventEnvelope, SpaceId, ThreadId};
 
 /// How many events a stream may fall behind before it is closed.
 const CHANNEL_CAPACITY: usize = 512;
@@ -26,6 +26,19 @@ impl EventHub {
         if let Some(sender) = self.channels().get(&event.space_id) {
             let _ = sender.send(event);
         }
+    }
+
+    /// Says that something in a space changed, without data. A client loads it again.
+    pub fn publish_change(&self, space_id: &SpaceId, kind: &str) {
+        self.publish(EventEnvelope {
+            v: API_VERSION,
+            space_id: space_id.clone(),
+            cursor: 0,
+            thread_id: ThreadId::default(),
+            run_id: None,
+            kind: kind.to_string(),
+            data: serde_json::Value::Null,
+        });
     }
 
     /// Ends every open stream. A server that stops waits for them.

@@ -18,11 +18,6 @@ export function ProposalCards({
   if (!visible.length) return null
   const groups = groupProposals(visible)
 
-  async function onApplied() {
-    await live.refresh()
-    await live.refreshProposals()
-  }
-
   return (
     <div className="pv-proposal-stack" aria-label="Identity proposals">
       {groups.map((group) => (
@@ -37,7 +32,7 @@ export function ProposalCards({
               proposal={proposal}
               all={live.proposals}
               onUpdated={live.replaceProposal}
-              onApplied={() => void onApplied()}
+              onApplied={() => void live.refresh()}
             />
           ))}
         </section>

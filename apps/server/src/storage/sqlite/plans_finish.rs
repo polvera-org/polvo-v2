@@ -3,10 +3,10 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::plans::change_plan;
-use super::{Storage, insert_event_tx, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::storage::plan_rules;
 use crate::types::{
-    AttemptId, AttemptState, EventEnvelope, NewPlanNotification, NodeId, PlanAttemptRecord,
+    AttemptId, AttemptState, NewPlanNotification, NodeId, PlanAttemptRecord,
     PlanNotificationRecord, PlanRunId, PredecessorSummary, RunId, SpaceId, ThreadId,
 };
 
@@ -66,15 +66,12 @@ impl Storage {
         };
         if !attempt.state.is_finished() {
             attempt = finish_attempt_tx(&tx, attempt, state, summary, &now_rfc3339())?;
+            self.commit_plan(tx, &attempt.space_id)?;
         }
-        tx.commit()?;
         Ok(Some(attempt))
     }
 
-    pub fn record_parent_notification(
-        &self,
-        note: &NewPlanNotification,
-    ) -> Result<Option<EventEnvelope>> {
+    pub fn record_parent_notification(&self, note: &NewPlanNotification) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let existing: Option<String> = tx
@@ -85,8 +82,7 @@ impl Storage {
             )
             .optional()?;
         if existing.is_some() {
-            tx.commit()?;
-            return Ok(None);
+            return Ok(());
         }
         let now = now_rfc3339();
         let id = format!("pnote_{}", Uuid::new_v4().simple());
@@ -107,21 +103,8 @@ impl Storage {
                 now
             ],
         )?;
-        let event = if let Some(thread_id) = note.parent_thread_id.as_ref() {
-            Some(insert_event_tx(
-                &tx,
-                &note.space_id,
-                thread_id,
-                note.parent_run_id.as_ref(),
-                "plan.child_finished",
-                &note.payload,
-                &now,
-            )?)
-        } else {
-            None
-        };
         tx.commit()?;
-        Ok(event)
+        Ok(())
     }
 
     pub fn list_plan_notifications(

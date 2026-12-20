@@ -16,12 +16,8 @@ import type {
   ToolStartedData,
 } from './types'
 
-/** Applies one event to the thread it belongs to. Unknown kinds only move the cursor in `nextBase`. */
-export function applyThreadEventKind(
-  state: ThreadState,
-  nextBase: ThreadState,
-  event: EventEnvelope,
-): ThreadState {
+/** Applies one event to the thread it belongs to. */
+export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): ThreadState {
   switch (event.kind) {
     case 'message.created': {
       const data = event.data as MessageCreatedData
@@ -46,7 +42,7 @@ export function applyThreadEventKind(
             created_at: ts,
             updated_at: ts,
           }
-      return { ...nextBase, messages: upsertMessage(state.messages, msg) }
+      return { ...state, messages: upsertMessage(state.messages, msg) }
     }
     case 'message.delta': {
       const data = event.data as MessageDeltaData
@@ -65,7 +61,7 @@ export function applyThreadEventKind(
             created_at: ts,
             updated_at: ts,
           }
-      return { ...nextBase, messages: upsertMessage(state.messages, msg) }
+      return { ...state, messages: upsertMessage(state.messages, msg) }
     }
     case 'message.completed': {
       const data = event.data as MessageCompletedData
@@ -84,7 +80,7 @@ export function applyThreadEventKind(
             created_at: ts,
             updated_at: ts,
           }
-      return { ...nextBase, messages: upsertMessage(state.messages, msg) }
+      return { ...state, messages: upsertMessage(state.messages, msg) }
     }
     case 'run.queued': {
       const data = event.data as RunQueuedData
@@ -101,12 +97,12 @@ export function applyThreadEventKind(
             status: 'queued',
             created_at: ts,
           }
-      return { ...nextBase, runs: upsertRun(state.runs, run) }
+      return { ...state, runs: upsertRun(state.runs, run) }
     }
     case 'run.started': {
       const data = event.data as RunStartedData
       const runId = data.run_id ?? event.run_id
-      if (!runId) return nextBase
+      if (!runId) return state
       const existing = state.runs.find((r) => r.id === runId)
       const ts = nowIso()
       const run: RunRecord = existing
@@ -125,15 +121,15 @@ export function applyThreadEventKind(
             created_at: ts,
             started_at: ts,
           }
-      return { ...nextBase, runs: upsertRun(state.runs, run) }
+      return { ...state, runs: upsertRun(state.runs, run) }
     }
     case 'run.usage': {
       const data = event.data as RunUsageData
-      if (!event.run_id) return nextBase
+      if (!event.run_id) return state
       const existing = state.runs.find((r) => r.id === event.run_id)
-      if (!existing) return nextBase
+      if (!existing) return state
       return {
-        ...nextBase,
+        ...state,
         runs: upsertRun(state.runs, {
           ...existing,
           input_tokens: data.input_tokens,
@@ -143,7 +139,7 @@ export function applyThreadEventKind(
     }
     case 'run.finished': {
       const data = event.data as RunFinishedData
-      if (!event.run_id) return nextBase
+      if (!event.run_id) return state
       const existing = state.runs.find((r) => r.id === event.run_id)
       const ts = nowIso()
       const run: RunRecord = existing
@@ -166,7 +162,7 @@ export function applyThreadEventKind(
             created_at: ts,
             finished_at: ts,
           }
-      return { ...nextBase, runs: upsertRun(state.runs, run) }
+      return { ...state, runs: upsertRun(state.runs, run) }
     }
     case 'tool.started': {
       const data = event.data as ToolStartedData
@@ -177,7 +173,7 @@ export function applyThreadEventKind(
         status: 'running',
         summary: data.summary,
       }
-      return { ...nextBase, tools: upsertTool(state.tools, tool) }
+      return { ...state, tools: upsertTool(state.tools, tool) }
     }
     case 'tool.finished': {
       const data = event.data as ToolFinishedData
@@ -192,15 +188,15 @@ export function applyThreadEventKind(
             is_error: data.is_error,
             summary: data.summary,
           }
-      return { ...nextBase, tools: upsertTool(state.tools, tool) }
+      return { ...state, tools: upsertTool(state.tools, tool) }
     }
     case 'agent_files.synced': {
       const data = event.data as AgentFilesSyncedData
       const sync = { run_id: event.run_id ?? '', agent_id: data.agent_id, items: data.items }
-      return { ...nextBase, fileSyncs: [...nextBase.fileSyncs, sync] }
+      return { ...state, fileSyncs: [...state.fileSyncs, sync] }
     }
     default:
-      return nextBase
+      return state
   }
 }
 

@@ -168,14 +168,6 @@ export async function cancelRun(
   })
 }
 
-/**
- * Builds the SSE stream URL without ever placing credentials or tokens in the query string.
- */
-export function buildEventsUrl(spaceId: string, afterCursor: number): string {
-  const safeCursor = Number.isFinite(afterCursor) && afterCursor >= 0 ? Math.floor(afterCursor) : 0
-  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/events?after=${safeCursor}`
-}
-
 // ---------------------------------------------------------------------------
 // Space, agent, file, history and wiki endpoints
 // ---------------------------------------------------------------------------

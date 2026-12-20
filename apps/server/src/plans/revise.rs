@@ -52,7 +52,7 @@ pub fn revise_plan(
     let steps = steps_from_inline(&req.nodes)?;
     validate_dispatch_targets(space_root, space_id, &current.dispatcher_agent_id, &steps)?;
 
-    let stored = turns.storage.revise_plan_run(&RevisePlanCommit {
+    let revised = turns.storage.revise_plan_run(&RevisePlanCommit {
         space_id: space_id.clone(),
         plan_run_id: plan_run_id.clone(),
         operation_id: operation_id.to_string(),
@@ -67,15 +67,12 @@ pub fn revise_plan(
         cancelled_nodes: req.cancelled_nodes.clone(),
     })?;
 
-    for run_id in stored.result.child_run_ids {
+    for run_id in revised.child_run_ids {
         let runtime = turns.runtime.clone();
         tokio::spawn(async move { runtime.cancel(&run_id).await });
     }
-    if let Some(event) = stored.event {
-        turns.storage.hub.publish(event);
-    }
-    if stored.result.replayed {
-        return Ok(stored.result.snapshot);
+    if revised.replayed {
+        return Ok(revised.snapshot);
     }
     schedule_ready_work(turns, space_id)?;
     turns

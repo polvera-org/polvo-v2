@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
-import { usePlanRunsContext } from '../plans/PlanRunsProvider'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
 import './chat.css'
@@ -20,7 +19,6 @@ export function ChatPane({
   header: (tools?: ReactNode) => ReactNode
   previewPlan: (path: string) => void
 }) {
-  const plans = usePlanRunsContext()
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
     useThread(space.id, thread.id)
   const scroll = useRef<HTMLDivElement>(null)
@@ -35,10 +33,6 @@ export function ChatPane({
     if (sig !== previousCount.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
     previousCount.current = sig
   }, [state.messages])
-
-  useEffect(() => {
-    void plans.refresh()
-  }, [plans.refresh, state.cursor, thread.id])
 
   async function onSubmit(event?: FormEvent) {
     event?.preventDefault()
@@ -71,7 +65,6 @@ export function ChatPane({
         <span
           className="pv-status"
           data-status={state.status}
-          title={`${space.name} · cursor ${state.cursor}`}
         >
           <span className="pv-dot" />
           {statusLabel}

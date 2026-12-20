@@ -560,7 +560,7 @@ async fn cancelled_running_node_can_be_replaced() {
 }
 
 #[tokio::test]
-async fn revise_records_plan_updated_event() {
+async fn revise_records_its_reason() {
     let fx = Fixture::new(400);
     fx.add_agent("ada", "Ada");
     let run = fx
@@ -587,18 +587,6 @@ async fn revise_records_plan_updated_event() {
         ),
     )
     .unwrap();
-    let replay = fx.storage.get_events_after(&fx.space_id, 0).unwrap();
-    let events = match replay {
-        polvo::storage::EventsReplay::Events(evts) => evts,
-        other => panic!("unexpected replay {other:?}"),
-    };
-    let updated = events
-        .iter()
-        .find(|event| event.kind == "plan.updated")
-        .expect("plan.updated event");
-    assert_eq!(updated.data["reason"], "Need a review step");
-    assert_eq!(updated.data["message"], "Plan updated");
-    assert_eq!(updated.thread_id, fx.thread_id);
     let snapshot = fx.snapshot(&run.plan_run_id);
     assert_eq!(snapshot.revisions.len(), 1);
     assert_eq!(snapshot.revisions[0].reason, "Need a review step");

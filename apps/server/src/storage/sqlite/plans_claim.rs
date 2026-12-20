@@ -15,6 +15,7 @@ impl Storage {
     ) -> Result<Vec<ClaimedPlanNode>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
+        let changes = tx.total_changes();
         refresh_space_ready_nodes(&tx, space_id)?;
         let running: i64 = tx.query_row(
             "SELECT COUNT(*) FROM plan_attempts
@@ -40,7 +41,9 @@ impl Storage {
                 None => break,
             }
         }
-        tx.commit()?;
+        if tx.total_changes() > changes {
+            self.commit_plan(tx, space_id)?;
+        }
         Ok(claimed)
     }
 }

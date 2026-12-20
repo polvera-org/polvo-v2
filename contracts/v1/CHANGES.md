@@ -4,7 +4,8 @@
 - Pairing endpoint: `POST /api/v1/auth/pair` with `{"code": "..."}` sets `HttpOnly; SameSite=Strict; Path=/` cookie `polvo_session`.
 - Health endpoint: `GET /api/v1/health` (authenticated) returns prerequisite statuses with safe hints only (no filesystem paths or secrets).
 - Commands endpoint: `POST /api/v1/spaces/{space_id}/commands` supports `send` and `cancel`.
-- Events stream: `GET /api/v1/spaces/{space_id}/events?after=<cursor>` honours `Last-Event-ID` and emits `stream.reset` on expired or ahead cursors, or broadcast lag.
+- Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind.
+- Event `plans.changed`: a plan of the space was started, changed or moved on; load `GET …/plans` again. It has no data and belongs to no thread, so its `cursor` is 0 and its `thread_id` is empty.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
 

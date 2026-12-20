@@ -4,7 +4,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
-use crate::storage::{EventsReplay, StorageError};
+use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId,
     RunOutcome, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
@@ -249,52 +249,6 @@ impl Storage {
             }
         }
         Ok(())
-    }
-
-    pub fn get_events_after(&self, space_id: &SpaceId, after_cursor: i64) -> Result<EventsReplay> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let (next_cursor, min_cursor): (i64, i64) = conn.query_row(
-            "SELECT next_cursor, min_cursor FROM spaces WHERE id = ?1",
-            params![space_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let current_cursor = (next_cursor - 1).max(0);
-
-        if after_cursor < min_cursor {
-            return Ok(EventsReplay::Reset {
-                reason: "cursor_expired".to_string(),
-                current_cursor,
-            });
-        }
-        if after_cursor > current_cursor {
-            return Ok(EventsReplay::Reset {
-                reason: "cursor_ahead".to_string(),
-                current_cursor,
-            });
-        }
-
-        let mut stmt = conn.prepare(
-            "SELECT cursor, thread_id, run_id, kind, data_json
-             FROM events
-             WHERE space_id = ?1 AND cursor > ?2
-             ORDER BY cursor ASC",
-        )?;
-        let rows = stmt.query_map(params![space_id, after_cursor], |row| {
-            let data_json: String = row.get(4)?;
-            let data: serde_json::Value =
-                serde_json::from_str(&data_json).unwrap_or(serde_json::Value::Null);
-            Ok(EventEnvelope {
-                v: API_VERSION,
-                space_id: space_id.clone(),
-                cursor: row.get(0)?,
-                thread_id: row.get(1)?,
-                run_id: row.get(2)?,
-                kind: row.get(3)?,
-                data,
-            })
-        })?;
-        let events = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(EventsReplay::Events(events))
     }
 
     pub fn create_thread(

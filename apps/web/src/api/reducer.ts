@@ -5,7 +5,6 @@ import type {
   EventEnvelope,
   MessageRecord,
   RunRecord,
-  StreamResetData,
   ThreadInfo,
   ThreadSnapshot,
   ToolRecord,
@@ -16,7 +15,10 @@ export type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'reconnecting'
 export interface ThreadState {
   spaceId: string
   threadId: string
+  /** The last event that the loaded snapshot includes. */
   cursor: number
+  /** Events that arrive while the snapshot loads, or null when there is nothing to wait for. */
+  held: EventEnvelope[] | null
   thread: ThreadInfo | null
   messages: MessageRecord[]
   runs: RunRecord[]
@@ -25,8 +27,6 @@ export interface ThreadState {
   contextSummary: ThreadSnapshot['context_summary']
   draft: string
   status: ConnectionStatus
-  needsResync: boolean
-  resyncReason: string | null
   error: MappedApiError | null
 }
 
@@ -36,7 +36,6 @@ export type ThreadAction =
   | { type: 'event.received'; event: EventEnvelope }
   | { type: 'draft.changed'; draft: string }
   | { type: 'connection.status'; status: ConnectionStatus }
-  | { type: 'resync.requested'; reason: string }
   | { type: 'error.set'; error: MappedApiError | null }
   | { type: 'run.cancelling'; runId: string }
 
@@ -45,6 +44,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     spaceId,
     threadId,
     cursor: 0,
+    held: null,
     thread: null,
     messages: [],
     runs: [],
@@ -53,54 +53,15 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     contextSummary: undefined,
     draft: '',
     status: 'idle',
-    needsResync: false,
-    resyncReason: null,
     error: null,
   }
 }
 
 export function applyThreadEvent(state: ThreadState, event: EventEnvelope): ThreadState {
-  // Ignore events from other spaces.
-  if (event.space_id !== state.spaceId) return state
-
-  // stream.reset always triggers a snapshot refetch while preserving the unsent draft.
-  if (event.kind === 'stream.reset') {
-    const data = event.data as Partial<StreamResetData> | undefined
-    return {
-      ...state,
-      status: 'reconnecting',
-      needsResync: true,
-      resyncReason: data?.reason ?? 'stream_reset',
-    }
-  }
-
-  // Deduplicate by (space_id, cursor): never replay or apply cursor <= high-water mark.
+  if (event.space_id !== state.spaceId || event.thread_id !== state.threadId) return state
+  if (state.held) return { ...state, held: [...state.held, event] }
   if (event.cursor <= state.cursor) return state
-
-  // Detect cursor gaps (when we already have a synced snapshot cursor).
-  // Advance nothing; request a snapshot refetch while preserving the unsent draft.
-  if (state.thread !== null && event.cursor > state.cursor + 1) {
-    return {
-      ...state,
-      status: 'reconnecting',
-      needsResync: true,
-      resyncReason: 'cursor_gap',
-    }
-  }
-
-  const nextBase: ThreadState = {
-    ...state,
-    cursor: event.cursor,
-    status: 'connected',
-  }
-
-  // Events for other threads in the same space still advance our space cursor,
-  // but do not mutate this thread's messages/runs/tools.
-  if (event.thread_id && event.thread_id !== state.threadId) {
-    return nextBase
-  }
-
-  return applyThreadEventKind(state, nextBase, event)
+  return applyThreadEventKind(state, event)
 }
 
 export function threadReducer(
@@ -112,6 +73,7 @@ export function threadReducer(
       return {
         ...state,
         status: state.thread ? 'reconnecting' : 'loading',
+        held: [],
         error: null,
       }
 
@@ -120,22 +82,20 @@ export function threadReducer(
       if (snapshot.space_id !== state.spaceId || snapshot.thread.id !== state.threadId) {
         return state
       }
-      return {
+      const loaded: ThreadState = {
         ...state,
         cursor: snapshot.cursor,
+        held: null,
         thread: snapshot.thread,
         messages: snapshot.messages,
         runs: snapshot.runs,
         tools: snapshot.tools,
         fileSyncs: snapshot.file_syncs ?? [],
         contextSummary: snapshot.context_summary,
-        // Explicitly preserve the unsent draft across snapshot refetches / stream resets.
-        draft: state.draft,
         status: 'connected',
-        needsResync: false,
-        resyncReason: null,
         error: null,
       }
+      return (state.held ?? []).reduce(applyThreadEvent, loaded)
     }
 
     case 'event.received':
@@ -151,14 +111,6 @@ export function threadReducer(
       return {
         ...state,
         status: action.status,
-      }
-
-    case 'resync.requested':
-      return {
-        ...state,
-        status: 'reconnecting',
-        needsResync: true,
-        resyncReason: action.reason,
       }
 
     case 'error.set':

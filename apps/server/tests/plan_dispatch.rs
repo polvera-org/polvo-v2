@@ -357,18 +357,6 @@ async fn child_completion_records_one_durable_parent_notification() {
         .unwrap();
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].node_id, "solo".into());
-
-    let events = match fx.storage.get_events_after(&fx.space_id, 0).unwrap() {
-        polvo::storage::EventsReplay::Events(evts) => evts,
-        other => panic!("unexpected replay {other:?}"),
-    };
-    let finished: Vec<_> = events
-        .iter()
-        .filter(|e| e.kind == "plan.child_finished")
-        .collect();
-    assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0].thread_id, fx.thread_id);
-    assert_eq!(finished[0].data["attempt_id"], notes[0].attempt_id.as_str());
 }
 
 #[tokio::test]
@@ -556,4 +544,41 @@ fn list_spaces_returns_portable_agent_ids_on_threads() {
             .all(|thread| thread.agent_id == "polvo".into())
     );
     assert!(space.agents.iter().all(|agent| agent.id == "polvo".into()));
+}
+
+#[tokio::test]
+async fn open_pages_hear_about_every_change_of_a_plan() {
+    let fx = Fixture::new(40);
+    fx.add_agent("ada", "Ada");
+    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let mut changes = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|event| event.kind == "plans.changed")
+            .count()
+    };
+
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_changes",
+            vec![node("solo", "ada", "Tell the page", &[])],
+        ))
+        .unwrap();
+    assert!(changes() > 0, "a new plan");
+
+    // A page that loads the plans after each event ends with the final state.
+    let mut shown = fx.snapshot(&run.plan_run_id);
+    wait_until(Duration::from_secs(5), || {
+        if changes() > 0 {
+            shown = fx.snapshot(&run.plan_run_id);
+        }
+        shown.nodes[0].state == NodeState::Succeeded
+    })
+    .await;
+
+    // Looking for work changes nothing, so it must not make pages load again.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    changes();
+    fx.storage.claim_ready_nodes(&fx.space_id, 4).unwrap();
+    assert_eq!(changes(), 0);
 }

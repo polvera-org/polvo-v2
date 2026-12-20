@@ -46,7 +46,7 @@ impl Storage {
         save_nodes(&tx, &id, &[], &nodes)?;
         let plan = load_plan_run(&tx, &run.space_id, &id)?
             .ok_or_else(|| anyhow::anyhow!("inserted plan run missing"))?;
-        tx.commit()?;
+        self.commit_plan(tx, &run.space_id)?;
         Ok(plan)
     }
 
@@ -102,14 +102,14 @@ impl Storage {
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let row: Option<(PlanRunId, NodeId)> = tx
+        let row: Option<(SpaceId, PlanRunId, NodeId)> = tx
             .query_row(
-                "SELECT plan_run_id, node_id FROM plan_attempts WHERE id = ?1",
+                "SELECT space_id, plan_run_id, node_id FROM plan_attempts WHERE id = ?1",
                 params![attempt_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((plan_run_id, node_id)) = row else {
+        let Some((space_id, plan_run_id, node_id)) = row else {
             bail!("plan attempt not found");
         };
         let updated = tx.execute(
@@ -118,7 +118,6 @@ impl Storage {
             params![child_thread_id, child_run_id, attempt_id],
         )?;
         if updated == 0 {
-            tx.commit()?;
             return Ok(());
         }
         tx.execute(
@@ -132,7 +131,17 @@ impl Storage {
                 attempt_id
             ],
         )?;
+        self.commit_plan(tx, &space_id)
+    }
+
+    /// Commits a change to the plans of a space and tells the open pages.
+    pub(super) fn commit_plan(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        space_id: &SpaceId,
+    ) -> Result<()> {
         tx.commit()?;
+        self.hub.publish_change(space_id, "plans.changed");
         Ok(())
     }
 }

@@ -2,74 +2,44 @@ import { useEffect, type Dispatch } from 'react'
 import { getThreadSnapshot } from './client'
 import { mapUnknownError } from './errors'
 import type { ThreadAction } from './reducer'
-import { subscribeSpaceEvents } from './stream'
+import { listenToSpace } from './stream'
 
+/** Loads the thread each time the stream opens. The reducer holds events until the snapshot is there. */
 export function useThreadSync(
   spaceId: string | null,
   threadId: string | null,
-  resyncNonce: number,
   dispatch: Dispatch<ThreadAction>,
 ) {
   useEffect(() => {
     if (!spaceId || !threadId) return
-    let disposed = false
-    let unsubscribe: (() => void) | null = null
+    // Numbers the loads, so that only the answer to the last one counts.
+    let run = 0
 
-    dispatch({ type: 'loading' })
-
-    void (async () => {
+    async function load(space: string, thread: string) {
+      const mine = ++run
+      dispatch({ type: 'loading' })
       try {
-        const snapshot = await getThreadSnapshot(spaceId, threadId)
-        if (disposed) return
-        dispatch({ type: 'snapshot.loaded', snapshot })
-
-        unsubscribe = subscribeSpaceEvents({
-          spaceId,
-          afterCursor: snapshot.cursor,
-          onOpen: () => {
-            if (!disposed) dispatch({ type: 'connection.status', status: 'connected' })
-          },
-          onEvent: (event) => {
-            if (!disposed) dispatch({ type: 'event.received', event })
-          },
-          onError: () => {
-            if (!disposed) dispatch({ type: 'connection.status', status: 'reconnecting' })
-          },
-        })
+        const snapshot = await getThreadSnapshot(space, thread)
+        if (mine === run) dispatch({ type: 'snapshot.loaded', snapshot })
       } catch (err) {
-        if (disposed) return
+        if (mine !== run) return
         dispatch({ type: 'connection.status', status: 'error' })
         dispatch({ type: 'error.set', error: mapUnknownError(err) })
       }
-    })()
-
-    return () => {
-      disposed = true
-      if (unsubscribe) unsubscribe()
     }
-  }, [spaceId, threadId, resyncNonce, dispatch])
-}
 
-export function useThreadResync(
-  needsResync: boolean,
-  spaceId: string | null,
-  threadId: string | null,
-  resync: () => void,
-) {
-  useEffect(() => {
-    if (needsResync && spaceId && threadId) resync()
-  }, [needsResync, spaceId, threadId, resync])
-}
-
-export function useThreadOnlineResync(
-  spaceId: string | null,
-  threadId: string | null,
-  resync: () => void,
-) {
-  useEffect(() => {
-    if (!spaceId || !threadId) return
-    const handleOnline = () => resync()
-    window.addEventListener('online', handleOnline)
-    return () => window.removeEventListener('online', handleOnline)
-  }, [spaceId, threadId, resync])
+    dispatch({ type: 'loading' })
+    const unlisten = listenToSpace(spaceId, {
+      open: () => void load(spaceId, threadId),
+      lost: () => {
+        run += 1
+        dispatch({ type: 'connection.status', status: 'reconnecting' })
+      },
+      event: (event) => dispatch({ type: 'event.received', event }),
+    })
+    return () => {
+      run += 1
+      unlisten()
+    }
+  }, [spaceId, threadId, dispatch])
 }

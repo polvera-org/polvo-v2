@@ -3,7 +3,8 @@ import { mapUnknownError, updateSpace } from '../api'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { chatsFromThreads } from '../domains/chat/chatsFromThreads'
 import type { Selection } from '../domains/credentials/Models'
-import { useAgentStatus } from '../domains/overview/useAgentStatus'
+import { applyActivity } from '../domains/overview/overviewActivity'
+import { useSpaceUsage } from '../domains/overview/useSpaceUsage'
 import { useDraftPaths } from '../domains/files/drafts'
 import {
   createSpaceDoc,
@@ -60,7 +61,8 @@ export function useSpace(spaceId: string) {
     if (detail?.id === spaceId) return rosterFromDetail(detail)
     return space?.id === spaceId ? rosterFromListed(space) : []
   }, [detail, space, spaceId])
-  const agents = useAgentStatus(roster, spaceId)
+  const usage = useSpaceUsage(spaceId)
+  const agents = useMemo(() => applyActivity(roster, usage), [roster, usage])
   const chats = useMemo(() => chatsFromThreads(spaceId, space?.threads ?? [], agents), [agents, space, spaceId])
   const draftPaths = useDraftPaths()
   const docs = useMemo(() => withDeletedDrafts(files, draftPaths), [files, draftPaths])

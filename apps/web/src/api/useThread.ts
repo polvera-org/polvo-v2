@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef, useState } from 'react'
+import { useReducer, useRef, useState } from 'react'
 import {
   createInitialThreadState,
   getActiveRun,
@@ -6,11 +6,7 @@ import {
   type ThreadState,
 } from './reducer'
 import { useThreadActions } from './useThreadActions'
-import {
-  useThreadOnlineResync,
-  useThreadResync,
-  useThreadSync,
-} from './useThreadSync'
+import { useThreadSync } from './useThreadSync'
 
 export interface UseThreadResult {
   state: ThreadState
@@ -20,7 +16,6 @@ export interface UseThreadResult {
   setDraft: (draft: string) => void
   send: (textOverride?: string) => Promise<boolean>
   cancel: (runIdOverride?: string) => Promise<boolean>
-  resync: () => void
   clearError: () => void
 }
 
@@ -30,7 +25,6 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     { spaceId: spaceId ?? '', threadId: threadId ?? '' },
     ({ spaceId: s, threadId: t }) => createInitialThreadState(s, t),
   )
-  const [resyncNonce, setResyncNonce] = useState(0)
   const [isSending, setIsSending] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
   const draftRef = useRef(state.draft)
@@ -38,13 +32,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   const stateRef = useRef(state)
   stateRef.current = state
 
-  const resync = useCallback(() => {
-    setResyncNonce((n) => n + 1)
-  }, [])
-
-  useThreadSync(spaceId, threadId, resyncNonce, dispatch)
-  useThreadResync(state.needsResync, spaceId, threadId, resync)
-  useThreadOnlineResync(spaceId, threadId, resync)
+  useThreadSync(spaceId, threadId, dispatch)
 
   const { setDraft, clearError, send, cancel } = useThreadActions({
     spaceId,
@@ -66,7 +54,6 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     setDraft,
     send,
     cancel,
-    resync,
     clearError,
   }
 }

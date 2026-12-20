@@ -75,7 +75,7 @@ fn notify_parent(
         "outcome": attempt.state,
         "summary": summary
     });
-    if let Some(event) = turns
+    turns
         .storage
         .record_parent_notification(&NewPlanNotification {
             space_id: space_id.clone(),
@@ -85,9 +85,5 @@ fn notify_parent(
             parent_run_id: run.parent_run_id,
             node_id: attempt.node_id.clone(),
             payload,
-        })?
-    {
-        turns.storage.hub.publish(event);
-    }
-    Ok(())
+        })
 }

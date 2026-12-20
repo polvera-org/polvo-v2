@@ -33,7 +33,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |
-| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. Live event stream. |
+| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 
 ## The dependency rule
@@ -56,6 +56,17 @@ Polvo's own tools run on the host. Crab calls them directly. Claude Code and Ant
 
 Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. Polvo allows every permission they ask for.
 
+## The event stream
+
+Each tab of the web app has one event stream, for the space on screen. `openSpaceStream` in `api/stream.ts` opens it, and opens it again a second after a failure. The server sends only what happens while a stream is open. So the page loads its data after the stream opens, and again each time it opens:
+
+- A chat holds events until its snapshot arrives, then applies those with a higher cursor.
+- Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
+
+`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it.
+
+The server ends the stream of a page that falls behind, and all streams when it stops.
+
 ## Where things go
 
 | You add | Put it in |
@@ -68,6 +79,7 @@ Every harness reports text, tools and usage through `TurnOutput` in `runtime/tur
 | Something every agent finds in its sandbox | `runtime/crab/environment.rs` |
 | Something that happens before, during or after a turn | `turns.rs` |
 | Setup at startup and command-line flags | `main.rs` |
+| A part of the page that shows live data | A hook with `useSpaceData`, as in `domains/overview/useSpaceUsage.ts` |
 | A part of the page | `apps/web/src/domains/<subject>/` |
 | A button, input or other control | `apps/web/src/ui/` |
 

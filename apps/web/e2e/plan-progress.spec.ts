@@ -122,5 +122,16 @@ test.describe.serial('Live plan progress', () => {
       return response.json()
     }, created.spaceId)
     expect(listed.runs).toHaveLength(1)
+
+    await expect(planPane.locator('.plan-heading strong')).toHaveText('100%')
+
+    // Plans and usage load after events only. When the last turn ended, the page asks for nothing.
+    const asked: string[] = []
+    page.on('request', (request) => asked.push(request.url()))
+    await expect(async () => {
+      asked.length = 0
+      await page.waitForTimeout(4_500)
+      expect(asked).toEqual([])
+    }).toPass({ timeout: 20_000 })
   })
 })

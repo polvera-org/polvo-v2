@@ -233,11 +233,6 @@ export interface RunFinishedData {
   error?: RunError
 }
 
-export interface StreamResetData {
-  reason: string
-  current_cursor: number
-}
-
 export type EventKind =
   | 'message.created'
   | 'message.delta'
@@ -249,7 +244,7 @@ export type EventKind =
   | 'tool.started'
   | 'tool.finished'
   | 'agent_files.synced'
-  | 'stream.reset'
+  | 'plans.changed'
   | string
 
 export interface EventEnvelope<T = unknown> {
