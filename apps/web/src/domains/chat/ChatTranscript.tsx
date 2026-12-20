@@ -1,8 +1,9 @@
-import { CircleNotchIcon, WrenchIcon } from '@phosphor-icons/react'
+import { CircleNotchIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import { ChatMarkdown } from './ChatMarkdown'
+import { RunRows, fileItemsForRun } from './FileSyncRows'
 
 export function ChatTranscript({
   agent,
@@ -26,6 +27,7 @@ export function ChatTranscript({
       </div>
     )
   }
+  const failedRunFiles = latestRun ? fileItemsForRun(state.fileSyncs, latestRun.id) : []
   return (
     <div className="pv-content-transcript" role="log" aria-label="Conversation">
       <div className="pv-content-date">Today</div>
@@ -34,6 +36,10 @@ export function ChatTranscript({
         const tools =
           message.role === 'assistant' && message.run_id
             ? state.tools.filter((t) => t.run_id === message.run_id)
+            : []
+        const files =
+          message.role === 'assistant' && message.run_id
+            ? fileItemsForRun(state.fileSyncs, message.run_id)
             : []
         const showOutcome =
           message.role === 'assistant' && run?.outcome && run.outcome !== 'succeeded'
@@ -50,17 +56,7 @@ export function ChatTranscript({
             <Avatar agent={agent} size={28} />
             <div className="pv-content-agent-copy">
               <div className="pv-content-byline">{agent.name}</div>
-              {tools.length > 0 && (
-                <div className="pv-tools">
-                  {tools.map((tool) => (
-                    <span className="pv-tool" key={tool.tool_call_id}>
-                      <WrenchIcon size={12} />
-                      <strong>{tool.name}</strong>
-                      <span>· {tool.summary}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <RunRows tools={tools} files={files} />
               <ChatMarkdown text={message.text} />
               {showOutcome && (
                 <span className="pv-run-outcome" data-outcome={run.outcome}>
@@ -86,6 +82,7 @@ export function ChatTranscript({
             <Avatar agent={agent} size={28} />
             <div className="pv-content-agent-copy">
               <div className="pv-content-byline">{agent.name}</div>
+              <RunRows tools={[]} files={failedRunFiles} />
               <span className="pv-run-outcome" data-outcome={latestRun.outcome}>
                 {latestRun.outcome}
               </span>

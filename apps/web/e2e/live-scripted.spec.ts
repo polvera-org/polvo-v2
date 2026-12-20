@@ -217,6 +217,61 @@ test.describe.serial('Live scripted backend integration', () => {
     expect(getDuplicates(agentTexts)).toEqual([])
   })
 
+  test('shows file results beside their run after a reload, with not_saved standing out', async ({}, testInfo) => {
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await composer.fill('File results turn')
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    const reply = 'Acknowledged: File results turn. Scripted reply complete.'
+    await expect(chatPane.getByText(reply)).toBeVisible({ timeout: 10_000 })
+
+    // The scripted runtime does not save files, so add file_syncs to the reloaded snapshot.
+    await page.route('**/api/v1/spaces/*/threads/*', async (route) => {
+      const response = await route.fetch()
+      const snapshot = await response.json()
+      const run_id = snapshot.messages.findLast((m: { role: string }) => m.role === 'assistant').run_id
+      snapshot.file_syncs = [
+        {
+          run_id,
+          agent_id: snapshot.thread.agent_id,
+          items: [
+            { kind: 'memory', action: 'saved', path: 'memory/clients.md' },
+            { kind: 'identity', action: 'proposed', path: 'SOUL.md' },
+            {
+              kind: 'skill',
+              action: 'not_saved',
+              path: 'skills/reports',
+              reason: 'Another skill already has this name.',
+              draft: 'agents/agent/drafts/skills/reports',
+            },
+          ],
+        },
+      ]
+      await route.fulfill({ response, json: snapshot })
+    })
+    await page.reload()
+
+    const rows = page.getByRole('region', { name: 'Chat with Polvo' }).locator('.pv-file')
+    await expect(page.getByText(reply)).toBeVisible({ timeout: 10_000 })
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('Saved')
+    await expect(rows.first()).toContainText('memory/clients.md')
+    const notSaved = page.getByRole('alert').filter({ hasText: 'Not saved' })
+    await expect(notSaved).toContainText('Another skill already has this name.')
+    await expect(notSaved).toContainText('agents/agent/drafts/skills/reports')
+    await expect(page.getByText('SOUL.md')).toHaveCount(0)
+
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
+      await notSaved.scrollIntoViewIfNeeded()
+      await page
+        .getByRole('region', { name: 'Chat with Polvo' })
+        .screenshot({ path: testInfo.outputPath(`file-results-${theme}.png`) })
+    }
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    await page.unroute('**/api/v1/spaces/*/threads/*')
+  })
+
   test('enumerates three destinations and Settings sections on desktop and a narrow screen', async () => {
     const mainNav = page.getByRole('navigation', { name: 'Main' })
     await expect(mainNav.getByRole('button')).toHaveCount(3)

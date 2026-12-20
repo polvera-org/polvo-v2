@@ -150,6 +150,21 @@
   color: var(--text);
   font-weight: 600;
 }
+.pv-tool.pv-file {
+  flex-wrap: wrap;
+}
+.pv-file[data-action='not_saved'] {
+  border-color: var(--polvo-danger);
+  background: var(--polvo-danger-subtle);
+  color: var(--polvo-danger);
+}
+.pv-file[data-action='not_saved'] strong {
+  color: inherit;
+}
+.pv-file-detail {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
 .pv-run-outcome {
   display: inline-flex;
   align-items: center;
