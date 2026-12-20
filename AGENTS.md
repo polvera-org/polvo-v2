@@ -1,0 +1,35 @@
+# Working on Polvo
+
+> **When in doubt, favor the simpler, most minimal and elegant approach.**
+
+Over-engineering is the most common way to make this codebase worse. Polvo's agent tools are the example to follow: we had 12, noticed that agents can already read and edit files, and kept 5. Deleting the rest solved the problem better than improving them.
+
+## Before you build
+
+1. **Can we delete something instead?** Removing a feature, a layer or a special case beats adding one to manage it.
+2. **Does something already do this?** Look in this repo, then in Git, SQLite, the file system and our dependencies. Extend what is there.
+3. **What is the smallest change that solves today's problem?** Build that. Do not build for needs nobody has yet.
+
+## While you build
+
+- Add an abstraction when a second real use exists, not before. One implementation does not need a trait, a factory or a config option.
+- Prefer one rule that covers every case to several rules with exceptions.
+- Every new table, setting, background job, state, dependency and agent tool must be needed. If you cannot say in one sentence what breaks without it, leave it out.
+- Handle failures that can really happen. For rare ones, keep the user's work safe and say what happened; do not build an elaborate recovery.
+- Finish replacing things. Delete the old path, its tests and its docs in the same change.
+- If a design needs pages to explain, simplify the design.
+
+Simple does not mean careless. Never trade away the user's data, the sandbox boundary, secrets, or a test that covers real behaviour.
+
+## Product rules
+
+- **The sandbox is the boundary.** Inside it, the agent has the key, the network and normal tools. Do not police single commands.
+- **Files first.** If it changes what something *is*, it is a file. If it makes something *happen now*, it is a tool.
+- **Agents work in the real folders.** Polvo never moves work into hidden copies, and the Files tab shows what is really there.
+
+## Code rules
+
+- Name things after what they do, never after a plan, phase or ticket.
+- SQLite migrations are named `<UTC YYYYMMDDHHMM>_<what_it_does>.sql`. Never edit or rename one that was merged. See [docs/dev/local.md](docs/dev/local.md).
+- In the web app, use our own components, never raw native controls. Check light and dark themes.
+- Run `scripts/check.sh` before you call work done.
