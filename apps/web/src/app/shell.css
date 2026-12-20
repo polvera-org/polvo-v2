@@ -1,4 +1,361 @@
-@import './shell-base.css';
-@import './shell-chrome.css';
-@import './shell-agent.css';
-@import './shell-dialogs.css';
+@import '@fontsource-variable/inter/index.css';
+:root {
+  --bg: var(--polvo-bg);
+  --surface: var(--polvo-surface);
+  --soft: var(--polvo-surface-2);
+  --line: var(--polvo-border);
+  --text: var(--polvo-text);
+  --muted: var(--polvo-text-subtle);
+  --accent: var(--polvo-sky-text);
+  --tint: var(--polvo-sky-tint);
+  --sky: var(--polvo-sky);
+  --solid: var(--polvo-solid);
+  --on-solid: var(--polvo-on-solid);
+  --hover: var(--polvo-hover-overlay);
+  font:
+    14px 'Inter Variable',
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+svg {
+  flex-shrink: 0;
+}
+button[draggable='true'] {
+  cursor: grab;
+}
+button[draggable='true']:active {
+  cursor: grabbing;
+}
+button strong,
+strong,
+b {
+  font-weight: 610;
+}
+[hidden] {
+  display: none !important;
+}
+.app,
+.app-body,
+.dock,
+.work-shell,
+.stage {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.app {
+  height: 100dvh;
+  overflow: hidden;
+}
+.app-body,
+.stage,
+.work-shell {
+  flex: 1;
+}
+.app-body,
+.stage,
+.dock {
+  flex-direction: column;
+}
+.dock {
+  align-items: center;
+  width: 60px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.brand {
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 7px;
+}
+.dock button {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.dock button:last-child {
+  margin-top: auto;
+}
+.dock button:hover,
+.tool:hover,
+.find:hover,
+.space-name:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.dock button[aria-current] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.app-top,
+.space-name,
+.find,
+.tool {
+  display: flex;
+  align-items: center;
+}
+.app-top {
+  height: 54px;
+  flex: none;
+  padding: 0 14px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+}
+.space-name {
+  padding: 7px;
+  gap: 9px;
+  border-radius: 7px;
+  min-width: 0;
+}
+.space-menu {
+  position: fixed;
+  inset: 49px auto auto 73px;
+  margin: 0;
+  padding: 6px;
+  width: min(260px, 80vw);
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 28px #0002;
+}
+.space-menu strong {
+  display: block;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.space-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 7px;
+  width: 100%;
+  text-align: left;
+}
+.space-menu button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-menu button:hover {
+  background: var(--soft);
+}
+.space-menu button[aria-current='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.space-menu button:last-child {
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .space-menu {
+    top: 44px;
+    left: 48px;
+  }
+}
+.space-name strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.slash {
+  color: var(--polvo-border-strong);
+}
+.page-name {
+  font-weight: 520;
+}
+.spacer {
+  flex: 1;
+}
+.find {
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+.find kbd {
+  font-size: 11px;
+  font-family: inherit;
+  margin-left: 22px;
+}
+.tool {
+  justify-content: center;
+  color: var(--muted);
+  font-size: 17px;
+  width: 27px;
+  height: 27px;
+  border-radius: 6px;
+  flex: none;
+}
+.work-shell {
+  position: relative;
+}
+.stage {
+  background: var(--surface);
+  overflow: hidden;
+}
+.hits button:hover {
+  background: var(--hover);
+}
+dialog p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+dialog input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-weight: 420;
+  line-height: 1.45;
+  outline-color: var(--sky);
+  resize: vertical;
+}
+.pv-muted {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0;
+}
+.primary {
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: 13px;
+  font-weight: 570;
+  border-radius: 8px;
+  padding: 10px 16px;
+}
+dialog {
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  width: min(440px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px #0002;
+}
+dialog::backdrop {
+  background: #14161545;
+}
+dialog form {
+  display: grid;
+  gap: 15px;
+  padding: 22px;
+}
+dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hits {
+  max-height: 45vh;
+  overflow: auto;
+}
+.hits button {
+  padding: 9px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  border-radius: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.tips p + p {
+  margin-top: 12px;
+}
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: #14161535;
+  z-index: 5;
+}
+@media (max-width: 760px) {
+  .find span,
+  .find kbd,
+  .page-name,
+  .slash {
+    display: none;
+  }
+  .app-top {
+    height: 47px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .find {
+    border: 0;
+  }
+  .dock {
+    width: 45px;
+  }
+  .dock button {
+    width: 35px;
+    height: 35px;
+  }
+  .brand {
+    height: 46px;
+  }
+  .space-name {
+    max-width: 43vw;
+  }
+  .space-name > svg:first-child {
+    display: none;
+  }
+}

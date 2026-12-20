@@ -1,6 +1,7 @@
 import { useId, useRef, type DragEvent, type ReactNode } from 'react'
 import { PlusIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { type Agent, type Item } from '../../shared/model'
+import './sidebar.css'
 
 export function draggable(item: Item) {
   return {

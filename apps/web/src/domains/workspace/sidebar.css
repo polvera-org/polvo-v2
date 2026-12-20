@@ -1,39 +1,23 @@
-.page-name {
-  font-weight: 520;
+.side-foot:is(button):hover {
+  background: var(--hover);
+  color: var(--text);
 }
-.spacer {
-  flex: 1;
-}
-.find {
-  gap: 9px;
-  color: var(--muted);
-  font-size: 12px;
-  border: 1px solid var(--line);
-  padding: 6px 9px;
-  border-radius: 8px;
-}
-.find kbd {
-  font-size: 11px;
-  font-family: inherit;
-  margin-left: 22px;
-}
-.tool {
-  justify-content: center;
-  color: var(--muted);
-  font-size: 17px;
-  width: 27px;
-  height: 27px;
-  border-radius: 6px;
-  flex: none;
-}
-.work-shell {
-  position: relative;
-}
-.stage {
-  background: var(--surface);
-  overflow: hidden;
+.side-head,
+.side-foot,
+.side-foot button,
+.tree-row,
+.tree-open,
+.open-agent,
+.agent-row,
+.history b {
+  display: flex;
+  align-items: center;
 }
 .side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--bg);
   flex: none;
   font-size: 13px;
@@ -164,15 +148,11 @@
 }
 .agent-row:hover,
 .chat-tree button:hover,
-.tree-row:hover,
-.settings nav button:hover,
-.agent-picks button:hover,
-.hits button:hover {
+.tree-row:hover {
   background: var(--hover);
 }
 .agent-row.chosen,
-.tree-row.chosen,
-.settings .chosen {
+.tree-row.chosen {
   background: var(--tint);
 }
 .agent-tools {
@@ -293,5 +273,154 @@
   }
   11% {
     transform: translateY(-3px);
+  }
+}
+/* The same curved elbows and continuous guides as polvo-bot's roster. */.chat-tree {
+  --elbow: 11px;
+  --gap: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0 0 0 calc(26px + var(--elbow));
+}
+.chat-tree li {
+  position: relative;
+}
+.chat-tree li::before,
+.chat-tree li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--elbow));
+  pointer-events: none;
+  border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+}
+.chat-tree li::before {
+  top: calc(-1 * var(--gap));
+  height: calc(50% + var(--gap));
+  width: var(--elbow);
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+  border-bottom-left-radius: 5px;
+}
+.chat-tree li:first-child::before {
+  top: -6px;
+  height: calc(50% + 6px);
+}
+.chat-tree li:not(:last-child)::after {
+  top: 50%;
+  bottom: calc(-1 * var(--gap));
+}
+.chat-tree button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--muted);
+}
+.chat-tree button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-tree time,
+.chat-tree small {
+  margin-left: auto;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-tree button[aria-current] {
+  color: var(--accent);
+  background: var(--tint);
+  font-weight: 560;
+}
+.chat-tree .all-chats {
+  font-weight: 560;
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .chat-tree button {
+    min-height: 40px;
+  }
+}
+.tree-row {
+  border-radius: 6px;
+  margin: 1px 0;
+}
+.tree-open {
+  width: 100%;
+  height: 32px;
+  gap: 7px;
+  min-width: 0;
+  padding-right: 5px;
+}
+.tree-open > * {
+  flex: none;
+}
+.tree-open span:last-child {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tree-open svg {
+  color: var(--muted);
+}
+.tree-open .folder-icon {
+  color: var(--accent);
+}
+.tree-open[aria-expanded] {
+  font-weight: 530;
+}
+.turned {
+  transform: rotate(90deg);
+}
+.history {
+  font-size: 12px;
+  padding: 14px;
+  color: var(--muted);
+  line-height: 1.9;
+  border-top: 1px solid var(--line);
+}
+.history b {
+  gap: 7px;
+}
+@media (max-width: 1020px) {
+  .explorer {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 260px;
+    z-index: 6;
+    box-shadow: -8px 0 22px #0001;
+    border-left: 1px solid var(--line);
+  }
+  .side-grip.right {
+    display: none;
+  }
+  .roster {
+    width: 204px;
+  }
+}
+@media (max-width: 760px) {
+  .roster {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(255px, 85%);
+    box-shadow: 8px 0 22px #0001;
+    border-right: 1px solid var(--line);
+  }
+  .side-grip {
+    display: none;
   }
 }

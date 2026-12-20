@@ -8,6 +8,7 @@ import {
 } from '../../api'
 import type { Open } from '../../shared/model'
 import { WikiSearchHits, focusFirstWikiHit } from './WikiSearchHits'
+import './wiki.css'
 
 export function HistoryBody({ spaceId }: { spaceId: string }) {
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
