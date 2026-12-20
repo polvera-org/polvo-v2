@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 /**
- * Pure layout tree & conflict-safe draft invariants for Phase 3 Workspace.
+ * Pure layout tree & conflict-safe draft invariants.
  * Verifies distinct IDs, split/collapse mechanics, single preview slot, and draft preservation.
  */
 

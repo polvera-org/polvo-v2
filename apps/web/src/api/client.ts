@@ -177,7 +177,7 @@ export function buildEventsUrl(spaceId: string, afterCursor: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 & 3 Space / Agent / File / History / Wiki endpoints
+// Space, agent, file, history and wiki endpoints
 // ---------------------------------------------------------------------------
 
 export async function createOrOpenSpace(
@@ -387,7 +387,7 @@ export async function reindexWiki(spaceId: string): Promise<WikiIndexSummary> {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 4 Credentials, Space Git Auth & Space Usage endpoints
+// Credentials, space Git auth and space usage endpoints
 // ---------------------------------------------------------------------------
 
 export async function listProviderAccounts(): Promise<{ v: number; accounts: ProviderAccountInfo[] }> {

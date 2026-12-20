@@ -269,7 +269,7 @@ export type BackendProbeResult =
   | { state: 'absent' }
 
 // ---------------------------------------------------------------------------
-// Phase 2 & 3 API types: Git spaces, agents, projects, files, history, wiki
+// Git spaces, agents, projects, files, history, wiki
 // ---------------------------------------------------------------------------
 
 export interface DiagnosticItem {
@@ -426,7 +426,7 @@ export type SaveFileOutcome =
   | RevisionConflictResult
 
 // ---------------------------------------------------------------------------
-// Phase 4 API types: Provider accounts, service credentials, Git auth, usage
+// Provider accounts, service credentials, Git auth, usage
 // ---------------------------------------------------------------------------
 
 export interface ProviderAccountInfo {
