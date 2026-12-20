@@ -73,8 +73,9 @@ async fn open_a_pull_request(harness: &str, api_key: String, claude_login: Optio
     let env = crab.prepare_turn(&request).await.unwrap().env;
     let spawner = crab.sandbox_spawner(&env).await.unwrap();
     let sandbox = spawner.spawn().await.unwrap();
-    let show = format!("gh pr view {branch} --repo {repo} --json title,body,files");
+    let show = format!("gh pr view {branch} --repo {repo} --json title,body,files,commits");
     let shown = sandbox.bash(&show).await.unwrap();
+    let owner = sandbox.bash("git config user.email").await.unwrap();
     let close = format!(
         "gh pr close {branch} --repo {repo}; gh api -X DELETE repos/{repo}/git/refs/heads/{branch}"
     );
@@ -83,8 +84,12 @@ async fn open_a_pull_request(harness: &str, api_key: String, claude_login: Optio
 
     assert_eq!(end, Some((RunOutcome::Succeeded, None)));
     assert_eq!(shown.exit_code, Some(0), "{shown:?}");
-    println!("{}", shown.stdout);
     let pull_request: Value = serde_json::from_str(&shown.stdout).unwrap();
+    println!("{}", pull_request["body"]);
+    assert_eq!(
+        pull_request["commits"][0]["authors"][0]["email"],
+        owner.stdout.trim()
+    );
     assert_eq!(pull_request["title"], branch.as_str());
     assert_eq!(pull_request["files"][0]["path"], format!("{branch}.md"));
     assert_ne!(pull_request["body"], "");

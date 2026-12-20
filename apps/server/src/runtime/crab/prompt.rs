@@ -66,6 +66,9 @@ Your tools run in a Linux container with Node, Python, Git and gh. You are not r
             "- Git and gh are not signed in. The owner can add a Git account in Settings -> Credentials.\n",
         ),
     }
+    prompt.push_str(
+        "- Commit with the name and email that are already in ~/.gitconfig. Set others only if it has none.\n",
+    );
     if !env.credentials.is_empty() {
         prompt.push_str(
             "- These variables hold secrets. Never print them or write them to a file.\n",
