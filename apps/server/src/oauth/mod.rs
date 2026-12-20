@@ -253,7 +253,6 @@ impl OAuthHub {
                 let (bin, args) = guest::docker_login_argv(data_dir, provider)?;
                 let login = cli::spawn_login_owned(&bin, &args, &[]).await?;
                 let url = cli::wait_for_url(&login.output, URL_LIMIT).await?;
-                sandcrab_agent::llm::siwc::open_browser(&url);
                 Ok(BegunLogin {
                     url,
                     secret_path,

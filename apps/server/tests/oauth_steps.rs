@@ -3,7 +3,6 @@
 
 mod support;
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -12,18 +11,13 @@ use polvo::oauth::{OAuthSessionView, OAuthStep};
 use serde_json::{Value, json};
 use support::Server;
 
-/// Puts the fake `docker`, and an `open` that opens nothing, first on PATH, for the whole process.
+/// Puts the fake `docker` first on PATH, for the whole process.
 fn fake_tools() {
     static BIN: OnceLock<tempfile::TempDir> = OnceLock::new();
     BIN.get_or_init(|| {
         let bin = tempfile::tempdir().unwrap();
         let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_docker.sh");
         std::os::unix::fs::symlink(fixture, bin.path().join("docker")).unwrap();
-        for name in ["open", "xdg-open"] {
-            let path = bin.path().join(name);
-            std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
         let path = format!("{}:/usr/bin:/bin", bin.path().display());
         // SAFETY: set once, before this process starts any sign-in.
         unsafe {
