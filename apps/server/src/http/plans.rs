@@ -82,7 +82,7 @@ pub async fn list_plan_runs_handler(
     if let Err(resp) = load_space_root(&state, &space_id) {
         return resp;
     }
-    match state.storage.store().list_plan_runs(&space_id) {
+    match state.storage.list_plan_runs(&space_id) {
         Ok(mut runs) => {
             if let Some(path) = query
                 .source_path
@@ -132,7 +132,7 @@ pub async fn get_plan_run_handler(
     if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
         return resp;
     }
-    match state.storage.store().get_plan_run(&space_id, &plan_run_id) {
+    match state.storage.get_plan_run(&space_id, &plan_run_id) {
         Ok(Some(snapshot)) => (StatusCode::OK, Json(snapshot)).into_response(),
         Ok(None) => error_response(
             StatusCode::NOT_FOUND,
@@ -165,7 +165,7 @@ pub async fn cancel_plan_run_handler(
     if let Err(resp) = load_space_root(&state, &space_id) {
         return resp;
     }
-    match state.storage.store().get_plan_run(&space_id, &plan_run_id) {
+    match state.storage.get_plan_run(&space_id, &plan_run_id) {
         Ok(None) => {
             return error_response(
                 StatusCode::NOT_FOUND,

@@ -2,10 +2,10 @@ use anyhow::Result;
 use rusqlite::params;
 use serde_json::json;
 
-use super::{SqliteStore, insert_event_tx, now_rfc3339, outcome_to_str};
+use super::{Storage, insert_event_tx, now_rfc3339, outcome_to_str};
 use crate::types::{EventEnvelope, RunError, RunOutcome};
 
-impl SqliteStore {
+impl Storage {
     pub fn record_run_started(
         &self,
         space_id: &str,

@@ -7,11 +7,11 @@ use uuid::Uuid;
 
 use super::plans_claim::refresh_ready_nodes;
 use super::plans_finish::refresh_plan_status;
-use super::{SqliteStore, insert_event_tx, now_rfc3339};
-use crate::storage::plan_traits::StoredReviseResult;
+use super::{Storage, insert_event_tx, now_rfc3339};
+use crate::storage::StoredReviseResult;
 use crate::types::{NewPlanNode, PlanNodeSnapshot, RevisePlanCommit, RevisePlanResult};
 
-impl SqliteStore {
+impl Storage {
     pub fn find_plan_revision_by_operation(
         &self,
         space_id: &str,

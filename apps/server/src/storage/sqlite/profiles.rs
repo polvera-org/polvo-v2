@@ -2,17 +2,10 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
+use crate::types::AgentLink;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentLink {
-    pub space_id: String,
-    pub agent_id: String,
-    pub profile_id: String,
-    pub last_synced_revision: String,
-}
-
-impl SqliteStore {
+impl Storage {
     pub fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(

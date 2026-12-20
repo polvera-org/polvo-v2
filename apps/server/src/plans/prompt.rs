@@ -1,8 +1,8 @@
-use crate::storage::PlanStore;
+use crate::storage::Storage;
 use crate::types::ClaimedPlanNode;
 
 pub fn compose_child_prompt(
-    store: &dyn PlanStore,
+    storage: &Storage,
     node: &ClaimedPlanNode,
     goal: Option<&str>,
 ) -> String {
@@ -27,7 +27,7 @@ pub fn compose_child_prompt(
         out.push_str(detail);
         out.push('\n');
     }
-    if let Ok(preds) = store.predecessor_summaries(&node.plan_run_id, &node.depends_on)
+    if let Ok(preds) = storage.predecessor_summaries(&node.plan_run_id, &node.depends_on)
         && !preds.is_empty()
     {
         out.push_str("\nDependency summaries:\n");

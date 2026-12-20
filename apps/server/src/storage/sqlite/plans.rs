@@ -2,10 +2,10 @@ use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::types::{API_VERSION, NewPlanRun, PlanNodeSnapshot, PlanRunSnapshot};
 
-impl SqliteStore {
+impl Storage {
     pub fn insert_plan_run(&self, run: &NewPlanRun) -> Result<PlanRunSnapshot> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;

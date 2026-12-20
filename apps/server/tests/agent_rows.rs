@@ -1,11 +1,11 @@
 //! One logical agent has one `agents` row per space, whichever code path made it.
 
-use polvo::storage::SqliteStore;
+use polvo::storage::Storage;
 use polvo::types::SpaceInfo;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
-fn register(store: &SqliteStore, tag: &str) -> String {
+fn register(store: &Storage, tag: &str) -> String {
     let (rec, _) = store
         .register_or_open_space(
             &format!("/tmp/agent-rows-{tag}"),
@@ -18,7 +18,7 @@ fn register(store: &SqliteStore, tag: &str) -> String {
     rec.id
 }
 
-fn space(store: &SqliteStore, space_id: &str) -> SpaceInfo {
+fn space(store: &Storage, space_id: &str) -> SpaceInfo {
     store
         .list_spaces()
         .unwrap()
@@ -27,7 +27,7 @@ fn space(store: &SqliteStore, space_id: &str) -> SpaceInfo {
         .unwrap()
 }
 
-fn agent_ids(store: &SqliteStore, space_id: &str) -> Vec<String> {
+fn agent_ids(store: &Storage, space_id: &str) -> Vec<String> {
     let mut ids: Vec<String> = space(store, space_id)
         .agents
         .into_iter()
@@ -43,7 +43,7 @@ fn polvo_pair() -> Vec<(String, String)> {
 
 #[test]
 fn thread_then_sync_leaves_one_polvo_row() {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
     store.create_thread(&space_id, "polvo", "Main").unwrap();
@@ -54,7 +54,7 @@ fn thread_then_sync_leaves_one_polvo_row() {
 
 #[test]
 fn sync_then_thread_reuses_the_synced_row() {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
     store.sync_space_agents(&space_id, &polvo_pair()).unwrap();
@@ -68,7 +68,7 @@ fn sync_then_thread_reuses_the_synced_row() {
 
 #[test]
 fn sync_renames_the_row_a_thread_created() {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
     store.create_thread(&space_id, "scribe", "Main").unwrap();
@@ -84,7 +84,7 @@ fn sync_renames_the_row_a_thread_created() {
 
 #[test]
 fn two_spaces_each_list_their_own_polvo() {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = Storage::open_in_memory().unwrap();
     let first = register(&store, "a");
     let second = register(&store, "b");
 
@@ -173,7 +173,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
     let dir = TempDir::new().unwrap();
     let db = dir.path().join("polvo.sqlite");
     let (s1, s2) = {
-        let store = SqliteStore::open(&db).unwrap();
+        let store = Storage::open(&db).unwrap();
         (register(&store, "one"), register(&store, "two"))
     };
 
@@ -237,7 +237,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         mark_as_written_before_the_merge(&conn);
     }
 
-    let store = SqliteStore::open(&db).unwrap();
+    let store = Storage::open(&db).unwrap();
     let conn = Connection::open(&db).unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
 
@@ -372,7 +372,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
 
     // Opening again changes nothing.
     drop(store);
-    let again = SqliteStore::open(&db).unwrap();
+    let again = Storage::open(&db).unwrap();
     assert_eq!(agent_ids(&again, &s1), vec!["helper", "polvo"]);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM threads", &[]), 7);
 }
@@ -382,7 +382,7 @@ fn merging_keeps_the_threads_of_an_agent_whose_id_was_prefixed_twice() {
     let dir = TempDir::new().unwrap();
     let db = dir.path().join("polvo.sqlite");
     let space_id = {
-        let store = SqliteStore::open(&db).unwrap();
+        let store = Storage::open(&db).unwrap();
         register(&store, "one")
     };
     {
@@ -409,7 +409,7 @@ fn merging_keeps_the_threads_of_an_agent_whose_id_was_prefixed_twice() {
         mark_as_written_before_the_merge(&conn);
     }
 
-    let store = SqliteStore::open(&db).unwrap();
+    let store = Storage::open(&db).unwrap();
 
     assert_eq!(space(&store, &space_id).threads.len(), 3);
 }
@@ -419,7 +419,7 @@ fn merging_keeps_one_link_when_both_forms_were_linked() {
     let dir = TempDir::new().unwrap();
     let db = dir.path().join("polvo.sqlite");
     let space_id = {
-        let store = SqliteStore::open(&db).unwrap();
+        let store = Storage::open(&db).unwrap();
         register(&store, "one")
     };
     {
@@ -445,7 +445,7 @@ fn merging_keeps_one_link_when_both_forms_were_linked() {
         mark_as_written_before_the_merge(&conn);
     }
 
-    let store = SqliteStore::open(&db).unwrap();
+    let store = Storage::open(&db).unwrap();
 
     assert_eq!(agent_ids(&store, &space_id), vec!["polvo"]);
     let conn = Connection::open(&db).unwrap();

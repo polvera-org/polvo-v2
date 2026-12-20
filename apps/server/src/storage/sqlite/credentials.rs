@@ -2,13 +2,12 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
-use crate::storage::traits::{AuthStore, CredentialStore};
+use super::{Storage, now_rfc3339};
 use crate::types::{
     ProviderAccountInfo, ServiceCredentialInfo, ServiceCredentialSecret, SpaceGitAuthInfo,
 };
 
-impl SqliteStore {
+impl Storage {
     pub fn create_auth_session(&self, token_hash: &str, principal: &str) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute(
@@ -319,114 +318,5 @@ impl SqliteStore {
         )
         .optional()
         .map_err(Into::into)
-    }
-}
-
-impl AuthStore for SqliteStore {
-    fn create_auth_session(&self, token_hash: &str, principal: &str) -> Result<()> {
-        SqliteStore::create_auth_session(self, token_hash, principal)
-    }
-
-    fn lookup_auth_session(&self, token_hash: &str) -> Result<Option<String>> {
-        SqliteStore::lookup_auth_session(self, token_hash)
-    }
-}
-
-impl CredentialStore for SqliteStore {
-    fn upsert_provider_account(
-        &self,
-        provider: &str,
-        alias: &str,
-        encrypted_secret: &str,
-        billing_space_id: Option<&str>,
-        monthly_fee_cents: i64,
-        currency: &str,
-        billing_month: Option<&str>,
-    ) -> Result<ProviderAccountInfo> {
-        SqliteStore::upsert_provider_account(
-            self,
-            provider,
-            alias,
-            encrypted_secret,
-            billing_space_id,
-            monthly_fee_cents,
-            currency,
-            billing_month,
-        )
-    }
-
-    fn list_provider_accounts(&self) -> Result<Vec<ProviderAccountInfo>> {
-        SqliteStore::list_provider_accounts(self)
-    }
-
-    fn delete_provider_account(&self, id: &str) -> Result<bool> {
-        SqliteStore::delete_provider_account(self, id)
-    }
-
-    fn get_provider_account_secret(
-        &self,
-        alias: Option<&str>,
-    ) -> Result<Option<(String, String, String)>> {
-        SqliteStore::get_provider_account_secret(self, alias)
-    }
-
-    fn upsert_service_credential(
-        &self,
-        space_id: &str,
-        alias: &str,
-        upstream_origin: &str,
-        scheme: &str,
-        header_name: &str,
-        encrypted_secret: &str,
-    ) -> Result<ServiceCredentialInfo> {
-        SqliteStore::upsert_service_credential(
-            self,
-            space_id,
-            alias,
-            upstream_origin,
-            scheme,
-            header_name,
-            encrypted_secret,
-        )
-    }
-
-    fn list_service_credentials(&self, space_id: &str) -> Result<Vec<ServiceCredentialInfo>> {
-        SqliteStore::list_service_credentials(self, space_id)
-    }
-
-    fn delete_service_credential(&self, space_id: &str, id: &str) -> Result<Option<String>> {
-        SqliteStore::delete_service_credential(self, space_id, id)
-    }
-
-    fn list_service_credential_secrets(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<ServiceCredentialSecret>> {
-        SqliteStore::list_service_credential_secrets(self, space_id)
-    }
-
-    fn upsert_space_git_auth(
-        &self,
-        space_id: &str,
-        provider_host: &str,
-        username: &str,
-        encrypted_token: &str,
-    ) -> Result<SpaceGitAuthInfo> {
-        SqliteStore::upsert_space_git_auth(self, space_id, provider_host, username, encrypted_token)
-    }
-
-    fn get_space_git_auth(&self, space_id: &str) -> Result<SpaceGitAuthInfo> {
-        SqliteStore::get_space_git_auth(self, space_id)
-    }
-
-    fn delete_space_git_auth(&self, space_id: &str) -> Result<bool> {
-        SqliteStore::delete_space_git_auth(self, space_id)
-    }
-
-    fn get_space_git_auth_secret(
-        &self,
-        space_id: &str,
-    ) -> Result<Option<(String, String, String)>> {
-        SqliteStore::get_space_git_auth_secret(self, space_id)
     }
 }

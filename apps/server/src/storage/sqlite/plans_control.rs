@@ -3,14 +3,14 @@ use rusqlite::{OptionalExtension, params};
 
 use super::plans_claim::refresh_ready_nodes;
 use super::plans_finish::refresh_plan_status;
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::types::{CancelPlanResult, MAX_PLAN_ATTEMPTS, PlanAttemptRecord, PlanRunSnapshot};
 
 const ATTEMPT_SELECT: &str = "SELECT id, space_id, plan_run_id, node_id, attempt_number,
             child_thread_id, child_run_id, state, result_summary
      FROM plan_attempts";
 
-impl SqliteStore {
+impl Storage {
     pub fn list_attempts(
         &self,
         space_id: &str,

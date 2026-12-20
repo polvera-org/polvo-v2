@@ -268,3 +268,11 @@ pub struct AttachProjectRequest {
     #[serde(default)]
     pub description: Option<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentLink {
+    pub space_id: String,
+    pub agent_id: String,
+    pub profile_id: String,
+    pub last_synced_revision: String,
+}

@@ -2,10 +2,10 @@ use anyhow::Result;
 use rusqlite::params;
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::types::ProposalNotice;
 
-impl SqliteStore {
+impl Storage {
     pub fn insert_proposal_notice(
         &self,
         space_id: &str,

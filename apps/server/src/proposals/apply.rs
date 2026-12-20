@@ -55,12 +55,8 @@ pub fn apply_proposal(
         &format!("Apply identity proposal {}", proposal.id),
         Some(&paths),
     );
-    let updated = storage.store().update_proposal_state(
-        space_id,
-        proposal_id,
-        ProposalState::Applied,
-        None,
-    )?;
+    let updated =
+        storage.update_proposal_state(space_id, proposal_id, ProposalState::Applied, None)?;
     let _ = crate::proposals::queue_proposal_notice(storage, &updated, "applied");
     Ok((updated, false))
 }
@@ -77,12 +73,8 @@ pub fn reject_proposal(
     if proposal.state != ProposalState::Pending {
         return Err(ApplyError::NotPending(proposal.state));
     }
-    let updated = storage.store().update_proposal_state(
-        space_id,
-        proposal_id,
-        ProposalState::Rejected,
-        None,
-    )?;
+    let updated =
+        storage.update_proposal_state(space_id, proposal_id, ProposalState::Rejected, None)?;
     let _ = crate::proposals::queue_proposal_notice(storage, &updated, "rejected");
     Ok((updated, false))
 }
@@ -106,7 +98,7 @@ pub fn steer_proposal(
     if proposal.state != ProposalState::Pending {
         return Err(ApplyError::NotPending(proposal.state));
     }
-    let updated = storage.store().update_proposal_state(
+    let updated = storage.update_proposal_state(
         space_id,
         proposal_id,
         ProposalState::Steered,
@@ -147,7 +139,6 @@ fn load_owned(
     proposal_id: &str,
 ) -> Result<ProposalRecord, ApplyError> {
     storage
-        .store()
         .get_proposal(space_id, proposal_id)?
         .ok_or(ApplyError::NotFound)
 }

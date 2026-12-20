@@ -113,7 +113,6 @@ impl Fixture {
 
     fn pending(&self) -> Vec<ProposalRecord> {
         self.storage
-            .store()
             .list_proposals(&self.space_id, Some(ProposalState::Pending), None)
             .unwrap()
     }

@@ -18,15 +18,12 @@ pub fn schedule_ready_work(
     space_id: &str,
 ) -> Result<()> {
     loop {
-        let claimed = storage
-            .store()
-            .claim_ready_nodes(space_id, MAX_CONCURRENT_PLAN_WORKERS)?;
+        let claimed = storage.claim_ready_nodes(space_id, MAX_CONCURRENT_PLAN_WORKERS)?;
         if claimed.is_empty() {
             break;
         }
         for node in claimed {
             let snapshot = storage
-                .store()
                 .get_plan_run(space_id, &node.plan_run_id)?
                 .ok_or_else(|| anyhow::anyhow!("plan run missing after claim"))?;
             if snapshot.status == "cancelled" {
@@ -47,7 +44,6 @@ pub fn launch_ready_nodes(
 ) -> Result<PlanRunSnapshot> {
     schedule_ready_work(storage, hub, runtime, space_id)?;
     storage
-        .store()
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("plan run missing after launch"))
 }
@@ -68,7 +64,7 @@ fn start_claimed_node(
     }
     let title = format!("{} · {}", node.node_id, node.title);
     let thread = storage.create_thread(space_id, &node.agent_id, &title)?;
-    let prompt = compose_child_prompt(storage.store(), node, snapshot.goal.as_deref());
+    let prompt = compose_child_prompt(storage, node, snapshot.goal.as_deref());
     let request_id = format!("plan:{}", node.attempt_id);
     let hash = payload_hash(&json!({
         "plan_run_id": snapshot.plan_run_id,
@@ -85,9 +81,7 @@ fn start_claimed_node(
             &hash,
         )
         .map_err(|e| anyhow::anyhow!("failed to enqueue child turn: {e:?}"))?;
-    storage
-        .store()
-        .bind_attempt_launch(&node.attempt_id, &thread.id, &enqueued.ack.run_id)?;
+    storage.bind_attempt_launch(&node.attempt_id, &thread.id, &enqueued.ack.run_id)?;
     if !enqueued.replayed {
         publish_later(hub.clone(), enqueued.events);
         spawn_runtime_turn(

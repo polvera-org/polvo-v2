@@ -121,7 +121,6 @@ impl Fixture {
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
         self.storage
-            .store()
             .get_plan_run(&self.space_id, plan_run_id)
             .unwrap()
             .unwrap()
@@ -239,13 +238,7 @@ async fn invalid_graphs_launch_nothing() {
     );
     assert!(worker.is_err(), "{worker:?}");
 
-    assert!(
-        fx.storage
-            .store()
-            .list_plan_runs(&fx.space_id)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
     assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), before);
 }
 
@@ -413,13 +406,7 @@ async fn worker_cannot_submit_plan() {
     );
     assert!(outcome.is_error);
     assert_eq!(outcome.output["error"], "main_agent_required");
-    assert!(
-        fx.storage
-            .store()
-            .list_plan_runs(&fx.space_id)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -444,13 +431,7 @@ steps:
     let opened = std::fs::read_to_string(&plan_path).unwrap();
     assert_eq!(opened, original);
     assert!(parse_plan(&opened).ok());
-    assert!(
-        fx.storage
-            .store()
-            .list_plan_runs(&fx.space_id)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
 
     let run = fx
         .dispatch(DispatchPlanRequest {
@@ -495,7 +476,6 @@ async fn child_completion_records_one_durable_parent_notification() {
     .await;
     let notes = fx
         .storage
-        .store()
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);

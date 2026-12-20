@@ -52,9 +52,7 @@ pub fn create_identity_proposal(
     }
     // This proposal replaces every pending one that shares a file with it, so it takes over the
     // files that only those have.
-    let pending = storage
-        .store()
-        .list_proposals(space_id, Some(ProposalState::Pending), None)?;
+    let pending = storage.list_proposals(space_id, Some(ProposalState::Pending), None)?;
     let is_new = |path: &str| new_files.iter().any(|f: &NewProposalFile| f.path == path);
     let mut taken_over = Vec::new();
     for old in pending.into_iter().filter(|p| p.agent_id == agent_id) {
@@ -78,21 +76,15 @@ pub fn create_identity_proposal(
     requested_access.dedup();
 
     let content_hash = hash_proposal(agent_id, &new_files);
-    if let Some(existing) =
-        storage
-            .store()
-            .find_pending_by_hash(space_id, agent_id, &content_hash)?
-    {
+    if let Some(existing) = storage.find_pending_by_hash(space_id, agent_id, &content_hash)? {
         return Ok((existing, false));
     }
 
     let paths: Vec<String> = new_files.iter().map(|f| f.path.clone()).collect();
-    let _ = storage
-        .store()
-        .supersede_pending_for_paths(space_id, agent_id, &paths, None)?;
+    let _ = storage.supersede_pending_for_paths(space_id, agent_id, &paths, None)?;
 
     let group_id = format!("grp_{}", &content_hash[..12]);
-    let rec = storage.store().insert_proposal(&NewProposal {
+    let rec = storage.insert_proposal(&NewProposal {
         space_id: space_id.to_string(),
         agent_id: agent_id.to_string(),
         thread_id: thread_id.map(str::to_string),

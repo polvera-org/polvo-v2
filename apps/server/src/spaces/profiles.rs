@@ -10,7 +10,7 @@ use crate::spaces::schema::{
     stage_and_publish_agent,
 };
 use crate::storage::Storage;
-use crate::storage::sqlite::profiles::AgentLink;
+use crate::types::AgentLink;
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
 
 #[derive(Debug)]

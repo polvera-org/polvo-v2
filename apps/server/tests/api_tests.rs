@@ -297,7 +297,13 @@ async fn strict_cursor_replay_and_gap_reset() {
     }
 
     // Expired cursor -> stream.reset.
-    h.storage.set_min_cursor_for_test(&h.space1, 2).unwrap();
+    rusqlite::Connection::open(h._dir.path().join("polvo.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE spaces SET min_cursor = 2 WHERE id = ?1",
+            [&h.space1],
+        )
+        .unwrap();
     match h.storage.get_events_after(&h.space1, 1).unwrap() {
         polvo::storage::EventsReplay::Reset {
             reason,

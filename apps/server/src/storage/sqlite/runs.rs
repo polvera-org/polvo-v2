@@ -1,18 +1,13 @@
-use anyhow::{Context, Result};
+use anyhow::Context;
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{SqliteStore, insert_event_tx, now_rfc3339};
-use crate::storage::traits::{
-    CancelCommandResult, EnqueueSendResult, EventsReplay, StorageError, ThreadRunStore,
-};
-use crate::types::{
-    API_VERSION, CancelAck, EventEnvelope, RunError, RunOutcome, SendAck, ThreadInfo,
-    ThreadSnapshot,
-};
+use super::{Storage, insert_event_tx, now_rfc3339};
+use crate::storage::{CancelCommandResult, EnqueueSendResult, StorageError};
+use crate::types::{API_VERSION, CancelAck, SendAck};
 
-impl SqliteStore {
+impl Storage {
     pub fn enqueue_send(
         &self,
         space_id: &str,
@@ -225,160 +220,5 @@ impl SqliteStore {
             ack,
             replayed: false,
         })
-    }
-}
-
-impl ThreadRunStore for SqliteStore {
-    fn mark_interrupted_on_startup(&self) -> Result<Vec<EventEnvelope>> {
-        SqliteStore::mark_interrupted_on_startup(self)
-    }
-
-    fn get_thread_snapshot(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-    ) -> std::result::Result<ThreadSnapshot, StorageError> {
-        SqliteStore::get_thread_snapshot(self, space_id, thread_id)
-    }
-
-    fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo> {
-        SqliteStore::create_thread(self, space_id, agent_id, title)
-    }
-
-    fn list_threads(&self, space_id: &str) -> Result<Vec<ThreadInfo>> {
-        SqliteStore::list_threads(self, space_id)
-    }
-
-    fn enqueue_send(
-        &self,
-        space_id: &str,
-        caller_id: &str,
-        request_id: &str,
-        thread_id: &str,
-        text: &str,
-        payload_hash: &str,
-    ) -> std::result::Result<EnqueueSendResult, StorageError> {
-        SqliteStore::enqueue_send(
-            self,
-            space_id,
-            caller_id,
-            request_id,
-            thread_id,
-            text,
-            payload_hash,
-        )
-    }
-
-    fn record_cancel(
-        &self,
-        space_id: &str,
-        caller_id: &str,
-        request_id: &str,
-        run_id: &str,
-        payload_hash: &str,
-    ) -> std::result::Result<CancelCommandResult, StorageError> {
-        SqliteStore::record_cancel(self, space_id, caller_id, request_id, run_id, payload_hash)
-    }
-
-    fn record_run_started(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-    ) -> Result<Option<EventEnvelope>> {
-        SqliteStore::record_run_started(self, space_id, thread_id, run_id)
-    }
-
-    fn record_assistant_message_created(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        message_id: &str,
-        role: &str,
-        text: &str,
-    ) -> Result<EventEnvelope> {
-        SqliteStore::record_assistant_message_created(
-            self, space_id, thread_id, run_id, message_id, role, text,
-        )
-    }
-
-    fn record_message_delta(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        message_id: &str,
-        text: &str,
-    ) -> Result<EventEnvelope> {
-        SqliteStore::record_message_delta(self, space_id, thread_id, run_id, message_id, text)
-    }
-
-    fn record_message_completed(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        message_id: &str,
-        text: &str,
-    ) -> Result<EventEnvelope> {
-        SqliteStore::record_message_completed(self, space_id, thread_id, run_id, message_id, text)
-    }
-
-    fn record_simple_event(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: Option<&str>,
-        kind: &str,
-        data: &serde_json::Value,
-    ) -> Result<EventEnvelope> {
-        SqliteStore::record_simple_event(self, space_id, thread_id, run_id, kind, data)
-    }
-
-    fn record_run_usage(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        input_tokens: u64,
-        output_tokens: u64,
-    ) -> Result<EventEnvelope> {
-        SqliteStore::record_run_usage(
-            self,
-            space_id,
-            thread_id,
-            run_id,
-            input_tokens,
-            output_tokens,
-        )
-    }
-
-    fn update_native_session_id(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        native_session_id: &str,
-    ) -> Result<()> {
-        SqliteStore::update_native_session_id(self, space_id, thread_id, native_session_id)
-    }
-
-    fn record_run_finished(
-        &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        outcome: RunOutcome,
-        error: Option<RunError>,
-    ) -> Result<Option<EventEnvelope>> {
-        SqliteStore::record_run_finished(self, space_id, thread_id, run_id, outcome, error)
-    }
-
-    fn set_min_cursor_for_test(&self, space_id: &str, min_cursor: i64) -> Result<()> {
-        SqliteStore::set_min_cursor_for_test(self, space_id, min_cursor)
-    }
-
-    fn get_events_after(&self, space_id: &str, after_cursor: i64) -> Result<EventsReplay> {
-        SqliteStore::get_events_after(self, space_id, after_cursor)
     }
 }

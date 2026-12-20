@@ -1,6 +1,6 @@
 use super::super::migration_name::parse_migration_file_name;
 use super::*;
-use crate::storage::SqliteStore;
+use crate::storage::Storage;
 use tempfile::TempDir;
 
 fn connect() -> Connection {
@@ -250,7 +250,7 @@ fn an_unknown_applied_migration_does_not_stop_the_open() {
 fn opening_a_database_again_changes_nothing() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("polvo.sqlite");
-    drop(SqliteStore::open(&path).unwrap());
+    drop(Storage::open(&path).unwrap());
     let watcher = Connection::open(&path).unwrap();
     let data_version = || -> i64 {
         watcher
@@ -259,7 +259,7 @@ fn opening_a_database_again_changes_nothing() {
     };
     let before = (data_version(), schema(&watcher), tracking_rows(&watcher));
 
-    let store = SqliteStore::open(&path).unwrap();
+    let store = Storage::open(&path).unwrap();
 
     let after = (data_version(), schema(&watcher), tracking_rows(&watcher));
     assert_eq!(after, before);
@@ -278,7 +278,7 @@ fn connections_that_open_one_new_database_together_apply_each_migration_once() {
 
     std::thread::scope(|scope| {
         for _ in 0..4 {
-            scope.spawn(|| SqliteStore::open(&path).unwrap());
+            scope.spawn(|| Storage::open(&path).unwrap());
         }
     });
 

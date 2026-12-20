@@ -25,15 +25,12 @@ pub fn dispatch_plan(
     if req.operation_id.trim().is_empty() {
         bail!("operation_id is required");
     }
-    if let Some(existing) = storage
-        .store()
-        .find_plan_run_by_operation(space_id, req.operation_id.trim())?
-    {
+    if let Some(existing) = storage.find_plan_run_by_operation(space_id, req.operation_id.trim())? {
         return Ok(existing);
     }
 
     let authority = authorize_dispatch(
-        storage.store(),
+        storage,
         space_root,
         space_id,
         caller_agent_id,
@@ -63,12 +60,11 @@ pub fn dispatch_plan(
         nodes: nodes_from_steps(&steps, spawned_depth, &authority.ancestry, caller_agent_id),
     };
 
-    let inserted = match storage.store().insert_plan_run(&new_run) {
+    let inserted = match storage.insert_plan_run(&new_run) {
         Ok(run) => run,
         Err(_) => {
-            if let Some(existing) = storage
-                .store()
-                .find_plan_run_by_operation(space_id, req.operation_id.trim())?
+            if let Some(existing) =
+                storage.find_plan_run_by_operation(space_id, req.operation_id.trim())?
             {
                 return Ok(existing);
             }

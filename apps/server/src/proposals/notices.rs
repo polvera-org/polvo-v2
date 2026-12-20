@@ -12,7 +12,7 @@ pub fn queue_proposal_notice(
     proposal: &ProposalRecord,
     decision: &str,
 ) -> Result<()> {
-    storage.store().insert_proposal_notice(
+    storage.insert_proposal_notice(
         &proposal.space_id,
         &proposal.agent_id,
         proposal.thread_id.as_deref(),
@@ -27,15 +27,13 @@ pub fn take_undelivered_notice_prompt(
     space_id: &str,
     agent_id: &str,
 ) -> Result<Option<String>> {
-    let notices = storage
-        .store()
-        .list_undelivered_proposal_notices(space_id, agent_id)?;
+    let notices = storage.list_undelivered_proposal_notices(space_id, agent_id)?;
     if notices.is_empty() {
         return Ok(None);
     }
     let ids: Vec<String> = notices.iter().map(|n| n.id.clone()).collect();
     let prompt = compose_notice_prompt(&notices);
-    storage.store().mark_proposal_notices_delivered(&ids)?;
+    storage.mark_proposal_notices_delivered(&ids)?;
     Ok(Some(prompt))
 }
 
@@ -87,10 +85,7 @@ pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Opt
         }
     }
 
-    let pending =
-        storage
-            .store()
-            .list_proposals(&copy.space_id, Some(ProposalState::Pending), None)?;
+    let pending = storage.list_proposals(&copy.space_id, Some(ProposalState::Pending), None)?;
     for file in pending
         .iter()
         .filter(|proposal| proposal.agent_id == copy.agent_id)

@@ -1,10 +1,10 @@
 use anyhow::Result;
 use rusqlite::params;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::types::PendingPlanResume;
 
-impl SqliteStore {
+impl Storage {
     pub fn list_unresumed_plan_notifications(
         &self,
         space_id: Option<&str>,

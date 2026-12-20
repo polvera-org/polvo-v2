@@ -189,11 +189,9 @@ impl Save<'_> {
         atomic_write(&live_path, serde_yaml::to_string(&yaml)?.as_bytes())?;
         self.written.push(target.clone());
 
-        let pending = self.storage.store().list_proposals(
-            &self.copy.space_id,
-            Some(ProposalState::Pending),
-            None,
-        )?;
+        let pending =
+            self.storage
+                .list_proposals(&self.copy.space_id, Some(ProposalState::Pending), None)?;
         let before = sha256_hex(&before);
         for proposal in pending {
             for file in &proposal.files {

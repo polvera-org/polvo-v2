@@ -38,10 +38,7 @@ async fn finish_child_attempt(
     run_id: &str,
     outcome: RunOutcome,
 ) -> Result<()> {
-    let Some(attempt) = storage
-        .store()
-        .find_attempt_by_child_run(space_id, run_id)?
-    else {
+    let Some(attempt) = storage.find_attempt_by_child_run(space_id, run_id)? else {
         return Ok(());
     };
     if matches!(
@@ -56,10 +53,7 @@ async fn finish_child_attempt(
         _ => "failed",
     };
     let summary = child_summary(storage, space_id, thread_id);
-    let Some(finished) = storage
-        .store()
-        .finish_attempt(&attempt.id, state, &summary)?
-    else {
+    let Some(finished) = storage.finish_attempt(&attempt.id, state, &summary)? else {
         return Ok(());
     };
     notify_parent(storage, hub, space_id, &finished, &finished.state, &summary).await?;
@@ -95,10 +89,7 @@ async fn notify_parent(
     state: &str,
     summary: &str,
 ) -> Result<()> {
-    let Some(run) = storage
-        .store()
-        .get_plan_run(space_id, &attempt.plan_run_id)?
-    else {
+    let Some(run) = storage.get_plan_run(space_id, &attempt.plan_run_id)? else {
         return Ok(());
     };
     let payload = json!({
@@ -112,18 +103,15 @@ async fn notify_parent(
         "outcome": state,
         "summary": summary
     });
-    if let Some(event) = storage
-        .store()
-        .record_parent_notification(&NewPlanNotification {
-            space_id: space_id.to_string(),
-            plan_run_id: run.plan_run_id,
-            attempt_id: attempt.id.clone(),
-            parent_thread_id: run.parent_thread_id,
-            parent_run_id: run.parent_run_id,
-            node_id: attempt.node_id.clone(),
-            payload,
-        })?
-    {
+    if let Some(event) = storage.record_parent_notification(&NewPlanNotification {
+        space_id: space_id.to_string(),
+        plan_run_id: run.plan_run_id,
+        attempt_id: attempt.id.clone(),
+        parent_thread_id: run.parent_thread_id,
+        parent_run_id: run.parent_run_id,
+        node_id: attempt.node_id.clone(),
+        payload,
+    })? {
         hub.publish(event).await;
     }
     Ok(())

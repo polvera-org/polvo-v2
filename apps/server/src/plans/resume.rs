@@ -30,12 +30,8 @@ pub fn resume_parents_after_restart(
     hub: &EventHub,
     runtime: Arc<dyn Runtime>,
 ) -> Result<()> {
-    storage
-        .store()
-        .mark_parentless_plan_notifications_resumed()?;
-    let pending = storage
-        .store()
-        .list_unresumed_plan_notifications(None, None)?;
+    storage.mark_parentless_plan_notifications_resumed()?;
+    let pending = storage.list_unresumed_plan_notifications(None, None)?;
     let mut spaces: Vec<String> = pending.into_iter().map(|n| n.space_id).collect();
     spaces.sort();
     spaces.dedup();
@@ -59,12 +55,8 @@ async fn drain_parent_resumes_inner(
     space_id: Option<&str>,
     parent_thread_id: Option<&str>,
 ) -> Result<()> {
-    storage
-        .store()
-        .mark_parentless_plan_notifications_resumed()?;
-    let pending = storage
-        .store()
-        .list_unresumed_plan_notifications(space_id, parent_thread_id)?;
+    storage.mark_parentless_plan_notifications_resumed()?;
+    let pending = storage.list_unresumed_plan_notifications(space_id, parent_thread_id)?;
     for note in pending {
         match try_resume_one(storage, hub, runtime.clone(), &note)? {
             ResumeAttempt::Busy => continue,
@@ -86,12 +78,10 @@ fn try_resume_one(
     note: &PendingPlanResume,
 ) -> Result<ResumeAttempt> {
     let Some(thread_id) = note.parent_thread_id.as_deref() else {
-        storage.store().mark_plan_notification_resumed(&note.id)?;
+        storage.mark_plan_notification_resumed(&note.id)?;
         return Ok(ResumeAttempt::Done);
     };
-    let snapshot = storage
-        .store()
-        .get_plan_run(&note.space_id, &note.plan_run_id)?;
+    let snapshot = storage.get_plan_run(&note.space_id, &note.plan_run_id)?;
     let node_title = snapshot.as_ref().and_then(|run| {
         run.nodes
             .iter()
@@ -134,7 +124,7 @@ fn try_resume_one(
         &hash,
     ) {
         Ok(enqueued) => {
-            storage.store().mark_plan_notification_resumed(&note.id)?;
+            storage.mark_plan_notification_resumed(&note.id)?;
             if !enqueued.replayed {
                 spawn_parent_resume(storage, hub, runtime, note, thread_id, prompt, enqueued);
             }
@@ -142,7 +132,7 @@ fn try_resume_one(
         }
         Err(StorageError::RunActive { .. }) => Ok(ResumeAttempt::Busy),
         Err(StorageError::ThreadNotFound) => {
-            storage.store().mark_plan_notification_resumed(&note.id)?;
+            storage.mark_plan_notification_resumed(&note.id)?;
             Ok(ResumeAttempt::Done)
         }
         Err(err) => Err(anyhow::anyhow!("failed to enqueue parent resume: {err:?}")),

@@ -9,7 +9,7 @@ mod plans_control;
 mod plans_finish;
 mod plans_resume;
 mod plans_revise;
-pub mod profiles;
+mod profiles;
 mod proposal_notices;
 mod proposals;
 mod runs;
@@ -25,7 +25,7 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::storage::traits::{PolvoStore, StorageBackend, StorageError};
+use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentInfo, EventEnvelope, RunOutcome, SpaceInfo, SpaceRecord, ThreadInfo,
 };
@@ -36,12 +36,13 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
+/// Cloneable handle to the database.
 #[derive(Clone)]
-pub struct SqliteStore {
-    pub(super) conn: Arc<Mutex<Connection>>,
+pub struct Storage {
+    conn: Arc<Mutex<Connection>>,
 }
 
-impl SqliteStore {
+impl Storage {
     pub fn open(db_path: &Path) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).context("failed to create db parent dir")?;
@@ -74,12 +75,6 @@ impl SqliteStore {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
-    }
-}
-
-impl PolvoStore for SqliteStore {
-    fn backend(&self) -> StorageBackend {
-        StorageBackend::Sqlite
     }
 }
 

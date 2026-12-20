@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 
 use crate::plans::{PlanStep, is_stable_id};
 use crate::spaces::schema::load_and_validate_space;
-use crate::storage::PlanStore;
+use crate::storage::Storage;
 use crate::types::MAX_PLAN_DISPATCH_DEPTH;
 
 pub struct DispatchAuthority {
@@ -17,7 +17,7 @@ pub struct DispatchAuthority {
 }
 
 pub fn authorize_dispatch(
-    store: &dyn PlanStore,
+    storage: &Storage,
     space_root: &Path,
     space_id: &str,
     caller_agent_id: &str,
@@ -29,7 +29,7 @@ pub fn authorize_dispatch(
         bail!("only the current main agent may dispatch a plan");
     }
     if let Some(thread_id) = parent_thread_id
-        && store
+        && storage
             .find_attempt_by_child_thread(space_id, thread_id)?
             .is_some()
     {

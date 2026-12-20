@@ -122,7 +122,6 @@ impl Fixture {
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
         self.storage
-            .store()
             .get_plan_run(&self.space_id, plan_run_id)
             .unwrap()
             .unwrap()
@@ -216,7 +215,6 @@ fn fail_running_node(fx: &Fixture, plan_run_id: &str, node_id: &str) {
     let node = snap.nodes.iter().find(|n| n.node_id == node_id).unwrap();
     let attempt_id = node.attempt_id.clone().expect("running attempt");
     fx.storage
-        .store()
         .finish_attempt(&attempt_id, "failed", "forced failure")
         .unwrap();
     schedule_ready_work(&fx.storage, &fx.hub, fx.runtime.clone(), &fx.space_id).unwrap();
@@ -303,7 +301,6 @@ async fn two_graphs_share_worker_cap_fairly() {
     assert_eq!(fx.node_state(&graph_b, "b1"), "ready");
     let first_a = graph_a.nodes.iter().find(|n| n.state == "running").unwrap();
     fx.storage
-        .store()
         .finish_attempt(
             first_a.attempt_id.as_deref().unwrap(),
             "succeeded",
@@ -347,7 +344,6 @@ async fn retry_creates_new_attempt_and_keeps_failed_evidence() {
     assert_ne!(first_attempt, second_attempt);
     let attempts = fx
         .storage
-        .store()
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(attempts.len(), 2);
@@ -431,7 +427,6 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     restarted.mark_interrupted_on_startup().unwrap();
     reconcile_interrupted_plans(&restarted).unwrap();
     let after = restarted
-        .store()
         .get_plan_run(&fx.space_id, &run.plan_run_id)
         .unwrap()
         .unwrap();
@@ -441,7 +436,6 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
         assert_eq!(node.attempt_id.as_deref(), Some(attempt_id.as_str()));
     }
     let attempts = restarted
-        .store()
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(attempts.len(), 3);
@@ -450,7 +444,6 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     let resume_runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(20));
     schedule_ready_work(&restarted, &fx.hub, resume_runtime, &fx.space_id).unwrap();
     let resumed = restarted
-        .store()
         .get_plan_run(&fx.space_id, &run.plan_run_id)
         .unwrap()
         .unwrap();
@@ -466,7 +459,6 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     let ready_node = resumed.nodes.iter().find(|n| n.node_id == ready).unwrap();
     assert!(ready_node.attempt_id.is_some());
     let attempts = restarted
-        .store()
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(attempts.len(), 4);
@@ -492,18 +484,15 @@ async fn duplicate_completion_and_notification_remain_once_only() {
         .clone()
         .unwrap();
     fx.storage
-        .store()
         .finish_attempt(&attempt_id, "failed", "late duplicate")
         .unwrap();
     let notes = fx
         .storage
-        .store()
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);
     let recorded = fx
         .storage
-        .store()
         .record_parent_notification(&polvo::types::NewPlanNotification {
             space_id: fx.space_id.clone(),
             plan_run_id: run.plan_run_id.clone(),
@@ -517,7 +506,6 @@ async fn duplicate_completion_and_notification_remain_once_only() {
     assert!(recorded.is_none());
     let notes = fx
         .storage
-        .store()
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);

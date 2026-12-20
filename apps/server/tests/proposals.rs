@@ -253,7 +253,6 @@ fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
     assert_eq!(second.requested_access, ["credential:mail"]);
     let pending = fx
         .storage
-        .store()
         .list_proposals(&fx.space_id, Some(ProposalState::Pending), None)
         .unwrap();
     assert_eq!(pending.len(), 1);
@@ -288,7 +287,6 @@ fn restart_keeps_pending_proposal() {
     drop(fx.storage);
     let reopened = Storage::open(&fx.db_path).unwrap();
     let loaded = reopened
-        .store()
         .get_proposal(&fx.space_id, &proposal.id)
         .unwrap()
         .unwrap();

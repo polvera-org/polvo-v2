@@ -2,10 +2,10 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
 use crate::types::ClaimedPlanNode;
 
-impl SqliteStore {
+impl Storage {
     pub fn claim_ready_nodes(&self, space_id: &str, cap: usize) -> Result<Vec<ClaimedPlanNode>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;

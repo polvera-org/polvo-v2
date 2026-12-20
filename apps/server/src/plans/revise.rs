@@ -32,15 +32,12 @@ pub fn revise_plan(
         bail!("reason is required");
     }
     if let Some(existing) =
-        storage
-            .store()
-            .find_plan_revision_by_operation(space_id, plan_run_id, operation_id)?
+        storage.find_plan_revision_by_operation(space_id, plan_run_id, operation_id)?
     {
         return Ok(existing);
     }
 
     let current = storage
-        .store()
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("plan run not found"))?;
     if current.status == "cancelled" {
@@ -51,7 +48,7 @@ pub fn revise_plan(
     }
 
     authorize_dispatch(
-        storage.store(),
+        storage,
         space_root,
         space_id,
         caller_agent_id,
@@ -60,7 +57,7 @@ pub fn revise_plan(
     let steps = steps_from_inline(&req.nodes)?;
     validate_dispatch_targets(space_root, space_id, &current.dispatcher_agent_id, &steps)?;
 
-    let stored = storage.store().revise_plan_run(&RevisePlanCommit {
+    let stored = storage.revise_plan_run(&RevisePlanCommit {
         space_id: space_id.to_string(),
         plan_run_id: plan_run_id.to_string(),
         operation_id: operation_id.to_string(),
@@ -87,7 +84,6 @@ pub fn revise_plan(
     }
     schedule_ready_work(storage, hub, runtime, space_id)?;
     storage
-        .store()
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("revised plan run missing"))
 }

@@ -3,14 +3,14 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{SqliteStore, ensure_agent_row, insert_event_tx, now_rfc3339, parse_outcome};
-use crate::storage::traits::{EventsReplay, StorageError};
+use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339, parse_outcome};
+use crate::storage::{EventsReplay, StorageError};
 use crate::types::{
     API_VERSION, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunRecord, ThreadInfo,
     ThreadSnapshot, ToolRecord,
 };
 
-impl SqliteStore {
+impl Storage {
     pub fn mark_interrupted_on_startup(&self) -> Result<Vec<EventEnvelope>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
@@ -249,12 +249,12 @@ impl SqliteStore {
         })
     }
 
-    pub fn set_min_cursor_for_test(&self, space_id: &str, min_cursor: i64) -> Result<()> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        conn.execute(
-            "UPDATE spaces SET min_cursor = ?1 WHERE id = ?2",
-            params![min_cursor, space_id],
-        )?;
+    pub fn clear_agent_native_sessions(&self, space_id: &str, agent_id: &str) -> Result<()> {
+        for thread in self.list_threads(space_id)? {
+            if thread.agent_id == agent_id {
+                self.update_native_session_id(space_id, &thread.id, "")?;
+            }
+        }
         Ok(())
     }
 

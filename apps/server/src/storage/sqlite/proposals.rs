@@ -2,11 +2,10 @@ use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
-use crate::storage::traits::ProposalStore;
+use super::{Storage, now_rfc3339};
 use crate::types::{NewProposal, ProposalFileRecord, ProposalRecord, ProposalState};
 
-impl SqliteStore {
+impl Storage {
     pub fn insert_proposal(&self, proposal: &NewProposal) -> Result<ProposalRecord> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
@@ -291,84 +290,4 @@ fn load_proposal_files(
         })
     })?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
-}
-
-impl ProposalStore for SqliteStore {
-    fn insert_proposal(&self, proposal: &NewProposal) -> Result<ProposalRecord> {
-        SqliteStore::insert_proposal(self, proposal)
-    }
-
-    fn get_proposal(&self, space_id: &str, proposal_id: &str) -> Result<Option<ProposalRecord>> {
-        SqliteStore::get_proposal(self, space_id, proposal_id)
-    }
-
-    fn list_proposals(
-        &self,
-        space_id: &str,
-        state: Option<ProposalState>,
-        thread_id: Option<&str>,
-    ) -> Result<Vec<ProposalRecord>> {
-        SqliteStore::list_proposals(self, space_id, state, thread_id)
-    }
-
-    fn find_pending_by_hash(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        content_hash: &str,
-    ) -> Result<Option<ProposalRecord>> {
-        SqliteStore::find_pending_by_hash(self, space_id, agent_id, content_hash)
-    }
-
-    fn supersede_pending_for_paths(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        paths: &[String],
-        except_id: Option<&str>,
-    ) -> Result<Vec<ProposalRecord>> {
-        SqliteStore::supersede_pending_for_paths(self, space_id, agent_id, paths, except_id)
-    }
-
-    fn update_proposal_state(
-        &self,
-        space_id: &str,
-        proposal_id: &str,
-        state: ProposalState,
-        steer_feedback: Option<&str>,
-    ) -> Result<ProposalRecord> {
-        SqliteStore::update_proposal_state(self, space_id, proposal_id, state, steer_feedback)
-    }
-
-    fn insert_proposal_notice(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        thread_id: Option<&str>,
-        proposal_id: &str,
-        decision: &str,
-        feedback: Option<&str>,
-    ) -> Result<()> {
-        SqliteStore::insert_proposal_notice(
-            self,
-            space_id,
-            agent_id,
-            thread_id,
-            proposal_id,
-            decision,
-            feedback,
-        )
-    }
-
-    fn list_undelivered_proposal_notices(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-    ) -> Result<Vec<crate::types::ProposalNotice>> {
-        SqliteStore::list_undelivered_proposal_notices(self, space_id, agent_id)
-    }
-
-    fn mark_proposal_notices_delivered(&self, ids: &[String]) -> Result<()> {
-        SqliteStore::mark_proposal_notices_delivered(self, ids)
-    }
 }

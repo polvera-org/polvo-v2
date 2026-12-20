@@ -105,7 +105,6 @@ impl Fixture {
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
         self.storage
-            .store()
             .get_plan_run(&self.space_id, plan_run_id)
             .unwrap()
             .unwrap()
@@ -201,7 +200,6 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
     assert!(fx.resume_prompts().is_empty());
     assert_eq!(
         fx.storage
-            .store()
             .list_unresumed_plan_notifications(Some(&fx.space_id), Some(&fx.parent_thread_id))
             .unwrap()
             .len(),

@@ -363,7 +363,6 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
     wait_until(|| {
         space
             .storage
-            .store()
             .get_plan_run(&space.id, &plan.plan_run_id)
             .unwrap()
             .unwrap()

@@ -5,12 +5,11 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{
-    SqliteStore, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
+    Storage, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
 };
-use crate::storage::traits::SpaceStore;
 use crate::types::{SpaceInfo, SpaceRecord};
 
-impl SqliteStore {
+impl Storage {
     pub fn upsert_dev_space(
         &self,
         name: &str,
@@ -287,118 +286,5 @@ impl SqliteStore {
             params![space_id, project_id],
         )?;
         Ok(deleted > 0)
-    }
-}
-
-impl SpaceStore for SqliteStore {
-    fn upsert_dev_space(
-        &self,
-        name: &str,
-        project_dir: &str,
-        readonly_dir: &str,
-    ) -> Result<(SpaceInfo, String)> {
-        SqliteStore::upsert_dev_space(self, name, project_dir, readonly_dir)
-    }
-
-    fn list_spaces(&self) -> Result<Vec<SpaceInfo>> {
-        SqliteStore::list_spaces(self)
-    }
-
-    fn get_space(&self, space_id: &str) -> Result<Option<SpaceRecord>> {
-        SqliteStore::get_space(self, space_id)
-    }
-
-    fn register_or_open_space(
-        &self,
-        root_path: &str,
-        portable_id: &str,
-        name: &str,
-        main_agent_id: &str,
-        default_model: &str,
-    ) -> Result<(SpaceRecord, bool)> {
-        SqliteStore::register_or_open_space(
-            self,
-            root_path,
-            portable_id,
-            name,
-            main_agent_id,
-            default_model,
-        )
-    }
-
-    fn update_space_meta(
-        &self,
-        space_id: &str,
-        name: &str,
-        main_agent_id: &str,
-        default_model: &str,
-    ) -> Result<()> {
-        SqliteStore::update_space_meta(self, space_id, name, main_agent_id, default_model)
-    }
-
-    fn sync_space_agents(&self, space_id: &str, agents: &[(String, String)]) -> Result<()> {
-        SqliteStore::sync_space_agents(self, space_id, agents)
-    }
-
-    fn upsert_project_binding(
-        &self,
-        space_id: &str,
-        project_id: &str,
-        alias: &str,
-        local_path: &str,
-        kind: &str,
-    ) -> Result<()> {
-        SqliteStore::upsert_project_binding(self, space_id, project_id, alias, local_path, kind)
-    }
-
-    fn list_project_bindings(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<(String, String, String, String)>> {
-        SqliteStore::list_project_bindings(self, space_id)
-    }
-
-    fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
-        SqliteStore::delete_project_binding(self, space_id, project_id)
-    }
-
-    fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
-        SqliteStore::get_agent_profile_id(self, space_id, agent_id)
-    }
-
-    fn list_profile_links(
-        &self,
-        profile_id: &str,
-    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
-        SqliteStore::list_profile_links(self, profile_id)
-    }
-
-    fn list_space_agent_links(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
-        SqliteStore::list_space_agent_links(self, space_id)
-    }
-
-    fn create_agent_profile(&self, display_name: &str) -> Result<String> {
-        SqliteStore::create_agent_profile(self, display_name)
-    }
-
-    fn link_space_agent(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        profile_id: &str,
-        revision: &str,
-    ) -> Result<()> {
-        SqliteStore::link_space_agent(self, space_id, agent_id, profile_id, revision)
-    }
-
-    fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()> {
-        SqliteStore::unlink_space_agent(self, space_id, agent_id)
-    }
-
-    fn update_link_revision(&self, space_id: &str, agent_id: &str, revision: &str) -> Result<()> {
-        SqliteStore::update_link_revision(self, space_id, agent_id, revision)
     }
 }

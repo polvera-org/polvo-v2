@@ -52,7 +52,6 @@ pub async fn list_proposals_handler(
     };
     match state
         .storage
-        .store()
         .list_proposals(&space_id, state_filter, query.thread_id.as_deref())
     {
         Ok(proposals) => (
@@ -84,7 +83,7 @@ pub async fn get_proposal_handler(
     if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
         return resp;
     }
-    match state.storage.store().get_proposal(&space_id, &proposal_id) {
+    match state.storage.get_proposal(&space_id, &proposal_id) {
         Ok(Some(proposal)) => (StatusCode::OK, Json(proposal)).into_response(),
         Ok(None) => error_response(
             StatusCode::NOT_FOUND,

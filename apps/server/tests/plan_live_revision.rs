@@ -135,7 +135,6 @@ impl Fixture {
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
         self.storage
-            .store()
             .get_plan_run(&self.space_id, plan_run_id)
             .unwrap()
             .unwrap()
@@ -250,7 +249,6 @@ fn fail_running_node(fx: &Fixture, plan_run_id: &str, node_id: &str) {
     let node = snap.nodes.iter().find(|n| n.node_id == node_id).unwrap();
     let attempt_id = node.attempt_id.clone().expect("running attempt");
     fx.storage
-        .store()
         .finish_attempt(&attempt_id, "failed", "forced failure")
         .unwrap();
     schedule_ready_work(&fx.storage, &fx.hub, fx.runtime.clone(), &fx.space_id).unwrap();
@@ -312,7 +310,6 @@ async fn add_recovery_node_after_failed_test_keeps_succeeded_sibling() {
     assert_eq!(fx.node(&later, "docs").attempt_id, docs_attempt);
     let attempts = fx
         .storage
-        .store()
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(attempts.iter().filter(|a| a.node_id == "docs").count(), 1);
