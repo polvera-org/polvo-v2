@@ -4,7 +4,11 @@
 - Pairing endpoint: `POST /api/v1/auth/pair` with `{"code": "..."}` sets `HttpOnly; SameSite=Strict; Path=/` cookie `polvo_session`.
 - Health endpoint: `GET /api/v1/health` (authenticated) returns prerequisite statuses with safe hints only (no filesystem paths or secrets).
 - Commands endpoint: `POST /api/v1/spaces/{space_id}/commands` supports `send` and `cancel`.
-- Events stream: `GET /api/v1/spaces/{space_id}/events?after=<cursor>` honours `Last-Event-ID` and emits `stream.reset` on expired or ahead cursors, or broadcast lag.
+- Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind.
+- Event `plans.changed`: a plan of the space was started, changed or moved on; load `GET …/plans` again. It has no data and belongs to no thread, so its `cursor` is 0 and its `thread_id` is empty.
+- Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
+- Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.
+- Saving a file refuses, with the error code `not_text`, when the file on disk is binary or larger than 2 MiB. A file is binary if any byte is 0 or the whole file is not UTF-8.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
 
@@ -22,7 +26,7 @@
 - `POST /api/v1/spaces/{space_id}/projects` — attach an existing Git repo, ordinary folder (initialized with local history), or empty dir; stores canonical path in local SQLite only. A folder that holds a space is refused.
 - `DELETE /api/v1/spaces/{space_id}/projects/{project_id}` — detach project binding only (never deletes user files or history).
 - `GET /api/v1/spaces/{space_id}/history` and `GET /api/v1/spaces/{space_id}/projects/{project_id}/history` — collapsed History panel data (branch, commits, sync state, plain-language kind). Only the history of the space has `dirty_count`; `git status` in a project could run programs that an agent put in its config.
-- `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`).
+- `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`). An entry is `{root, path, full_path}`; `GET …/file` has the revision and size. Links, and folders that are gone or may not be read, are left out.
 - `GET /api/v1/spaces/{space_id}/file` / `PUT /api/v1/spaces/{space_id}/file` / `POST /api/v1/spaces/{space_id}/file` / `DELETE /api/v1/spaces/{space_id}/file` — root-confined file CRUD with SHA-256 `expected_revision`; `PUT` returns `409 revision_conflict` with `current_revision` and `current_text` without discarding caller draft.
 - `GET /api/v1/spaces/{space_id}/wiki/search?q=...` — offline FTS5 / `qmd` search returning ranked snippets, paths, and heading anchors.
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.

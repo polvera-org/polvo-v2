@@ -71,6 +71,7 @@ export function WorkspacePage({
   agents,
   chats,
   docs,
+  filesError,
   focus,
   onFocus,
   request,
@@ -83,13 +84,14 @@ export function WorkspacePage({
   agents: Agent[]
   chats: Chat[]
   docs: Doc[]
+  filesError: string | null
   focus: Item | null
   onFocus: (item: Item | null) => void
   request: WorkspaceRequest | null
   open: (item: Item, split?: boolean, keep?: boolean, fresh?: boolean) => void
   openDialog: (modal: Modal) => void
   editAgent: (id: string) => void
-} & Pick<ContentProps, 'save' | 'loadFile' | 'reloadFile' | 'createFile'>) {
+} & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const { compact, left, right, setLeft, setRight, drawer, setDrawer, grip, style } = useRails()
   useEffect(() => setDrawer(null), [request])
   return (
@@ -166,6 +168,7 @@ export function WorkspacePage({
           {grip('right')}
           <FilesSidebar
             docs={docs}
+            error={filesError}
             focus={focus}
             open={open}
             close={() => setRight(false)}

@@ -328,7 +328,7 @@ fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
 }
 
 fn is_internal_plan_prompt(text: &str) -> bool {
-    text.starts_with("You are starting an independent delegated conversation.")
+    text.contains("This is an independent delegated conversation.")
         || text.starts_with("A delegated plan step finished.")
 }
 

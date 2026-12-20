@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use crate::spaces::schema::{SpaceYaml, atomic_write, sha256_hex};
@@ -6,6 +7,11 @@ use crate::types::{API_VERSION, FileEntry, FileReadResponse, FileSaveResponse, S
 
 const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".polvo-tmp", "dist"];
+
+/// Files shows no file or folder with such a name, and nothing inside such a folder.
+pub(super) fn is_hidden(name: &str) -> bool {
+    SKIP_DIRS.contains(&name) || name == ".gitkeep" || name.ends_with(".tmp")
+}
 
 #[derive(Debug)]
 pub enum SpaceFsError {
@@ -18,6 +24,8 @@ pub enum SpaceFsError {
         current_text: Option<String>,
     },
     MainAgentProtected,
+    /// The file on disk is binary or too large to edit, so a text save would destroy it.
+    NotText,
     InvalidConfig(String),
     Io(std::io::Error),
 }
@@ -37,6 +45,7 @@ impl std::fmt::Display for SpaceFsError {
             Self::AlreadyExists => write!(f, "file already exists"),
             Self::RevisionConflict { .. } => write!(f, "file revision conflict"),
             Self::MainAgentProtected => write!(f, "cannot delete or invalidate the main agent"),
+            Self::NotText => write!(f, "file is binary or too large to edit"),
             Self::InvalidConfig(m) => write!(f, "invalid config: {m}"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
         }
@@ -141,8 +150,7 @@ pub fn resolve_confined_path(
 }
 
 fn is_probably_binary(bytes: &[u8]) -> bool {
-    let sample = &bytes[..bytes.len().min(8192)];
-    sample.contains(&0) || std::str::from_utf8(sample).is_err()
+    bytes.contains(&0) || std::str::from_utf8(bytes).is_err()
 }
 
 pub fn list_files(
@@ -159,21 +167,11 @@ pub fn list_files(
     for root in roots {
         match root {
             "wiki" | "skills" | "agents" => {
-                let dir = space_root.join(root);
-                if dir.is_dir() {
-                    let canon_base = std::fs::canonicalize(&dir)?;
-                    walk_root(&canon_base, &canon_base, root, "", &mut entries)?;
-                }
+                walk_root(&space_root.join(root), root, "", &mut entries)?;
             }
             "projects" => {
-                let mut aliases: Vec<(&String, &PathBuf)> = project_bindings.iter().collect();
-                aliases.sort_by(|a, b| a.0.cmp(b.0));
-                for (alias, path) in aliases {
-                    if path.is_dir()
-                        && let Ok(canon_base) = std::fs::canonicalize(path)
-                    {
-                        walk_root(&canon_base, &canon_base, "projects", alias, &mut entries)?;
-                    }
+                for (alias, path) in project_bindings {
+                    walk_root(path, root, &format!("{alias}/"), &mut entries)?;
                 }
             }
             _ => return Err(SpaceFsError::InvalidPath),
@@ -184,62 +182,42 @@ pub fn list_files(
     Ok(entries)
 }
 
+/// Adds the files below `dir`. It skips links, and folders that are gone or may not be read.
+/// Agents change the files during the walk, so neither is an error.
 fn walk_root(
-    canon_base: &Path,
     dir: &Path,
     root: &str,
     prefix: &str,
     out: &mut Vec<FileEntry>,
 ) -> Result<(), SpaceFsError> {
-    let mut children: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    children.sort();
-
-    for path in children {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+    let children = match std::fs::read_dir(dir) {
+        Ok(children) => children,
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    for child in children.flatten() {
+        let name = child.file_name();
+        let (Some(name), Ok(kind)) = (name.to_str(), child.file_type()) else {
             continue;
         };
-        if SKIP_DIRS.contains(&name) || name == ".gitkeep" || name.ends_with(".tmp") {
+        if is_hidden(name) {
             continue;
         }
-        // Skip symlinks that escape canon_base
-        let Ok(canon_child) = std::fs::canonicalize(&path) else {
-            continue;
-        };
-        if !canon_child.starts_with(canon_base) {
-            continue;
-        }
-
-        let rel_inside = canon_child
-            .strip_prefix(canon_base)
-            .unwrap_or(&canon_child)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let rel_path = if prefix.is_empty() {
-            rel_inside
-        } else {
-            format!("{prefix}/{rel_inside}")
-        };
-        let full_path = format!("{root}/{rel_path}");
-
-        if canon_child.is_dir() {
-            walk_root(canon_base, &canon_child, root, prefix, out)?;
-        } else if canon_child.is_file() {
-            let meta = std::fs::metadata(&canon_child)?;
-            let size_bytes = meta.len();
-            let revision = if size_bytes <= MAX_TEXT_FILE_BYTES {
-                std::fs::read(&canon_child).ok().map(|b| sha256_hex(&b))
-            } else {
-                None
-            };
+        let path = format!("{prefix}{name}");
+        if kind.is_dir() {
+            walk_root(&child.path(), root, &format!("{path}/"), out)?;
+        } else if kind.is_file() {
             out.push(FileEntry {
                 root: root.to_string(),
-                path: rel_path,
-                full_path,
-                is_dir: false,
-                size_bytes,
-                revision,
+                full_path: format!("{root}/{path}"),
+                path,
             });
         }
     }
@@ -303,19 +281,20 @@ pub fn save_file(
     let (_base, target) = resolve_confined_path(space_root, project_bindings, root, rel_path)?;
 
     if target.is_file() {
+        if std::fs::metadata(&target)?.len() > MAX_TEXT_FILE_BYTES {
+            return Err(SpaceFsError::NotText);
+        }
         let current_bytes = std::fs::read(&target)?;
+        if is_probably_binary(&current_bytes) {
+            return Err(SpaceFsError::NotText);
+        }
         let current_rev = sha256_hex(&current_bytes);
         if let Some(expected) = expected_revision
             && expected != current_rev
         {
-            let current_text = if is_probably_binary(&current_bytes) {
-                None
-            } else {
-                Some(String::from_utf8_lossy(&current_bytes).to_string())
-            };
             return Err(SpaceFsError::RevisionConflict {
                 current_revision: current_rev,
-                current_text,
+                current_text: Some(String::from_utf8_lossy(&current_bytes).to_string()),
             });
         }
     } else if let Some(expected) = expected_revision

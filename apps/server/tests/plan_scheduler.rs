@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use http::StatusCode;
-use polvo::events::EventHub;
 use polvo::plans::{TURN_HOOKS, reconcile_interrupted_plans, schedule_ready_work};
 use polvo::runtime::ScriptedRuntime;
 use polvo::storage::Storage;
@@ -272,7 +271,6 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
 
     let turns = Turns::new(
         restarted.clone(),
-        EventHub::new(),
         Arc::new(ScriptedRuntime::new(20)),
         TURN_HOOKS,
     );
@@ -325,8 +323,7 @@ async fn duplicate_completion_and_notification_remain_once_only() {
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);
-    let recorded = fx
-        .storage
+    fx.storage
         .record_parent_notification(&polvo::types::NewPlanNotification {
             space_id: fx.space_id.clone(),
             plan_run_id: run.plan_run_id.clone(),
@@ -337,7 +334,6 @@ async fn duplicate_completion_and_notification_remain_once_only() {
             payload: json!({ "attempt_id": attempt_id }),
         })
         .unwrap();
-    assert!(recorded.is_none());
     let notes = fx
         .storage
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)

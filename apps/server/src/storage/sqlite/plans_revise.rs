@@ -1,12 +1,11 @@
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::plans::change_plan;
 use super::plans_control::cancel_attempts;
-use super::{Storage, insert_event_tx, now_rfc3339};
-use crate::storage::{StoredReviseResult, plan_rules};
+use super::{Storage, now_rfc3339};
+use crate::storage::plan_rules;
 use crate::types::{PlanRunId, RevisePlanCommit, RevisePlanResult, RunId, SpaceId};
 
 impl Storage {
@@ -32,7 +31,7 @@ impl Storage {
         }
     }
 
-    pub fn revise_plan_run(&self, commit: &RevisePlanCommit) -> Result<StoredReviseResult> {
+    pub fn revise_plan_run(&self, commit: &RevisePlanCommit) -> Result<RevisePlanResult> {
         if let Some(existing) = self.find_plan_revision_by_operation(
             &commit.space_id,
             &commit.plan_run_id,
@@ -43,8 +42,8 @@ impl Storage {
 
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let applied = match apply_revision_tx(&tx, commit) {
-            Ok(applied) => applied,
+        let child_run_ids = match apply_revision_tx(&tx, commit) {
+            Ok(ids) => ids,
             Err(err) => {
                 drop(tx);
                 drop(conn);
@@ -60,35 +59,24 @@ impl Storage {
                 return Err(err);
             }
         };
-        tx.commit()?;
+        self.commit_plan(tx, &commit.space_id)?;
         drop(conn);
         let snapshot = self
             .get_plan_run(&commit.space_id, &commit.plan_run_id)?
             .ok_or_else(|| anyhow::anyhow!("revised plan run missing"))?;
-        Ok(StoredReviseResult {
-            result: RevisePlanResult {
-                snapshot,
-                child_run_ids: applied.child_run_ids,
-                replayed: false,
-            },
-            event: applied.event,
+        Ok(RevisePlanResult {
+            snapshot,
+            child_run_ids,
+            replayed: false,
         })
     }
 }
 
-struct AppliedRevision {
-    child_run_ids: Vec<RunId>,
-    event: Option<crate::types::EventEnvelope>,
-}
-
-fn replayed_revision(snapshot: crate::types::PlanRunSnapshot) -> StoredReviseResult {
-    StoredReviseResult {
-        result: RevisePlanResult {
-            snapshot,
-            child_run_ids: Vec::new(),
-            replayed: true,
-        },
-        event: None,
+fn replayed_revision(snapshot: crate::types::PlanRunSnapshot) -> RevisePlanResult {
+    RevisePlanResult {
+        snapshot,
+        child_run_ids: Vec::new(),
+        replayed: true,
     }
 }
 
@@ -96,10 +84,11 @@ fn is_unique_revision(err: &anyhow::Error) -> bool {
     err.to_string().contains("UNIQUE constraint failed")
 }
 
+/// Returns the child runs that the revision cancelled.
 fn apply_revision_tx(
     tx: &rusqlite::Transaction<'_>,
     commit: &RevisePlanCommit,
-) -> Result<AppliedRevision> {
+) -> Result<Vec<RunId>> {
     let now = now_rfc3339();
     let plan = change_plan(tx, &commit.space_id, &commit.plan_run_id, &now, |plan| {
         plan_rules::revise(plan, commit)
@@ -130,28 +119,5 @@ fn apply_revision_tx(
         ],
     )?;
 
-    let payload = json!({
-        "plan_run_id": commit.plan_run_id,
-        "graph_revision": plan.graph_revision,
-        "operation_id": commit.operation_id,
-        "reason": commit.reason,
-        "message": "Plan updated"
-    });
-    let event = if let Some(thread_id) = plan.parent_thread_id.as_ref() {
-        Some(insert_event_tx(
-            tx,
-            &commit.space_id,
-            thread_id,
-            plan.parent_run_id.as_ref(),
-            "plan.updated",
-            &payload,
-            &now,
-        )?)
-    } else {
-        None
-    };
-    Ok(AppliedRevision {
-        child_run_ids,
-        event,
-    })
+    Ok(child_run_ids)
 }

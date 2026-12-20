@@ -293,6 +293,28 @@
 .pv-content .pv-content-dirty {
   color: var(--accent);
 }
+.pv-content .pv-conflict {
+  flex: none;
+  margin: 10px 14px 0;
+}
+.pv-content .pv-conflict .pv-error-repair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.pv-content .pv-conflict .quiet {
+  color: var(--text);
+  padding: 5px 9px;
+}
+.pv-content .pv-conflict > div {
+  min-width: 0;
+}
+.pv-content .pv-conflict pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0 0;
+}
 .pv-content .pv-content-editor {
   flex: 1;
   min-height: 0;

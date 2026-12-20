@@ -176,6 +176,10 @@ impl From<SpaceFsError> for ApiError {
                 "main_agent_protected",
                 "Cannot delete the current main agent; promote another agent first",
             ),
+            SpaceFsError::NotText => Self::conflict(
+                "not_text",
+                "This file is binary or larger than 2 MiB, so it cannot be saved as text",
+            ),
             SpaceFsError::InvalidConfig(msg) => Self::fixable("invalid_config", msg),
             SpaceFsError::Io(e) => e.into(),
         }

@@ -85,7 +85,11 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 ## Turns that overlap
 
-Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn. An agent that needs a separate Git worktree creates it itself.
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
+
+A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run` (and so `/run/media`). If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
+
+The prompt names the agents that work in the same projects when the turn starts. When another agent changes code there, it tells the agent to make a worktree in `.worktrees/<task>`, merge it back and remove it. Git ignores that folder through `.git/info/exclude`. If Git refuses, for example over uncommitted changes, the worktree stays and the agent tells you.
 
 A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
@@ -124,13 +128,19 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. This one needs Docker, `crabd` and the network, but no account:
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account:
 
 ```sh
 cargo test -p polvo --test turn_environment -- --ignored
 ```
 
-These two need real accounts. An agent clones a repository, runs its tests, pushes a branch and opens a pull request, once with Crab and once with Claude Code. The test prints the pull request, closes it and deletes the branch:
+These two need a SubQ key. Two parallel plan steps change one project in worktrees and merge them, and a simple chat makes no worktree:
+
+```sh
+SUBQ_API_KEY=... cargo test -p polvo --test live_worktrees -- --ignored --nocapture
+```
+
+These two need more accounts. An agent clones a repository, runs its tests, pushes a branch and opens a pull request, once with Crab and once with Claude Code. The test prints the pull request, closes it and deletes the branch:
 
 ```sh
 export POLVO_LIVE_REPO=owner/name         # a small private repository with tests
@@ -163,4 +173,4 @@ Cancelling a run stops the current attempt. Durable file edits already written t
 
 To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Git account in Settings → Space. Later turns do not get it. A running turn keeps its variables until it ends, so also revoke a leaked secret at the provider.
 
-If a file save hits a revision conflict, Polvo keeps the current disk text and asks you to reload or overwrite. Unsaved editor drafts remain until you discard them.
+A file draft keeps the revision it started from. If the file changed or was deleted since, Polvo refuses the save. Choose **Save mine** to overwrite, or take the version on disk. Drafts stay in the browser tab until you save or discard them, also if the file is gone.

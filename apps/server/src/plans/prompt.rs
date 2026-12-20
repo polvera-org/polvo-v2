@@ -7,15 +7,7 @@ pub fn compose_child_prompt(
     goal: Option<&str>,
 ) -> String {
     let mut out = String::new();
-    out.push_str("You are starting an independent delegated conversation.\n");
-    out.push_str(
-        "Use your own assignments. Do not expect the parent history, credentials, or mounts.\n\n",
-    );
-    if let Some(goal) = goal.map(str::trim).filter(|s| !s.is_empty()) {
-        out.push_str("Plan goal:\n");
-        out.push_str(goal);
-        out.push_str("\n\n");
-    }
+    // The overview and the other agents see the start of this message.
     out.push_str(&format!("Task `{}`: {}\n", node.node_id, node.title));
     if let Some(detail) = node
         .detail
@@ -25,6 +17,11 @@ pub fn compose_child_prompt(
     {
         out.push_str("\nInstructions:\n");
         out.push_str(detail);
+        out.push('\n');
+    }
+    if let Some(goal) = goal.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str("\nPlan goal:\n");
+        out.push_str(goal);
         out.push('\n');
     }
     if let Ok(preds) = storage.predecessor_summaries(&node.plan_run_id, &node.depends_on)
@@ -50,6 +47,10 @@ pub fn compose_child_prompt(
         out.push_str(artifact);
         out.push('\n');
     }
+    out.push_str(
+        "\nThis is an independent delegated conversation. Use your own assignments. \
+Do not expect the parent history, credentials, or mounts.\n",
+    );
     out
 }
 

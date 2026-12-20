@@ -1,73 +1,80 @@
-import { buildEventsUrl } from './client'
 import type { EventEnvelope } from './types'
 
-export interface EventStreamLike {
-  onopen: ((ev: Event) => void) | null
-  onmessage: ((ev: MessageEvent<string>) => void) | null
-  onerror: ((ev: Event) => void) | null
-  close(): void
+const RETRY_MS = 1_000
+
+export interface SpaceListener {
+  /** The stream is open: everything sent from now on arrives. Load here. */
+  open?: () => void
+  /** The stream broke off and events may be missing. It opens again after a moment. */
+  lost?: () => void
+  event?: (event: EventEnvelope) => void
 }
 
-export type EventSourceFactory = (url: string, init: EventSourceInit) => EventStreamLike
+const listeners = new Set<{ spaceId: string; on: SpaceListener }>()
+let openSpaceId: string | null = null
 
-export interface SubscribeEventsOptions {
-  spaceId: string
-  afterCursor: number
-  onEvent: (event: EventEnvelope) => void
-  onOpen?: () => void
-  onError?: () => void
-  createEventSource?: EventSourceFactory
-}
+/** Opens the one event stream of this tab, and opens it again until the returned function stops it. */
+export function openSpaceStream(spaceId: string): () => void {
+  let source: EventSource
+  let retry: ReturnType<typeof setTimeout>
 
-export function isEventEnvelope(value: unknown): value is EventEnvelope {
-  if (!value || typeof value !== 'object') return false
-  const record = value as Record<string, unknown>
-  return (
-    record.v === 1 &&
-    typeof record.space_id === 'string' &&
-    typeof record.cursor === 'number' &&
-    typeof record.thread_id === 'string' &&
-    typeof record.kind === 'string'
-  )
-}
-
-export function subscribeSpaceEvents(options: SubscribeEventsOptions): () => void {
-  const {
-    spaceId,
-    afterCursor,
-    onEvent,
-    onOpen,
-    onError,
-    createEventSource = (url, init) => new EventSource(url, init),
-  } = options
-
-  const url = buildEventsUrl(spaceId, afterCursor)
-  const source = createEventSource(url, { withCredentials: true })
-
-  source.onopen = () => {
-    onOpen?.()
+  function tell(call: (on: SpaceListener) => void) {
+    for (const listener of [...listeners]) if (listener.spaceId === spaceId) call(listener.on)
   }
 
-  source.onmessage = (message) => {
-    if (!message.data) return
-    try {
-      const parsed: unknown = JSON.parse(message.data)
-      if (!isEventEnvelope(parsed)) return
-      if (parsed.space_id !== spaceId) return
-      onEvent(parsed)
-    } catch {
-      // Ignore malformed SSE frames.
+  function connect() {
+    source = new EventSource(eventsUrl(spaceId), { withCredentials: true })
+    source.onopen = () => {
+      openSpaceId = spaceId
+      tell((on) => on.open?.())
+    }
+    source.onmessage = (message: MessageEvent<string>) => {
+      const event = parseEvent(message.data)
+      if (event?.space_id === spaceId) tell((on) => on.event?.(event))
+    }
+    // The browser retries only some failures, so every failure is handled here.
+    source.onerror = () => {
+      stop()
+      tell((on) => on.lost?.())
+      retry = setTimeout(connect, RETRY_MS)
     }
   }
 
-  source.onerror = () => {
-    onError?.()
+  function stop() {
+    clearTimeout(retry)
+    source.close()
+    openSpaceId = null
   }
 
+  connect()
+  return stop
+}
+
+/** Follows the stream of a space. `open` is called at once if the stream is open already. */
+export function listenToSpace(spaceId: string, on: SpaceListener): () => void {
+  const listener = { spaceId, on }
+  listeners.add(listener)
+  if (openSpaceId === spaceId) on.open?.()
   return () => {
-    source.onopen = null
-    source.onmessage = null
-    source.onerror = null
-    source.close()
+    listeners.delete(listener)
+  }
+}
+
+export function eventsUrl(spaceId: string): string {
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/events`
+}
+
+function parseEvent(text: string): EventEnvelope | null {
+  try {
+    const value = JSON.parse(text) as Partial<EventEnvelope> | null
+    const valid =
+      value?.v === 1 &&
+      typeof value.space_id === 'string' &&
+      typeof value.cursor === 'number' &&
+      typeof value.thread_id === 'string' &&
+      typeof value.kind === 'string'
+    return valid ? (value as EventEnvelope) : null
+  } catch {
+    return null
   }
 }

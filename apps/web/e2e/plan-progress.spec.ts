@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { pair, startPolvo, type Polvo } from './polvo'
@@ -27,13 +28,14 @@ test.describe.serial('Live plan progress', () => {
   test.beforeAll(async () => {
     polvo = await startPolvo(4193, 250)
     spaceDir = join(polvo.dataDir, 'space')
-    projectDir = join(polvo.dataDir, 'launch-project')
+    projectDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-project-'))
     mkdirSync(join(projectDir, 'plans'), { recursive: true })
     writeFileSync(join(projectDir, 'plans/launch.plan'), PLAN_SOURCE)
   })
 
   test.afterAll(async () => {
     await polvo?.stop()
+    rmSync(projectDir, { recursive: true, force: true })
   })
 
   test('pairs, opens a Git space, dispatches a .plan, and shows snapshot progress', async ({
@@ -120,5 +122,16 @@ test.describe.serial('Live plan progress', () => {
       return response.json()
     }, created.spaceId)
     expect(listed.runs).toHaveLength(1)
+
+    await expect(planPane.locator('.plan-heading strong')).toHaveText('100%')
+
+    // Plans and usage load after events only. When the last turn ended, the page asks for nothing.
+    const asked: string[] = []
+    page.on('request', (request) => asked.push(request.url()))
+    await expect(async () => {
+      asked.length = 0
+      await page.waitForTimeout(4_500)
+      expect(asked).toEqual([])
+    }).toPass({ timeout: 20_000 })
   })
 })

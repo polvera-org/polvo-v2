@@ -21,7 +21,6 @@ use sandcrab_sdk::{
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::events::EventHub;
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::turn_output::TurnOutput;
@@ -32,7 +31,7 @@ use crate::vendor::{SANDBOX_TEMPLATE, ensure_gh};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub(crate) use cancel::{Cancels, cancelled};
-pub use environment::{MountEntry, TurnEnvironment, is_reserved_variable};
+pub use environment::{MountEntry, TurnEnvironment, check_project_folder, is_reserved_variable};
 pub use prompt::compose_space_system_prompt;
 pub use sandbox::{
     SpaceSandboxSpawner, detect_crabd_path, detect_sandcrab_template_dirs, path_is_file,
@@ -48,7 +47,6 @@ pub struct CrabRuntimeServices {
     pub storage: Storage,
     pub secrets: SecretStore,
     pub wiki_index: WikiIndexManager,
-    pub hub: EventHub,
     pub workcopies_dir: PathBuf,
     pub data_dir: PathBuf,
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
@@ -64,7 +62,6 @@ impl CrabRuntimeServices {
             storage: Storage::open(&data_dir.join("polvo.sqlite3"))?,
             secrets: SecretStore::open_or_create(&data_dir)?,
             wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
-            hub: EventHub::new(),
             workcopies_dir,
             data_dir,
             tools_bridge: None,
@@ -156,7 +153,7 @@ pub(crate) async fn save_turn_files(
         } else {
             TurnEnd::Unfinished
         };
-        save_after_turn(svc.storage.clone(), &svc.hub, space_root.clone(), copy, end).await;
+        save_after_turn(svc.storage.clone(), space_root.clone(), copy, end).await;
     }
 
     let index = svc.wiki_index.clone();

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -8,14 +8,14 @@ use tracing::warn;
 
 use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
-use crate::runtime::crab::environment::GUEST_HOME;
+use crate::runtime::crab::environment::{GUEST_HOME, check_project_folder};
 use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_team,
-    append_wiki_launch_map, compose_space_system_prompt,
+    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_projects,
+    append_team, append_wiki_launch_map, compose_space_system_prompt,
 };
-use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
+use crate::runtime::crab::{CrabRuntimeServices, MountEntry, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
-use crate::spaces::snapshot::build_launch_snapshot;
+use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
 use crate::types::{RunError, ServiceCredentialSecret};
 
 pub struct PreparedSpaceTurn {
@@ -82,7 +82,7 @@ async fn prepare_space(
         .unwrap_or_default();
     let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.alias.clone()).collect();
 
-    let snap = build_launch_snapshot(
+    let mut snap = build_launch_snapshot(
         &root,
         &req.space_id,
         &req.agent_id,
@@ -117,8 +117,10 @@ async fn prepare_space(
         out.system_prompt.push_str("\n\n");
         out.system_prompt.push_str(&notices);
     }
+    mount_snapshot_dirs(&mut out.env, &mut snap, data_dir);
+    let others = others_at_work(svc, req, &snap, &bindings);
+    append_projects(&mut out.system_prompt, &snap.projects, &others);
     append_missing(&mut out.system_prompt, &snap.missing_bindings);
-    mount_snapshot_dirs(&mut out, &snap);
     stage_self_working_copy(&mut out, svc, req, &root).await;
 
     add_accounts(
@@ -159,27 +161,89 @@ fn apply_turn_overrides(out: &mut PreparedSpaceTurn, req: &TurnRequest) {
     }
 }
 
-fn mount_snapshot_dirs(
-    out: &mut PreparedSpaceTurn,
-    snap: &crate::spaces::snapshot::LaunchSnapshot,
-) {
-    for proj in &snap.projects {
-        if proj.host_path.is_dir() {
-            let guest_path = format!("/workspace/projects/{}", proj.alias);
-            if out.env.default_cwd == GUEST_HOME {
-                out.env.default_cwd = guest_path.clone();
-            }
-            out.env
-                .mount(&proj.host_path, guest_path, MountMode::ReadWrite);
+/// Mounts the projects at their real paths, so that a Git worktree works in the sandbox and on the
+/// host. A project that cannot be mounted becomes a missing one.
+fn mount_snapshot_dirs(env: &mut TurnEnvironment, snap: &mut LaunchSnapshot, data_dir: &Path) {
+    let missing = &mut snap.missing_bindings;
+    snap.projects.retain(|project| {
+        let checked = check_project_folder(data_dir, &project.host_path);
+        if let Err(err) = &checked {
+            missing.push(format!("Project '{}': {err}.", project.alias));
         }
+        checked.is_ok()
+    });
+    if let Some(project) = snap.projects.first() {
+        env.default_cwd = project.host_path.to_string_lossy().to_string();
+    }
+    let mut folders: Vec<_> = snap.projects.iter().map(|p| &p.host_path).collect();
+    // A folder comes before the folders inside it.
+    folders.sort();
+    for folder in folders {
+        // It is already there as a part of another project.
+        if env.mounts.iter().any(|m| folder.starts_with(&m.guest_path)) {
+            continue;
+        }
+        // Not `TurnEnvironment::mount`: if a link replaces the folder now, the sandbox must not start.
+        env.mounts.push(MountEntry {
+            host_path: folder.clone(),
+            guest_path: folder.clone(),
+            mode: MountMode::ReadWrite,
+        });
     }
     if snap.wiki_dir.is_dir() {
-        out.env
-            .mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
-        if out.env.default_cwd == GUEST_HOME {
-            out.env.default_cwd = "/workspace/wiki".to_string();
+        env.mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
+        if env.default_cwd == GUEST_HOME {
+            env.default_cwd = "/workspace/wiki".to_string();
         }
     }
+}
+
+/// One line for each other active run whose agent has a folder of this agent's projects.
+fn others_at_work(
+    svc: &CrabRuntimeServices,
+    req: &TurnRequest,
+    snap: &LaunchSnapshot,
+    folders: &HashMap<String, PathBuf>,
+) -> Vec<String> {
+    let active = svc
+        .storage
+        .active_agents(&req.space_id)
+        .unwrap_or_else(|err| {
+            warn!(run_id = %req.run_id, error = %err, "the agent is not told who else is working");
+            Vec::new()
+        });
+    let mut lines = Vec::new();
+    for other in active.iter().filter(|other| other.run_id != req.run_id) {
+        let Some(agent) = snap.team.iter().find(|agent| agent.id == other.agent_id) else {
+            continue;
+        };
+        let theirs: Vec<_> = agent
+            .projects
+            .iter()
+            .filter_map(|p| folders.get(p))
+            .collect();
+        let is_shared = |project: &&ProjectMountSpec| {
+            let mine = &project.host_path;
+            theirs
+                .iter()
+                .any(|f| f.starts_with(mine) || mine.starts_with(f))
+        };
+        let shared: Vec<_> = snap
+            .projects
+            .iter()
+            .filter(is_shared)
+            .map(|p| p.alias.as_str())
+            .collect();
+        if !shared.is_empty() {
+            lines.push(format!(
+                "{} in {}: {}",
+                agent.id,
+                shared.join(", "),
+                other.task
+            ));
+        }
+    }
+    lines
 }
 
 async fn stage_self_working_copy(

@@ -168,14 +168,6 @@ export async function cancelRun(
   })
 }
 
-/**
- * Builds the SSE stream URL without ever placing credentials or tokens in the query string.
- */
-export function buildEventsUrl(spaceId: string, afterCursor: number): string {
-  const safeCursor = Number.isFinite(afterCursor) && afterCursor >= 0 ? Math.floor(afterCursor) : 0
-  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/events?after=${safeCursor}`
-}
-
 // ---------------------------------------------------------------------------
 // Space, agent, file, history and wiki endpoints
 // ---------------------------------------------------------------------------
@@ -319,13 +311,11 @@ export async function saveSpaceFile(
     const d = data as {
       current_revision: string
       current_text?: string
-      error?: { message?: string }
     }
     return {
       conflict: true,
       current_revision: d.current_revision,
       current_text: d.current_text,
-      message: d.error?.message ?? 'File changed externally',
     }
   }
   if (!response.ok) {

@@ -188,7 +188,7 @@ fn dispatch(call: &ToolCall<'_>, single: bool) -> ScopedToolOutcome {
             "graph_revision": snapshot.graph_revision,
             "status": snapshot.status,
             "nodes": snapshot.nodes,
-            "message": "Durable handles returned immediately. Child results arrive later as plan.child_finished events."
+            "message": "Durable handles returned immediately. Child results arrive later in this chat."
         })),
         Err(refused) => refused,
     }

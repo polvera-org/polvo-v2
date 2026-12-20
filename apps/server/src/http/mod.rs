@@ -17,7 +17,7 @@ pub mod usage;
 pub mod wiki;
 pub mod wiki_rename;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
@@ -25,7 +25,6 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
 use crate::auth::AuthService;
-use crate::events::EventHub;
 use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
 use crate::runtime::crab::CrabRuntimeServices;
@@ -39,11 +38,11 @@ pub use error::{ApiError, ApiResult};
 pub struct AppState {
     pub storage: Storage,
     pub auth: AuthService,
-    pub hub: EventHub,
     pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
     pub oauth: OAuthHub,
+    pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
 }
@@ -55,21 +54,16 @@ impl AppState {
         runtime: Arc<dyn Runtime>,
         runtime_mode: &str,
     ) -> Self {
-        let turns = Turns::new(
-            services.storage.clone(),
-            services.hub.clone(),
-            runtime,
-            crate::plans::TURN_HOOKS,
-        );
+        let turns = Turns::new(services.storage.clone(), runtime, crate::plans::TURN_HOOKS);
         Self {
             storage: services.storage,
             auth,
-            hub: services.hub,
             turns,
             wiki_index: services.wiki_index,
             secrets: services.secrets,
             data_dir_writable: is_dir_writable(&services.data_dir),
-            oauth: OAuthHub::new(services.data_dir),
+            oauth: OAuthHub::new(services.data_dir.clone()),
+            data_dir: services.data_dir,
             runtime_mode: runtime_mode.to_string(),
         }
     }

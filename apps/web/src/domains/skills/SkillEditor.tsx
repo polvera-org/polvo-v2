@@ -107,6 +107,7 @@ export function SkillEditor({
                 description: description.trim(),
                 body,
                 meta: initial?.meta ?? {},
+                revision: initial?.revision,
                 supporting: initial?.supporting?.map((f) => ({
                   ...f,
                   path: `skills/${slug}/${f.path}`,

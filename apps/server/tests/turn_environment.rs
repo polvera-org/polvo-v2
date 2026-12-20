@@ -2,15 +2,20 @@
 
 mod support;
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
-use polvo::runtime::crab::{TurnEnvironment, detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::runtime::crab::{
+    CrabRuntimeServices, TurnEnvironment, detect_crabd_path, detect_sandcrab_template_dirs,
+};
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, RuntimeEvent,
     ToolsBridge, TurnRequest,
 };
+use polvo::spaces::git::git_run;
 use polvo::types::RunOutcome;
 use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
@@ -125,6 +130,69 @@ async fn the_prompt_says_which_projects_and_credentials_are_missing() {
     }
 }
 
+/// Attaches a new Git repository as a project.
+async fn add_project(fx: &Fixture, path: &str) -> PathBuf {
+    let dir = fx.tmp.path().join(path);
+    std::fs::create_dir_all(&dir).unwrap();
+    send(fx, "POST", "/projects", json!({ "local_path": dir })).await;
+    dir.canonicalize().unwrap()
+}
+
+#[tokio::test]
+async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx, "app").await;
+    let site = add_project(&fx, "app/site").await;
+    add_project(&fx, "other").await;
+    for (agent, projects) in [
+        ("polvo", json!(["site", "app"])),
+        ("ada", json!(["site"])),
+        ("ben", json!(["other"])),
+    ] {
+        if agent != "polvo" {
+            fx.add_agent(agent, agent);
+        }
+        let path = format!("/agents/{agent}");
+        send(&fx, "PATCH", &path, json!({ "projects": projects })).await;
+    }
+    // Runs that are queued and not started.
+    let queue = |agent: &str| {
+        let space = &fx.space_id;
+        let thread = fx
+            .storage
+            .create_thread(space, &agent.into(), "Chat")
+            .unwrap();
+        let text = "Fix\nthe menu";
+        fx.storage
+            .enqueue_send(space, "owner", &agent.into(), &thread.id, text, agent)
+            .unwrap()
+            .ack
+            .run_id
+    };
+    let own = queue("polvo");
+    queue("ben");
+    let (runtime, own) = (fx.live_runtime(), request(&fx, own.as_str()));
+    let alone = runtime.prepare_turn(&own).await.unwrap().system_prompt;
+    assert!(!alone.contains("work there now"), "{alone}");
+    assert!(!alone.contains("git worktree"), "{alone}");
+    queue("ada");
+
+    let turn = runtime.prepare_turn(&own).await.unwrap();
+
+    let mounted: Vec<_> = turn.env.mounts.iter().map(|m| &m.guest_path).collect();
+    assert!(mounted.contains(&&app), "{mounted:?}");
+    assert!(!mounted.contains(&&site), "{mounted:?}");
+    assert_eq!(turn.env.default_cwd, site.to_string_lossy());
+    let prompt = &turn.system_prompt;
+    for text in [
+        format!("- site: {}\n- app: {}\n", site.display(), app.display()),
+        "work there now:\n- ada in site, app: Fix the menu\n\n".to_string(),
+        "git worktree add".to_string(),
+    ] {
+        assert!(prompt.contains(&text), "{text} is not in: {prompt}");
+    }
+}
+
 #[tokio::test]
 async fn without_network_a_coding_agent_fails_at_once_and_says_what_to_do() {
     let fx = Fixture::new(0);
@@ -168,6 +236,20 @@ async fn bash(sandbox: &Sandbox, command: &str) -> String {
     result.stdout.trim().to_string()
 }
 
+fn docker_runtime(services: CrabRuntimeServices) -> CrabRuntime {
+    let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
+    CrabRuntime::new(CrabRuntimeConfig {
+        data_dir: services.data_dir.clone(),
+        model: "subq/test".to_string(),
+        crabd_path: Some(detect_crabd_path().expect("crabd")),
+        templates_dir,
+        template_pins_dir,
+        api_key: String::new(),
+    })
+    .unwrap()
+    .with_services(services)
+}
+
 async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawner, Sandbox) {
     let spawner = crab.sandbox_spawner(env).await.unwrap();
     let sandbox = spawner.spawn().await.unwrap();
@@ -179,22 +261,12 @@ async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawne
 async fn live_sandbox_has_the_environment_of_the_turn() {
     let fx = Fixture::new(0);
     add_accounts(&fx).await;
-    let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
     let mut services = fx.services.clone();
     let bridge = ToolsBridge::start(fx.storage.clone(), services.wiki_index.clone())
         .await
         .unwrap();
     services.tools_bridge = Some(bridge.clone());
-    let crab = CrabRuntime::new(CrabRuntimeConfig {
-        data_dir: services.data_dir.clone(),
-        model: "subq/test".to_string(),
-        crabd_path: Some(detect_crabd_path().expect("crabd")),
-        templates_dir,
-        template_pins_dir,
-        api_key: String::new(),
-    })
-    .unwrap()
-    .with_services(services.clone());
+    let crab = docker_runtime(services.clone());
 
     ensure_gh(&services.data_dir).await.unwrap();
 
@@ -336,4 +408,187 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         }
     }
     sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+async fn live_pages_hear_about_files_an_agent_writes_in_its_sandbox() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx, "app").await;
+    std::fs::write(app.join("old.md"), "old\n").unwrap();
+    send(
+        &fx,
+        "PATCH",
+        "/agents/polvo",
+        json!({ "projects": ["app"] }),
+    )
+    .await;
+    let crab = docker_runtime(fx.services.clone());
+    let turn = crab.prepare_turn(&request(&fx, "one")).await.unwrap();
+    let (_spawner, sandbox) = start(&crab, &turn.env).await;
+
+    let quiet = Duration::from_millis(1_500);
+    let mut stream = fx.open_stream(&fx.space_id).await;
+    while stream.next(quiet).await.is_ok() {}
+
+    let dir = app.display();
+    for command in [
+        format!("cat {dir}/old.md && ls -R {dir} && grep -r old {dir}"),
+        format!("mkdir -p {dir}/node_modules && echo x > {dir}/node_modules/x.js"),
+    ] {
+        bash(&sandbox, &command).await;
+        assert!(stream.next(quiet).await.is_err(), "{command}");
+    }
+    for command in [
+        format!("echo new > {dir}/new.md"),
+        format!("echo more >> {dir}/new.md"),
+        format!("echo other > {dir}/old.md"),
+        format!("mv {dir}/new.md {dir}/moved.md"),
+        format!("rm {dir}/old.md"),
+    ] {
+        let started = std::time::Instant::now();
+        bash(&sandbox, &command).await;
+        let event = stream.next(Duration::from_secs(2)).await;
+        let event = event.unwrap_or_else(|_| panic!("{command}")).unwrap();
+        assert_eq!(event.kind, "files.changed");
+        println!("{command}: {} ms", started.elapsed().as_millis());
+        while stream.next(quiet).await.is_ok() {}
+    }
+    let uri = format!("/api/v1/spaces/{}/files", fx.space_id);
+    let (_, files) = fx.http("GET", &uri, None).await;
+    let files = files.to_string();
+    assert!(
+        files.contains("app/moved.md") && !files.contains("old.md"),
+        "{files}"
+    );
+    sandbox.destroy().await.unwrap();
+}
+
+/// The commands of the prompt, for one project and task.
+fn worktree_commands(prompt: &str, project: &Path, task: &str) -> [String; 2] {
+    let blocks: Vec<_> = prompt
+        .split("```sh\n")
+        .skip(1)
+        .map(|block| {
+            let commands = block.split("```").next().unwrap();
+            commands
+                .replace("<project>", &project.to_string_lossy())
+                .replace("<task>", task)
+        })
+        .collect();
+    blocks.try_into().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+async fn live_sandbox_runs_the_worktree_commands_of_the_prompt() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx, "my app").await;
+    let folders = json!({ "projects": ["my app"] });
+    send(&fx, "PATCH", "/agents/polvo", folders.clone()).await;
+    // The prompt explains worktrees while another agent works in the project.
+    fx.add_agent("ada", "ada");
+    send(&fx, "PATCH", "/agents/ada", folders).await;
+    let thread = fx
+        .storage
+        .create_thread(&fx.space_id, &"ada".into(), "Chat");
+    fx.storage
+        .enqueue_send(
+            &fx.space_id,
+            "owner",
+            &"ada".into(),
+            &thread.unwrap().id,
+            "Fix",
+            "ada",
+        )
+        .unwrap();
+    let write = |path: &str, text: &str| std::fs::write(app.join(path), text).unwrap();
+    let read = |path: &str| std::fs::read_to_string(app.join(path)).unwrap();
+    let git = |args: &[&str]| git_run(&app, args).unwrap();
+    std::fs::create_dir(app.join("site")).unwrap();
+    write("a.txt", "a\n");
+    write("b.txt", "b\n");
+    write("site/c.txt", "c\n");
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-m",
+        "Files",
+    ]);
+    let branch = git(&["branch", "--show-current"]);
+    // The user is working on this file.
+    write("a.txt", "not committed\n");
+
+    let crab = docker_runtime(fx.services.clone());
+    let turn = crab.prepare_turn(&request(&fx, "one")).await.unwrap();
+    let (_spawner, sandbox) = start(&crab, &turn.env).await;
+    bash(
+        &sandbox,
+        "git config --global user.name T && git config --global user.email t@t",
+    )
+    .await;
+    let commands = |task| worktree_commands(&turn.system_prompt, &app, task);
+    let ([add_one, merge_one], [add_two, merge_two]) = (commands("one"), commands("two"));
+    let inside = |task: &str, command: &str| {
+        format!("cd '{}/.worktrees/{task}' && {command}", app.display())
+    };
+    let commit = "git add . && git commit -qm Work";
+
+    // The second one starts inside the first. Both change the same line.
+    bash(&sandbox, &add_one).await;
+    bash(&sandbox, &inside("one", &add_two)).await;
+    assert_eq!(read(".worktrees/two/a.txt"), "a\n");
+    for task in ["one", "two"] {
+        let edit = format!("echo {task} > b.txt && {commit}");
+        bash(&sandbox, &inside(task, &edit)).await;
+    }
+    // The host sees the worktrees at the same paths, and not as changes.
+    assert_eq!(git(&["worktree", "list"]).lines().count(), 3);
+    assert!(!git(&["worktree", "list"]).contains("prunable"));
+    assert_eq!(git(&["status", "--porcelain"]), " M a.txt\n");
+    let exclude = read(".git/info/exclude");
+    assert_eq!(exclude.matches(".worktrees/").count(), 1, "{exclude}");
+
+    bash(&sandbox, &inside("one", &merge_one)).await;
+    assert_eq!(read("b.txt"), "one\n");
+    assert!(!app.join(".worktrees/one").exists());
+
+    // The conflict stays in the worktree.
+    let conflict = sandbox.bash(&merge_two).await.unwrap();
+    assert_ne!(conflict.exit_code, Some(0), "{conflict:?}");
+    assert_eq!(read("b.txt"), "one\n");
+    let fix = format!("echo both > b.txt && {commit}");
+    bash(&sandbox, &inside("two", &fix)).await;
+    bash(&sandbox, &merge_two).await;
+    assert_eq!(read("b.txt"), "both\n");
+
+    // Git does not merge over the work of the user.
+    let [add_three, merge_three] = commands("three");
+    bash(&sandbox, &add_three).await;
+    let edit = format!("echo three > a.txt && {commit}");
+    bash(&sandbox, &inside("three", &edit)).await;
+    let refused = sandbox.bash(&merge_three).await.unwrap();
+    assert_ne!(refused.exit_code, Some(0), "{refused:?}");
+    assert!(
+        refused.stderr.contains("would be overwritten"),
+        "{refused:?}"
+    );
+    assert_eq!(read(".worktrees/three/a.txt"), "three\n");
+
+    // A project that is a part of a repository.
+    let [add_four, merge_four] = worktree_commands(&turn.system_prompt, &app.join("site"), "four");
+    bash(&sandbox, &add_four).await;
+    assert_eq!(git(&["status", "--porcelain"]), " M a.txt\n");
+    bash(&sandbox, &merge_four).await;
+
+    sandbox.destroy().await.unwrap();
+    assert_eq!(read("a.txt"), "not committed\n");
+    assert_eq!(git(&["branch", "--show-current"]), branch);
+    assert_eq!(git(&["branch", "--list"]).lines().count(), 2);
+    assert_eq!(git(&["worktree", "list"]).lines().count(), 2);
+    assert_eq!(git(&["stash", "list"]), "");
 }

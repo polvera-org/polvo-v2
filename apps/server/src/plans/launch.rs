@@ -2,10 +2,11 @@ use anyhow::Result;
 use serde_json::json;
 
 use crate::plans::prompt::compose_child_prompt;
-use crate::storage::payload_hash;
+use crate::storage::{EnqueueSendResult, payload_hash};
 use crate::turns::Turns;
 use crate::types::{
     ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, NodeState, PlanRunSnapshot, PlanState, SpaceId,
+    ThreadId,
 };
 
 /// One space-wide scheduling path: claim fairly, then start claimed attempts.
@@ -17,32 +18,39 @@ pub fn schedule_ready_work(turns: &Turns, space_id: &SpaceId) -> Result<()> {
         if claimed.is_empty() {
             break;
         }
-        for node in claimed {
+        // All are queued before the first one starts, so that each agent sees the others at work.
+        let mut queued = Vec::new();
+        let result = claimed.iter().try_for_each(|node| {
             let snapshot = turns
                 .storage
                 .get_plan_run(space_id, &node.plan_run_id)?
                 .ok_or_else(|| anyhow::anyhow!("plan run missing after claim"))?;
             if snapshot.status == PlanState::Cancelled {
-                continue;
+                return Ok(());
             }
-            start_claimed_node(turns, space_id, &snapshot, &node)?;
+            queued.extend(queue_claimed_node(turns, space_id, &snapshot, node)?);
+            anyhow::Ok(())
+        });
+        for (thread_id, prompt, turn) in queued {
+            turns.start(space_id, &thread_id, prompt, turn);
         }
+        result?;
     }
     Ok(())
 }
 
-fn start_claimed_node(
+fn queue_claimed_node(
     turns: &Turns,
     space_id: &SpaceId,
     snapshot: &PlanRunSnapshot,
     node: &ClaimedPlanNode,
-) -> Result<()> {
+) -> Result<Option<(ThreadId, String, EnqueueSendResult)>> {
     let Some(current) = snapshot.nodes.iter().find(|n| n.node_id == node.node_id) else {
-        return Ok(());
+        return Ok(None);
     };
     if current.state != NodeState::Running || current.attempt_id.as_ref() != Some(&node.attempt_id)
     {
-        return Ok(());
+        return Ok(None);
     }
     let title = format!("{} · {}", node.node_id, node.title);
     let thread = turns
@@ -69,6 +77,5 @@ fn start_claimed_node(
     turns
         .storage
         .bind_attempt_launch(&node.attempt_id, &thread.id, &enqueued.ack.run_id)?;
-    turns.start(space_id, &thread.id, prompt, enqueued);
-    Ok(())
+    Ok(Some((thread.id, prompt, enqueued)))
 }

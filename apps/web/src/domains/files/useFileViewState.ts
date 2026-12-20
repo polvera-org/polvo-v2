@@ -1,83 +1,60 @@
-import { useContext, useEffect, useState } from 'react'
-import { SpacePrefix, type Doc, type FileSaveUiResult, type SaveFile } from '../../shared/model'
-
-function asResult(value: void | FileSaveUiResult): FileSaveUiResult {
-  if (!value) return { ok: true }
-  return value
-}
+import { useContext, useState } from 'react'
+import { SpacePrefix, type Doc, type SaveFile } from '../../shared/model'
+import { readDraft, setDraft, useDraft } from './drafts'
 
 export function useFileViewState(doc: Doc, save: SaveFile) {
-  const draftKey = `${useContext(SpacePrefix)}polvo:file-draft:${doc.path}`
-  const [working, setWorking] = useState<string | null>(() => sessionStorage.getItem(draftKey))
+  const space = useContext(SpacePrefix)
+  const draft = useDraft(doc.path)
   const [mode, setMode] = useState<'preview' | 'raw'>('preview')
-  const [editing, setEditing] = useState(working !== null || (doc.loaded !== false && !doc.text))
-  useEffect(() => {
-    if (working !== null) return
-    if (doc.loaded === false) {
-      setEditing(false)
-      return
-    }
-    if (!doc.text) setEditing(true)
-  }, [doc.loaded, doc.path, doc.text, working])
-  const [conflictInfo, setConflictInfo] = useState<{
-    current_revision: string
-    current_text?: string
-    message: string
-  } | null>(null)
+  const [wantsEdit, setEditing] = useState<boolean | null>(null)
   const [comparing, setComparing] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const text = working ?? doc.text
-  const dirty = text !== doc.text
-  const name = doc.path.split('/').at(-1)
-  const saveFile = async () => {
+  const dirty = draft !== null
+  const text = draft?.text ?? doc.text
+
+  /** Saves over `revision`. The server refuses if the file is at another one. */
+  const saveOver = async (revision: string) => {
     if (!dirty) return
-    const result = asResult(await save(doc.path, text))
-    if (!result.ok) {
-      if (result.conflict) setConflictInfo(result.conflict)
-      else setSaveError(result.error ?? 'Save failed')
-      return
-    }
-    sessionStorage.removeItem(draftKey)
-    setWorking(null)
+    const result = await save(doc.path, text, revision)
+    setSaveError(result.ok || result.conflict ? null : (result.error ?? 'Save failed'))
+    if (!result.ok) return
+    const latest = readDraft(space, doc.path)
+    // Text typed during the save stays a draft of what was saved.
+    setDraft(
+      space,
+      doc.path,
+      latest && latest.text !== text ? { text: latest.text, revision: result.revision } : null,
+    )
     setEditing(false)
-    setConflictInfo(null)
-    setSaveError(null)
+    setComparing(false)
   }
-  const cancelEdit = () => {
-    sessionStorage.removeItem(draftKey)
-    setWorking(null)
-    setEditing(false)
-    setConflictInfo(null)
-    setSaveError(null)
-  }
-  const onTextChange = (value: string) => {
-    sessionStorage.setItem(draftKey, value)
-    setWorking(value)
-  }
+
   return {
-    draftKey,
     mode,
     setMode,
-    editing,
+    editing: dirty || (wantsEdit ?? (doc.loaded !== false && !doc.text)),
     setEditing,
     text,
     dirty,
-    name,
-    saveFile,
-    cancelEdit,
-    onTextChange,
-    conflictInfo,
+    name: doc.path.split('/').at(-1),
+    /** The file is no longer what the draft started from. */
+    conflict: dirty && doc.loaded !== false && draft.revision !== doc.revision,
     comparing,
     setComparing,
     saveError,
-    keepDraft: () => setConflictInfo(null),
-    acceptReload: () => {
-      sessionStorage.removeItem(draftKey)
-      setWorking(null)
+    saveFile: () => saveOver(draft?.revision ?? ''),
+    saveMine: () => saveOver(doc.revision ?? ''),
+    discard: () => {
+      setDraft(space, doc.path, null)
       setEditing(false)
-      setConflictInfo(null)
-      setSaveError(null)
       setComparing(false)
+      setSaveError(null)
+    },
+    onTextChange: (value: string) => {
+      const revision = draft?.revision ?? doc.revision ?? ''
+      const unchanged = value === doc.text && revision === doc.revision
+      setEditing(true)
+      setDraft(space, doc.path, unchanged ? null : { text: value, revision })
     },
   }
 }

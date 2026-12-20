@@ -1,29 +1,21 @@
-use std::convert::Infallible;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Extension, Path, Query, State};
-use axum::http::HeaderMap;
+use axum::extract::{Extension, Path, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use futures_util::stream::{self, StreamExt};
-use serde::Deserialize;
-use serde_json::json;
-use tokio::sync::broadcast::error::RecvError;
+use futures_util::stream;
 
 use crate::http::context::context_summary_for;
-use crate::http::helpers::find_space;
+use crate::http::helpers::{blocking, find_space};
 use crate::http::security::Principal;
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::storage::{EventsReplay, payload_hash};
+use crate::spaces::watch::FileWatch;
+use crate::storage::payload_hash;
 use crate::types::{
     API_VERSION, CommandRequest, EventEnvelope, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
 };
-
-#[derive(Debug, Deserialize)]
-pub struct EventsQuery {
-    pub after: Option<i64>,
-}
 
 pub(super) async fn list_spaces_handler(
     State(state): State<AppState>,
@@ -109,93 +101,45 @@ pub(super) async fn commands_handler(
     }
 }
 
+/// Sends what happens in a space from now on. A client loads everything again when its stream opens.
 pub(super) async fn events_handler(
     State(state): State<AppState>,
     Path(space_id): Path<SpaceId>,
-    Query(query): Query<EventsQuery>,
-    headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    find_space(&state, &space_id)?;
-
-    let last_event_id = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<i64>().ok());
-    let after_cursor = last_event_id.or(query.after).unwrap_or(0);
-
-    let rx = state.hub.subscribe(&space_id).await;
-    let initial = state
-        .storage
-        .get_events_after(&space_id, after_cursor)
-        .map_err(|_| ApiError::internal("Failed to replay events"))?;
-
-    let (initial_events, last_sent_cursor) = match initial {
-        EventsReplay::Events(evts) => {
-            let max_c = evts.last().map(|e| e.cursor).unwrap_or(after_cursor);
-            (evts, max_c)
-        }
-        EventsReplay::Reset {
-            reason,
-            current_cursor,
-        } => {
-            let reset = EventEnvelope {
-                v: API_VERSION,
-                space_id: space_id.clone(),
-                cursor: current_cursor,
-                thread_id: ThreadId::default(),
-                run_id: None,
-                kind: "stream.reset".to_string(),
-                data: json!({ "reason": reason, "current_cursor": current_cursor }),
-            };
-            (vec![reset], current_cursor)
-        }
+    let root: PathBuf = find_space(&state, &space_id)?.root_path.into();
+    let rx = state.storage.hub.subscribe(&space_id);
+    let storage = state.storage.clone();
+    let id = space_id.clone();
+    let watch = move || {
+        let mut folders: Vec<PathBuf> = storage.project_folders(&id).into_values().collect();
+        folders.push(root.clone());
+        FileWatch::start(folders)
     };
+    let files = blocking({
+        let watch = watch.clone();
+        move || Ok(watch())
+    })
+    .await?;
 
-    let initial_stream = stream::iter(
-        initial_events
-            .into_iter()
-            .map(|ev| Ok::<_, Infallible>(to_sse_event(&ev))),
-    );
-
-    let live_stream = stream::unfold(
-        (rx, last_sent_cursor, space_id),
-        |(mut rx, mut last_cursor, space_id)| async move {
-            loop {
-                match rx.recv().await {
-                    Ok(ev) => {
-                        if ev.cursor <= last_cursor {
-                            continue;
-                        }
-                        last_cursor = ev.cursor;
-                        return Some((Ok(to_sse_event(&ev)), (rx, last_cursor, space_id)));
-                    }
-                    Err(RecvError::Lagged(_)) => {
-                        let reset = EventEnvelope {
-                            v: API_VERSION,
-                            space_id: space_id.clone(),
-                            cursor: last_cursor,
-                            thread_id: ThreadId::default(),
-                            run_id: None,
-                            kind: "stream.reset".to_string(),
-                            data: json!({ "reason": "lagged", "current_cursor": last_cursor }),
-                        };
-                        return Some((Ok(to_sse_event(&reset)), (rx, last_cursor, space_id)));
-                    }
-                    Err(RecvError::Closed) => return None,
-                }
+    let events = stream::unfold((rx, files), move |(mut rx, mut files)| {
+        let files_changed = EventEnvelope::change(&space_id, "files.changed");
+        let watch = watch.clone();
+        async move {
+            let event = tokio::select! {
+                // A client that fell behind has lost events, so its stream ends and it opens a new one.
+                event = rx.recv() => event.ok()?,
+                () = files.changed() => files_changed,
+            };
+            if event.kind == "projects.changed" {
+                files = tokio::task::spawn_blocking(watch).await.ok()?;
             }
-        },
-    );
-
-    let events = Sse::new(initial_stream.chain(live_stream)).keep_alive(
+            Some((Event::default().json_data(event), (rx, files)))
+        }
+    });
+    let events = Sse::new(events).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))
             .text("keepalive"),
     );
     Ok(([("x-accel-buffering", "no")], events))
-}
-
-fn to_sse_event(ev: &EventEnvelope) -> Event {
-    let data = serde_json::to_string(ev).unwrap_or_else(|_| "{}".to_string());
-    Event::default().id(ev.cursor.to_string()).data(data)
 }

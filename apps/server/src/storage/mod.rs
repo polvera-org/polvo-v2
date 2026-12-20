@@ -7,7 +7,7 @@ mod sqlite;
 
 use sha2::{Digest, Sha256};
 
-use crate::types::{AgentId, CancelAck, EventEnvelope, RevisePlanResult, RunId, SendAck};
+use crate::types::{AgentId, CancelAck, EventEnvelope, RunId, SendAck};
 
 pub use secrets::SecretStore;
 pub use sqlite::Storage;
@@ -42,19 +42,6 @@ pub struct EnqueueSendResult {
 pub struct CancelCommandResult {
     pub ack: CancelAck,
     pub replayed: bool,
-}
-
-#[derive(Debug)]
-pub enum EventsReplay {
-    Events(Vec<EventEnvelope>),
-    Reset { reason: String, current_cursor: i64 },
-}
-
-/// Outcome of an atomic live graph revision, including the durable update event.
-#[derive(Debug, Clone)]
-pub struct StoredReviseResult {
-    pub result: RevisePlanResult,
-    pub event: Option<EventEnvelope>,
 }
 
 pub fn payload_hash(value: &impl serde::Serialize) -> String {

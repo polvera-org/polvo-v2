@@ -31,13 +31,12 @@ describe('file results in the thread state', () => {
     expect(loaded(older).fileSyncs).toEqual([])
   })
 
-  it('adds an agent_files.synced event to its run, once', () => {
+  it('adds an agent_files.synced event to its run', () => {
     const state = loaded({ ...snapshot, cursor: event.cursor - 1, file_syncs: [] })
     const next = applyThreadEvent(state, event)
     expect(next.fileSyncs).toEqual([
       { run_id: 'run_01', agent_id: 'agent_demo_polvo', items: (event.data as { items: [] }).items },
     ])
-    expect(applyThreadEvent(next, event)).toBe(next)
   })
 
   it('gives a reloaded snapshot the same results as the live event', () => {

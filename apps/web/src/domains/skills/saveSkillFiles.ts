@@ -1,30 +1,29 @@
-import type { Doc, SaveFile } from '../../shared/model'
+import type { Open, SaveFile } from '../../shared/model'
+import { setDraft } from '../files/drafts'
 import { skillText, type Skill } from './skill'
 
-/** Shows the skill at once, then writes it and its supporting files. */
+/** Writes the skill and its supporting files. A refused save becomes a draft in the opened file. */
 export async function saveSkillFiles(
   skill: Skill,
   {
-    files,
-    setFiles,
+    space,
     save,
     createFile,
+    open,
   }: {
-    files: Doc[]
-    setFiles: (files: Doc[]) => void
+    space: string
     save: SaveFile
     createFile: (path: string, text?: string) => Promise<unknown>
+    open: Open
   },
 ) {
   const text = skillText(skill)
-  const existing = files.find((f) => f.path === skill.id)
-  const file = { path: skill.id, text, loaded: true }
-  setFiles(
-    existing
-      ? files.map((f) => (f === existing ? file : f))
-      : [...files, file, ...(skill.supporting ?? [])],
-  )
-  if (existing?.revision) await save(skill.id, text)
-  else await createFile(skill.id, text)
+  const revision = skill.revision ?? ''
+  const result = await save(skill.id, text, revision)
+  if (!result.ok) {
+    setDraft(space, skill.id, { text, revision })
+    open({ kind: 'file', id: skill.id }, false, true)
+    return
+  }
   for (const extra of skill.supporting ?? []) await createFile(extra.path, extra.text)
 }

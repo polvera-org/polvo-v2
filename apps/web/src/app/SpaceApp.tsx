@@ -104,6 +104,7 @@ export function SpaceApp({
                 agents={agents}
                 chats={space.chats}
                 docs={docs}
+                filesError={space.filesError}
                 focus={focus}
                 onFocus={setFocus}
                 request={request}
@@ -112,12 +113,12 @@ export function SpaceApp({
                 editAgent={editAgent}
                 save={space.save}
                 loadFile={space.loadFile}
-                reloadFile={space.reloadFile}
                 createFile={space.createFile}
               />
               {page === 'Overview' && (
                 <Overview
                   agents={agents}
+                  usage={space.usage}
                   open={open}
                   space={name}
                   fee={accounts
@@ -143,8 +144,7 @@ export function SpaceApp({
                   selected={settingsAgent}
                   select={setSettingsAgent}
                   current={current}
-                  files={space.files}
-                  setFiles={space.setFiles}
+                  files={docs}
                   save={space.save}
                   createFile={space.createFile}
                   open={open}
@@ -154,7 +154,7 @@ export function SpaceApp({
             </>
           ) : (
             <main className="overview">
-              <p>{space.error ?? (space.loading ? 'Loading space…' : 'No agents in this space.')}</p>
+              <p>{space.error ?? 'No agents in this space.'}</p>
             </main>
           )}
         </div>

@@ -48,6 +48,10 @@
   overflow: auto;
   flex: 1;
 }
+.explorer .pv-error {
+  flex: none;
+  margin: 8px 9px 3px;
+}
 .side-foot {
   border-top: 1px solid var(--line);
   height: 43px;

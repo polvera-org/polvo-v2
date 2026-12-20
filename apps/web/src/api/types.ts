@@ -233,11 +233,6 @@ export interface RunFinishedData {
   error?: RunError
 }
 
-export interface StreamResetData {
-  reason: string
-  current_cursor: number
-}
-
 export type EventKind =
   | 'message.created'
   | 'message.delta'
@@ -249,7 +244,9 @@ export type EventKind =
   | 'tool.started'
   | 'tool.finished'
   | 'agent_files.synced'
-  | 'stream.reset'
+  | 'files.changed'
+  | 'plans.changed'
+  | 'projects.changed'
   | string
 
 export interface EventEnvelope<T = unknown> {
@@ -383,9 +380,6 @@ export interface FileEntry {
   root: string
   path: string
   full_path: string
-  is_dir: boolean
-  size_bytes: number
-  revision?: string
 }
 
 export interface FileListResponse {
@@ -419,7 +413,6 @@ export interface RevisionConflictResult {
   conflict: true
   current_revision: string
   current_text?: string
-  message: string
 }
 
 export type SaveFileOutcome =

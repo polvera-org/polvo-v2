@@ -1,5 +1,6 @@
-import { createContext } from 'react'
+import { createContext, useEffect } from 'react'
 import type { ReactNode } from 'react'
+import { listenToSpace, openSpaceStream } from '../../api'
 import type {
   HealthResponse,
   MappedApiError,
@@ -24,7 +25,6 @@ export interface BackendContextValue {
   projects: ProjectBindingInfo[]
   gitSpace: boolean
   proposals: ProposalRecord[]
-  refreshProposals: () => Promise<void>
   replaceProposal: (proposal: ProposalRecord) => void
   detailError: MappedApiError | null
   error: MappedApiError | null
@@ -44,7 +44,6 @@ const defaultBackendContext: BackendContextValue = {
   projects: [],
   gitSpace: false,
   proposals: [],
-  refreshProposals: async () => {},
   replaceProposal: () => {},
   detailError: null,
   error: null,
@@ -58,16 +57,34 @@ export const BackendContext = createContext<BackendContextValue>(defaultBackendC
 
 export function BackendProvider({ children }: { children: ReactNode }) {
   const state = useBackendState()
-  const proposalSpaceId =
-    state.status === 'authed' && state.gitSpace ? (state.space?.id ?? null) : null
-  const proposals = useSpaceProposals(proposalSpaceId)
+  const { refresh } = state
+  const spaceId = state.status === 'authed' ? (state.space?.id ?? null) : null
+  useEffect(() => {
+    if (!spaceId) return
+    let lost = false
+    const unlisten = listenToSpace(spaceId, {
+      lost: () => (lost = true),
+      open: () => {
+        if (lost) void refresh()
+        lost = false
+      },
+      event: (event) => {
+        if (event.kind === 'projects.changed') void refresh()
+      },
+    })
+    const close = openSpaceStream(spaceId)
+    return () => {
+      unlisten()
+      close()
+    }
+  }, [spaceId, refresh])
+  const proposals = useSpaceProposals(state.gitSpace ? spaceId : null)
   return (
     <BackendContext.Provider
       value={{
         ...state,
         projects: state.detail?.projects ?? [],
         proposals: proposals.proposals,
-        refreshProposals: proposals.refresh,
         replaceProposal: proposals.replaceProposal,
       }}
     >

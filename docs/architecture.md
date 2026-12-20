@@ -33,7 +33,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |
-| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. Live event stream. |
+| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 
 ## The dependency rule
@@ -46,7 +46,7 @@ A module uses only the modules after it in this list:
 
 ## The sandbox of a turn
 
-`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host.
+`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host. A project has its real path there.
 
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 
@@ -55,6 +55,19 @@ Agents can write a project's `.git/config` and put repositories in the wiki, and
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 
 Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. Polvo allows every permission they ask for.
+
+## The event stream
+
+Each tab of the web app has one event stream, for the space on screen. `openSpaceStream` in `api/stream.ts` opens it, and opens it again a second after a failure. The server sends only what happens while a stream is open. So the page loads its data after the stream opens, and again each time it opens:
+
+- A chat holds events until its snapshot arrives, then applies those with a higher cursor.
+- Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
+
+`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it.
+
+Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It leaves out what the Files tab leaves out, follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched, and folders such as `node_modules` count.
+
+The server ends the stream of a page that falls behind, and all streams when it stops.
 
 ## Where things go
 
@@ -68,6 +81,7 @@ Every harness reports text, tools and usage through `TurnOutput` in `runtime/tur
 | Something every agent finds in its sandbox | `runtime/crab/environment.rs` |
 | Something that happens before, during or after a turn | `turns.rs` |
 | Setup at startup and command-line flags | `main.rs` |
+| A part of the page that shows live data | A hook with `useSpaceData`, as in `domains/overview/useSpaceUsage.ts` |
 | A part of the page | `apps/web/src/domains/<subject>/` |
 | A button, input or other control | `apps/web/src/ui/` |
 

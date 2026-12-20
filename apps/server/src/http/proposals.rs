@@ -1,7 +1,6 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
-use tokio::runtime::Handle;
 
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
@@ -61,7 +60,7 @@ pub async fn apply_proposal_handler(
     // The event belongs to the decision, so it is sent even when the caller hangs up.
     blocking(move || {
         let decided = apply_proposal(&state.storage, &space.id, &space.root, &proposal_id)?;
-        Handle::current().block_on(decision_response(&state, decided))
+        decision_response(&state, decided)
     })
     .await
 }
@@ -72,7 +71,7 @@ pub async fn reject_proposal_handler(
     Path((_, proposal_id)): Path<(SpaceId, ProposalId)>,
 ) -> ApiResult<ProposalDecisionResponse> {
     let decided = reject_proposal(&state.storage, &space.id, &proposal_id)?;
-    decision_response(&state, decided).await
+    decision_response(&state, decided)
 }
 
 pub async fn steer_proposal_handler(
@@ -82,10 +81,10 @@ pub async fn steer_proposal_handler(
     Json(req): Json<SteerProposalRequest>,
 ) -> ApiResult<ProposalDecisionResponse> {
     let decided = steer_proposal(&state.storage, &space.id, &proposal_id, &req.feedback)?;
-    decision_response(&state, decided).await
+    decision_response(&state, decided)
 }
 
-async fn decision_response(
+fn decision_response(
     state: &AppState,
     (proposal, idempotent): (ProposalRecord, bool),
 ) -> ApiResult<ProposalDecisionResponse> {
@@ -93,7 +92,7 @@ async fn decision_response(
         && let Ok(Some(env)) =
             record_proposal_resolved(&state.storage, &proposal, proposal.state.as_str())
     {
-        state.hub.publish(env).await;
+        state.storage.hub.publish(env);
     }
     Ok(Json(ProposalDecisionResponse {
         v: API_VERSION,

@@ -3,6 +3,7 @@ import { Button } from '../../ui/Button'
 
 export function FileViewHeaderTools({
   dirty,
+  canSave,
   editing,
   mode,
   setMode,
@@ -11,6 +12,7 @@ export function FileViewHeaderTools({
   saveFile,
 }: {
   dirty: boolean
+  canSave: boolean
   editing: boolean
   mode: 'preview' | 'raw'
   setMode: (m: 'preview' | 'raw') => void
@@ -47,7 +49,7 @@ export function FileViewHeaderTools({
           <Button className="pv-content-cancel" onClick={cancelEdit}>
             Cancel
           </Button>
-          <Button className="pv-content-save" disabled={!dirty} onClick={saveFile}>
+          <Button className="pv-content-save" disabled={!canSave} onClick={saveFile}>
             Save
           </Button>
         </>

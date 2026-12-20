@@ -1,30 +1,39 @@
 import { Button } from '../../ui/Button'
+
 export function FileConflictBanner({
-  message,
+  deleted,
   currentText,
-  onReload,
-  onCompare,
   comparing,
+  onCompare,
+  onSaveMine,
+  onDiscard,
 }: {
-  message: string
-  currentText?: string
-  onReload: () => void
-  onCompare: () => void
+  deleted: boolean
+  currentText: string
   comparing: boolean
+  onCompare: () => void
+  onSaveMine: () => void
+  onDiscard: () => void
 }) {
   return (
-    <div className="pv-error" role="alert">
+    <div className="pv-error pv-conflict" role="alert">
       <div>
-        <strong>File changed externally.</strong> {message} Your draft is still here.
+        <strong>{deleted ? 'This file was deleted.' : 'This file changed on disk.'}</strong> Your draft is still
+        here.
         <div className="pv-error-repair">
-          <Button variant="quiet" onClick={onReload}>
-            Reload latest
-          </Button>{' '}
-          <Button variant="quiet" onClick={onCompare}>
-            {comparing ? 'Hide comparison' : 'Compare'}
+          <Button variant="quiet" onClick={onSaveMine}>
+            Save mine
           </Button>
+          <Button variant="quiet" onClick={onDiscard}>
+            {deleted ? 'Discard mine' : 'Use version on disk'}
+          </Button>
+          {!deleted && (
+            <Button variant="quiet" aria-expanded={comparing} onClick={onCompare}>
+              {comparing ? 'Hide version on disk' : 'Show version on disk'}
+            </Button>
+          )}
         </div>
-        {comparing && currentText !== undefined && (
+        {comparing && !deleted && (
           <pre>
             <code>{currentText}</code>
           </pre>

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { buildEventsUrl } from './client'
 import {
   applyThreadEvent,
   createInitialThreadState,
@@ -8,6 +7,7 @@ import {
   type ThreadState,
 } from './reducer'
 import type { EventEnvelope, ThreadSnapshot } from './types'
+import { mapUnknownError } from './errors'
 
 function makeSnapshot(cursor = 42): ThreadSnapshot {
   return {
@@ -71,7 +71,7 @@ function loadedState(cursor = 42): ThreadState {
 }
 
 describe('threadReducer', () => {
-  it('deduplicates replayed and out-of-order cursor 42 without appending anything', () => {
+  it('skips events that the snapshot already includes', () => {
     const state = loadedState(42)
 
     const replay42: EventEnvelope = {
@@ -115,57 +115,56 @@ describe('threadReducer', () => {
     expect(applyThreadEvent(state, otherSpaceEvent)).toBe(state)
   })
 
-  it('preserves the unsent draft on stream.reset and subsequent snapshot refetch', () => {
-    let state = loadedState(42)
-    state = threadReducer(state, {
-      type: 'draft.changed',
-      draft: 'My unsent important message',
-    })
-
-    const resetEvent: EventEnvelope = {
+  it('holds events while a snapshot loads and applies only the newer ones after it', () => {
+    const delta = (cursor: number, text: string): EventEnvelope => ({
       v: 1,
       space_id: 'space_demo',
-      cursor: 50,
-      thread_id: '',
-      kind: 'stream.reset',
-      data: { reason: 'cursor_expired', current_cursor: 50 },
-    }
-    state = threadReducer(state, { type: 'event.received', event: resetEvent })
-    expect(state.needsResync).toBe(true)
-    expect(state.resyncReason).toBe('cursor_expired')
-    expect(state.status).toBe('reconnecting')
-    expect(state.draft).toBe('My unsent important message')
-
-    // Refetched snapshot arrives with a newer cursor and still preserves the draft.
-    state = threadReducer(state, {
-      type: 'snapshot.loaded',
-      snapshot: makeSnapshot(50),
+      cursor,
+      thread_id: 'thread_demo_main',
+      run_id: 'run_01',
+      kind: 'message.delta',
+      data: { message_id: 'msg_02', text },
     })
-    expect(state.needsResync).toBe(false)
-    expect(state.resyncReason).toBeNull()
-    expect(state.cursor).toBe(50)
+    let state = loadedState(42)
+    state = threadReducer(state, { type: 'draft.changed', draft: 'My unsent message' })
+    state = threadReducer(state, { type: 'loading' })
+    expect(state.status).toBe('reconnecting')
+
+    state = applyThreadEvent(state, delta(50, ' in the snapshot'))
+    state = applyThreadEvent(state, delta(51, ' and'))
+    state = applyThreadEvent(state, delta(52, ' more'))
+    expect(state.messages[1].text).toBe('World')
+
+    state = threadReducer(state, { type: 'snapshot.loaded', snapshot: makeSnapshot(50) })
+    expect(state.messages[1].text).toBe('World and more')
     expect(state.status).toBe('connected')
-    expect(state.draft).toBe('My unsent important message')
+    expect(state.draft).toBe('My unsent message')
+
+    state = applyThreadEvent(state, delta(53, '!'))
+    expect(state.messages[1].text).toBe('World and more!')
   })
 
-  it('requests resync on cursor gap while preserving the unsent draft', () => {
-    let state = loadedState(10)
-    state = threadReducer(state, { type: 'draft.changed', draft: 'keep me' })
-
-    const gapEvent: EventEnvelope = {
+  it('applies events as they arrive when a snapshot fails to load', () => {
+    const delta = (cursor: number, text: string): EventEnvelope => ({
       v: 1,
       space_id: 'space_demo',
-      cursor: 13,
+      cursor,
       thread_id: 'thread_demo_main',
+      run_id: 'run_01',
       kind: 'message.delta',
-      data: { message_id: 'msg_02', text: 'skipped' },
-    }
-    const next = applyThreadEvent(state, gapEvent)
-    expect(next.needsResync).toBe(true)
-    expect(next.resyncReason).toBe('cursor_gap')
-    expect(next.cursor).toBe(10)
-    expect(next.draft).toBe('keep me')
-    expect(next.messages[1].text).toBe('World')
+      data: { message_id: 'msg_02', text },
+    })
+    let state = threadReducer(loadedState(42), { type: 'loading' })
+    state = applyThreadEvent(state, delta(43, ' and'))
+    const error = mapUnknownError(new Error('Down'))
+    state = threadReducer(state, { type: 'snapshot.failed', error })
+    expect(state.status).toBe('error')
+    expect(state.error).toEqual(error)
+    expect(state.messages[1].text).toBe('World and')
+
+    state = applyThreadEvent(state, delta(44, ' more'))
+    expect(state.held).toBeNull()
+    expect(state.messages[1].text).toBe('World and more')
   })
 
   it('applies a full streaming turn lifecycle sequentially without duplicating messages', () => {
@@ -275,11 +274,8 @@ describe('threadReducer', () => {
 
     for (const ev of events) {
       state = applyThreadEvent(state, ev)
-      // Replaying the same event immediately must be a no-op.
-      expect(applyThreadEvent(state, ev)).toBe(state)
     }
 
-    expect(state.cursor).toBe(21)
     expect(state.messages).toHaveLength(4)
     expect(state.messages[3].text).toBe('Ack: Hi')
     expect(state.messages[3].status).toBe('completed')
@@ -292,7 +288,7 @@ describe('threadReducer', () => {
     expect(state.runs.at(-1)?.output_tokens).toBe(5)
   })
 
-  it('advances space cursor for events belonging to another thread', () => {
+  it('ignores events of another thread', () => {
     const state = loadedState(10)
     const otherThreadEvent: EventEnvelope = {
       v: 1,
@@ -302,14 +298,6 @@ describe('threadReducer', () => {
       kind: 'message.created',
       data: { message_id: 'msg_other', role: 'user', text: 'Elsewhere', status: 'completed' },
     }
-    const next = applyThreadEvent(state, otherThreadEvent)
-    expect(next.cursor).toBe(11)
-    expect(next.messages).toHaveLength(2)
-  })
-
-  it('builds SSE URLs without credentials in query params', () => {
-    const url = buildEventsUrl('space_demo', 42)
-    expect(url).toBe('/api/v1/spaces/space_demo/events?after=42')
-    expect(url).not.toMatch(/token|key|secret|bearer|auth/i)
+    expect(applyThreadEvent(state, otherThreadEvent)).toBe(state)
   })
 })

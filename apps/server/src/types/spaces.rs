@@ -15,8 +15,6 @@ pub struct SpaceRecord {
     pub main_agent_id: AgentId,
     pub default_model: String,
     pub is_clone: bool,
-    pub next_cursor: i64,
-    pub min_cursor: i64,
     pub created_at: String,
 }
 

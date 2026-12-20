@@ -1,32 +1,6 @@
-import { useContext, useEffect, useState } from 'react'
-import { BackendContext } from '../backend/BackendProvider'
-import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
+import type { SpaceUsageSummaryResponse } from '../../api'
 
-export function useOverviewUsage(fee: number) {
-  const live = useContext(BackendContext)
-  const [liveUsage, setLiveUsage] = useState<SpaceUsageSummaryResponse | null>(null)
-  useEffect(() => {
-    if (live.status !== 'authed' || !live.space) {
-      setLiveUsage(null)
-      return
-    }
-    let cancelled = false
-    const load = () => {
-      void getSpaceUsage(live.space!.id)
-        .then((res) => {
-          if (!cancelled) setLiveUsage(res)
-        })
-        .catch(() => {
-          if (!cancelled) setLiveUsage(null)
-        })
-    }
-    load()
-    const timer = window.setInterval(load, 4000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [live.status, live.space])
+export function useOverviewUsage(fee: number, liveUsage: SpaceUsageSummaryResponse | null) {
   const inputTokens = liveUsage ? liveUsage.total_input_tokens : 0
   const outputTokens = liveUsage ? liveUsage.total_output_tokens : 0
   const cacheTokens = liveUsage

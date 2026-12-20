@@ -123,14 +123,14 @@ export function open(s: Layout, item: Item, mode: Mode): Layout {
 export function agentOwner(item: Item) {
   return item.kind === 'chat' ? item.id : item.id.match(/^agents\/([^/]+)\/SOUL\.md$/)?.[1]
 }
+/** The saved tabs. One may show a file that is not there, because the list may still load. */
 export function restore(items: Item[], storage: string): Layout {
   try {
     const saved: Layout = JSON.parse(localStorage.getItem(storage) || 'null')
     const valid = (n: Tree): boolean =>
       !!n.id &&
       ('item' in n
-        ? // Membership may have changed from another space. Prune those leaves on mount.
-          !!agentOwner(n.item) || items.some((i) => sameItem(i, n.item))
+        ? typeof n.item.id === 'string'
         : Number.isFinite(n.ratio) && clamp(n.ratio) === n.ratio && valid(n.a) && valid(n.b))
     if (
       saved &&

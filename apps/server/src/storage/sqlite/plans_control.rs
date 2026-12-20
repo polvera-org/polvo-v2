@@ -24,7 +24,7 @@ impl Storage {
             Ok(())
         })?;
         let child_run_ids = cancel_attempts(&tx, plan_run_id, None, &now)?;
-        tx.commit()?;
+        self.commit_plan(tx, space_id)?;
         Ok(CancelPlanResult {
             snapshot,
             child_run_ids,
@@ -48,7 +48,7 @@ impl Storage {
         let plan = change_plan(&tx, space_id, plan_run_id, &now_rfc3339(), |plan| {
             plan_rules::retry(plan, node_id, expected_graph_revision, attempts)
         })?;
-        tx.commit()?;
+        self.commit_plan(tx, space_id)?;
         Ok(plan)
     }
 

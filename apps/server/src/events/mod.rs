@@ -1,42 +1,39 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::{RwLock, broadcast};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use tokio::sync::broadcast::{Receiver, Sender, channel};
 
 use crate::types::{EventEnvelope, SpaceId};
 
-const DEFAULT_CHANNEL_CAPACITY: usize = 512;
+/// How many events a stream may fall behind before it is closed.
+const CHANNEL_CAPACITY: usize = 512;
 
+/// Sends events to the open streams of a space. A stream that opens later does not get them.
 #[derive(Clone, Default)]
 pub struct EventHub {
-    channels: Arc<RwLock<HashMap<SpaceId, broadcast::Sender<EventEnvelope>>>>,
+    channels: Arc<Mutex<HashMap<SpaceId, Sender<EventEnvelope>>>>,
 }
 
 impl EventHub {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub async fn subscribe(&self, space_id: &SpaceId) -> broadcast::Receiver<EventEnvelope> {
-        let mut map = self.channels.write().await;
-        let sender = map
+    pub fn subscribe(&self, space_id: &SpaceId) -> Receiver<EventEnvelope> {
+        self.channels()
             .entry(space_id.clone())
-            .or_insert_with(|| broadcast::channel(DEFAULT_CHANNEL_CAPACITY).0);
-        sender.subscribe()
+            .or_insert_with(|| channel(CHANNEL_CAPACITY).0)
+            .subscribe()
     }
 
-    pub async fn publish(&self, event: EventEnvelope) {
-        let sender = {
-            let map = self.channels.read().await;
-            map.get(&event.space_id).cloned()
-        };
-        if let Some(tx) = sender {
-            let _ = tx.send(event);
+    pub fn publish(&self, event: EventEnvelope) {
+        if let Some(sender) = self.channels().get(&event.space_id) {
+            let _ = sender.send(event);
         }
     }
 
-    pub async fn publish_many(&self, events: &[EventEnvelope]) {
-        for event in events {
-            self.publish(event.clone()).await;
-        }
+    /// Ends every open stream. A server that stops waits for them.
+    pub fn close(&self) {
+        self.channels().clear();
+    }
+
+    fn channels(&self) -> MutexGuard<'_, HashMap<SpaceId, Sender<EventEnvelope>>> {
+        self.channels.lock().expect("event hub mutex poisoned")
     }
 }

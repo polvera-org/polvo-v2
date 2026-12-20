@@ -204,6 +204,61 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
 }
 
 #[test]
+fn listing_goes_on_while_folders_come_and_go() {
+    let tmp = TempDir::new().unwrap();
+    let space_dir = tmp.path().join("s");
+    bootstrap_space(&space_dir, "Busy").unwrap();
+    let project = tmp.path().join("app");
+    std::fs::create_dir_all(project.join(".worktrees/fix")).unwrap();
+    std::fs::write(project.join(".worktrees/fix/a.txt"), "a").unwrap();
+    std::fs::write(project.join("real.md"), "real").unwrap();
+    let bindings = HashMap::from([("app".to_string(), project.clone())]);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        symlink("real.md", project.join("link.md")).unwrap();
+        symlink(".", project.join("loop")).unwrap();
+        symlink("/nowhere", project.join("broken")).unwrap();
+        let locked = project.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let busy = project.join(".worktrees/busy");
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                for i in 0..20 {
+                    std::fs::create_dir_all(busy.join(format!("{i}/deep"))).unwrap();
+                    std::fs::write(busy.join(format!("{i}/deep/f")), "x").unwrap();
+                }
+                std::fs::remove_dir_all(&busy).unwrap();
+            }
+        });
+        let listings: Vec<_> = (0..300)
+            .map(|_| list_files(&space_dir, &bindings, Some("projects")))
+            .collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        for listing in listings {
+            let steady: Vec<_> = listing
+                .unwrap()
+                .into_iter()
+                .map(|e| e.full_path)
+                .filter(|p| !p.contains("/busy/"))
+                .collect();
+            assert_eq!(
+                steady,
+                ["projects/app/.worktrees/fix/a.txt", "projects/app/real.md"]
+            );
+        }
+    });
+    #[cfg(unix)]
+    std::fs::remove_dir(project.join("locked")).unwrap();
+}
+
+#[test]
 fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
     let tmp = TempDir::new().unwrap();
 
@@ -282,4 +337,36 @@ fn launch_snapshot_reports_missing_bindings_and_allows_wiki_only() {
     assert!(snap.missing_bindings.is_empty());
     assert!(snap.projects.is_empty());
     assert_eq!(snap.skills, ["starter"]);
+}
+
+#[test]
+fn a_file_that_is_not_text_is_never_saved_over() {
+    let tmp = TempDir::new().unwrap();
+    let space_dir = tmp.path().join("s");
+    bootstrap_space(&space_dir, "Files Test").unwrap();
+    let bindings: HashMap<String, PathBuf> = HashMap::new();
+
+    // Text up to the 8 KiB mark, then a character cut in half by a byte that is not UTF-8.
+    let mut cut = "a".repeat(9000).into_bytes();
+    cut.extend([0xC3, 0x28]);
+    let big = "a".repeat(3 * 1024 * 1024);
+    for (name, bytes) in [("cut.md", cut), ("big.md", big.into_bytes())] {
+        std::fs::write(space_dir.join("wiki").join(name), &bytes).unwrap();
+        let read = read_file(&"s1".into(), &space_dir, &bindings, "wiki", name).unwrap();
+        assert!(read.is_binary && read.text.is_none(), "{name}");
+        let saved = save_file(
+            &"s1".into(),
+            &space_dir,
+            &bindings,
+            "wiki",
+            name,
+            "",
+            Some(&read.revision),
+        );
+        assert!(matches!(saved, Err(SpaceFsError::NotText)), "{name}");
+        assert_eq!(
+            std::fs::read(space_dir.join("wiki").join(name)).unwrap(),
+            bytes
+        );
+    }
 }

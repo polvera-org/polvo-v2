@@ -254,3 +254,18 @@ pub struct EventEnvelope {
     pub kind: String,
     pub data: Value,
 }
+
+impl EventEnvelope {
+    /// Says that something in a space changed. It is not saved and has no data: pages load again.
+    pub fn change(space_id: &SpaceId, kind: &str) -> Self {
+        Self {
+            v: API_VERSION,
+            space_id: space_id.clone(),
+            cursor: 0,
+            thread_id: ThreadId::default(),
+            run_id: None,
+            kind: kind.to_string(),
+            data: Value::Null,
+        }
+    }
+}

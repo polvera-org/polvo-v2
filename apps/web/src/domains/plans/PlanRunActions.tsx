@@ -10,7 +10,7 @@ export function PlanStopButton({
   runId?: string
   status?: string
 }) {
-  const { live, spaceId, refresh } = usePlanRunsContext()
+  const { live, spaceId } = usePlanRunsContext()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   if (!live || !spaceId || !runId || status !== 'running') return null
@@ -23,7 +23,6 @@ export function PlanStopButton({
           setBusy(true)
           setError(undefined)
           void cancelPlanRun(spaceId, runId)
-            .then(() => refresh())
             .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not stop plan'))
             .finally(() => setBusy(false))
         }}
@@ -48,7 +47,7 @@ export function PlanRetryButton({
   failed: boolean
   runStatus?: string
 }) {
-  const { live, spaceId, refresh } = usePlanRunsContext()
+  const { live, spaceId } = usePlanRunsContext()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   if (!live || !spaceId || !runId || !nodeId || !failed || runStatus === 'cancelled') return null
@@ -60,7 +59,6 @@ export function PlanRetryButton({
           setBusy(true)
           setError(undefined)
           void retryPlanNode(spaceId, runId, nodeId, graphRevision)
-            .then(() => refresh())
             .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not retry step'))
             .finally(() => setBusy(false))
         }}

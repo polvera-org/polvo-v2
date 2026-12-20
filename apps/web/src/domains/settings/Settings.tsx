@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon } from '@phosphor-icons/react'
-import type { Agent, Doc, Membership, Open, SaveFile } from '../../shared/model'
+import { SpacePrefix, type Agent, type Doc, type Membership, type Open, type SaveFile } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
 import { saveSkillFiles } from '../skills/saveSkillFiles'
@@ -36,7 +36,6 @@ export type SettingsProps = {
   select: (id: string) => void
   current: string
   files: Doc[]
-  setFiles: (files: Doc[]) => void
   save: SaveFile
   createFile: (path: string, text?: string) => Promise<unknown>
   open: Open
@@ -45,10 +44,11 @@ export type SettingsProps = {
 
 export function Settings(props: SettingsProps) {
   const { agents, update, section, choose, current, files, open } = props
+  const space = useContext(SpacePrefix)
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const skills = useMemo(() => listSkills(files), [files])
   const saveSkill = (skill: Skill, agentIds?: string[]) => {
-    void saveSkillFiles(skill, props)
+    void saveSkillFiles(skill, { ...props, space })
     if (!agentIds) return
     for (const a of agents) {
       const before = a.skills ?? []

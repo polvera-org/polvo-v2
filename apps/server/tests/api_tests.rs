@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use support::Server;
 use tower::ServiceExt;
 
+const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 struct TestHarness {
     server: Server,
     space1: SpaceId,
@@ -231,95 +233,55 @@ async fn cross_space_thread_returns_404_without_leak() {
 }
 
 #[tokio::test]
-async fn strict_cursor_replay_and_gap_reset() {
+async fn stream_sends_only_what_happens_after_it_opens() {
     let h = TestHarness::new(false, 0);
+    let send = |thread: &ThreadId, text: &str| {
+        let sent = h
+            .server
+            .storage
+            .enqueue_send(&h.space1, "owner", &text.into(), thread, text, text)
+            .unwrap();
+        for event in sent.events {
+            h.server.storage.hub.publish(event);
+        }
+    };
 
-    let res = h
+    send(&h.thread1, "before");
+    let before = h
         .server
         .storage
-        .enqueue_send(
-            &h.space1,
-            "owner",
-            &"r1".into(),
-            &h.thread1,
-            "hello",
-            "hash1",
-        )
+        .get_thread_snapshot(&h.space1, &h.thread1)
         .unwrap();
-    assert_eq!(res.events.len(), 2);
-    let max_cursor = res.events.last().unwrap().cursor;
-    assert_eq!(max_cursor, 2);
-
-    // Replaying after=1 returns ONLY cursor 2 (strictly greater, no duplicates).
-    match h.server.storage.get_events_after(&h.space1, 1).unwrap() {
-        polvo::storage::EventsReplay::Events(evts) => {
-            assert_eq!(evts.len(), 1);
-            assert_eq!(evts[0].cursor, 2);
-        }
-        polvo::storage::EventsReplay::Reset { .. } => panic!("expected events"),
-    }
-
-    // Replaying after=2 returns empty.
-    match h.server.storage.get_events_after(&h.space1, 2).unwrap() {
-        polvo::storage::EventsReplay::Events(evts) => assert!(evts.is_empty()),
-        polvo::storage::EventsReplay::Reset { .. } => panic!("expected empty events"),
-    }
-
-    // Ahead cursor -> stream.reset.
-    match h.server.storage.get_events_after(&h.space1, 99).unwrap() {
-        polvo::storage::EventsReplay::Reset {
-            reason,
-            current_cursor,
-        } => {
-            assert_eq!(reason, "cursor_ahead");
-            assert_eq!(current_cursor, 2);
-        }
-        _ => panic!("expected reset"),
-    }
-
-    // Expired cursor -> stream.reset.
-    rusqlite::Connection::open(h.server.services.data_dir.join("polvo.sqlite3"))
-        .unwrap()
-        .execute(
-            "UPDATE spaces SET min_cursor = 2 WHERE id = ?1",
-            [&h.space1],
-        )
+    let mut stream = h.server.open_stream(&h.space1).await;
+    let other = h
+        .server
+        .storage
+        .create_thread(&h.space1, &before.thread.agent_id, "Other")
         .unwrap();
-    match h.server.storage.get_events_after(&h.space1, 1).unwrap() {
-        polvo::storage::EventsReplay::Reset {
-            reason,
-            current_cursor,
-        } => {
-            assert_eq!(reason, "cursor_expired");
-            assert_eq!(current_cursor, 2);
-        }
-        _ => panic!("expected reset"),
-    }
+    send(&other.id, "after");
 
-    // Verify SSE endpoint emits stream.reset frame for expired cursor.
-    let sse_req = Request::builder()
-        .method("GET")
-        .uri(format!("/api/v1/spaces/{}/events?after=1", h.space1))
-        .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
-        .body(Body::empty())
-        .unwrap();
-    let resp = h.server.app.clone().oneshot(sse_req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let mut body = resp.into_body();
-    let chunk = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        std::future::poll_fn(|cx| {
-            axum::body::HttpBody::poll_frame(std::pin::Pin::new(&mut body), cx)
-        }),
-    )
-    .await
-    .expect("sse frame timeout")
-    .expect("some frame")
-    .expect("ok frame");
-    let bytes = chunk.into_data().unwrap();
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(text.contains("stream.reset"), "got sse frame: {text}");
+    let event = stream.next(WAIT).await.unwrap().unwrap();
+    assert_eq!(event.kind, "message.created");
+    assert_eq!(event.data["text"], "after");
+    assert_eq!(event.cursor, before.cursor + 1);
+}
+
+#[tokio::test]
+async fn stream_ends_when_its_client_falls_behind() {
+    let h = TestHarness::new(false, 0);
+    let mut stream = h.server.open_stream(&h.space1).await;
+    for cursor in 1..=1_000 {
+        h.server.storage.hub.publish(EventEnvelope {
+            v: 1,
+            space_id: h.space1.clone(),
+            cursor,
+            thread_id: h.thread1.clone(),
+            run_id: None,
+            kind: "message.delta".into(),
+            data: json!({}),
+        });
+    }
+    assert_eq!(stream.next(WAIT).await, Ok(None));
 }
 
 #[tokio::test]
@@ -495,7 +457,9 @@ fn contract_v1_examples_deserialize() {
         "event.run.usage.json",
         "event.run.finished.json",
         "event.agent_files.synced.json",
-        "event.stream.reset.json",
+        "event.files.changed.json",
+        "event.plans.changed.json",
+        "event.projects.changed.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();
         assert_eq!(ev.v, 1);

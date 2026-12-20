@@ -17,15 +17,14 @@ export function FileView({
   docs,
   open,
   loadFile,
-  reloadFile,
   createFile,
 }: Omit<ContentProps, 'item' | 'paneKey' | 'previewPlan'> & { doc: Doc }) {
   const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
   const view = useFileViewState(doc, save)
   useEffect(() => {
-    if (liveSpaceId && (doc.loaded === false || !doc.revision)) void loadFile(doc.path)
-  }, [doc.loaded, doc.path, doc.revision, liveSpaceId, loadFile])
+    if (liveSpaceId && doc.loaded === false) void loadFile(doc.path)
+  }, [doc.loaded, doc.path, liveSpaceId, loadFile])
   return (
     <section
       className="pv-content"
@@ -40,23 +39,23 @@ export function FileView({
       {header(
         <FileViewHeaderTools
           dirty={view.dirty}
+          canSave={view.dirty && !view.conflict}
           editing={view.editing}
           mode={view.mode}
           setMode={view.setMode}
           setEditing={view.setEditing}
-          cancelEdit={view.cancelEdit}
+          cancelEdit={view.discard}
           saveFile={() => void view.saveFile()}
         />,
       )}
-      {view.conflictInfo && (
+      {view.conflict && (
         <FileConflictBanner
-          message={view.conflictInfo.message}
-          currentText={view.conflictInfo.current_text}
+          deleted={!doc.revision}
+          currentText={doc.text}
           comparing={view.comparing}
           onCompare={() => view.setComparing(!view.comparing)}
-          onReload={() => {
-            void reloadFile(doc.path).then(() => view.acceptReload())
-          }}
+          onSaveMine={() => void view.saveMine()}
+          onDiscard={view.discard}
         />
       )}
       {view.saveError && (
@@ -64,7 +63,7 @@ export function FileView({
           {view.saveError}
         </div>
       )}
-      {liveSpaceId && doc.loaded === false ? (
+      {liveSpaceId && doc.loaded === false && !view.dirty ? (
         <div className="pv-content-empty">
           <strong>Loading file…</strong>
         </div>

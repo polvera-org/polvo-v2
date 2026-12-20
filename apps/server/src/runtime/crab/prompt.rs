@@ -3,6 +3,7 @@ use std::path::Path;
 use sandcrab_sdk::MountMode;
 
 use crate::runtime::crab::TurnEnvironment;
+use crate::spaces::snapshot::ProjectMountSpec;
 use crate::types::AgentDetail;
 use crate::wiki::compact_wiki_map;
 
@@ -12,7 +13,8 @@ Use your tools carefully and report exact results.";
 
 pub fn compose_space_system_prompt(soul_md: &str, memory_md: &str, is_main_agent: bool) -> String {
     let mut prompt = String::from(
-        "You are an agent of a Polvo space. Read and edit wiki notes as files; Polvo commits them after your turn.",
+        "You are an agent of a Polvo space. Read and edit wiki notes as files; Polvo commits them after your turn. \
+Others can change a file while you work, so read it again before you replace all of it.",
     );
     if is_main_agent {
         prompt.push_str(
@@ -76,6 +78,46 @@ Your tools run in a Linux container with Node, Python, Git and gh. You are not r
         for credential in &env.credentials {
             prompt.push_str(&format!("  - {credential}\n"));
         }
+    }
+}
+
+/// `tests/turn_environment.rs` runs the two blocks of commands in a sandbox.
+const WORKTREES: &str = r#"
+For a simple task, or when no other agent changes code there, edit the folder itself.
+When another agent changes code in the same project now, work in a Git worktree. It starts from the last commit, without uncommitted changes. If you need those, or if this fails, edit the folder itself. Choose a short new name for <task>:
+```sh
+cd "<project>" && exclude=$(git rev-parse --git-path info/exclude) &&
+{ grep -qsxF '.worktrees/' "$exclude" || printf '\n.worktrees/\n' >> "$exclude"; } &&
+git worktree add -b <task> ".worktrees/<task>"
+```
+Commit your work in the worktree. Before your turn ends, merge it back and clean up:
+```sh
+cd "<project>/.worktrees/<task>" &&
+git merge --no-edit "$(git -C "<project>" rev-parse HEAD)" &&
+cd "<project>" && git merge --ff-only <task> &&
+git worktree remove ".worktrees/<task>" && git branch -d <task>
+```
+If it stops on a conflict, or because the project has new commits, fix and commit in the worktree and run it again. Never force, stash or reset. If Git refuses for another reason, such as uncommitted changes, keep the worktree and tell the user."#;
+
+/// `others` are the agents that work in these projects now. Only they make worktrees useful.
+pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec], others: &[String]) {
+    if projects.is_empty() {
+        return;
+    }
+    prompt.push_str("\n\n## Projects\nThese are the real folders of the user. Files shows each one by its name.\n");
+    for project in projects {
+        prompt.push_str(&format!(
+            "- {}: {}\n",
+            project.alias,
+            project.host_path.display()
+        ));
+    }
+    if !others.is_empty() {
+        prompt.push_str("\nOther chats that work there now:\n");
+        for line in others {
+            prompt.push_str(&format!("- {line}\n"));
+        }
+        prompt.push_str(WORKTREES);
     }
 }
 

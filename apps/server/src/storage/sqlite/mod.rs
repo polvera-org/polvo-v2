@@ -26,6 +26,7 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::events::EventHub;
 use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, SpaceId, SpaceInfo, SpaceRecord,
@@ -38,10 +39,11 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
-/// Cloneable handle to the database.
+/// Cloneable handle to the database and to the streams that follow it.
 #[derive(Clone)]
 pub struct Storage {
     conn: Arc<Mutex<Connection>>,
+    pub hub: EventHub,
 }
 
 impl Storage {
@@ -76,6 +78,7 @@ impl Storage {
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            hub: EventHub::default(),
         })
     }
 }
@@ -83,7 +86,7 @@ impl Storage {
 pub(super) fn load_space_record_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceRecord> {
     conn.query_row(
         "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
-                default_model, is_clone, next_cursor, min_cursor, created_at
+                default_model, is_clone, created_at
          FROM spaces WHERE id = ?1",
         params![space_id],
         |row| {
@@ -97,15 +100,15 @@ pub(super) fn load_space_record_tx(conn: &Connection, space_id: &SpaceId) -> Res
                 main_agent_id: row.get(6)?,
                 default_model: row.get(7)?,
                 is_clone: row.get::<_, i64>(8)? != 0,
-                next_cursor: row.get(9)?,
-                min_cursor: row.get(10)?,
-                created_at: row.get(11)?,
+                created_at: row.get(9)?,
             })
         },
     )
     .map_err(Into::into)
 }
 
+/// Gives an event the next number of its space. Saves it only if a thread snapshot reads it: the
+/// other kinds tell open pages what is already in a table.
 pub(super) fn insert_event_tx(
     conn: &Connection,
     space_id: &SpaceId,
@@ -124,12 +127,17 @@ pub(super) fn insert_event_tx(
         "UPDATE spaces SET next_cursor = ?1 WHERE id = ?2",
         params![cursor + 1, space_id],
     )?;
-    let data_json = serde_json::to_string(data)?;
-    conn.execute(
-        "INSERT INTO events (space_id, cursor, thread_id, run_id, kind, data_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![space_id, cursor, thread_id, run_id, kind, data_json, now],
-    )?;
+    if matches!(
+        kind,
+        "tool.started" | "tool.finished" | "agent_files.synced"
+    ) {
+        let data_json = serde_json::to_string(data)?;
+        conn.execute(
+            "INSERT INTO events (space_id, cursor, thread_id, run_id, kind, data_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![space_id, cursor, thread_id, run_id, kind, data_json, now],
+        )?;
+    }
     Ok(EventEnvelope {
         v: API_VERSION,
         space_id: space_id.clone(),

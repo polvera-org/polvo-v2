@@ -8,7 +8,6 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
-use crate::events::EventHub;
 use crate::runtime::plan_tools::{PlanCall, PlanCaller};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::{EnqueueSendResult, Storage};
@@ -19,11 +18,10 @@ use crate::types::{
 /// How long a runtime may take to close its session after it reports the end of a turn.
 const RUNTIME_CLOSE_LIMIT: Duration = Duration::from_secs(10);
 
-/// Runs agent turns on one server's storage, event hub and runtime.
+/// Runs agent turns on one server's storage and runtime.
 #[derive(Clone)]
 pub struct Turns {
     pub storage: Storage,
-    pub hub: EventHub,
     pub runtime: Arc<dyn Runtime>,
     hooks: TurnHooks,
 }
@@ -43,15 +41,9 @@ pub struct FinishedTurn {
 }
 
 impl Turns {
-    pub fn new(
-        storage: Storage,
-        hub: EventHub,
-        runtime: Arc<dyn Runtime>,
-        hooks: TurnHooks,
-    ) -> Self {
+    pub fn new(storage: Storage, runtime: Arc<dyn Runtime>, hooks: TurnHooks) -> Self {
         Self {
             storage,
-            hub,
             runtime,
             hooks,
         }
@@ -103,7 +95,8 @@ async fn run_turn(
     queued_events: Vec<EventEnvelope>,
     close_limit: Duration,
 ) {
-    let Turns { storage, hub, .. } = &turns;
+    let storage = &turns.storage;
+    let hub = &storage.hub;
     let space_id = req.space_id.clone();
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
@@ -114,7 +107,9 @@ async fn run_turn(
     tokio::spawn(async move {
         runtime.run_turn(req, tx).await;
     });
-    hub.publish_many(&queued_events).await;
+    for event in queued_events {
+        hub.publish(event);
+    }
 
     let mut finished = None;
     let mut close_deadline = None;
@@ -122,7 +117,7 @@ async fn run_turn(
         match ev {
             RuntimeEvent::RunStarted => {
                 match storage.record_run_started(&space_id, &thread_id, &run_id) {
-                    Ok(Some(env)) => hub.publish(env).await,
+                    Ok(Some(env)) => hub.publish(env),
                     Ok(None) => {}
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist run.started")
@@ -142,7 +137,7 @@ async fn run_turn(
                     &role,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.created")
                     }
@@ -156,7 +151,7 @@ async fn run_turn(
                     &message_id,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.delta")
                     }
@@ -170,7 +165,7 @@ async fn run_turn(
                     &message_id,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.completed")
                     }
@@ -193,7 +188,7 @@ async fn run_turn(
                     "tool.started",
                     &data,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist tool.started")
                     }
@@ -216,7 +211,7 @@ async fn run_turn(
                     "tool.finished",
                     &data,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist tool.finished")
                     }
@@ -233,7 +228,7 @@ async fn run_turn(
                     input_tokens,
                     output_tokens,
                 ) {
-                    Ok(env) => hub.publish(env).await,
+                    Ok(env) => hub.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist run.usage")
                     }
@@ -269,7 +264,7 @@ async fn run_turn(
         (RunOutcome::Failed, Some(err))
     });
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
-        Ok(Some(env)) => hub.publish(env).await,
+        Ok(Some(env)) => hub.publish(env),
         Ok(None) => {}
         Err(err) => {
             error!(error = %err, run_id = %run_id, "failed to persist run.finished")
@@ -357,12 +352,7 @@ mod tests {
             change_plan: |_, _| anyhow::bail!("this test has no plans"),
         };
         tokio::spawn(run_turn(
-            Turns::new(
-                storage.clone(),
-                EventHub::new(),
-                Arc::new(NeverReturns),
-                hooks,
-            ),
+            Turns::new(storage.clone(), Arc::new(NeverReturns), hooks),
             TurnRequest {
                 space_id: space.id.clone(),
                 thread_id: thread_id.clone(),

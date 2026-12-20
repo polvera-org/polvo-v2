@@ -479,6 +479,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
         "# Polvo\nApplied over HTTP.\n"
     );
 
+    let mut events = h.storage.hub.subscribe(&space_id);
     let steer_prop = propose(
         &h.storage,
         &space_id,
@@ -512,13 +513,12 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
         "# Polvo\nApplied over HTTP.\n"
     );
 
-    let events = h.storage.get_events_after(&space_id, 0).unwrap();
-    match events {
-        polvo::storage::EventsReplay::Events(evs) => {
-            assert!(evs.iter().any(|e| e.kind == "proposal.resolved"));
-        }
-        other => panic!("expected events, got {other:?}"),
-    }
+    let kinds: Vec<String> =
+        std::iter::from_fn(|| events.try_recv().ok().map(|e| e.kind)).collect();
+    assert!(
+        kinds.contains(&"proposal.resolved".to_string()),
+        "{kinds:?}"
+    );
     let threads = h.storage.list_threads(&space_id).unwrap();
     assert_eq!(threads.len(), 1);
 }

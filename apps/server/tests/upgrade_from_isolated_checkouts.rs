@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use polvo::events::EventHub;
 use polvo::plans::TURN_HOOKS;
 use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::leftover_checkouts::find_leftover_checkouts;
@@ -94,7 +93,6 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
     let next_run = next.ack.run_id.clone();
     Turns::new(
         storage.clone(),
-        EventHub::new(),
         Arc::new(ScriptedRuntime::new(0)),
         TURN_HOOKS,
     )

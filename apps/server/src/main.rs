@@ -207,6 +207,7 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
             )
         }
     };
+    let hub = storage.hub.clone();
     let state = AppState::new(auth, services, runtime, runtime_mode);
     plans::schedule_spaces_after_restart(&state.turns)?;
     plans::resume_parents_after_restart(&state.turns)?;
@@ -222,7 +223,10 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     }
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            hub.close();
+        })
         .await
         .context("server error")?;
 

@@ -22,6 +22,16 @@ test.describe.serial('Live scripted backend integration', () => {
     polvo = await startPolvo(4199, 220, '--dev-space', 's1')
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     page = await context.newPage()
+    await page.addInitScript(() => {
+      const streams: EventSource[] = []
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init)
+          streams.push(this)
+        }
+      }
+      Object.assign(window, { streams })
+    })
     await pair(page, polvo)
 
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
@@ -49,38 +59,28 @@ test.describe.serial('Live scripted backend integration', () => {
     await expect(chatPane.getByRole('button', { name: 'Send message' })).toBeVisible()
   })
 
-  test('recovers from SSE abort mid-output with exactly one answer and preserves draft', async () => {
+  test('recovers from a broken stream mid-output with exactly one answer and preserves draft', async () => {
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     const transcript = chatPane.getByRole('log', { name: 'Conversation' })
     const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
     const prompt = 'Reconnect turn'
     const draft = 'Unsent draft during reconnect'
 
-    let abortStream = false
-    await page.route('**/api/v1/spaces/*/events*', async (route) => {
-      if (abortStream) {
-        await route.abort('failed')
-        return
-      }
-      await route.continue()
-    })
-
     await composer.fill(prompt)
     await chatPane.getByRole('button', { name: 'Send message' }).click()
 
-    // Wait until the turn starts streaming/thinking, then abort SSE reconnects temporarily.
     await expect(chatPane.getByRole('button', { name: 'Stop run' })).toBeVisible({
       timeout: 5_000,
     })
-    abortStream = true
     await composer.fill(draft)
 
-    // Trigger reconnect by forcing browser online after lifting the route abort.
-    await page.waitForTimeout(300)
-    abortStream = false
+    // The page closes a stream that reports an error, so it misses the events until it opens a new one.
     await page.evaluate(() => {
-      window.dispatchEvent(new Event('online'))
+      const { streams } = window as unknown as { streams: EventSource[] }
+      streams.at(-1)!.dispatchEvent(new Event('error'))
     })
+    await expect(chatPane.getByText('Live', { exact: true })).toHaveCount(0)
+    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible()
 
     await expect(
       transcript.getByText('Acknowledged: Reconnect turn. Scripted reply complete.'),
@@ -97,7 +97,6 @@ test.describe.serial('Live scripted backend integration', () => {
     ).toHaveLength(1)
 
     await composer.fill('')
-    await page.unroute('**/api/v1/spaces/*/events*')
   })
 
   test('reloads the page mid-run and still shows the thread with no duplicates', async () => {
@@ -256,5 +255,13 @@ test.describe.serial('Live scripted backend integration', () => {
     await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
     await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
     await expect(chats).toHaveCount(before + 2)
+
+    const openStreams = await page.evaluate(
+      () =>
+        (window as unknown as { streams: EventSource[] }).streams.filter(
+          (stream) => stream.readyState !== EventSource.CLOSED,
+        ).length,
+    )
+    expect(openStreams).toBe(1)
   })
 })
