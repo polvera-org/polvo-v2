@@ -31,13 +31,13 @@ pub fn compose_child_prompt(
         && !preds.is_empty()
     {
         out.push_str("\nDependency summaries:\n");
-        for (id, title, summary) in preds {
-            let summary = if summary.trim().is_empty() {
+        for pred in preds {
+            let summary = if pred.summary.trim().is_empty() {
                 "completed"
             } else {
-                summary.trim()
+                pred.summary.trim()
             };
-            out.push_str(&format!("- {id} ({title}): {summary}\n"));
+            out.push_str(&format!("- {} ({}): {summary}\n", pred.node_id, pred.title));
         }
     }
     if let Some(artifact) = node

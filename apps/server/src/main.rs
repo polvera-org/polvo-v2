@@ -234,9 +234,9 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
                     });
                 }
                 if let Ok(bindings) = storage.list_project_bindings(&space.id) {
-                    for (_id, _alias, local_path, _kind) in bindings {
+                    for binding in bindings {
                         allowed_mounts.push(MountRoot {
-                            path: PathBuf::from(local_path),
+                            path: PathBuf::from(binding.local_path),
                             max_mode: MountMode::ReadWrite,
                         });
                     }

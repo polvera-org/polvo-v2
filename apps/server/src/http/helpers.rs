@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use axum::Json;
@@ -10,7 +9,7 @@ use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::read_git_history;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::{
-    API_VERSION, ApiErrorBody, ApiErrorEnvelope, ProjectBindingInfo, RetryPolicy,
+    API_VERSION, ApiErrorBody, ApiErrorEnvelope, ProjectBinding, ProjectBindingInfo, RetryPolicy,
     RevisionConflictEnvelope, SpaceDetailResponse, WikiIndexSummary,
 };
 
@@ -118,34 +117,19 @@ pub(super) fn load_space_root(state: &AppState, space_id: &str) -> Result<PathBu
     Ok(PathBuf::from(rec.root_path))
 }
 
-pub(super) fn project_binding_map(state: &AppState, space_id: &str) -> HashMap<String, PathBuf> {
-    let mut map = HashMap::new();
-    if let Ok(rows) = state.storage.list_project_bindings(space_id) {
-        for (_pid, alias, local_path, _kind) in rows {
-            map.insert(alias, PathBuf::from(local_path));
-        }
-    }
-    map
-}
-
 fn resolve_project_bindings(
     space_id: &str,
     projects_yaml: &[crate::spaces::schema::ProjectYaml],
-    raw_bindings: Vec<(String, String, String, String)>,
+    bindings: Vec<ProjectBinding>,
 ) -> (Vec<ProjectBindingInfo>, Vec<String>) {
-    let binding_by_id: HashMap<String, (String, String, String)> = raw_bindings
-        .into_iter()
-        .map(|(pid, alias, path, kind)| (pid, (alias, path, kind)))
-        .collect();
-
     let mut missing_bindings = Vec::new();
     let mut projects = Vec::new();
     for py in projects_yaml {
-        if let Some((alias, local_path, kind)) = binding_by_id.get(&py.id) {
-            let p = PathBuf::from(local_path);
+        if let Some(binding) = bindings.iter().find(|b| b.project_id == py.id) {
+            let p = PathBuf::from(&binding.local_path);
             let exists = p.is_dir();
             let (branch, dirty_count) = if exists {
-                read_git_history(&p, space_id, Some(&py.id), kind, 1)
+                read_git_history(&p, space_id, Some(&py.id), &binding.kind, 1)
                     .map(|h| (Some(h.branch), h.dirty_count))
                     .unwrap_or((None, 0))
             } else {
@@ -163,11 +147,11 @@ fn resolve_project_bindings(
             };
             projects.push(ProjectBindingInfo {
                 id: py.id.clone(),
-                alias: alias.clone(),
+                alias: binding.alias.clone(),
                 description: py.description.clone(),
                 remote_url: py.remote_url.clone(),
                 bound: exists,
-                kind: kind.clone(),
+                kind: binding.kind.clone(),
                 branch,
                 dirty_count,
                 missing_hint: hint,
@@ -219,12 +203,12 @@ pub(super) fn build_space_detail(
         crate::spaces::profiles::memberships_for_space(&state.storage, space_id, &agents);
 
     let threads = state.storage.list_threads(space_id).unwrap_or_default();
-    let raw_bindings = state
+    let bindings = state
         .storage
         .list_project_bindings(space_id)
         .unwrap_or_default();
     let (projects, missing_bindings) =
-        resolve_project_bindings(space_id, &loaded.projects, raw_bindings);
+        resolve_project_bindings(space_id, &loaded.projects, bindings);
 
     let wiki_index = state
         .wiki_index

@@ -4,7 +4,7 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use crate::http::helpers::{load_space_root, map_fs_error, project_binding_map};
+use crate::http::helpers::{load_space_root, map_fs_error};
 use crate::http::{AppState, authenticate, error_response};
 use crate::spaces::git::checkpoint_space;
 use crate::types::{API_VERSION, ApiErrorEnvelope, RetryPolicy};
@@ -114,7 +114,7 @@ pub async fn wiki_rename_apply_handler(
         Ok(r) => r,
         Err(resp) => return resp,
     };
-    let bindings = project_binding_map(&state, &space_id);
+    let bindings = state.storage.project_folders(&space_id);
     match apply_wiki_rename(&space_id, &root, &bindings, &req.from, &req.to) {
         Ok(paths) => {
             let refs: Vec<&str> = paths.iter().map(String::as_str).collect();

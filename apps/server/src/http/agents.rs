@@ -83,16 +83,15 @@ fn harness_for_provider(provider: &str) -> String {
 
 fn infer_harness_from_account(state: &AppState, ay: &mut AgentYaml) {
     if let Some(alias) = ay.account_alias.as_deref()
-        && let Ok(Some((provider, _, _))) = state.storage.get_provider_account_secret(Some(alias))
+        && let Ok(Some(account)) = state.storage.get_provider_account_secret(Some(alias))
     {
-        ay.harness = harness_for_provider(&provider);
+        ay.harness = harness_for_provider(&account.provider);
     }
     for fallback in &mut ay.fallbacks {
         if let Some(alias) = fallback.account_alias.as_deref()
-            && let Ok(Some((provider, _, _))) =
-                state.storage.get_provider_account_secret(Some(alias))
+            && let Ok(Some(account)) = state.storage.get_provider_account_secret(Some(alias))
         {
-            fallback.harness = harness_for_provider(&provider);
+            fallback.harness = harness_for_provider(&account.provider);
         }
     }
 }

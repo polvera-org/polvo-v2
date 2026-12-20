@@ -146,10 +146,7 @@ pub async fn project_history_handler(
         .storage
         .list_project_bindings(&space_id)
         .unwrap_or_default();
-    let Some((_pid, _alias, local_path, kind)) = bindings
-        .into_iter()
-        .find(|(pid, _, _, _)| pid == &project_id)
-    else {
+    let Some(binding) = bindings.into_iter().find(|b| b.project_id == project_id) else {
         return error_response(
             StatusCode::NOT_FOUND,
             ApiErrorEnvelope::new(
@@ -161,10 +158,10 @@ pub async fn project_history_handler(
     };
 
     match read_git_history(
-        Path::new(&local_path),
+        Path::new(&binding.local_path),
         &space_id,
         Some(&project_id),
-        &kind,
+        &binding.kind,
         25,
     ) {
         Ok(hist) => (StatusCode::OK, Json(hist)).into_response(),

@@ -15,6 +15,13 @@ pub struct ProviderAccountInfo {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderAccountSecret {
+    pub provider: String,
+    pub alias: String,
+    pub encrypted_secret: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpsertProviderAccountRequest {
     pub provider: String,
@@ -72,6 +79,13 @@ pub struct SpaceGitAuthInfo {
     pub username: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceGitAuthSecret {
+    pub provider_host: String,
+    pub username: String,
+    pub encrypted_token: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

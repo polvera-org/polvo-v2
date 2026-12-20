@@ -36,7 +36,7 @@ pub fn dispatch_plan(
         caller_agent_id,
         req.parent_thread_id.as_deref(),
     )?;
-    let bindings = project_binding_map(storage, space_id);
+    let bindings = storage.project_folders(space_id);
     let pinned = pin_plan_source(space_root, &bindings, req)?;
     let steps = steps_from_parse(&pinned.parse)?;
     validate_dispatch_targets(space_root, space_id, caller_agent_id, &steps)?;
@@ -73,19 +73,6 @@ pub fn dispatch_plan(
     };
 
     launch_ready_nodes(storage, hub, runtime, space_id, &inserted.plan_run_id)
-}
-
-fn project_binding_map(
-    storage: &Storage,
-    space_id: &str,
-) -> std::collections::HashMap<String, std::path::PathBuf> {
-    let mut map = std::collections::HashMap::new();
-    if let Ok(rows) = storage.list_project_bindings(space_id) {
-        for (_pid, alias, local_path, _kind) in rows {
-            map.insert(alias, std::path::PathBuf::from(local_path));
-        }
-    }
-    map
 }
 
 pub fn default_dispatcher(space_root: &Path, space_id: &str) -> Result<String> {

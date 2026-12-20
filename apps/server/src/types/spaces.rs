@@ -276,3 +276,11 @@ pub struct AgentLink {
     pub profile_id: String,
     pub last_synced_revision: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectBinding {
+    pub project_id: String,
+    pub alias: String,
+    pub local_path: String,
+    pub kind: String,
+}

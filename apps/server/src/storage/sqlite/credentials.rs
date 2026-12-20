@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    ProviderAccountInfo, ServiceCredentialInfo, ServiceCredentialSecret, SpaceGitAuthInfo,
+    ProviderAccountInfo, ProviderAccountSecret, ServiceCredentialInfo, ServiceCredentialSecret,
+    SpaceGitAuthInfo, SpaceGitAuthSecret,
 };
 
 impl Storage {
@@ -114,23 +115,31 @@ impl Storage {
         Ok(n > 0)
     }
 
+    /// The account with this alias, or the last updated account that a chat can use directly.
     pub fn get_provider_account_secret(
         &self,
         alias: Option<&str>,
-    ) -> Result<Option<(String, String, String)>> {
+    ) -> Result<Option<ProviderAccountSecret>> {
+        let from_row = |r: &rusqlite::Row| {
+            Ok(ProviderAccountSecret {
+                provider: r.get(0)?,
+                alias: r.get(1)?,
+                encrypted_secret: r.get(2)?,
+            })
+        };
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let row = if let Some(a) = alias.filter(|s| !s.trim().is_empty()) {
             conn.query_row(
                 "SELECT provider, alias, encrypted_secret FROM provider_accounts WHERE alias = ?1 LIMIT 1",
                 params![a],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                from_row,
             )
             .optional()?
         } else {
             conn.query_row(
                 "SELECT provider, alias, encrypted_secret FROM provider_accounts WHERE provider NOT IN ('claude', 'antigravity') ORDER BY updated_at DESC LIMIT 1",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                from_row,
             )
             .optional()?
         };
@@ -306,15 +315,18 @@ impl Storage {
         Ok(n > 0)
     }
 
-    pub fn get_space_git_auth_secret(
-        &self,
-        space_id: &str,
-    ) -> Result<Option<(String, String, String)>> {
+    pub fn get_space_git_auth_secret(&self, space_id: &str) -> Result<Option<SpaceGitAuthSecret>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT provider_host, username, encrypted_token FROM space_git_auth WHERE space_id = ?1",
             params![space_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                Ok(SpaceGitAuthSecret {
+                    provider_host: r.get(0)?,
+                    username: r.get(1)?,
+                    encrypted_token: r.get(2)?,
+                })
+            },
         )
         .optional()
         .map_err(Into::into)

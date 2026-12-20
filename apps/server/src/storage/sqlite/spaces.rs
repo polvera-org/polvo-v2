@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
@@ -7,7 +8,7 @@ use uuid::Uuid;
 use super::{
     Storage, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
 };
-use crate::types::{SpaceInfo, SpaceRecord};
+use crate::types::{ProjectBinding, SpaceInfo, SpaceRecord};
 
 impl Storage {
     pub fn upsert_dev_space(
@@ -265,18 +266,29 @@ impl Storage {
         Ok(())
     }
 
-    pub fn list_project_bindings(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<(String, String, String, String)>> {
+    pub fn list_project_bindings(&self, space_id: &str) -> Result<Vec<ProjectBinding>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT project_id, alias, local_path, kind FROM space_projects WHERE space_id = ?1 ORDER BY alias ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok(ProjectBinding {
+                project_id: row.get(0)?,
+                alias: row.get(1)?,
+                local_path: row.get(2)?,
+                kind: row.get(3)?,
+            })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// The local folder of each attached project, by alias. Empty if it cannot be read.
+    pub fn project_folders(&self, space_id: &str) -> HashMap<String, PathBuf> {
+        self.list_project_bindings(space_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|b| (b.alias, PathBuf::from(b.local_path)))
+            .collect()
     }
 
     pub fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {

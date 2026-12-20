@@ -24,7 +24,7 @@ use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
-use crate::types::RunOutcome;
+use crate::types::{ProviderAccountSecret, RunOutcome};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub use prompt::compose_space_system_prompt;
@@ -280,15 +280,18 @@ impl CrabRuntime {
         model: &str,
     ) -> Result<(Arc<dyn LlmClient>, String, String)> {
         if let Some(svc) = &self.services
-            && let Some((provider, alias, enc)) =
-                svc.storage.get_provider_account_secret(account_alias)?
+            && let Some(ProviderAccountSecret {
+                provider,
+                alias,
+                encrypted_secret,
+            }) = svc.storage.get_provider_account_secret(account_alias)?
         {
             if crate::runtime::providers::is_harness_provider(&provider) {
                 bail!(
                     "account '{alias}' is a coding-agent login; pick an API or ChatGPT account for Crab"
                 );
             }
-            let secret = svc.secrets.decrypt(&enc)?;
+            let secret = svc.secrets.decrypt(&encrypted_secret)?;
             let client = build_provider_client(&provider, &secret, model)?;
             return Ok((client, provider, alias));
         }

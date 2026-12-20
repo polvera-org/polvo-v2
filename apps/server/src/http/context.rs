@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::http::AppState;
@@ -18,13 +18,7 @@ pub fn context_summary_for(
         .strip_prefix(&format!("{space_id}:"))
         .unwrap_or(agent_id);
     let root = PathBuf::from(&rec.root_path);
-    let bindings: HashMap<String, PathBuf> = state
-        .storage
-        .list_project_bindings(space_id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(_pid, alias, local_path, _kind)| (alias, PathBuf::from(local_path)))
-        .collect();
+    let bindings = state.storage.project_folders(space_id);
     let bound: HashSet<String> = state
         .storage
         .list_service_credentials(space_id)

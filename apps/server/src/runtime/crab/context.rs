@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -61,13 +61,7 @@ pub async fn prepare_space_turn(
     }
 
     let root = PathBuf::from(&space_rec.root_path);
-    let bindings: HashMap<String, PathBuf> = svc
-        .storage
-        .list_project_bindings(&req.space_id)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(_pid, alias, local_path, _kind)| (alias, PathBuf::from(local_path)))
-        .collect();
+    let bindings = svc.storage.project_folders(&req.space_id);
 
     let all_creds = svc
         .storage
@@ -285,12 +279,12 @@ async fn mint_assigned_broker_handles(
 
 async fn stage_space_git_helper(svc: &CrabRuntimeServices, req: &TurnRequest) -> Option<PathBuf> {
     let broker = svc.broker.as_ref()?;
-    let (host, user, enc_tok) = svc
+    let auth = svc
         .storage
         .get_space_git_auth_secret(&req.space_id)
         .ok()??;
-    let tok = svc.secrets.decrypt(&enc_tok).ok()?;
-    let origin = format!("https://{host}");
+    let tok = svc.secrets.decrypt(&auth.encrypted_token).ok()?;
+    let origin = format!("https://{}", auth.provider_host);
     let handle = broker
         .mint_handle(
             &req.space_id,
@@ -300,14 +294,14 @@ async fn stage_space_git_helper(svc: &CrabRuntimeServices, req: &TurnRequest) ->
             &origin,
             "basic",
             "Authorization",
-            format!("{user}:{tok}"),
+            format!("{}:{tok}", auth.username),
             Duration::from_secs(3600),
         )
         .await
         .ok()?;
     let helper_dir = std::env::temp_dir().join(format!("polvo-git-{}", req.run_id));
     std::fs::create_dir_all(&helper_dir).ok()?;
-    let script = build_git_credential_helper_script(&host, broker.port(), &handle);
+    let script = build_git_credential_helper_script(&auth.provider_host, broker.port(), &handle);
     let script_path = helper_dir.join("git-credential-polvo");
     std::fs::write(&script_path, script).ok()?;
     #[cfg(unix)]

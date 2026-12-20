@@ -241,3 +241,11 @@ pub struct PendingPlanResume {
     pub node_id: String,
     pub payload: serde_json::Value,
 }
+
+/// What a finished step tells the steps that depend on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PredecessorSummary {
+    pub node_id: String,
+    pub title: String,
+    pub summary: String,
+}

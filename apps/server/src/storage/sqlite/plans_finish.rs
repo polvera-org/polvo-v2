@@ -3,7 +3,10 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
-use crate::types::{EventEnvelope, NewPlanNotification, PlanAttemptRecord, PlanNotificationRecord};
+use crate::types::{
+    EventEnvelope, NewPlanNotification, PlanAttemptRecord, PlanNotificationRecord,
+    PredecessorSummary,
+};
 
 impl Storage {
     pub fn find_attempt_by_child_run(
@@ -178,7 +181,7 @@ impl Storage {
         &self,
         plan_run_id: &str,
         depends_on: &[String],
-    ) -> Result<Vec<(String, String, String)>> {
+    ) -> Result<Vec<PredecessorSummary>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut out = Vec::new();
         for dep in depends_on {
@@ -193,7 +196,11 @@ impl Storage {
                 )
                 .optional()?;
             if let Some((title, summary)) = row {
-                out.push((dep.clone(), title, summary.unwrap_or_default()));
+                out.push(PredecessorSummary {
+                    node_id: dep.clone(),
+                    title,
+                    summary: summary.unwrap_or_default(),
+                });
             }
         }
         Ok(out)
