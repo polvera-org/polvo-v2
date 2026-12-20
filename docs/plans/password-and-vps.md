@@ -27,14 +27,14 @@ Issue #7. Run Polvo on a VPS, open it from any browser, and sign in with one pas
 
 ## Steps
 
-- [ ] Plan.
-- [ ] Server: password file, setup, sign-in, sign-out, password change, delay, session expiry, no sessions without a password.
-- [ ] `polvo reset-password`.
-- [ ] `--public-url`: Host, Origin and the `Secure` cookie.
-- [ ] Web: first-run and sign-in screen, Account settings with password change and sign-out. Light and dark.
-- [ ] Contract, `CHANGES.md`, server tests, e2e spec.
-- [ ] VPS guide in `docs/install.md`, installer keeps the public address.
-- [ ] Linux test: binary built in Docker, behind Caddy with its internal certificate, signed in with curl.
+- [x] Plan.
+- [x] Server: password file, setup, sign-in, sign-out, password change, delay, session expiry, no sessions without a password.
+- [x] `polvo reset-password`.
+- [x] `--public-url`: Host, Origin and the `Secure` cookie.
+- [x] Web: first-run and sign-in screen, Account settings with password change and sign-out. Light and dark.
+- [x] Contract, `CHANGES.md`, server tests, e2e spec.
+- [x] VPS guide in `docs/install.md`, installer keeps the public address.
+- [x] Linux test: binary built in Docker, behind Caddy with its internal certificate, signed in with curl (`scripts/rehearse-vps.sh`).
 
 ## Not here
 

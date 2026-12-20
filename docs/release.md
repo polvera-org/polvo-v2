@@ -24,6 +24,14 @@ Rehearse the packaged binary on this machine:
 
 The rehearsal installs into a temporary prefix, starts the release binary outside the source tree, creates a space, restarts, reconnects, then uninstalls and checks that the space and attached project are still present.
 
+Rehearse a Linux binary behind Caddy, as on a VPS. It needs Docker and a binary for the Docker host's architecture:
+
+```sh
+./scripts/rehearse-vps.sh path/to/linux/polvo
+```
+
+It sets the password with the pairing code, then checks the `Secure` cookie, the wait after wrong passwords, foreign origins, sign-out, a restart and `polvo reset-password`, all through the proxy.
+
 ## CI
 
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the fixture gate on Linux x86_64 and macOS Apple Silicon for pushes and pull requests.
