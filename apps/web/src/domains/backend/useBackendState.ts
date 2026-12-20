@@ -12,7 +12,7 @@ import {
 import { applyListedSpaces, loadDetail, spaceFromDetail } from './backendApply'
 import { readSelectedSpaceId, writeSelectedSpaceId } from './backendStorage'
 import type { BackendStatus } from './BackendProvider'
-import { usePairSubmit } from './usePairSubmit'
+import { useSignIn } from './useSignIn'
 
 export function useBackendState() {
   const [status, setStatus] = useState<BackendStatus>('checking')
@@ -24,7 +24,8 @@ export function useBackendState() {
   const [gitSpace, setGitSpace] = useState(false)
   const [detailError, setDetailError] = useState<MappedApiError | null>(null)
   const [error, setError] = useState<MappedApiError | null>(null)
-  const [isPairing, setIsPairing] = useState(false)
+  const [isSigningIn, setIsSigningIn] = useState(false)
+  const [passwordSet, setPasswordSet] = useState(true)
 
   const clearLive = useCallback((next: BackendStatus) => {
     setStatus(next)
@@ -41,7 +42,10 @@ export function useBackendState() {
   const refresh = useCallback(async () => {
     const probe = await probeBackend()
     if (probe.state === 'absent') return clearLive('absent')
-    if (probe.state === 'unauthed') return clearLive('unauthed')
+    if (probe.state === 'unauthed') {
+      setPasswordSet(probe.passwordSet)
+      return clearLive('unauthed')
+    }
     setHealth(probe.health)
     try {
       const res = await listSpaces()
@@ -85,7 +89,7 @@ export function useBackendState() {
     [spaces],
   )
 
-  const submitPairCode = usePairSubmit(isPairing, setIsPairing, setError, refresh)
+  const submitSignIn = useSignIn(isSigningIn, setIsSigningIn, setError, refresh)
 
   return {
     status,
@@ -97,8 +101,9 @@ export function useBackendState() {
     gitSpace,
     detailError,
     error,
-    isPairing,
-    submitPairCode,
+    passwordSet,
+    isSigningIn,
+    submitSignIn,
     refresh,
     selectSpace,
   }

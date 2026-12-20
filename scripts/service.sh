@@ -68,6 +68,11 @@ install_linux_systemd_user_service() {
   unit_path="$(polvo_linux_unit_path)"
   unit_dir="$(dirname "$unit_path")"
   mkdir -p "$unit_dir"
+  # Behind a reverse proxy, Polvo must know the address people open it at.
+  local public_url_line=""
+  if [[ -n "${POLVO_PUBLIC_URL:-}" ]]; then
+    public_url_line="Environment=\"POLVO_PUBLIC_URL=${POLVO_PUBLIC_URL}\""
+  fi
 
   cat >"$unit_path" <<EOF
 [Unit]
@@ -76,6 +81,7 @@ After=network.target
 
 [Service]
 ExecStart=${bin} --no-open
+${public_url_line}
 Restart=on-failure
 RestartSec=2
 

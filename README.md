@@ -11,7 +11,7 @@ curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/inst
 polvo
 ```
 
-The installer supports macOS Apple Silicon and Linux x86_64. It asks whether to install a login service: systemd on Linux, or a LaunchAgent on macOS. Typing `polvo` starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. Enter the pairing code printed by the server. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+The installer supports macOS Apple Silicon and Linux x86_64. It asks whether to install a login service: systemd on Linux, or a LaunchAgent on macOS. Typing `polvo` starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. The first time, enter the pairing code printed by the server and choose a password. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
 Uninstall with `./uninstall.sh` from an extracted release tarball. Spaces, attached projects, and the Polvo data directory stay in place.
 
@@ -23,11 +23,11 @@ npm run build
 cargo run -p polvo
 ```
 
-That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4141). Enter the pairing code printed by the server.
+That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4141). The first time, enter the pairing code printed by the server and choose a password.
 
 ## Workspace
 
-After pairing, Workspace is home. Overview, Workspace and Settings are the only destinations.
+After sign-in, Workspace is home. Overview, Workspace and Settings are the only destinations.
 
 - Click an agent or file to preview it in the reusable italic tab. Double-click the item or its tab to keep it. The + menu offers the five most recent items and global search. Use the space dropdown to switch spaces.
 - Expand an agent with its caret to see up to five recent conversations. **Show more** reveals older threads; **Show less** returns to the latest five. Use the three-dot menu to start a chat or edit the agent.
@@ -42,7 +42,7 @@ After pairing, Workspace is home. Overview, Workspace and Settings are the only 
 
 ## Server development
 
-The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persistence, one-time pairing / bearer auth, resumable per-space SSE replay, and a Sandcrab/Docker live runtime by default, plus a deterministic offline runtime (`--runtime scripted`). `npm run dev` serves the same React app and still needs the Polvo server for pairing and workspace data.
+The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persistence, owner password / bearer auth, resumable per-space SSE replay, and a Sandcrab/Docker live runtime by default, plus a deterministic offline runtime (`--runtime scripted`). `npm run dev` serves the same React app and still needs the Polvo server for sign-in and workspace data.
 
 - **Dev pair:** `npm run dev:all` starts `polvo serve --dev` on `http://127.0.0.1:4141` alongside the Vite dev server on `http://localhost:3000` (with `/api` proxied). Pass extra server flags after `--`, e.g. `npm run dev:all -- --dev-space demo --project /path/to/proj --readonly /path/to/ro`. Repeat `--dev-space`, `--project`, and `--readonly` (matched by index) to register a second dev space for isolation tests.
 - **Production build:** `npm run build && cargo build --release -p polvo && ./target/release/polvo` builds and embeds `apps/web/dist` directly into the `polvo` binary (no production Node service).

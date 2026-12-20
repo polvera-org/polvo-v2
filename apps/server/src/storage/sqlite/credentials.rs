@@ -1,4 +1,5 @@
 use anyhow::Result;
+use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 use uuid::Uuid;
 
@@ -9,24 +10,60 @@ use crate::types::{
 };
 
 impl Storage {
-    pub fn create_auth_session(&self, token_hash: &str, principal: &str) -> Result<()> {
+    /// Saves a session that ends at `expires_at`, and deletes the ones that have ended.
+    pub fn create_auth_session(
+        &self,
+        token_hash: &str,
+        principal: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let now = now_rfc3339();
         conn.execute(
-            "INSERT INTO auth_sessions (token_hash, principal, created_at) VALUES (?1, ?2, ?3)",
-            params![token_hash, principal, now_rfc3339()],
+            "DELETE FROM auth_sessions WHERE expires_at <= ?1",
+            params![now],
+        )?;
+        conn.execute(
+            "INSERT INTO auth_sessions (token_hash, principal, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                token_hash,
+                principal,
+                now,
+                expires_at.to_rfc3339_opts(SecondsFormat::Millis, true)
+            ],
         )?;
         Ok(())
     }
 
+    /// The principal of a session that has not ended.
     pub fn lookup_auth_session(&self, token_hash: &str) -> Result<Option<String>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
-            "SELECT principal FROM auth_sessions WHERE token_hash = ?1",
-            params![token_hash],
+            "SELECT principal FROM auth_sessions WHERE token_hash = ?1 AND expires_at > ?2",
+            params![token_hash, now_rfc3339()],
             |row| row.get(0),
         )
         .optional()
         .map_err(Into::into)
+    }
+
+    /// Ends every session but `keep`.
+    pub fn end_auth_sessions(&self, keep: Option<&str>) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "DELETE FROM auth_sessions WHERE token_hash IS NOT ?1",
+            params![keep],
+        )?;
+        Ok(())
+    }
+
+    pub fn end_auth_session(&self, token_hash: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "DELETE FROM auth_sessions WHERE token_hash = ?1",
+            params![token_hash],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

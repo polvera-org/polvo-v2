@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "error": {
+    "code": "too_many_attempts",
+    "message": "Wait 2 s and try again.",
+    "retry": "safe"
+  }
+}

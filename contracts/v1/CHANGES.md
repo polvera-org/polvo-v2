@@ -1,10 +1,17 @@
 # Polvo HTTP / SSE Contract v1 Changes
 
 - Initial frozen v1 contract fixtures established in Wave 1.
-- Pairing endpoint: `POST /api/v1/auth/pair` with `{"code": "..."}` sets `HttpOnly; SameSite=Strict; Path=/` cookie `polvo_session`.
+- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three and the page itself:
+  - `GET /api/v1/auth` returns `{v, password_set}`.
+  - `POST /api/v1/auth/setup` with `{code, password}` is the first sign-in: the pairing code that the server printed, and a new password of at least 8 characters. It refuses with `409 password_set` once a password exists, `401 wrong_pairing_code` and `400 weak_password`.
+  - `POST /api/v1/auth/sign-in` with `{password}`. It refuses with `401 wrong_password`, or `409 no_password` before the first sign-in.
+  - Both answer `204` and set the cookie `polvo_session` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`, and `Secure` when the public address is https. A session ends after 30 days.
+- After a wrong password, the next sign-in or password change from the same client waits (the client is the last `X-Forwarded-For` entry when a public address is set; otherwise all clients share one wait): 250 ms after the first, twice as long after each next one, at most 60 s. A try that comes too early gets `429 too_many_attempts` and is not checked. The setup does not wait.
+- `POST /api/v1/auth/sign-out` ends the session of the cookie and answers `204` with a cookie of `Max-Age=0`.
+- `POST /api/v1/auth/password` with `{current_password, new_password}` answers `204` and ends every other session. It refuses with `401 wrong_password` and `400 weak_password`.
 - Health endpoint: `GET /api/v1/health` (authenticated) returns prerequisite statuses with safe hints only (no filesystem paths or secrets).
 - Commands endpoint: `POST /api/v1/spaces/{space_id}/commands` supports `send` and `cancel`.
-- Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind.
+- Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind, and the stream of a session that has ended.
 - Event `plans.changed`: a plan of the space was started, changed or moved on; load `GET …/plans` again. It has no data and belongs to no thread, so its `cursor` is 0 and its `thread_id` is empty.
 - Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
 - Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.

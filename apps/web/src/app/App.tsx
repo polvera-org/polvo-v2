@@ -7,7 +7,7 @@ import { updateSpace } from '../api'
 import { SpaceApp } from './SpaceApp'
 import { FirstUseProvider } from './FirstUseProvider'
 import { FirstUseSpace } from './FirstUseSpace'
-import { PairingScreen } from './PairingScreen'
+import { SignInScreen } from './SignInScreen'
 import { BackendUnavailable } from './BackendUnavailable'
 
 export function App() {
@@ -23,7 +23,7 @@ export function App() {
   }
 
   if (backend.status === 'absent') return <BackendUnavailable />
-  if (backend.status === 'unauthed') return <PairingScreen />
+  if (backend.status === 'unauthed') return <SignInScreen />
 
   return <AuthedApp theme={theme} changeTheme={changeTheme} />
 }

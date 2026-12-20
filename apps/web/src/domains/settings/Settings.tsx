@@ -1,5 +1,5 @@
 import { useContext, useMemo } from 'react'
-import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon } from '@phosphor-icons/react'
+import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon } from '@phosphor-icons/react'
 import { SpacePrefix, type Agent, type Doc, type Membership, type Open, type SaveFile } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
@@ -8,16 +8,17 @@ import { listSkills, type Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
+import { AccountSettings } from './AccountSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { SpaceSettings } from './SpaceSettings'
 import './settings.css'
 import { Button } from '../../ui/Button'
 
-export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance'] as const
+export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance', 'Account'] as const
 export type Section = (typeof sections)[number]
 export type Theme = 'light' | 'dark' | 'system'
 
-const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon]
+const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon]
 
 export type SettingsProps = {
   agents: Agent[]
@@ -126,6 +127,7 @@ export function Settings(props: SettingsProps) {
           {section === 'Appearance' && (
             <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
           )}
+          {section === 'Account' && <AccountSettings />}
         </div>
       </div>
     </div>

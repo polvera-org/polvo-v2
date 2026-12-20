@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use polvo::auth::sha256_hex;
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
-    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, RunState, SendAck,
+    ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, EventEnvelope, RunState, SendAck,
     SpaceId, ThreadId, ThreadSnapshot,
 };
 use serde_json::{Value, json};
@@ -285,6 +286,40 @@ async fn stream_ends_when_its_client_falls_behind() {
 }
 
 #[tokio::test]
+async fn stream_ends_when_its_session_ends() {
+    let h = TestHarness::new(false, 0);
+    let token = "session-token";
+    h.server
+        .storage
+        .create_auth_session(
+            &sha256_hex(token),
+            "owner",
+            chrono::Utc::now() + chrono::Duration::days(1),
+        )
+        .unwrap();
+    let cookie = format!("polvo_session={token}");
+    let mut stream = h
+        .server
+        .open_stream_with(&h.space1, header::COOKIE, &cookie)
+        .await;
+    let event = |cursor| EventEnvelope {
+        v: 1,
+        space_id: h.space1.clone(),
+        cursor,
+        thread_id: h.thread1.clone(),
+        run_id: None,
+        kind: "message.created".into(),
+        data: json!({ "text": "private" }),
+    };
+    h.server.storage.hub.publish(event(1));
+    assert_eq!(stream.next(WAIT).await.unwrap().unwrap().cursor, 1);
+
+    h.server.storage.end_auth_sessions(None).unwrap();
+    h.server.storage.hub.publish(event(2));
+    assert_eq!(stream.next(WAIT).await, Ok(None));
+}
+
+#[tokio::test]
 async fn restart_marks_active_runs_interrupted() {
     let h = TestHarness::new(false, 0);
     let res = h
@@ -319,7 +354,7 @@ async fn restart_marks_active_runs_interrupted() {
 }
 
 #[tokio::test]
-async fn auth_host_origin_and_one_time_pairing() {
+async fn login_host_origin_and_query_credentials() {
     let h = TestHarness::new(false, 0);
 
     // Missing credential -> 401.
@@ -371,55 +406,6 @@ async fn auth_host_origin_and_one_time_pairing() {
         .unwrap();
     let (s, _, _) = h.send_req(req_query_cred).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-
-    // Pairing code works once and sets HttpOnly; SameSite=Strict cookie.
-    let pair_body = json!({ "code": h.server.pairing_code }).to_string();
-    let req_pair1 = Request::builder()
-        .method("POST")
-        .uri("/api/v1/auth/pair")
-        .header(header::HOST, h.host())
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(pair_body.clone()))
-        .unwrap();
-    let (s, headers, _) = h.send_req(req_pair1).await;
-    assert_eq!(s, StatusCode::OK);
-    let set_cookie = headers
-        .get(header::SET_COOKIE)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert!(set_cookie.contains("polvo_session="));
-    assert!(set_cookie.contains("HttpOnly"));
-    assert!(set_cookie.contains("SameSite=Strict"));
-
-    // Cookie authenticates subsequent request.
-    let cookie_pair = set_cookie.split(';').next().unwrap();
-    let req_health = Request::builder()
-        .method("GET")
-        .uri("/api/v1/health")
-        .header(header::HOST, h.host())
-        .header(header::COOKIE, cookie_pair)
-        .body(Body::empty())
-        .unwrap();
-    let (s, _, body) = h.send_req(req_health).await;
-    assert_eq!(s, StatusCode::OK);
-    let health_text = String::from_utf8_lossy(&body);
-    assert!(!health_text.contains("/Users"));
-    assert!(!health_text.contains(&h.server.bearer));
-    let health: HealthResponse = serde_json::from_slice(&body).unwrap();
-    assert_eq!(health.v, 1);
-
-    // Reusing pairing code fails -> 401.
-    let req_pair2 = Request::builder()
-        .method("POST")
-        .uri("/api/v1/auth/pair")
-        .header(header::HOST, h.host())
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(pair_body))
-        .unwrap();
-    let (s, _, _) = h.send_req(req_pair2).await;
-    assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
 #[test]
@@ -436,6 +422,7 @@ fn contract_v1_examples_deserialize() {
     let _: SendAck = serde_json::from_str(&read_json("send-ack.json")).unwrap();
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
+    let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();
     let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
 
     // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.
@@ -467,6 +454,7 @@ fn contract_v1_examples_deserialize() {
 
     for err_file in [
         "error.unauthorized.json",
+        "error.too_many_attempts.json",
         "error.forbidden_origin.json",
         "error.thread_not_found.json",
         "error.run_active.json",

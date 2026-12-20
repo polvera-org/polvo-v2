@@ -15,7 +15,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 - For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 
-The server starts in live mode by default. Pairing, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+The server starts in live mode by default. Sign-in, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
 ## Install with curl
 
@@ -33,7 +33,15 @@ Then start Polvo:
 polvo
 ```
 
-That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. Enter the pairing code printed by the server.
+That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. The first time, enter the pairing code printed by the server and choose a password. Later, sign in with the password.
+
+## Password
+
+The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Behind the proxy the wait is counted for each client address, so someone guessing slows only themselves. Without a public address every client shares one wait. The first-run setup does not wait.
+
+If you forget the password, stop Polvo, run `polvo reset-password`, and start it again. That signs every browser out and prints a new pairing code. Pass `--data-dir` to both commands if you use one.
+
+Scripts can skip the password: send `Authorization: Bearer <key>` with the key in `install.key` in the data directory.
 
 ## Data locations
 
@@ -51,7 +59,7 @@ Pass `--data-dir` to keep operational state somewhere else.
 ## First run
 
 1. Run `polvo`.
-2. Pair the browser with the one-time code.
+2. Enter the pairing code that the server printed, and choose a password.
 3. Create or open a space folder.
 4. Connect a model account, or continue and add one later.
 5. Chat in Workspace. Attach a project folder from Settings if the agent should edit real files.
@@ -60,9 +68,65 @@ Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or
 
 ## Restart and reconnect
 
-Stop the server with Ctrl+C and run `polvo` again. Pairing is stored in the data directory, so a previously paired browser can reconnect. Interrupted runs stay interrupted and need an explicit retry.
+Stop the server with Ctrl+C and run `polvo` again. A browser stays signed in for 30 days, across restarts. Interrupted runs stay interrupted and need an explicit retry.
 
 If you installed the autostart service, stop it with `launchctl bootout gui/$(id -u)/org.polvera.Polvo` on macOS or `systemctl --user stop polvo` on Linux.
+
+## Run on a VPS
+
+Polvo stays on 127.0.0.1. Caddy answers on your domain with HTTPS and passes requests to it. These steps use Ubuntu 24.04 or Debian 13 on x86_64: Sandcrab needs glibc 2.39 or newer.
+
+**Warning.** Agents have the full network and the secrets of the accounts you give them, and the `polvo` user can run Docker, which is as good as root. Treat everything on this server as readable by the agents. Use a server that holds nothing else of value.
+
+1. Point a DNS record of your domain, such as `polvo.example.com`, at the server. Open ports 80 and 443.
+2. As root, install Docker and Caddy, and make a user that runs Polvo and keeps running after you log out:
+
+   ```sh
+   curl -fsSL https://get.docker.com | sh
+   apt-get install -y caddy
+   useradd --create-home --shell /bin/bash --groups docker polvo
+   loginctl enable-linger polvo
+   ```
+
+3. Become that user. `systemctl --user` needs the second line:
+
+   ```sh
+   sudo -iu polvo
+   export XDG_RUNTIME_DIR=/run/user/$(id -u)
+   ```
+
+4. Install Sandcrab and build the `ts-dev` template. This takes a few minutes:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
+   ~/.sandcrab/dist/current/templates/build.sh base ts-dev
+   ```
+
+5. Install Polvo with a service and your public address:
+
+   ```sh
+   curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh \
+     | POLVO_PUBLIC_URL=https://polvo.example.com POLVO_INSTALL_SERVICE=1 sh
+   ```
+
+   The service starts now and after each reboot. It runs `polvo --no-open` with `POLVO_PUBLIC_URL` set; `--public-url` does the same on the command line.
+6. As root, replace `/etc/caddy/Caddyfile` with these lines, and run `systemctl reload caddy`:
+
+   ```
+   polvo.example.com {
+       reverse_proxy 127.0.0.1:4141
+   }
+   ```
+
+7. Open `https://polvo.example.com`. Enter the pairing code from `cat ~/.local/share/polvo/pairing-code` (as `polvo`) and choose a password. Then add a model account in Settings → Credentials.
+
+Create spaces in folders of the `polvo` user, such as `/home/polvo/spaces/team`.
+
+**Update.** As `polvo`, run the command of step 5 again, then `systemctl --user restart polvo`. Running turns stop and can be tried again.
+
+**Back up** `~/.local/share/polvo` and the folders of your spaces and projects. The data directory holds the database, the encrypted secrets and their key. Stop Polvo first, with `systemctl --user stop polvo`, so the copy of the database is whole.
+
+**Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7.
 
 ## Uninstall
 

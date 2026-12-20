@@ -1,6 +1,6 @@
 import { createContext, useEffect } from 'react'
 import type { ReactNode } from 'react'
-import { listenToSpace, openSpaceStream } from '../../api'
+import { listenToSpace, openSpaceStream, probeBackend } from '../../api'
 import type {
   HealthResponse,
   MappedApiError,
@@ -28,8 +28,11 @@ export interface BackendContextValue {
   replaceProposal: (proposal: ProposalRecord) => void
   detailError: MappedApiError | null
   error: MappedApiError | null
-  isPairing: boolean
-  submitPairCode: (code: string) => Promise<boolean>
+  /** False until the first sign-in sets the owner's password. */
+  passwordSet: boolean
+  isSigningIn: boolean
+  /** With `code`, the first sign-in: it sets the password. */
+  submitSignIn: (password: string, code?: string) => Promise<boolean>
   refresh: () => Promise<void>
   selectSpace: (id: string) => void
 }
@@ -47,8 +50,9 @@ const defaultBackendContext: BackendContextValue = {
   replaceProposal: () => {},
   detailError: null,
   error: null,
-  isPairing: false,
-  submitPairCode: async () => false,
+  passwordSet: true,
+  isSigningIn: false,
+  submitSignIn: async () => false,
   refresh: async () => {},
   selectSpace: () => {},
 }
@@ -63,7 +67,13 @@ export function BackendProvider({ children }: { children: ReactNode }) {
     if (!spaceId) return
     let lost = false
     const unlisten = listenToSpace(spaceId, {
-      lost: () => (lost = true),
+      // A stream also ends when its session ends: then show the sign-in screen.
+      lost: () => {
+        lost = true
+        void probeBackend().then((probe) => {
+          if (probe.state === 'unauthed') void refresh()
+        })
+      },
       open: () => {
         if (lost) void refresh()
         lost = false

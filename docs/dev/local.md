@@ -6,7 +6,7 @@ This is the current developer guide for running Polvo v2 on one machine. The bui
 
 | Mode | Command | Use it for |
 | --- | --- | --- |
-| Scripted server | `cargo run -p polvo -- --runtime scripted --port 4141` | Pairing, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
+| Scripted server | `cargo run -p polvo -- --runtime scripted --port 4141` | Sign-in, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
 | Live Crab | `cargo run -p polvo` | Real sandbox turns with Docker, `crabd`, and a configured model account |
 
 `npm run dev` still serves the React app, but without the Polvo server the page asks you to start the backend. The Atlas Studio demo is no longer a production fallback.
@@ -18,7 +18,7 @@ npm run build
 cargo run -p polvo
 ```
 
-That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens the browser. The server prints a one-time pairing code. Enter that code in the browser, then create or open a Git space.
+That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens the browser. The server prints a pairing code. Enter that code in the browser with a new password, then create or open a Git space. Later starts print no code: sign in with the password.
 
 `--runtime` defaults to `live` and can be omitted. `polvo serve` still works. Pass `--no-open` to skip launching a browser.
 
@@ -35,7 +35,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 
 ## First local journey
 
-1. Start the live or scripted server and pair the browser.
+1. Start the live or scripted server and sign in.
 2. Create a space. Polvo is the only agent.
 3. Attach a project folder from Settings if you want the agent to edit real files.
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
@@ -43,7 +43,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
 7. Open Overview to see recorded tokens, cache, spend, and active or waiting agents for the selected space.
 
-Once the browser is paired to a live or scripted server, Overview and Workspace use that space’s real records.
+Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.
 
 ## Harnesses
 

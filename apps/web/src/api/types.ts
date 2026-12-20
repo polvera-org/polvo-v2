@@ -39,14 +39,10 @@ export interface HealthResponse {
   prerequisites: HealthPrerequisites
 }
 
-export interface PairRequest {
-  code: string
-}
-
-export interface PairResponse {
+/** `GET /api/v1/auth`, which needs no login. */
+export interface AuthStatus {
   v: number
-  authenticated: boolean
-  principal: string
+  password_set: boolean
 }
 
 export interface AgentInfo {
@@ -261,7 +257,7 @@ export interface EventEnvelope<T = unknown> {
 
 export type BackendProbeResult =
   | { state: 'authed'; health: HealthResponse }
-  | { state: 'unauthed' }
+  | { state: 'unauthed'; passwordSet: boolean }
   | { state: 'absent' }
 
 // ---------------------------------------------------------------------------

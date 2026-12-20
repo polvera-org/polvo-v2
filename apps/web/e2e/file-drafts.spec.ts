@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 let project = ''
@@ -41,7 +41,7 @@ test.describe.serial('Files that change on disk', () => {
     writeFileSync(onDisk('.worktrees/fix-login/login.ts'), 'export {}\n')
     for (let i = 10; i < 60; i++) writeFileSync(onDisk(`file-${i}.txt`), `${i}\n`)
     page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-    await pair(page, polvo)
+    await signIn(page, polvo)
     const headers = { Origin: polvo.url }
     const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
       headers,

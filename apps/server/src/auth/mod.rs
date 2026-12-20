@@ -1,35 +1,58 @@
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Utc};
+use argon2::Argon2;
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use http::HeaderMap;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
+use url::Url;
 
 pub const SESSION_COOKIE_NAME: &str = "polvo_session";
-pub const PAIRING_TTL_SECONDS: i64 = 600;
+/// How long a browser stays signed in.
+pub const SESSION_DAYS: i64 = 30;
+pub const MIN_PASSWORD_CHARS: usize = 8;
+const PASSWORD_FILE: &str = "password-hash";
+const PAIRING_FILE: &str = "pairing-code";
+const FIRST_WAIT: Duration = Duration::from_millis(250);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
-#[derive(Debug, Clone)]
-pub struct PairingState {
-    pub code: String,
-    pub expires_at: DateTime<Utc>,
-    pub used: bool,
+/// The result of a try with a password or the pairing code.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Attempt {
+    Accepted,
+    Wrong,
+    /// Wrong tries came too fast. The next one may come after this.
+    TooSoon(Duration),
+}
+
+/// Wrong tries in a row from one client.
+struct Failures {
+    count: u32,
+    retry_at: Instant,
 }
 
 #[derive(Clone)]
 pub struct AuthService {
     install_key: String,
-    pairing: Arc<Mutex<PairingState>>,
+    pairing_code: String,
+    data_dir: PathBuf,
     port: u16,
     dev_mode: bool,
+    public_url: Option<Url>,
+    /// By client, so one client that guesses cannot keep the owner out.
+    failures: Arc<Mutex<HashMap<String, Failures>>>,
 }
 
 impl AuthService {
-    pub fn initialize(data_dir: &Path, port: u16, dev_mode: bool) -> Result<(Self, String)> {
+    pub fn initialize(data_dir: &Path, port: u16, dev_mode: bool) -> Result<Self> {
         fs::create_dir_all(data_dir)
             .with_context(|| "failed to create data directory".to_string())?;
         #[cfg(unix)]
@@ -38,69 +61,135 @@ impl AuthService {
             let _ = fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700));
         }
 
-        let install_key = load_or_create_install_key(data_dir)?;
-        let pairing_code = generate_pairing_code();
-        let expires_at = Utc::now() + Duration::seconds(PAIRING_TTL_SECONDS);
-
-        write_secret_file(&data_dir.join("pairing-code"), &format!("{pairing_code}\n"))?;
-
         let service = Self {
-            install_key,
-            pairing: Arc::new(Mutex::new(PairingState {
-                code: pairing_code.clone(),
-                expires_at,
-                used: false,
-            })),
+            install_key: load_or_create_install_key(data_dir)?,
+            pairing_code: generate_pairing_code(),
+            data_dir: data_dir.to_path_buf(),
             port,
             dev_mode,
+            public_url: None,
+            failures: Arc::new(Mutex::new(HashMap::new())),
         };
+        let pairing_file = data_dir.join(PAIRING_FILE);
+        if service.password_set() {
+            let _ = fs::remove_file(pairing_file);
+        } else {
+            write_secret_file(&pairing_file, &format!("{}\n", service.pairing_code))?;
+        }
+        Ok(service)
+    }
 
-        Ok((service, pairing_code))
+    /// The address people open Polvo at, through a proxy. Host and Origin checks also accept it.
+    pub fn with_public_url(mut self, url: Option<Url>) -> Self {
+        self.public_url = url;
+        self
     }
 
     pub fn install_key(&self) -> &str {
         &self.install_key
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
+    /// The code that claims Polvo on the first run. It works only while there is no password.
+    pub fn pairing_code(&self) -> Option<&str> {
+        (!self.password_set()).then_some(self.pairing_code.as_str())
     }
 
-    pub fn dev_mode(&self) -> bool {
-        self.dev_mode
+    pub fn password_set(&self) -> bool {
+        self.data_dir.join(PASSWORD_FILE).is_file()
     }
 
     pub fn verify_bearer(&self, token: &str) -> bool {
         constant_time_eq(token.as_bytes(), self.install_key.as_bytes())
     }
 
-    pub async fn consume_pairing_code(&self, candidate: &str) -> bool {
-        let mut state = self.pairing.lock().await;
-        if state.used {
-            return false;
+    pub fn is_pairing_code(&self, candidate: &str) -> bool {
+        self.pairing_code()
+            .is_some_and(|code| constant_time_eq(candidate.trim().as_bytes(), code.as_bytes()))
+    }
+
+    pub fn verify_password(&self, password: &str) -> Result<bool> {
+        let path = self.data_dir.join(PASSWORD_FILE);
+        let stored = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(err) => return Err(err).context("failed to read the password file"),
+        };
+        let hash = PasswordHash::new(stored.trim())
+            .map_err(|err| anyhow::anyhow!("the password file is damaged: {err}"))?;
+        Ok(Argon2::default()
+            .verify_password(password.as_bytes(), &hash)
+            .is_ok())
+    }
+
+    /// Saves the hash of a new password and retires the pairing code.
+    pub fn set_password(&self, password: &str) -> Result<()> {
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map_err(|err| anyhow::anyhow!("failed to hash the password: {err}"))?;
+        write_secret_file(&self.data_dir.join(PASSWORD_FILE), &format!("{hash}\n"))?;
+        let _ = fs::remove_file(self.data_dir.join(PAIRING_FILE));
+        Ok(())
+    }
+
+    /// Runs `check` unless wrong tries from this client came too fast. `check` returns `false`
+    /// for a wrong secret. Tries run one at a time, so parallel requests wait for each other.
+    pub async fn attempt(
+        &self,
+        headers: &HeaderMap,
+        check: impl FnOnce() -> Result<bool> + Send + 'static,
+    ) -> Result<Attempt> {
+        let client = self.client(headers);
+        let mut all = self.failures.lock().await;
+        let now = Instant::now();
+        all.retain(|_, f| now < f.retry_at + LONGEST_WAIT);
+        if let Some(f) = all.get(&client)
+            && now < f.retry_at
+        {
+            return Ok(Attempt::TooSoon(f.retry_at - now));
         }
-        if Utc::now() > state.expires_at {
-            return false;
+        let accepted = tokio::task::spawn_blocking(check)
+            .await
+            .context("password check stopped")??;
+        if accepted {
+            all.remove(&client);
+            return Ok(Attempt::Accepted);
         }
-        let trimmed = candidate.trim();
-        if constant_time_eq(trimmed.as_bytes(), state.code.as_bytes()) {
-            state.used = true;
-            true
-        } else {
-            false
-        }
+        let f = all.entry(client).or_insert(Failures {
+            count: 0,
+            retry_at: now,
+        });
+        f.count += 1;
+        f.retry_at = Instant::now() + wait_after(f.count);
+        Ok(Attempt::Wrong)
+    }
+
+    /// Who is trying. Behind the proxy of the public address, the proxy names the client as the
+    /// last entry of X-Forwarded-For. Polvo listens only on loopback, so nobody else can set it.
+    fn client(&self, headers: &HeaderMap) -> String {
+        let forwarded = self.public_url.as_ref().and_then(|_| {
+            let value = headers.get("x-forwarded-for")?.to_str().ok()?;
+            Some(value.rsplit(',').next()?.trim().to_string())
+        });
+        forwarded.unwrap_or_else(|| "local".into())
     }
 
     pub fn is_allowed_host(&self, headers: &HeaderMap) -> bool {
-        let Some(host_val) = headers.get(http::header::HOST) else {
+        let Some(host) = headers
+            .get(http::header::HOST)
+            .and_then(|v| v.to_str().ok())
+        else {
             return false;
         };
-        let Ok(host) = host_val.to_str() else {
-            return false;
-        };
-        let expected_ip = format!("127.0.0.1:{}", self.port);
-        let expected_lh = format!("localhost:{}", self.port);
-        host.eq_ignore_ascii_case(&expected_ip) || host.eq_ignore_ascii_case(&expected_lh)
+        let loopback = [
+            format!("127.0.0.1:{}", self.port),
+            format!("localhost:{}", self.port),
+        ];
+        loopback.iter().any(|h| host.eq_ignore_ascii_case(h))
+            || self
+                .public_url
+                .as_ref()
+                .is_some_and(|url| host.eq_ignore_ascii_case(&url_authority(url)))
     }
 
     pub fn is_allowed_origin(&self, headers: &HeaderMap) -> bool {
@@ -118,7 +207,9 @@ impl AuthService {
         if self.dev_mode && origin.eq_ignore_ascii_case("http://localhost:3000") {
             return true;
         }
-        false
+        self.public_url
+            .as_ref()
+            .is_some_and(|url| origin.eq_ignore_ascii_case(&url.origin().ascii_serialization()))
     }
 
     pub fn has_query_credentials(query: Option<&str>) -> bool {
@@ -153,9 +244,58 @@ impl AuthService {
         None
     }
 
-    pub fn session_cookie_header(raw_token: &str) -> String {
-        format!("{SESSION_COOKIE_NAME}={raw_token}; HttpOnly; SameSite=Strict; Path=/")
+    /// The cookie of a new session. An empty token with no age ends the session in the browser.
+    pub fn session_cookie_header(&self, raw_token: &str) -> String {
+        let max_age = if raw_token.is_empty() {
+            0
+        } else {
+            SESSION_DAYS * 24 * 60 * 60
+        };
+        let secure = match &self.public_url {
+            Some(url) if url.scheme() == "https" => "; Secure",
+            _ => "",
+        };
+        format!(
+            "{SESSION_COOKIE_NAME}={raw_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}"
+        )
     }
+}
+
+/// Deletes the password, so the next start ends every session and prints a pairing code.
+/// Returns `false` if there was no password.
+pub fn reset_password(data_dir: &Path) -> Result<bool> {
+    match fs::remove_file(data_dir.join(PASSWORD_FILE)) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err).context("failed to delete the password file"),
+    }
+}
+
+/// Checks the value of `--public-url`: http or https, with a host and nothing after it.
+pub fn parse_public_url(text: &str) -> Result<Url, String> {
+    let url = Url::parse(text).map_err(|err| err.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("use an http or https address, such as https://polvo.example.com".into());
+    }
+    if url.path() != "/" || url.query().is_some() || !url.username().is_empty() {
+        return Err("give the address without a path, such as https://polvo.example.com".into());
+    }
+    Ok(url)
+}
+
+/// `host` or `host:port`, as a browser sends it in `Host`.
+fn url_authority(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    }
+}
+
+/// 250 ms after the first wrong try, twice as long after each next one, at most a minute.
+fn wait_after(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1).min(16);
+    (FIRST_WAIT * 2u32.pow(doublings)).min(LONGEST_WAIT)
 }
 
 pub fn generate_session_token() -> String {
@@ -211,8 +351,15 @@ fn load_or_create_install_key(data_dir: &Path) -> Result<String> {
     Ok(key)
 }
 
+/// Writes a file that only this user can read. A crash leaves the old file or the new one.
 pub fn write_secret_file(path: &Path, content: &str) -> Result<()> {
     use std::io::Write;
+    let mut temp_name = path
+        .file_name()
+        .context("secret file has no name")?
+        .to_owned();
+    temp_name.push(".tmp");
+    let temp = path.with_file_name(temp_name);
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -220,13 +367,40 @@ pub fn write_secret_file(path: &Path, content: &str) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut file = opts.open(path).context("failed to open secret file")?;
-    file.write_all(content.as_bytes())
-        .context("failed to write secret file")?;
+    let mut file = opts.open(&temp).context("failed to open secret file")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        // The mode above applies only to a new file.
+        fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))
+            .context("failed to protect secret file")?;
     }
+    file.write_all(content.as_bytes())
+        .context("failed to write secret file")?;
+    file.sync_all().context("failed to write secret file")?;
+    fs::rename(&temp, path).context("failed to replace secret file")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wait_doubles_from_a_quarter_second_to_a_minute() {
+        assert_eq!(wait_after(1), Duration::from_millis(250));
+        assert_eq!(wait_after(2), Duration::from_millis(500));
+        assert_eq!(wait_after(5), Duration::from_secs(4));
+        assert_eq!(wait_after(9), LONGEST_WAIT);
+        assert_eq!(wait_after(u32::MAX), LONGEST_WAIT);
+    }
+
+    #[test]
+    fn public_url_is_an_address_without_a_path() {
+        assert!(parse_public_url("https://polvo.example.com").is_ok());
+        assert!(parse_public_url("http://10.0.0.2:8080/").is_ok());
+        assert!(parse_public_url("https://polvo.example.com/app").is_err());
+        assert!(parse_public_url("ftp://polvo.example.com").is_err());
+        assert!(parse_public_url("polvo.example.com").is_err());
+    }
 }

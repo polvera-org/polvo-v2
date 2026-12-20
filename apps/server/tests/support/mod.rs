@@ -35,7 +35,6 @@ pub struct Server {
     pub turns: Turns,
     pub app: axum::Router,
     pub bearer: String,
-    pub pairing_code: String,
 }
 
 impl Server {
@@ -50,7 +49,7 @@ impl Server {
     pub fn start(runtime: Arc<dyn Runtime>, dev: bool) -> Self {
         let tmp = TempDir::new().unwrap();
         let data_dir = tmp.path().join("data");
-        let (auth, pairing_code) = AuthService::initialize(&data_dir, 4141, dev).unwrap();
+        let auth = AuthService::initialize(&data_dir, 4141, dev).unwrap();
         let bearer = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data_dir).unwrap();
         let state = AppState::new(auth, services.clone(), runtime, "scripted");
@@ -61,7 +60,6 @@ impl Server {
             turns: state.turns.clone(),
             app: build_router(state),
             bearer,
-            pairing_code,
         }
     }
 
@@ -89,12 +87,25 @@ impl Server {
         (status, body)
     }
 
-    /// Opens the event stream of a space, as a page does.
+    /// Opens the event stream of a space, as a script does.
     pub async fn open_stream(&self, space_id: &SpaceId) -> EventStream {
+        let bearer = format!("Bearer {}", self.bearer);
+        self.open_stream_with(space_id, header::AUTHORIZATION, &bearer)
+            .await
+    }
+
+    /// Opens the event stream of a space with one credential header.
+    pub async fn open_stream_with(
+        &self,
+        space_id: &SpaceId,
+        name: header::HeaderName,
+        value: &str,
+    ) -> EventStream {
         let request = Request::builder()
             .uri(format!("/api/v1/spaces/{space_id}/events"))
             .header(header::HOST, "127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer))
+            .header(header::ORIGIN, "http://127.0.0.1:4141")
+            .header(name, value)
             .body(Body::empty())
             .unwrap();
         let response = self.app.clone().oneshot(request).await.unwrap();

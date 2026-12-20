@@ -94,7 +94,7 @@ test.describe.serial('Live SubQ + Docker vertical slice (POLVO_LIVE=1)', () => {
     }
   })
 
-  test('pairs, sends prompt to create note.md, reconnects after SSE abort, sees one answer and real host file', async ({
+  test('signs in, sends prompt to create note.md, reconnects after SSE abort, sees one answer and real host file', async ({
     page,
   }) => {
     test.setTimeout(120_000)
@@ -113,11 +113,12 @@ test.describe.serial('Live SubQ + Docker vertical slice (POLVO_LIVE=1)', () => {
 
     await page.goto(LIVE_ORIGIN)
 
-    // Pair with the one-time code
+    // The first sign-in: the pairing code and a new password
     const codeInput = page.getByLabel(/pairing code/i)
     await expect(codeInput).toBeVisible({ timeout: 10_000 })
     await codeInput.fill(pairingCode)
-    await page.getByRole('button', { name: /pair/i }).click()
+    await page.getByLabel('New password').fill('correct horse')
+    await page.getByRole('button', { name: 'Set password and sign in' }).click()
 
     // Live chat composer appears
     const composer = page.locator('textarea').first()

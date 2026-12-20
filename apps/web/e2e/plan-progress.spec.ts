@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { pair, startPolvo, type Polvo } from './polvo'
+import { signIn, startPolvo, type Polvo } from './polvo'
 
 const PLAN_SOURCE = `# Launch checklist
 
@@ -38,10 +38,10 @@ test.describe.serial('Live plan progress', () => {
     rmSync(projectDir, { recursive: true, force: true })
   })
 
-  test('pairs, opens a Git space, dispatches a .plan, and shows snapshot progress', async ({
+  test('signs in, opens a Git space, dispatches a .plan, and shows snapshot progress', async ({
     page,
   }) => {
-    await pair(page, polvo)
+    await signIn(page, polvo)
 
     const created = await page.evaluate(async ({ rootPath, projectPath }) => {
       const spaceRes = await fetch('/api/v1/spaces', {

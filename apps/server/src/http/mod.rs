@@ -54,6 +54,12 @@ impl AppState {
         runtime: Arc<dyn Runtime>,
         runtime_mode: &str,
     ) -> Self {
+        // No password, no sessions: an upgrade from pairing or a reset signs every browser out.
+        if !auth.password_set()
+            && let Err(err) = services.storage.end_auth_sessions(None)
+        {
+            tracing::error!(error = %err, "failed to end the sessions of a Polvo without a password");
+        }
         let turns = Turns::new(services.storage.clone(), runtime, crate::plans::TURN_HOOKS);
         Self {
             storage: services.storage,
@@ -200,12 +206,19 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/spaces/{space_id}/events",
             get(threads::events_handler),
         )
+        .route("/api/v1/auth/sign-out", post(security::sign_out_handler))
+        .route(
+            "/api/v1/auth/password",
+            post(security::change_password_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             security::require_login,
         ))
-        // Pairing is how a browser logs in, so it comes after the login check.
-        .route("/api/v1/auth/pair", post(security::pair_handler))
+        // These are how a browser signs in, so they come after the login check.
+        .route("/api/v1/auth", get(security::auth_status_handler))
+        .route("/api/v1/auth/setup", post(security::setup_handler))
+        .route("/api/v1/auth/sign-in", post(security::sign_in_handler))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             security::check_request_source,

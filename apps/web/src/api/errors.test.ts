@@ -60,7 +60,7 @@ describe('API error mapping', () => {
   it('maps error codes with sensible defaults', () => {
     const unauthorized = mapApiErrorCode('unauthorized')
     expect(unauthorized.title).toBe('Authentication required')
-    expect(unauthorized.repair).toContain('pairing code')
+    expect(unauthorized.repair).toContain('password')
 
     const forbidden = mapApiErrorCode('forbidden_origin')
     expect(forbidden.title).toBe('Request origin blocked')
