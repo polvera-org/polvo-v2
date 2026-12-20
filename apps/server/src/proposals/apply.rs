@@ -10,7 +10,7 @@ use crate::spaces::schema::{AgentYaml, load_and_validate_space, sha256_hex};
 use crate::storage::Storage;
 use crate::types::{EventEnvelope, ProposalRecord, ProposalState};
 
-use super::classify::{DestinationKind, classify_agent_destination, reject_symlink};
+use super::identity::{DestinationKind, classify_agent_destination, reject_symlink};
 
 #[derive(Debug)]
 pub enum ApplyError {

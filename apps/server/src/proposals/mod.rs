@@ -4,7 +4,7 @@
 //! Identity (`SOUL.md`, `agent.yaml`) edits become proposals until the owner applies them.
 
 mod apply;
-mod classify;
+mod identity;
 mod create;
 mod diff;
 mod memory;
@@ -18,7 +18,7 @@ pub use apply::{
     ApplyError, apply_error_message, apply_proposal, record_proposal_resolved, reject_proposal,
     steer_proposal,
 };
-pub use classify::{
+pub use identity::{
     ClassifiedDestination, ClassifyError, DestinationKind, classify_agent_destination,
     reject_symlink, reject_unsafe_bytes,
 };

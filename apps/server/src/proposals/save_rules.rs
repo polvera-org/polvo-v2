@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 
-use super::classify::reject_unsafe_bytes;
+use super::identity::reject_unsafe_bytes;
 use super::create::{
     ProposeFileInput, ProposeIdentityRequest, create_identity_proposal_ex, record_proposal_created,
 };

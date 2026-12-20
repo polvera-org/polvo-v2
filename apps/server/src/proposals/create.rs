@@ -7,7 +7,7 @@ use crate::spaces::schema::{AgentYaml, sha256_hex};
 use crate::storage::Storage;
 use crate::types::{NewProposal, NewProposalFile, ProposalRecord, ProposalState};
 
-use super::classify::{
+use super::identity::{
     DestinationKind, classify_agent_destination, reject_symlink, reject_unsafe_bytes,
 };
 use super::diff::unified_diff;
