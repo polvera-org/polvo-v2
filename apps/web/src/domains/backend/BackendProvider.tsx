@@ -1,6 +1,6 @@
 import { createContext, useEffect } from 'react'
 import type { ReactNode } from 'react'
-import { listenToSpace, openSpaceStream } from '../../api'
+import { listenToSpace, openSpaceStream, probeBackend } from '../../api'
 import type {
   HealthResponse,
   MappedApiError,
@@ -67,7 +67,13 @@ export function BackendProvider({ children }: { children: ReactNode }) {
     if (!spaceId) return
     let lost = false
     const unlisten = listenToSpace(spaceId, {
-      lost: () => (lost = true),
+      // A stream also ends when its session ends: then show the sign-in screen.
+      lost: () => {
+        lost = true
+        void probeBackend().then((probe) => {
+          if (probe.state === 'unauthed') void refresh()
+        })
+      },
       open: () => {
         if (lost) void refresh()
         lost = false
