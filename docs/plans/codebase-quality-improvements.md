@@ -171,20 +171,22 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 
 **Accept:** `git grep -niE 'phase[ _-]?[0-9]' -- apps scripts contracts .github` is empty; `cargo test -p polvo` and `npm run test:e2e` pass; schema snapshot test passes against an upgraded DB.
 
-### Step 2 · One storage interface (F4) — M
+### Step 2 · One storage interface (F4) — M — done
 
-- [ ] Delete the forwarding methods in `storage/mod.rs` and the `.store()` calls. Callers use the store directly. Keep the trait only if a second implementation exists.
-- [ ] Move record types out of `storage::sqlite::*`, and replace tuple results with named structs.
-- [ ] Move `set_min_cursor_for_test` off the production interface.
+- [x] Delete the forwarding methods in `storage/mod.rs` and the `.store()` calls. Callers use the store directly. The traits are gone too: SQLite was the only implementation.
+- [x] Move record types out of `storage::sqlite::*`, and replace tuple results with named structs.
+- [x] Delete `set_min_cursor_for_test`. The test that used it writes to its own database file.
 
 **Accept:** one way to call storage; nothing outside `storage/` and `main.rs` names `sqlite`.
 
-### Step 3 · One-way dependencies (F2, F3) — M
+### Step 3 · One-way dependencies (F2, F3) — M — done
 
-- [ ] Move `spawn_runtime_turn` from `spaces` to `turns`. Plans get the end of a run through one callback passed in from `main`.
-- [ ] Delete `plans/runtime_slot.rs`. Pass what it held through constructors.
-- [ ] Move `normalize_harness` out of `runtime::acp`, so `spaces` does not import `runtime`.
-- [ ] Add the dependency check to `scripts/check.sh`.
+- [x] Move `spawn_runtime_turn` from `spaces` to `turns`. Plans get the end of a run through a callback passed in from `main`. A second callback lets an agent's plan tools reach plans, because the runtime sits below them.
+- [x] Delete `plans/runtime_slot.rs`. Pass what it held through constructors.
+- [x] Move `normalize_harness` out of `runtime::acp`, so `spaces` does not import `runtime`.
+- [x] Add the dependency check to `scripts/check.sh`. It uses `proposals → wiki → spaces`, because `wiki` already uses `spaces`.
+
+Two statics stay: the lock per space folder and the lock per git repo. They are keyed by path, so two servers on the same folder still share a lock.
 
 **Accept:** no cycles and no process globals; two servers can run in one test process.
 
