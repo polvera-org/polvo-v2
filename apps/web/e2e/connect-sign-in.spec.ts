@@ -1,0 +1,73 @@
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { SIZES, shots, signIn, startPolvo, type Polvo } from './polvo'
+
+test.use({ viewport: SIZES.desktop })
+
+// `docker` here is the fake of the server tests: a three-second install, then a login that prints its page.
+const FAKE_DOCKER = resolve('apps/server/tests/fixtures/fake_docker.sh')
+const PAGE = 'https://claude.example/login'
+
+test.describe('connecting Claude Code', () => {
+  let polvo: Polvo
+  let bin: string
+  const path = process.env.PATH
+
+  test.beforeEach(() => {
+    bin = mkdtempSync(join(tmpdir(), 'polvo-e2e-bin-'))
+    symlinkSync(FAKE_DOCKER, join(bin, 'docker'))
+    process.env.PATH = `${bin}:${path}`
+  })
+
+  test.afterEach(async () => {
+    process.env.PATH = path
+    await polvo?.stop()
+    rmSync(bin, { recursive: true, force: true })
+  })
+
+  test('the main button follows each step to the sign-in link, and Save sends a pasted code', async ({ page, context }) => {
+    polvo = await startPolvo(4211, 20)
+    await context.route(`${PAGE}**`, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Sign in</h1>' }))
+    await signIn(page, polvo)
+    await page.getByRole('button', { name: 'Create space' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.locator('[data-provider="claude"]').click()
+    const sheet = page.getByRole('dialog', { name: 'Set up Claude Code' })
+    const save = sheet.getByRole('button', { name: 'Save' })
+    await expect(save).toBeDisabled()
+    await shots(page, 'connect-00-start')
+
+    // A failed install says why, and Sign in starts again.
+    writeFileSync(join(polvo.dataDir, 'fail-install'), '')
+    await sheet.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(sheet.getByRole('button', { name: 'Installing Claude Code…' })).toBeDisabled()
+    await shots(page, 'connect-01-installing')
+    await expect(sheet.getByRole('alert')).toContainText('could not resolve host', { timeout: 10_000 })
+    await shots(page, 'connect-02-failed')
+
+    rmSync(join(polvo.dataDir, 'fail-install'))
+    await sheet.getByRole('button', { name: 'Sign in again' }).click()
+    await expect(sheet.getByRole('button', { name: 'Getting the sign-in link…' })).toBeDisabled({ timeout: 10_000 })
+    await shots(page, 'connect-03-starting')
+    const link = sheet.getByRole('link', { name: 'Open sign-in link' })
+    await expect(link).toHaveAttribute('href', PAGE, { timeout: 10_000 })
+    await shots(page, 'connect-04-link')
+
+    const popup = page.waitForEvent('popup')
+    await link.click()
+    await (await popup).waitForURL(PAGE)
+    await page.bringToFront()
+    await expect(sheet.getByRole('button', { name: 'Waiting for you to finish signing in…' })).toBeDisabled()
+    await shots(page, 'connect-05-waiting')
+
+    await sheet.getByRole('textbox', { name: 'Authorization code' }).fill('a-code')
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect(sheet.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    await shots(page, 'connect-06-saving')
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toHaveCount(0)
+  })
+})

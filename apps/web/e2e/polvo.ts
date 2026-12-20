@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, type Page } from '@playwright/test'
@@ -73,4 +73,27 @@ export async function skipOnboarding(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Skip for now' }).click()
   await page.getByRole('button', { name: 'Skip and finish' }).click()
+}
+
+// POLVO_E2E_SHOTS=<folder> keeps a picture of every step in light and dark, at 800x600 and at a phone width.
+const SHOT_DIR = process.env.POLVO_E2E_SHOTS
+export const SIZES = { desktop: { width: 800, height: 600 }, phone: { width: 390, height: 844 } }
+
+export async function shots(page: Page, name: string) {
+  if (!SHOT_DIR) return
+  mkdirSync(SHOT_DIR, { recursive: true })
+  // Logos and the editor load late; the mouse stays off the cards.
+  await page.waitForLoadState('networkidle')
+  await page.mouse.move(0, 0)
+  const size = page.viewportSize()!
+  const before = await page.evaluate(() => document.documentElement.dataset.theme)
+  for (const [label, viewport] of Object.entries(SIZES)) {
+    await page.setViewportSize(viewport)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
+      await page.screenshot({ path: join(SHOT_DIR, `${name}-${label}-${theme}.png`) })
+    }
+  }
+  await page.evaluate((value) => (document.documentElement.dataset.theme = value), before)
+  await page.setViewportSize(size)
 }

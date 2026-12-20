@@ -36,6 +36,7 @@ const types: Record<string, string> = {
   'event.tool.started.json': 'EventEnvelope<ToolStartedData>',
   'file.read.json': 'FileReadResponse',
   'folders.list.json': 'FolderListResponse',
+  'oauth.session.json': '{ v: number; session: OAuthSession }',
   'send-ack.json': 'SendAck',
   'send.json': 'SendCommand',
   'snapshot.json': 'ThreadSnapshot',

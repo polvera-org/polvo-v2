@@ -1,30 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
-import { PASSWORD, startPolvo, type Polvo } from './polvo'
-
-// POLVO_E2E_SHOTS=<folder> keeps a picture of every step in light and dark, at 800x600 and at a phone width.
-const SHOT_DIR = process.env.POLVO_E2E_SHOTS
-const SIZES = { desktop: { width: 800, height: 600 }, phone: { width: 390, height: 844 } }
-
-async function shots(page: Page, name: string) {
-  if (!SHOT_DIR) return
-  mkdirSync(SHOT_DIR, { recursive: true })
-  // Logos and the editor load late; the mouse stays off the cards.
-  await page.waitForLoadState('networkidle')
-  await page.mouse.move(0, 0)
-  const size = page.viewportSize()!
-  const before = await page.evaluate(() => document.documentElement.dataset.theme)
-  for (const [label, viewport] of Object.entries(SIZES)) {
-    await page.setViewportSize(viewport)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
-      await page.screenshot({ path: join(SHOT_DIR, `${name}-${label}-${theme}.png`) })
-    }
-  }
-  await page.evaluate((value) => (document.documentElement.dataset.theme = value), before)
-  await page.setViewportSize(size)
-}
+import { expect, test } from '@playwright/test'
+import { PASSWORD, SIZES, shots, startPolvo, type Polvo } from './polvo'
 
 test.use({ viewport: SIZES.desktop })
 

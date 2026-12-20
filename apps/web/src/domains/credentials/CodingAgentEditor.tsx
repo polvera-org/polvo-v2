@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ProviderAccountInfo } from '../../api'
-import { Sheet } from '../../shared/Preferences'
+import { Actions, Sheet } from '../../shared/Preferences'
 import { codingAgent } from './providers'
 import { OauthFields } from './OauthFields'
 import { useOauth } from './useOauth'
@@ -35,7 +35,12 @@ export function CodingAgentEditor({
   }, [oauth.session?.status, refresh, close])
   return (
     <Sheet title={existing ? `Manage ${meta?.label ?? provider}` : `Set up ${meta?.label ?? provider}`} close={close}>
-      <form onSubmit={(event) => event.preventDefault()}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void oauth.submit()
+        }}
+      >
         <Field label="Account name">
           <Input required value={alias} onChange={(event) => setAlias(event.target.value)} />
         </Field>
@@ -49,9 +54,7 @@ export function CodingAgentEditor({
             Remove account
           </Button>
         )}
-        <footer className="pref-actions">
-          <Button variant="quiet" onClick={close}>Close</Button>
-        </footer>
+        <Actions label={oauth.confirming ? 'Saving…' : 'Save'} disabled={!oauth.canSubmit} cancel={close} />
       </form>
     </Sheet>
   )

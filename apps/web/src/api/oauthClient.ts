@@ -6,6 +6,8 @@ export interface OAuthSession {
   url?: string
   status: 'pending' | 'succeeded' | 'failed' | string
   needs_code: boolean
+  /** While pending: installing Claude Code and Antigravity, getting the page, or waiting at `url`. */
+  step: 'installing' | 'starting' | 'waiting'
   error?: string
 }
 
