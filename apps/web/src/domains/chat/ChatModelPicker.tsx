@@ -8,7 +8,7 @@ import { BackendContext } from './BackendProvider'
 export function ChatModelPicker({ agent, spaceId }: { agent: Agent; spaceId: string }) {
   const live = useContext(BackendContext)
   const { accounts, defaultModel } = useContext(ModelContext)
-  const value = selectionForAgent(agent, accounts, defaultModel, true)
+  const value = selectionForAgent(agent, defaultModel)
   return (
     <div className="pv-content-model">
       <ModelPicker

@@ -1,5 +1,5 @@
 import { useContext, useEffect } from 'react'
-import type { Agent, Doc, SaveFile } from '../../shared/model'
+import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { BackendContext } from './ChatPane'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
@@ -8,7 +8,7 @@ import { useFileViewState } from './useFileViewState'
 import { FileViewHeaderTools } from './FileViewHeaderTools'
 import { FileConflictBanner } from './FileConflictBanner'
 
-export function FileViewForm({
+export function FileView({
   doc,
   save,
   header,
@@ -16,18 +16,14 @@ export function FileViewForm({
   docs,
   open,
   loadFile,
-  onReloadFile,
+  reloadFile,
   createFile,
-}: Pick<ContentProps, 'agents' | 'docs' | 'open' | 'save' | 'header' | 'createFile'> & {
-  doc: Doc
-  loadFile?: (path: string) => Promise<void>
-  onReloadFile?: (path: string) => Promise<void>
-}) {
+}: Omit<ContentProps, 'item' | 'paneKey' | 'previewPlan'> & { doc: Doc }) {
   const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
-  const view = useFileViewState(doc, save as SaveFile)
+  const view = useFileViewState(doc, save)
   useEffect(() => {
-    if (liveSpaceId && (doc.loaded === false || !doc.revision)) void loadFile?.(doc.path)
+    if (liveSpaceId && (doc.loaded === false || !doc.revision)) void loadFile(doc.path)
   }, [doc.loaded, doc.path, doc.revision, liveSpaceId, loadFile])
   return (
     <section
@@ -58,7 +54,7 @@ export function FileViewForm({
           comparing={view.comparing}
           onCompare={() => view.setComparing(!view.comparing)}
           onReload={() => {
-            void Promise.resolve(onReloadFile?.(doc.path)).then(() => view.acceptReload())
+            void reloadFile(doc.path).then(() => view.acceptReload())
           }}
         />
       )}

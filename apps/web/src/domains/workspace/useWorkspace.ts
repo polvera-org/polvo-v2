@@ -1,8 +1,8 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { SpacePrefix, useStored, type Agent, type Doc, type Item } from '../../shared/model'
-import { type Chat } from '../../shared/chats'
+import { SpacePrefix, useStored, type Agent, type Doc, type Item, type Chat } from '../../shared/model'
 import { type Mode, type Edge, focused, current, open, restore } from './tree'
+import type { WorkspaceProps } from './Workspace'
 import { useWorkspacePaneLayout } from './WorkspacePaneLayout'
 import { workspaceIcon, workspaceLabel } from './workspaceItemUi'
 import { useWorkspaceDnD } from './useWorkspaceDnD'
@@ -16,25 +16,6 @@ import {
   useWorkspacePersistence,
   useWorkspaceTabScroll,
 } from './useWorkspaceEffects'
-
-type WorkspaceProps = {
-  chats: Chat[]
-  compact: boolean
-  agents: Agent[]
-  docs: Doc[]
-  request: { item: Item; mode: Mode; seq: number } | null
-  search: () => void
-  browseFiles: () => void
-  leftEdge: ReactNode
-  rightEdge: ReactNode
-  renderItem: (
-    item: Item,
-    key: string,
-    header: (tools?: ReactNode) => ReactNode,
-    previewPlan: (path: string) => void,
-  ) => ReactNode
-  onFocus: (item: Item | null) => void
-}
 
 export function useWorkspace(props: WorkspaceProps) {
   const { chats, compact, agents, docs, request, renderItem, search, onFocus } = props

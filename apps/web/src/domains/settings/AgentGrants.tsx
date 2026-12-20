@@ -1,21 +1,21 @@
+import { useState } from 'react'
 import type { Agent, Doc, Open } from '../../shared/model'
-import { ServiceEditor, type Service } from '../credentials/Credentials'
-import { SkillEditor, type Skill } from '../skills/Skills'
 import { Grants } from '../../shared/Preferences'
+import { ConnectedServiceEditor } from '../credentials/ConnectedServiceEditor'
+import { useCredentials } from '../credentials/useCredentials'
+import { SkillEditor, type Skill } from '../skills/Skills'
 
-export function AgentEditorGrantsAndDialogs({
+/** The skills and service credentials that an agent may use. */
+export function AgentGrants({
   agent,
   agents,
   draft,
   patch,
   changed,
-  creating,
-  create,
+  spaceId,
   skills,
-  services,
   files,
   addSkill,
-  addService,
   open,
 }: {
   agent: Agent
@@ -23,15 +23,14 @@ export function AgentEditorGrantsAndDialogs({
   draft: Agent
   patch: (p: Partial<Agent>) => void
   changed: boolean
-  creating: 'skill' | 'credential' | undefined
-  create: (v: 'skill' | 'credential' | undefined) => void
+  spaceId: string
   skills: Skill[]
-  services: Service[]
   files: Doc[]
-  addSkill: (s: Skill) => void
-  addService: (s: Service) => void
+  addSkill: (skill: Skill) => void
   open: Open
 }) {
+  const [creating, create] = useState<'skill' | 'credential'>()
+  const { services, status, saveService } = useCredentials(spaceId)
   return (
     <>
       <Grants
@@ -44,11 +43,12 @@ export function AgentEditorGrantsAndDialogs({
       />
       <Grants
         kind="credential"
-        items={services.map((s) => ({ id: s.id, name: s.name, description: s.origin }))}
+        items={services.map((s) => ({ id: s.name, name: s.name, description: s.origin }))}
         ids={draft.credentials ?? []}
         change={(credentials) => patch({ credentials })}
         create={() => create('credential')}
       />
+      {status && <p role="status">{status}</p>}
       {creating === 'skill' && (
         <SkillEditor
           agents={agents}
@@ -64,12 +64,11 @@ export function AgentEditorGrantsAndDialogs({
         />
       )}
       {creating === 'credential' && (
-        <ServiceEditor
-          agents={agents}
-          assignTo={agent.id}
-          save={(s) => {
-            addService(s)
-            patch({ credentials: [...(draft.credentials ?? []), s.id] })
+        <ConnectedServiceEditor
+          save={async (input) => {
+            if (!(await saveService(input))) return
+            patch({ credentials: [...new Set([...(draft.credentials ?? []), input.alias])] })
+            create(undefined)
           }}
           close={() => create(undefined)}
         />

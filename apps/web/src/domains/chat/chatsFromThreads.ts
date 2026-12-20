@@ -1,6 +1,5 @@
 import type { ThreadInfo } from '../../api'
-import type { Chat } from '../../shared/chats'
-import type { Agent } from '../../shared/model'
+import type { Chat, Agent } from '../../shared/model'
 
 function portableAgentId(spaceId: string, agentId: string) {
   const prefix = `${spaceId}:`

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Actions, Sheet } from '../../shared/Preferences'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
 import { originFor } from './credentialsOrigin'
+import type { ServiceInput } from './useCredentials'
 import { ConnectedServiceAuthFields } from './ConnectedServiceAuthFields'
 import { schemeForAuth } from './serviceMap'
 
@@ -12,13 +13,7 @@ export function ConnectedServiceEditor({
   close,
 }: {
   initial?: Service
-  save: (input: {
-    alias: string
-    origin: string
-    scheme: 'bearer' | 'api_key_header' | 'basic'
-    header: string
-    secret: string
-  }) => Promise<void>
+  save: (input: ServiceInput) => Promise<void>
   remove?: (id: string) => Promise<void>
   close: () => void
 }) {

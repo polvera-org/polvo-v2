@@ -1,5 +1,4 @@
-import type { Chat } from '../../shared/chats'
-import type { Agent, Item, Open } from '../../shared/model'
+import type { Chat, Agent, Item, Open } from '../../shared/model'
 
 export type RosterProps = {
   agents: Agent[]

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { Item } from '../../shared/model'
-import { legacyMain, sessionKey } from '../../shared/chats'
 
 export type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
 export const maxPanes = 8
@@ -19,8 +18,7 @@ export const external = 'application/x-polvo-item',
 export const uid = () => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
 export const leaf = (item: Item, fresh = false): Leaf => {
   const id = (fresh ? 'new-' : '') + uid()
-  // Only the mock borrows a leaf ID for a fresh thread. Real thread IDs survive
-  // moving, replacing or closing the pane, independently of the running job.
+  // A fresh chat borrows its leaf ID as a thread ID.
   return { id, item: fresh && item.kind === 'chat' ? { ...item, thread: id } : item }
 }
 export const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
@@ -132,18 +130,8 @@ export function restore(items: Item[], storage: string): Layout {
         (t) => valid(t.root) && focused(t) && typeof t.group === 'string' && typeof t.title === 'string',
       )
     ) {
-      // Preserve earlier layouts whose pane ID doubled as a chat ID.
-      const prefix = storage.slice(0, -'polvo.workspace.v2'.length)
       for (const tab of saved.tabs)
-        for (const p of leaves(tab.root)) {
-          if (p.item.kind === 'chat' && !p.item.thread) {
-            p.item.thread =
-              p.id !== legacyMain(prefix, p.item.id) &&
-              localStorage.getItem(sessionKey(prefix, p.item.id, p.id))
-                ? p.id
-                : 'main'
-          }
-        }
+        for (const p of leaves(tab.root)) if (p.item.kind === 'chat') p.item.thread ??= 'main'
       return saved
     }
   } catch {

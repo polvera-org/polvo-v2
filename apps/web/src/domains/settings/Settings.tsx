@@ -1,40 +1,131 @@
-import type { Agent, Doc, Open } from '../../shared/model'
-import type { Account, Selection } from '../credentials/Models'
-import type { Service } from '../credentials/Credentials'
-import type { Membership } from '../../shared/agentSpaces'
-import { SettingsContent } from './SettingsContent'
+import { useMemo } from 'react'
+import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon } from '@phosphor-icons/react'
+import type { Agent, Doc, Membership, Open, SaveFile } from '../../shared/model'
+import { CredentialsPanel } from '../credentials/CredentialsPanel'
+import type { Selection } from '../credentials/Models'
+import { saveSkillFiles } from '../skills/saveSkillFiles'
+import { listSkills, Skills, type Skill } from '../skills/Skills'
+import { AgentEditor } from './AgentEditor'
+import { AgentPicker } from './AgentPicker'
+import { AppearanceSettings } from './AppearanceSettings'
+import { SpaceSettings } from './SpaceSettings'
+import './settings.css'
 
 export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance'] as const
 export type Section = (typeof sections)[number]
 export type Theme = 'light' | 'dark' | 'system'
 
+const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon]
+
 export type SettingsProps = {
   agents: Agent[]
-  update: (a: Agent, access?: string[]) => void | Promise<void>
-  memberships: (a: Agent) => Membership[]
+  update: (agent: Agent, access?: string[]) => Promise<void>
+  memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void
   space: string
-  rename: (v: string) => void
+  rename: (name: string) => void
   theme: Theme
-  changeTheme: (v: Theme) => void
+  changeTheme: (theme: Theme) => void
   section: Section
-  choose: (v: Section) => void
+  choose: (section: Section) => void
   create: () => void
   selected: string
-  select: (v: string) => void
+  select: (id: string) => void
   current: string
   files: Doc[]
-  setFiles: (f: Doc[]) => void
-  save?: (path: string, text: string) => unknown
-  createFile?: (path: string, text?: string) => Promise<unknown>
+  setFiles: (files: Doc[]) => void
+  save: SaveFile
+  createFile: (path: string, text?: string) => Promise<unknown>
   open: Open
-  setAccounts: (a: Account[]) => void
-  services: Service[]
-  setServices: (s: Service[]) => void
-  setDefaultModel: (s: Selection) => void
+  setDefaultModel: (selection: Selection) => void
 }
 
 export function Settings(props: SettingsProps) {
-  return <SettingsContent {...props} />
+  const { agents, update, section, choose, current, files, open } = props
+  const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
+  const skills = useMemo(() => listSkills(files), [files])
+  const saveSkill = (skill: Skill, agentIds?: string[]) => {
+    void saveSkillFiles(skill, props)
+    if (!agentIds) return
+    for (const a of agents) {
+      const before = a.skills ?? []
+      const assigned = agentIds.includes(a.id)
+      if (assigned !== before.includes(skill.id))
+        void update({ ...a, skills: assigned ? [...before, skill.id] : before.filter((id) => id !== skill.id) })
+    }
+  }
+  return (
+    <div className="settings">
+      <nav aria-label="Settings sections">
+        {sections.map((s, i) => {
+          const Icon = icons[i]
+          return (
+            <button
+              key={s}
+              className={section === s ? 'chosen' : ''}
+              aria-current={section === s ? 'page' : undefined}
+              onClick={() => choose(s)}
+            >
+              <Icon size={19} />
+              {s}
+            </button>
+          )
+        })}
+      </nav>
+      <div className="prefs-scroll" key={section}>
+        <div className="prefs">
+          <div className="pref-heading settings-title">
+            <h1>{section}</h1>
+            {section === 'Agents' && agent.id !== agents[0].id && (
+              <button
+                className="quiet"
+                title={`Make ${agent.name} the main agent instead of ${agents[0].name}`}
+                onClick={() => props.makeMain(agent.id)}
+              >
+                <CrownSimpleIcon size={16} />
+                Set as main
+              </button>
+            )}
+          </div>
+          {section === 'Space' && (
+            <SpaceSettings
+              spaceId={current}
+              space={props.space}
+              rename={props.rename}
+              agents={agents}
+              update={update}
+              setDefaultModel={props.setDefaultModel}
+            />
+          )}
+          {section === 'Agents' && (
+            <>
+              <AgentPicker agents={agents} selected={agent.id} select={props.select} create={props.create} />
+              <AgentEditor
+                key={agent.id}
+                agent={agent}
+                agents={agents}
+                deleteAgent={props.deleteAgent}
+                current={current}
+                spaces={props.memberships(agent)}
+                update={update}
+                open={open}
+                skills={skills}
+                files={files}
+                addSkill={saveSkill}
+                choose={choose}
+              />
+            </>
+          )}
+          {section === 'Skills' && (
+            <Skills agents={agents} skills={skills} files={files} saveSkill={saveSkill} open={open} />
+          )}
+          {section === 'Credentials' && <CredentialsPanel spaceId={current} agents={agents} />}
+          {section === 'Appearance' && (
+            <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }

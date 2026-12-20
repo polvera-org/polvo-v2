@@ -1,39 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { listProviderAccounts } from '../../api'
 import type { Account } from './Models'
 import { accountsFromProviders } from './modelAccounts'
 import { ACCOUNTS_CHANGED } from './modelCatalog'
 
-export function useModelAccounts(enabled: boolean) {
+export function useModelAccounts() {
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [ready, setReady] = useState(!enabled)
-  const refresh = useCallback(async () => {
-    if (!enabled) {
-      setAccounts([])
-      setReady(true)
-      return
-    }
-    try {
-      const res = await listProviderAccounts()
-      setAccounts(accountsFromProviders(res.accounts))
-    } catch {
-      setAccounts([])
-    } finally {
-      setReady(true)
-    }
-  }, [enabled])
-
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    void refresh()
-    if (!enabled) return
-    const onChange = () => void refresh()
-    window.addEventListener(ACCOUNTS_CHANGED, onChange)
-    window.addEventListener('focus', onChange)
+    const load = () =>
+      void listProviderAccounts()
+        .then((res) => setAccounts(accountsFromProviders(res.accounts)))
+        .catch(() => setAccounts([]))
+        .finally(() => setReady(true))
+    load()
+    window.addEventListener(ACCOUNTS_CHANGED, load)
+    window.addEventListener('focus', load)
     return () => {
-      window.removeEventListener(ACCOUNTS_CHANGED, onChange)
-      window.removeEventListener('focus', onChange)
+      window.removeEventListener(ACCOUNTS_CHANGED, load)
+      window.removeEventListener('focus', load)
     }
-  }, [enabled, refresh])
-
+  }, [])
   return { accounts, ready }
 }

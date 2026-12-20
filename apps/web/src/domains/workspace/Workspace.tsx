@@ -1,19 +1,20 @@
 import { DotsThreeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import { type Agent, type Doc, type Item } from '../../shared/model'
-import { type Chat } from '../../shared/chats'
+import { type Agent, type Doc, type Item, type Chat } from '../../shared/model'
 import './workspace.css'
 import { type Mode } from './tree'
 import { EmptyWorkspace } from './WorkspaceEmpty'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { useWorkspace } from './useWorkspace'
 
-type Props = {
+export type WorkspaceRequest = { item: Item; mode: Mode; seq: number }
+
+export type WorkspaceProps = {
   chats: Chat[]
   compact: boolean
   agents: Agent[]
   docs: Doc[]
-  request: { item: Item; mode: Mode; seq: number } | null
+  request: WorkspaceRequest | null
   search: () => void
   browseFiles: () => void
   leftEdge: ReactNode
@@ -27,7 +28,7 @@ type Props = {
   onFocus: (item: Item | null) => void
 }
 
-export function Workspace(props: Props) {
+export function Workspace(props: WorkspaceProps) {
   const w = useWorkspace(props)
   return (
     <div

@@ -1,7 +1,6 @@
 import { GraphIcon, FileTextIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
-import type { Agent, Item } from '../../shared/model'
-import type { Chat } from '../../shared/chats'
+import type { Agent, Item, Chat } from '../../shared/model'
 
 export function workspaceAgent(agents: Agent[], i: Item) {
   return i.kind === 'chat' ? agents.find((a) => a.id === i.id) : undefined

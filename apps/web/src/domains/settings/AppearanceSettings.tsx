@@ -1,7 +1,7 @@
 import { CheckIcon, MoonIcon, MonitorIcon, SunIcon } from '@phosphor-icons/react'
 import type { Theme } from './Settings'
 
-export function SettingsAppearanceSection({ theme, changeTheme }: { theme: Theme; changeTheme: (v: Theme) => void }) {
+export function AppearanceSettings({ theme, changeTheme }: { theme: Theme; changeTheme: (v: Theme) => void }) {
   return (
     <>
       <p>Choose how Polvo looks on this device.</p>

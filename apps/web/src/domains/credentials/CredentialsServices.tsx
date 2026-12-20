@@ -1,7 +1,7 @@
 import { KeyIcon, PlusIcon, CaretRightIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
 
 export function CredentialsServices({
   agents,
@@ -32,7 +32,7 @@ export function CredentialsServices({
             <strong>{s.name}</strong>
             <small>{s.origin}</small>
           </span>
-          <Faces agents={agents.filter((a) => a.credentials?.includes(s.id))} />
+          <Faces agents={agents.filter((a) => a.credentials?.includes(s.name))} />
           <CaretRightIcon />
         </button>
       ))}

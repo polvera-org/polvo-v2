@@ -1,7 +1,6 @@
 import { useRef, type Dispatch, type SetStateAction } from 'react'
 import type { DragEvent } from 'react'
-import type { Item } from '../../shared/model'
-import type { Chat } from '../../shared/chats'
+import type { Item, Chat } from '../../shared/model'
 import {
   type Tab,
   type Edge,

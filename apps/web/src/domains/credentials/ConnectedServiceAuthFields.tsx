@@ -1,5 +1,5 @@
 import { SearchSelect } from '../../shared/SearchSelect'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
 import { SecretField } from './SecretField'
 
 export function ConnectedServiceAuthFields({

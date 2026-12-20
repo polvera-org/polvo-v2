@@ -20,17 +20,15 @@ describe('model catalog', () => {
   it('keeps Claude models on the Claude harness', () => {
     expect(accountMatchesHarness('Claude', 'claude')).toBe(true)
     expect(accountMatchesHarness('SubQ', 'claude')).toBe(false)
-    expect(catalog('Claude', true).map((item) => item.id)).toContain('claude-sonnet-5-5')
-    expect(labelForModel('claude-sonnet-5-5', true)).toBe('Claude Sonnet 5.5')
+    expect(catalog('Claude').map((item) => item.id)).toContain('claude-sonnet-5-5')
+    expect(labelForModel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
   })
 
   it('keeps the saved agent model instead of forcing a harness default', () => {
     expect(
       selectionForAgent(
         { harness: 'claude', account: 'claude', model: 'claude-opus-5-5', useDefault: false },
-        accounts,
         { model: 'subq-savant-latest' },
-        true,
       ),
     ).toEqual({ account: 'claude', model: 'claude-opus-5-5', useDefault: false })
   })

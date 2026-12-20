@@ -1,7 +1,6 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
-import type { Chat } from '../../shared/chats'
-import type { Agent, Item, Open } from '../../shared/model'
+import type { Chat, Agent, Item, Open } from '../../shared/model'
 import { AgentMenu, Status, draggable, statusLabels } from './sidebarShared'
 import { RosterChatList } from './RosterChatList'
 

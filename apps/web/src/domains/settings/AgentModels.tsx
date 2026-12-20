@@ -12,7 +12,7 @@ import type { Section } from './Settings'
 
 type Fallback = NonNullable<Agent['fallbacks']>[number]
 
-export function AgentEditorModelSection({
+export function AgentModels({
   agent,
   draft,
   patch,
@@ -25,9 +25,8 @@ export function AgentEditorModelSection({
   changed: boolean
   choose: (v: Section) => void
 }) {
-  const { accounts, defaultModel, live } = useContext(ModelContext)
-  const isLive = !!live
-  const selection = selectionForAgent(draft, accounts, defaultModel, isLive)
+  const { accounts, defaultModel } = useContext(ModelContext)
+  const selection = selectionForAgent(draft, defaultModel)
   const fallbacks = draft.fallbacks ?? []
   const applyPrimary = (next: typeof selection) => {
     const account = accounts.find((item) => item.id === next.account)
@@ -75,7 +74,7 @@ export function AgentEditorModelSection({
           type="button"
           className="pref-link"
           onClick={() =>
-            patch({ fallbacks: [...fallbacks, nextFallback(accounts, selection, fallbacks, isLive)] })
+            patch({ fallbacks: [...fallbacks, nextFallback(accounts, selection, fallbacks)] })
           }
         >
           + add a fallback model
@@ -123,14 +122,13 @@ function nextFallback(
   accounts: Account[],
   primary: { account?: string; model: string },
   fallbacks: Fallback[],
-  live: boolean,
 ): Fallback {
   const used = new Set([
     `${primary.account ?? ''}:${primary.model}`,
     ...fallbacks.map((item) => `${item.account ?? ''}:${item.model}`),
   ])
   for (const account of accounts) {
-    for (const model of catalog(account.provider, live)) {
+    for (const model of catalog(account.provider)) {
       if (!used.has(`${account.id}:${model.id}`)) {
         return { model: model.id, account: account.id, harness: harnessForAccount(account) }
       }

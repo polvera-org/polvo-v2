@@ -1,7 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import { SearchSelect, type Choice } from '../../shared/SearchSelect'
 import { WarningIcon } from '@phosphor-icons/react'
-import { models, type Agent } from '../../shared/model'
 import { Actions, Sheet } from '../../shared/Preferences'
 import {
   accountMatchesHarness,
@@ -10,9 +9,15 @@ import {
   normalizeHarness,
 } from './modelCatalog'
 
-export const logins = ['ChatGPT', 'Claude', 'Google'] as const
-export const apiProviders = ['OpenCode Go', 'SubQ', 'OpenRouter', 'OpenAI', 'Anthropic'] as const
-export type Provider = (typeof logins)[number] | (typeof apiProviders)[number]
+export type Provider =
+  | 'ChatGPT'
+  | 'Claude'
+  | 'Google'
+  | 'OpenCode Go'
+  | 'SubQ'
+  | 'OpenRouter'
+  | 'OpenAI'
+  | 'Anthropic'
 export type Account = {
   id: string
   name: string
@@ -22,12 +27,10 @@ export type Account = {
   billingSpace: string
 }
 export type Selection = { account?: string; model: string; useDefault?: boolean }
-export const baseModel: Selection = { model: models[0], account: 'crab' }
-export const ModelContext = createContext<{ accounts: Account[]; defaultModel: Selection; live?: boolean }>({
+export const ModelContext = createContext<{ accounts: Account[]; defaultModel: Selection }>({
   accounts: [],
-  defaultModel: baseModel,
+  defaultModel: { model: '' },
 })
-export const subscription = (provider: Provider) => logins.some((p) => p === provider)
 export function harness(provider?: Provider) {
   switch (provider) {
     case 'ChatGPT':
@@ -49,27 +52,16 @@ export function sessionMode(s: Selection, accounts: Account[]) {
       ? 'Disconnected account'
       : 'Crab'
 }
-export function resolveAgent(a: Agent, defaultModel: Selection) {
-  return a.useDefault ? { ...a, ...defaultModel, useDefault: true } : a
-}
 
-function modelRoutes(accounts: Account[], live: boolean, agentHarness?: string) {
+function modelRoutes(accounts: Account[], agentHarness?: string) {
   const kind = agentHarness ? normalizeHarness(agentHarness) : undefined
-  const routes = accounts
+  return accounts
     .filter((account) => !kind || accountMatchesHarness(account.provider, kind))
     .map((account) => ({
       id: account.id,
       title: `${harness(account.provider)} · ${account.provider} · ${account.name}`,
-      models: catalog(account.provider, live),
+      models: catalog(account.provider),
     }))
-  if (!live && (!kind || kind === 'crab')) {
-    routes.unshift({
-      id: 'crab',
-      title: 'Crab · Demo',
-      models: models.map((id) => ({ id, label: id })),
-    })
-  }
-  return routes
 }
 
 export function ModelPicker({
@@ -89,13 +81,9 @@ export function ModelPicker({
   agentHarness?: string
   label?: string
 }) {
-  const { accounts, defaultModel, live } = useContext(ModelContext)
+  const { accounts, defaultModel } = useContext(ModelContext)
   const [pending, setPending] = useState<Selection>()
-  const routes = modelRoutes(
-    accounts,
-    !!live,
-    agentHarness ?? (scope === 'space' ? 'crab' : undefined),
-  )
+  const routes = modelRoutes(accounts, agentHarness ?? (scope === 'space' ? 'crab' : undefined))
   const choices = routes.flatMap((route) =>
     route.models.map((model) => ({ account: route.id, model: model.id, useDefault: false })),
   )
@@ -113,13 +101,13 @@ export function ModelPicker({
   if (missing && !(allowDefault && value.useDefault))
     options.unshift({
       value: routeId(value),
-      label: `${labelForModel(value.model, !!live)} · Disconnected`,
+      label: `${labelForModel(value.model)} · Disconnected`,
       disabled: true,
     })
   if (allowDefault)
     options.unshift({
       value: 'default',
-      label: `Use space default · ${labelForModel(defaultModel.model, !!live)} · ${describe(defaultModel)}`,
+      label: `Use space default · ${labelForModel(defaultModel.model)} · ${describe(defaultModel)}`,
       disabled: describe(defaultModel) === 'Disconnected account',
     })
   const choose = (id: string) => {
@@ -149,7 +137,6 @@ export function ModelPicker({
           from={describe(value)}
           to={describe(pending)}
           owner={owner}
-          live={!!live}
           cancel={() => setPending(undefined)}
           confirm={() => {
             change(pending, true)
@@ -165,14 +152,12 @@ function SwitchHarnessSheet({
   from,
   to,
   owner,
-  live,
   cancel,
   confirm,
 }: {
   from: string
   to: string
   owner: string
-  live: boolean
   cancel: () => void
   confirm: () => void
 }) {
@@ -190,7 +175,6 @@ function SwitchHarnessSheet({
           Your visible chat history stays intact. On the next message, Polvo will try to transfer the full
           conversation, compressing it to fit the new harness. Details may be lost.
         </p>
-        {!live && <p>This mockup simulates the switch. No messages are sent.</p>}
         <Actions label="Switch harness" cancel={cancel} onSave={confirm} />
       </div>
     </Sheet>

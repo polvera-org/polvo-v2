@@ -18,8 +18,7 @@ import {
   PencilSimpleIcon,
 } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
-import type { Chat } from '../../shared/chats'
-import { useStored, type Agent, type Doc, type Item, type Open } from '../../shared/model'
+import { type Chat, useStored, type Agent, type Doc, type Item, type Open } from '../../shared/model'
 import { BackendContext } from '../chat/ChatPane'
 import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 
