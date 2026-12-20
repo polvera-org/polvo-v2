@@ -485,7 +485,15 @@ fn contract_v1_examples_deserialize() {
     let _: SendAck = serde_json::from_str(&read_json("send-ack.json")).unwrap();
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
-    let _: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
+    let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
+
+    // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.
+    let synced: EventEnvelope =
+        serde_json::from_str(&read_json("event.agent_files.synced.json")).unwrap();
+    let mut written = serde_json::to_value(&snapshot.file_syncs[0]).unwrap();
+    let run_id = written.as_object_mut().unwrap().remove("run_id");
+    assert_eq!(run_id, synced.run_id.map(Value::from));
+    assert_eq!(written, synced.data);
 
     for ev_file in [
         "event.run.queued.json",
@@ -497,6 +505,7 @@ fn contract_v1_examples_deserialize() {
         "event.tool.finished.json",
         "event.run.usage.json",
         "event.run.finished.json",
+        "event.agent_files.synced.json",
         "event.stream.reset.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();
