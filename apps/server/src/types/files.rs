@@ -104,3 +104,20 @@ pub struct WikiLinksResponse {
 // ---------------------------------------------------------------------------
 // Types for provider accounts, service credentials, space Git auth, usage
 // ---------------------------------------------------------------------------
+
+/// One folder in a listing of `GET /api/v1/folders`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderEntry {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderListResponse {
+    pub v: u32,
+    /// The folder listed: the one asked for, or its nearest existing parent.
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    pub folders: Vec<FolderEntry>,
+}

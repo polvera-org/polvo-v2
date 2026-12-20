@@ -1,15 +1,16 @@
 use anyhow::{Context, bail};
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::crab::is_reserved_variable;
-use crate::runtime::providers::ALLOWLISTED_STORED_PROVIDERS;
+use crate::runtime::providers::{ALLOWLISTED_STORED_PROVIDERS, check_provider};
 use crate::types::{
-    API_VERSION, ProviderAccountInfo, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceId,
-    UpsertProviderAccountRequest, UpsertServiceCredentialRequest, UpsertSpaceGitAuthRequest,
-    variable_name,
+    API_VERSION, CheckProviderAccountRequest, ProviderAccountInfo, ServiceCredentialInfo,
+    SpaceGitAuthInfo, SpaceId, UpsertProviderAccountRequest, UpsertServiceCredentialRequest,
+    UpsertSpaceGitAuthRequest, variable_name,
 };
 
 pub async fn list_provider_accounts_handler(State(state): State<AppState>) -> ApiResult<Value> {
@@ -62,6 +63,43 @@ pub async fn delete_provider_account_handler(
         ));
     }
     Ok(Json(json!({ "v": API_VERSION, "deleted": id })))
+}
+
+/// Checks that an account answers, with one small request. The scripted runtime calls no model,
+/// so there every account passes.
+pub async fn check_provider_account_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<CheckProviderAccountRequest>,
+) -> Result<StatusCode, ApiError> {
+    let account = state
+        .storage
+        .list_provider_accounts()
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .find(|account| account.id == id)
+        .ok_or_else(|| ApiError::not_found("not_found", "Provider account not found"))?;
+    if state.runtime_mode == "scripted" {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    // The runtime finds an account by its alias, so the check does too.
+    let stored = state
+        .storage
+        .get_provider_account_secret(Some(&account.alias))
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::not_found("not_found", "Provider account not found"))?;
+    let secret = state
+        .secrets
+        .decrypt(&stored.encrypted_secret)
+        .map_err(|_| ApiError::internal("Failed to read the account's secret"))?;
+    check_provider(
+        &stored.provider,
+        &secret,
+        req.model.as_deref().unwrap_or(""),
+    )
+    .await
+    .map_err(|err| ApiError::fixable("provider_check_failed", format!("{err:#}")))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_service_credentials_handler(
