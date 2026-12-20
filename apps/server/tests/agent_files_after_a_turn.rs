@@ -245,6 +245,24 @@ fn a_memory_file_replaced_by_a_folder_keeps_both() {
 }
 
 #[test]
+fn compiled_python_files_are_not_saved_and_not_reported() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(
+        &copy
+            .self_dir()
+            .join("skills/reports/scripts/__pycache__/run.cpython-312.pyc"),
+        "bytes",
+    );
+    assert!(fx.succeed(&copy).is_empty());
+    assert!(
+        !fx.agent("../../skills/reports/scripts/__pycache__")
+            .exists()
+    );
+    assert_eq!(fx.kept_copies(), 0);
+}
+
+#[test]
 fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     let fx = fixture();
     let sibling = CreateAgentRequest {

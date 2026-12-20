@@ -164,7 +164,9 @@ pub(super) fn files_in(path: &Path) -> Result<Listing> {
 fn list(path: &Path, rel: &str, out: &mut Listing) -> Result<()> {
     let kind = std::fs::symlink_metadata(path)?.file_type();
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    if name.eq_ignore_ascii_case(".git") || !(kind.is_dir() || kind.is_file()) {
+    if name == "__pycache__" {
+        // Python rebuilds it whenever a script runs.
+    } else if name.eq_ignore_ascii_case(".git") || !(kind.is_dir() || kind.is_file()) {
         out.skipped.push(rel.to_string());
     } else if kind.is_file() {
         out.files.insert(rel.to_string(), path.to_path_buf());
