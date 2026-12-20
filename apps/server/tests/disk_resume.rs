@@ -17,7 +17,7 @@ const TURN2_REPLY: &str = "The secret code is ZEBRA-742.";
 
 #[test]
 fn two_process_disk_resume() {
-    if let Ok(phase) = std::env::var("POLVO_DISK_RESUME_PHASE") {
+    if let Ok(step) = std::env::var("POLVO_DISK_RESUME_STEP") {
         let store_dir = PathBuf::from(
             std::env::var("POLVO_DISK_RESUME_STORE_DIR").expect("store dir env var missing"),
         );
@@ -28,10 +28,10 @@ fn two_process_disk_resume() {
             .enable_all()
             .build()
             .expect("tokio runtime");
-        match phase.as_str() {
-            "1" => rt.block_on(run_phase_1(store_dir, session_file)),
-            "2" => rt.block_on(run_phase_2(store_dir, session_file)),
-            other => panic!("unexpected phase: {other}"),
+        match step.as_str() {
+            "1" => rt.block_on(write_session(store_dir, session_file)),
+            "2" => rt.block_on(resume_session(store_dir, session_file)),
+            other => panic!("unexpected step: {other}"),
         }
         return;
     }
@@ -43,40 +43,43 @@ fn two_process_disk_resume() {
 
     let out1 = Command::new(&exe)
         .args(["--exact", "two_process_disk_resume", "--nocapture"])
-        .env("POLVO_DISK_RESUME_PHASE", "1")
+        .env("POLVO_DISK_RESUME_STEP", "1")
         .env("POLVO_DISK_RESUME_STORE_DIR", &store_dir)
         .env("POLVO_DISK_RESUME_SESSION_FILE", &session_file)
         .output()
-        .expect("spawn phase 1 process");
+        .expect("spawn first process");
     assert!(
         out1.status.success(),
-        "phase 1 failed:\nstdout:\n{}\nstderr:\n{}",
+        "first process failed:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out1.stdout),
         String::from_utf8_lossy(&out1.stderr)
     );
 
     let session_id = std::fs::read_to_string(&session_file)
-        .expect("read session id from phase 1")
+        .expect("read session id from first process")
         .trim()
         .to_string();
-    assert!(!session_id.is_empty(), "phase 1 wrote empty session id");
+    assert!(
+        !session_id.is_empty(),
+        "first process wrote empty session id"
+    );
 
     let out2 = Command::new(&exe)
         .args(["--exact", "two_process_disk_resume", "--nocapture"])
-        .env("POLVO_DISK_RESUME_PHASE", "2")
+        .env("POLVO_DISK_RESUME_STEP", "2")
         .env("POLVO_DISK_RESUME_STORE_DIR", &store_dir)
         .env("POLVO_DISK_RESUME_SESSION_FILE", &session_file)
         .output()
-        .expect("spawn phase 2 process");
+        .expect("spawn second process");
     assert!(
         out2.status.success(),
-        "phase 2 failed:\nstdout:\n{}\nstderr:\n{}",
+        "second process failed:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out2.stdout),
         String::from_utf8_lossy(&out2.stderr)
     );
 }
 
-async fn run_phase_1(store_dir: PathBuf, session_file: PathBuf) {
+async fn write_session(store_dir: PathBuf, session_file: PathBuf) {
     let model = Arc::new(ScriptedLlm::new(vec![reply(
         vec![text(TURN1_REPLY)],
         "end_turn",
@@ -87,12 +90,12 @@ async fn run_phase_1(store_dir: PathBuf, session_file: PathBuf) {
         .without_tools()
         .session_store(store)
         .build()
-        .expect("build agent phase 1");
+        .expect("build agent first process");
 
     let (handle, mut events) = agent
         .start(SessionOptions::new().scope(SCOPE))
         .await
-        .expect("start session phase 1");
+        .expect("start session first process");
     let session_id = handle.session().to_string();
     handle.prompt(TURN1_PROMPT).expect("send turn 1 prompt");
 
@@ -104,7 +107,7 @@ async fn run_phase_1(store_dir: PathBuf, session_file: PathBuf) {
                 EventKind::TurnFinished { outcome, .. } => {
                     assert_eq!(outcome, TurnOutcome::Done);
                     finished = true;
-                    handle.close().expect("close phase 1");
+                    handle.close().expect("close first process");
                 }
                 EventKind::Closed { .. } => {
                     closed = true;
@@ -115,14 +118,14 @@ async fn run_phase_1(store_dir: PathBuf, session_file: PathBuf) {
         }
     })
     .await
-    .expect("phase 1 timed out");
+    .expect("first process timed out");
 
-    assert!(finished, "phase 1 did not emit TurnFinished");
-    assert!(closed, "phase 1 did not emit Closed");
+    assert!(finished, "first process did not emit TurnFinished");
+    assert!(closed, "first process did not emit Closed");
     std::fs::write(&session_file, session_id).expect("write session id");
 }
 
-async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
+async fn resume_session(store_dir: PathBuf, session_file: PathBuf) {
     let session_id = std::fs::read_to_string(&session_file)
         .expect("read session id")
         .trim()
@@ -138,7 +141,7 @@ async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
         .without_tools()
         .session_store(store)
         .build()
-        .expect("build agent phase 2");
+        .expect("build agent second process");
 
     let (handle, mut events) = agent
         .resume(
@@ -148,7 +151,7 @@ async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
                 .authorize_resume(&session_id),
         )
         .await
-        .expect("resume session phase 2");
+        .expect("resume session second process");
     assert_eq!(handle.session(), session_id);
 
     handle.prompt(TURN2_PROMPT).expect("send turn 2 prompt");
@@ -163,7 +166,7 @@ async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
                 EventKind::TurnFinished { outcome, .. } => {
                     assert_eq!(outcome, TurnOutcome::Done);
                     finished = true;
-                    handle.close().expect("close phase 2");
+                    handle.close().expect("close second process");
                 }
                 EventKind::Closed { .. } => {
                     closed = true;
@@ -174,17 +177,21 @@ async fn run_phase_2(store_dir: PathBuf, session_file: PathBuf) {
         }
     })
     .await
-    .expect("phase 2 timed out");
+    .expect("second process timed out");
 
-    assert!(finished, "phase 2 did not emit TurnFinished");
-    assert!(closed, "phase 2 did not emit Closed");
+    assert!(finished, "second process did not emit TurnFinished");
+    assert!(closed, "second process did not emit Closed");
     assert!(
         reply_text.contains("ZEBRA-742"),
         "unexpected reply: {reply_text}"
     );
 
     let requests = model.requests();
-    assert_eq!(requests.len(), 1, "expected 1 model request in phase 2");
+    assert_eq!(
+        requests.len(),
+        1,
+        "expected 1 model request in second process"
+    );
     let serialized = serde_json::to_string(&requests[0]).expect("serialize turn 2 request");
     assert!(
         serialized.contains(TURN1_PROMPT),

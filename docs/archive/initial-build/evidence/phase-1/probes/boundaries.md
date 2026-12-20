@@ -3,11 +3,11 @@
 # Phase 1 Wave 4 — Boundary Probes
 
 **Base revision:** `e43efa6` on `main` (Sandcrab pinned at `d616b4c06034d88e441772438627055faa7573aa`)
-**Test file:** [probe_boundaries.rs](file:///Users/nicolas/workspace/code/polvera-org/polvo-v2/apps/server/tests/probe_boundaries.rs) (`#[ignore]` integration test suite)
+**Test file:** [sandbox_boundaries_live.rs](file:///Users/nicolas/workspace/code/polvera-org/polvo-v2/apps/server/tests/sandbox_boundaries_live.rs) (`#[ignore]` integration test suite)
 **Command:**
 
 ```bash
-set -a && source ../.env && set +a && cargo test -p polvo --test probe_boundaries -- --ignored --test-threads=1 --nocapture
+set -a && source ../.env && set +a && cargo test -p polvo --test sandbox_boundaries_live -- --ignored --test-threads=1 --nocapture
 ```
 
 **Overall result:** 4 passed, 1 failed (`probe_provider_openrouter` — HTTP 401 `API key expired.` from OpenRouter). Total runtime: `10.99s`.

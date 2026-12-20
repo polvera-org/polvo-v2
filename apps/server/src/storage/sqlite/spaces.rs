@@ -283,10 +283,6 @@ impl SqliteStore {
         )?;
         Ok(deleted > 0)
     }
-
-    // -----------------------------------------------------------------------
-    // Phase 4: Provider accounts, service credentials, space Git auth, usage dedupe
-    // -----------------------------------------------------------------------
 }
 
 impl SpaceStore for SqliteStore {

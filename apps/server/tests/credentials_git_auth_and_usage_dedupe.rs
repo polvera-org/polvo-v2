@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use tower::ServiceExt;
 
 #[test]
-fn phase4_contract_fixture_deserializes() {
+fn credentials_contract_fixtures_deserialize() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/v1/examples");
     let _: SpaceUsageSummaryResponse =
         serde_json::from_str(&std::fs::read_to_string(root.join("usage.summary.json")).unwrap())
@@ -29,7 +29,7 @@ fn phase4_contract_fixture_deserializes() {
 }
 
 #[tokio::test]
-async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
+async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();
@@ -237,12 +237,12 @@ async fn phase4_credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     assert_eq!(summary.records.len(), 1);
 }
 
-/// Live Phase 4 dogfood test:
+/// Live test:
 /// Real Sandcrab Docker + SubQ turn against a bootstrapped Git space with RO starter skill & RW project,
 /// verifying real project edit, RO skill denial, billing-deduped usage recording, and zero leaked containers.
 #[tokio::test]
 #[ignore = "requires Docker daemon, sandcrab/base:0.1.0, crabd, and SUBQ_API_KEY in env"]
-async fn live_phase4_dogfood_project_edit_usage_dedupe_and_cleanup() {
+async fn live_project_edit_usage_dedupe_and_cleanup() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
     let space_dir = tmp.path().join("dogfood-space");

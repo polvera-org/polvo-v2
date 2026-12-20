@@ -8,7 +8,7 @@
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
 
-## Phase 2 Additions (Spaces, Projects, Files, Git History, Shared Wiki)
+## Spaces, projects, files, Git history and shared wiki
 
 - `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`).
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
@@ -26,7 +26,7 @@
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
 - `POST /api/v1/spaces/{space_id}/wiki/reindex` — trigger single-writer wiki index rebuild.
 
-## Phase 4 Additions (Provider Accounts, Service Credentials, Space Git Auth, Usage Dedupe)
+## Provider accounts, service credentials, space Git auth and usage dedupe
 
 - `GET /api/v1/credentials/providers` / `POST /api/v1/credentials/providers` / `DELETE /api/v1/credentials/providers/{id}` — manage encrypted reusable AI provider accounts (raw secret values are NEVER returned to React).
 - `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space proxied service credentials; deleting immediately revokes active broker handles.

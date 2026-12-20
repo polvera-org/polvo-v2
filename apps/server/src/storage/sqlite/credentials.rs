@@ -28,7 +28,7 @@ impl SqliteStore {
     }
 
     // -----------------------------------------------------------------------
-    // Phase 2: Git space registry (move vs clone), local project bindings, threads
+    // Git space registry (move vs clone), local project bindings, threads
     // -----------------------------------------------------------------------
 
     /// Register or open a Git-backed space by canonical `root_path` and `portable_id`.

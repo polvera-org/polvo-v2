@@ -105,5 +105,5 @@ pub struct WikiLinksResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 4 types: Provider accounts, service credentials, space Git auth, usage
+// Types for provider accounts, service credentials, space Git auth, usage
 // ---------------------------------------------------------------------------

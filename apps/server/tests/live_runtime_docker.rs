@@ -139,7 +139,7 @@ async fn a_and_e_write_resume_read_and_usage() {
     let (rt, project_dir, readonly_dir) = setup_runtime(&tmp);
     print_env_metadata(&rt);
 
-    let marker = "POLVO_PHASE1_NOTE_98341";
+    let marker = "POLVO_LIVE_NOTE_98341";
     let req1 = TurnRequest {
         space_id: "space_test".to_string(),
         agent_id: "agent_test".to_string(),

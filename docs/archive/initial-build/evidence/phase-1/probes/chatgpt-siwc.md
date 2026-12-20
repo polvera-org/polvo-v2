@@ -18,7 +18,7 @@
 Command:
 ```sh
 POLVO_PROBE_CHATGPT_MODEL=gpt-6.3-astra POLVO_CHATGPT_FILE=~/.sandcrab/agent/chatgpt.json \
-  cargo test -p polvo --test probe_boundaries probe_provider_chatgpt_siwc -- --ignored --nocapture
+  cargo test -p polvo --test sandbox_boundaries_live probe_provider_chatgpt_siwc -- --ignored --nocapture
 ```
 
 Observed results:

@@ -35,7 +35,7 @@ impl SpaceFixture {
     fn new() -> Self {
         let tmp = TempDir::new().unwrap();
         let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Phase 5 Space").unwrap();
+        bootstrap_space(&space_dir, "Proposals Space").unwrap();
         let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
         let db_path = tmp.path().join("polvo.sqlite3");
         let storage = Storage::open(&db_path).unwrap();
@@ -465,7 +465,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
             "/api/v1/spaces",
             Some(json!({
                 "root_path": space_dir.to_string_lossy(),
-                "name": "HTTP Phase 5"
+                "name": "HTTP Proposals"
             })),
         )
         .await;

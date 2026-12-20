@@ -18,7 +18,7 @@ pub struct SpaceRecord {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 types: Git spaces, agents, projects, root-confined files, history, wiki
+// Types for Git spaces, agents, projects, root-confined files, history, wiki
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

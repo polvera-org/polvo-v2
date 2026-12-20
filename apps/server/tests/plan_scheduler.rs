@@ -37,7 +37,7 @@ impl Fixture {
     fn new(delay_ms: u64) -> Self {
         let tmp = TempDir::new().unwrap();
         let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Phase 6 Schedule").unwrap();
+        bootstrap_space(&space_dir, "Plan Scheduler").unwrap();
         let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
         let data_dir = tmp.path().join("data");
         std::fs::create_dir_all(&data_dir).unwrap();

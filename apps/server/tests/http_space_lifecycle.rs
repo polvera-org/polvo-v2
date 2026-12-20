@@ -92,7 +92,7 @@ impl Harness {
 }
 
 #[test]
-fn phase2_contract_fixtures_deserialize() {
+fn space_contract_fixtures_deserialize() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/v1/examples");
     let _: FileReadResponse =
         serde_json::from_str(&std::fs::read_to_string(root.join("file.read.json")).unwrap())
@@ -107,7 +107,7 @@ fn phase2_contract_fixtures_deserialize() {
 }
 
 #[tokio::test]
-async fn phase2_gate_reopen_move_clone_external_edit_conflict_and_wiki() {
+async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     let h = Harness::new();
     let tmp = TempDir::new().unwrap();
     let space1_dir = tmp.path().join("space-one");

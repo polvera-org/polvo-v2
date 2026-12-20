@@ -25,7 +25,7 @@ impl Fixture {
     fn new() -> Self {
         let tmp = TempDir::new().unwrap();
         let space_dir = tmp.path().join("space");
-        bootstrap_space(&space_dir, "Phase 6 Space").unwrap();
+        bootstrap_space(&space_dir, "Specialist Space").unwrap();
         let loaded = load_and_validate_space(&space_dir, "pending").unwrap();
         let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
         let (rec, _) = storage
