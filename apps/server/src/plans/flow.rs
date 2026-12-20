@@ -5,6 +5,7 @@ use super::types::{
     FLOW_VERSION, MAX_ARTIFACT_LEN, MAX_DEPENDS, MAX_DETAIL_LEN, MAX_FLOW_BYTES, MAX_STEPS,
     MAX_TITLE_LEN, MIN_STEPS, PlanDiagnostic, PlanPhase, PlanStep, is_stable_id,
 };
+use crate::types::{AgentId, NodeId};
 
 #[derive(Debug, Deserialize)]
 struct FlowYaml {
@@ -153,8 +154,13 @@ fn validate_step(
     diagnostics: &mut Vec<PlanDiagnostic>,
 ) -> Option<PlanStep> {
     let field = format!("steps[{index}]");
-    let id = required_id(raw.id.as_deref(), "id", &field, diagnostics)?;
-    let agent = required_id(raw.agent.as_deref(), "agent", &field, diagnostics)?;
+    let id = NodeId::from(required_id(raw.id.as_deref(), "id", &field, diagnostics)?);
+    let agent = AgentId::from(required_id(
+        raw.agent.as_deref(),
+        "agent",
+        &field,
+        diagnostics,
+    )?);
     let title = required_title(raw.title.as_deref(), &field, diagnostics)?;
     let phase = match raw.phase.as_deref().and_then(PlanPhase::parse) {
         Some(phase) => phase,
@@ -210,7 +216,7 @@ fn validate_step(
         phase,
         agent,
         title,
-        depends_on,
+        depends_on: depends_on.into_iter().map(NodeId::from).collect(),
         detail,
         artifact,
     })
@@ -272,7 +278,7 @@ fn required_title(
 fn optional_text(
     value: Option<String>,
     name: &str,
-    step_id: &str,
+    step_id: &NodeId,
     max: usize,
     diagnostics: &mut Vec<PlanDiagnostic>,
 ) -> Option<Option<String>> {
@@ -283,7 +289,7 @@ fn optional_text(
                 "invalid_step",
                 format!("Step `{step_id}` has an empty {name}."),
                 Some(name),
-                &format!("Omit {name} or provide non-empty text."),
+                format!("Omit {name} or provide non-empty text."),
             ));
             None
         }
@@ -292,7 +298,7 @@ fn optional_text(
                 "oversized_input",
                 format!("Step `{step_id}` {name} exceeds {max} bytes."),
                 Some(name),
-                &format!("Shorten {name}."),
+                format!("Shorten {name}."),
             ));
             None
         }
@@ -302,20 +308,20 @@ fn optional_text(
 
 fn optional_artifact(
     value: Option<String>,
-    step_id: &str,
+    step_id: &NodeId,
     diagnostics: &mut Vec<PlanDiagnostic>,
 ) -> Option<Option<String>> {
     let text = optional_text(value, "artifact", step_id, MAX_ARTIFACT_LEN, diagnostics)?;
-    if let Some(path) = text.as_deref() {
-        if !is_space_relative(path) {
-            diagnostics.push(PlanDiagnostic::error(
-                "invalid_artifact",
-                format!("Step `{step_id}` artifact `{path}` is not a space-relative path."),
-                Some("artifact"),
-                "Use a space-relative evidence path without .. or a URL.",
-            ));
-            return None;
-        }
+    if let Some(path) = text.as_deref()
+        && !is_space_relative(path)
+    {
+        diagnostics.push(PlanDiagnostic::error(
+            "invalid_artifact",
+            format!("Step `{step_id}` artifact `{path}` is not a space-relative path."),
+            Some("artifact"),
+            "Use a space-relative evidence path without .. or a URL.",
+        ));
+        return None;
     }
     Some(text)
 }

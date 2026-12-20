@@ -1,7 +1,8 @@
 import { KeyIcon, PlusIcon, CaretRightIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
+import { Button } from '../../ui/Button'
 
 export function CredentialsServices({
   agents,
@@ -13,28 +14,28 @@ export function CredentialsServices({
   pick: (s: Service | null) => void
 }) {
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>Service credentials</h3>
-        <button className="quiet" onClick={() => pick(null)}>
+        <Button variant="quiet" onClick={() => pick(null)}>
           <PlusIcon />
           Add credential
-        </button>
+        </Button>
       </div>
       <p>
         Only assigned agents in this space can use a service through the proxy. Git access is configured separately
         in Space.
       </p>
       {services.map((s) => (
-        <button key={s.id} className="pref-row" onClick={() => pick(s)}>
+        <Button key={s.id} className="pref-row" onClick={() => pick(s)}>
           <KeyIcon size={20} />
           <span className="pref-copy">
             <strong>{s.name}</strong>
             <small>{s.origin}</small>
           </span>
-          <Faces agents={agents.filter((a) => a.credentials?.includes(s.id))} />
+          <Faces agents={agents.filter((a) => a.credentials?.includes(s.name))} />
           <CaretRightIcon />
-        </button>
+        </Button>
       ))}
       {!services.length && (
         <div className="pref-empty">

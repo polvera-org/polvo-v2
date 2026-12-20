@@ -1,21 +1,40 @@
-import type { MouseEvent as ReactMouseEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
-import {
-  type Tab,
-  type Choice,
-  sameItem,
-  leaves,
-  select,
-  remove,
-  insert,
-  open,
-} from './tree'
-import type { UseWorkspaceTabMenusArgs } from './useWorkspaceTabMenus.types'
+import type { Item } from '../../shared/model'
+import { type Tab, type Choice, type Layout, sameItem, leaves, select, insert, open } from './tree'
 
-export function useWorkspaceTabMenus(args: UseWorkspaceTabMenusArgs) {
-  const { items, state, set, tabs, folded, groups, recent, search, show, icon, label, tabName, renameTab } =
-    args
-
+export function useWorkspaceTabMenus({
+  items,
+  state,
+  set,
+  tabs,
+  folded,
+  groups,
+  recent,
+  search,
+  show,
+  icon,
+  label,
+  renameTab,
+}: {
+  items: Item[]
+  state: Layout
+  set: (value: Layout | ((prev: Layout) => Layout)) => void
+  tabs: Tab[]
+  folded: string[]
+  groups: string[]
+  recent: Item[]
+  search: () => void
+  show: (value: {
+    x: number
+    y: number
+    choices: Choice[]
+    trigger: HTMLElement
+  } | null) => void
+  icon: (i: Item) => ReactNode
+  label: (i: Item) => string
+  renameTab: (t: Tab) => void
+}) {
   function present(e: ReactMouseEvent<HTMLElement>, choices: Choice[]) {
     e.preventDefault()
     const r = e.currentTarget.getBoundingClientRect(),
@@ -71,7 +90,7 @@ export function useWorkspaceTabMenus(args: UseWorkspaceTabMenusArgs) {
     })
   }
 
-  function actions(e: React.MouseEvent<HTMLElement>, t: Tab) {
+  function actions(e: ReactMouseEvent<HTMLElement>, t: Tab) {
     present(e, [
       ['a' in t.root ? 'Rename pane group' : 'Rename tab', () => renameTab(t)],
       ['New group…', () => groupTab(t)],
@@ -84,4 +103,18 @@ export function useWorkspaceTabMenus(args: UseWorkspaceTabMenusArgs) {
   return { present, picker, groupTab, rename, actions }
 }
 
-export { makeTabName, renameWorkspaceTab } from './useWorkspaceTabMenus.helpers'
+export function makeTabName(label: (i: Item) => string, t: Tab) {
+  if (t.title) return t.title
+  const names = leaves(t.root).map((p) => label(p.item))
+  return names.length <= 2 ? names.join(' + ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`
+}
+
+export function renameWorkspaceTab(
+  state: Layout,
+  set: (value: Layout) => void,
+  label: (i: Item) => string,
+  t: Tab,
+) {
+  const title = window.prompt('a' in t.root ? 'Group name' : 'Tab name', makeTabName(label, t))?.trim()
+  if (title !== undefined) set(select(state, { ...t, title, preview: false }))
+}

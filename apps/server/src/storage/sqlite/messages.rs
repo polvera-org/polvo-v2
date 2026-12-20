@@ -2,15 +2,15 @@ use anyhow::Result;
 use rusqlite::params;
 use serde_json::json;
 
-use super::{SqliteStore, insert_event_tx, now_rfc3339, outcome_to_str};
-use crate::types::{EventEnvelope, RunError, RunOutcome};
+use super::{Storage, insert_event_tx, now_rfc3339};
+use crate::types::{EventEnvelope, RunError, RunId, RunOutcome, SpaceId, ThreadId};
 
-impl SqliteStore {
+impl Storage {
     pub fn record_run_started(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
     ) -> Result<Option<EventEnvelope>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
@@ -39,9 +39,9 @@ impl SqliteStore {
 
     pub fn record_assistant_message_created(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
         message_id: &str,
         role: &str,
         text: &str,
@@ -74,9 +74,9 @@ impl SqliteStore {
 
     pub fn record_message_delta(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
         message_id: &str,
         text: &str,
     ) -> Result<EventEnvelope> {
@@ -105,9 +105,9 @@ impl SqliteStore {
 
     pub fn record_message_completed(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
         message_id: &str,
         text: &str,
     ) -> Result<EventEnvelope> {
@@ -137,9 +137,9 @@ impl SqliteStore {
 
     pub fn record_simple_event(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: Option<&str>,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: Option<&RunId>,
         kind: &str,
         data: &serde_json::Value,
     ) -> Result<EventEnvelope> {
@@ -153,9 +153,9 @@ impl SqliteStore {
 
     pub fn record_run_usage(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
         input_tokens: u64,
         output_tokens: u64,
     ) -> Result<EventEnvelope> {
@@ -184,8 +184,8 @@ impl SqliteStore {
 
     pub fn update_native_session_id(
         &self,
-        space_id: &str,
-        thread_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
         native_session_id: &str,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -199,16 +199,15 @@ impl SqliteStore {
     /// Ensures at most one terminal `run.finished` event per run.
     pub fn record_run_finished(
         &self,
-        space_id: &str,
-        thread_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
         outcome: RunOutcome,
         error: Option<RunError>,
     ) -> Result<Option<EventEnvelope>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let outcome_str = outcome_to_str(&outcome);
         let (err_code, err_msg) = match &error {
             Some(e) => (Some(e.code.as_str()), Some(e.message.as_str())),
             None => (None, None),
@@ -217,13 +216,13 @@ impl SqliteStore {
             "UPDATE runs
              SET status = ?1, outcome = ?1, error_code = ?2, error_message = ?3, finished_at = ?4
              WHERE id = ?5 AND space_id = ?6 AND outcome IS NULL",
-            params![outcome_str, err_code, err_msg, now, run_id, space_id],
+            params![outcome, err_code, err_msg, now, run_id, space_id],
         )?;
         if changed == 0 {
             tx.commit()?;
             return Ok(None);
         }
-        let mut data = json!({ "outcome": outcome_str });
+        let mut data = json!({ "outcome": outcome });
         if let Some(e) = &error {
             data["error"] = json!({ "code": e.code, "message": e.message });
         }

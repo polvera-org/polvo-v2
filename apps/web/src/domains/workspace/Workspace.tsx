@@ -1,19 +1,21 @@
 import { DotsThreeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import { type Agent, type Doc, type Item } from '../../shared/model'
-import { type Chat } from '../../shared/chats'
+import { type Agent, type Doc, type Item, type Chat } from '../../shared/model'
 import './workspace.css'
 import { type Mode } from './tree'
 import { EmptyWorkspace } from './WorkspaceEmpty'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { useWorkspace } from './useWorkspace'
+import { Button } from '../../ui/Button'
 
-type Props = {
+export type WorkspaceRequest = { item: Item; mode: Mode; seq: number }
+
+export type WorkspaceProps = {
   chats: Chat[]
   compact: boolean
   agents: Agent[]
   docs: Doc[]
-  request: { item: Item; mode: Mode; seq: number } | null
+  request: WorkspaceRequest | null
   search: () => void
   browseFiles: () => void
   leftEdge: ReactNode
@@ -23,11 +25,12 @@ type Props = {
     key: string,
     header: (tools?: ReactNode) => ReactNode,
     previewPlan: (path: string) => void,
+    threadCreated: (thread: string) => void,
   ) => ReactNode
   onFocus: (item: Item | null) => void
 }
 
-export function Workspace(props: Props) {
+export function Workspace(props: WorkspaceProps) {
   const w = useWorkspace(props)
   return (
     <div
@@ -50,7 +53,7 @@ export function Workspace(props: Props) {
         >
           {w.tabs.map(w.tabView)}
         </div>
-        <button
+        <Button
           className="pw-add"
           title="New tab"
           aria-label="New tab"
@@ -58,16 +61,16 @@ export function Workspace(props: Props) {
           onClick={w.picker}
         >
           <PlusIcon size={17} />
-        </button>
+        </Button>
         <div className="pw-tools">
           {w.active && (
-            <button
+            <Button
               title="Tab actions and groups"
               aria-label="Tab actions and groups"
               onClick={(e) => w.actions(e, w.active!)}
             >
               <DotsThreeIcon size={19} weight="bold" />
-            </button>
+            </Button>
           )}
           {props.rightEdge}
         </div>

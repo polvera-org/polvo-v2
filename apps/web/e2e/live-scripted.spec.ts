@@ -1,30 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-
-const PORT = 4199
-const BASE_URL = `http://127.0.0.1:${PORT}`
-
-async function waitForServer(pairingCodePath: string, timeoutMs = 15_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (existsSync(pairingCodePath)) {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/health`)
-        if (res.status === 401 || res.status === 200) {
-          const code = readFileSync(pairingCodePath, 'utf8').trim()
-          if (code) return code
-        }
-      } catch {
-        // Server still starting.
-      }
-    }
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error('Timed out waiting for Polvo scripted server to start')
-}
+import { pair, startPolvo, type Polvo } from './polvo'
 
 function getDuplicates(items: string[]): string[] {
   const seen = new Set<string>()
@@ -39,44 +14,15 @@ function getDuplicates(items: string[]): string[] {
 test.describe.serial('Live scripted backend integration', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  let serverProc: ChildProcess | null = null
-  let dataDir = ''
+  let polvo: Polvo
   let context: BrowserContext
   let page: Page
 
   test.beforeAll(async ({ browser }) => {
-    dataDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-scripted-'))
-    const binary = resolve(process.cwd(), 'target/debug/polvo')
-    serverProc = spawn(
-      binary,
-      [
-        'serve',
-        '--runtime',
-        'scripted',
-        '--scripted-delay-ms',
-        '220',
-        '--data-dir',
-        dataDir,
-        '--port',
-        String(PORT),
-        '--dev-space',
-        's1',
-      ],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    )
-
-    const pairingCode = await waitForServer(join(dataDir, 'pairing-code'))
+    polvo = await startPolvo(4199, 220, '--dev-space', 's1')
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     page = await context.newPage()
-    await page.goto(BASE_URL)
-
-    // Pair through the browser UI using the one-time pairing code.
-    const pairInput = page.getByRole('textbox', { name: 'Pairing code' })
-    await expect(pairInput).toBeVisible({ timeout: 10_000 })
-    await pairInput.fill(pairingCode)
-    await page.getByRole('button', { name: 'Pair' }).click()
+    await pair(page, polvo)
 
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
@@ -84,16 +30,7 @@ test.describe.serial('Live scripted backend integration', () => {
 
   test.afterAll(async () => {
     await context?.close()
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill('SIGTERM')
-      await new Promise<void>((resolveExit) => {
-        serverProc?.once('exit', () => resolveExit())
-        setTimeout(() => resolveExit(), 3_000)
-      })
-    }
-    if (dataDir) {
-      rmSync(dataDir, { recursive: true, force: true })
-    }
+    await polvo?.stop()
   })
 
   test('sends a message and receives a streamed scripted reply', async () => {
@@ -217,6 +154,61 @@ test.describe.serial('Live scripted backend integration', () => {
     expect(getDuplicates(agentTexts)).toEqual([])
   })
 
+  test('shows file results beside their run after a reload, with not_saved standing out', async ({}, testInfo) => {
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await composer.fill('File results turn')
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    const reply = 'Acknowledged: File results turn. Scripted reply complete.'
+    await expect(chatPane.getByText(reply)).toBeVisible({ timeout: 10_000 })
+
+    // The scripted runtime does not save files, so add file_syncs to the reloaded snapshot.
+    await page.route('**/api/v1/spaces/*/threads/*', async (route) => {
+      const response = await route.fetch()
+      const snapshot = await response.json()
+      const run_id = snapshot.messages.findLast((m: { role: string }) => m.role === 'assistant').run_id
+      snapshot.file_syncs = [
+        {
+          run_id,
+          agent_id: snapshot.thread.agent_id,
+          items: [
+            { kind: 'memory', action: 'saved', path: 'memory/clients.md' },
+            { kind: 'identity', action: 'proposed', path: 'SOUL.md' },
+            {
+              kind: 'skill',
+              action: 'not_saved',
+              path: 'skills/reports',
+              reason: 'Another skill already has this name.',
+              draft: 'agents/agent/drafts/skills/reports',
+            },
+          ],
+        },
+      ]
+      await route.fulfill({ response, json: snapshot })
+    })
+    await page.reload()
+
+    const rows = page.getByRole('region', { name: 'Chat with Polvo' }).locator('.pv-file')
+    await expect(page.getByText(reply)).toBeVisible({ timeout: 10_000 })
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('Saved')
+    await expect(rows.first()).toContainText('memory/clients.md')
+    const notSaved = page.getByRole('alert').filter({ hasText: 'Not saved' })
+    await expect(notSaved).toContainText('Another skill already has this name.')
+    await expect(notSaved).toContainText('agents/agent/drafts/skills/reports')
+    await expect(page.getByText('SOUL.md')).toHaveCount(0)
+
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
+      await notSaved.scrollIntoViewIfNeeded()
+      await page
+        .getByRole('region', { name: 'Chat with Polvo' })
+        .screenshot({ path: testInfo.outputPath(`file-results-${theme}.png`) })
+    }
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    await page.unroute('**/api/v1/spaces/*/threads/*')
+  })
+
   test('enumerates three destinations and Settings sections on desktop and a narrow screen', async () => {
     const mainNav = page.getByRole('navigation', { name: 'Main' })
     await expect(mainNav.getByRole('button')).toHaveCount(3)
@@ -242,5 +234,27 @@ test.describe.serial('Live scripted backend integration', () => {
     await page.keyboard.press('Tab')
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Workspace' }).click()
+  })
+
+  test('starts a new chat from the agent menu and from a split, and keeps it after a reload', async () => {
+    const chats = page.getByRole('list', { name: 'Polvo chats' }).getByRole('listitem')
+    const before = await chats.count()
+    await page.getByRole('button', { name: 'Actions for Polvo' }).click()
+    await page.getByRole('button', { name: 'Create new chat' }).click()
+    await expect(chats).toHaveCount(before + 1)
+
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    await chatPane.getByRole('textbox', { name: 'Message Polvo' }).fill('Hello from a new chat')
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Split right' }).click()
+    await expect(chats).toHaveCount(before + 2)
+    await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
+
+    await page.reload()
+    await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
+    await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
+    await expect(chats).toHaveCount(before + 2)
   })
 })

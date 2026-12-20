@@ -1,4 +1,4 @@
-import { SILHOUETTE_IDLE_FPS, type SilhouetteInput, type SilhouetteMover } from "./silhouette-mover-impl.js";
+import { SILHOUETTE_IDLE_FPS, type SilhouetteInput, type SilhouetteMover } from "./silhouette-mover.js";
 import { paintSilhouette, silhouetteParts, type SilhouetteNodes } from "./frame.js";
 import type { SilhouetteSpec } from "./look.js";
 
@@ -6,8 +6,6 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** A still frame for a reduced-motion pose: long enough for every blend to land. */
 const SETTLE = [0.5, 0.5, 0.5, 0.5] as const;
-
-import type { SilhouetteMountAnimatorArgs } from "./silhouetteMountAnimator.types.js";
 
 export function createSilhouetteMountAnimator({
   el,
@@ -18,7 +16,22 @@ export function createSilhouetteMountAnimator({
   nodes,
   query,
   getState,
-}: SilhouetteMountAnimatorArgs) {
+}: {
+  el: HTMLElement;
+  doc: Document;
+  spec: SilhouetteSpec;
+  px: number;
+  mover: SilhouetteMover;
+  nodes: SilhouetteNodes;
+  query: MediaQueryList | null;
+  getState: () => {
+    still: boolean;
+    input: () => SilhouetteInput;
+    tick: (dt: number) => void;
+    onStillChange: (still: boolean) => void;
+    disposed: () => boolean;
+  };
+}) {
   let visible = true;
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let frame = 0;

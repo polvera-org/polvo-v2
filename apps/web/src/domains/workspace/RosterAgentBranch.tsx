@@ -1,9 +1,9 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
-import type { Chat } from '../../shared/chats'
-import type { Agent, Item, Open } from '../../shared/model'
+import type { Chat, Agent, Item, Open } from '../../shared/model'
 import { AgentMenu, Status, draggable, statusLabels } from './sidebarShared'
 import { RosterChatList } from './RosterChatList'
+import { Button } from '../../ui/Button'
 
 export function RosterAgentBranch({
   agent,
@@ -38,7 +38,7 @@ export function RosterAgentBranch({
         data-lead={lead}
         className={'agent-row ' + (focus?.kind === 'chat' && focus.id === agent.id ? 'chosen' : '')}
       >
-        <button
+        <Button
           {...draggable(item)}
           className="open-agent"
           onClick={(e) => {
@@ -55,7 +55,7 @@ export function RosterAgentBranch({
             <b>{agent.name}</b>
             <small>{agent.role}</small>
           </span>
-        </button>
+        </Button>
         <div className="agent-tools">
           <AgentMenu
             name={agent.name}
@@ -65,14 +65,14 @@ export function RosterAgentBranch({
             }}
             edit={() => edit(agent.id)}
           />
-          <button
-            className="tool fold-toggle"
+          <Button
+            variant="tool" className="fold-toggle"
             aria-label={`${agent.name}: ${expanded ? 'hide' : 'show'} chats`}
             aria-expanded={expanded}
             onClick={() => toggleFold(!expanded)}
           >
             <CaretRightIcon size={14} className={expanded ? 'turned' : ''} />
-          </button>
+          </Button>
         </div>
       </div>
       {expanded && (

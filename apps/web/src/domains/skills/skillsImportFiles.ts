@@ -1,5 +1,5 @@
 import type { Doc } from '../../shared/model'
-import { skillFromFile, type Skill } from './Skills'
+import { skillFromFile, type Skill } from './skill'
 
 export async function importSkillFiles(selected: File[]): Promise<Skill & { supporting?: Doc[] }> {
   if (!selected.length) throw Error()

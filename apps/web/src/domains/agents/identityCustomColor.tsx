@@ -1,5 +1,7 @@
 import { useState } from "react"
 import { Actions, Sheet } from "../../shared/Preferences"
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function CustomColor({
   initial,
@@ -16,28 +18,26 @@ export function CustomColor({
   const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
   return (
     <Sheet title="Custom color" close={close}>
-      <div className="pref-stack">
-        <input
+      <div className="stack">
+        <Input
           aria-label="Pick a color"
           className="rgb-preview"
           type="color"
           value={color}
           onChange={(e) => setHex(e.target.value)}
         />
-        <label>
-          Hex
-          <input
+        <Field label="Hex">
+          <Input
             value={hex}
             maxLength={7}
             onChange={(e) => setHex(e.target.value)}
             aria-invalid={!valid}
           />
-        </label>
+        </Field>
         <div className="rgb-values">
           {['Red', 'Green', 'Blue'].map((name, index) => (
-            <label key={name}>
-              {name}
-              <input
+            <Field key={name} label={name}>
+              <Input
                 type="number"
                 min={0}
                 max={255}
@@ -47,7 +47,7 @@ export function CustomColor({
                   setHex('#' + rgb.map((n) => n.toString(16).padStart(2, '0')).join(''))
                 }}
               />
-            </label>
+            </Field>
           ))}
         </div>
         <Actions

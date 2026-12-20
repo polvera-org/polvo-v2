@@ -3,12 +3,12 @@ import { updateAgent } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ModelContext, ModelPicker } from '../credentials/Models'
 import { harnessForAccount, selectionForAgent } from '../credentials/modelCatalog'
-import { BackendContext } from './BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 
 export function ChatModelPicker({ agent, spaceId }: { agent: Agent; spaceId: string }) {
   const live = useContext(BackendContext)
   const { accounts, defaultModel } = useContext(ModelContext)
-  const value = selectionForAgent(agent, accounts, defaultModel, true)
+  const value = selectionForAgent(agent, defaultModel)
   return (
     <div className="pv-content-model">
       <ModelPicker

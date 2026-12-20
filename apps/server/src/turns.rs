@@ -1,0 +1,388 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use futures_util::future::BoxFuture;
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+use tracing::{error, warn};
+
+use crate::events::EventHub;
+use crate::runtime::plan_tools::{PlanCall, PlanCaller};
+use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::storage::{EnqueueSendResult, Storage};
+use crate::types::{
+    EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId,
+};
+
+/// How long a runtime may take to close its session after it reports the end of a turn.
+const RUNTIME_CLOSE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Runs agent turns on one server's storage, event hub and runtime.
+#[derive(Clone)]
+pub struct Turns {
+    pub storage: Storage,
+    pub hub: EventHub,
+    pub runtime: Arc<dyn Runtime>,
+    hooks: TurnHooks,
+}
+
+/// What `plans` does around a turn. `main` passes it in, because plans sit above turns.
+#[derive(Clone, Copy)]
+pub struct TurnHooks {
+    pub after_turn: fn(Turns, FinishedTurn) -> BoxFuture<'static, ()>,
+    pub change_plan: fn(&Turns, PlanCall<'_>) -> Result<PlanRunSnapshot>,
+}
+
+pub struct FinishedTurn {
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
+    pub outcome: RunOutcome,
+}
+
+impl Turns {
+    pub fn new(
+        storage: Storage,
+        hub: EventHub,
+        runtime: Arc<dyn Runtime>,
+        hooks: TurnHooks,
+    ) -> Self {
+        Self {
+            storage,
+            hub,
+            runtime,
+            hooks,
+        }
+    }
+
+    /// Run the turn that a message has just queued, unless it was queued before.
+    pub fn start(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        text: String,
+        queued: EnqueueSendResult,
+    ) {
+        if queued.replayed {
+            return;
+        }
+        let req = TurnRequest {
+            space_id: space_id.clone(),
+            agent_id: queued.agent_id,
+            thread_id: thread_id.clone(),
+            run_id: queued.ack.run_id,
+            text,
+            native_session_id: queued.native_session_id,
+            project_dir: queued.project_dir,
+            readonly_dir: queued.readonly_dir,
+            plans: Some(self.plan_caller()),
+            ..Default::default()
+        };
+        tokio::spawn(run_turn(
+            self.clone(),
+            req,
+            queued.events,
+            RUNTIME_CLOSE_LIMIT,
+        ));
+    }
+
+    /// Lets an agent's tools change plans during a turn.
+    pub fn plan_caller(&self) -> PlanCaller {
+        let turns = self.clone();
+        Arc::new(move |call| (turns.hooks.change_plan)(&turns, call))
+    }
+}
+
+/// Run one turn and record its events. The run stays active until the runtime returns, so the next
+/// message in the thread finds the session closed and the agent's memory saved.
+async fn run_turn(
+    turns: Turns,
+    req: TurnRequest,
+    queued_events: Vec<EventEnvelope>,
+    close_limit: Duration,
+) {
+    let Turns { storage, hub, .. } = &turns;
+    let space_id = req.space_id.clone();
+    let thread_id = req.thread_id.clone();
+    let run_id = req.run_id.clone();
+
+    let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
+
+    let runtime = turns.runtime.clone();
+    tokio::spawn(async move {
+        runtime.run_turn(req, tx).await;
+    });
+    hub.publish_many(&queued_events).await;
+
+    let mut finished = None;
+    let mut close_deadline = None;
+    while let Some(ev) = next_event(&mut rx, close_deadline, &run_id).await {
+        match ev {
+            RuntimeEvent::RunStarted => {
+                match storage.record_run_started(&space_id, &thread_id, &run_id) {
+                    Ok(Some(env)) => hub.publish(env).await,
+                    Ok(None) => {}
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist run.started")
+                    }
+                }
+            }
+            RuntimeEvent::MessageCreated {
+                message_id,
+                role,
+                text,
+            } => {
+                match storage.record_assistant_message_created(
+                    &space_id,
+                    &thread_id,
+                    &run_id,
+                    &message_id,
+                    &role,
+                    &text,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist message.created")
+                    }
+                }
+            }
+            RuntimeEvent::MessageDelta { message_id, text } => {
+                match storage.record_message_delta(
+                    &space_id,
+                    &thread_id,
+                    &run_id,
+                    &message_id,
+                    &text,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist message.delta")
+                    }
+                }
+            }
+            RuntimeEvent::MessageCompleted { message_id, text } => {
+                match storage.record_message_completed(
+                    &space_id,
+                    &thread_id,
+                    &run_id,
+                    &message_id,
+                    &text,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist message.completed")
+                    }
+                }
+            }
+            RuntimeEvent::ToolStarted {
+                tool_call_id,
+                name,
+                summary,
+            } => {
+                let data = json!({
+                    "tool_call_id": tool_call_id,
+                    "name": name,
+                    "summary": summary
+                });
+                match storage.record_simple_event(
+                    &space_id,
+                    &thread_id,
+                    Some(&run_id),
+                    "tool.started",
+                    &data,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist tool.started")
+                    }
+                }
+            }
+            RuntimeEvent::ToolFinished {
+                tool_call_id,
+                is_error,
+                summary,
+            } => {
+                let data = json!({
+                    "tool_call_id": tool_call_id,
+                    "is_error": is_error,
+                    "summary": summary
+                });
+                match storage.record_simple_event(
+                    &space_id,
+                    &thread_id,
+                    Some(&run_id),
+                    "tool.finished",
+                    &data,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist tool.finished")
+                    }
+                }
+            }
+            RuntimeEvent::RunUsage {
+                input_tokens,
+                output_tokens,
+            } => {
+                match storage.record_run_usage(
+                    &space_id,
+                    &thread_id,
+                    &run_id,
+                    input_tokens,
+                    output_tokens,
+                ) {
+                    Ok(env) => hub.publish(env).await,
+                    Err(err) => {
+                        error!(error = %err, run_id = %run_id, "failed to persist run.usage")
+                    }
+                }
+            }
+            RuntimeEvent::UsageRecorded(rec) => {
+                if let Err(err) = storage.record_usage_deduped(&rec) {
+                    error!(error = %err, run_id = %run_id, "failed to persist deduplicated usage record");
+                }
+            }
+            RuntimeEvent::NativeSessionUpdated { native_session_id } => {
+                if let Err(err) =
+                    storage.update_native_session_id(&space_id, &thread_id, &native_session_id)
+                {
+                    error!(error = %err, run_id = %run_id, "failed to persist native_session_id");
+                }
+            }
+            RuntimeEvent::RunFinished { outcome, error } => {
+                if finished.is_none() {
+                    finished = Some((outcome, error));
+                    close_deadline = Some(Instant::now() + close_limit);
+                }
+            }
+        }
+    }
+    drop(rx);
+
+    let (outcome, run_error) = finished.unwrap_or_else(|| {
+        let err = RunError {
+            code: "runtime_stopped".to_string(),
+            message: "Runtime ended without emitting a terminal event".to_string(),
+        };
+        (RunOutcome::Failed, Some(err))
+    });
+    match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
+        Ok(Some(env)) => hub.publish(env).await,
+        Ok(None) => {}
+        Err(err) => {
+            error!(error = %err, run_id = %run_id, "failed to persist run.finished")
+        }
+    }
+
+    let after_turn = turns.hooks.after_turn;
+    let finished = FinishedTurn {
+        space_id,
+        thread_id,
+        run_id,
+        outcome,
+    };
+    after_turn(turns, finished).await;
+}
+
+/// The next event, or `None` once the runtime returns or misses its deadline to close.
+async fn next_event(
+    rx: &mut mpsc::Receiver<RuntimeEvent>,
+    close_deadline: Option<Instant>,
+    run_id: &RunId,
+) -> Option<RuntimeEvent> {
+    let Some(deadline) = close_deadline else {
+        return rx.recv().await;
+    };
+    match tokio::time::timeout_at(deadline, rx.recv()).await {
+        Ok(event) => event,
+        Err(_) => {
+            warn!(
+                %run_id,
+                "runtime did not close in time after the end of the turn"
+            );
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::types::RunState;
+
+    /// Reports two endings, then never returns.
+    struct NeverReturns;
+
+    #[async_trait]
+    impl Runtime for NeverReturns {
+        async fn run_turn(&self, _req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
+            for outcome in [RunOutcome::Succeeded, RunOutcome::Failed] {
+                let _ = sink
+                    .send(RuntimeEvent::RunFinished {
+                        outcome,
+                        error: None,
+                    })
+                    .await;
+            }
+            std::future::pending::<()>().await;
+        }
+
+        async fn cancel(&self, _run_id: &RunId) {}
+    }
+
+    #[tokio::test]
+    async fn run_ends_with_its_first_outcome_when_the_runtime_never_returns() {
+        let tmp = TempDir::new().unwrap();
+        let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
+        let dir = tmp.path().to_string_lossy().to_string();
+        let (space, thread_id) = storage.upsert_dev_space("dev", &dir, &dir).unwrap();
+        let sent = storage
+            .enqueue_send(
+                &space.id,
+                "owner",
+                &"q1".into(),
+                &thread_id,
+                "hello",
+                "hash",
+            )
+            .unwrap();
+
+        let hooks = TurnHooks {
+            after_turn: |_, _| Box::pin(async {}),
+            change_plan: |_, _| anyhow::bail!("this test has no plans"),
+        };
+        tokio::spawn(run_turn(
+            Turns::new(
+                storage.clone(),
+                EventHub::new(),
+                Arc::new(NeverReturns),
+                hooks,
+            ),
+            TurnRequest {
+                space_id: space.id.clone(),
+                thread_id: thread_id.clone(),
+                run_id: sent.ack.run_id,
+                ..Default::default()
+            },
+            sent.events,
+            Duration::from_millis(20),
+        ));
+
+        let status = || {
+            let snapshot = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
+            snapshot.runs[0].status
+        };
+        for _ in 0..200 {
+            if status() != RunState::Queued {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(status(), RunState::Succeeded);
+    }
+}

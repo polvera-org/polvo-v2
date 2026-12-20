@@ -3,6 +3,9 @@ import type { ProviderAccountInfo } from '../../api'
 import { Actions, Sheet } from '../../shared/Preferences'
 import { providerById } from './providers'
 import { SecretField } from './SecretField'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ProviderEditor({
   provider,
@@ -34,10 +37,9 @@ export function ProviderEditor({
           void save({ provider, alias, secret, monthlyFee: fee }).finally(() => setBusy(false))
         }}
       >
-        <label>
-          Account name
-          <input required value={alias} onChange={(event) => setAlias(event.target.value)} />
-        </label>
+        <Field label="Account name">
+          <Input required value={alias} onChange={(event) => setAlias(event.target.value)} />
+        </Field>
         <SecretField
           label={meta?.secretLabel ?? 'API key'}
           value={secret}
@@ -48,14 +50,12 @@ export function ProviderEditor({
               : 'Write-only. The key is encrypted on this device and never shown again.'
           }
         />
-        <label>
-          Monthly fee (USD)
-          <input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </label>
+        <Field label="Monthly fee (USD)">
+          <Input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
+        </Field>
         {existing && (
-          <button
-            className="danger"
-            type="button"
+          <Button
+            variant="danger"
             disabled={busy}
             onClick={() => {
               setBusy(true)
@@ -63,7 +63,7 @@ export function ProviderEditor({
             }}
           >
             Remove account
-          </button>
+          </Button>
         )}
         <Actions label={existing ? 'Save changes' : 'Connect'} disabled={busy} cancel={close} />
       </form>

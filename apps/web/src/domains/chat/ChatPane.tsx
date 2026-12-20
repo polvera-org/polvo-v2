@@ -1,83 +1,109 @@
-import { useContext, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { Avatar } from '../../shared/Avatar'
+import { useEffect, useRef } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import { useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
+import { usePlanRunsContext } from '../plans/PlanRunsProvider'
+import { ChatPaneCompose } from './ChatPaneCompose'
+import { ChatPaneScroll } from './ChatPaneScroll'
 import './chat.css'
-import type { ChatPaneProps } from './ChatPane.types'
-import { ChatPaneBody } from './ChatPaneBody'
-import { BackendContext } from './BackendProvider'
 
-export type { BackendStatus, BackendContextValue } from './BackendProvider'
-export { BackendContext, BackendProvider } from './BackendProvider'
-
-export function PairingChatPane({
+export function ChatPane({
   agent,
+  space,
+  thread,
   header,
+  previewPlan,
 }: {
   agent: Agent
+  space: SpaceInfo
+  thread: ThreadInfo
   header: (tools?: ReactNode) => ReactNode
+  previewPlan: (path: string) => void
 }) {
-  const { submitPairCode, isPairing, error } = useContext(BackendContext)
-  const [code, setCode] = useState('')
+  const plans = usePlanRunsContext()
+  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
+    useThread(space.id, thread.id)
+  const scroll = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const previousCount = useRef(0)
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    const ok = await submitPairCode(code)
-    if (ok) setCode('')
+  const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
+  const isBusy = Boolean(activeRunId) || isSending
+
+  useEffect(() => {
+    const sig = state.messages.length + (state.messages.at(-1)?.text.length ?? 0)
+    if (sig !== previousCount.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+    previousCount.current = sig
+  }, [state.messages])
+
+  useEffect(() => {
+    void plans.refresh()
+  }, [plans.refresh, state.cursor, thread.id])
+
+  async function onSubmit(event?: FormEvent) {
+    event?.preventDefault()
+    if (isBusy || !state.draft.trim()) return
+    const ok = await send()
+    if (ok) input.current?.focus()
   }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      void onSubmit()
+    }
+  }
+
+  const statusLabel =
+    state.status === 'connected'
+      ? 'Live'
+      : state.status === 'reconnecting'
+        ? 'Reconnecting…'
+        : state.status === 'loading'
+          ? 'Connecting…'
+          : state.status === 'error'
+            ? 'Disconnected'
+            : 'Idle'
 
   return (
     <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
       {header(
-        <span className="pv-status" data-status="idle">
+        <span
+          className="pv-status"
+          data-status={state.status}
+          title={`${space.name} · cursor ${state.cursor}`}
+        >
           <span className="pv-dot" />
-          Pairing required
+          {statusLabel}
         </span>,
       )}
-      <div className="pv-content-scroll" style={{ display: 'flex' }}>
-        <div className="pv-pair-card">
-          <div className="pv-pair-header">
-            <Avatar agent={agent} size={36} />
-            <div>
-              <strong>Connect to Polvo server</strong>
-              <span>Enter the one-time pairing code printed by the server.</span>
-            </div>
-          </div>
-          {error && (
-            <div className="pv-error" role="alert">
-              <div>
-                <strong>{error.title}:</strong> {error.message}
-              </div>
-            </div>
-          )}
-          <form className="pv-pair-form" onSubmit={onSubmit}>
-            <input
-              type="text"
-              className="pv-pair-input"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="Pairing code"
-              aria-label="Pairing code"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button
-              type="submit"
-              className="pv-pair-submit"
-              disabled={!code.trim() || isPairing}
-            >
-              {isPairing ? 'Pairing…' : 'Pair'}
-            </button>
-          </form>
-          <div className="pv-hint">
-            Uses an HttpOnly session cookie on this origin. No tokens are placed in URLs.
-          </div>
-        </div>
-      </div>
+      <ChatPaneScroll
+        agent={agent}
+        space={space}
+        thread={thread}
+        state={state}
+        activeRun={activeRun}
+        activeRunId={activeRunId ?? null}
+        previewPlan={previewPlan}
+        scroll={scroll}
+      />
+      <ChatPaneCompose
+        agent={agent}
+        spaceId={space.id}
+        agentName={agent.name}
+        draft={state.draft}
+        setDraft={setDraft}
+        error={state.error}
+        clearError={clearError}
+        activeRunId={activeRunId}
+        activeRunStatus={activeRun?.status}
+        isBusy={isBusy}
+        isCancelling={isCancelling}
+        cancel={cancel}
+        onSubmit={onSubmit}
+        onKeyDown={onKeyDown}
+        input={input}
+      />
     </section>
   )
-}
-
-export function ChatPane(props: ChatPaneProps) {
-  return <ChatPaneBody {...props} />
 }

@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::types::{AgentId, RunId, SpaceId};
 use anyhow::{Context, Result, bail};
 use axum::Router;
 use axum::body::Body;
@@ -20,9 +21,9 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct BrokerGrant {
     pub handle: String,
-    pub space_id: String,
-    pub agent_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub run_id: RunId,
     pub alias: String,
     pub upstream_origin: String, // e.g. "https://api.linear.app" or "http://127.0.0.1:9999"
     pub scheme: String,          // "bearer" | "api_key_header" | "basic"
@@ -125,9 +126,9 @@ impl CredentialBroker {
     #[allow(clippy::too_many_arguments)]
     pub async fn mint_handle(
         &self,
-        space_id: &str,
-        agent_id: &str,
-        run_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
+        run_id: &RunId,
         alias: &str,
         upstream_origin: &str,
         scheme: &str,
@@ -139,9 +140,9 @@ impl CredentialBroker {
         let handle = format!("brk_{}", Uuid::new_v4().simple());
         let grant = BrokerGrant {
             handle: handle.clone(),
-            space_id: space_id.to_string(),
-            agent_id: agent_id.to_string(),
-            run_id: run_id.to_string(),
+            space_id: space_id.clone(),
+            agent_id: agent_id.clone(),
+            run_id: run_id.clone(),
             alias: alias.to_string(),
             upstream_origin: normalized_origin,
             scheme: scheme.to_string(),
@@ -154,21 +155,16 @@ impl CredentialBroker {
     }
 
     /// Immediately revoke all active broker handles for a run (on cancel or teardown).
-    pub async fn revoke_run(&self, run_id: &str) {
-        self.grants.write().await.retain(|_, g| g.run_id != run_id);
+    pub async fn revoke_run(&self, run_id: &RunId) {
+        self.grants.write().await.retain(|_, g| g.run_id != *run_id);
     }
 
     /// Immediately revoke all active broker handles for a credential alias in a space.
-    pub async fn revoke_credential(&self, space_id: &str, alias: &str) {
+    pub async fn revoke_credential(&self, space_id: &SpaceId, alias: &str) {
         self.grants
             .write()
             .await
-            .retain(|_, g| !(g.space_id == space_id && g.alias == alias));
-    }
-
-    /// Immediately revoke one specific handle.
-    pub async fn revoke_handle(&self, handle: &str) {
-        self.grants.write().await.remove(handle);
+            .retain(|_, g| !(g.space_id == *space_id && g.alias == alias));
     }
 
     async fn lookup_active(&self, handle: &str) -> Option<BrokerGrant> {
@@ -331,13 +327,13 @@ async fn forward_request(
     let mut out = (status, resp_bytes).into_response();
     for (k, v) in &resp_headers {
         let name = k.as_str().to_ascii_lowercase();
-        if matches!(name.as_str(), "content-type" | "x-request-id") {
-            if let (Ok(hn), Ok(hv)) = (
+        if matches!(name.as_str(), "content-type" | "x-request-id")
+            && let (Ok(hn), Ok(hv)) = (
                 HeaderName::from_bytes(k.as_str().as_bytes()),
                 HeaderValue::from_bytes(v.as_bytes()),
-            ) {
-                out.headers_mut().insert(hn, hv);
-            }
+            )
+        {
+            out.headers_mut().insert(hn, hv);
         }
     }
     out

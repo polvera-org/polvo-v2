@@ -1,5 +1,6 @@
 import type { ProviderAccountInfo } from '../../api'
 import { CODING_AGENTS, PROVIDERS, chatgptAccounts } from './providers'
+import { Button } from '../../ui/Button'
 
 function ProviderCards({
   items,
@@ -17,9 +18,8 @@ function ProviderCards({
           provider.id === 'chatgpt' ? chatgptAccounts(accounts) : accounts.filter((account) => account.provider === provider.id)
         const configured = linked.length > 0
         return (
-          <button
+          <Button
             key={provider.id}
-            type="button"
             className="provider-card"
             data-configured={configured}
             data-provider={provider.id}
@@ -32,7 +32,7 @@ function ProviderCards({
               {configured ? 'Configured' : 'Not configured'}
             </span>
             {configured && <small>{linked.map((account) => account.alias).join(', ')}</small>}
-          </button>
+          </Button>
         )
       })}
     </div>
@@ -48,12 +48,12 @@ export function ProviderGrid({
 }) {
   return (
     <>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <h3>AI Providers</h3>
         <p>Secrets are encrypted at rest on this device and never returned to the browser.</p>
         <ProviderCards items={PROVIDERS} accounts={accounts} open={open} />
       </section>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <h3>Coding Agents</h3>
         <p>Claude Code and Antigravity sign in with the vendor login. The login stays on this device.</p>
         <ProviderCards items={CODING_AGENTS} accounts={accounts} open={open} />

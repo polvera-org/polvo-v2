@@ -1,6 +1,6 @@
+use crate::types::{AgentId, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
 pub const API_VERSION: u32 = 1;
 pub const PRINCIPAL_OWNER: &str = "owner";
 
@@ -20,38 +20,13 @@ pub struct ApiErrorBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ApiErrorEnvelope {
     pub v: u32,
     pub error: ApiErrorBody,
-}
-
-impl ApiErrorEnvelope {
-    pub fn new(code: impl Into<String>, message: impl Into<String>, retry: RetryPolicy) -> Self {
-        Self {
-            v: API_VERSION,
-            error: ApiErrorBody {
-                code: code.into(),
-                message: message.into(),
-                retry,
-                repair: None,
-                run_id: None,
-            },
-        }
-    }
-
-    pub fn with_repair(mut self, repair: impl Into<String>) -> Self {
-        self.error.repair = Some(repair.into());
-        self
-    }
-
-    pub fn with_run_id(mut self, run_id: impl Into<String>) -> Self {
-        self.error.run_id = Some(run_id.into());
-        self
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,16 +75,16 @@ pub struct PairResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentInfo {
-    pub id: String,
-    pub space_id: String,
+    pub id: AgentId,
+    pub space_id: SpaceId,
     pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadInfo {
-    pub id: String,
-    pub space_id: String,
-    pub agent_id: String,
+    pub id: ThreadId,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_session_id: Option<String>,
@@ -119,7 +94,7 @@ pub struct ThreadInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceInfo {
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
     pub agents: Vec<AgentInfo>,
     pub threads: Vec<ThreadInfo>,
@@ -134,25 +109,15 @@ pub struct SpacesResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageRecord {
     pub id: String,
-    pub space_id: String,
-    pub thread_id: String,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub role: String,
     pub text: String,
     pub status: String,
     pub created_at: String,
     pub updated_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RunOutcome {
-    Succeeded,
-    Failed,
-    Cancelled,
-    Interrupted,
-    SandboxLost,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -163,12 +128,12 @@ pub struct RunError {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RunRecord {
-    pub id: String,
-    pub space_id: String,
-    pub thread_id: String,
-    pub agent_id: String,
+    pub id: RunId,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
+    pub agent_id: AgentId,
     pub user_message_id: String,
-    pub status: String,
+    pub status: RunState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,7 +152,7 @@ pub struct RunRecord {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolRecord {
     pub tool_call_id: String,
-    pub run_id: String,
+    pub run_id: RunId,
     pub name: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -195,15 +160,37 @@ pub struct ToolRecord {
     pub summary: String,
 }
 
+/// What Polvo did with one thing an agent changed in its own files during a turn.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentFileItem {
+    pub kind: String,
+    pub action: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileSyncRecord {
+    #[serde(default)]
+    pub run_id: RunId,
+    pub agent_id: AgentId,
+    pub items: Vec<AgentFileItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadSnapshot {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub cursor: i64,
     pub thread: ThreadInfo,
     pub messages: Vec<MessageRecord>,
     pub runs: Vec<RunRecord>,
     pub tools: Vec<ToolRecord>,
+    #[serde(default)]
+    pub file_syncs: Vec<FileSyncRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_summary: Option<ContextSummary>,
 }
@@ -225,90 +212,45 @@ pub struct ContextSummary {
 pub enum CommandRequest {
     Send {
         v: u32,
-        space_id: String,
-        thread_id: String,
-        request_id: String,
+        space_id: SpaceId,
+        thread_id: ThreadId,
+        request_id: RequestId,
         text: String,
     },
     Cancel {
         v: u32,
-        space_id: String,
-        run_id: String,
-        request_id: String,
+        space_id: SpaceId,
+        run_id: RunId,
+        request_id: RequestId,
     },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SendAck {
     pub v: u32,
-    pub space_id: String,
-    pub request_id: String,
+    pub space_id: SpaceId,
+    pub request_id: RequestId,
     pub message_id: String,
-    pub run_id: String,
+    pub run_id: RunId,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CancelAck {
     pub v: u32,
-    pub space_id: String,
-    pub request_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub request_id: RequestId,
+    pub run_id: RunId,
     pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct EventEnvelope {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub cursor: i64,
-    pub thread_id: String,
+    pub thread_id: ThreadId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub kind: String,
     pub data: Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MessageDeltaData {
-    pub message_id: String,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MessageCompletedData {
-    pub message_id: String,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ToolStartedData {
-    pub tool_call_id: String,
-    pub name: String,
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ToolFinishedData {
-    pub tool_call_id: String,
-    pub is_error: bool,
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RunUsageData {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RunFinishedData {
-    pub outcome: RunOutcome,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<RunError>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct StreamResetData {
-    pub reason: String,
-    pub current_cursor: i64,
 }

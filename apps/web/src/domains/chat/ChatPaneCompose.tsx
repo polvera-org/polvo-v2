@@ -3,6 +3,8 @@ import { ArrowUpIcon, StopIcon, XIcon } from '@phosphor-icons/react'
 import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
+import { Button } from '../../ui/Button'
+import { Textarea } from '../../ui/Input'
 
 export function ChatPaneCompose({
   agent,
@@ -45,13 +47,14 @@ export function ChatPaneCompose({
             <strong>{error.title}:</strong> {error.message}
             {error.repair && <div className="pv-error-repair">{error.repair}</div>}
           </div>
-          <button type="button" aria-label="Dismiss error" onClick={clearError}>
+          <Button aria-label="Dismiss error" onClick={clearError}>
             <XIcon size={14} />
-          </button>
+          </Button>
         </div>
       )}
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
-        <textarea
+        <Textarea
+          bare
           ref={input}
           rows={2}
           value={draft}
@@ -63,8 +66,7 @@ export function ChatPaneCompose({
         <div className="pv-content-compose-tools">
           <ChatModelPicker agent={agent} spaceId={spaceId} />
           {activeRunId ? (
-            <button
-              type="button"
+            <Button
               className="pv-stop"
               aria-label="Stop run"
               disabled={isCancelling || activeRunStatus === 'cancelling'}
@@ -72,9 +74,9 @@ export function ChatPaneCompose({
             >
               <StopIcon size={14} weight="fill" />
               {isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="submit"
               className="pv-content-send"
               disabled={isBusy || !draft.trim()}
@@ -82,7 +84,7 @@ export function ChatPaneCompose({
               aria-label="Send message"
             >
               <ArrowUpIcon size={17} weight="bold" />
-            </button>
+            </Button>
           )}
         </div>
       </form>

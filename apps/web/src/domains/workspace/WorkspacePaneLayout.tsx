@@ -32,6 +32,7 @@ export type PaneLayoutHost = {
     key: string,
     header: (tools?: ReactNode) => ReactNode,
     previewPlan: (path: string) => void,
+    threadCreated: (thread: string) => void,
   ) => ReactNode
 }
 

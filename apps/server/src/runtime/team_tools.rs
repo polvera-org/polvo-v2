@@ -1,96 +1,75 @@
-use std::path::Path;
-
 use serde_json::{Value, json};
 
-use crate::runtime::tools::{ScopedToolExtras, ScopedToolOutcome};
-use crate::spaces::create_agent::{
-    caller_is_main_agent, create_specialist_agent, inspect_team_capabilities,
-};
-use crate::types::CreateAgentRequest;
+use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out, string_field};
+use crate::spaces::create_agent::create_specialist_agent;
+use crate::types::{AgentId, CreateAgentRequest};
 
-pub fn handle_list_agents(space_id: &str, space_root: &Path, agent_id: &str) -> ScopedToolOutcome {
-    if !caller_is_main_agent(space_root, space_id, agent_id) {
-        return refuse_non_main("list_agents");
-    }
-    match inspect_team_capabilities(space_root, space_id) {
-        Ok(caps) => ScopedToolOutcome {
-            is_error: false,
-            output: json!({
-                "ok": true,
-                "main_agent_id": caps.main_agent_id,
-                "default_model": caps.default_model,
-                "agents": caps.agents
-            }),
-        },
-        Err(e) => err_out("inspect_failed", &e.to_string()),
+pub(super) fn create_agent() -> Tool {
+    Tool {
+        name: "create_agent",
+        description: "Create a specialist with a stable id, or return the existing agent unchanged. Main agent only. Does not overwrite SOUL/yaml or edit Polvo core settings.",
+        main_agent_only: true,
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "Stable agent id; derived from name when omitted" },
+                "name": { "type": "string" },
+                "purpose": { "type": "string" },
+                "role": { "type": "string" },
+                "personality": { "type": "string" },
+                "soul": { "type": "string" },
+                "character_seed": { "type": "string" },
+                "shape": { "type": "string" },
+                "color": { "type": "string" },
+                "model": { "type": "string" },
+                "skills": { "type": "array", "items": { "type": "string" } },
+                "projects": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["name"]
+        }),
+        run: run_create_agent,
     }
 }
 
-pub fn handle_create_agent(
-    space_id: &str,
-    space_root: &Path,
-    agent_id: &str,
-    input: &Value,
-    extras: ScopedToolExtras<'_>,
-) -> ScopedToolOutcome {
-    if !caller_is_main_agent(space_root, space_id, agent_id) {
-        return refuse_non_main("create_agent");
-    }
-
-    let req = match parse_create_request(input) {
-        Ok(req) => req,
-        Err(message) => return err_out("invalid_create_agent", &message),
+fn run_create_agent(call: &ToolCall<'_>) -> ScopedToolOutcome {
+    let Some(name) = string_field(call.input, "name") else {
+        return err_out(
+            "invalid_create_agent",
+            "name is required to create an agent",
+        );
     };
-
-    match create_specialist_agent(space_root, space_id, agent_id, &req, extras.storage) {
-        Ok(outcome) => ScopedToolOutcome {
-            is_error: false,
-            output: json!({
-                "ok": true,
-                "outcome": if outcome.created { "created" } else { "existing" },
-                "created": outcome.created,
-                "delegated_from": outcome.delegated_from,
-                "checkpoint": outcome.checkpoint,
-                "agent": outcome.agent
-            }),
-        },
+    let field = |key| string_field(call.input, key);
+    let req = CreateAgentRequest {
+        id: field("id").map(AgentId::from),
+        name,
+        role: field("role"),
+        purpose: field("purpose"),
+        color: field("color"),
+        shape: field("shape"),
+        character_seed: field("character_seed"),
+        model: field("model"),
+        soul: field("soul"),
+        personality: field("personality"),
+        skills: string_list_field(call.input, "skills"),
+        projects: string_list_field(call.input, "projects"),
+    };
+    match create_specialist_agent(
+        call.space_root,
+        call.space_id,
+        call.agent_id,
+        &req,
+        call.extras.storage,
+    ) {
+        Ok(outcome) => ok_out(json!({
+            "ok": true,
+            "outcome": if outcome.created { "created" } else { "existing" },
+            "created": outcome.created,
+            "delegated_from": outcome.delegated_from,
+            "checkpoint": outcome.checkpoint,
+            "agent": outcome.agent
+        })),
         Err(e) => err_out("create_agent_failed", &e.to_string()),
     }
-}
-
-fn parse_create_request(input: &Value) -> Result<CreateAgentRequest, String> {
-    let name = input
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if name.is_empty() {
-        return Err("name is required to create an agent".to_string());
-    }
-    Ok(CreateAgentRequest {
-        id: string_field(input, "id"),
-        name,
-        role: string_field(input, "role"),
-        purpose: string_field(input, "purpose"),
-        color: string_field(input, "color"),
-        shape: string_field(input, "shape"),
-        character_seed: string_field(input, "character_seed"),
-        model: string_field(input, "model"),
-        soul: string_field(input, "soul"),
-        personality: string_field(input, "personality"),
-        skills: string_list_field(input, "skills"),
-        projects: string_list_field(input, "projects"),
-    })
-}
-
-fn string_field(input: &Value, key: &str) -> Option<String> {
-    input
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
 }
 
 fn string_list_field(input: &Value, key: &str) -> Option<Vec<String>> {
@@ -103,24 +82,4 @@ fn string_list_field(input: &Value, key: &str) -> Option<Vec<String>> {
             .map(ToOwned::to_owned)
             .collect(),
     )
-}
-
-fn refuse_non_main(tool: &str) -> ScopedToolOutcome {
-    err_out(
-        "main_agent_required",
-        &format!("Only the main agent can call {tool}"),
-    )
-}
-
-fn err_out(code: &str, message: &str) -> ScopedToolOutcome {
-    ScopedToolOutcome {
-        is_error: true,
-        output: json!({
-            "ok": false,
-            "outcome": "not_saved",
-            "error": code,
-            "reason": message,
-            "message": message
-        }),
-    }
 }

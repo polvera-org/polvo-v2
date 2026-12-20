@@ -3,6 +3,9 @@ import { proposalOutcomeLabel, replacementForSuperseded } from './proposalGroups
 import { ProposalCardDiff } from './ProposalCardDiff'
 import { ProposalCompare } from './ProposalCompare'
 import { useProposalDecision } from './useProposalDecision'
+import { Button } from '../../ui/Button'
+import { Textarea } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ProposalCard({
   spaceId,
@@ -80,13 +83,12 @@ function ResolvedBody({
         <p className="pv-proposal-note">Feedback: {proposal.steer_feedback}</p>
       )}
       {proposal.state === 'superseded' && replacement && (
-        <button
-          type="button"
+        <Button
           className="pv-proposal-link"
           onClick={() => document.getElementById(`proposal-${replacement.id}`)?.scrollIntoView()}
         >
           Replaced by a newer proposal
-        </button>
+        </Button>
       )}
       <ProposalCardDiff files={proposal.files} />
     </div>
@@ -101,19 +103,18 @@ function ProposalPendingActions({
   return (
     <>
       <div className="pv-proposal-actions">
-        <button type="button" data-kind="apply" disabled={decision.busy} onClick={() => void decision.apply()}>
+        <Button data-kind="apply" disabled={decision.busy} onClick={() => void decision.apply()}>
           Apply
-        </button>
-        <button type="button" disabled={decision.busy} onClick={() => void decision.reject()}>
+        </Button>
+        <Button disabled={decision.busy} onClick={() => void decision.reject()}>
           Reject
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           disabled={decision.busy}
           onClick={() => decision.setSteerOpen((open) => !open)}
         >
           Steer
-        </button>
+        </Button>
       </div>
       {decision.steerOpen && (
         <form
@@ -123,18 +124,18 @@ function ProposalPendingActions({
             void decision.steer()
           }}
         >
-          <label>
-            Feedback for a replacement
-            <textarea
+          <Field label="Feedback for a replacement">
+            <Textarea
+              bare
               value={decision.feedback}
               onChange={(event) => decision.setFeedback(event.target.value)}
               aria-label="Steer feedback"
             />
-          </label>
+          </Field>
           <p className="pv-proposal-note">Steer sends feedback. It does not apply this change.</p>
-          <button type="submit" disabled={decision.busy || !decision.feedback.trim()}>
+          <Button type="submit" disabled={decision.busy || !decision.feedback.trim()}>
             Send feedback
-          </button>
+          </Button>
         </form>
       )}
     </>

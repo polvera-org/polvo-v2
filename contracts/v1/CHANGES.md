@@ -8,7 +8,7 @@
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
 
-## Phase 2 Additions (Spaces, Projects, Files, Git History, Shared Wiki)
+## Spaces, projects, files, Git history and shared wiki
 
 - `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`).
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
@@ -26,9 +26,14 @@
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
 - `POST /api/v1/spaces/{space_id}/wiki/reindex` — trigger single-writer wiki index rebuild.
 
-## Phase 4 Additions (Provider Accounts, Service Credentials, Space Git Auth, Usage Dedupe)
+## Provider accounts, service credentials, space Git auth and usage dedupe
 
 - `GET /api/v1/credentials/providers` / `POST /api/v1/credentials/providers` / `DELETE /api/v1/credentials/providers/{id}` — manage encrypted reusable AI provider accounts (raw secret values are NEVER returned to React).
 - `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space proxied service credentials; deleting immediately revokes active broker handles.
 - `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); delete revokes immediately.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
+
+## Agent file results
+
+- Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent after the turn and before `run.finished`, if the agent changed its own files. A run that tries again with another model can send one per attempt. After a crash it arrives at the next start, later than `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`.
+- Snapshot field `file_syncs`: a list of `{run_id, agent_id, items}`, the same data as the events of the thread's runs.

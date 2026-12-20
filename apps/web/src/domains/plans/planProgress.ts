@@ -46,16 +46,6 @@ export function latestRunsForThread(
   return out
 }
 
-export function applySnapshotToFlow(
-  flow: Flow,
-  snapshot: PlanRunSnapshot,
-  sourcePath: string,
-  _sourceRevision?: string,
-): Flow {
-  if (snapshot.source_path !== sourcePath) return flow
-  return flowFromSnapshot(snapshot, flow.title)
-}
-
 export function flowFromSnapshot(snapshot: PlanRunSnapshot, title = snapshot.title ?? 'Plan'): Flow {
   return {
     title,

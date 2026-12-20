@@ -7,20 +7,8 @@ import { readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { flowFromSnapshot, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
-import { PlanViewContext, planMarkdownComponents } from './planMarkdown'
-
-function Progress({ value }: { value: number }) {
-  return (
-    <div
-      className="pv-content-progress"
-      role="progressbar"
-      aria-label="Plan completion"
-      aria-valuenow={value}
-    >
-      <span style={{ width: `${value}%` }} />
-    </div>
-  )
-}
+import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdown'
+import { Button } from '../../ui/Button'
 
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()
@@ -33,29 +21,6 @@ function usePlanFlow(doc: Doc): Flow | { error: string } | null {
     const title = 'error' in parsed ? (snapshot.title ?? doc.path) : parsed.title
     return flowFromSnapshot(snapshot, title)
   }, [doc, live, runs])
-}
-
-export function PlanAttachment({ doc, preview }: { doc: Doc; preview: (path: string) => void }) {
-  const plan = usePlanFlow(doc)
-  const flow = plan && 'tasks' in plan ? plan : null
-  const value = flow ? flowPercent(flow) : 0
-  return (
-    <div className="plan-attachment" title={doc.path}>
-      <GraphIcon className="plan-symbol" size={34} />
-      <div className="plan-caption">
-        <strong>{flow?.title ?? doc.path.split('/').at(-1)}</strong>
-        <small>
-          {flow
-            ? `${flow.tasks.length} tasks · ${new Set(flow.tasks.map((t) => t.agent)).size} agents · ${value}%`
-            : 'Check plan format'}
-        </small>
-      </div>
-      <button onClick={() => preview(doc.path)}>
-        View plan <ArrowUpRightIcon size={14} />
-      </button>
-      {flow && <Progress value={value} />}
-    </div>
-  )
 }
 
 export function PlanRunAttachment({
@@ -77,9 +42,9 @@ export function PlanRunAttachment({
           {snapshot.nodes.length} tasks · {snapshotAgentCount(snapshot)} agents · {value}%
         </small>
       </div>
-      <button onClick={() => preview(path)}>
+      <Button onClick={() => preview(path)}>
         View plan <ArrowUpRightIcon size={14} />
-      </button>
+      </Button>
       <Progress value={value} />
     </div>
   )

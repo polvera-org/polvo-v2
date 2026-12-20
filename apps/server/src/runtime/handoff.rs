@@ -1,11 +1,12 @@
 use crate::storage::Storage;
+use crate::types::{SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
 pub fn maybe_handoff_prompt(
     storage: Option<&Storage>,
-    space_id: &str,
-    thread_id: &str,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
     native_session_id: Option<&str>,
     user_text: &str,
 ) -> String {
@@ -27,34 +28,205 @@ pub fn maybe_handoff_prompt(
     if prior.len() <= 1 {
         return user_text.to_string();
     }
-    let mut summary = String::from(
-        "Continue from this conversation summary. Visible history stays in Polvo; native session state was reset after a harness or session change.\n\n",
-    );
-    for message in prior.iter().rev().skip(1).rev() {
-        summary.push_str(&format!("{}: {}\n", message.role, message.text.trim()));
-        if summary.len() > MAX_HANDOFF_CHARS {
-            summary = compact_tail(&summary, MAX_HANDOFF_CHARS);
-            break;
-        }
-    }
+    let history: Vec<(&str, &str)> = prior
+        .iter()
+        .rev()
+        .skip(1)
+        .rev()
+        .map(|m| (m.role.as_str(), m.text.trim()))
+        .collect();
+    let summary = render_history(&history, MAX_HANDOFF_CHARS);
     format!("{summary}\nCurrent user message:\n{user_text}")
 }
 
+const HANDOFF_HEADER: &str = "Continue from this conversation summary. Visible history stays in Polvo; native session state was reset after a harness or session change.\n\n";
+
+const OMITTED_MARKER: &str = "[Earlier messages omitted.]\n";
+
+/// Renders the newest messages that fit in `max` characters, oldest first.
+/// Never cuts a message in the middle unless the newest one alone is too long.
+fn render_history(history: &[(&str, &str)], max: usize) -> String {
+    let fixed = HANDOFF_HEADER.chars().count() + OMITTED_MARKER.chars().count();
+    let budget = max.saturating_sub(fixed);
+    let mut kept: Vec<String> = Vec::new();
+    let mut used = 0;
+    let mut truncated = false;
+    for (role, text) in history.iter().rev() {
+        let line = format!("{role}: {text}\n");
+        let overhead = role.chars().count() + ": …\n".chars().count();
+        let len = line.chars().count();
+        if used + len <= budget {
+            used += len;
+            kept.push(line);
+            continue;
+        }
+        truncated = true;
+        if kept.is_empty() && budget > overhead {
+            let tail = compact_tail(text, budget - overhead);
+            kept.push(format!("{role}: {tail}\n"));
+        }
+        break;
+    }
+    let mut summary = String::from(HANDOFF_HEADER);
+    if truncated {
+        summary.push_str(OMITTED_MARKER);
+    }
+    for line in kept.iter().rev() {
+        summary.push_str(line);
+    }
+    summary
+}
+
+/// Keeps the last `max` characters of `text`, with a leading ellipsis when it cuts.
 fn compact_tail(text: &str, max: usize) -> String {
-    if text.len() <= max {
+    let total = text.chars().count();
+    if total <= max {
         return text.to_string();
     }
-    let start = text.len().saturating_sub(max);
-    format!("…{}", &text[start..])
+    let tail: String = text.chars().skip(total - max).collect();
+    format!("…{tail}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::compact_tail;
+    use super::{
+        HANDOFF_HEADER, OMITTED_MARKER, compact_tail, maybe_handoff_prompt, render_history,
+    };
+    use crate::storage::Storage;
 
     #[test]
     fn compact_tail_keeps_the_end() {
         let text = "abcdefghijklmnopqrstuvwxyz";
         assert_eq!(compact_tail(text, 5), "…vwxyz");
+    }
+
+    #[test]
+    fn compact_tail_cuts_on_a_character_boundary() {
+        let text = "ação não é são";
+        let cut = compact_tail(text, 5);
+        assert_eq!(cut, "…é são");
+    }
+
+    #[test]
+    fn compact_tail_does_not_panic_inside_a_multibyte_character() {
+        assert_eq!(compact_tail("çççççç", 5), "…ççççç");
+    }
+
+    #[test]
+    fn short_history_is_kept_whole_and_in_order() {
+        let history = [("user", "oi"), ("assistant", "olá"), ("user", "tudo bem?")];
+        let out = render_history(&history, 1_000);
+        let body = out.strip_prefix(HANDOFF_HEADER).expect("header first");
+        assert_eq!(body, "user: oi\nassistant: olá\nuser: tudo bem?\n");
+    }
+
+    #[test]
+    fn long_accented_history_keeps_the_newest_messages_in_order() {
+        let texts: Vec<String> = (0..200)
+            .map(|i| format!("mensagem número {i}: ação, coração, não, você, até, é ótimo"))
+            .collect();
+        let history: Vec<(&str, &str)> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (if i % 2 == 0 { "user" } else { "assistant" }, t.as_str()))
+            .collect();
+        let max = 1_500;
+
+        let out = render_history(&history, max);
+
+        assert!(out.chars().count() <= max, "summary exceeds the limit");
+        assert!(out.contains("mensagem número 199:"), "newest message lost");
+        assert!(!out.contains("mensagem número 0:"), "oldest message kept");
+        let body = out.strip_prefix(HANDOFF_HEADER).expect("header first");
+        let numbers: Vec<usize> = body
+            .lines()
+            .filter_map(|l| l.split("mensagem número ").nth(1))
+            .filter_map(|l| l.split(':').next())
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        assert!(!numbers.is_empty());
+        assert_eq!(*numbers.last().unwrap(), 199);
+        assert!(
+            numbers.windows(2).all(|w| w[1] == w[0] + 1),
+            "messages are not a contiguous run in order: {numbers:?}"
+        );
+        assert!(body.starts_with(OMITTED_MARKER), "omission not marked");
+        for line in body.lines().skip(1).filter(|l| !l.is_empty()) {
+            assert!(
+                line.starts_with("user: ") || line.starts_with("assistant: "),
+                "a message was cut in the middle: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_oversized_accented_message_is_cut_without_panicking() {
+        let big = "ção ".repeat(5_000);
+        let history = [("user", big.as_str()), ("assistant", "ok")];
+        let out = render_history(&history, 500);
+        assert!(out.chars().count() <= 500);
+        assert!(out.ends_with("assistant: ok\n"));
+    }
+
+    #[test]
+    fn a_single_message_longer_than_the_limit_keeps_its_end() {
+        let big = format!("{}FIM", "á".repeat(2_000));
+        let history = [("assistant", big.as_str())];
+        let out = render_history(&history, 300);
+        assert!(out.chars().count() <= 300);
+        assert!(out.trim_end().ends_with("FIM"));
+        assert!(out.contains("assistant: …á"), "the speaker was lost");
+    }
+
+    #[test]
+    fn handoff_prompt_has_the_history_once_and_the_current_message_last() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (space, thread_id) = storage.upsert_dev_space("demo", "", "").unwrap();
+        let first = storage
+            .enqueue_send(
+                &space.id,
+                "test",
+                &"r1".into(),
+                &thread_id,
+                "primeira pergunta",
+                "h1",
+            )
+            .unwrap();
+        storage
+            .record_assistant_message_created(
+                &space.id,
+                &thread_id,
+                &first.ack.run_id,
+                "reply",
+                "assistant",
+                "primeira resposta",
+            )
+            .unwrap();
+        // Ends the first run, so the thread accepts another message.
+        storage.mark_interrupted_on_startup().unwrap();
+        storage
+            .enqueue_send(
+                &space.id,
+                "test",
+                &"r2".into(),
+                &thread_id,
+                "pergunta atual",
+                "h2",
+            )
+            .unwrap();
+
+        let prompt = maybe_handoff_prompt(
+            Some(&storage),
+            &space.id,
+            &thread_id,
+            None,
+            "pergunta atual",
+        );
+
+        let body = prompt.strip_prefix(HANDOFF_HEADER).expect("header first");
+        assert_eq!(
+            body,
+            "user: primeira pergunta\nassistant: primeira resposta\n\nCurrent user message:\npergunta atual"
+        );
     }
 }

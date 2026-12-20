@@ -8,6 +8,7 @@ import {
   paneDrag,
   remove,
   select,
+  setThread,
   split,
   tabDrag,
   type Leaf,
@@ -15,6 +16,7 @@ import {
 } from './tree'
 import { edgeAt } from './workspaceDrag'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
+import { Button } from '../../ui/Button'
 
 export function pushWorkspacePaneLeaf({
   ctx,
@@ -33,7 +35,7 @@ export function pushWorkspacePaneLeaf({
   stageRef: RefObject<HTMLDivElement | null>
   stage: ReactNode[]
 }) {
-  const { state, set, compact, hint, hintAt, draggingTab, over, dropPane, label, renderItem } = ctx
+  const { state, set, compact, hint, draggingTab, over, dropPane, renderItem } = ctx
   const selected = t.focus === n.id
   const previewPlan = (path: string) => {
     const paneWidth = ((stageRef.current?.clientWidth ?? 0) * w) / 100
@@ -60,7 +62,7 @@ export function pushWorkspacePaneLeaf({
       onSubmit={t.preview ? () => set(select(state, { ...t, preview: false })) : undefined}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
-      onDragOver={(e) => paneDragOver(e, ctx, t, n, draggingTab, over)}
+      onDragOver={(e) => paneDragOver(e, t, n, draggingTab, over)}
       onDrop={(e) => dropPane(e, t, n)}
     >
       {renderItem(
@@ -70,6 +72,7 @@ export function pushWorkspacePaneLeaf({
           <PaneHandle ctx={ctx} t={t} n={n} tools={tools} />
         ),
         previewPlan,
+        (thread) => set((prev) => setThread(prev, n.id, thread)),
       )}
     </div>,
   )
@@ -77,7 +80,6 @@ export function pushWorkspacePaneLeaf({
 
 function paneDragOver(
   e: DragEvent,
-  ctx: PaneLayoutHost,
   t: Tab,
   n: Leaf,
   draggingTab: PaneLayoutHost['draggingTab'],
@@ -112,7 +114,7 @@ function PaneHandle({
       <span title={n.item.kind === 'file' ? n.item.id : label(n.item)}>{label(n.item)}</span>
       {tools}
       {compact && 'a' in t.root && (
-        <button
+        <Button
           aria-label="Next pane"
           onClick={() => {
             const list = leaves(t.root)
@@ -120,26 +122,26 @@ function PaneHandle({
           }}
         >
           Next
-        </button>
+        </Button>
       )}
-      <button
+      <Button
         title="Split right"
         aria-label="Split right"
         onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'right'))}
       >
         <ColumnsIcon size={15} />
-      </button>
-      <button
+      </Button>
+      <Button
         title="Split down"
         aria-label="Split down"
         onClick={() => set(split(state, t, n, leaf(n.item, n.item.kind === 'chat'), 'bottom'))}
       >
         <RowsIcon size={15} />
-      </button>
+      </Button>
       {'a' in t.root && (
-        <button aria-label="Close pane" title="Close pane" onClick={() => set(remove(state, t, n))}>
+        <Button aria-label="Close pane" title="Close pane" onClick={() => set(remove(state, t, n))}>
           <XIcon size={13} />
-        </button>
+        </Button>
       )}
     </header>
   )

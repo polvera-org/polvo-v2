@@ -1,8 +1,9 @@
-import type { DragEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { CaretRightIcon, XIcon } from '@phosphor-icons/react'
 import { focused, leaves, remove, select, tabDrag, type Tab } from './tree'
 import { GroupGlyph } from './WorkspaceGroupGlyph'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
+import { Button } from '../../ui/Button'
 
 export function WorkspaceTabGroupHeader({
   ctx,
@@ -20,7 +21,7 @@ export function WorkspaceTabGroupHeader({
   const { state, set, tabs, folded, menuKey, present, over, dropTab, rename } = ctx
   if (!g || tabs[index - 1]?.group === g) return null
   return (
-    <button
+    <Button
       className="pw-group"
       aria-haspopup="menu"
       onKeyDown={menuKey}
@@ -40,7 +41,7 @@ export function WorkspaceTabGroupHeader({
     >
       <CaretRightIcon size={11} weight="bold" />
       {g}
-    </button>
+    </Button>
   )
 }
 
@@ -114,9 +115,9 @@ export function WorkspaceTabRow({
         renameTab={renameTab}
         icon={icon}
       />
-      <button className="pw-close" aria-label={`Close ${name}`} onClick={() => set(remove(state, t))}>
+      <Button className="pw-close" aria-label={`Close ${name}`} onClick={() => set(remove(state, t))}>
         <XIcon size={12} />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -153,7 +154,7 @@ function WorkspaceTabButton({
   icon: (i: import('../../shared/model').Item) => ReactNode
 }) {
   return (
-    <button
+    <Button
       role="tab"
       aria-selected={selected}
       aria-haspopup="menu"
@@ -197,6 +198,6 @@ function WorkspaceTabButton({
       {grouped ? <GroupGlyph tab={t} /> : icon(p.item)}
       <span>{name}</span>
       {grouped && <small aria-label={`${members.length} panes`}>{members.length}</small>}
-    </button>
+    </Button>
   )
 }

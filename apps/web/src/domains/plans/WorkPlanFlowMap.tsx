@@ -4,6 +4,7 @@ import type { Task, State } from './flow'
 import type { Agent } from '../../shared/model'
 import type { WorkPlanLayout } from './workPlanLayout'
 import { WorkPlanIndicator } from './WorkPlanIndicator'
+import { Button } from '../../ui/Button'
 
 const pitch = 80
 const height = 42
@@ -46,18 +47,18 @@ export function WorkPlanFlowMap({
             >
               {first &&
                 (canFold ? (
-                  <button className="flow-phase" aria-expanded={!collapsed} onClick={toggle}>
+                  <Button className="flow-phase" aria-expanded={!collapsed} onClick={toggle}>
                     {phase}
                     <CaretDownIcon size={10} />
-                  </button>
+                  </Button>
                 ) : (
                   <span className="flow-phase">{phase}</span>
                 ))}
               {collapsed ? (
-                <button className="flow-summary" onClick={toggle}>
+                <Button className="flow-summary" onClick={toggle}>
                   <WorkPlanIndicator state="Done" />
                   {group.length} completed
-                </button>
+                </Button>
               ) : (
                 row.map((t) => {
                   const a = owner(t)
@@ -65,7 +66,7 @@ export function WorkPlanFlowMap({
                   return (
                     <div key={t.id} className="flow-cell">
                       {!uniform && <span className="flow-phase">{t.phase}</span>}
-                      <button
+                      <Button
                         className="flow-node"
                         title={label}
                         aria-label={label}
@@ -76,7 +77,7 @@ export function WorkPlanFlowMap({
                         {a && <Avatar agent={a} size={26} />}
                         <span className="flow-label">{t.title}</span>
                         <WorkPlanIndicator state={t.state} />
-                      </button>
+                      </Button>
                     </div>
                   )
                 })

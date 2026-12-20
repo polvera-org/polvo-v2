@@ -1,5 +1,12 @@
 import type { ServiceCredentialInfo } from '../../api'
-import type { Service } from './Credentials'
+
+export type Service = {
+  id: string
+  name: string
+  origin: string
+  auth: 'Bearer token' | 'API key header' | 'Basic authentication'
+  header: string
+}
 
 const authFromScheme: Record<string, Service['auth']> = {
   bearer: 'Bearer token',
@@ -20,7 +27,6 @@ export function serviceFromCredential(info: ServiceCredentialInfo): Service {
     origin: info.upstream_origin,
     auth: authFromScheme[info.scheme] ?? 'Bearer token',
     header: info.header_name || 'X-API-Key',
-    username: '',
   }
 }
 

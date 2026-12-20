@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { ShapesIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 export function IdentityAvatarControls({
   agent,
@@ -38,12 +40,12 @@ export function IdentityAvatarControls({
     >
       <Avatar agent={agent} size={116} framed />
       {!agent.avatar && (
-        <button type="button" className="quiet" onClick={onShowShape}>
+        <Button variant="quiet" onClick={onShowShape}>
           <ShapesIcon size={16} />
           Change shape
-        </button>
+        </Button>
       )}
-      <input
+      <Input
         hidden
         ref={input}
         aria-label="Avatar image"
@@ -54,14 +56,14 @@ export function IdentityAvatarControls({
           e.target.value = ''
         }}
       />
-      <button className="pref-link" type="button" onClick={() => input.current?.click()}>
+      <Button variant="link" onClick={() => input.current?.click()}>
         <UploadSimpleIcon />
         {agent.avatar ? 'Change avatar' : 'Upload your avatar'}
-      </button>
+      </Button>
       {agent.avatar && (
-        <button type="button" className="quiet" onClick={() => patch({ avatar: undefined })}>
+        <Button variant="quiet" onClick={() => patch({ avatar: undefined })}>
           Restore character
-        </button>
+        </Button>
       )}
       {error && <p role="alert">{error}</p>}
     </div>

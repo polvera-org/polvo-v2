@@ -6,18 +6,21 @@ use uuid::Uuid;
 
 use super::models::{AgentYaml, ProjectYaml, SpaceYaml, atomic_write, sha256_hex, slugify_id};
 use crate::spaces::fs::SpaceFsError;
-use crate::types::{AgentDetail, CreateAgentRequest};
+use crate::types::{AgentDetail, AgentId, CreateAgentRequest, SpaceId};
 
 /// Atomically promote another existing agent to `main_agent` in `space.yaml`.
-pub fn promote_main_agent(root: &Path, new_main_id: &str) -> Result<SpaceYaml> {
-    let target_yaml = root.join("agents").join(new_main_id).join("agent.yaml");
+pub fn promote_main_agent(root: &Path, new_main_id: &AgentId) -> Result<SpaceYaml> {
+    let target_yaml = root
+        .join("agents")
+        .join(new_main_id.as_str())
+        .join("agent.yaml");
     if !target_yaml.is_file() {
         bail!("cannot promote unknown agent '{new_main_id}' to main_agent");
     }
     let space_yaml_path = root.join("space.yaml");
     let raw = std::fs::read_to_string(&space_yaml_path)?;
     let mut sy: SpaceYaml = serde_yaml::from_str(&raw)?;
-    sy.main_agent = new_main_id.to_string();
+    sy.main_agent = new_main_id.clone();
     atomic_write(&space_yaml_path, serde_yaml::to_string(&sy)?.as_bytes())?;
     Ok(sy)
 }
@@ -27,10 +30,13 @@ pub fn update_space_yaml(
     root: &Path,
     title: Option<&str>,
     default_model: Option<&str>,
-    main_agent_id: Option<&str>,
+    main_agent_id: Option<&AgentId>,
 ) -> Result<SpaceYaml> {
     if let Some(new_main) = main_agent_id {
-        let target_yaml = root.join("agents").join(new_main).join("agent.yaml");
+        let target_yaml = root
+            .join("agents")
+            .join(new_main.as_str())
+            .join("agent.yaml");
         if !target_yaml.is_file() {
             bail!("cannot promote unknown agent '{new_main}' to main_agent");
         }
@@ -38,18 +44,18 @@ pub fn update_space_yaml(
     let space_yaml_path = root.join("space.yaml");
     let raw = std::fs::read_to_string(&space_yaml_path)?;
     let mut sy: SpaceYaml = serde_yaml::from_str(&raw)?;
-    if let Some(t) = title {
-        if !t.trim().is_empty() {
-            sy.title = t.trim().to_string();
-        }
+    if let Some(t) = title
+        && !t.trim().is_empty()
+    {
+        sy.title = t.trim().to_string();
     }
-    if let Some(m) = default_model {
-        if !m.trim().is_empty() {
-            sy.default_model = m.trim().to_string();
-        }
+    if let Some(m) = default_model
+        && !m.trim().is_empty()
+    {
+        sy.default_model = m.trim().to_string();
     }
     if let Some(new_main) = main_agent_id {
-        sy.main_agent = new_main.to_string();
+        sy.main_agent = new_main.clone();
     }
     atomic_write(&space_yaml_path, serde_yaml::to_string(&sy)?.as_bytes())?;
     Ok(sy)
@@ -58,7 +64,7 @@ pub fn update_space_yaml(
 /// Stage a complete new agent directory inside `.polvo-tmp/` then publish atomically to `agents/<id>`.
 pub fn stage_and_publish_agent(
     root: &Path,
-    local_space_id: &str,
+    local_space_id: &SpaceId,
     req: &CreateAgentRequest,
 ) -> Result<AgentDetail> {
     let clean_name = req.name.trim();
@@ -68,7 +74,7 @@ pub fn stage_and_publish_agent(
 
     let agents_dir = root.join("agents");
     std::fs::create_dir_all(&agents_dir)?;
-    let candidate = allocate_agent_id(&agents_dir, clean_name, req.id.as_deref())?;
+    let candidate = allocate_agent_id(&agents_dir, clean_name, req.id.as_ref())?;
     let spec = build_new_agent_spec(root, req, clean_name, &candidate)?;
     publish_staged_agent(root, &agents_dir, &candidate, &spec)?;
     Ok(agent_detail_from_spec(local_space_id, candidate, spec))
@@ -85,10 +91,10 @@ struct NewAgentSpec {
 fn allocate_agent_id(
     agents_dir: &Path,
     clean_name: &str,
-    requested_id: Option<&str>,
-) -> Result<String> {
+    requested_id: Option<&AgentId>,
+) -> Result<AgentId> {
     let requested_id = requested_id
-        .map(str::trim)
+        .map(|id| id.as_str().trim())
         .filter(|s| !s.is_empty())
         .map(slugify_id);
     let base_slug = requested_id
@@ -98,7 +104,7 @@ fn allocate_agent_id(
         if agents_dir.join(&base_slug).exists() {
             bail!("agent '{base_slug}' already exists");
         }
-        return Ok(base_slug);
+        return Ok(base_slug.into());
     }
     let mut candidate = base_slug.clone();
     let mut suffix = 2u32;
@@ -106,14 +112,14 @@ fn allocate_agent_id(
         candidate = format!("{base_slug}-{suffix}");
         suffix += 1;
     }
-    Ok(candidate)
+    Ok(candidate.into())
 }
 
 fn build_new_agent_spec(
     root: &Path,
     req: &CreateAgentRequest,
     clean_name: &str,
-    candidate: &str,
+    candidate: &AgentId,
 ) -> Result<NewAgentSpec> {
     let space_yaml: SpaceYaml =
         serde_yaml::from_str(&std::fs::read_to_string(root.join("space.yaml"))?)?;
@@ -142,7 +148,7 @@ fn build_new_agent_spec(
 fn new_agent_yaml(
     req: &CreateAgentRequest,
     clean_name: &str,
-    candidate: &str,
+    candidate: &AgentId,
     model: &str,
     use_default_model: bool,
 ) -> AgentYaml {
@@ -153,7 +159,7 @@ fn new_agent_yaml(
         .filter(|s| !s.is_empty());
     let derived = seed.map(character_from_seed);
     AgentYaml {
-        id: candidate.to_string(),
+        id: candidate.clone(),
         name: clean_name.to_string(),
         role: first_nonempty(&[req.role.as_deref(), req.purpose.as_deref()])
             .unwrap_or("Specialist")
@@ -189,7 +195,7 @@ fn new_agent_yaml(
 fn publish_staged_agent(
     root: &Path,
     agents_dir: &Path,
-    candidate: &str,
+    candidate: &AgentId,
     spec: &NewAgentSpec,
 ) -> Result<()> {
     let tmp_root = root.join(".polvo-tmp");
@@ -200,7 +206,7 @@ fn publish_staged_agent(
     std::fs::write(stage_dir.join("SOUL.md"), spec.soul_text.as_bytes())?;
     std::fs::write(stage_dir.join("MEMORY.md"), b"# Memory\n")?;
     std::fs::write(stage_dir.join("memory/.gitkeep"), b"")?;
-    let dest = agents_dir.join(candidate);
+    let dest = agents_dir.join(candidate.as_str());
     std::fs::rename(&stage_dir, &dest).with_context(|| {
         let _ = std::fs::remove_dir_all(&stage_dir);
         format!("failed to publish agent directory {}", dest.display())
@@ -209,13 +215,13 @@ fn publish_staged_agent(
 }
 
 fn agent_detail_from_spec(
-    local_space_id: &str,
-    candidate: String,
+    local_space_id: &SpaceId,
+    candidate: AgentId,
     spec: NewAgentSpec,
 ) -> AgentDetail {
     AgentDetail {
         id: candidate,
-        space_id: local_space_id.to_string(),
+        space_id: local_space_id.clone(),
         name: spec.yaml.name,
         role: spec.yaml.role,
         is_main: false,
@@ -285,17 +291,17 @@ fn character_from_seed(seed: &str) -> (String, String) {
 }
 
 /// Delete a non-main agent directory; strictly rejects deleting the current `main_agent`.
-pub fn delete_agent_dir(root: &Path, agent_id: &str) -> std::result::Result<(), SpaceFsError> {
+pub fn delete_agent_dir(root: &Path, agent_id: &AgentId) -> std::result::Result<(), SpaceFsError> {
     let space_yaml_path = root.join("space.yaml");
     let raw = std::fs::read_to_string(&space_yaml_path)?;
     let sy: SpaceYaml = serde_yaml::from_str(&raw)
         .map_err(|e| SpaceFsError::InvalidConfig(format!("invalid space.yaml: {e}")))?;
 
-    if sy.main_agent == agent_id {
+    if sy.main_agent == *agent_id {
         return Err(SpaceFsError::MainAgentProtected);
     }
 
-    let agent_dir = root.join("agents").join(agent_id);
+    let agent_dir = root.join("agents").join(agent_id.as_str());
     if !agent_dir.is_dir() {
         return Err(SpaceFsError::NotFound);
     }

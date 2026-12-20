@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import type { Choice } from './tree'
+import { Button } from '../../ui/Button'
 
 export function WorkspaceContextMenu({
   menu,
@@ -38,7 +39,7 @@ export function WorkspaceContextMenu({
       }}
     >
       {menu.choices.map(([text, run], i) => (
-        <button
+        <Button
           role="menuitem"
           key={i}
           onClick={() => {
@@ -47,7 +48,7 @@ export function WorkspaceContextMenu({
           }}
         >
           {text}
-        </button>
+        </Button>
       ))}
     </div>
   )

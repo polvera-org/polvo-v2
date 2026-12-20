@@ -22,23 +22,6 @@ export async function listPlanRuns(
   return requestJson<PlanRunListResponse>(plansPath(spaceId, query), { method: 'GET' })
 }
 
-export async function getPlanRun(spaceId: string, planRunId: string): Promise<PlanRunSnapshot> {
-  return requestJson<PlanRunSnapshot>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/plans/${encodeURIComponent(planRunId)}`,
-    { method: 'GET' },
-  )
-}
-
-export async function dispatchPlan(
-  spaceId: string,
-  req: DispatchPlanRequest,
-): Promise<PlanRunSnapshot> {
-  return requestJson<PlanRunSnapshot>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/plans/dispatch`,
-    { method: 'POST', body: JSON.stringify(req) },
-  )
-}
-
 export async function cancelPlanRun(spaceId: string, planRunId: string): Promise<PlanRunSnapshot> {
   return requestJson<PlanRunSnapshot>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/plans/${encodeURIComponent(planRunId)}/cancel`,

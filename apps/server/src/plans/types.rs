@@ -1,3 +1,4 @@
+use crate::types::{AgentId, NodeId};
 use serde::{Deserialize, Serialize};
 
 /// Maximum UTF-8 bytes accepted for a `.plan` document.
@@ -47,11 +48,11 @@ impl PlanPhase {
 /// One work node from the portable plan. IDs are stable keys, not display names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanStep {
-    pub id: String,
+    pub id: NodeId,
     pub phase: PlanPhase,
-    pub agent: String,
+    pub agent: AgentId,
     pub title: String,
-    pub depends_on: Vec<String>,
+    pub depends_on: Vec<NodeId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

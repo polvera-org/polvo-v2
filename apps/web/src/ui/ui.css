@@ -1,0 +1,129 @@
+/* The app's controls. Features add their own layout around them, never a second look. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+button:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+button[draggable='true'] {
+  cursor: grab;
+}
+button[draggable='true']:active {
+  cursor: grabbing;
+}
+.primary {
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: 13px;
+  font-weight: 570;
+  border-radius: 8px;
+  padding: 10px 16px;
+}
+.quiet,
+.link,
+.danger,
+.prefs .primary,
+.pref-sheet .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 560;
+  flex: none;
+}
+.quiet,
+.danger {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 11px;
+  background: var(--surface);
+}
+.quiet:hover,
+.danger:hover {
+  background: var(--soft);
+}
+.danger {
+  color: var(--polvo-danger);
+}
+.link {
+  color: var(--accent);
+  padding: 5px 0;
+}
+.link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 17px;
+  width: 27px;
+  height: 27px;
+  border-radius: 6px;
+  flex: none;
+}
+.tool:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.input:where(:not([type='range'])) {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-weight: 420;
+  line-height: 1.45;
+  outline-color: var(--sky);
+  resize: vertical;
+}
+.input:disabled {
+  background: var(--bg);
+}
+.field {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 560;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+dialog {
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  width: min(440px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px #0002;
+}
+dialog::backdrop {
+  background: #14161545;
+}

@@ -1,4 +1,3 @@
-import { models } from '../../shared/model'
 import type { Account, Provider, Selection } from './Models'
 
 export type ModelOption = { id: string; label: string }
@@ -38,8 +37,7 @@ export function accountMatchesHarness(provider: Provider, harness?: string) {
   return provider !== 'Claude' && provider !== 'Google'
 }
 
-export function catalog(provider: Provider, live = false): ModelOption[] {
-  if (!live) return named(protoCatalog(provider))
+export function catalog(provider: Provider): ModelOption[] {
   switch (provider) {
     case 'OpenAI':
     case 'ChatGPT':
@@ -55,47 +53,17 @@ export function catalog(provider: Provider, live = false): ModelOption[] {
       return [{ id: 'subq-savant-latest', label: 'SubQ Savant' }]
     case 'OpenRouter':
       return named(['openrouter/auto'])
-    default:
-      return named(models)
   }
 }
 
-function protoCatalog(provider: Provider) {
-  switch (provider) {
-    case 'OpenAI':
-    case 'ChatGPT':
-      return [models[0], 'GPT-5.4 mini']
-    case 'Claude':
-    case 'Anthropic':
-      return [models[1], 'Claude Opus 4.6']
-    case 'Google':
-      return [models[2], 'Gemini 3 Flash']
-    case 'OpenCode Go':
-      return ['GLM-5', 'Kimi K2.5']
-    case 'SubQ':
-      return ['SubQ']
-    default:
-      return models
-  }
-}
-
-export function labelForModel(model: string, live = false) {
-  const pools = live
-    ? [
-        ...CLAUDE_MODELS,
-        ...ANTIGRAVITY_MODELS,
-        { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
-        { id: 'subq-savant-latest', label: 'SubQ Savant' },
-      ]
-    : named(models)
-  return pools.find((item) => item.id === model)?.label ?? model
-}
-
-export function defaultModelForHarness(harness?: string) {
-  const kind = normalizeHarness(harness)
-  if (kind === 'claude') return CLAUDE_DEFAULT_MODEL
-  if (kind === 'antigravity') return ANTIGRAVITY_DEFAULT_MODEL
-  return 'subq-savant-latest'
+export function labelForModel(model: string) {
+  const labelled = [
+    ...CLAUDE_MODELS,
+    ...ANTIGRAVITY_MODELS,
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    { id: 'subq-savant-latest', label: 'SubQ Savant' },
+  ]
+  return labelled.find((item) => item.id === model)?.label ?? model
 }
 
 export function resolveDefaultModel(model: string, accounts: Account[]): Selection {
@@ -103,25 +71,9 @@ export function resolveDefaultModel(model: string, accounts: Account[]): Selecti
     accounts.find(
       (account) =>
         accountMatchesHarness(account.provider, 'crab') &&
-        catalog(account.provider, true).some((item) => item.id === model),
+        catalog(account.provider).some((item) => item.id === model),
     ) ?? accounts.find((account) => accountMatchesHarness(account.provider, 'crab'))
   return { model, account: match?.id }
-}
-
-export function selectionForHarness(
-  harness: string | undefined,
-  accounts: Account[],
-  fallback: Selection,
-  live = false,
-): Selection {
-  const kind = normalizeHarness(harness)
-  if (kind === 'crab') return { ...fallback, useDefault: true }
-  const account = accounts.find((item) => accountMatchesHarness(item.provider, kind))
-  return {
-    account: account?.id,
-    model: defaultModelForHarness(kind),
-    useDefault: false,
-  }
 }
 
 export function harnessForAccount(account?: Account) {
@@ -133,9 +85,7 @@ export function harnessForAccount(account?: Account) {
 
 export function selectionForAgent(
   agent: { harness?: string; account?: string; model: string; useDefault?: boolean },
-  _accounts: Account[],
   fallback: Selection,
-  _live = false,
 ): Selection {
   if (agent.useDefault) return { ...fallback, useDefault: true }
   return { account: agent.account, model: agent.model, useDefault: false }

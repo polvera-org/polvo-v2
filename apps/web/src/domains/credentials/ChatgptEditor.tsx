@@ -5,6 +5,10 @@ import { chatgptAccounts } from './providers'
 import { OauthFields } from './OauthFields'
 import { SecretField } from './SecretField'
 import { useOauth } from './useOauth'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
+import { SearchSelect } from '../../ui/SearchSelect'
 
 export function ChatgptEditor({
   spaceId,
@@ -42,17 +46,21 @@ export function ChatgptEditor({
           void save({ provider: 'openai', alias, secret, monthlyFee: fee }).finally(() => setBusy(false))
         }}
       >
-        <label>
-          Connection
-          <select value={method} onChange={(event) => setMethod(event.target.value)}>
-            <option value="account">ChatGPT account</option>
-            <option value="api_key">API Key</option>
-          </select>
-        </label>
-        <label>
-          Account name
-          <input required value={alias} onChange={(event) => setAlias(event.target.value)} />
-        </label>
+        <div className="stack">
+          <strong>Connection</strong>
+          <SearchSelect
+            label="Connection"
+            value={method}
+            options={[
+              { value: 'account', label: 'ChatGPT account' },
+              { value: 'api_key', label: 'API Key' },
+            ]}
+            change={setMethod}
+          />
+        </div>
+        <Field label="Account name">
+          <Input required value={alias} onChange={(event) => setAlias(event.target.value)} />
+        </Field>
         {method === 'api_key' ? (
           <SecretField
             label="API key"
@@ -63,23 +71,22 @@ export function ChatgptEditor({
         ) : (
           <OauthFields {...oauth} connected={existing?.provider === 'chatgpt_siwc'} />
         )}
-        <label>
-          Monthly fee (USD)
-          <input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </label>
+        <Field label="Monthly fee (USD)">
+          <Input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
+        </Field>
         {existing && (
-          <button className="danger" type="button" disabled={busy} onClick={() => {
+          <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)
             void remove(existing.id).finally(() => setBusy(false))
           }}>
             Remove account
-          </button>
+          </Button>
         )}
         {method === 'api_key' ? (
           <Actions label={existing ? 'Save changes' : 'Connect'} disabled={busy} cancel={close} />
         ) : (
           <footer className="pref-actions">
-            <button className="quiet" type="button" onClick={close}>Close</button>
+            <Button variant="quiet" onClick={close}>Close</Button>
           </footer>
         )}
       </form>

@@ -3,35 +3,25 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{SqliteStore, insert_event_tx, now_rfc3339, parse_outcome};
-use crate::storage::traits::{EventsReplay, StorageError};
+use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
+use crate::storage::{EventsReplay, StorageError};
 use crate::types::{
-    API_VERSION, EventEnvelope, MessageRecord, RunError, RunRecord, ThreadInfo, ThreadSnapshot,
-    ToolRecord,
+    API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId,
+    RunOutcome, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
 };
 
-impl SqliteStore {
+impl Storage {
     pub fn mark_interrupted_on_startup(&self) -> Result<Vec<EventEnvelope>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
 
-        let pending: Vec<(String, String, String)> = {
+        let pending: Vec<(RunId, SpaceId, ThreadId)> = {
             let mut stmt = tx.prepare(
                 "SELECT id, space_id, thread_id FROM runs WHERE status IN ('queued', 'running')",
             )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            out
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            rows.collect::<std::result::Result<_, _>>()?
         };
 
         let mut emitted = Vec::new();
@@ -48,7 +38,7 @@ impl SqliteStore {
             )?;
 
             let data = json!({
-                "outcome": "interrupted",
+                "outcome": RunOutcome::Interrupted,
                 "error": {
                     "code": "server_restarted",
                     "message": "Server restarted while run was active"
@@ -72,8 +62,8 @@ impl SqliteStore {
 
     pub fn get_thread_snapshot(
         &self,
-        space_id: &str,
-        thread_id: &str,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
     ) -> std::result::Result<ThreadSnapshot, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let thread = conn
@@ -132,7 +122,6 @@ impl SqliteStore {
                  FROM runs WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
             )?;
             let rows = stmt.query_map(params![space_id, thread_id], |row| {
-                let outcome_str: Option<String> = row.get(6)?;
                 let error_code: Option<String> = row.get(7)?;
                 let error_msg: Option<String> = row.get(8)?;
                 Ok(RunRecord {
@@ -142,7 +131,7 @@ impl SqliteStore {
                     agent_id: row.get(3)?,
                     user_message_id: row.get(4)?,
                     status: row.get(5)?,
-                    outcome: outcome_str.as_deref().and_then(parse_outcome),
+                    outcome: row.get(6)?,
                     error: match (error_code, error_msg) {
                         (Some(code), Some(message)) => Some(RunError { code, message }),
                         _ => None,
@@ -169,7 +158,7 @@ impl SqliteStore {
             let mut order: Vec<String> = Vec::new();
             let rows = stmt.query_map(params![space_id, thread_id], |row| {
                 Ok((
-                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<RunId>>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                 ))
@@ -217,28 +206,52 @@ impl SqliteStore {
                 .collect::<Vec<_>>()
         };
 
+        let file_syncs = {
+            let mut stmt = conn.prepare(
+                "SELECT run_id, data_json FROM events
+                 WHERE space_id = ?1 AND thread_id = ?2 AND kind = 'agent_files.synced'
+                 ORDER BY cursor ASC",
+            )?;
+            let rows = stmt.query_map(params![space_id, thread_id], |row| {
+                Ok((row.get::<_, RunId>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut syncs = Vec::new();
+            for row in rows {
+                let (run_id, data_json) = row?;
+                if let Ok(sync) = serde_json::from_str::<FileSyncRecord>(&data_json) {
+                    syncs.push(FileSyncRecord { run_id, ..sync });
+                }
+            }
+            syncs
+        };
+
         Ok(ThreadSnapshot {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             cursor,
             thread,
             messages,
             runs,
             tools,
+            file_syncs,
             context_summary: None,
         })
     }
 
-    pub fn set_min_cursor_for_test(&self, space_id: &str, min_cursor: i64) -> Result<()> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        conn.execute(
-            "UPDATE spaces SET min_cursor = ?1 WHERE id = ?2",
-            params![min_cursor, space_id],
-        )?;
+    pub fn clear_agent_native_sessions(
+        &self,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
+    ) -> Result<()> {
+        for thread in self.list_threads(space_id)? {
+            if thread.agent_id == *agent_id {
+                self.update_native_session_id(space_id, &thread.id, "")?;
+            }
+        }
         Ok(())
     }
 
-    pub fn get_events_after(&self, space_id: &str, after_cursor: i64) -> Result<EventsReplay> {
+    pub fn get_events_after(&self, space_id: &SpaceId, after_cursor: i64) -> Result<EventsReplay> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let (next_cursor, min_cursor): (i64, i64) = conn.query_row(
             "SELECT next_cursor, min_cursor FROM spaces WHERE id = ?1",
@@ -272,7 +285,7 @@ impl SqliteStore {
                 serde_json::from_str(&data_json).unwrap_or(serde_json::Value::Null);
             Ok(EventEnvelope {
                 v: API_VERSION,
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 cursor: row.get(0)?,
                 thread_id: row.get(1)?,
                 run_id: row.get(2)?,
@@ -284,29 +297,20 @@ impl SqliteStore {
         Ok(EventsReplay::Events(events))
     }
 
-    pub fn create_thread(&self, space_id: &str, agent_id: &str, title: &str) -> Result<ThreadInfo> {
+    pub fn create_thread(
+        &self,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
+        title: &str,
+    ) -> Result<ThreadInfo> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
 
-        // Resolve DB agent row (either exact agent_id or space_id:agent_id)
-        let db_agent_id: String = tx
-            .query_row(
-                "SELECT id FROM agents WHERE space_id = ?1 AND (id = ?2 OR id = ?3) LIMIT 1",
-                params![space_id, agent_id, format!("{space_id}:{agent_id}")],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| {
-                let id = format!("{space_id}:{agent_id}");
-                let _ = tx.execute(
-                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, space_id, agent_id, now],
-                );
-                id
-            });
+        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
 
-        let thread_id = format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let thread_id: ThreadId =
+            format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
         let clean_title = if title.trim().is_empty() {
             "New conversation".to_string()
         } else {
@@ -322,8 +326,8 @@ impl SqliteStore {
 
         Ok(ThreadInfo {
             id: thread_id,
-            space_id: space_id.to_string(),
-            agent_id: agent_id.to_string(),
+            space_id: space_id.clone(),
+            agent_id: agent_id.clone(),
             title: clean_title,
             native_session_id: None,
             created_at: now.clone(),
@@ -331,22 +335,17 @@ impl SqliteStore {
         })
     }
 
-    pub fn list_threads(&self, space_id: &str) -> Result<Vec<ThreadInfo>> {
+    pub fn list_threads(&self, space_id: &SpaceId) -> Result<Vec<ThreadInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at
              FROM threads WHERE space_id = ?1 ORDER BY updated_at DESC, id ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
-            let raw_agent: String = row.get(2)?;
-            let clean_agent = raw_agent
-                .strip_prefix(&format!("{space_id}:"))
-                .unwrap_or(&raw_agent)
-                .to_string();
             Ok(ThreadInfo {
                 id: row.get(0)?,
                 space_id: row.get(1)?,
-                agent_id: clean_agent,
+                agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                 title: row.get(3)?,
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,

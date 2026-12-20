@@ -2,7 +2,7 @@ import { useContext, useState } from 'react'
 import { useStored, SpacePrefix } from '../shared/model'
 import type { Theme } from '../domains/settings/Settings'
 import { useModelAccounts } from '../domains/credentials/useModelAccounts'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
 import { updateSpace } from '../api'
 import { SpaceApp } from './SpaceApp'
 import { FirstUseProvider } from './FirstUseProvider'
@@ -36,15 +36,12 @@ function AuthedApp({
   changeTheme: (theme: Theme) => void
 }) {
   const backend = useContext(BackendContext)
-  const { accounts, ready: accountsReady } = useModelAccounts(true)
+  const { accounts, ready: accountsReady } = useModelAccounts()
   const [skipProvider, setSkipProvider] = useState(false)
   const [openCredentials, setOpenCredentials] = useState(false)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))
   const current = backend.space?.id ?? liveSpaces[0]?.id ?? ''
   const switchSpace = (id: string) => backend.selectSpace(id)
-  const createSpace = (name: string) => {
-    void name
-  }
   const rename = (name: string) => {
     if (!current) return
     void updateSpace(current, { name }).then(() => backend.refresh())
@@ -83,11 +80,9 @@ function AuthedApp({
       <SpaceApp
         key={`${current}-${openCredentials ? 'creds' : 'home'}`}
         accounts={accounts}
-        setAccounts={() => {}}
         spaces={liveSpaces}
         current={current}
         switchSpace={switchSpace}
-        createSpace={createSpace}
         rename={rename}
         theme={theme}
         changeTheme={changeTheme}

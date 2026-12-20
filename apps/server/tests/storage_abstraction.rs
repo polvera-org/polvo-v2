@@ -1,57 +1,44 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use polvo::storage::{
-    AuthStore, CredentialStore, PolvoStore, SpaceStore, SqliteStore, Storage, StorageBackend,
-    ThreadRunStore, UsageStore,
-};
+use polvo::storage::Storage;
 use polvo::types::UsageRecord;
 
 #[test]
-fn storage_works_through_dyn_polvo_store_trait_boundary() {
-    let store: Arc<dyn PolvoStore> = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let storage = Storage::from_store(store.clone());
+fn a_fresh_database_keeps_spaces_sessions_accounts_and_usage() {
+    let storage = Storage::open_in_memory().unwrap();
 
-    assert_eq!(storage.backend(), StorageBackend::Sqlite);
-
-    // SpaceStore via trait
-    let (space, thread_id) =
-        SpaceStore::upsert_dev_space(store.as_ref(), "abs", "/tmp/p", "/tmp/r").unwrap();
+    let (space, thread_id) = storage.upsert_dev_space("abs", "/tmp/p", "/tmp/r").unwrap();
     assert_eq!(storage.list_spaces().unwrap().len(), 1);
 
-    // AuthStore via trait
-    AuthStore::create_auth_session(store.as_ref(), "hash_1", "local").unwrap();
+    storage.create_auth_session("hash_1", "local").unwrap();
     assert_eq!(
         storage.lookup_auth_session("hash_1").unwrap().as_deref(),
         Some("local")
     );
 
-    // ThreadRunStore via trait
-    let snap = ThreadRunStore::get_thread_snapshot(store.as_ref(), &space.id, &thread_id).unwrap();
+    let snap = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
     assert_eq!(snap.thread.id, thread_id);
 
-    // CredentialStore via trait
-    let acct = CredentialStore::upsert_provider_account(
-        store.as_ref(),
-        "subq",
-        "primary",
-        "enc_blob",
-        Some(&space.id),
-        2000,
-        "USD",
-        None,
-    )
-    .unwrap();
+    let acct = storage
+        .upsert_provider_account(
+            "subq",
+            "primary",
+            "enc_blob",
+            Some(&space.id),
+            2000,
+            "USD",
+            None,
+        )
+        .unwrap();
     assert_eq!(acct.alias, "primary");
     assert_eq!(storage.list_provider_accounts().unwrap().len(), 1);
 
-    // UsageStore via trait
     let rec = UsageRecord {
         dedupe_key: "r1:resp:1".to_string(),
         space_id: space.id.clone(),
-        agent_id: "polvo".to_string(),
+        agent_id: "polvo".into(),
         thread_id,
-        run_id: "r1".to_string(),
+        run_id: "r1".into(),
         provider: "subq".to_string(),
         account_alias: "primary".to_string(),
         served_model: "subq-savant-latest".to_string(),
@@ -63,7 +50,7 @@ fn storage_works_through_dyn_polvo_store_trait_boundary() {
         cost_provenance: "reported".to_string(),
         created_at: "2026-12-19T12:00:00.000Z".to_string(),
     };
-    assert!(UsageStore::record_usage_deduped(store.as_ref(), &rec).unwrap());
+    assert!(storage.record_usage_deduped(&rec).unwrap());
     assert!(!storage.record_usage_deduped(&rec).unwrap());
     let summary = storage.get_space_usage_summary(&space.id).unwrap();
     assert_eq!(summary.total_input_tokens, 100);

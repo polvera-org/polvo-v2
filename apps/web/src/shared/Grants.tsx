@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { ArrowUpRightIcon, CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { Sheet, toggleId, type Resource } from './Preferences'
+import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
 
 export function Grants({
   kind,
@@ -24,12 +26,11 @@ export function Grants({
   )
   const label = kind === 'skill' ? 'Skills' : 'Credentials'
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>{label}</h3>
-        <button
-          type="button"
-          className="quiet"
+        <Button
+          variant="quiet"
           onClick={() => {
             search('')
             pick(true)
@@ -37,7 +38,7 @@ export function Grants({
         >
           <PlusIcon />
           Add {kind}
-        </button>
+        </Button>
       </div>
       {!ids.length && <p>No {label.toLowerCase()} assigned.</p>}
       {ids.map((id) => {
@@ -49,24 +50,22 @@ export function Grants({
               <small>{r?.description ?? 'Unavailable in this space'}</small>
             </div>
             {inspect && r && (
-              <button
-                type="button"
-                className="tool"
+              <Button
+                variant="tool"
                 title={`Open ${r.name}`}
                 aria-label={`Open ${r.name}`}
                 onClick={() => inspect(id)}
               >
                 <ArrowUpRightIcon />
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="tool"
+            <Button
+              variant="tool"
               aria-label={`Remove ${r?.name ?? id}`}
               onClick={() => change(toggleId(ids, id))}
             >
               <XIcon />
-            </button>
+            </Button>
           </div>
         )
       })}
@@ -116,8 +115,8 @@ function GrantsPickerSheet({
 }) {
   return (
     <Sheet title={`Add ${kind}`} close={close}>
-      <div className="pref-stack">
-        <input
+      <div className="stack">
+        <Input
           aria-label={`Search ${label.toLowerCase()}`}
           placeholder={`Search ${label.toLowerCase()}…`}
           value={query}
@@ -125,8 +124,7 @@ function GrantsPickerSheet({
         />
         <div>
           {choices.map((r) => (
-            <button
-              type="button"
+            <Button
               key={r.id}
               className="pref-row"
               aria-pressed={ids.includes(r.id)}
@@ -137,14 +135,13 @@ function GrantsPickerSheet({
                 <small>{r.description}</small>
               </span>
               {ids.includes(r.id) && <CheckIcon />}
-            </button>
+            </Button>
           ))}
           {!choices.length && <p>No matching {label.toLowerCase()}.</p>}
         </div>
         <footer className="pref-actions">
-          <button
-            className="quiet"
-            type="button"
+          <Button
+            variant="quiet"
             onClick={() => {
               close()
               create()
@@ -152,11 +149,11 @@ function GrantsPickerSheet({
           >
             <PlusIcon />
             Create {kind}
-          </button>
+          </Button>
           <span className="spacer" />
-          <button type="button" className="primary" onClick={close}>
+          <Button variant="primary" onClick={close}>
             Done
-          </button>
+          </Button>
         </footer>
       </div>
     </Sheet>

@@ -2,7 +2,9 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
-import { BackendContext, ChatPane } from './ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
+import { unsavedThread } from '../workspace/tree'
+import { ChatPane } from './ChatPane'
 
 function portableAgentId(spaceId: string, agentId: string) {
   const prefix = `${spaceId}:`
@@ -27,11 +29,13 @@ export function AgentChat({
   threadId,
   header,
   previewPlan,
+  threadCreated,
 }: {
   agent: Agent
   threadId?: string
   header: (tools?: ReactNode) => ReactNode
   previewPlan: (path: string) => void
+  threadCreated: (thread: string) => void
 }) {
   const live = useContext(BackendContext)
   const space = live.space
@@ -46,6 +50,17 @@ export function AgentChat({
       setThread(existing)
       setError(null)
       lookedUp.current = null
+      return
+    }
+    if (threadId?.startsWith(unsavedThread)) {
+      if (lookedUp.current === threadId) return
+      lookedUp.current = threadId
+      void createThread(space.id, agent.id)
+        .then(async (created) => {
+          await live.refresh()
+          threadCreated(created.id)
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'Could not start a chat'))
       return
     }
     if (threadId && threadId !== 'main') {

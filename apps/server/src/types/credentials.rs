@@ -1,3 +1,4 @@
+use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -6,7 +7,7 @@ pub struct ProviderAccountInfo {
     pub provider: String,
     pub alias: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub billing_space_id: Option<String>,
+    pub billing_space_id: Option<SpaceId>,
     pub monthly_fee_cents: i64,
     pub currency: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -15,13 +16,20 @@ pub struct ProviderAccountInfo {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderAccountSecret {
+    pub provider: String,
+    pub alias: String,
+    pub encrypted_secret: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpsertProviderAccountRequest {
     pub provider: String,
     pub alias: String,
     pub secret: String,
     #[serde(default)]
-    pub billing_space_id: Option<String>,
+    pub billing_space_id: Option<SpaceId>,
     #[serde(default)]
     pub monthly_fee_cents: i64,
     #[serde(default)]
@@ -33,13 +41,23 @@ pub struct UpsertProviderAccountRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServiceCredentialInfo {
     pub id: String,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub alias: String,
     pub upstream_origin: String,
     pub scheme: String,
     pub header_name: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// A stored service credential with its encrypted secret, for minting broker handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceCredentialSecret {
+    pub alias: String,
+    pub upstream_origin: String,
+    pub scheme: String,
+    pub header_name: String,
+    pub encrypted_secret: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -54,7 +72,7 @@ pub struct UpsertServiceCredentialRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceGitAuthInfo {
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub connected: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_host: Option<String>,
@@ -62,6 +80,13 @@ pub struct SpaceGitAuthInfo {
     pub username: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceGitAuthSecret {
+    pub provider_host: String,
+    pub username: String,
+    pub encrypted_token: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,10 +100,10 @@ pub struct UpsertSpaceGitAuthRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UsageRecord {
     pub dedupe_key: String,
-    pub space_id: String,
-    pub agent_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
     pub provider: String,
     pub account_alias: String,
     pub served_model: String,
@@ -94,9 +119,9 @@ pub struct UsageRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OverviewAgentActivity {
-    pub agent_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub agent_id: AgentId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
     pub status: String,
     pub started_at: Option<String>,
     pub task: String,
@@ -105,7 +130,7 @@ pub struct OverviewAgentActivity {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceUsageSummaryResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     #[serde(default)]

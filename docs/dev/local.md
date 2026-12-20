@@ -1,6 +1,6 @@
 # Local development and testing
 
-This is the current developer guide for running Polvo v2 on one machine. Phase plans and probe reports under `docs/plans/` and `docs/evidence/` stay as history.
+This is the current developer guide for running Polvo v2 on one machine. The build plans and probe reports under `docs/archive/` are history.
 
 ## What you can run
 
@@ -57,7 +57,7 @@ Settings → Agents has one searchable Model list across every configured harnes
 
 Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login.
 
-Vendor turns also receive a run-scoped Polvo MCP bridge for wiki, memory, proposals, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
+Vendor turns also receive a run-scoped Polvo MCP bridge for wiki search, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
 
 Pinned versions:
 
@@ -70,6 +70,41 @@ ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_
 ## Wiki
 
 Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
+
+## Turns that overlap
+
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn. An agent that needs a separate Git worktree creates it itself.
+
+A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
+
+Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes as files. After each turn, Polvo commits what changed in `wiki/` and refreshes the search index. It skips this while there is a Git repository inside `wiki/`, because Git would run commands that its config names.
+
+An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
+
+- Memory is saved, and merged if the file also changed elsewhere.
+- A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
+- `SOUL.md` and `agent.yaml` become a proposal.
+- What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
+- After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
+
+Polvo never saves links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
+
+Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
+
+## Adding a migration
+
+Print the timestamp, in UTC:
+
+```sh
+date -u +%Y%m%d%H%M
+```
+
+Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, for example `202701311530_add_thread_labels.sql`. The build finds it, and fails if the name does not match the pattern. Polvo applies it the next time it opens a database.
+
+- Name the file after what changes, never after a plan step or an issue.
+- Do not edit or rename a migration after it is merged. Databases record it by name, so a renamed file runs again. Add a new migration instead.
+- Do not write `BEGIN` or `COMMIT`. Polvo runs each migration in its own transaction, and a failed one is rolled back and retried on the next open.
+- A migration merged late also runs on databases that already have newer ones. If it touches the same table as a newer one, give your file a new timestamp before you merge it.
 
 ## Verification
 

@@ -1,0 +1,91 @@
+# Architecture
+
+Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and runs agents in sandboxes.
+
+- `apps/server` is the Rust crate `polvo`.
+- `apps/web` is the React app. The build embeds it in the binary.
+- `contracts/v1/examples` holds sample JSON of the API. Tests on both sides read it.
+
+## Server modules
+
+```mermaid
+flowchart TD
+  main --> http --> plans --> turns --> runtime
+  http --> oauth --> broker
+  runtime --> proposals --> spaces
+  runtime --> wiki --> spaces
+  runtime --> broker
+  oauth --> vendor
+  runtime --> vendor
+  spaces --> storage --> types
+```
+
+The diagram shows the main dependencies. An arrow means "uses". A module may also use anything lower, so `turns` calls `storage` directly.
+
+| Module | What it does |
+| --- | --- |
+| `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
+| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. |
+| `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
+| `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
+| `oauth` | Sign-in to model providers. |
+| `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
+| `wiki` | Search index, links and renames of wiki notes. |
+| `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
+| `storage` | The SQLite database, and the rules that change a plan. |
+| `auth`, `broker` | Owner login. Secrets, and the proxy that gives agents access without showing them. |
+| `vendor`, `events` | Install of vendor command-line tools. Live event stream. |
+| `types` | Ids, states, API bodies and stored records. No logic. |
+
+## The dependency rule
+
+A module uses only the modules after it in this list:
+
+`http plans turns runtime oauth proposals wiki spaces storage auth broker vendor events types`
+
+`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `plans::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `plans`.
+
+## Where things go
+
+| You add | Put it in |
+| --- | --- |
+| An id or a state | `types/ids.rs` or `types/states.rs`. Text becomes the type where it enters the server. |
+| A request or response body | `types/` |
+| SQL | `storage/sqlite/`, in the file of its subject. Only the wiki search index, a separate file, has its own in `wiki/index.rs`. |
+| A rule about plan steps (ready, retry, cancel, revise) | `storage/plan_rules.rs`, as a plain function with a unit test |
+| A check or change of files in a space | `spaces/` |
+| Something that happens before, during or after a turn | `turns.rs` |
+| Setup at startup and command-line flags | `main.rs` |
+| A part of the page | `apps/web/src/domains/<subject>/` |
+| A button, input or other control | `apps/web/src/ui/` |
+
+Storage is synchronous. In a handler or task, short queries may run in place. Run Git, file walks and other slow work off the async threads: `helpers::blocking` in handlers, `spawn_blocking` elsewhere.
+
+## Add an endpoint
+
+1. Put the request and response types in `types/`.
+2. Write the handler in `http/<subject>.rs`. Take `space: Space` to get a valid space and its folder. Return `ApiResult<T>`, with errors from `ApiError`.
+3. Add the route in `build_router` in `http/mod.rs`. Routes there need a login.
+4. Describe it in `contracts/v1/CHANGES.md`. If the web app uses it, add an example and the client call in `apps/web/src/api/`.
+5. Test it with `Fixture::http` in `apps/server/tests/`.
+
+## Add a tool
+
+First ask if a file can do it. A tool makes something happen now; anything else is a file the agent edits.
+
+1. Write a function that returns a `Tool`: name, description, input schema and handler together. `wiki_search` in `runtime/tools.rs` is an example.
+2. Add it to `tools()` in the same file.
+3. Add its name to the list in `tests/polvo_tools.rs`. The test calls each tool with input made from its own schema, and fails if one is missing.
+
+## Add a migration
+
+Add one file, `apps/server/migrations/sqlite/<UTC YYYYMMDDHHMM>_<what_it_does>.sql`. The build finds it. Never edit or rename one that was merged. The full rules are in [local development](dev/local.md#adding-a-migration).
+
+## Add a test
+
+- A plain function, such as a plan rule: a unit test in the same file.
+- Behaviour a user or agent can see: `apps/server/tests/<behaviour>.rs`, with `Fixture` from `tests/support`. It runs a real server with scripted replies and a temporary folder.
+- Web logic: `<file>.test.ts` beside the code.
+- A whole flow in the browser: `apps/web/e2e/`.
+
+Name tests after the behaviour. Run `scripts/check.sh` before you finish.

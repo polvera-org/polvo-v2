@@ -1,6 +1,8 @@
-import { SearchSelect } from '../../shared/SearchSelect'
-import type { Service } from './Credentials'
+import { SearchSelect } from '../../ui/SearchSelect'
+import type { Service } from './serviceMap'
 import { SecretField } from './SecretField'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ConnectedServiceAuthFields({
   auth,
@@ -23,7 +25,7 @@ export function ConnectedServiceAuthFields({
 }) {
   return (
     <>
-      <div className="pref-stack">
+      <div className="stack">
         <strong>Authentication</strong>
         <SearchSelect
           label="Authentication"
@@ -36,16 +38,14 @@ export function ConnectedServiceAuthFields({
         />
       </div>
       {auth === 'API key header' && (
-        <label>
-          Header name
-          <input required value={header} onChange={(event) => setHeader(event.target.value)} />
-        </label>
+        <Field label="Header name">
+          <Input required value={header} onChange={(event) => setHeader(event.target.value)} />
+        </Field>
       )}
       {auth === 'Basic authentication' && (
-        <label>
-          Username
-          <input required value={username} onChange={(event) => setUsername(event.target.value)} />
-        </label>
+        <Field label="Username">
+          <Input required value={username} onChange={(event) => setUsername(event.target.value)} />
+        </Field>
       )}
       <SecretField
         label={auth === 'Basic authentication' ? 'Password' : 'Secret'}

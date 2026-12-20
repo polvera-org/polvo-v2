@@ -2,12 +2,13 @@ use anyhow::Result;
 use chrono::{Datelike, Local, TimeZone, Utc};
 use rusqlite::{Connection, params};
 
-use super::portable_agent_id;
-use crate::types::{API_VERSION, OverviewAgentActivity, SpaceUsageSummaryResponse, UsageRecord};
+use crate::types::{
+    API_VERSION, AgentId, OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse, UsageRecord,
+};
 
 pub fn load_space_usage_summary(
     conn: &Connection,
-    space_id: &str,
+    space_id: &SpaceId,
 ) -> Result<SpaceUsageSummaryResponse> {
     let records = load_recent_records(conn, space_id)?;
     let totals = load_token_totals(conn, space_id)?;
@@ -27,7 +28,7 @@ pub fn load_space_usage_summary(
     let waiting_agents = load_waiting_agents(conn, space_id, &active_agents)?;
     Ok(SpaceUsageSummaryResponse {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         total_input_tokens: totals.0,
         total_output_tokens: totals.1,
         total_cache_read_tokens: totals.2,
@@ -47,7 +48,7 @@ pub fn load_space_usage_summary(
     })
 }
 
-fn load_recent_records(conn: &Connection, space_id: &str) -> Result<Vec<UsageRecord>> {
+fn load_recent_records(conn: &Connection, space_id: &SpaceId) -> Result<Vec<UsageRecord>> {
     let mut stmt = conn.prepare(
         "SELECT dedupe_key, space_id, agent_id, thread_id, run_id, provider, account_alias, served_model,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nanousd, cost_provenance, created_at
@@ -75,7 +76,10 @@ fn load_recent_records(conn: &Connection, space_id: &str) -> Result<Vec<UsageRec
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-fn load_token_totals(conn: &Connection, space_id: &str) -> Result<(u64, u64, u64, u64, i64, bool)> {
+fn load_token_totals(
+    conn: &Connection,
+    space_id: &SpaceId,
+) -> Result<(u64, u64, u64, u64, i64, bool)> {
     let (input, output, cache_read, cache_write, cost, unknown): (i64, i64, i64, i64, i64, i64) =
         conn.query_row(
             "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
@@ -98,7 +102,7 @@ fn load_token_totals(conn: &Connection, space_id: &str) -> Result<(u64, u64, u64
 
 fn month_reported_cost(
     conn: &Connection,
-    space_id: &str,
+    space_id: &SpaceId,
     month_start: &str,
     month_end: &str,
 ) -> Result<i64> {
@@ -143,7 +147,7 @@ fn local_month_bounds() -> (String, String, String) {
     )
 }
 
-fn load_active_agents(conn: &Connection, space_id: &str) -> Result<Vec<OverviewAgentActivity>> {
+fn load_active_agents(conn: &Connection, space_id: &SpaceId) -> Result<Vec<OverviewAgentActivity>> {
     let mut stmt = conn.prepare(
         "SELECT r.agent_id, r.thread_id, r.id, r.status, r.started_at, COALESCE(m.text, '')
          FROM runs r
@@ -152,10 +156,9 @@ fn load_active_agents(conn: &Connection, space_id: &str) -> Result<Vec<OverviewA
          ORDER BY r.created_at ASC",
     )?;
     let rows = stmt.query_map(params![space_id], |row| {
-        let raw_agent: String = row.get(0)?;
         let task: String = row.get(5)?;
         Ok(OverviewAgentActivity {
-            agent_id: portable_agent_id(space_id, &raw_agent),
+            agent_id: row.get::<_, AgentId>(0)?.without_space(space_id),
             thread_id: row.get(1)?,
             run_id: row.get(2)?,
             status: row.get(3)?,
@@ -168,7 +171,7 @@ fn load_active_agents(conn: &Connection, space_id: &str) -> Result<Vec<OverviewA
 
 fn load_waiting_agents(
     conn: &Connection,
-    space_id: &str,
+    space_id: &SpaceId,
     active: &[OverviewAgentActivity],
 ) -> Result<Vec<OverviewAgentActivity>> {
     let mut stmt = conn.prepare(
@@ -176,11 +179,9 @@ fn load_waiting_agents(
          FROM plan_runs
          WHERE space_id = ?1 AND status IN ('queued', 'running')",
     )?;
-    let active_ids: Vec<&str> = active.iter().map(|a| a.agent_id.as_str()).collect();
     let rows = stmt.query_map(params![space_id], |row| {
-        let raw_agent: String = row.get(0)?;
         Ok(OverviewAgentActivity {
-            agent_id: portable_agent_id(space_id, &raw_agent),
+            agent_id: row.get::<_, AgentId>(0)?.without_space(space_id),
             thread_id: row.get(1)?,
             run_id: row.get(2)?,
             status: "waiting_for_children".to_string(),
@@ -191,7 +192,7 @@ fn load_waiting_agents(
     let mut waiting = Vec::new();
     for row in rows {
         let item = row?;
-        if active_ids.iter().any(|id| *id == item.agent_id) {
+        if active.iter().any(|a| a.agent_id == item.agent_id) {
             continue;
         }
         if waiting

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Actions, Sheet } from "../../shared/Preferences"
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function Crop({
   image,
@@ -33,11 +35,10 @@ export function Crop({
   }, [image, x, y, zoom])
   return (
     <Sheet title="Adjust avatar" close={close}>
-      <div className="pref-stack">
+      <div className="stack">
         <canvas className="avatar-crop" ref={canvas} width={256} height={256} />
-        <label>
-          Zoom
-          <input
+        <Field label="Zoom">
+          <Input
             type="range"
             min={1}
             max={4}
@@ -45,11 +46,10 @@ export function Crop({
             value={zoom}
             onChange={(e) => setZoom(+e.target.value)}
           />
-        </label>
+        </Field>
         {(image.width > image.height || zoom > 1) && (
-          <label>
-            Horizontal position
-            <input
+          <Field label="Horizontal position">
+            <Input
               type="range"
               min={-1}
               max={1}
@@ -57,12 +57,11 @@ export function Crop({
               value={x}
               onChange={(e) => setX(+e.target.value)}
             />
-          </label>
+          </Field>
         )}
         {(image.height > image.width || zoom > 1) && (
-          <label>
-            Vertical position
-            <input
+          <Field label="Vertical position">
+            <Input
               type="range"
               min={-1}
               max={1}
@@ -70,7 +69,7 @@ export function Crop({
               value={y}
               onChange={(e) => setY(+e.target.value)}
             />
-          </label>
+          </Field>
         )}
         <p>Saved as a 256 × 256 image in this browser.</p>
         <Actions

@@ -2,6 +2,7 @@ import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import type { WikiLinksResponse } from '../../api'
 import type { Doc, Open } from '../../shared/model'
 import { WikiUnresolvedLink } from './WikiUnresolvedLink'
+import { Button } from '../../ui/Button'
 
 export function WikiBacklinksBody({
   links,
@@ -29,14 +30,13 @@ export function WikiBacklinksBody({
         <div>
           <strong>Backlinks</strong>
           {links.backlinks.map((l) => (
-            <button
+            <Button
               key={`${l.source_path}-${l.raw_target}`}
-              type="button"
               onClick={(e) => open({ kind: 'file', id: l.source_path }, e.shiftKey)}
             >
               <ArrowSquareOutIcon size={13} />
               <span>{l.source_path}</span>
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -45,14 +45,13 @@ export function WikiBacklinksBody({
           <strong>Outgoing</strong>
           {links.outgoing.map((l) =>
             l.resolved_path ? (
-              <button
+              <Button
                 key={`${l.raw_target}-${l.resolved_path}`}
-                type="button"
                 onClick={(e) => open({ kind: 'file', id: l.resolved_path! }, e.shiftKey)}
               >
                 <ArrowSquareOutIcon size={13} />
                 <span>{l.display_text || l.resolved_path}</span>
-              </button>
+              </Button>
             ) : null,
           )}
         </div>
@@ -61,14 +60,13 @@ export function WikiBacklinksBody({
         <div>
           <strong>Related</strong>
           {related.map((path) => (
-            <button
+            <Button
               key={path}
-              type="button"
               onClick={(e) => open({ kind: 'file', id: path.startsWith('wiki/') ? path : `wiki/${path}` }, e.shiftKey)}
             >
               <ArrowSquareOutIcon size={13} />
               <span>{path}</span>
-            </button>
+            </Button>
           ))}
         </div>
       )}

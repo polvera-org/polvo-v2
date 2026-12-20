@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import { Actions, Sheet } from '../../shared/Preferences'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
 import { originFor } from './credentialsOrigin'
+import type { ServiceInput } from './useCredentials'
 import { ConnectedServiceAuthFields } from './ConnectedServiceAuthFields'
 import { schemeForAuth } from './serviceMap'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ConnectedServiceEditor({
   initial,
@@ -12,13 +16,7 @@ export function ConnectedServiceEditor({
   close,
 }: {
   initial?: Service
-  save: (input: {
-    alias: string
-    origin: string
-    scheme: 'bearer' | 'api_key_header' | 'basic'
-    header: string
-    secret: string
-  }) => Promise<void>
+  save: (input: ServiceInput) => Promise<void>
   remove?: (id: string) => Promise<void>
   close: () => void
 }) {
@@ -47,19 +45,17 @@ export function ConnectedServiceEditor({
           }).finally(() => setBusy(false))
         }}
       >
-        <label>
-          Name
-          <input
+        <Field label="Name">
+          <Input
             required
             value={name}
             placeholder="Linear"
             readOnly={!!initial}
             onChange={(event) => setName(event.target.value)}
           />
-        </label>
-        <label>
-          Service URL
-          <input
+        </Field>
+        <Field label="Service URL">
+          <Input
             required
             type="url"
             value={origin}
@@ -67,7 +63,7 @@ export function ConnectedServiceEditor({
             onChange={(event) => setOrigin(event.target.value)}
           />
           <small>HTTPS origin only. No paths, query parameters or embedded secrets.</small>
-        </label>
+        </Field>
         <ConnectedServiceAuthFields
           auth={auth}
           setAuth={setAuth}
@@ -79,9 +75,8 @@ export function ConnectedServiceEditor({
           setSecret={setSecret}
         />
         {initial && remove && (
-          <button
-            className="danger"
-            type="button"
+          <Button
+            variant="danger"
             disabled={busy}
             onClick={() => {
               setBusy(true)
@@ -89,7 +84,7 @@ export function ConnectedServiceEditor({
             }}
           >
             Remove credential
-          </button>
+          </Button>
         )}
         <Actions label="Save credential" disabled={!name.trim() || !normalized || busy} cancel={close} />
       </form>

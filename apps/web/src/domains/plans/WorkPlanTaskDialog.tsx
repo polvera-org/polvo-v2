@@ -1,11 +1,15 @@
-import { XIcon } from '@phosphor-icons/react'
+import { ChatCircleIcon, FileTextIcon, XIcon } from '@phosphor-icons/react'
 import type { Task } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
-import { WorkPlanTaskBody } from './WorkPlanTaskBody'
+import { Avatar } from '../../shared/Avatar'
+import { PlanRetryButton } from './PlanRunActions'
+import { WorkPlanIndicator } from './WorkPlanIndicator'
+import { Button } from '../../ui/Button'
+import { Dialog } from '../../ui/Dialog'
 
 export function WorkPlanTaskDialog({
-  dialog,
   selected,
+  close,
   tasks,
   agents,
   docs,
@@ -15,8 +19,8 @@ export function WorkPlanTaskDialog({
   graphRevision,
   status,
 }: {
-  dialog: React.RefObject<HTMLDialogElement | null>
   selected?: Task
+  close: () => void
   tasks: Task[]
   agents: Agent[]
   docs: Doc[]
@@ -28,23 +32,16 @@ export function WorkPlanTaskDialog({
 }) {
   const current = selected ? (tasks.find((task) => task.id === selected.id) ?? selected) : undefined
   return (
-    <dialog
-      className="flow-detail"
-      ref={dialog}
-      aria-label={current?.title}
-      onClick={(e) => {
-        if (e.target === dialog.current) dialog.current.close()
-      }}
-    >
-      <form method="dialog">
+    <Dialog className="flow-detail" open={Boolean(selected)} close={close} aria-label={current?.title}>
+      <form>
         <header>
           <strong>{current?.title}</strong>
-          <button className="tool" aria-label="Close task">
+          <Button variant="tool" aria-label="Close task" onClick={close}>
             <XIcon />
-          </button>
+          </Button>
         </header>
         {current && (
-          <WorkPlanTaskBody
+          <TaskDetails
             selected={current}
             tasks={tasks}
             agents={agents}
@@ -54,10 +51,96 @@ export function WorkPlanTaskDialog({
             runId={runId}
             graphRevision={graphRevision}
             status={status}
-            close={() => dialog.current?.close()}
+            close={close}
           />
         )}
       </form>
-    </dialog>
+    </Dialog>
+  )
+}
+
+function TaskDetails({
+  selected,
+  tasks,
+  agents,
+  docs,
+  open,
+  onSelect,
+  runId,
+  graphRevision,
+  status,
+  close,
+}: {
+  selected: Task
+  tasks: Task[]
+  agents: Agent[]
+  docs: Doc[]
+  open: Open
+  onSelect: (task: Task) => void
+  runId?: string
+  graphRevision?: number
+  status?: string
+  close: () => void
+}) {
+  const agent = agents.find((a) => a.id === selected.agent)
+  const artifact = docs.find((d) => d.path === selected.artifact)
+  return (
+    <>
+      <div className="flow-owner" data-state={selected.state}>
+        {agent && <Avatar agent={agent} size={30} />}
+        {agent?.name ?? selected.agent} · {selected.phase} <WorkPlanIndicator state={selected.state} />
+        {selected.state === 'Waiting' ? 'Waiting on dependencies' : selected.state}
+      </div>
+      {selected.detail && <p>{selected.detail}</p>}
+      {selected.depends_on.length > 0 && (
+        <div className="flow-deps">
+          Depends on
+          {selected.depends_on.map((id) => {
+            const dep = tasks.find((t) => t.id === id)!
+            return (
+              <Button key={id} data-state={dep.state} onClick={() => onSelect(dep)}>
+                <WorkPlanIndicator state={dep.state} />
+                {dep.title}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+      <footer>
+        <PlanRetryButton
+          runId={runId}
+          nodeId={selected.id}
+          graphRevision={graphRevision}
+          failed={selected.state === 'Failed'}
+          runStatus={status}
+        />
+        {artifact && (
+          <Button
+            onClick={() => {
+              close()
+              open({ kind: 'file', id: artifact.path }, false, true)
+            }}
+          >
+            <FileTextIcon size={14} />
+            {artifact.path.split('/').at(-1)}
+          </Button>
+        )}
+        <Button
+          onClick={() => {
+            close()
+            open(
+              selected.thread
+                ? { kind: 'chat', id: selected.agent, thread: selected.thread }
+                : { kind: 'chat', id: selected.agent },
+              Boolean(selected.thread),
+              true,
+            )
+          }}
+        >
+          <ChatCircleIcon size={15} />
+          {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
+        </Button>
+      </footer>
+    </>
   )
 }

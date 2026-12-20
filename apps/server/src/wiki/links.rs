@@ -134,35 +134,36 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i + 1 < bytes.len() {
-        if bytes[i] == b'[' && bytes[i + 1] == b'[' {
-            if let Some(end_rel) = line[i + 2..].find("]]") {
-                let inner = &line[i + 2..i + 2 + end_rel];
-                if !inner.trim().is_empty() {
-                    let (target_part, alias) = match inner.split_once('|') {
-                        Some((t, a)) => (t.trim(), a.trim()),
-                        None => (inner.trim(), inner.trim()),
-                    };
-                    let (raw_target, heading) = match target_part.split_once('#') {
-                        Some((t, h)) => (t.trim().to_string(), Some(h.trim().to_string())),
-                        None => (target_part.to_string(), None),
-                    };
-                    let display = if alias.is_empty() {
-                        raw_target.clone()
-                    } else {
-                        alias.to_string()
-                    };
-                    if !raw_target.is_empty() {
-                        out.push(ParsedLink {
-                            raw_target,
-                            display_text: display,
-                            heading,
-                            is_wiki_link: true,
-                        });
-                    }
+        if bytes[i] == b'['
+            && bytes[i + 1] == b'['
+            && let Some(end_rel) = line[i + 2..].find("]]")
+        {
+            let inner = &line[i + 2..i + 2 + end_rel];
+            if !inner.trim().is_empty() {
+                let (target_part, alias) = match inner.split_once('|') {
+                    Some((t, a)) => (t.trim(), a.trim()),
+                    None => (inner.trim(), inner.trim()),
+                };
+                let (raw_target, heading) = match target_part.split_once('#') {
+                    Some((t, h)) => (t.trim().to_string(), Some(h.trim().to_string())),
+                    None => (target_part.to_string(), None),
+                };
+                let display = if alias.is_empty() {
+                    raw_target.clone()
+                } else {
+                    alias.to_string()
+                };
+                if !raw_target.is_empty() {
+                    out.push(ParsedLink {
+                        raw_target,
+                        display_text: display,
+                        heading,
+                        is_wiki_link: true,
+                    });
                 }
-                i = i + 2 + end_rel + 2;
-                continue;
             }
+            i = i + 2 + end_rel + 2;
+            continue;
         }
         i += 1;
     }
@@ -172,34 +173,35 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'[' && (i == 0 || bytes[i - 1] != b'!' && bytes[i - 1] != b'[') {
-            if let Some(close_bracket) = line[i + 1..].find("](") {
-                let label = &line[i + 1..i + 1 + close_bracket];
-                let after = i + 1 + close_bracket + 2;
-                if let Some(close_paren) = line[after..].find(')') {
-                    let dest = line[after..after + close_paren].trim();
-                    if !dest.is_empty()
-                        && !dest.starts_with("http://")
-                        && !dest.starts_with("https://")
-                        && !dest.starts_with("mailto:")
-                        && !dest.starts_with('#')
-                    {
-                        let (raw_target, heading) = match dest.split_once('#') {
-                            Some((t, h)) => (t.trim().to_string(), Some(h.trim().to_string())),
-                            None => (dest.to_string(), None),
-                        };
-                        if !raw_target.is_empty() {
-                            out.push(ParsedLink {
-                                raw_target,
-                                display_text: label.trim().to_string(),
-                                heading,
-                                is_wiki_link: false,
-                            });
-                        }
+        if bytes[i] == b'['
+            && (i == 0 || bytes[i - 1] != b'!' && bytes[i - 1] != b'[')
+            && let Some(close_bracket) = line[i + 1..].find("](")
+        {
+            let label = &line[i + 1..i + 1 + close_bracket];
+            let after = i + 1 + close_bracket + 2;
+            if let Some(close_paren) = line[after..].find(')') {
+                let dest = line[after..after + close_paren].trim();
+                if !dest.is_empty()
+                    && !dest.starts_with("http://")
+                    && !dest.starts_with("https://")
+                    && !dest.starts_with("mailto:")
+                    && !dest.starts_with('#')
+                {
+                    let (raw_target, heading) = match dest.split_once('#') {
+                        Some((t, h)) => (t.trim().to_string(), Some(h.trim().to_string())),
+                        None => (dest.to_string(), None),
+                    };
+                    if !raw_target.is_empty() {
+                        out.push(ParsedLink {
+                            raw_target,
+                            display_text: label.trim().to_string(),
+                            heading,
+                            is_wiki_link: false,
+                        });
                     }
-                    i = after + close_paren + 1;
-                    continue;
                 }
+                i = after + close_paren + 1;
+                continue;
             }
         }
         i += 1;

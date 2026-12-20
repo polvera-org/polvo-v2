@@ -1,7 +1,15 @@
-import type { DragEvent, ReactNode } from 'react'
-import { CaretRightIcon, FileCodeIcon, FileTextIcon, FolderIcon, FolderOpenIcon, GraphIcon } from '@phosphor-icons/react'
-import type { Doc, Item, Open } from '../../shared/model'
+import type { ReactNode } from 'react'
+import {
+  CaretRightIcon,
+  FileCodeIcon,
+  FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  GraphIcon,
+} from '@phosphor-icons/react'
+import type { Item, Open } from '../../shared/model'
 import { draggable } from './sidebarShared'
+import { Button } from '../../ui/Button'
 
 const labels: Record<string, string> = {
   projects: 'Projects',
@@ -47,7 +55,7 @@ export function renderFilesTree({
     return (
       <div key={path}>
         <div className={'tree-row ' + (focus?.kind === 'file' && focus.id === path ? 'chosen' : '')}>
-          <button
+          <Button
             className="tree-open"
             style={{ paddingLeft: 6 + depth * 14 }}
             {...(folder ? {} : draggable(item))}
@@ -66,7 +74,7 @@ export function renderFilesTree({
             )}
             <Icon size={17} weight={folder ? 'duotone' : 'regular'} className={folder ? 'folder-icon' : ''} />
             <span>{depth === 0 ? labels[name] || name : name}</span>
-          </button>
+          </Button>
         </div>
         {folder && opened && renderFilesTree({ prefix: path + '/', depth: depth + 1, paths, expanded, setExpanded, focus, open })}
       </div>

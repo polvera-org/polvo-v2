@@ -1,30 +1,29 @@
-use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
-use crate::http::{AppState, error_response};
-use crate::types::{ApiErrorEnvelope, RetryPolicy};
+use crate::http::ApiError;
+
+// Debug builds read the web app from disk. Release builds embed it.
+#[cfg(debug_assertions)]
+use rust_embed as _;
 
 #[cfg(not(debug_assertions))]
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../web/dist"]
 struct WebAssets;
 
-pub(crate) async fn static_fallback_handler(State(state): State<AppState>, uri: Uri) -> Response {
+pub(crate) async fn static_fallback_handler(uri: Uri) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") || path == "/api" {
-        return error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "API route not found", RetryPolicy::Never),
-        );
+        return ApiError::not_found("not_found", "API route not found").into_response();
     }
 
     let trimmed = path.trim_start_matches('/');
-    serve_static_asset(&state, trimmed)
+    serve_static_asset(trimmed)
 }
 
 #[cfg(not(debug_assertions))]
-fn serve_static_asset(_state: &AppState, path: &str) -> Response {
+fn serve_static_asset(path: &str) -> Response {
     let candidate = if path.is_empty() { "index.html" } else { path };
     let file = WebAssets::get(candidate).or_else(|| WebAssets::get("index.html"));
     match file {
@@ -47,16 +46,17 @@ fn serve_static_asset(_state: &AppState, path: &str) -> Response {
 }
 
 #[cfg(debug_assertions)]
-fn serve_static_asset(state: &AppState, path: &str) -> Response {
+fn serve_static_asset(path: &str) -> Response {
     let candidate = if path.is_empty() { "index.html" } else { path };
     if candidate.contains("..") {
         return (StatusCode::BAD_REQUEST, "invalid path").into_response();
     }
-    let full = state.web_dist_dir.join(candidate);
+    let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/dist");
+    let full = dist.join(candidate);
     let target = if full.is_file() {
         full
     } else {
-        state.web_dist_dir.join("index.html")
+        dist.join("index.html")
     };
     match std::fs::read(&target) {
         Ok(bytes) => {

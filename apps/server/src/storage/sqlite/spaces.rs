@@ -1,25 +1,27 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify};
-use crate::storage::traits::SpaceStore;
-use crate::types::{SpaceInfo, SpaceRecord};
+use super::{
+    Storage, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
+};
+use crate::types::{AgentId, ProjectBinding, SpaceId, SpaceInfo, SpaceRecord, ThreadId};
 
-impl SqliteStore {
+impl Storage {
     pub fn upsert_dev_space(
         &self,
         name: &str,
         project_dir: &str,
         readonly_dir: &str,
-    ) -> Result<(SpaceInfo, String)> {
+    ) -> Result<(SpaceInfo, ThreadId)> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
 
-        let existing_space: Option<String> = tx
+        let existing_space: Option<SpaceId> = tx
             .query_row(
                 "SELECT id FROM spaces WHERE name = ?1 LIMIT 1",
                 params![name],
@@ -34,7 +36,7 @@ impl SqliteStore {
             )?;
             id
         } else {
-            let id = format!("space_{}", slugify(name));
+            let id: SpaceId = format!("space_{}", slugify(name)).into();
             tx.execute(
                 "INSERT INTO spaces (id, name, project_dir, readonly_dir, next_cursor, min_cursor, created_at)
                  VALUES (?1, ?2, ?3, ?4, 1, 0, ?5)",
@@ -43,7 +45,7 @@ impl SqliteStore {
             id
         };
 
-        let existing_agent: Option<String> = tx
+        let existing_agent: Option<AgentId> = tx
             .query_row(
                 "SELECT id FROM agents WHERE space_id = ?1 AND name = 'polvo' LIMIT 1",
                 params![space_id],
@@ -54,7 +56,7 @@ impl SqliteStore {
         let agent_id = if let Some(id) = existing_agent {
             id
         } else {
-            let id = format!("agent_{}_polvo", slugify(name));
+            let id: AgentId = format!("agent_{}_polvo", slugify(name)).into();
             tx.execute(
                 "INSERT INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, 'polvo', ?3)",
                 params![id, space_id, now],
@@ -62,7 +64,7 @@ impl SqliteStore {
             id
         };
 
-        let existing_thread: Option<String> = tx
+        let existing_thread: Option<ThreadId> = tx
             .query_row(
                 "SELECT id FROM threads WHERE space_id = ?1 ORDER BY created_at ASC LIMIT 1",
                 params![space_id],
@@ -73,7 +75,7 @@ impl SqliteStore {
         let thread_id = if let Some(id) = existing_thread {
             id
         } else {
-            let id = format!("thread_{}_main", slugify(name));
+            let id: ThreadId = format!("thread_{}_main", slugify(name)).into();
             tx.execute(
                 "INSERT INTO threads (id, space_id, agent_id, title, native_session_id, created_at, updated_at)
                  VALUES (?1, ?2, ?3, 'Main', NULL, ?4, ?4)",
@@ -90,7 +92,7 @@ impl SqliteStore {
     pub fn list_spaces(&self) -> Result<Vec<SpaceInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare("SELECT id FROM spaces ORDER BY created_at ASC, id ASC")?;
-        let ids: Vec<String> = stmt
+        let ids: Vec<SpaceId> = stmt
             .query_map([], |row| row.get(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut out = Vec::new();
@@ -100,7 +102,7 @@ impl SqliteStore {
         Ok(out)
     }
 
-    pub fn get_space(&self, space_id: &str) -> Result<Option<SpaceRecord>> {
+    pub fn get_space(&self, space_id: &SpaceId) -> Result<Option<SpaceRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
@@ -128,12 +130,17 @@ impl SqliteStore {
         .map_err(Into::into)
     }
 
+    /// Register or open a Git-backed space by canonical `root_path` and `portable_id`.
+    /// - Same `root_path` -> reopen existing local registration.
+    /// - Different `root_path` with matching `portable_id`:
+    ///   - If previous `root_path` no longer exists on disk -> MOVE (preserves local ID & bindings).
+    ///   - If previous `root_path` still exists on disk -> CLONE (new local `space_id`, zero inherited bindings/chats).
     pub fn register_or_open_space(
         &self,
         root_path: &str,
         portable_id: &str,
         name: &str,
-        main_agent_id: &str,
+        main_agent_id: &AgentId,
         default_model: &str,
     ) -> Result<(SpaceRecord, bool)> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -141,7 +148,7 @@ impl SqliteStore {
         let now = now_rfc3339();
 
         // 1. Exact root_path match -> reopen
-        let by_root: Option<String> = tx
+        let by_root: Option<SpaceId> = tx
             .query_row(
                 "SELECT id FROM spaces WHERE root_path = ?1 LIMIT 1",
                 params![root_path],
@@ -160,7 +167,7 @@ impl SqliteStore {
         }
 
         // 2. Same portable_id at a different path -> move vs clone
-        let existing_same_portable: Vec<(String, String)> = {
+        let existing_same_portable: Vec<(SpaceId, String)> = {
             let mut stmt = tx.prepare(
                 "SELECT id, root_path FROM spaces WHERE portable_id = ?1 AND root_path != ''",
             )?;
@@ -183,7 +190,8 @@ impl SqliteStore {
         }
 
         let is_clone = !existing_same_portable.is_empty();
-        let new_id = format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let new_id: SpaceId =
+            format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
         let readonly_placeholder = format!("{root_path}/skills");
         tx.execute(
             "INSERT INTO spaces (id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id, default_model, is_clone, next_cursor, min_cursor, created_at)
@@ -209,9 +217,9 @@ impl SqliteStore {
 
     pub fn update_space_meta(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         name: &str,
-        main_agent_id: &str,
+        main_agent_id: &AgentId,
         default_model: &str,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -222,43 +230,20 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn sync_space_agents(&self, space_id: &str, agents: &[(String, String)]) -> Result<()> {
+    pub fn sync_space_agents(
+        &self,
+        space_id: &SpaceId,
+        agents: &[(AgentId, String)],
+    ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
         for (agent_id, agent_name) in agents {
-            let exists: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM agents WHERE id = ?1 AND space_id = ?2",
-                    params![agent_id, space_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if exists.is_some() {
-                tx.execute(
-                    "UPDATE agents SET name = ?1 WHERE id = ?2 AND space_id = ?3",
-                    params![agent_name, agent_id, space_id],
-                )?;
-            } else {
-                // Use composite or space-local agent id if global PK collides across spaces
-                let db_id = if tx
-                    .query_row(
-                        "SELECT id FROM agents WHERE id = ?1",
-                        params![agent_id],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-                    .is_some()
-                {
-                    format!("{space_id}:{agent_id}")
-                } else {
-                    agent_id.clone()
-                };
-                tx.execute(
-                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![db_id, space_id, agent_name, now],
-                )?;
-            }
+            let row_id = ensure_agent_row(&tx, space_id, agent_id, agent_name, &now)?;
+            tx.execute(
+                "UPDATE agents SET name = ?1 WHERE id = ?2",
+                params![agent_name, row_id],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -266,7 +251,7 @@ impl SqliteStore {
 
     pub fn upsert_project_binding(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         project_id: &str,
         alias: &str,
         local_path: &str,
@@ -286,143 +271,37 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn list_project_bindings(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<(String, String, String, String)>> {
+    pub fn list_project_bindings(&self, space_id: &SpaceId) -> Result<Vec<ProjectBinding>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT project_id, alias, local_path, kind FROM space_projects WHERE space_id = ?1 ORDER BY alias ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok(ProjectBinding {
+                project_id: row.get(0)?,
+                alias: row.get(1)?,
+                local_path: row.get(2)?,
+                kind: row.get(3)?,
+            })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    pub fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
+    /// The local folder of each attached project, by alias. Empty if it cannot be read.
+    pub fn project_folders(&self, space_id: &SpaceId) -> HashMap<String, PathBuf> {
+        self.list_project_bindings(space_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|b| (b.alias, PathBuf::from(b.local_path)))
+            .collect()
+    }
+
+    pub fn delete_project_binding(&self, space_id: &SpaceId, project_id: &str) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let deleted = conn.execute(
             "DELETE FROM space_projects WHERE space_id = ?1 AND project_id = ?2",
             params![space_id, project_id],
         )?;
         Ok(deleted > 0)
-    }
-
-    // -----------------------------------------------------------------------
-    // Phase 4: Provider accounts, service credentials, space Git auth, usage dedupe
-    // -----------------------------------------------------------------------
-}
-
-impl SpaceStore for SqliteStore {
-    fn upsert_dev_space(
-        &self,
-        name: &str,
-        project_dir: &str,
-        readonly_dir: &str,
-    ) -> Result<(SpaceInfo, String)> {
-        SqliteStore::upsert_dev_space(self, name, project_dir, readonly_dir)
-    }
-
-    fn list_spaces(&self) -> Result<Vec<SpaceInfo>> {
-        SqliteStore::list_spaces(self)
-    }
-
-    fn get_space(&self, space_id: &str) -> Result<Option<SpaceRecord>> {
-        SqliteStore::get_space(self, space_id)
-    }
-
-    fn register_or_open_space(
-        &self,
-        root_path: &str,
-        portable_id: &str,
-        name: &str,
-        main_agent_id: &str,
-        default_model: &str,
-    ) -> Result<(SpaceRecord, bool)> {
-        SqliteStore::register_or_open_space(
-            self,
-            root_path,
-            portable_id,
-            name,
-            main_agent_id,
-            default_model,
-        )
-    }
-
-    fn update_space_meta(
-        &self,
-        space_id: &str,
-        name: &str,
-        main_agent_id: &str,
-        default_model: &str,
-    ) -> Result<()> {
-        SqliteStore::update_space_meta(self, space_id, name, main_agent_id, default_model)
-    }
-
-    fn sync_space_agents(&self, space_id: &str, agents: &[(String, String)]) -> Result<()> {
-        SqliteStore::sync_space_agents(self, space_id, agents)
-    }
-
-    fn upsert_project_binding(
-        &self,
-        space_id: &str,
-        project_id: &str,
-        alias: &str,
-        local_path: &str,
-        kind: &str,
-    ) -> Result<()> {
-        SqliteStore::upsert_project_binding(self, space_id, project_id, alias, local_path, kind)
-    }
-
-    fn list_project_bindings(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<(String, String, String, String)>> {
-        SqliteStore::list_project_bindings(self, space_id)
-    }
-
-    fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
-        SqliteStore::delete_project_binding(self, space_id, project_id)
-    }
-
-    fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
-        SqliteStore::get_agent_profile_id(self, space_id, agent_id)
-    }
-
-    fn list_profile_links(
-        &self,
-        profile_id: &str,
-    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
-        SqliteStore::list_profile_links(self, profile_id)
-    }
-
-    fn list_space_agent_links(
-        &self,
-        space_id: &str,
-    ) -> Result<Vec<crate::storage::sqlite::profiles::AgentLink>> {
-        SqliteStore::list_space_agent_links(self, space_id)
-    }
-
-    fn create_agent_profile(&self, display_name: &str) -> Result<String> {
-        SqliteStore::create_agent_profile(self, display_name)
-    }
-
-    fn link_space_agent(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        profile_id: &str,
-        revision: &str,
-    ) -> Result<()> {
-        SqliteStore::link_space_agent(self, space_id, agent_id, profile_id, revision)
-    }
-
-    fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()> {
-        SqliteStore::unlink_space_agent(self, space_id, agent_id)
-    }
-
-    fn update_link_revision(&self, space_id: &str, agent_id: &str, revision: &str) -> Result<()> {
-        SqliteStore::update_link_revision(self, space_id, agent_id, revision)
     }
 }

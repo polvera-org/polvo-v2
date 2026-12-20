@@ -1,52 +1,49 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use anyhow::{Result, bail};
 
-use crate::events::EventHub;
 use crate::plans::PlanStep;
-use crate::plans::launch::launch_ready_nodes;
+use crate::plans::launch::schedule_ready_work;
 use crate::plans::source::{pin_plan_source, steps_from_parse};
 use crate::plans::validate::{authorize_dispatch, child_depth, validate_dispatch_targets};
-use crate::runtime::Runtime;
 use crate::spaces::schema::load_and_validate_space;
-use crate::storage::Storage;
-use crate::types::{DispatchPlanRequest, NewPlanNode, NewPlanRun, PlanRunSnapshot};
+use crate::turns::Turns;
+use crate::types::{
+    AgentId, DispatchPlanRequest, NewPlanRun, NodeState, PlanNodeSnapshot, PlanRunSnapshot, SpaceId,
+};
 
 pub fn dispatch_plan(
-    storage: &Storage,
-    hub: &EventHub,
-    runtime: Arc<dyn Runtime>,
-    space_id: &str,
+    turns: &Turns,
+    space_id: &SpaceId,
     space_root: &Path,
-    caller_agent_id: &str,
+    caller_agent_id: &AgentId,
     req: &DispatchPlanRequest,
 ) -> Result<PlanRunSnapshot> {
     if req.operation_id.trim().is_empty() {
         bail!("operation_id is required");
     }
-    if let Some(existing) = storage
-        .store()
+    if let Some(existing) = turns
+        .storage
         .find_plan_run_by_operation(space_id, req.operation_id.trim())?
     {
         return Ok(existing);
     }
 
     let authority = authorize_dispatch(
-        storage.store(),
+        &turns.storage,
         space_root,
         space_id,
         caller_agent_id,
-        req.parent_thread_id.as_deref(),
+        req.parent_thread_id.as_ref(),
     )?;
-    let bindings = project_binding_map(storage, space_id);
+    let bindings = turns.storage.project_folders(space_id);
     let pinned = pin_plan_source(space_root, &bindings, req)?;
     let steps = steps_from_parse(&pinned.parse)?;
     validate_dispatch_targets(space_root, space_id, caller_agent_id, &steps)?;
     let spawned_depth = child_depth(authority.depth)?;
 
     let new_run = NewPlanRun {
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         operation_id: req.operation_id.trim().to_string(),
         parent_thread_id: req.parent_thread_id.clone(),
         parent_run_id: req.parent_run_id.clone(),
@@ -63,11 +60,11 @@ pub fn dispatch_plan(
         nodes: nodes_from_steps(&steps, spawned_depth, &authority.ancestry, caller_agent_id),
     };
 
-    let inserted = match storage.store().insert_plan_run(&new_run) {
+    let inserted = match turns.storage.insert_plan_run(&new_run) {
         Ok(run) => run,
         Err(_) => {
-            if let Some(existing) = storage
-                .store()
+            if let Some(existing) = turns
+                .storage
                 .find_plan_run_by_operation(space_id, req.operation_id.trim())?
             {
                 return Ok(existing);
@@ -76,43 +73,34 @@ pub fn dispatch_plan(
         }
     };
 
-    launch_ready_nodes(storage, hub, runtime, space_id, &inserted.plan_run_id)
+    schedule_ready_work(turns, space_id)?;
+    turns
+        .storage
+        .get_plan_run(space_id, &inserted.plan_run_id)?
+        .ok_or_else(|| anyhow::anyhow!("plan run missing after launch"))
 }
 
-fn project_binding_map(
-    storage: &Storage,
-    space_id: &str,
-) -> std::collections::HashMap<String, std::path::PathBuf> {
-    let mut map = std::collections::HashMap::new();
-    if let Ok(rows) = storage.list_project_bindings(space_id) {
-        for (_pid, alias, local_path, _kind) in rows {
-            map.insert(alias, std::path::PathBuf::from(local_path));
-        }
-    }
-    map
-}
-
-pub fn default_dispatcher(space_root: &Path, space_id: &str) -> Result<String> {
+pub fn default_dispatcher(space_root: &Path, space_id: &SpaceId) -> Result<AgentId> {
     Ok(load_and_validate_space(space_root, space_id)?
         .space_yaml
         .main_agent)
 }
 
-fn nodes_from_steps(
+pub(super) fn nodes_from_steps(
     steps: &[PlanStep],
     depth: u32,
-    ancestry: &[String],
-    dispatcher: &str,
-) -> Vec<NewPlanNode> {
+    ancestry: &[AgentId],
+    dispatcher: &AgentId,
+) -> Vec<PlanNodeSnapshot> {
     steps
         .iter()
         .map(|step| {
             let mut node_ancestry = ancestry.to_vec();
-            if node_ancestry.last().map(String::as_str) != Some(dispatcher) {
-                node_ancestry.push(dispatcher.to_string());
+            if node_ancestry.last() != Some(dispatcher) {
+                node_ancestry.push(dispatcher.clone());
             }
             node_ancestry.push(step.agent.clone());
-            NewPlanNode {
+            PlanNodeSnapshot {
                 node_id: step.id.clone(),
                 phase: step.phase.as_str().to_string(),
                 agent_id: step.agent.clone(),
@@ -120,11 +108,10 @@ fn nodes_from_steps(
                 detail: step.detail.clone(),
                 artifact: step.artifact.clone(),
                 depends_on: step.depends_on.clone(),
-                state: if step.depends_on.is_empty() {
-                    "ready".to_string()
-                } else {
-                    "blocked".to_string()
-                },
+                state: NodeState::Blocked,
+                child_thread_id: None,
+                child_run_id: None,
+                attempt_id: None,
                 depth,
                 ancestry: node_ancestry,
             }

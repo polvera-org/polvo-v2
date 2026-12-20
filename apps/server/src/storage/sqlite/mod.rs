@@ -1,13 +1,16 @@
+mod as_text;
 mod credentials;
-mod git;
 mod messages;
+#[cfg(test)]
+mod migration_name;
+mod migrations;
 mod plans;
 mod plans_claim;
 mod plans_control;
 mod plans_finish;
 mod plans_resume;
 mod plans_revise;
-pub mod profiles;
+mod profiles;
 mod proposal_notices;
 mod proposals;
 mod runs;
@@ -21,23 +24,13 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::storage::traits::{PolvoStore, StorageBackend, StorageError};
+use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentInfo, EventEnvelope, RunOutcome, SpaceInfo, SpaceRecord, ThreadInfo,
+    API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, SpaceId, SpaceInfo, SpaceRecord,
+    ThreadId, ThreadInfo,
 };
-
-const MIGRATION_0001: &str = include_str!("../../../migrations/sqlite/0001_init.sql");
-const MIGRATION_0002: &str = include_str!("../../../migrations/sqlite/0002_phase2_spaces.sql");
-const MIGRATION_0003: &str = include_str!("../../../migrations/sqlite/0003_phase4_runtime.sql");
-const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/0004_phase5_proposals.sql");
-const MIGRATION_0005: &str = include_str!("../../../migrations/sqlite/0005_phase6_plans.sql");
-const MIGRATION_0006: &str = include_str!("../../../migrations/sqlite/0006_phase6_schedule.sql");
-const MIGRATION_0007: &str = include_str!("../../../migrations/sqlite/0007_phase6_revise.sql");
-const MIGRATION_0008: &str = include_str!("../../../migrations/sqlite/0008_phase6_git.sql");
-const MIGRATION_0009: &str = include_str!("../../../migrations/sqlite/0009_phase6_resume.sql");
-const MIGRATION_0010: &str = include_str!("../../../migrations/sqlite/0010_phase5_notices.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -45,12 +38,13 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
+/// Cloneable handle to the database.
 #[derive(Clone)]
-pub struct SqliteStore {
-    pub(super) conn: Arc<Mutex<Connection>>,
+pub struct Storage {
+    conn: Arc<Mutex<Connection>>,
 }
 
-impl SqliteStore {
+impl Storage {
     pub fn open(db_path: &Path) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).context("failed to create db parent dir")?;
@@ -78,99 +72,7 @@ impl SqliteStore {
         )
         .context("failed to configure sqlite pragmas")?;
 
-        let user_version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .context("failed to read PRAGMA user_version")?;
-
-        if user_version < 1 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0001)
-                .context("failed to apply migration 0001_init.sql")?;
-            tx.pragma_update(None, "user_version", 1)
-                .context("failed to update PRAGMA user_version")?;
-            tx.commit()?;
-        }
-
-        if user_version < 2 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0002)
-                .context("failed to apply migration 0002_phase2_spaces.sql")?;
-            tx.pragma_update(None, "user_version", 2)
-                .context("failed to update PRAGMA user_version to 2")?;
-            tx.commit()?;
-        }
-
-        if user_version < 3 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0003)
-                .context("failed to apply migration 0003_phase4_runtime.sql")?;
-            tx.pragma_update(None, "user_version", 3)
-                .context("failed to update PRAGMA user_version to 3")?;
-            tx.commit()?;
-        }
-
-        if user_version < 4 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0004)
-                .context("failed to apply migration 0004_phase5_proposals.sql")?;
-            tx.pragma_update(None, "user_version", 4)
-                .context("failed to update PRAGMA user_version to 4")?;
-            tx.commit()?;
-        }
-
-        if user_version < 5 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0005)
-                .context("failed to apply migration 0005_phase6_plans.sql")?;
-            tx.pragma_update(None, "user_version", 5)
-                .context("failed to update PRAGMA user_version to 5")?;
-            tx.commit()?;
-        }
-
-        if user_version < 6 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0006)
-                .context("failed to apply migration 0006_phase6_schedule.sql")?;
-            tx.pragma_update(None, "user_version", 6)
-                .context("failed to update PRAGMA user_version to 6")?;
-            tx.commit()?;
-        }
-
-        if user_version < 7 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0007)
-                .context("failed to apply migration 0007_phase6_revise.sql")?;
-            tx.pragma_update(None, "user_version", 7)
-                .context("failed to update PRAGMA user_version to 7")?;
-            tx.commit()?;
-        }
-
-        if user_version < 8 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0008)
-                .context("failed to apply migration 0008_phase6_git.sql")?;
-            tx.pragma_update(None, "user_version", 8)
-                .context("failed to update PRAGMA user_version to 8")?;
-            tx.commit()?;
-        }
-
-        if user_version < 9 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0009)
-                .context("failed to apply migration 0009_phase6_resume.sql")?;
-            tx.pragma_update(None, "user_version", 9)
-                .context("failed to update PRAGMA user_version to 9")?;
-            tx.commit()?;
-        }
-
-        if user_version < 10 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0010)
-                .context("failed to apply migration 0010_phase5_notices.sql")?;
-            tx.pragma_update(None, "user_version", 10)
-                .context("failed to update PRAGMA user_version to 10")?;
-            tx.commit()?;
-        }
+        migrations::apply_missing(&conn, migrations::MIGRATIONS)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -178,13 +80,7 @@ impl SqliteStore {
     }
 }
 
-impl PolvoStore for SqliteStore {
-    fn backend(&self) -> StorageBackend {
-        StorageBackend::Sqlite
-    }
-}
-
-pub(super) fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<SpaceRecord> {
+pub(super) fn load_space_record_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceRecord> {
     conn.query_row(
         "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
                 default_model, is_clone, next_cursor, min_cursor, created_at
@@ -212,9 +108,9 @@ pub(super) fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<
 
 pub(super) fn insert_event_tx(
     conn: &Connection,
-    space_id: &str,
-    thread_id: &str,
-    run_id: Option<&str>,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    run_id: Option<&RunId>,
     kind: &str,
     data: &serde_json::Value,
     now: &str,
@@ -236,17 +132,17 @@ pub(super) fn insert_event_tx(
     )?;
     Ok(EventEnvelope {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         cursor,
-        thread_id: thread_id.to_string(),
-        run_id: run_id.map(str::to_string),
+        thread_id: thread_id.clone(),
+        run_id: run_id.cloned(),
         kind: kind.to_string(),
         data: data.clone(),
     })
 }
 
-pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<SpaceInfo> {
-    let (id, name): (String, String) = conn.query_row(
+pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceInfo> {
+    let (id, name): (SpaceId, String) = conn.query_row(
         "SELECT id, name FROM spaces WHERE id = ?1",
         params![space_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
@@ -256,9 +152,8 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
         let mut stmt =
             conn.prepare("SELECT id, space_id, name FROM agents WHERE space_id = ?1 ORDER BY id")?;
         let rows = stmt.query_map(params![space_id], |row| {
-            let raw_id: String = row.get(0)?;
             Ok(AgentInfo {
-                id: portable_agent_id(space_id, &raw_id),
+                id: row.get::<_, AgentId>(0)?.without_space(space_id),
                 space_id: row.get(1)?,
                 name: row.get(2)?,
             })
@@ -272,11 +167,10 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
              FROM threads WHERE space_id = ?1 ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
-            let raw_agent: String = row.get(2)?;
             Ok(ThreadInfo {
                 id: row.get(0)?,
                 space_id: row.get(1)?,
-                agent_id: portable_agent_id(space_id, &raw_agent),
+                agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                 title: row.get(3)?,
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,
@@ -294,32 +188,55 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
     })
 }
 
-pub(super) fn portable_agent_id(space_id: &str, raw_agent_id: &str) -> String {
-    raw_agent_id
-        .strip_prefix(&format!("{space_id}:"))
-        .unwrap_or(raw_agent_id)
-        .to_string()
+/// Finds the `agents` row of an agent in one space. Older builds stored the id
+/// as `<agent>` or as `<space_id>:<agent>`; both are accepted, and the plain
+/// form wins if both exist.
+pub(super) fn resolve_agent_row(
+    conn: &Connection,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+) -> Result<Option<AgentId>> {
+    let plain = agent_id.without_space(space_id);
+    let scoped = format!("{space_id}:{plain}");
+    Ok(conn
+        .query_row(
+            "SELECT id FROM agents WHERE space_id = ?1 AND id IN (?2, ?3)
+             ORDER BY (id = ?2) DESC LIMIT 1",
+            params![space_id, plain, scoped],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
-pub(super) fn outcome_to_str(outcome: &RunOutcome) -> &'static str {
-    match outcome {
-        RunOutcome::Succeeded => "succeeded",
-        RunOutcome::Failed => "failed",
-        RunOutcome::Cancelled => "cancelled",
-        RunOutcome::Interrupted => "interrupted",
-        RunOutcome::SandboxLost => "sandbox_lost",
+/// Returns the `agents` row id for an agent in one space, creating the row if
+/// it is missing. `agents.id` is global, so the row uses the space-scoped id
+/// only when another space already owns the plain one.
+pub(super) fn ensure_agent_row(
+    conn: &Connection,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+    name: &str,
+    now: &str,
+) -> Result<AgentId> {
+    if let Some(id) = resolve_agent_row(conn, space_id, agent_id)? {
+        return Ok(id);
     }
-}
-
-pub(super) fn parse_outcome(s: &str) -> Option<RunOutcome> {
-    match s {
-        "succeeded" => Some(RunOutcome::Succeeded),
-        "failed" => Some(RunOutcome::Failed),
-        "cancelled" => Some(RunOutcome::Cancelled),
-        "interrupted" => Some(RunOutcome::Interrupted),
-        "sandbox_lost" => Some(RunOutcome::SandboxLost),
-        _ => None,
-    }
+    let plain = agent_id.without_space(space_id);
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM agents WHERE id = ?1)",
+        params![plain],
+        |row| row.get(0),
+    )?;
+    let id = if taken {
+        format!("{space_id}:{plain}").into()
+    } else {
+        plain
+    };
+    conn.execute(
+        "INSERT INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, space_id, name, now],
+    )?;
+    Ok(id)
 }
 
 pub(super) fn slugify(input: &str) -> String {

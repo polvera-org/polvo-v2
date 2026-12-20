@@ -1,8 +1,8 @@
-use crate::storage::PlanStore;
-use crate::types::ClaimedPlanNode;
+use crate::storage::Storage;
+use crate::types::{AttemptState, ClaimedPlanNode, NodeId, PlanState};
 
 pub fn compose_child_prompt(
-    store: &dyn PlanStore,
+    storage: &Storage,
     node: &ClaimedPlanNode,
     goal: Option<&str>,
 ) -> String {
@@ -27,17 +27,17 @@ pub fn compose_child_prompt(
         out.push_str(detail);
         out.push('\n');
     }
-    if let Ok(preds) = store.predecessor_summaries(&node.plan_run_id, &node.depends_on)
+    if let Ok(preds) = storage.predecessor_summaries(&node.plan_run_id, &node.depends_on)
         && !preds.is_empty()
     {
         out.push_str("\nDependency summaries:\n");
-        for (id, title, summary) in preds {
-            let summary = if summary.trim().is_empty() {
+        for pred in preds {
+            let summary = if pred.summary.trim().is_empty() {
                 "completed"
             } else {
-                summary.trim()
+                pred.summary.trim()
             };
-            out.push_str(&format!("- {id} ({title}): {summary}\n"));
+            out.push_str(&format!("- {} ({}): {summary}\n", pred.node_id, pred.title));
         }
     }
     if let Some(artifact) = node
@@ -55,14 +55,14 @@ pub fn compose_child_prompt(
 
 pub fn compose_parent_resume_prompt(
     plan_title: Option<&str>,
-    plan_status: &str,
-    node_id: &str,
+    plan_status: PlanState,
+    node_id: &NodeId,
     node_title: Option<&str>,
-    outcome: &str,
+    outcome: AttemptState,
     summary: &str,
 ) -> String {
     let title = plan_title.unwrap_or("Plan");
-    let step = node_title.unwrap_or(node_id);
+    let step = node_title.unwrap_or(node_id.as_str());
     let summary = if summary.trim().is_empty() {
         "(no summary)"
     } else {
@@ -71,15 +71,17 @@ pub fn compose_parent_resume_prompt(
     format!(
         "A delegated plan step finished.\n\n\
          Plan: {title}\n\
-         Status: {plan_status}\n\
+         Status: {}\n\
          Step: {node_id} · {step}\n\
-         Outcome: {outcome}\n\
+         Outcome: {}\n\
          Summary: {summary}\n\n\
          Verify the actual outcome against the user's request. \
          Update the shared wiki where useful. \
          Report what changed, what was published, and what remains unresolved. \
          Do not present a failed dependency or missing verification as success. \
-         If the graph needs recovery, revise it."
+         If the graph needs recovery, revise it.",
+        plan_status.as_str(),
+        outcome.as_str(),
     )
 }
 

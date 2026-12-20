@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { listPlanRuns, type PlanRunSnapshot } from '../../api'
-import { BackendContext } from '../chat/BackendProvider'
+import { BackendContext } from '../backend/BackendProvider'
 
 export type PlanRunsContextValue = {
   live: boolean

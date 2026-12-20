@@ -1,15 +1,16 @@
 use super::protocol::ThreadInfo;
+use crate::types::{AgentId, SpaceId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
 pub struct SpaceRecord {
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
     pub project_dir: String,
     pub readonly_dir: String,
     pub root_path: String,
     pub portable_id: String,
-    pub main_agent_id: String,
+    pub main_agent_id: AgentId,
     pub default_model: String,
     pub is_clone: bool,
     pub next_cursor: i64,
@@ -18,7 +19,7 @@ pub struct SpaceRecord {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 types: Git spaces, agents, projects, root-confined files, history, wiki
+// Types for Git spaces, agents, projects, root-confined files, history, wiki
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,8 +35,8 @@ pub struct DiagnosticItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentDetail {
-    pub id: String,
-    pub space_id: String,
+    pub id: AgentId,
+    pub space_id: SpaceId,
     pub name: String,
     pub role: String,
     pub is_main: bool,
@@ -54,7 +55,7 @@ pub struct AgentDetail {
     pub fallbacks: Vec<ModelFallback>,
     pub skills: Vec<String>,
     pub projects: Vec<String>,
-    pub delegates: Vec<String>,
+    pub delegates: Vec<AgentId>,
     pub credential_aliases: Vec<String>,
     pub soul: String,
     pub soul_revision: String,
@@ -103,7 +104,7 @@ pub struct GitCommitSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GitHistoryResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     pub kind: String, // "space" | "git_repo" | "ordinary_folder" | "subfolder"
@@ -132,10 +133,10 @@ pub struct WikiIndexSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceDetailResponse {
     pub v: u32,
-    pub id: String,
+    pub id: SpaceId,
     pub portable_id: String,
     pub name: String,
-    pub main_agent_id: String,
+    pub main_agent_id: AgentId,
     pub default_model: String,
     pub is_clone: bool,
     pub agents: Vec<AgentDetail>,
@@ -151,17 +152,17 @@ pub struct SpaceDetailResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentMembership {
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub name: String,
     pub assigned: bool,
     pub main: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent_id: Option<String>,
+    pub agent_id: Option<AgentId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentMembershipGroup {
-    pub agent_id: String,
+    pub agent_id: AgentId,
     pub spaces: Vec<AgentMembership>,
 }
 
@@ -177,14 +178,14 @@ pub struct UpdateSpaceRequest {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub main_agent_id: Option<String>,
+    pub main_agent_id: Option<AgentId>,
     #[serde(default)]
     pub default_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CreateThreadRequest {
-    pub agent_id: String,
+    pub agent_id: AgentId,
     #[serde(default)]
     pub title: Option<String>,
 }
@@ -193,7 +194,7 @@ pub struct CreateThreadRequest {
 pub struct CreateAgentRequest {
     /// Stable agent id. When omitted, the writer derives a slug from `name`.
     #[serde(default)]
-    pub id: Option<String>,
+    pub id: Option<AgentId>,
     pub name: String,
     #[serde(default)]
     pub role: Option<String>,
@@ -247,7 +248,7 @@ pub struct UpdateAgentRequest {
     #[serde(default)]
     pub projects: Option<Vec<String>>,
     #[serde(default)]
-    pub delegates: Option<Vec<String>>,
+    pub delegates: Option<Vec<AgentId>>,
     #[serde(default)]
     pub credential_aliases: Option<Vec<String>>,
     #[serde(default)]
@@ -257,7 +258,7 @@ pub struct UpdateAgentRequest {
     #[serde(default)]
     pub expected_yaml_revision: Option<String>,
     #[serde(default)]
-    pub space_ids: Option<Vec<String>>,
+    pub space_ids: Option<Vec<SpaceId>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -267,4 +268,20 @@ pub struct AttachProjectRequest {
     pub alias: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentLink {
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub profile_id: String,
+    pub last_synced_revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectBinding {
+    pub project_id: String,
+    pub alias: String,
+    pub local_path: String,
+    pub kind: String,
 }

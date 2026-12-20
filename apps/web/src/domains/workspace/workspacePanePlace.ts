@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react'
-import { focused, type Leaf, type Tab, type Tree } from './tree'
+import { focused, type Tab, type Tree } from './tree'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
 import { pushWorkspacePaneDivider } from './WorkspacePaneDivider'
 import { pushWorkspacePaneLeaf } from './WorkspacePaneLeaf'

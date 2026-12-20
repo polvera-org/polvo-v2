@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::types::{AgentDetail, DiagnosticItem, ModelFallback};
+use crate::types::{AgentDetail, AgentId, DiagnosticItem, ModelFallback};
 
 pub const SPACE_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_SPACE_MODEL: &str = "subq-savant-latest";
@@ -15,7 +15,7 @@ pub struct SpaceYaml {
     pub version: u32,
     pub id: String,
     pub title: String,
-    pub main_agent: String,
+    pub main_agent: AgentId,
     #[serde(default = "default_model")]
     pub default_model: String,
     #[serde(flatten)]
@@ -28,7 +28,7 @@ fn default_model() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AgentYaml {
-    pub id: String,
+    pub id: AgentId,
     pub name: String,
     #[serde(default = "default_role")]
     pub role: String,
@@ -53,7 +53,7 @@ pub struct AgentYaml {
     #[serde(default)]
     pub projects: Vec<String>,
     #[serde(default)]
-    pub delegates: Vec<String>,
+    pub delegates: Vec<AgentId>,
     #[serde(default)]
     pub credential_aliases: Vec<String>,
     #[serde(flatten)]
@@ -76,6 +76,14 @@ fn default_harness() -> String {
     "crab".to_string()
 }
 
+pub fn normalize_harness(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "claude" | "claude-code" | "claude_code" => "claude".to_string(),
+        "antigravity" | "agy" | "google" => "antigravity".to_string(),
+        _ => "crab".to_string(),
+    }
+}
+
 pub fn cap_fallbacks(fallbacks: Vec<ModelFallback>) -> Vec<ModelFallback> {
     fallbacks
         .into_iter()
@@ -83,7 +91,7 @@ pub fn cap_fallbacks(fallbacks: Vec<ModelFallback>) -> Vec<ModelFallback> {
         .take(2)
         .map(|mut item| {
             item.model = item.model.trim().to_string();
-            item.harness = crate::runtime::acp::normalize_harness(&item.harness);
+            item.harness = normalize_harness(&item.harness);
             item
         })
         .collect()

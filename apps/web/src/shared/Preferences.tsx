@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type ComponentProps } from 'react'
+import { lazy, Suspense, type ReactNode, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { Avatar } from './Avatar'
 import type { Agent } from './model'
+import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 
 const RichEditor = lazy(() => import('./MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })))
 export function MarkdownEditor(props: ComponentProps<typeof RichEditor>) {
@@ -24,33 +26,23 @@ export function Sheet({
   children: ReactNode
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
   return createPortal(
-    <dialog
+    <Dialog
       className={'pref-sheet' + (wide ? ' wide' : '')}
       aria-label={title}
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close()
-      }}
+      close={close}
       onKeyDown={(e) => e.stopPropagation()}
     >
       <div>
         <header>
           <h2>{title}</h2>
-          <button type="button" aria-label="Close" className="tool" onClick={close}>
+          <Button aria-label="Close" variant="tool" onClick={close}>
             <XIcon />
-          </button>
+          </Button>
         </header>
         {children}
       </div>
-    </dialog>,
+    </Dialog>,
     document.body,
   )
 }
@@ -67,17 +59,17 @@ export function Actions({
 }) {
   return (
     <footer className="pref-actions">
-      <button className="quiet" type="button" onClick={cancel}>
+      <Button variant="quiet" onClick={cancel}>
         Cancel
-      </button>
-      <button
-        className="primary"
+      </Button>
+      <Button
+        variant="primary"
         disabled={disabled}
         type={onSave ? 'button' : 'submit'}
         onClick={onSave}
       >
         {label}
-      </button>
+      </Button>
     </footer>
   )
 }
@@ -104,12 +96,11 @@ export function AgentAccess({
   change: (ids: string[]) => void
 }) {
   return (
-    <div className="pref-stack">
+    <div className="stack">
       <strong>Assigned agents</strong>
       <div className="agent-picks">
         {agents.map((a) => (
-          <button
-            type="button"
+          <Button
             key={a.id}
             aria-pressed={ids.includes(a.id)}
             className={ids.includes(a.id) ? 'chosen' : ''}
@@ -118,7 +109,7 @@ export function AgentAccess({
             <Avatar agent={a} size={23} />
             {a.name}
             {ids.includes(a.id) && <CheckIcon />}
-          </button>
+          </Button>
         ))}
       </div>
     </div>

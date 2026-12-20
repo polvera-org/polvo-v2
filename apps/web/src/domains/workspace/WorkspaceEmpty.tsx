@@ -1,6 +1,7 @@
 import { FolderOpenIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
 
 export function EmptyWorkspace({
   agents,
@@ -15,7 +16,7 @@ export function EmptyWorkspace({
   function choice(agent: Agent) {
     const main = agent === lead
     return (
-      <button
+      <Button
         key={agent.id}
         className={main ? 'pw-person pw-lead' : 'pw-person'}
         onClick={() => openChat(agent.id)}
@@ -24,7 +25,7 @@ export function EmptyWorkspace({
         <Avatar agent={agent} size={main ? 128 : 76} />
         <strong>{agent.name}</strong>
         <small>{agent.role}</small>
-      </button>
+      </Button>
     )
   }
   return (
@@ -32,10 +33,10 @@ export function EmptyWorkspace({
       <h2>Who do you need?</h2>
       {lead && choice(lead)}
       {team.length > 0 && <div className="pw-team">{team.map(choice)}</div>}
-      <button className="pw-browse" onClick={browseFiles}>
+      <Button className="pw-browse" onClick={browseFiles}>
         <FolderOpenIcon size={18} />
         Or browse your files
-      </button>
+      </Button>
     </section>
   )
 }

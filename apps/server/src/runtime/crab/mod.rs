@@ -1,7 +1,7 @@
 pub(crate) mod context;
 pub(super) mod prompt;
 pub(crate) mod sandbox;
-mod session;
+pub(crate) mod session;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -20,11 +20,12 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
+use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
-use crate::types::{RunError, RunOutcome};
-use crate::wiki::WikiIndexManager;
+use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
+use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub use prompt::compose_space_system_prompt;
 pub use sandbox::{detect_crabd_path, detect_sandcrab_template_dirs, path_is_file};
@@ -42,6 +43,25 @@ pub struct CrabRuntimeServices {
     pub workcopies_dir: PathBuf,
     pub data_dir: PathBuf,
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
+}
+
+impl CrabRuntimeServices {
+    /// Opens what a server keeps in its data directory. The broker and the tools bridge listen on
+    /// a port, so `main` starts them.
+    pub fn open(data_dir: PathBuf) -> Result<Self> {
+        let workcopies_dir = data_dir.join("workcopies");
+        std::fs::create_dir_all(&workcopies_dir)?;
+        Ok(Self {
+            storage: Storage::open(&data_dir.join("polvo.sqlite3"))?,
+            secrets: SecretStore::open_or_create(&data_dir)?,
+            broker: None,
+            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
+            hub: EventHub::new(),
+            workcopies_dir,
+            data_dir,
+            tools_bridge: None,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +135,41 @@ pub fn build_subq_client(api_key: String, model: String) -> Result<Arc<dyn LlmCl
     Ok(Arc::new(client))
 }
 
+/// Both runtimes call this once for every prepared turn, after its sandbox has stopped and before
+/// they report the end of the run.
+pub(crate) async fn save_turn_files(
+    svc: Option<&CrabRuntimeServices>,
+    req: &TurnRequest,
+    space_root: Option<PathBuf>,
+    working_copy: Option<WorkingCopy>,
+    succeeded: bool,
+    sandbox_stopped: bool,
+) {
+    let (Some(svc), Some(space_root)) = (svc, space_root) else {
+        return;
+    };
+    if let Some(copy) = working_copy {
+        let end = if !sandbox_stopped {
+            TurnEnd::SandboxStillRunning
+        } else if succeeded {
+            TurnEnd::Succeeded
+        } else {
+            TurnEnd::Unfinished
+        };
+        save_after_turn(svc.storage.clone(), &svc.hub, space_root.clone(), copy, end).await;
+    }
+
+    let index = svc.wiki_index.clone();
+    let (space_id, agent_id) = (req.space_id.clone(), req.agent_id.clone());
+    let committed = tokio::task::spawn_blocking(move || {
+        commit_wiki_changes(&index, &space_id, &space_root, &agent_id)
+    })
+    .await;
+    if let Err(err) = committed.map_err(Into::into).flatten() {
+        tracing::warn!(run_id = %req.run_id, error = %err, "wiki changes were not committed and indexed");
+    }
+}
+
 #[derive(Clone)]
 pub struct CrabRuntime {
     fallback_llm: Option<Arc<dyn LlmClient>>,
@@ -124,8 +179,8 @@ pub struct CrabRuntime {
     model: String,
     network_policy: NetworkPolicy,
     services: Option<CrabRuntimeServices>,
-    active_handles: Arc<Mutex<HashMap<String, EngineHandle>>>,
-    pending_cancels: Arc<Mutex<HashSet<String>>>,
+    active_handles: Arc<Mutex<HashMap<RunId, EngineHandle>>>,
+    pending_cancels: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl CrabRuntime {
@@ -151,10 +206,12 @@ impl CrabRuntime {
                 )
             })?;
 
-            let mut docker_cfg = DockerConfig::default();
-            docker_cfg.crabd_path = crabd;
-            docker_cfg.state_dir = docker_run_dir;
-            docker_cfg.allow_unpinned_images = config.allow_unpinned_images;
+            let docker_cfg = DockerConfig {
+                crabd_path: crabd,
+                state_dir: docker_run_dir,
+                allow_unpinned_images: config.allow_unpinned_images,
+                ..Default::default()
+            };
 
             let mut allowed = config.allowed_mounts;
             allowed.push(MountRoot {
@@ -242,15 +299,18 @@ impl CrabRuntime {
         model: &str,
     ) -> Result<(Arc<dyn LlmClient>, String, String)> {
         if let Some(svc) = &self.services
-            && let Some((provider, alias, enc)) =
-                svc.storage.get_provider_account_secret(account_alias)?
+            && let Some(ProviderAccountSecret {
+                provider,
+                alias,
+                encrypted_secret,
+            }) = svc.storage.get_provider_account_secret(account_alias)?
         {
             if crate::runtime::providers::is_harness_provider(&provider) {
                 bail!(
                     "account '{alias}' is a coding-agent login; pick an API or ChatGPT account for Crab"
                 );
             }
-            let secret = svc.secrets.decrypt(&enc)?;
+            let secret = svc.secrets.decrypt(&encrypted_secret)?;
             let client = build_provider_client(&provider, &secret, model)?;
             return Ok((client, provider, alias));
         }
@@ -265,12 +325,8 @@ impl CrabRuntime {
     async fn build_turn_agent(
         &self,
         req: &TurnRequest,
-    ) -> Result<(
-        sandcrab_agent::Agent,
-        session::TurnExecutionContext,
-        Option<PathBuf>,
-    )> {
-        let prepared = context::prepare_space_turn(self.services.as_ref(), req, &self.model).await;
+        prepared: context::PreparedSpaceTurn,
+    ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
         let (llm, provider, account_alias) = self
             .resolve_llm(prepared.chosen_alias.as_deref(), &prepared.chosen_model)
             .await?;
@@ -285,7 +341,7 @@ impl CrabRuntime {
             template: self.template.clone(),
             default_cwd: prepared.default_cwd,
             mounts: prepared.mounts,
-            network_policy: self.network_policy.clone(),
+            network_policy: self.network_policy,
         });
 
         let mut builder = AgentBuilder::new(llm)
@@ -293,15 +349,8 @@ impl CrabRuntime {
             .sandbox(spawner)
             .session_store(self.store.clone());
 
-        if prepared.attach_caller_tools {
-            for def in context::polvo_caller_tool_defs() {
-                builder = builder.caller_tool(def);
-            }
-        }
-        if prepared.attach_team_tools {
-            for def in context::polvo_team_tool_defs() {
-                builder = builder.caller_tool(def);
-            }
+        for tool in prepared.tools {
+            builder = builder.caller_tool(tool);
         }
 
         let agent = builder
@@ -319,51 +368,23 @@ impl CrabRuntime {
             space_root: prepared.space_root,
             wiki_index: self.services.as_ref().map(|s| s.wiki_index.clone()),
             storage: self.services.as_ref().map(|s| s.storage.clone()),
-            hub: self.services.as_ref().map(|s| s.hub.clone()),
-            working_copy: prepared.working_copy,
+            plans: req.plans.clone(),
         };
 
-        Ok((agent, ctx, prepared.git_helper_dir))
+        Ok((agent, ctx))
     }
 
-    async fn cleanup_run_resources(&self, run_id: &str, git_helper_dir: Option<PathBuf>) {
-        if let Some(svc) = &self.services
-            && let Some(broker) = &svc.broker
-        {
-            broker.revoke_run(run_id).await;
-        }
-        if let Some(dir) = git_helper_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
-}
-
-fn cleanup_working_copy(ctx: &session::TurnExecutionContext) {
-    if let Some(copy) = &ctx.working_copy {
-        let _ = std::fs::remove_dir_all(&copy.root);
-    }
-}
-
-#[async_trait]
-impl Runtime for CrabRuntime {
-    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-        let run_id = req.run_id.clone();
-        let _ = sink.send(RuntimeEvent::RunStarted).await;
-
-        let (agent, ctx, git_helper_dir) = match self.build_turn_agent(&req).await {
+    /// Run the turn until its sandbox has stopped.
+    async fn execute_turn(
+        &self,
+        req: &TurnRequest,
+        prepared: context::PreparedSpaceTurn,
+        sink: &mpsc::Sender<RuntimeEvent>,
+    ) -> session::TurnResult {
+        let (agent, ctx) = match self.build_turn_agent(req, prepared).await {
             Ok(v) => v,
             Err(err) => {
-                self.cleanup_run_resources(&run_id, None).await;
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: RunOutcome::Failed,
-                        error: Some(RunError {
-                            code: "sandbox_unavailable".to_string(),
-                            message: err.to_string(),
-                        }),
-                    })
-                    .await;
-                return;
+                return session::TurnResult::not_started("sandbox_unavailable", err);
             }
         };
 
@@ -380,18 +401,7 @@ impl Runtime for CrabRuntime {
         let (handle, mut events) = match open_result {
             Ok(pair) => pair,
             Err(err) => {
-                self.pending_cancels.lock().await.remove(&run_id);
-                self.cleanup_run_resources(&run_id, git_helper_dir).await;
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: RunOutcome::Failed,
-                        error: Some(RunError {
-                            code: "session_open_failed".to_string(),
-                            message: err.to_string(),
-                        }),
-                    })
-                    .await;
-                return;
+                return session::TurnResult::not_started("session_open_failed", err);
             }
         };
 
@@ -404,66 +414,82 @@ impl Runtime for CrabRuntime {
                 .await;
         }
 
-        if self.pending_cancels.lock().await.remove(&run_id) {
+        let mut result = if self.pending_cancels.lock().await.remove(&req.run_id) {
+            session::TurnResult::new(RunOutcome::Cancelled, None)
+        } else {
+            self.active_handles
+                .lock()
+                .await
+                .insert(req.run_id.clone(), handle.clone());
+            let prompt = crate::runtime::handoff::maybe_handoff_prompt(
+                self.services.as_ref().map(|s| &s.storage),
+                &req.space_id,
+                &req.thread_id,
+                req.native_session_id.as_deref(),
+                &req.text,
+            );
+            match handle.prompt(&prompt) {
+                Ok(_) => session::drain_turn_events(&ctx, &handle, &mut events, sink).await,
+                Err(err) => session::TurnResult::failed(
+                    "engine_stopped",
+                    format!("failed to send prompt to session engine: {err}"),
+                ),
+            }
+        };
+        if !result.sandbox_stopped {
             let _ = handle.close();
-            session::wait_for_closed(&mut events).await;
-            session::reconcile_turn_working_copy(&ctx).await;
-            self.cleanup_run_resources(&run_id, git_helper_dir).await;
-            cleanup_working_copy(&ctx);
-            let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Cancelled,
-                    error: None,
-                })
-                .await;
-            return;
+            result.sandbox_stopped = session::wait_for_closed(&mut events).await;
         }
+        result
+    }
+}
 
-        self.active_handles
-            .lock()
-            .await
-            .insert(run_id.clone(), handle.clone());
+#[async_trait]
+impl Runtime for CrabRuntime {
+    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
+        let run_id = &req.run_id;
+        let _ = sink.send(RuntimeEvent::RunStarted).await;
 
-        let prompt = crate::runtime::handoff::maybe_handoff_prompt(
-            self.services.as_ref().map(|s| &s.storage),
-            &req.space_id,
-            &req.thread_id,
-            req.native_session_id.as_deref(),
-            &req.text,
-        );
-        if let Err(err) = handle.prompt(&prompt) {
-            self.active_handles.lock().await.remove(&run_id);
-            let _ = handle.close();
-            session::wait_for_closed(&mut events).await;
-            session::reconcile_turn_working_copy(&ctx).await;
-            self.cleanup_run_resources(&run_id, git_helper_dir).await;
-            cleanup_working_copy(&ctx);
-            let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Failed,
-                    error: Some(RunError {
-                        code: "engine_stopped".to_string(),
-                        message: format!("failed to send prompt to session engine: {err}"),
-                    }),
-                })
-                .await;
-            return;
+        let mut prepared =
+            context::prepare_space_turn(self.services.as_ref(), &req, &self.model).await;
+        let space_root = prepared.space_root.clone();
+        let working_copy = prepared.working_copy.take();
+        let git_helper_dir = prepared.git_helper_dir.take();
+        let result = self.execute_turn(&req, prepared, &sink).await;
+
+        self.active_handles.lock().await.remove(run_id);
+        self.pending_cancels.lock().await.remove(run_id);
+        if let Some(svc) = &self.services
+            && let Some(broker) = &svc.broker
+        {
+            broker.revoke_run(run_id).await;
         }
-
-        session::drain_turn_events(&ctx, &handle, &mut events, &sink).await;
-
-        self.active_handles.lock().await.remove(&run_id);
-        self.pending_cancels.lock().await.remove(&run_id);
-        self.cleanup_run_resources(&run_id, git_helper_dir).await;
-        cleanup_working_copy(&ctx);
+        if let Some(dir) = git_helper_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        save_turn_files(
+            self.services.as_ref(),
+            &req,
+            space_root,
+            working_copy,
+            result.outcome == RunOutcome::Succeeded,
+            result.sandbox_stopped,
+        )
+        .await;
+        let _ = sink
+            .send(RuntimeEvent::RunFinished {
+                outcome: result.outcome,
+                error: result.error,
+            })
+            .await;
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         let maybe_handle = self.active_handles.lock().await.get(run_id).cloned();
         if let Some(handle) = maybe_handle {
             let _ = handle.cancel();
         } else {
-            self.pending_cancels.lock().await.insert(run_id.to_string());
+            self.pending_cancels.lock().await.insert(run_id.clone());
         }
         if let Some(svc) = &self.services
             && let Some(broker) = &svc.broker

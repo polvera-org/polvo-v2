@@ -4,6 +4,7 @@ import type { SpaceUsageSummaryResponse } from '../../api'
 import { Avatar } from '../../shared/Avatar'
 import { OverviewQuota } from './OverviewQuota'
 import { activityForAgent } from './overviewActivity'
+import { Button } from '../../ui/Button'
 
 export function OverviewLowerSection({
   active,
@@ -75,7 +76,7 @@ function OverviewAgentList({
       {agents.map((agent) => {
         const activity = activityForAgent(liveUsage, agent.id)
         return (
-          <button
+          <Button
             className="overview-agent"
             key={agent.id}
             onClick={() =>
@@ -93,7 +94,7 @@ function OverviewAgentList({
             </span>
             <span className="overview-agent-model">{agent.model}</span>
             <ArrowUpRightIcon className="overview-agent-arrow" size={17} />
-          </button>
+          </Button>
         )
       })}
     </div>

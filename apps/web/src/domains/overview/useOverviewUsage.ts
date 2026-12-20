@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { BackendContext } from '../chat/ChatPane'
+import { BackendContext } from '../backend/BackendProvider'
 import { getSpaceUsage, type SpaceUsageSummaryResponse } from '../../api'
 
 export function useOverviewUsage(fee: number) {

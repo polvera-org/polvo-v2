@@ -2,17 +2,22 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use async_trait::async_trait;
 use sandcrab_sdk::{Process, Sandcrab};
 use tokio::sync::{Mutex, mpsc};
+use tracing::warn;
 use uuid::Uuid;
 
-use super::guest::{guest_spawner, run_guest_stdio_turn, spawn_guest_acp};
+use super::client::run_stdio_turn;
+use super::guest::{guest_spawner, spawn_guest_acp};
 use super::host::run_host_command_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
-use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context};
+use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
+use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_turn_files};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use crate::types::{RunError, RunOutcome};
+use crate::spaces::schema::normalize_harness;
+use crate::types::{RunError, RunId, RunOutcome};
 
 #[derive(Clone)]
 pub struct AcpRuntime {
@@ -20,8 +25,8 @@ pub struct AcpRuntime {
     template: String,
     model: String,
     services: Option<CrabRuntimeServices>,
-    active: Arc<Mutex<HashMap<String, Arc<Process>>>>,
-    pending_cancels: Arc<Mutex<HashSet<String>>>,
+    active: Arc<Mutex<HashMap<RunId, Arc<Process>>>>,
+    pending_cancels: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl AcpRuntime {
@@ -51,7 +56,7 @@ impl RoutedRuntime {
 
     fn harness_for(&self, req: &TurnRequest) -> String {
         if let Some(harness) = req.harness_override.as_deref() {
-            return super::normalize_harness(harness);
+            return normalize_harness(harness);
         }
         let Some(svc) = self.live.services() else {
             return "crab".to_string();
@@ -80,7 +85,7 @@ impl Runtime for RoutedRuntime {
         }
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         self.live.cancel(run_id).await;
         self.acp.cancel(run_id).await;
     }
@@ -95,17 +100,24 @@ impl Runtime for AcpRuntime {
             finish(&sink, RunOutcome::Cancelled, None).await;
             return;
         }
-        if let Err(err) = self.execute_turn(&req, &sink).await {
-            finish(
-                &sink,
+        let mut prepared =
+            context::prepare_space_turn(self.services.as_ref(), &req, &self.model).await;
+        let space_root = prepared.space_root.clone();
+        let working_copy = prepared.working_copy.take();
+        let mut sandbox_stopped = true;
+        let (outcome, error) = match self
+            .execute_turn(&req, &prepared, &sink, &mut sandbox_stopped)
+            .await
+        {
+            Ok(outcome) => (outcome, None),
+            Err(err) => (
                 RunOutcome::Failed,
                 Some(RunError {
                     code: "acp_unavailable".to_string(),
                     message: err.to_string(),
                 }),
-            )
-            .await;
-        }
+            ),
+        };
         if let Some(svc) = &self.services
             && let Some(bridge) = &svc.tools_bridge
         {
@@ -113,13 +125,23 @@ impl Runtime for AcpRuntime {
         }
         self.active.lock().await.remove(&run_id);
         self.pending_cancels.lock().await.remove(&run_id);
+        save_turn_files(
+            self.services.as_ref(),
+            &req,
+            space_root,
+            working_copy,
+            outcome == RunOutcome::Succeeded,
+            sandbox_stopped,
+        )
+        .await;
+        finish(&sink, outcome, error).await;
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         if let Some(process) = self.active.lock().await.get(run_id).cloned() {
             let _ = process.cancel(None).await;
         } else {
-            self.pending_cancels.lock().await.insert(run_id.to_string());
+            self.pending_cancels.lock().await.insert(run_id.clone());
         }
     }
 }
@@ -128,16 +150,17 @@ impl AcpRuntime {
     async fn execute_turn(
         &self,
         req: &TurnRequest,
+        prepared: &context::PreparedSpaceTurn,
         sink: &mpsc::Sender<RuntimeEvent>,
-    ) -> anyhow::Result<()> {
-        let prepared = context::prepare_space_turn(self.services.as_ref(), req, &self.model).await;
+        sandbox_stopped: &mut bool,
+    ) -> anyhow::Result<RunOutcome> {
         let harness = prepared
             .space_root
             .as_ref()
             .map(|root| {
                 req.harness_override
                     .as_deref()
-                    .map(super::normalize_harness)
+                    .map(normalize_harness)
                     .unwrap_or_else(|| agent_harness(root, &req.space_id, &req.agent_id))
             })
             .unwrap_or_else(|| "crab".to_string());
@@ -155,11 +178,11 @@ impl AcpRuntime {
             &req.text,
         );
         let model = vendor_model(&harness, &prepared.chosen_model);
-        let tools = attach_run_tools(self.services.as_ref(), req, &prepared).await;
+        let tools = attach_run_tools(self.services.as_ref(), req, prepared).await;
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
             system_prompt.push_str(
-                "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki, memory, proposals, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
+                "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki search, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
             );
         }
         let mcp_servers = tools
@@ -181,38 +204,31 @@ impl AcpRuntime {
         } else {
             self.run_guest_turn(
                 req,
-                &prepared,
+                prepared,
                 &harness,
                 &prompt,
                 &model,
                 &system_prompt,
                 &mcp_servers,
                 tools.as_ref(),
+                sandbox_stopped,
             )
             .await?
         };
-        if let (Some(svc), Some(_)) = (self.services.as_ref(), tools.as_ref())
-            && let Some(bridge) = &svc.tools_bridge
-        {
-            bridge.revoke_run(&req.run_id).await;
-        }
-
-        reconcile_working_copy(self.services.as_ref(), req, &prepared);
         emit_assistant(sink, &result.text).await;
         let _ = sink
             .send(RuntimeEvent::NativeSessionUpdated {
                 native_session_id: result.session_id,
             })
             .await;
-        let outcome = if result.stop_reason == "cancelled" {
+        Ok(if result.stop_reason == "cancelled" {
             RunOutcome::Cancelled
         } else {
             RunOutcome::Succeeded
-        };
-        finish(sink, outcome, None).await;
-        Ok(())
+        })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_guest_turn(
         &self,
         req: &TurnRequest,
@@ -223,6 +239,7 @@ impl AcpRuntime {
         system_prompt: &str,
         mcp_servers: &serde_json::Value,
         tools: Option<&RunTools>,
+        sandbox_stopped: &mut bool,
     ) -> anyhow::Result<super::client::AcpTurnResult> {
         let argv = guest_argv(harness).ok_or_else(|| {
             anyhow::anyhow!("no ACP launch command is configured for harness {harness}")
@@ -268,7 +285,7 @@ impl AcpRuntime {
             .lock()
             .await
             .insert(req.run_id.clone(), handle.process.clone());
-        let result = run_guest_stdio_turn(
+        let result = run_stdio_turn(
             &mut stdin,
             stdout,
             &prepared.default_cwd,
@@ -278,35 +295,19 @@ impl AcpRuntime {
             Some(model),
             mcp_servers,
         )
-        .await;
+        .await
+        .context("guest ACP turn failed");
         let _ = handle.process.close_stdin().await;
-        drop(handle.sandbox);
+        *sandbox_stopped =
+            match tokio::time::timeout(SANDBOX_STOP_LIMIT, handle.sandbox.destroy()).await {
+                Ok(Ok(_)) => true,
+                stopped => {
+                    let error = stopped.map(|result| result.err());
+                    warn!(run_id = %req.run_id, ?error, "the sandbox may still be running");
+                    false
+                }
+            };
         result
-    }
-}
-
-fn reconcile_working_copy(
-    services: Option<&CrabRuntimeServices>,
-    req: &TurnRequest,
-    prepared: &context::PreparedSpaceTurn,
-) {
-    let (Some(svc), Some(root), Some(copy)) = (
-        services,
-        prepared.space_root.as_ref(),
-        prepared.working_copy.as_ref(),
-    ) else {
-        return;
-    };
-    let _ = crate::proposals::reconcile_working_copy(
-        &svc.storage,
-        &req.space_id,
-        root,
-        copy,
-        Some(&req.thread_id),
-        Some(&req.run_id),
-    );
-    if let Some(copy) = &prepared.working_copy {
-        let _ = std::fs::remove_dir_all(&copy.root);
     }
 }
 
@@ -329,15 +330,7 @@ async fn attach_run_tools(
     std::fs::create_dir_all(&script_dir).ok()?;
     let script_path = script_dir.join("polvo_mcp.py");
     std::fs::write(&script_path, include_str!("polvo_mcp.py")).ok()?;
-    let handle = bridge
-        .mint(
-            &req.space_id,
-            &req.agent_id,
-            &req.thread_id,
-            &req.run_id,
-            space_root,
-        )
-        .await;
+    let handle = bridge.mint(req, space_root).await;
     let guest = host_override_argv().is_none();
     let url = if guest {
         bridge.guest_base_url()

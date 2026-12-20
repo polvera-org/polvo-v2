@@ -7,7 +7,7 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
+    API_VERSION, SpaceId, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
 };
 use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
 use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
@@ -17,7 +17,7 @@ use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
 #[derive(Clone)]
 pub struct WikiIndexManager {
     index_root: PathBuf,
-    locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    locks: Arc<Mutex<HashMap<SpaceId, Arc<Mutex<()>>>>>,
     prefer_qmd: bool,
 }
 
@@ -33,28 +33,23 @@ impl WikiIndexManager {
         }
     }
 
-    pub fn with_prefer_qmd(mut self, prefer: bool) -> Self {
-        self.prefer_qmd = prefer;
-        self
-    }
-
-    fn space_lock(&self, space_id: &str) -> Arc<Mutex<()>> {
+    fn space_lock(&self, space_id: &SpaceId) -> Arc<Mutex<()>> {
         let mut map = self.locks.lock().expect("wiki locks poisoned");
-        map.entry(space_id.to_string())
+        map.entry(space_id.clone())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
     }
 
-    pub fn space_index_dir(&self, space_id: &str) -> PathBuf {
-        self.index_root.join(space_id)
+    pub fn space_index_dir(&self, space_id: &SpaceId) -> PathBuf {
+        self.index_root.join(space_id.as_str())
     }
 
-    fn fts_db_path(&self, space_id: &str) -> PathBuf {
+    fn fts_db_path(&self, space_id: &SpaceId) -> PathBuf {
         self.space_index_dir(space_id).join("fts.sqlite3")
     }
 
     /// Rebuild the per-space FTS5 index from canonical `wiki/*.md` files.
-    pub fn reindex_space(&self, space_id: &str, wiki_dir: &Path) -> Result<WikiIndexSummary> {
+    pub fn reindex_space(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<WikiIndexSummary> {
         let lock = self.space_lock(space_id);
         let _guard = lock.lock().expect("wiki space lock poisoned");
 
@@ -111,7 +106,7 @@ impl WikiIndexManager {
     /// Automatically rebuilds a missing index from canonical Markdown files.
     pub fn search(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         wiki_dir: &Path,
         query: &str,
         limit: usize,
@@ -122,7 +117,7 @@ impl WikiIndexManager {
         if trimmed.is_empty() {
             return Ok(WikiSearchResponse {
                 v: API_VERSION,
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 query: String::new(),
                 backend: "sqlite_fts".to_string(),
                 status: "ready".to_string(),
@@ -131,19 +126,18 @@ impl WikiIndexManager {
         }
 
         // Optional qmd container path when explicitly enabled
-        if self.prefer_qmd {
-            if let Ok(Some(hits)) =
+        if self.prefer_qmd
+            && let Ok(Some(hits)) =
                 try_qmd_search(wiki_dir, &self.space_index_dir(space_id), trimmed, limit)
-            {
-                return Ok(WikiSearchResponse {
-                    v: API_VERSION,
-                    space_id: space_id.to_string(),
-                    query: trimmed.to_string(),
-                    backend: "qmd".to_string(),
-                    status: "ready".to_string(),
-                    hits,
-                });
-            }
+        {
+            return Ok(WikiSearchResponse {
+                v: API_VERSION,
+                space_id: space_id.clone(),
+                query: trimmed.to_string(),
+                backend: "qmd".to_string(),
+                status: "ready".to_string(),
+                hits,
+            });
         }
 
         let db_path = self.fts_db_path(space_id);
@@ -158,38 +152,36 @@ impl WikiIndexManager {
         let fts_query = sanitize_fts_query(trimmed);
 
         let mut hits = Vec::new();
-        if !fts_query.is_empty() {
-            if let Ok(mut stmt) = conn.prepare(
+        if !fts_query.is_empty()
+            && let Ok(mut stmt) = conn.prepare(
                 "SELECT path, title, headings, body, bm25(notes_fts) AS rank
                  FROM notes_fts
                  WHERE notes_fts MATCH ?1
                  ORDER BY rank ASC
                  LIMIT ?2",
-            ) {
-                if let Ok(rows) = stmt.query_map(params![fts_query, limit as i64], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, f64>(4)?,
-                    ))
-                }) {
-                    for row in rows.flatten() {
-                        let (path, title, _headings, body, rank) = row;
-                        let (heading, snippet) = extract_best_snippet(&body, trimmed);
-                        // Convert negative BM25 rank to positive 0..1 score
-                        let score =
-                            (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0))).clamp(0.05, 0.99);
-                        hits.push(WikiSearchHit {
-                            path,
-                            title,
-                            heading,
-                            score,
-                            snippet,
-                        });
-                    }
-                }
+            )
+            && let Ok(rows) = stmt.query_map(params![fts_query, limit as i64], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, f64>(4)?,
+                ))
+            })
+        {
+            for row in rows.flatten() {
+                let (path, title, _headings, body, rank) = row;
+                let (heading, snippet) = extract_best_snippet(&body, trimmed);
+                // Convert negative BM25 rank to positive 0..1 score
+                let score = (1.0 / (1.0 + (-rank).max(0.0).recip().min(10.0))).clamp(0.05, 0.99);
+                hits.push(WikiSearchHit {
+                    path,
+                    title,
+                    heading,
+                    score,
+                    snippet,
+                });
             }
         }
 
@@ -219,7 +211,7 @@ impl WikiIndexManager {
 
         Ok(WikiSearchResponse {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             query: trimmed.to_string(),
             backend: "sqlite_fts".to_string(),
             status: "ready".to_string(),
@@ -230,7 +222,7 @@ impl WikiIndexManager {
     /// Compute outgoing links, backlinks, unresolved links, and related notes for a wiki note.
     pub fn get_links(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         wiki_dir: &Path,
         rel_path: &str,
     ) -> Result<WikiLinksResponse> {
@@ -291,7 +283,7 @@ impl WikiIndexManager {
 
         Ok(WikiLinksResponse {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             path: full_target,
             outgoing,
             backlinks,
@@ -358,8 +350,9 @@ pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     if notes.is_empty() {
         return Ok("Wiki is currently empty.".to_string());
     }
-    let mut lines =
-        vec!["Shared wiki map (use wiki_search / wiki_read for full passages):".to_string()];
+    let mut lines = vec![
+        "Shared wiki map (use wiki_search, or read the files in /workspace/wiki):".to_string(),
+    ];
     for note in notes.iter().take(max_notes) {
         lines.push(format!("- wiki/{} — {}", note.path, note.title));
     }

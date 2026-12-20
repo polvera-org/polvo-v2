@@ -1,6 +1,7 @@
 import type { Doc, Open } from '../../shared/model'
 import { WikiBacklinksPanel } from './WikiBacklinksPanel'
 import { WikiRenamePanel } from './WikiRenamePanel'
+import './wiki.css'
 
 export function WikiNotePanels({
   spaceId,

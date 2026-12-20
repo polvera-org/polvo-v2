@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 export function FirstUseProvider({
   onConnect,
   onSkip,
@@ -14,13 +15,13 @@ export function FirstUseProvider({
           <p>Polvo needs one model account before the first live chat. You can add more later in Settings.</p>
         </div>
       </header>
-      <div className="pref-stack">
-        <button className="primary" type="button" onClick={onConnect}>
+      <div className="stack">
+        <Button variant="primary" onClick={onConnect}>
           Open Credentials
-        </button>
-        <button type="button" onClick={onSkip}>
+        </Button>
+        <Button variant="quiet" onClick={onSkip}>
           Continue without connecting
-        </button>
+        </Button>
       </div>
     </main>
   )

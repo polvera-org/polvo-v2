@@ -1,0 +1,545 @@
+mod support;
+
+use std::time::{Duration, Instant};
+
+use http::StatusCode;
+use polvo::plans::dispatch_plan;
+use polvo::plans::parse_plan;
+use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
+use polvo::spaces::schema::sha256_hex;
+use polvo::types::{
+    DispatchPlanRequest, NodeState, PlanRunId, PlanRunSnapshot, PlanState, ThreadId,
+};
+use serde_json::json;
+use support::{Fixture, node, plan, wait_until};
+
+fn child_threads(snapshot: &PlanRunSnapshot) -> Vec<ThreadId> {
+    snapshot
+        .nodes
+        .iter()
+        .filter_map(|n| n.child_thread_id.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn invalid_graphs_launch_nothing() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let before = fx.storage.list_threads(&fx.space_id).unwrap().len();
+
+    let cycle = fx.dispatch(plan(
+        &fx,
+        "op_cycle",
+        vec![node("a", "ada", "A", &["b"]), node("b", "ada", "B", &["a"])],
+    ));
+    assert!(cycle.is_err(), "{cycle:?}");
+
+    let missing = fx.dispatch(plan(
+        &fx,
+        "op_missing",
+        vec![node("solo", "ghost", "Missing", &[])],
+    ));
+    assert!(missing.is_err(), "{missing:?}");
+
+    let worker = dispatch_plan(
+        &fx.turns,
+        &fx.space_id,
+        &fx.space_dir,
+        &"ada".into(),
+        &plan(&fx, "op_worker", vec![node("solo", "ada", "Nope", &[])]),
+    );
+    assert!(worker.is_err(), "{worker:?}");
+
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn valid_plan_returns_handles_immediately_with_one_thread_per_started_node() {
+    let fx = Fixture::new(250);
+    fx.add_agent("ada", "Ada");
+    let started = Instant::now();
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_handles",
+            vec![node("build", "ada", "Build it", &[])],
+        ))
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert_eq!(run.nodes.len(), 1);
+    assert_eq!(run.nodes[0].state, NodeState::Running);
+    let thread_id = run.nodes[0].child_thread_id.clone().expect("child thread");
+    assert!(run.nodes[0].attempt_id.is_some());
+    assert!(run.nodes[0].child_run_id.is_some());
+    let snap = fx
+        .storage
+        .get_thread_snapshot(&fx.space_id, &thread_id)
+        .unwrap();
+    assert_eq!(snap.thread.id, thread_id);
+    assert_ne!(snap.thread.id, fx.thread_id);
+}
+
+#[tokio::test]
+async fn independent_ready_nodes_can_both_start() {
+    let fx = Fixture::new(80);
+    fx.add_agent("ada", "Ada");
+    fx.add_agent("milo", "Milo");
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_parallel",
+            vec![
+                node("design", "milo", "Design", &[]),
+                node("signup", "ada", "Signup", &[]),
+            ],
+        ))
+        .unwrap();
+    let running: Vec<_> = run
+        .nodes
+        .iter()
+        .filter(|n| n.state == NodeState::Running)
+        .collect();
+    assert_eq!(running.len(), 2);
+    assert_eq!(child_threads(&run).len(), 2);
+}
+
+#[tokio::test]
+async fn dependent_node_waits_for_predecessor_success() {
+    let fx = Fixture::new(40);
+    fx.add_agent("ada", "Ada");
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_deps",
+            vec![
+                node("scope", "polvo", "Scope", &[]),
+                node("build", "ada", "Build", &["scope"]),
+            ],
+        ))
+        .unwrap();
+    let scope = run
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "scope".into())
+        .unwrap();
+    let build = run
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "build".into())
+        .unwrap();
+    assert_eq!(scope.state, NodeState::Running);
+    assert_eq!(build.state, NodeState::Blocked);
+    assert!(build.child_thread_id.is_none());
+
+    wait_until(Duration::from_secs(5), || {
+        let snap = fx.snapshot(&run.plan_run_id);
+        snap.nodes
+            .iter()
+            .find(|n| n.node_id == "build".into())
+            .map(|n| n.child_thread_id.is_some())
+            .unwrap_or(false)
+    })
+    .await;
+    let later = fx.snapshot(&run.plan_run_id);
+    let scope = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "scope".into())
+        .unwrap();
+    let build = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "build".into())
+        .unwrap();
+    assert_eq!(scope.state, NodeState::Succeeded);
+    assert!(build.child_thread_id.is_some());
+}
+
+#[tokio::test]
+async fn child_thread_is_an_independent_conversation() {
+    let fx = Fixture::new(30);
+    fx.add_agent("ada", "Ada");
+    let secret = "PARENT_ONLY_HISTORY_TOKEN";
+    let hash = polvo::storage::payload_hash(&json!({ "text": secret }));
+    let enq = fx
+        .storage
+        .enqueue_send(
+            &fx.space_id,
+            "owner",
+            &"parent_msg".into(),
+            &fx.thread_id,
+            secret,
+            &hash,
+        )
+        .unwrap();
+    let _ = enq;
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_child",
+            vec![node("solo", "ada", "Independent task", &[])],
+        ))
+        .unwrap();
+    let child_id = run.nodes[0].child_thread_id.clone().unwrap();
+    wait_until(Duration::from_secs(5), || {
+        fx.storage
+            .get_thread_snapshot(&fx.space_id, &child_id)
+            .map(|s| s.messages.iter().any(|m| m.role == "user"))
+            .unwrap_or(false)
+    })
+    .await;
+    let child = fx
+        .storage
+        .get_thread_snapshot(&fx.space_id, &child_id)
+        .unwrap();
+    let parent = fx
+        .storage
+        .get_thread_snapshot(&fx.space_id, &fx.thread_id)
+        .unwrap();
+    assert!(parent.messages.iter().any(|m| m.text.contains(secret)));
+    assert!(!child.messages.iter().any(|m| m.text.contains(secret)));
+    assert!(
+        child
+            .messages
+            .iter()
+            .any(|m| m.text.contains("Independent task"))
+    );
+    assert_ne!(child.thread.id, parent.thread.id);
+}
+
+#[tokio::test]
+async fn two_servers_in_one_process_run_their_own_plans() {
+    let slow = Fixture::new(60_000);
+    let fast = Fixture::new(0);
+    let delegate = |fx: &Fixture| {
+        fx.add_agent("ada", "Ada");
+        let outcome = execute_scoped_tool_with(
+            &fx.space_id,
+            &fx.space_dir,
+            &"polvo".into(),
+            &fx.services.wiki_index,
+            "delegate_task",
+            &json!({ "agent": "ada", "task": "Work" }),
+            ScopedToolExtras {
+                storage: Some(&fx.storage),
+                thread_id: Some(&fx.thread_id),
+                run_id: None,
+                plans: Some(&fx.turns.plan_caller()),
+            },
+        );
+        assert!(!outcome.is_error, "{:?}", outcome.output);
+        PlanRunId::from(outcome.output["plan_run_id"].as_str().unwrap())
+    };
+    let slow_plan = delegate(&slow);
+    let fast_plan = delegate(&fast);
+    wait_until(Duration::from_secs(5), || {
+        fast.snapshot(&fast_plan).status == PlanState::Succeeded
+    })
+    .await;
+    assert_eq!(slow.snapshot(&slow_plan).nodes[0].state, NodeState::Running);
+}
+
+#[tokio::test]
+async fn worker_cannot_submit_plan() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let outcome = execute_scoped_tool_with(
+        &fx.space_id,
+        &fx.space_dir,
+        &"ada".into(),
+        &fx.services.wiki_index,
+        "submit_plan",
+        &json!({
+            "operation_id": "op_worker_tool",
+            "nodes": [{
+                "id": "solo",
+                "phase": "build",
+                "agent": "ada",
+                "title": "Nope",
+                "depends_on": []
+            }]
+        }),
+        ScopedToolExtras {
+            storage: Some(&fx.storage),
+            thread_id: Some(&fx.thread_id),
+            run_id: None,
+            plans: Some(&fx.turns.plan_caller()),
+        },
+    );
+    assert!(outcome.is_error);
+    assert_eq!(outcome.output["error"], "main_agent_required");
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn editing_plan_file_after_dispatch_does_not_change_pinned_revision() {
+    let fx = Fixture::new(40);
+    fx.add_agent("ada", "Ada");
+    std::fs::create_dir_all(fx.space_dir.join("plans")).unwrap();
+    let original = r#"# Pin test
+
+## Executive summary
+Keep the dispatched revision.
+
+## Execution flow
+```polvo:flow
+version: 1
+steps:
+  - { id: solo, phase: build, agent: ada, title: Original task, depends_on: [] }
+```
+"#;
+    let plan_path = fx.space_dir.join("plans/pin.plan");
+    std::fs::write(&plan_path, original).unwrap();
+    let opened = std::fs::read_to_string(&plan_path).unwrap();
+    assert_eq!(opened, original);
+    assert!(parse_plan(&opened).ok());
+    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
+
+    let run = fx
+        .dispatch(DispatchPlanRequest {
+            operation_id: "op_pin".to_string(),
+            parent_thread_id: Some(fx.thread_id.clone()),
+            parent_run_id: None,
+            dispatcher_agent_id: None,
+            source_path: Some("plans/pin.plan".to_string()),
+            source: None,
+            nodes: None,
+            goal: None,
+            title: None,
+        })
+        .unwrap();
+    let pinned = run.source_revision.clone();
+    assert_eq!(pinned, sha256_hex(original.as_bytes()));
+    assert_eq!(run.source_path.as_deref(), Some("plans/pin.plan"));
+
+    let edited = original.replace("Original task", "Edited after dispatch");
+    std::fs::write(&plan_path, &edited).unwrap();
+    let later = fx.snapshot(&run.plan_run_id);
+    assert_eq!(later.source_revision, pinned);
+    assert_eq!(later.nodes[0].title, "Original task");
+    assert_eq!(later.nodes[0].attempt_id, run.nodes[0].attempt_id);
+    assert_eq!(later.nodes[0].child_thread_id, run.nodes[0].child_thread_id);
+}
+
+#[tokio::test]
+async fn child_completion_records_one_durable_parent_notification() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let run = fx
+        .dispatch(plan(
+            &fx,
+            "op_notify",
+            vec![node("solo", "ada", "Finish me", &[])],
+        ))
+        .unwrap();
+    wait_until(Duration::from_secs(5), || {
+        fx.snapshot(&run.plan_run_id).nodes[0].state == NodeState::Succeeded
+    })
+    .await;
+    let notes = fx
+        .storage
+        .list_plan_notifications(&fx.space_id, &run.plan_run_id)
+        .unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].node_id, "solo".into());
+
+    let events = match fx.storage.get_events_after(&fx.space_id, 0).unwrap() {
+        polvo::storage::EventsReplay::Events(evts) => evts,
+        other => panic!("unexpected replay {other:?}"),
+    };
+    let finished: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "plan.child_finished")
+        .collect();
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].thread_id, fx.thread_id);
+    assert_eq!(finished[0].data["attempt_id"], notes[0].attempt_id.as_str());
+}
+
+#[tokio::test]
+async fn duplicate_dispatch_with_same_operation_id_does_not_duplicate_threads() {
+    let fx = Fixture::new(40);
+    fx.add_agent("ada", "Ada");
+    let first = fx
+        .dispatch(plan(&fx, "op_idem", vec![node("solo", "ada", "Once", &[])]))
+        .unwrap();
+    let threads_after_first = fx.storage.list_threads(&fx.space_id).unwrap().len();
+    let second = fx
+        .dispatch(plan(&fx, "op_idem", vec![node("solo", "ada", "Once", &[])]))
+        .unwrap();
+    assert_eq!(first.plan_run_id, second.plan_run_id);
+    assert_eq!(
+        first.nodes[0].child_thread_id,
+        second.nodes[0].child_thread_id
+    );
+    assert_eq!(
+        fx.storage.list_threads(&fx.space_id).unwrap().len(),
+        threads_after_first
+    );
+}
+
+#[tokio::test]
+async fn http_dispatch_and_get_return_run_snapshot() {
+    let fx = Fixture::new(30);
+    fx.add_agent("ada", "Ada");
+    let (status, body) = fx
+        .http(
+            "POST",
+            &format!("/api/v1/spaces/{}/plans/dispatch", fx.space_id),
+            Some(json!({
+                "operation_id": "op_http",
+                "parent_thread_id": fx.thread_id,
+                "nodes": [{
+                    "id": "solo",
+                    "phase": "build",
+                    "agent": "ada",
+                    "title": "HTTP task",
+                    "depends_on": []
+                }]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plan_run_id = body["plan_run_id"].as_str().unwrap();
+    let (status, snap) = fx
+        .http(
+            "GET",
+            &format!("/api/v1/spaces/{}/plans/{plan_run_id}", fx.space_id),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{snap}");
+    assert_eq!(snap["plan_run_id"], plan_run_id);
+    assert!(snap["source_revision"].as_str().unwrap().len() >= 32);
+    assert!(snap["nodes"][0]["child_thread_id"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn dispatch_reads_plan_from_bound_project_path() {
+    let fx = Fixture::new(30);
+    fx.add_agent("ada", "Ada");
+    let project = fx.tmp.path().join("atlas");
+    std::fs::create_dir_all(project.join("plans")).unwrap();
+    let source = r#"# Project pin
+
+## Executive summary
+Dispatch from the attached project.
+
+## Execution flow
+```polvo:flow
+version: 1
+steps:
+  - { id: solo, phase: build, agent: ada, title: Project task, depends_on: [] }
+```
+"#;
+    std::fs::write(project.join("plans/launch.plan"), source).unwrap();
+    fx.storage
+        .upsert_project_binding(
+            &fx.space_id,
+            "atlas",
+            "Atlas",
+            &project.to_string_lossy(),
+            "ordinary_folder",
+        )
+        .unwrap();
+
+    let run = fx
+        .dispatch(DispatchPlanRequest {
+            operation_id: "op_project_path".to_string(),
+            parent_thread_id: Some(fx.thread_id.clone()),
+            parent_run_id: None,
+            dispatcher_agent_id: None,
+            source_path: Some("projects/Atlas/plans/launch.plan".to_string()),
+            source: None,
+            nodes: None,
+            goal: None,
+            title: None,
+        })
+        .unwrap();
+    assert_eq!(
+        run.source_path.as_deref(),
+        Some("projects/Atlas/plans/launch.plan")
+    );
+    assert_eq!(run.source_revision, sha256_hex(source.as_bytes()));
+    assert_eq!(run.nodes[0].title, "Project task");
+}
+
+#[tokio::test]
+async fn http_list_plan_runs_filters_by_source_path() {
+    let fx = Fixture::new(30);
+    fx.add_agent("ada", "Ada");
+    std::fs::write(
+        fx.space_dir.join("wiki/launch.plan"),
+        "# Wiki pin\n\n## Execution flow\n```polvo:flow\nversion: 1\nsteps:\n  - { id: solo, phase: build, agent: ada, title: Wiki task, depends_on: [] }\n```\n",
+    )
+    .unwrap();
+    let (status, dispatched) = fx
+        .http(
+            "POST",
+            &format!("/api/v1/spaces/{}/plans/dispatch", fx.space_id),
+            Some(json!({
+                "operation_id": "op_list",
+                "parent_thread_id": fx.thread_id,
+                "source_path": "wiki/launch.plan"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{dispatched}");
+    let plan_run_id = dispatched["plan_run_id"].as_str().unwrap();
+
+    let (status, listed) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?source_path=wiki/launch.plan",
+                fx.space_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["runs"][0]["plan_run_id"], plan_run_id);
+    assert_eq!(listed["runs"][0]["source_path"], "wiki/launch.plan");
+
+    let (status, other) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?source_path=wiki/missing.plan",
+                fx.space_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    assert_eq!(other["runs"].as_array().unwrap().len(), 0);
+
+    let (status, by_thread) = fx
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/spaces/{}/plans?parent_thread_id={}",
+                fx.space_id, fx.thread_id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{by_thread}");
+    assert_eq!(by_thread["runs"][0]["plan_run_id"], plan_run_id);
+}
+
+#[test]
+fn list_spaces_returns_portable_agent_ids_on_threads() {
+    let fx = Fixture::new(20);
+    let listed = fx.storage.list_spaces().unwrap();
+    let space = listed.iter().find(|s| s.id == fx.space_id).unwrap();
+    assert!(
+        space
+            .threads
+            .iter()
+            .all(|thread| thread.agent_id == "polvo".into())
+    );
+    assert!(space.agents.iter().all(|agent| agent.id == "polvo".into()));
+}

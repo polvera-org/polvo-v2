@@ -1,4 +1,4 @@
-import { uiPathToApi, type ApiFileRef } from '../workspace/spaceFilePaths'
+import { uiPathToApi, type ApiFileRef } from '../files/spaceFilePaths'
 
 export function proposalFileApiRef(path: string, agentId: string): ApiFileRef | null {
   const trimmed = path.replace(/^\/+/, '').replace(/\\/g, '/')

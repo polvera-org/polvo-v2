@@ -2,18 +2,15 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
+use super::{Storage, now_rfc3339};
+use crate::types::{AgentId, AgentLink, SpaceId};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentLink {
-    pub space_id: String,
-    pub agent_id: String,
-    pub profile_id: String,
-    pub last_synced_revision: String,
-}
-
-impl SqliteStore {
-    pub fn get_agent_profile_id(&self, space_id: &str, agent_id: &str) -> Result<Option<String>> {
+impl Storage {
+    pub fn get_agent_profile_id(
+        &self,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
+    ) -> Result<Option<String>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT profile_id FROM space_agent_links WHERE space_id = ?1 AND agent_id = ?2",
@@ -45,7 +42,7 @@ impl SqliteStore {
         Ok(out)
     }
 
-    pub fn list_space_agent_links(&self, space_id: &str) -> Result<Vec<AgentLink>> {
+    pub fn list_space_agent_links(&self, space_id: &SpaceId) -> Result<Vec<AgentLink>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT space_id, agent_id, profile_id, last_synced_revision
@@ -80,8 +77,8 @@ impl SqliteStore {
 
     pub fn link_space_agent(
         &self,
-        space_id: &str,
-        agent_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
         profile_id: &str,
         revision: &str,
     ) -> Result<()> {
@@ -103,7 +100,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn unlink_space_agent(&self, space_id: &str, agent_id: &str) -> Result<()> {
+    pub fn unlink_space_agent(&self, space_id: &SpaceId, agent_id: &AgentId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let profile_id: Option<String> = conn
             .query_row(
@@ -134,8 +131,8 @@ impl SqliteStore {
 
     pub fn update_link_revision(
         &self,
-        space_id: &str,
-        agent_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
         revision: &str,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");

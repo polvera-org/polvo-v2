@@ -1,67 +1,26 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use serde::Serialize;
 
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
     AgentYaml, atomic_write, load_and_validate_space, slugify_id, stage_and_publish_agent,
 };
 use crate::storage::Storage;
-use crate::types::{AgentDetail, CreateAgentRequest};
-
-/// Inspected team roster used before creating a specialist.
-#[derive(Debug, Clone, Serialize)]
-pub struct TeamCapabilities {
-    pub main_agent_id: String,
-    pub default_model: String,
-    pub agents: Vec<AgentCapability>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct AgentCapability {
-    pub id: String,
-    pub name: String,
-    pub role: String,
-    pub is_main: bool,
-    pub skills: Vec<String>,
-    pub projects: Vec<String>,
-    pub delegates: Vec<String>,
-}
+use crate::types::{AgentDetail, AgentId, CreateAgentRequest, SpaceId};
 
 #[derive(Debug, Clone)]
 pub struct CreateSpecialistOutcome {
     pub agent: AgentDetail,
     pub created: bool,
-    pub delegated_from: String,
+    pub delegated_from: AgentId,
     pub checkpoint: Option<String>,
 }
 
-/// List existing agents, skills, projects and delegation edges.
-pub fn inspect_team_capabilities(root: &Path, space_id: &str) -> Result<TeamCapabilities> {
-    let loaded = load_and_validate_space(root, space_id)?;
-    Ok(TeamCapabilities {
-        main_agent_id: loaded.space_yaml.main_agent.clone(),
-        default_model: loaded.space_yaml.default_model.clone(),
-        agents: loaded
-            .agents
-            .into_iter()
-            .map(|a| AgentCapability {
-                id: a.id,
-                name: a.name,
-                role: a.role,
-                is_main: a.is_main,
-                skills: a.skills,
-                projects: a.projects,
-                delegates: a.delegates,
-            })
-            .collect(),
-    })
-}
-
-pub fn caller_is_main_agent(root: &Path, space_id: &str, agent_id: &str) -> bool {
+pub fn caller_is_main_agent(root: &Path, space_id: &SpaceId, agent_id: &AgentId) -> bool {
     load_and_validate_space(root, space_id)
-        .map(|loaded| loaded.space_yaml.main_agent == agent_id)
+        .map(|loaded| loaded.space_yaml.main_agent == *agent_id)
         .unwrap_or(false)
 }
 
@@ -72,8 +31,8 @@ pub fn caller_is_main_agent(root: &Path, space_id: &str, agent_id: &str) -> bool
 /// edits the main agent's core settings besides appending the delegation edge.
 pub fn create_specialist_agent(
     root: &Path,
-    space_id: &str,
-    caller_id: &str,
+    space_id: &SpaceId,
+    caller_id: &AgentId,
     req: &CreateAgentRequest,
     storage: Option<&Storage>,
 ) -> Result<CreateSpecialistOutcome> {
@@ -81,6 +40,7 @@ pub fn create_specialist_agent(
         bail!("only the main agent can create specialists");
     }
 
+    let _guard = lock_agent_files(root);
     let loaded = load_and_validate_space(root, space_id)?;
     let main_id = loaded.space_yaml.main_agent.clone();
     let stable_id = resolve_stable_id(req)?;
@@ -91,7 +51,7 @@ pub fn create_specialist_agent(
     let existing = loaded.agents.iter().find(|a| a.id == stable_id).cloned();
     let (agent, created) = if let Some(agent) = existing {
         (agent, false)
-    } else if root.join("agents").join(&stable_id).exists() {
+    } else if root.join("agents").join(stable_id.as_str()).exists() {
         bail!("agent '{stable_id}' already exists and cannot be overwritten");
     } else {
         let mut publish_req = req.clone();
@@ -103,7 +63,7 @@ pub fn create_specialist_agent(
             .unwrap_or("")
             .is_empty()
         {
-            publish_req.character_seed = Some(stable_id.clone());
+            publish_req.character_seed = Some(stable_id.to_string());
         }
         match stage_and_publish_agent(root, space_id, &publish_req) {
             Ok(agent) => (agent, true),
@@ -119,14 +79,14 @@ pub fn create_specialist_agent(
 
     let delegation_changed = record_main_delegation(root, &main_id, &agent.id)?;
     let checkpoint = if created || delegation_changed {
-        checkpoint_created_member(root, caller_id, &agent, &main_id)?
+        checkpoint_created_member(root, caller_id.as_str(), &agent, &main_id)?
     } else {
         None
     };
 
     if let Some(storage) = storage {
         let reloaded = load_and_validate_space(root, space_id)?;
-        let pairs: Vec<(String, String)> = reloaded
+        let pairs: Vec<(AgentId, String)> = reloaded
             .agents
             .iter()
             .map(|a| (a.id.clone(), a.name.clone()))
@@ -143,44 +103,48 @@ pub fn create_specialist_agent(
     })
 }
 
-fn resolve_stable_id(req: &CreateAgentRequest) -> Result<String> {
+fn resolve_stable_id(req: &CreateAgentRequest) -> Result<AgentId> {
     let clean_name = req.name.trim();
     if clean_name.is_empty() {
         bail!("agent name must not be empty");
     }
     let raw = req
         .id
-        .as_deref()
-        .map(str::trim)
+        .as_ref()
+        .map(|id| id.as_str().trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(clean_name);
     let id = slugify_id(raw);
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
         bail!("agent id '{raw}' is not a valid stable id");
     }
-    Ok(id)
+    Ok(id.into())
 }
 
-fn load_existing_agent(root: &Path, space_id: &str, agent_id: &str) -> Option<AgentDetail> {
+fn load_existing_agent(root: &Path, space_id: &SpaceId, agent_id: &AgentId) -> Option<AgentDetail> {
     load_and_validate_space(root, space_id)
         .ok()?
         .agents
         .into_iter()
-        .find(|a| a.id == agent_id)
+        .find(|a| a.id == *agent_id)
 }
 
 /// Append `member_id` to the main agent's delegates. Returns true when yaml changed.
-pub fn record_main_delegation(root: &Path, main_id: &str, member_id: &str) -> Result<bool> {
+/// The caller holds `lock_agent_files`.
+pub fn record_main_delegation(root: &Path, main_id: &AgentId, member_id: &AgentId) -> Result<bool> {
     if main_id == member_id {
         return Ok(false);
     }
-    let yaml_path = root.join("agents").join(main_id).join("agent.yaml");
+    let yaml_path = root
+        .join("agents")
+        .join(main_id.as_str())
+        .join("agent.yaml");
     let raw = std::fs::read_to_string(&yaml_path)?;
     let mut ay: AgentYaml = serde_yaml::from_str(&raw)?;
-    if ay.delegates.iter().any(|d| d == member_id) {
+    if ay.delegates.contains(member_id) {
         return Ok(false);
     }
-    ay.delegates.push(member_id.to_string());
+    ay.delegates.push(member_id.clone());
     atomic_write(&yaml_path, serde_yaml::to_string(&ay)?.as_bytes())?;
     Ok(true)
 }
@@ -189,7 +153,7 @@ fn checkpoint_created_member(
     root: &Path,
     actor: &str,
     agent: &AgentDetail,
-    main_id: &str,
+    main_id: &AgentId,
 ) -> Result<Option<String>> {
     let agent_rel = format!("agents/{}", agent.id);
     let main_yaml = format!("agents/{main_id}/agent.yaml");

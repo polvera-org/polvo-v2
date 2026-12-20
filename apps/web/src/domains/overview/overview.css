@@ -301,9 +301,6 @@
   background: #6c8ed1;
   border-radius: 50%;
 }
-.quota-anthropic {
-  background: #c88255;
-}
 .quota-track {
   height: 5px;
   background: var(--soft);
@@ -316,9 +313,6 @@
   height: 100%;
   border-radius: 8px;
   background: var(--accent);
-}
-.quota-track .quota-fill-blue {
-  background: #699bd4;
 }
 .quota-numbers b {
   font-size: 10px;
@@ -398,4 +392,12 @@
   .overview {
     padding: 20px 14px;
   }
+}
+.overview > .stack {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.overview > .stack > * {
+  max-width: 440px;
 }

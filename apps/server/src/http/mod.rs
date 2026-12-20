@@ -1,6 +1,7 @@
 pub mod agents;
 mod context;
 pub mod credentials;
+mod error;
 pub mod files;
 mod health;
 mod helpers;
@@ -16,7 +17,7 @@ pub mod usage;
 pub mod wiki;
 pub mod wiki_rename;
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
@@ -26,30 +27,66 @@ use axum::routing::{delete, get, patch, post};
 use crate::auth::AuthService;
 use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
+use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
+use crate::runtime::crab::CrabRuntimeServices;
 use crate::storage::Storage;
+use crate::turns::Turns;
 use crate::wiki::WikiIndexManager;
 
-pub(crate) use security::{authenticate, error_response};
+pub use error::{ApiError, ApiResult};
 
 #[derive(Clone)]
 pub struct AppState {
     pub storage: Storage,
     pub auth: AuthService,
     pub hub: EventHub,
-    pub runtime: Arc<dyn Runtime>,
+    pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
-    pub oauth: crate::oauth::OAuthHub,
+    pub oauth: OAuthHub,
     pub broker: Option<CredentialBroker>,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
-    pub web_dist_dir: PathBuf,
+}
+
+impl AppState {
+    pub fn new(
+        auth: AuthService,
+        services: CrabRuntimeServices,
+        runtime: Arc<dyn Runtime>,
+        runtime_mode: &str,
+    ) -> Self {
+        let turns = Turns::new(
+            services.storage.clone(),
+            services.hub.clone(),
+            runtime,
+            crate::plans::TURN_HOOKS,
+        );
+        Self {
+            storage: services.storage,
+            auth,
+            hub: services.hub,
+            turns,
+            wiki_index: services.wiki_index,
+            secrets: services.secrets,
+            broker: services.broker,
+            data_dir_writable: is_dir_writable(&services.data_dir),
+            oauth: OAuthHub::new(services.data_dir),
+            runtime_mode: runtime_mode.to_string(),
+        }
+    }
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(".polvo_write_probe");
+    let written = std::fs::write(&probe, b"ok").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    written
 }
 
 pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
-        .route("/api/v1/auth/pair", post(security::pair_handler))
         .route("/api/v1/health", get(health::health_handler))
         .route(
             "/api/v1/spaces",
@@ -174,7 +211,13 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
-            security::api_security_middleware,
+            security::require_login,
+        ))
+        // Pairing is how a browser logs in, so it comes after the login check.
+        .route("/api/v1/auth/pair", post(security::pair_handler))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::check_request_source,
         ));
 
     api_router

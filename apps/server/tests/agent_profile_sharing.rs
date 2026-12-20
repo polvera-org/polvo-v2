@@ -1,0 +1,128 @@
+mod support;
+
+use http::StatusCode;
+use polvo::types::SpaceDetailResponse;
+use support::Server;
+use tempfile::TempDir;
+
+async fn create_space(h: &Server, path: &std::path::Path, name: &str) -> SpaceDetailResponse {
+    let (status, body) = h
+        .http(
+            "POST",
+            "/api/v1/spaces",
+            Some(serde_json::json!({
+                "root_path": path.to_string_lossy(),
+                "name": name
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    serde_json::from_value(body).unwrap()
+}
+
+#[tokio::test]
+async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+
+    let (status, created) = h
+        .http(
+            "POST",
+            &format!("/api/v1/spaces/{}/agents", one.id),
+            Some(serde_json::json!({
+                "name": "Ada",
+                "role": "Researcher",
+                "soul": "# Ada\nStay curious.\n"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let ada_id = created["id"].as_str().unwrap().to_string();
+
+    let (status, shared) = h
+        .http(
+            "PATCH",
+            &format!("/api/v1/spaces/{}/agents/{ada_id}", one.id),
+            Some(serde_json::json!({
+                "name": "Ada",
+                "space_ids": [one.id, two.id]
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    assert!(shared["profile_id"].as_str().is_some());
+
+    let (status, dest) = h
+        .http("GET", &format!("/api/v1/spaces/{}", two.id), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let dest: SpaceDetailResponse = serde_json::from_value(dest).unwrap();
+    let linked = dest
+        .agents
+        .iter()
+        .find(|agent| agent.profile_id == shared["profile_id"].as_str().map(str::to_string))
+        .expect("shared agent");
+    assert_eq!(linked.name, "Ada");
+    assert!(linked.skills.is_empty());
+    assert!(linked.projects.is_empty());
+    assert!(linked.credential_aliases.is_empty());
+    assert!(linked.use_default_model);
+    assert_ne!(linked.id, "polvo".into());
+
+    let (status, renamed) = h
+        .http(
+            "PATCH",
+            &format!("/api/v1/spaces/{}/agents/{ada_id}", one.id),
+            Some(serde_json::json!({ "name": "Ada Lovelace" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    let (status, dest) = h
+        .http("GET", &format!("/api/v1/spaces/{}", two.id), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let dest: SpaceDetailResponse = serde_json::from_value(dest).unwrap();
+    assert!(dest.agents.iter().any(|agent| agent.name == "Ada Lovelace"));
+
+    let clone_dir = tmp.path().join("clone");
+    copy_dir(&tmp.path().join("one"), &clone_dir);
+    let cloned = create_space(&h, &clone_dir, "Clone").await;
+    assert!(cloned.is_clone);
+    let cloned_ada = cloned
+        .agents
+        .iter()
+        .find(|agent| agent.id.as_str() == ada_id)
+        .unwrap();
+    assert!(cloned_ada.profile_id.is_none());
+}
+
+#[tokio::test]
+async fn cannot_unshare_a_main_agent() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+    let (status, body) = h
+        .http(
+            "PATCH",
+            &format!("/api/v1/spaces/{}/agents/polvo", one.id),
+            Some(serde_json::json!({ "space_ids": [two.id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &dest);
+        } else {
+            std::fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}

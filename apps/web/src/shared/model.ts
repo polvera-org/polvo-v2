@@ -29,9 +29,11 @@ export type FileSaveUiResult =
       error?: string
     }
 export type SaveFile = (path: string, text: string) => void | Promise<void | FileSaveUiResult>
+export type Space = { id: string; name: string }
+export type Membership = Space & { assigned: boolean; main: boolean }
+export type Chat = { agent: string; thread: string; title: string; updated: number }
 export type Item = { kind: 'chat' | 'file'; id: string; thread?: string }
 export type Open = (item: Item, split?: boolean, keep?: boolean) => void
-export const models = ['GPT-5.4', 'Claude Sonnet 4.6', 'Gemini 3 Pro']
 export const colors = ['#48cae4', '#ad9df8', '#ffc247', '#ff8fb0', '#6fcf7f', '#ff8a5c']
 export const team: Agent[] = [
   {
@@ -40,7 +42,7 @@ export const team: Agent[] = [
     role: 'Orchestrator',
     color: colors[0],
     status: 'idle',
-    model: models[0],
+    model: '',
     soul: 'Coordinate the team, clarify the goal and confirm the plan before dispatching work. Keep me updated on important decisions.',
   },
 ]

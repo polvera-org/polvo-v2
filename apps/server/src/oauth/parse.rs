@@ -12,9 +12,7 @@ fn osc8_https_url(text: &str) -> Option<String> {
     let mut rest = text;
     while let Some(start) = rest.find("\u{1b}]8;") {
         rest = &rest[start + 4..];
-        let Some(semi) = rest.find(';') else {
-            return None;
-        };
+        let semi = rest.find(';')?;
         rest = &rest[semi + 1..];
         let end = rest.find(['\u{7}', '\u{1b}']).unwrap_or(rest.len());
         if let Some(url) = https_url(&rest[..end]) {

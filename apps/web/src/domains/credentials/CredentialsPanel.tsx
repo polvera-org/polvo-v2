@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Agent } from '../../shared/model'
-import type { Service } from './Credentials'
+import type { Service } from './serviceMap'
 import { CredentialsServices } from './CredentialsServices'
 import { ChatgptEditor } from './ChatgptEditor'
 import { CodingAgentEditor } from './CodingAgentEditor'
@@ -8,19 +8,17 @@ import { ProviderEditor } from './ProviderEditor'
 import { ProviderGrid } from './ProviderGrid'
 import { ConnectedServiceEditor } from './ConnectedServiceEditor'
 import { codingAgent } from './providers'
-import { serviceFromCredential } from './serviceMap'
 import { useCredentials } from './useCredentials'
 
 export function CredentialsPanel({ spaceId, agents }: { spaceId: string; agents: Agent[] }) {
   const live = useCredentials(spaceId)
   const [provider, setProvider] = useState<string>()
   const [service, setService] = useState<Service | null>()
-  const services = live.services.map(serviceFromCredential)
   return (
     <div data-testid="credentials-panel">
       {live.status && <p role="status">{live.status}</p>}
       <ProviderGrid accounts={live.accounts} open={setProvider} />
-      <CredentialsServices agents={agents} services={services} pick={(next) => setService(next)} />
+      <CredentialsServices agents={agents} services={live.services} pick={(next) => setService(next)} />
       {provider === 'chatgpt' && (
         <ChatgptEditor
           spaceId={spaceId}

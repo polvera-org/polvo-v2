@@ -1,151 +1,77 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use axum::Json;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::extract::{FromRequestParts, RawPathParams};
+use axum::http::request::Parts;
 
-use crate::http::{AppState, error_response};
-use crate::spaces::fs::SpaceFsError;
+use crate::http::{ApiError, AppState};
 use crate::spaces::git::read_git_history;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::{
-    API_VERSION, ApiErrorBody, ApiErrorEnvelope, ProjectBindingInfo, RetryPolicy,
-    RevisionConflictEnvelope, SpaceDetailResponse, WikiIndexSummary,
+    API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
+    SpaceRecord, WikiIndexSummary,
 };
 
-pub(super) fn map_fs_error(err: SpaceFsError) -> Response {
-    match err {
-        SpaceFsError::InvalidPath => error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new(
-                "invalid_path",
-                "Path must be relative and confined to a registered root",
-                RetryPolicy::Never,
-            ),
-        ),
-        SpaceFsError::SymlinkEscape => error_response(
-            StatusCode::FORBIDDEN,
-            ApiErrorEnvelope::new(
-                "symlink_escape",
-                "Symlink escapes the registered root boundary",
-                RetryPolicy::Never,
-            ),
-        ),
-        SpaceFsError::NotFound => error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "Requested file not found", RetryPolicy::Never),
-        ),
-        SpaceFsError::AlreadyExists => error_response(
-            StatusCode::CONFLICT,
-            ApiErrorEnvelope::new(
-                "already_exists",
-                "A file already exists at that path",
-                RetryPolicy::AfterChange,
-            ),
-        ),
-        SpaceFsError::RevisionConflict {
-            current_revision,
-            current_text,
-        } => {
-            let body = RevisionConflictEnvelope {
-                v: API_VERSION,
-                error: ApiErrorBody {
-                    code: "revision_conflict".to_string(),
-                    message: "File was modified externally since the revision you loaded"
-                        .to_string(),
-                    retry: RetryPolicy::AfterChange,
-                    repair: Some(
-                        "Reload or compare with the latest revision before saving again."
-                            .to_string(),
-                    ),
-                    run_id: None,
-                },
-                current_revision,
-                current_text,
-            };
-            (StatusCode::CONFLICT, Json(body)).into_response()
-        }
-        SpaceFsError::MainAgentProtected => error_response(
-            StatusCode::CONFLICT,
-            ApiErrorEnvelope::new(
-                "main_agent_protected",
-                "Cannot delete the current main agent; promote another agent first",
-                RetryPolicy::AfterChange,
-            ),
-        ),
-        SpaceFsError::InvalidConfig(msg) => error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new("invalid_config", msg, RetryPolicy::AfterChange),
-        ),
-        SpaceFsError::Io(e) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new("io_error", e.to_string(), RetryPolicy::Safe),
-        ),
-    }
+/// The space named by `{space_id}` in the route. A handler that takes one runs only if the
+/// space exists and has a folder.
+pub struct Space {
+    pub id: SpaceId,
+    pub root: PathBuf,
+    pub is_clone: bool,
 }
 
-pub(super) fn load_space_root(state: &AppState, space_id: &str) -> Result<PathBuf, Response> {
-    let rec = match state.storage.get_space(space_id) {
-        Ok(Some(r)) => r,
-        Ok(None) => {
-            return Err(error_response(
-                StatusCode::NOT_FOUND,
-                ApiErrorEnvelope::new("space_not_found", "Space not found", RetryPolicy::Never),
-            ));
-        }
-        Err(_) => {
-            return Err(error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new(
-                    "internal_error",
-                    "Failed to look up space",
-                    RetryPolicy::Safe,
-                ),
-            ));
-        }
-    };
-    if rec.root_path.is_empty() {
-        return Err(error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new(
+impl FromRequestParts<AppState> for Space {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let params = RawPathParams::from_request_parts(parts, state)
+            .await
+            .map_err(|e| ApiError::invalid("invalid_path", e))?;
+        let space_id = params.iter().find(|(name, _)| *name == "space_id");
+        let rec = find_space(state, &space_id.map_or("", |(_, id)| id).into())?;
+        if rec.root_path.is_empty() {
+            return Err(ApiError::invalid(
                 "not_git_space",
                 "Space is not backed by a Git space directory",
-                RetryPolicy::Never,
-            ),
-        ));
+            ));
+        }
+        Ok(Self {
+            id: rec.id,
+            root: rec.root_path.into(),
+            is_clone: rec.is_clone,
+        })
     }
-    Ok(PathBuf::from(rec.root_path))
 }
 
-pub(super) fn project_binding_map(state: &AppState, space_id: &str) -> HashMap<String, PathBuf> {
-    let mut map = HashMap::new();
-    if let Ok(rows) = state.storage.list_project_bindings(space_id) {
-        for (_pid, alias, local_path, _kind) in rows {
-            map.insert(alias, PathBuf::from(local_path));
-        }
-    }
-    map
+/// Runs git and file work on a thread that may wait, so other requests do not wait with it.
+pub(super) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(ApiError::internal)?
+}
+
+pub(super) fn find_space(state: &AppState, space_id: &SpaceId) -> Result<SpaceRecord, ApiError> {
+    state
+        .storage
+        .get_space(space_id)
+        .map_err(|_| ApiError::internal("Failed to look up space"))?
+        .ok_or_else(|| ApiError::not_found("space_not_found", "Space not found"))
 }
 
 fn resolve_project_bindings(
-    space_id: &str,
+    space_id: &SpaceId,
     projects_yaml: &[crate::spaces::schema::ProjectYaml],
-    raw_bindings: Vec<(String, String, String, String)>,
+    bindings: Vec<ProjectBinding>,
 ) -> (Vec<ProjectBindingInfo>, Vec<String>) {
-    let binding_by_id: HashMap<String, (String, String, String)> = raw_bindings
-        .into_iter()
-        .map(|(pid, alias, path, kind)| (pid, (alias, path, kind)))
-        .collect();
-
     let mut missing_bindings = Vec::new();
     let mut projects = Vec::new();
     for py in projects_yaml {
-        if let Some((alias, local_path, kind)) = binding_by_id.get(&py.id) {
-            let p = PathBuf::from(local_path);
+        if let Some(binding) = bindings.iter().find(|b| b.project_id == py.id) {
+            let p = PathBuf::from(&binding.local_path);
             let exists = p.is_dir();
             let (branch, dirty_count) = if exists {
-                read_git_history(&p, space_id, Some(&py.id), kind, 1)
+                read_git_history(&p, space_id, Some(&py.id), &binding.kind, 1)
                     .map(|h| (Some(h.branch), h.dirty_count))
                     .unwrap_or((None, 0))
             } else {
@@ -163,11 +89,11 @@ fn resolve_project_bindings(
             };
             projects.push(ProjectBindingInfo {
                 id: py.id.clone(),
-                alias: alias.clone(),
+                alias: binding.alias.clone(),
                 description: py.description.clone(),
                 remote_url: py.remote_url.clone(),
                 bound: exists,
-                kind: kind.clone(),
+                kind: binding.kind.clone(),
                 branch,
                 dirty_count,
                 missing_hint: hint,
@@ -196,18 +122,14 @@ fn resolve_project_bindings(
 
 pub(super) fn build_space_detail(
     state: &AppState,
-    space_id: &str,
+    space_id: &SpaceId,
     root: &Path,
     is_clone: bool,
-) -> Result<SpaceDetailResponse, Response> {
-    let loaded = load_and_validate_space(root, space_id).map_err(|e| {
-        error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new("invalid_space", e.to_string(), RetryPolicy::AfterChange),
-        )
-    })?;
+) -> Result<SpaceDetailResponse, ApiError> {
+    let loaded = load_and_validate_space(root, space_id)
+        .map_err(|e| ApiError::fixable("invalid_space", e))?;
 
-    let agent_pairs: Vec<(String, String)> = loaded
+    let agent_pairs: Vec<(AgentId, String)> = loaded
         .agents
         .iter()
         .map(|a| (a.id.clone(), a.name.clone()))
@@ -219,12 +141,12 @@ pub(super) fn build_space_detail(
         crate::spaces::profiles::memberships_for_space(&state.storage, space_id, &agents);
 
     let threads = state.storage.list_threads(space_id).unwrap_or_default();
-    let raw_bindings = state
+    let bindings = state
         .storage
         .list_project_bindings(space_id)
         .unwrap_or_default();
     let (projects, missing_bindings) =
-        resolve_project_bindings(space_id, &loaded.projects, raw_bindings);
+        resolve_project_bindings(space_id, &loaded.projects, bindings);
 
     let wiki_index = state
         .wiki_index
@@ -239,7 +161,7 @@ pub(super) fn build_space_detail(
 
     Ok(SpaceDetailResponse {
         v: API_VERSION,
-        id: space_id.to_string(),
+        id: space_id.clone(),
         portable_id: loaded.space_yaml.id,
         name: loaded.space_yaml.title,
         main_agent_id: loaded.space_yaml.main_agent,

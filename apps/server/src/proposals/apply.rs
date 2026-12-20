@@ -5,11 +5,12 @@ use anyhow::Result;
 
 use crate::spaces::fs::save_file;
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{AgentYaml, load_and_validate_space, sha256_hex};
 use crate::storage::Storage;
-use crate::types::{EventEnvelope, ProposalRecord, ProposalState};
+use crate::types::{EventEnvelope, ProposalId, ProposalRecord, ProposalState, SpaceId};
 
-use super::classify::{DestinationKind, classify_agent_destination, reject_symlink};
+use super::identity::{identity_file, reject_symlink};
 
 #[derive(Debug)]
 pub enum ApplyError {
@@ -31,10 +32,11 @@ impl From<anyhow::Error> for ApplyError {
 
 pub fn apply_proposal(
     storage: &Storage,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    proposal_id: &str,
+    proposal_id: &ProposalId,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
+    let _guard = lock_agent_files(space_root);
     let proposal = load_owned(storage, space_id, proposal_id)?;
     if proposal.state == ProposalState::Applied {
         return Ok((proposal, true));
@@ -53,20 +55,16 @@ pub fn apply_proposal(
         &format!("Apply identity proposal {}", proposal.id),
         Some(&paths),
     );
-    let updated = storage.store().update_proposal_state(
-        space_id,
-        proposal_id,
-        ProposalState::Applied,
-        None,
-    )?;
+    let updated =
+        storage.update_proposal_state(space_id, proposal_id, ProposalState::Applied, None)?;
     let _ = crate::proposals::queue_proposal_notice(storage, &updated, "applied");
     Ok((updated, false))
 }
 
 pub fn reject_proposal(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
     let proposal = load_owned(storage, space_id, proposal_id)?;
     if proposal.state == ProposalState::Rejected {
@@ -75,20 +73,16 @@ pub fn reject_proposal(
     if proposal.state != ProposalState::Pending {
         return Err(ApplyError::NotPending(proposal.state));
     }
-    let updated = storage.store().update_proposal_state(
-        space_id,
-        proposal_id,
-        ProposalState::Rejected,
-        None,
-    )?;
+    let updated =
+        storage.update_proposal_state(space_id, proposal_id, ProposalState::Rejected, None)?;
     let _ = crate::proposals::queue_proposal_notice(storage, &updated, "rejected");
     Ok((updated, false))
 }
 
 pub fn steer_proposal(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
     feedback: &str,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
     let feedback = feedback.trim();
@@ -104,7 +98,7 @@ pub fn steer_proposal(
     if proposal.state != ProposalState::Pending {
         return Err(ApplyError::NotPending(proposal.state));
     }
-    let updated = storage.store().update_proposal_state(
+    let updated = storage.update_proposal_state(
         space_id,
         proposal_id,
         ProposalState::Steered,
@@ -119,7 +113,7 @@ pub fn record_proposal_resolved(
     proposal: &ProposalRecord,
     decision: &str,
 ) -> Result<Option<EventEnvelope>> {
-    let Some(thread_id) = proposal.thread_id.as_deref() else {
+    let Some(thread_id) = proposal.thread_id.as_ref() else {
         return Ok(None);
     };
     let data = serde_json::json!({
@@ -133,7 +127,7 @@ pub fn record_proposal_resolved(
     Ok(Some(storage.record_simple_event(
         &proposal.space_id,
         thread_id,
-        proposal.run_id.as_deref(),
+        proposal.run_id.as_ref(),
         "proposal.resolved",
         &data,
     )?))
@@ -141,26 +135,20 @@ pub fn record_proposal_resolved(
 
 fn load_owned(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
 ) -> Result<ProposalRecord, ApplyError> {
     storage
-        .store()
         .get_proposal(space_id, proposal_id)?
         .ok_or(ApplyError::NotFound)
 }
 
 fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), ApplyError> {
     for file in &proposal.files {
-        let dest = classify_agent_destination(&proposal.agent_id, &file.path)
-            .map_err(|e| ApplyError::InvalidSchema(e.message))?;
-        if dest.kind != DestinationKind::Identity {
-            return Err(ApplyError::InvalidSchema(
-                "proposal contains a non-identity path".to_string(),
-            ));
-        }
+        let name = identity_file(&proposal.agent_id, &file.path)
+            .map_err(|e| ApplyError::InvalidSchema(e.to_string()))?;
         let abs = space_root.join(&file.path);
-        reject_symlink(&abs).map_err(|e| ApplyError::InvalidSchema(e.message))?;
+        reject_symlink(&abs).map_err(|e| ApplyError::InvalidSchema(e.to_string()))?;
         let current = std::fs::read(&abs).unwrap_or_default();
         let current_rev = if abs.is_file() {
             sha256_hex(&current)
@@ -173,7 +161,7 @@ fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), App
                 current_revision: current_rev,
             });
         }
-        if dest.agent_rel == "agent.yaml" {
+        if name == "agent.yaml" {
             let parsed: AgentYaml = serde_yaml::from_str(&file.proposed_text)
                 .map_err(|e| ApplyError::InvalidSchema(format!("invalid YAML: {e}")))?;
             if parsed.id != proposal.agent_id {
@@ -187,7 +175,7 @@ fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), App
 }
 
 fn write_files(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     proposal: &ProposalRecord,
 ) -> Result<(), ApplyError> {
@@ -206,16 +194,4 @@ fn write_files(
         .map_err(|e| ApplyError::Other(anyhow::anyhow!(e.to_string())))?;
     }
     Ok(())
-}
-
-pub fn apply_error_message(err: &ApplyError) -> String {
-    match err {
-        ApplyError::NotFound => "proposal not found".to_string(),
-        ApplyError::StaleBase { path, .. } => {
-            format!("stale base for {path}; compare or regenerate, owner edits were preserved")
-        }
-        ApplyError::InvalidSchema(m) => m.clone(),
-        ApplyError::NotPending(s) => format!("proposal is {}", s.as_str()),
-        ApplyError::Other(e) => e.to_string(),
-    }
 }

@@ -2,15 +2,19 @@ use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, now_rfc3339};
-use crate::types::{API_VERSION, NewPlanRun, PlanNodeSnapshot, PlanRunSnapshot};
+use super::{Storage, now_rfc3339};
+use crate::storage::plan_rules;
+use crate::types::{
+    API_VERSION, AttemptId, NewPlanRun, NodeId, PlanNodeSnapshot, PlanRunId, PlanRunSnapshot,
+    RunId, SpaceId, ThreadId,
+};
 
-impl SqliteStore {
+impl Storage {
     pub fn insert_plan_run(&self, run: &NewPlanRun) -> Result<PlanRunSnapshot> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let id = format!("plan_{}", Uuid::new_v4().simple());
+        let id: PlanRunId = format!("plan_{}", Uuid::new_v4().simple()).into();
         tx.execute(
             "INSERT INTO plan_runs (
                 id, space_id, operation_id, parent_thread_id, parent_run_id,
@@ -37,38 +41,19 @@ impl SqliteStore {
                 now
             ],
         )?;
-        for node in &run.nodes {
-            tx.execute(
-                "INSERT INTO plan_nodes (
-                    plan_run_id, node_id, phase, agent_id, title, detail, artifact,
-                    depends_on_json, state, child_thread_id, child_run_id, attempt_id,
-                    depth, ancestry_json
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, NULL, ?10, ?11)",
-                params![
-                    id,
-                    node.node_id,
-                    node.phase,
-                    node.agent_id,
-                    node.title,
-                    node.detail,
-                    node.artifact,
-                    serde_json::to_string(&node.depends_on)?,
-                    node.state,
-                    node.depth as i64,
-                    serde_json::to_string(&node.ancestry)?
-                ],
-            )?;
-        }
+        let mut nodes = run.nodes.clone();
+        plan_rules::refresh_ready(&mut nodes);
+        save_nodes(&tx, &id, &[], &nodes)?;
+        let plan = load_plan_run(&tx, &run.space_id, &id)?
+            .ok_or_else(|| anyhow::anyhow!("inserted plan run missing"))?;
         tx.commit()?;
-        drop(conn);
-        self.get_plan_run(&run.space_id, &id)?
-            .ok_or_else(|| anyhow::anyhow!("inserted plan run missing"))
+        Ok(plan)
     }
 
     pub fn get_plan_run(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
     ) -> Result<Option<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_plan_run(&conn, space_id, plan_run_id)
@@ -76,11 +61,11 @@ impl SqliteStore {
 
     pub fn find_plan_run_by_operation(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         operation_id: &str,
     ) -> Result<Option<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let id: Option<String> = conn
+        let id: Option<PlanRunId> = conn
             .query_row(
                 "SELECT id FROM plan_runs WHERE space_id = ?1 AND operation_id = ?2",
                 params![space_id, operation_id],
@@ -93,11 +78,11 @@ impl SqliteStore {
         }
     }
 
-    pub fn list_plan_runs(&self, space_id: &str) -> Result<Vec<PlanRunSnapshot>> {
+    pub fn list_plan_runs(&self, space_id: &SpaceId) -> Result<Vec<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt =
             conn.prepare("SELECT id FROM plan_runs WHERE space_id = ?1 ORDER BY created_at ASC")?;
-        let ids: Vec<String> = stmt
+        let ids: Vec<PlanRunId> = stmt
             .query_map(params![space_id], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         let mut out = Vec::new();
@@ -111,13 +96,13 @@ impl SqliteStore {
 
     pub fn bind_attempt_launch(
         &self,
-        attempt_id: &str,
-        child_thread_id: &str,
-        child_run_id: &str,
+        attempt_id: &AttemptId,
+        child_thread_id: &ThreadId,
+        child_run_id: &RunId,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let row: Option<(String, String)> = tx
+        let row: Option<(PlanRunId, NodeId)> = tx
             .query_row(
                 "SELECT plan_run_id, node_id FROM plan_attempts WHERE id = ?1",
                 params![attempt_id],
@@ -152,12 +137,78 @@ impl SqliteStore {
     }
 }
 
-fn load_plan_run(
+/// Loads a plan, changes it and writes what is different. Returns the changed plan.
+pub(super) fn change_plan(
+    tx: &rusqlite::Transaction<'_>,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
+    now: &str,
+    change: impl FnOnce(&mut PlanRunSnapshot) -> Result<()>,
+) -> Result<PlanRunSnapshot> {
+    let Some(before) = load_plan_run(tx, space_id, plan_run_id)? else {
+        bail!("plan run not found");
+    };
+    let mut plan = before.clone();
+    change(&mut plan)?;
+    if plan != before {
+        plan.updated_at = now.to_string();
+        tx.execute(
+            "UPDATE plan_runs SET status = ?1, graph_revision = ?2, updated_at = ?3 WHERE id = ?4",
+            params![plan.status, plan.graph_revision, now, plan_run_id],
+        )?;
+        save_nodes(tx, plan_run_id, &before.nodes, &plan.nodes)?;
+    }
+    Ok(plan)
+}
+
+pub(super) fn save_nodes(
+    tx: &rusqlite::Transaction<'_>,
+    plan_run_id: &PlanRunId,
+    before: &[PlanNodeSnapshot],
+    after: &[PlanNodeSnapshot],
+) -> Result<()> {
+    for node in before {
+        if !after.iter().any(|n| n.node_id == node.node_id) {
+            tx.execute(
+                "DELETE FROM plan_nodes WHERE plan_run_id = ?1 AND node_id = ?2",
+                params![plan_run_id, node.node_id],
+            )?;
+        }
+    }
+    for node in after.iter().filter(|node| !before.contains(node)) {
+        tx.execute(
+            "INSERT OR REPLACE INTO plan_nodes (
+                plan_run_id, node_id, phase, agent_id, title, detail, artifact,
+                depends_on_json, state, child_thread_id, child_run_id, attempt_id,
+                depth, ancestry_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                plan_run_id,
+                node.node_id,
+                node.phase,
+                node.agent_id,
+                node.title,
+                node.detail,
+                node.artifact,
+                serde_json::to_string(&node.depends_on)?,
+                node.state,
+                node.child_thread_id,
+                node.child_run_id,
+                node.attempt_id,
+                node.depth,
+                serde_json::to_string(&node.ancestry)?
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn load_plan_run(
     conn: &rusqlite::Connection,
-    space_id: &str,
-    plan_run_id: &str,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
 ) -> Result<Option<PlanRunSnapshot>> {
-    let row = conn
+    let plan = conn
         .query_row(
             "SELECT id, space_id, operation_id, parent_thread_id, parent_run_id,
                     dispatcher_agent_id, root_agent_id, parent_agent_id, ancestry_json, depth,
@@ -166,80 +217,44 @@ fn load_plan_run(
              FROM plan_runs WHERE id = ?1 AND space_id = ?2",
             params![plan_run_id, space_id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, Option<String>>(7)?,
-                    row.get::<_, String>(8)?,
-                    row.get::<_, i64>(9)?,
-                    row.get::<_, Option<String>>(10)?,
-                    row.get::<_, String>(11)?,
-                    row.get::<_, Option<String>>(12)?,
-                    row.get::<_, Option<String>>(13)?,
-                    row.get::<_, i64>(14)?,
-                    row.get::<_, String>(15)?,
-                    row.get::<_, String>(16)?,
-                    row.get::<_, String>(17)?,
-                ))
+                let ancestry_json: String = row.get(8)?;
+                Ok(PlanRunSnapshot {
+                    v: API_VERSION,
+                    plan_run_id: row.get(0)?,
+                    space_id: row.get(1)?,
+                    operation_id: row.get(2)?,
+                    parent_thread_id: row.get(3)?,
+                    parent_run_id: row.get(4)?,
+                    dispatcher_agent_id: row.get(5)?,
+                    root_agent_id: row.get(6)?,
+                    parent_agent_id: row.get(7)?,
+                    ancestry: serde_json::from_str(&ancestry_json).unwrap_or_default(),
+                    depth: row.get(9)?,
+                    source_path: row.get(10)?,
+                    source_revision: row.get(11)?,
+                    title: row.get(12)?,
+                    goal: row.get(13)?,
+                    graph_revision: row.get(14)?,
+                    status: row.get(15)?,
+                    nodes: Vec::new(),
+                    revisions: Vec::new(),
+                    created_at: row.get(16)?,
+                    updated_at: row.get(17)?,
+                })
             },
         )
         .optional()?;
-    let Some((
-        id,
-        space_id,
-        operation_id,
-        parent_thread_id,
-        parent_run_id,
-        dispatcher_agent_id,
-        root_agent_id,
-        parent_agent_id,
-        ancestry_json,
-        depth,
-        source_path,
-        source_revision,
-        title,
-        goal,
-        graph_revision,
-        status,
-        created_at,
-        updated_at,
-    )) = row
-    else {
+    let Some(mut plan) = plan else {
         return Ok(None);
     };
-    Ok(Some(PlanRunSnapshot {
-        v: API_VERSION,
-        plan_run_id: id,
-        space_id,
-        operation_id,
-        parent_thread_id,
-        parent_run_id,
-        dispatcher_agent_id,
-        root_agent_id,
-        parent_agent_id,
-        ancestry: serde_json::from_str(&ancestry_json).unwrap_or_default(),
-        depth: depth as u32,
-        source_path,
-        source_revision,
-        title,
-        goal,
-        graph_revision: graph_revision as u32,
-        status,
-        nodes: load_plan_nodes(conn, plan_run_id)?,
-        revisions: load_plan_revisions(conn, plan_run_id)?,
-        created_at,
-        updated_at,
-    }))
+    plan.nodes = load_plan_nodes(conn, plan_run_id)?;
+    plan.revisions = load_plan_revisions(conn, plan_run_id)?;
+    Ok(Some(plan))
 }
 
 fn load_plan_revisions(
     conn: &rusqlite::Connection,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
 ) -> Result<Vec<crate::types::PlanRevisionSnapshot>> {
     let mut stmt = conn.prepare(
         "SELECT graph_revision, operation_id, reason, created_at
@@ -257,9 +272,9 @@ fn load_plan_revisions(
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-fn load_plan_nodes(
+pub(super) fn load_plan_nodes(
     conn: &rusqlite::Connection,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
 ) -> Result<Vec<PlanNodeSnapshot>> {
     let mut stmt = conn.prepare(
         "SELECT node_id, phase, agent_id, title, detail, artifact, depends_on_json, state,

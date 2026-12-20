@@ -1,5 +1,8 @@
 import { CheckIcon } from '@phosphor-icons/react'
 import { colors, type Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function IdentityProfileFields({
   agent,
@@ -11,35 +14,32 @@ export function IdentityProfileFields({
   onCustomColor: () => void
 }) {
   return (
-    <div className="pref-stack">
-      <label>
-        Name
-        <input value={agent.name} onChange={(e) => patch({ name: e.target.value })} />
-      </label>
-      <label>
-        Role
-        <input value={agent.role} onChange={(e) => patch({ role: e.target.value })} />
-      </label>
+    <div className="stack">
+      <Field label="Name">
+        <Input value={agent.name} onChange={(e) => patch({ name: e.target.value })} />
+      </Field>
+      <Field label="Role">
+        <Input value={agent.role} onChange={(e) => patch({ role: e.target.value })} />
+      </Field>
       {!agent.avatar && (
-        <div className="pref-stack">
+        <div className="stack">
           <strong>Character color</strong>
           <div className="swatches">
             {colors.map((c) => (
-              <button
+              <Button
                 key={c}
                 aria-label={c}
-                type="button"
                 title={c}
                 aria-pressed={agent.color === c}
                 style={{ background: c }}
                 onClick={() => patch({ color: c })}
               >
                 {agent.color === c && <CheckIcon weight="bold" />}
-              </button>
+              </Button>
             ))}
-            <button type="button" title="Custom color" aria-label="Custom color" className="rainbow" onClick={onCustomColor}>
+            <Button title="Custom color" aria-label="Custom color" className="rainbow" onClick={onCustomColor}>
               {!colors.includes(agent.color) && <span style={{ background: agent.color }} />}
-            </button>
+            </Button>
           </div>
         </div>
       )}

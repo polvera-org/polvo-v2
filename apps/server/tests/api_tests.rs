@@ -1,42 +1,32 @@
+mod support;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
-use polvo::auth::AuthService;
-use polvo::events::EventHub;
-use polvo::http::{AppState, build_router};
 use polvo::runtime::ScriptedRuntime;
-use polvo::storage::Storage;
 use polvo::types::{
-    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, SendAck,
-    ThreadSnapshot,
+    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, RunState, SendAck,
+    SpaceId, ThreadId, ThreadSnapshot,
 };
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use support::Server;
 use tower::ServiceExt;
 
 struct TestHarness {
-    _dir: TempDir,
-    app: axum::Router,
-    storage: Storage,
-    bearer: String,
-    pairing_code: String,
-    port: u16,
-    space1: String,
-    thread1: String,
-    space2: String,
-    thread2: String,
+    server: Server,
+    space1: SpaceId,
+    thread1: ThreadId,
+    space2: SpaceId,
+    thread2: ThreadId,
 }
 
 impl TestHarness {
     fn new(dev_mode: bool, delay_ms: u64) -> Self {
-        let dir = TempDir::new().expect("tempdir");
-        let port = 4141u16;
-        let (auth, pairing_code) =
-            AuthService::initialize(dir.path(), port, dev_mode).expect("auth init");
-        let bearer = auth.install_key().to_string();
-        let storage = Storage::open(&dir.path().join("polvo.sqlite3")).expect("storage open");
+        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
+        let server = Server::start(runtime, dev_mode, None);
+        let (dir, storage) = (&server.tmp, &server.storage);
 
         let proj1 = dir.path().join("s1_proj");
         let ro1 = dir.path().join("s1_ro");
@@ -54,31 +44,8 @@ impl TestHarness {
             .upsert_dev_space("s2", &proj2.to_string_lossy(), &ro2.to_string_lossy())
             .expect("upsert s2");
 
-        let hub = EventHub::new();
-        let wiki_index = polvo::wiki::WikiIndexManager::new(dir.path().join("wiki-index"));
-        let secrets = polvo::broker::SecretStore::open_or_create(dir.path()).expect("secrets");
-        let state = AppState {
-            storage: storage.clone(),
-            auth,
-            hub,
-            runtime: Arc::new(ScriptedRuntime::new(delay_ms)),
-            wiki_index,
-            secrets,
-            oauth: polvo::oauth::OAuthHub::new(dir.path().to_path_buf()),
-            broker: None,
-            data_dir_writable: true,
-            runtime_mode: "scripted".to_string(),
-            web_dist_dir: dir.path().join("dist"),
-        };
-
-        let app = build_router(state);
         Self {
-            _dir: dir,
-            app,
-            storage,
-            bearer,
-            pairing_code,
-            port,
+            server,
             space1: s1.id,
             thread1: t1,
             space2: s2.id,
@@ -86,12 +53,12 @@ impl TestHarness {
         }
     }
 
-    fn host(&self) -> String {
-        format!("127.0.0.1:{}", self.port)
+    fn host(&self) -> &'static str {
+        "127.0.0.1:4141"
     }
 
     async fn send_req(&self, req: Request<Body>) -> (StatusCode, http::HeaderMap, Vec<u8>) {
-        let resp = self.app.clone().oneshot(req).await.expect("oneshot");
+        let resp = self.server.app.clone().oneshot(req).await.expect("oneshot");
         let status = resp.status();
         let headers = resp.headers().clone();
         let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
@@ -117,7 +84,7 @@ async fn lost_ack_resend_and_request_conflict() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(payload.to_string()))
         .unwrap();
@@ -130,7 +97,7 @@ async fn lost_ack_resend_and_request_conflict() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(payload.to_string()))
         .unwrap();
@@ -152,7 +119,7 @@ async fn lost_ack_resend_and_request_conflict() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(bad_payload.to_string()))
         .unwrap();
@@ -174,7 +141,7 @@ async fn lost_ack_resend_and_request_conflict() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(concurrent_payload.to_string()))
         .unwrap();
@@ -182,10 +149,11 @@ async fn lost_ack_resend_and_request_conflict() {
     assert_eq!(status4, StatusCode::CONFLICT);
     let err4: ApiErrorEnvelope = serde_json::from_slice(&body4).unwrap();
     assert_eq!(err4.error.code, "run_active");
-    assert_eq!(err4.error.run_id.as_deref(), Some(ack1.run_id.as_str()));
+    assert_eq!(err4.error.run_id.as_ref(), Some(&ack1.run_id));
 
     // Verify only one run exists in the snapshot.
     let snap = h
+        .server
         .storage
         .get_thread_snapshot(&h.space1, &h.thread1)
         .unwrap();
@@ -209,7 +177,7 @@ async fn cross_space_thread_returns_404_without_leak() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(send_s1.to_string()))
         .unwrap();
@@ -221,7 +189,7 @@ async fn cross_space_thread_returns_404_without_leak() {
         .method("GET")
         .uri(format!("/api/v1/spaces/{}/threads/{}", h.space2, h.thread1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .body(Body::empty())
         .unwrap();
     let (snap_status, _, snap_body) = h.send_req(req_snap).await;
@@ -242,7 +210,7 @@ async fn cross_space_thread_returns_404_without_leak() {
         .method("POST")
         .uri(format!("/api/v1/spaces/{}/commands", h.space2))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(cross_send.to_string()))
         .unwrap();
@@ -254,7 +222,12 @@ async fn cross_space_thread_returns_404_without_leak() {
     assert_eq!(err.error.code, "thread_not_found");
 
     // Sanity check s2/t2 still exists.
-    assert!(h.storage.get_thread_snapshot(&h.space2, &h.thread2).is_ok());
+    assert!(
+        h.server
+            .storage
+            .get_thread_snapshot(&h.space2, &h.thread2)
+            .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -262,15 +235,23 @@ async fn strict_cursor_replay_and_gap_reset() {
     let h = TestHarness::new(false, 0);
 
     let res = h
+        .server
         .storage
-        .enqueue_send(&h.space1, "owner", "r1", &h.thread1, "hello", "hash1")
+        .enqueue_send(
+            &h.space1,
+            "owner",
+            &"r1".into(),
+            &h.thread1,
+            "hello",
+            "hash1",
+        )
         .unwrap();
     assert_eq!(res.events.len(), 2);
     let max_cursor = res.events.last().unwrap().cursor;
     assert_eq!(max_cursor, 2);
 
     // Replaying after=1 returns ONLY cursor 2 (strictly greater, no duplicates).
-    match h.storage.get_events_after(&h.space1, 1).unwrap() {
+    match h.server.storage.get_events_after(&h.space1, 1).unwrap() {
         polvo::storage::EventsReplay::Events(evts) => {
             assert_eq!(evts.len(), 1);
             assert_eq!(evts[0].cursor, 2);
@@ -279,13 +260,13 @@ async fn strict_cursor_replay_and_gap_reset() {
     }
 
     // Replaying after=2 returns empty.
-    match h.storage.get_events_after(&h.space1, 2).unwrap() {
+    match h.server.storage.get_events_after(&h.space1, 2).unwrap() {
         polvo::storage::EventsReplay::Events(evts) => assert!(evts.is_empty()),
         polvo::storage::EventsReplay::Reset { .. } => panic!("expected empty events"),
     }
 
     // Ahead cursor -> stream.reset.
-    match h.storage.get_events_after(&h.space1, 99).unwrap() {
+    match h.server.storage.get_events_after(&h.space1, 99).unwrap() {
         polvo::storage::EventsReplay::Reset {
             reason,
             current_cursor,
@@ -297,8 +278,14 @@ async fn strict_cursor_replay_and_gap_reset() {
     }
 
     // Expired cursor -> stream.reset.
-    h.storage.set_min_cursor_for_test(&h.space1, 2).unwrap();
-    match h.storage.get_events_after(&h.space1, 1).unwrap() {
+    rusqlite::Connection::open(h.server.services.data_dir.join("polvo.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE spaces SET min_cursor = 2 WHERE id = ?1",
+            [&h.space1],
+        )
+        .unwrap();
+    match h.server.storage.get_events_after(&h.space1, 1).unwrap() {
         polvo::storage::EventsReplay::Reset {
             reason,
             current_cursor,
@@ -314,10 +301,10 @@ async fn strict_cursor_replay_and_gap_reset() {
         .method("GET")
         .uri(format!("/api/v1/spaces/{}/events?after=1", h.space1))
         .header(header::HOST, h.host())
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .body(Body::empty())
         .unwrap();
-    let resp = h.app.clone().oneshot(sse_req).await.unwrap();
+    let resp = h.server.app.clone().oneshot(sse_req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let mut body = resp.into_body();
     let chunk = tokio::time::timeout(
@@ -339,11 +326,12 @@ async fn strict_cursor_replay_and_gap_reset() {
 async fn restart_marks_active_runs_interrupted() {
     let h = TestHarness::new(false, 0);
     let res = h
+        .server
         .storage
         .enqueue_send(
             &h.space1,
             "owner",
-            "r_restart",
+            &"r_restart".into(),
             &h.thread1,
             "work",
             "hash_r",
@@ -352,18 +340,19 @@ async fn restart_marks_active_runs_interrupted() {
     let run_id = res.ack.run_id;
 
     // Simulate server restart.
-    let emitted = h.storage.mark_interrupted_on_startup().unwrap();
+    let emitted = h.server.storage.mark_interrupted_on_startup().unwrap();
     assert_eq!(emitted.len(), 1);
     assert_eq!(emitted[0].kind, "run.finished");
     assert_eq!(emitted[0].data["outcome"], "interrupted");
     assert_eq!(emitted[0].data["error"]["code"], "server_restarted");
 
     let snap = h
+        .server
         .storage
         .get_thread_snapshot(&h.space1, &h.thread1)
         .unwrap();
     let run = snap.runs.iter().find(|r| r.id == run_id).unwrap();
-    assert_eq!(run.status, "interrupted");
+    assert_eq!(run.status, RunState::Interrupted);
     assert_eq!(run.error.as_ref().unwrap().code, "server_restarted");
 }
 
@@ -388,7 +377,7 @@ async fn auth_host_origin_and_one_time_pairing() {
         .method("GET")
         .uri("/api/v1/health")
         .header(header::HOST, "evil.example:4141")
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .body(Body::empty())
         .unwrap();
     let (s, _, b) = h.send_req(req_bad_host).await;
@@ -402,7 +391,7 @@ async fn auth_host_origin_and_one_time_pairing() {
         .uri(format!("/api/v1/spaces/{}/commands", h.space1))
         .header(header::HOST, h.host())
         .header(header::ORIGIN, "https://evil.example")
-        .header(header::AUTHORIZATION, format!("Bearer {}", h.bearer))
+        .header(header::AUTHORIZATION, format!("Bearer {}", h.server.bearer))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{}"))
         .unwrap();
@@ -414,7 +403,7 @@ async fn auth_host_origin_and_one_time_pairing() {
     // Credentials in query param -> 401.
     let req_query_cred = Request::builder()
         .method("GET")
-        .uri(format!("/api/v1/health?token={}", h.bearer))
+        .uri(format!("/api/v1/health?token={}", h.server.bearer))
         .header(header::HOST, h.host())
         .body(Body::empty())
         .unwrap();
@@ -422,7 +411,7 @@ async fn auth_host_origin_and_one_time_pairing() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Pairing code works once and sets HttpOnly; SameSite=Strict cookie.
-    let pair_body = json!({ "code": h.pairing_code }).to_string();
+    let pair_body = json!({ "code": h.server.pairing_code }).to_string();
     let req_pair1 = Request::builder()
         .method("POST")
         .uri("/api/v1/auth/pair")
@@ -455,7 +444,7 @@ async fn auth_host_origin_and_one_time_pairing() {
     assert_eq!(s, StatusCode::OK);
     let health_text = String::from_utf8_lossy(&body);
     assert!(!health_text.contains("/Users"));
-    assert!(!health_text.contains(&h.bearer));
+    assert!(!health_text.contains(&h.server.bearer));
     let health: HealthResponse = serde_json::from_slice(&body).unwrap();
     assert_eq!(health.v, 1);
 
@@ -485,7 +474,15 @@ fn contract_v1_examples_deserialize() {
     let _: SendAck = serde_json::from_str(&read_json("send-ack.json")).unwrap();
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
-    let _: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
+    let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
+
+    // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.
+    let synced: EventEnvelope =
+        serde_json::from_str(&read_json("event.agent_files.synced.json")).unwrap();
+    let mut written = serde_json::to_value(&snapshot.file_syncs[0]).unwrap();
+    let run_id = written.as_object_mut().unwrap().remove("run_id");
+    assert_eq!(run_id, synced.run_id.map(|id| json!(id)));
+    assert_eq!(written, synced.data);
 
     for ev_file in [
         "event.run.queued.json",
@@ -497,6 +494,7 @@ fn contract_v1_examples_deserialize() {
         "event.tool.finished.json",
         "event.run.usage.json",
         "event.run.finished.json",
+        "event.agent_files.synced.json",
         "event.stream.reset.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();

@@ -1,0 +1,112 @@
+import { writeFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { pair, startPolvo, type Polvo } from './polvo'
+
+let polvo: Polvo
+let spaceDir = ''
+
+test.describe.serial('Workspace and Settings in a Git space', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test.beforeAll(async () => {
+    polvo = await startPolvo(4197, 40)
+    spaceDir = join(polvo.dataDir, 'my-git-space')
+  })
+
+  test.afterAll(async () => {
+    await polvo?.stop()
+  })
+
+  test('pairs, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 3 destinations', async ({
+    page,
+  }) => {
+    await pair(page, polvo)
+
+    // Create a real Git space through the authenticated browser cookie session
+    const created = await page.evaluate(
+      async ({ rootPath }) => {
+        const r = await fetch('/api/v1/spaces', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ root_path: rootPath, name: 'Workspace Flow' }),
+        })
+        return { status: r.status, body: await r.json() }
+      },
+      { rootPath: spaceDir },
+    )
+    expect(created.status).toBe(200)
+    const spaceId = created.body.id as string
+
+    // Create a wiki note linking to index.md and an external SOUL.md edit on disk
+    mkdirSync(join(spaceDir, 'wiki'), { recursive: true })
+    writeFileSync(
+      join(spaceDir, 'wiki/decisions.md'),
+      '# Decisions\n\n## Engine\n\nWe use Sandcrab. See [[index]] for home. PhraseMarker7731.\n',
+    )
+    writeFileSync(
+      join(spaceDir, 'agents/polvo/SOUL.md'),
+      '# Polvo\nEdited externally on disk.\n',
+    )
+
+    // Verify Settings (space detail) and Files API agree on external SOUL.md edit
+    const agree = await page.evaluate(
+      async ({ id }) => {
+        const sp = await (await fetch(`/api/v1/spaces/${id}`)).json()
+        const fl = await (await fetch(`/api/v1/spaces/${id}/file?root=agents&path=polvo/SOUL.md`)).json()
+        // Trigger conflict save with stale revision
+        const conflictResp = await fetch(`/api/v1/spaces/${id}/file`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            root: 'agents',
+            path: 'polvo/SOUL.md',
+            text: '# Unsaved User Draft\n',
+            expected_revision: 'stale-rev-123',
+          }),
+        })
+        return {
+          soulFromSettings: sp.agents[0].soul,
+          soulFromFile: fl.text,
+          conflictStatus: conflictResp.status,
+          conflictBody: await conflictResp.json(),
+        }
+      },
+      { id: spaceId },
+    )
+    expect(agree.soulFromSettings).toContain('Edited externally on disk.')
+    expect(agree.soulFromFile).toBe(agree.soulFromSettings)
+    expect(agree.conflictStatus).toBe(409)
+    expect(agree.conflictBody.error.code).toBe('revision_conflict')
+
+    // Reload UI so BackendProvider picks up the new Git space
+    await page.reload()
+
+    // Exactly 3 destinations in Main navigation
+    const mainNav = page.getByRole('navigation', { name: 'Main' })
+    await expect(mainNav.getByRole('button')).toHaveCount(3)
+
+    // Open collapsed History panel in Files sidebar and see real Git commit
+    const historyBtn = page.getByRole('button', { name: /History/i })
+    await expect(historyBtn).toBeVisible()
+    await historyBtn.click()
+    await expect(page.getByTestId('history')).toContainText('Initial space bootstrap')
+
+    // Wiki search box in Files sidebar finds PhraseMarker7731
+    const wikiSearch = page.getByRole('searchbox', { name: 'Search wiki' })
+    await expect(wikiSearch).toBeVisible()
+    await wikiSearch.fill('PhraseMarker7731')
+    await expect(page.getByTestId('wiki-search-box')).toContainText('Decisions')
+
+    // A note keeps an 800px reading column in the middle of a wide pane
+    await page.getByTestId('wiki-search-box').getByRole('button', { name: /Decisions/ }).click()
+    const note = page.getByRole('article').filter({ hasText: 'PhraseMarker7731' })
+    await expect(note).toHaveCSS('width', '800px')
+    const margins = await note.evaluate((el) => {
+      const { marginLeft, marginRight } = getComputedStyle(el)
+      return [parseFloat(marginLeft), parseFloat(marginRight)]
+    })
+    expect(margins[0]).toBeGreaterThan(0)
+    expect(margins[1]).toBe(margins[0])
+  })
+})

@@ -1,14 +1,14 @@
 use anyhow::Result;
 use rusqlite::params;
 
-use super::{SqliteStore, now_rfc3339};
-use crate::types::PendingPlanResume;
+use super::{Storage, now_rfc3339};
+use crate::types::{PendingPlanResume, SpaceId, ThreadId};
 
-impl SqliteStore {
+impl Storage {
     pub fn list_unresumed_plan_notifications(
         &self,
-        space_id: Option<&str>,
-        parent_thread_id: Option<&str>,
+        space_id: Option<&SpaceId>,
+        parent_thread_id: Option<&ThreadId>,
     ) -> Result<Vec<PendingPlanResume>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         match (space_id, parent_thread_id) {

@@ -5,13 +5,13 @@ use anyhow::{Context, Result, bail};
 
 use super::models::{
     AgentYaml, DEFAULT_SPACE_MODEL, LoadedSpace, ProjectYaml, SPACE_SCHEMA_VERSION, SpaceYaml,
-    atomic_write, sha256_hex,
+    atomic_write, normalize_harness, sha256_hex,
 };
-use crate::types::{AgentDetail, DiagnosticItem};
+use crate::types::{AgentDetail, DiagnosticItem, SpaceId};
 
 /// Load and validate a space directory, repairing missing `main_agent` deterministically
 /// without overwriting user files, and collecting diagnostics without blocking browsing.
-pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<LoadedSpace> {
+pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<LoadedSpace> {
     let mut repairs = Vec::new();
     let mut diagnostics = Vec::new();
 
@@ -40,7 +40,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                     .and_then(|n| n.to_str())
                     .unwrap_or("Space")
                     .to_string(),
-                main_agent: "polvo".to_string(),
+                main_agent: "polvo".into(),
                 default_model: DEFAULT_SPACE_MODEL.to_string(),
                 extra: BTreeMap::new(),
             }
@@ -69,12 +69,11 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
         let mut dir_names: Vec<String> = Vec::new();
         for entry in std::fs::read_dir(&agents_dir)? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                if let Some(name) = entry.file_name().to_str() {
-                    if !name.starts_with('.') {
-                        dir_names.push(name.to_string());
-                    }
-                }
+            if entry.file_type()?.is_dir()
+                && let Some(name) = entry.file_name().to_str()
+                && !name.starts_with('.')
+            {
+                dir_names.push(name.to_string());
             }
         }
         dir_names.sort();
@@ -110,7 +109,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 }
             };
 
-            if agent_yaml.id.trim().is_empty() {
+            if agent_yaml.id.as_str().trim().is_empty() {
                 diagnostics.push(DiagnosticItem {
                     file: format!("agents/{dir_name}/agent.yaml"),
                     field: Some("id".to_string()),
@@ -133,7 +132,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
 
             agents.push(AgentDetail {
                 id: agent_yaml.id.clone(),
-                space_id: local_space_id.to_string(),
+                space_id: local_space_id.clone(),
                 name: agent_yaml.name,
                 role: agent_yaml.role,
                 is_main: false, // set after main_agent validation/repair
@@ -147,7 +146,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 },
                 use_default_model: agent_yaml.use_default_model,
                 account_alias: agent_yaml.account_alias,
-                harness: crate::runtime::acp::normalize_harness(&agent_yaml.harness),
+                harness: normalize_harness(&agent_yaml.harness),
                 fallbacks: agent_yaml.fallbacks,
                 skills: agent_yaml.skills,
                 projects: agent_yaml.projects,
@@ -164,8 +163,8 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
     // Deterministic main_agent repair if missing or dangling
     let has_valid_main = agents.iter().any(|a| a.id == space_yaml.main_agent);
     if !has_valid_main {
-        let repaired_id = if agents.iter().any(|a| a.id == "polvo") {
-            "polvo".to_string()
+        let repaired_id = if agents.iter().any(|a| a.id.as_str() == "polvo") {
+            "polvo".into()
         } else if let Some(first) = agents.first() {
             first.id.clone()
         } else {
@@ -173,7 +172,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
             let polvo_dir = root.join("agents/polvo");
             std::fs::create_dir_all(polvo_dir.join("memory"))?;
             let polvo_yaml = AgentYaml {
-                id: "polvo".to_string(),
+                id: "polvo".into(),
                 name: "Polvo".to_string(),
                 role: "Orchestrator".to_string(),
                 color: "#48cae4".to_string(),
@@ -202,8 +201,8 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
             }
             let soul_bytes = std::fs::read(polvo_dir.join("SOUL.md")).unwrap_or_default();
             agents.push(AgentDetail {
-                id: "polvo".to_string(),
-                space_id: local_space_id.to_string(),
+                id: "polvo".into(),
+                space_id: local_space_id.clone(),
                 name: "Polvo".to_string(),
                 role: "Orchestrator".to_string(),
                 is_main: true,
@@ -224,7 +223,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
                 yaml_revision: sha256_hex(&yaml_bytes),
                 profile_id: None,
             });
-            "polvo".to_string()
+            "polvo".into()
         };
 
         let old = space_yaml.main_agent.clone();
@@ -252,10 +251,10 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &str) -> Result<Load
     agents.sort_by(|a, b| b.is_main.cmp(&a.is_main).then_with(|| a.id.cmp(&b.id)));
 
     // Validate agent delegation references
-    let agent_ids: std::collections::HashSet<&str> = agents.iter().map(|a| a.id.as_str()).collect();
+    let agent_ids: std::collections::HashSet<_> = agents.iter().map(|a| &a.id).collect();
     for a in &agents {
         for target in &a.delegates {
-            if !agent_ids.contains(target.as_str()) {
+            if !agent_ids.contains(target) {
                 diagnostics.push(DiagnosticItem {
                     file: format!("agents/{}/agent.yaml", a.id),
                     field: Some("delegates".to_string()),

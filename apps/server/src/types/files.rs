@@ -1,4 +1,5 @@
 use super::protocol::ApiErrorBody;
+use crate::types::SpaceId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct FileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileListResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub root: Option<String>,
     pub entries: Vec<FileEntry>,
 }
@@ -23,7 +24,7 @@ pub struct FileListResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileReadResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub root: String,
     pub path: String,
     pub revision: String,
@@ -45,7 +46,7 @@ pub struct FileSaveRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileSaveResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub root: String,
     pub path: String,
     pub revision: String,
@@ -74,7 +75,7 @@ pub struct WikiSearchHit {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WikiSearchResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub query: String,
     pub backend: String,
     pub status: String,
@@ -96,7 +97,7 @@ pub struct WikiLinkItem {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WikiLinksResponse {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub path: String,
     pub outgoing: Vec<WikiLinkItem>,
     pub backlinks: Vec<WikiLinkItem>,
@@ -105,5 +106,5 @@ pub struct WikiLinksResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 4 types: Provider accounts, service credentials, space Git auth, usage
+// Types for provider accounts, service credentials, space Git auth, usage
 // ---------------------------------------------------------------------------

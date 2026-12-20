@@ -28,9 +28,8 @@ import {
   type ThreadInfo,
   type ThreadSnapshot,
   type WikiIndexSummary,
-  type WikiLinksResponse,
-  type WikiSearchResponse,
 } from './types'
+import type { WikiLinksResponse, WikiSearchResponse } from './wikiTypes'
 
 export function generateRequestId(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
@@ -178,7 +177,7 @@ export function buildEventsUrl(spaceId: string, afterCursor: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 & 3 Space / Agent / File / History / Wiki endpoints
+// Space, agent, file, history and wiki endpoints
 // ---------------------------------------------------------------------------
 
 export async function createOrOpenSpace(
@@ -271,16 +270,6 @@ export async function getSpaceHistory(spaceId: string): Promise<GitHistoryRespon
   return requestJson<GitHistoryResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/history`, {
     method: 'GET',
   })
-}
-
-export async function getProjectHistory(
-  spaceId: string,
-  projectId: string,
-): Promise<GitHistoryResponse> {
-  return requestJson<GitHistoryResponse>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/history`,
-    { method: 'GET' },
-  )
 }
 
 export async function listSpaceFiles(spaceId: string, root?: string): Promise<FileListResponse> {
@@ -380,15 +369,8 @@ export async function getWikiLinks(spaceId: string, path: string): Promise<WikiL
   )
 }
 
-export async function reindexWiki(spaceId: string): Promise<WikiIndexSummary> {
-  return requestJson<WikiIndexSummary>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/reindex`,
-    { method: 'POST' },
-  )
-}
-
 // ---------------------------------------------------------------------------
-// Phase 4 Credentials, Space Git Auth & Space Usage endpoints
+// Credentials, space Git auth and space usage endpoints
 // ---------------------------------------------------------------------------
 
 export async function listProviderAccounts(): Promise<{ v: number; accounts: ProviderAccountInfo[] }> {

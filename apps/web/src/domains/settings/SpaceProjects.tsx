@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { attachProject, detachProject, type ProjectBindingInfo } from '../../api'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function SpaceProjects({
   spaceId,
@@ -46,7 +49,7 @@ export function SpaceProjects({
   }
 
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <strong>Projects</strong>
       <p>Attach a local folder. Detaching removes the binding and leaves the files in place.</p>
       {projects.length === 0 ? (
@@ -59,38 +62,36 @@ export function SpaceProjects({
                 {p.alias}
                 {p.missing_hint ? ` · ${p.missing_hint}` : ''}
               </span>{' '}
-              <button type="button" className="quiet" disabled={busy} onClick={() => void detach(p.id)}>
+              <Button variant="quiet" disabled={busy} onClick={() => void detach(p.id)}>
                 Detach
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
       <form onSubmit={(e) => void attach(e)}>
-        <label>
-          Local path
-          <input
+        <Field label="Local path">
+          <Input
             value={path}
             onChange={(e) => setPath(e.target.value)}
             placeholder="/Users/you/projects/app"
             aria-label="Project local path"
           />
-        </label>
-        <label>
-          Alias (optional)
-          <input
+        </Field>
+        <Field label="Alias (optional)">
+          <Input
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
             placeholder="app"
             aria-label="Project alias"
           />
-        </label>
+        </Field>
         {error && (
           <p role="alert">{error}</p>
         )}
-        <button className="primary" disabled={!path.trim() || busy}>
+        <Button type="submit" variant="primary" disabled={!path.trim() || busy}>
           Attach project
-        </button>
+        </Button>
       </form>
     </section>
   )

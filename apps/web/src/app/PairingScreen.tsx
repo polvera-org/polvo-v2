@@ -1,5 +1,8 @@
 import { useContext, useState, type FormEvent } from 'react'
-import { BackendContext } from '../domains/chat/ChatPane'
+import { BackendContext } from '../domains/backend/BackendProvider'
+import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
+import { Field } from '../ui/Field'
 
 export function PairingScreen() {
   const { submitPairCode, isPairing, error } = useContext(BackendContext)
@@ -25,10 +28,9 @@ export function PairingScreen() {
           {error.title}: {error.message}
         </p>
       )}
-      <form className="pref-stack" onSubmit={(event) => void onSubmit(event)}>
-        <label>
-          Pairing code
-          <input
+      <form className="stack" onSubmit={(event) => void onSubmit(event)}>
+        <Field label="Pairing code">
+          <Input
             type="text"
             value={code}
             onChange={(event) => setCode(event.target.value)}
@@ -38,10 +40,10 @@ export function PairingScreen() {
             spellCheck={false}
             autoFocus
           />
-        </label>
-        <button className="primary" type="submit" disabled={!code.trim() || isPairing}>
+        </Field>
+        <Button variant="primary" type="submit" disabled={!code.trim() || isPairing}>
           {isPairing ? 'Pairing…' : 'Pair'}
-        </button>
+        </Button>
       </form>
     </main>
   )

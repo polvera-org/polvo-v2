@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::spaces::fs::{SpaceFsError, create_file, delete_file, read_file, save_file};
+use crate::types::SpaceId;
 use crate::wiki::preview_rename;
-
 pub fn normalize_wiki_rel(path: &str) -> Result<String> {
     let trimmed = path.trim().trim_start_matches("wiki/");
     if trimmed.is_empty() || trimmed.contains("..") || trimmed.starts_with('/') {
@@ -15,7 +15,7 @@ pub fn normalize_wiki_rel(path: &str) -> Result<String> {
 }
 
 pub fn apply_wiki_rename(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     bindings: &HashMap<String, PathBuf>,
     from: &str,

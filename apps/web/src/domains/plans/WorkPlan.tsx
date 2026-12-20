@@ -36,12 +36,7 @@ export function WorkPlan({
   const [folded, fold] = useState<string[]>([])
   const seenDone = useRef<string[]>([])
   const [selected, select] = useState<Task>()
-  const dialog = useRef<HTMLDialogElement>(null)
   const { lines, paths, totalHeight, width } = useMemo(() => workPlanLayout(tasks, folded), [tasks, folded])
-  const showTask = (task: Task) => {
-    select(task)
-    dialog.current?.showModal()
-  }
   useEffect(() => {
     if (!selected) return
     const next = tasks.find((task) => task.id === selected.id)
@@ -66,16 +61,16 @@ export function WorkPlan({
         folded={folded}
         fold={fold}
         agents={agents}
-        onSelect={showTask}
+        onSelect={select}
       />
       <WorkPlanTaskDialog
-        dialog={dialog}
         selected={selected}
+        close={() => select(undefined)}
         tasks={tasks}
         agents={agents}
         docs={docs}
         open={open}
-        onSelect={showTask}
+        onSelect={select}
         runId={runId}
         graphRevision={graphRevision}
         status={status}
