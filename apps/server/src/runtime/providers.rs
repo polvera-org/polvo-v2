@@ -2,12 +2,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use sandcrab_agent::llm::LlmClient;
 use sandcrab_agent::llm::openai_chat::{OpenAiChatClient, OpenAiChatConfig};
 use sandcrab_agent::llm::provider::{
     OPENCODE_GO_BASE_URL, OPENROUTER_BASE_URL, SUBQ_BASE_URL, Secret, StaticKey,
 };
 use sandcrab_agent::llm::siwc::{Issuer, SiwcAuth};
+use sandcrab_agent::llm::{LlmClient, NoopSink, Request};
 
 pub const ALLOWLISTED_API_PROVIDERS: &[&str] = &[
     "subq",
@@ -110,5 +110,59 @@ pub fn build_provider_client(
             ))
         }
         other => bail!("unsupported provider '{other}'; allowed: {ALLOWLISTED_API_PROVIDERS:?}"),
+    }
+}
+
+/// Sends the smallest request an API account allows, to show that its key and model work.
+/// A coding-agent login has no such call: its vendor login is the check.
+pub async fn check_provider(provider: &str, secret_or_path: &str, model: &str) -> Result<()> {
+    if is_harness_provider(provider) {
+        return Ok(());
+    }
+    if model.trim().is_empty() {
+        bail!("name a model to check");
+    }
+    let client = build_provider_client(provider, secret_or_path, model)?;
+    let messages = [serde_json::json!({
+        "role": "user",
+        "content": [{ "type": "text", "text": "Reply with OK." }],
+    })];
+    let request = Request {
+        system: "",
+        tools: &[],
+        messages: &messages,
+    };
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        client.send(&request).collect(&mut NoopSink),
+    )
+    .await
+    .context("the provider did not answer within 60 s")??;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_coding_agent_login_needs_no_call() {
+        check_provider("claude", "/no/such/login", "")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_missing_chatgpt_login_fails_the_check() {
+        let err = check_provider("chatgpt_siwc", "/no/such/token.json", "gpt-test")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("sign in again"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_api_account_needs_a_model() {
+        let err = check_provider("subq", "key", " ").await.unwrap_err();
+        assert!(err.to_string().contains("model"), "{err}");
     }
 }

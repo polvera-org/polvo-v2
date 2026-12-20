@@ -285,6 +285,9 @@ button.pref-row:hover {
   min-width: 0;
   flex: 1;
 }
+.pref-copy code {
+  overflow-wrap: anywhere;
+}
 .pref-copy strong,
 .stack strong,
 .pref-group strong {
@@ -400,6 +403,22 @@ button.pref-row:hover {
 .oauth-login .quiet,
 .pref-sheet form > .danger {
   justify-self: start;
+}
+.oauth-login a {
+  justify-self: start;
+  text-decoration: none;
+}
+.oauth-login [role='alert'] {
+  color: var(--polvo-danger);
+}
+.oauth-login .oauth-spin {
+  flex: none;
+  animation: pv-content-spin 2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .oauth-login .oauth-spin {
+    animation: none;
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .provider-logo {

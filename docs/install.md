@@ -33,7 +33,7 @@ Then start Polvo:
 polvo
 ```
 
-That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. The first time, enter the pairing code printed by the server and choose a password. Later, sign in with the password.
+That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens it in your browser. The first time, it opens a link that carries a one-time pairing code, so you only choose a password. Later, sign in with the password.
 
 ## Password
 
@@ -58,11 +58,13 @@ Pass `--data-dir` to keep operational state somewhere else.
 
 ## First run
 
-1. Run `polvo`.
-2. Enter the pairing code that the server printed, and choose a password.
-3. Create or open a space folder.
-4. Connect a model account, or continue and add one later.
-5. Chat in Workspace. Attach a project folder from Settings if the agent should edit real files.
+1. Run `polvo`. It prints `Open this link to set your password: http://127.0.0.1:4141/#code=…` and opens that link. The installer prints the same link when it starts the service. The code after `#` never reaches the server's logs.
+2. Choose a password. If you open the address without the link, the page asks for the code too: the server printed it, and it is in the file `pairing-code` in the data directory until a password is set.
+3. Choose where Polvo works. A new space goes in `~/Polvo/<name>` unless you pick another folder. Existing folder opens a space, or makes a folder you have into one: Polvo adds `space.yaml`, `agents`, `skills`, `wiki` and `projects`, and starts Git there. A folder browser picks both, so no path is typed.
+4. Meet the main agent. Its name, look and personality are filled in; Continue keeps them.
+5. Connect a model: ChatGPT, OpenRouter, SubQ, OpenCode Go, Anthropic, Claude Code or Antigravity. Polvo points the main agent at it. It sends an API or ChatGPT account one short request to check that it answers; a Claude Code or Antigravity login is checked by its first reply. Skip the step to do it later: the first account you connect in Settings → Credentials becomes the main agent's.
+6. Optionally attach a project folder; the main agent gets it. Add a Git account later in Settings → Space.
+7. The empty chat suggests a first message. If you skipped the model, the chat says so and links to Settings → Credentials.
 
 Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`.
 
@@ -118,7 +120,7 @@ Polvo stays on 127.0.0.1. Caddy answers on your domain with HTTPS and passes req
    }
    ```
 
-7. Open `https://polvo.example.com`. Enter the pairing code from `cat ~/.local/share/polvo/pairing-code` (as `polvo`) and choose a password. Then add a model account in Settings → Credentials.
+7. Open the link that the installer printed, `https://polvo.example.com/#code=…`, and choose a password. Without it, open `https://polvo.example.com` and enter the code from `cat ~/.local/share/polvo/pairing-code` (as `polvo`). Then follow the first run above.
 
 Create spaces in folders of the `polvo` user, such as `/home/polvo/spaces/team`.
 

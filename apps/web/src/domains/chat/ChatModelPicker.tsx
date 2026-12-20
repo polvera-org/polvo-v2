@@ -4,11 +4,21 @@ import type { Agent } from '../../shared/model'
 import { ModelContext, ModelPicker } from '../credentials/Models'
 import { harnessForAccount, selectionForAgent } from '../credentials/modelCatalog'
 import { BackendContext } from '../backend/BackendProvider'
+import { Button } from '../../ui/Button'
 
 export function ChatModelPicker({ agent, spaceId }: { agent: Agent; spaceId: string }) {
   const live = useContext(BackendContext)
-  const { accounts, defaultModel } = useContext(ModelContext)
+  const { accounts, defaultModel, noModel, connect } = useContext(ModelContext)
   const value = selectionForAgent(agent, defaultModel)
+  if (noModel) {
+    return (
+      <div className="pv-content-model">
+        <Button className="pv-connect-model" title="Connect a model in Settings › Credentials" onClick={connect}>
+          No model connected
+        </Button>
+      </div>
+    )
+  }
   return (
     <div className="pv-content-model">
       <ModelPicker

@@ -11,6 +11,7 @@ const types: Record<string, string> = {
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',
   'error.forbidden_origin.json': 'ApiErrorEnvelope',
+  'error.provider_check_failed.json': 'ApiErrorEnvelope',
   'error.provider_key_missing.json': 'ApiErrorEnvelope',
   'error.request_conflict.json': 'ApiErrorEnvelope',
   'error.revision_conflict.json':
@@ -34,6 +35,8 @@ const types: Record<string, string> = {
   'event.tool.finished.json': 'EventEnvelope<ToolFinishedData>',
   'event.tool.started.json': 'EventEnvelope<ToolStartedData>',
   'file.read.json': 'FileReadResponse',
+  'folders.list.json': 'FolderListResponse',
+  'oauth.session.json': '{ v: number; session: OAuthSession }',
   'send-ack.json': 'SendAck',
   'send.json': 'SendCommand',
   'snapshot.json': 'ThreadSnapshot',

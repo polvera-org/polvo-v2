@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use sandcrab_agent::llm::siwc::{Issuer, SIGN_IN_TIMEOUT};
+use sandcrab_agent::llm::siwc::Issuer;
 
 /// Starts a sign-in and returns its page and the loopback address it redirects to.
 pub async fn start(agent_dir: &Path) -> Result<(String, String)> {
@@ -12,10 +12,9 @@ pub async fn start(agent_dir: &Path) -> Result<(String, String)> {
         .context("failed to start ChatGPT sign-in")?;
     let url = pending.url().to_string();
     let callback = pending.redirect_uri().to_string();
-    sandcrab_agent::llm::siwc::open_browser(&url);
     let file = agent_dir.join(sandcrab_agent::llm::siwc::FILE_NAME);
     tokio::spawn(async move {
-        let _ = pending.finish(&file, SIGN_IN_TIMEOUT).await;
+        let _ = pending.finish(&file, super::SIGN_IN_LIMIT).await;
     });
     Ok((url, callback))
 }

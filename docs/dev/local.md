@@ -18,7 +18,7 @@ npm run build
 cargo run -p polvo
 ```
 
-That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens the browser. The server prints a pairing code. Enter that code in the browser with a new password, then create or open a Git space. Later starts print no code: sign in with the password.
+That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens the browser. The server prints a link with a pairing code after `#` and opens it. Choose a password, then follow the first run: a space, the main agent, a model and a project, each skippable after the space. Later starts print no code: sign in with the password.
 
 `--runtime` defaults to `live` and can be omitted. `polvo serve` still works. Pass `--no-open` to skip launching a browser.
 

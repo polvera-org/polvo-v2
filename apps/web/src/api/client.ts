@@ -14,6 +14,7 @@ import {
   type FileListResponse,
   type FileReadResponse,
   type FileSaveResponse,
+  type FolderListResponse,
   type GitHistoryResponse,
   type HealthResponse,
   type ProviderAccountInfo,
@@ -198,6 +199,12 @@ export async function createOrOpenSpace(
     method: 'POST',
     body: JSON.stringify({ root_path: rootPath, name }),
   })
+}
+
+/** The folders in `path`, or in the home folder without it. */
+export async function listFolders(path?: string): Promise<FolderListResponse> {
+  const qs = path ? `?path=${encodeURIComponent(path)}` : ''
+  return requestJson<FolderListResponse>(`/api/v1/folders${qs}`, { method: 'GET' })
 }
 
 export async function getSpaceDetail(spaceId: string): Promise<SpaceDetailResponse> {
@@ -397,6 +404,14 @@ export async function upsertProviderAccount(req: {
   return requestJson('/api/v1/credentials/providers', {
     method: 'POST',
     body: JSON.stringify(req),
+  })
+}
+
+/** Sends one small request with the account. Fails with `provider_check_failed` and the provider's error. */
+export async function checkProviderAccount(id: string, model?: string): Promise<void> {
+  await requestJson<null>(`/api/v1/credentials/providers/${encodeURIComponent(id)}/check`, {
+    method: 'POST',
+    body: JSON.stringify({ model }),
   })
 }
 

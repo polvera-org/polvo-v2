@@ -246,13 +246,20 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         println!("Public address: {public}");
     }
     println!("Data directory: {}", data_dir.display());
-    if let Some(code) = pairing_code {
-        println!("Enter this code with a new password at the first sign-in.");
-        println!("Pairing code: {code}");
-    }
+    // The code rides in the fragment, which the browser never sends to the server.
+    let open_url = match &pairing_code {
+        Some(code) => {
+            let base = args.public_url.as_ref().map_or(url.clone(), Url::to_string);
+            let link = format!("{}/#code={code}", base.trim_end_matches('/'));
+            println!("Open this link to set your password: {link}");
+            println!("Pairing code: {code}");
+            link
+        }
+        None => url.clone(),
+    };
 
     if should_open_browser(&args, launched_bare) {
-        open_browser(&url);
+        open_browser(&open_url);
     }
 
     axum::serve(listener, app)

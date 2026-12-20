@@ -3,6 +3,7 @@ mod context;
 pub mod credentials;
 mod error;
 pub mod files;
+mod folders;
 mod health;
 mod helpers;
 pub mod oauth;
@@ -85,6 +86,7 @@ fn is_dir_writable(dir: &Path) -> bool {
 pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
         .route("/api/v1/health", get(health::health_handler))
+        .route("/api/v1/folders", get(folders::list_folders_handler))
         .route(
             "/api/v1/spaces",
             get(threads::list_spaces_handler).post(spaces::create_or_open_space_handler),
@@ -164,6 +166,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/credentials/providers/{id}",
             delete(credentials::delete_provider_account_handler),
+        )
+        .route(
+            "/api/v1/credentials/providers/{id}/check",
+            post(credentials::check_provider_account_handler),
         )
         .route(
             "/api/v1/credentials/oauth/start",

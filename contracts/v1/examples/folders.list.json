@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "path": "/Users/ana",
+  "parent": "/Users",
+  "folders": [
+    { "name": "code", "path": "/Users/ana/code" },
+    { "name": "Polvo", "path": "/Users/ana/Polvo" }
+  ]
+}

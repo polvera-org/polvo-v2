@@ -5,6 +5,7 @@ import { PlanAttachments } from '../plans/PlanAttachments'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
+import { Button } from '../../ui/Button'
 
 export function ChatPaneScroll({
   agent,
@@ -15,6 +16,7 @@ export function ChatPaneScroll({
   activeRunId,
   previewPlan,
   scroll,
+  suggest,
 }: {
   agent: Agent
   space: SpaceInfo
@@ -24,7 +26,10 @@ export function ChatPaneScroll({
   activeRunId: string | null | undefined
   previewPlan: (path: string) => void
   scroll: RefObject<HTMLDivElement | null>
+  suggest: (prompt: string) => void
 }) {
+  // The projects the agent sees in a run, as the context line names them.
+  const prompt = firstPrompt(state.contextSummary?.projects[0])
   const proposalCount = useVisibleProposalCount(agent.id, thread.id)
   const empty = !state.messages.length && !activeRunId
   return (
@@ -33,8 +38,11 @@ export function ChatPaneScroll({
       {empty && !proposalCount ? (
         <>
           <div className="pv-content-empty">
-            <strong>Connected to {space.name}</strong>
-            <span>Send a message to start a live run on {thread.title}.</span>
+            <strong>Ask {agent.name} anything about {space.name}</strong>
+            <span>Or start with this:</span>
+            <Button className="pv-suggestion" onClick={() => suggest(prompt)}>
+              {prompt}
+            </Button>
           </div>
           <PlanAttachments threadId={thread.id} preview={previewPlan} />
         </>
@@ -54,4 +62,11 @@ export function ChatPaneScroll({
       )}
     </div>
   )
+}
+
+/** A first message that shows what an agent can do with what this space already has. */
+function firstPrompt(project?: string) {
+  return project
+    ? `Read the ${project} project and tell me how it is built and what you could help with.`
+    : 'Tell me what you can do in this space, and suggest a first thing to work on together.'
 }

@@ -23,12 +23,14 @@ export function useCredentials(spaceId: string) {
   const [accounts, setAccounts] = useState<ProviderAccountInfo[]>([])
   const [services, setServices] = useState<Service[]>([])
   const [status, setStatus] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
       const [provider, service] = await Promise.all([listProviderAccounts(), listServiceCredentials(spaceId)])
       setAccounts(provider.accounts)
       setServices(service.credentials.map(serviceFromCredential))
+      setLoaded(true)
       window.dispatchEvent(new Event(ACCOUNTS_CHANGED))
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Failed to load credentials')
@@ -54,6 +56,8 @@ export function useCredentials(spaceId: string) {
 
   return {
     accounts,
+    /** The first list arrived, so an empty `accounts` means none. */
+    loaded,
     services,
     status,
     refresh,

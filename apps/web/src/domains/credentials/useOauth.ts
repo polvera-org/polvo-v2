@@ -7,6 +7,8 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string>()
+  // Whether the owner opened the sign-in link of this session.
+  const [opened, setOpened] = useState(false)
 
   useEffect(() => {
     if (!session || session.status !== 'pending') {
@@ -25,6 +27,7 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
   }, [session, confirming])
 
   const start = async () => {
+    setOpened(false)
     setBusy(true)
     setConfirming(false)
     setError(undefined)
@@ -44,9 +47,13 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
     }
   }
 
+  const waiting = session?.status === 'pending' && session.step === 'waiting'
+  const canSubmit = waiting && !!session?.needs_code && !!code.trim() && !busy && !confirming
+
   const submit = async () => {
-    if (!session || !code.trim()) return
+    if (!session || !canSubmit) return
     setBusy(true)
+    setConfirming(true)
     setError(undefined)
     try {
       const res = await submitOAuthCode(session.id, code)
@@ -60,5 +67,5 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
     }
   }
 
-  return { session, code, setCode, busy, confirming, error, start, submit }
+  return { session, code, setCode, busy, confirming, error, opened, open: () => setOpened(true), canSubmit, start, submit }
 }

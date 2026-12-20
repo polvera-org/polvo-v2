@@ -21,8 +21,6 @@ export function SpaceApp({
   rename,
   theme,
   changeTheme,
-  initialPage = 'Workspace',
-  initialSection = 'Space',
 }: {
   accounts: Account[]
   spaces: Space[]
@@ -31,8 +29,6 @@ export function SpaceApp({
   rename: (name: string) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
-  initialPage?: Page
-  initialSection?: Section
 }) {
   const backend = useContext(BackendContext)
   const space = useSpace(current)
@@ -46,17 +42,14 @@ export function SpaceApp({
   })
   const name = spaces.find((s) => s.id === current)!.name
 
-  const [page, setPage] = useState(initialPage)
-  const [section, setSection] = useState(initialSection)
+  const [page, setPage] = useState<Page>('Workspace')
+  const [section, setSection] = useState<Section>('Space')
   // An empty or removed ID selects the main agent.
   const [settingsAgent, setSettingsAgent] = useState('')
   const [modal, setModal] = useState<Modal>(null)
   const [focus, setFocus] = useState<Item | null>(null)
   const [request, setRequest] = useState<WorkspaceRequest | null>(null)
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
   useEffect(() => {
     document.title = `${page} · ${name} · Polvo`
   }, [page, name])
@@ -84,7 +77,16 @@ export function SpaceApp({
 
   return (
     <ModelContext.Provider
-      value={{ accounts, defaultModel: resolveDefaultModel(space.defaultModel, accounts) }}
+      value={{
+        accounts,
+        defaultModel: resolveDefaultModel(space.defaultModel, accounts),
+        // A key in the environment also counts, and health reports it.
+        noModel: !accounts.length && backend.health?.prerequisites.provider_key.status !== 'ok',
+        connect: () => {
+          setSection('Credentials')
+          go('Settings')
+        },
+      }}
     >
       <div className="app">
         <AppDock page={page} go={go} />

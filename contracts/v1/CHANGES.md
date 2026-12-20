@@ -23,6 +23,7 @@
 
 - `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`). A folder inside an attached project is refused.
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
+- A project in the space detail has `path`, its folder on this machine, unless it is unbound.
 - `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
 - `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
 - A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
@@ -44,9 +45,16 @@
 - `GET /api/v1/credentials/providers` / `POST /api/v1/credentials/providers` / `DELETE /api/v1/credentials/providers/{id}` — manage encrypted reusable AI provider accounts (raw secret values are NEVER returned to React).
 - `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space service credentials. The turns of an assigned agent get each one as the environment variable in `variable`; a running turn keeps it until it ends. A name is refused with `variable_in_use` if Polvo or another credential of the space uses its variable.
 - `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); `provider_host` must be a host without a path. A running turn keeps the token until it ends.
+- `POST /api/v1/credentials/oauth/start` answers at once with a session (`oauth.session.json`); `GET /api/v1/credentials/oauth/{id}` follows it. While `status` is `pending`, `step` says what it does: `installing` (Claude Code and Antigravity, the first time only, up to 10 minutes), `starting` (getting the sign-in page, up to 2 minutes) or `waiting` (the page is in `url`; the owner has 15 minutes to sign in). A failed session has a non-empty `error`.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
 
 ## Agent file results
 
 - Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent after the turn and before `run.finished`, if the agent changed its own files. A run that tries again with another model can send one per attempt. After a crash it arrives at the next start, later than `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`.
 - Snapshot field `file_syncs`: a list of `{run_id, agent_id, items}`, the same data as the events of the thread's runs.
+
+## First run
+
+- The first-run link is `<address>/#code=<pairing code>`. The server prints it, and opens it in the browser when it opens one; the installer prints it too. The code stays after `#`, so the browser never sends it to the server or keeps it in a log. The page reads it, removes it from the address and history, and sends it to `POST /api/v1/auth/setup`. The code also stays in the file `pairing-code` of the data folder until a password is set.
+- `GET /api/v1/folders?path=` lists the folders in an absolute `path`, or in the home folder of the server without one, for the folder picker. It answers `{v, path, parent?, folders: [{name, path}]}`, sorted by name. Files and folders whose name starts with `.` are left out. A path that does not exist lists its nearest existing parent, and `path` says which folder was listed. A relative path is refused with `400 invalid_path`. It needs the login.
+- `POST /api/v1/credentials/providers/{id}/check` with `{model?}` sends one short request with the account and answers `204` when it works. An API account needs `model`; a Claude Code or Antigravity login passes without a request. It refuses with `400 provider_check_failed` and the provider's error, and `404 not_found` for an unknown id. With `--runtime scripted` it answers `204` without a request.

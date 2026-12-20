@@ -23,6 +23,13 @@ pub struct ProviderAccountSecret {
     pub encrypted_secret: String,
 }
 
+/// The model that `POST /api/v1/credentials/providers/{id}/check` asks.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CheckProviderAccountRequest {
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpsertProviderAccountRequest {
     pub provider: String,

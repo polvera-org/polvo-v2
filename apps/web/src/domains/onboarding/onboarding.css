@@ -1,0 +1,115 @@
+/* The sign-in screen and the first-run steps: one column, the question big, the form under it. */
+.welcome {
+  height: 100dvh;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+}
+.welcome-column {
+  width: min(560px, 100%);
+  margin: auto;
+  padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.welcome-column > header h1 {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.welcome-column > header p {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.welcome-column .field small,
+.welcome-note {
+  font-size: 12.5px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.welcome-column .field code,
+.welcome-note code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* Continue stays in sight on a long step and a small window. */
+.welcome-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.welcome-actions .spacer {
+  flex: 1;
+}
+@media (max-width: 520px) {
+  .welcome-column {
+    padding: 28px 16px;
+  }
+  .welcome-column > header h1 {
+    font-size: 25px;
+  }
+}
+
+/* New or existing: two cards, one chosen. The chosen look wins over hover. */
+.choice-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.choice {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.choice small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.choice:hover:not([aria-pressed='true']) {
+  background: var(--soft);
+}
+.choice[aria-pressed='true'] {
+  border-color: var(--sky);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--sky);
+}
+/* The subtle grey is under AA on the dark tint. */
+.choice[aria-pressed='true'] small {
+  color: var(--polvo-text-muted);
+}
+@media (max-width: 420px) {
+  .choice-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+.welcome-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.welcome-check[data-state='ok'] svg {
+  color: #22b56b;
+}
+.welcome-check[data-state='failed'] svg {
+  color: var(--polvo-danger);
+}

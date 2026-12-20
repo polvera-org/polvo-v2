@@ -111,14 +111,12 @@ test.describe.serial('Live SubQ + Docker vertical slice (POLVO_LIVE=1)', () => {
       await route.continue()
     })
 
-    await page.goto(LIVE_ORIGIN)
-
-    // The first sign-in: the pairing code and a new password
-    const codeInput = page.getByLabel(/pairing code/i)
-    await expect(codeInput).toBeVisible({ timeout: 10_000 })
-    await codeInput.fill(pairingCode)
-    await page.getByLabel('New password').fill('correct horse')
-    await page.getByRole('button', { name: 'Set password and sign in' }).click()
+    // The first sign-in: the link carries the pairing code, so only a new password is asked
+    await page.goto(`${LIVE_ORIGIN}/#code=${pairingCode}`)
+    const password = page.getByLabel('New password')
+    await expect(password).toBeVisible({ timeout: 10_000 })
+    await password.fill('correct horse')
+    await page.getByRole('button', { name: 'Set password' }).click()
 
     // Live chat composer appears
     const composer = page.locator('textarea').first()
