@@ -197,22 +197,22 @@ Two statics stay: the lock per space folder and the lock per git repo. They are 
 
 **Accept:** `AppState` is built in one place, and no test file has its own copy. The migration test and the ignored live tests keep their own setup.
 
-### Step 5 · Types for ids and states (F6) — M/L
+### Step 5 · Types for ids and states (F6) — M/L — done
 
-- [ ] Enums for run, plan, step and attempt states, with one conversion to and from text in storage. The wire format does not change.
+- [x] Enums for run, plan, step and attempt states, with one conversion to and from text in storage. The wire format does not change.
 
-- [ ] One type per id: `SpaceId`, `ThreadId`, `RunId`, `AgentId`, `PlanRunId`, `NodeId`, `AttemptId`, `ProposalId`, `RequestId`. The compiler then rejects swapped ids, which matters most when agents write the code.
-- [ ] Define them all with one small macro in `types/`. JSON and database values stay plain text, so no API change and no migration.
-- [ ] Turn text into an id once, where it enters: HTTP, the database, agent.yaml and tool input. Pass the type from there on.
+- [x] One type per id: `SpaceId`, `ThreadId`, `RunId`, `AgentId`, `PlanRunId`, `NodeId`, `AttemptId`, `ProposalId`, `RequestId`. The compiler then rejects swapped ids, which matters most when agents write the code.
+- [x] Define them all with one small macro in `types/`. JSON and database values stay plain text, so no API change and no migration.
+- [x] Turn text into an id once, where it enters: HTTP, the database, agent.yaml and tool input. Pass the type from there on.
 
 The diff is wide but adds few lines. Do it as its own commits, with no other change mixed in.
 
 **Accept:** no function takes one of these ids as `&str` or `String`, and state names appear as text only in the enums and in SQL. The contract examples pass unchanged.
 
-### Step 6 · Plan rules out of the SQL (F5, F12) — M
+### Step 6 · Plan rules out of the SQL (F5, F12) — M — done
 
-- [ ] Plain functions decide which steps are ready, when to retry, what a cancel stops and whether a revision is valid. Storage loads, calls them and writes, in one transaction.
-- [ ] Unit tests for those functions. The existing integration tests pass unchanged.
+- [x] Plain functions decide which steps are ready, when to retry, what a cancel stops and whether a revision is valid. Storage loads, calls them and writes, in one transaction.
+- [x] Unit tests for those functions. The existing integration tests pass unchanged.
 
 **Accept:** no retry or readiness rule lives in `storage/sqlite/plans_*.rs`.
 
@@ -245,10 +245,10 @@ Database writes stay where they are: sending a message takes 0.3 ms. Git, file a
 - [x] Delete the mock credential form. The agent editor saves credentials to the server.
 - [x] Enforce the project rule: `ui/controls.test.ts` fails on a raw `<button>`, `<input>`, `<textarea>`, `<select>` or `<label>` outside `ui/`. It runs in `test:unit`, so `check.sh` needs no change. Scrollbars need no check: `shell.css` styles every scroll area, and this repo has no `custom-scrollbar` class.
 
-### Step 11 · Docs hygiene (F14) — S
+### Step 11 · Docs hygiene (F14) — S — done
 
 - [x] Move `docs/plans/initial-plan*.md`, `implementation-handoff.md`, and `docs/evidence/phase-*` to `docs/archive/initial-build/` with a README stating "historical; not the runbook". This is the one place phase numbers may remain (guardrail allow-list in 1d).
-- [ ] Add `docs/architecture.md`: the diagram and context table from §1, the dependency rule, "where does X go" examples, how to add an endpoint/migration/test. Link from `docs/README.md` and the root `README.md`.
+- [x] Add `docs/architecture.md`: the diagram and context table from §1, the dependency rule, "where does X go" examples, how to add an endpoint/migration/test. Link from `docs/README.md` and the root `README.md`.
 - [x] Migration policy in `docs/dev/local.md`: name by *what changes*, never edit applied files, new file per change, never reference plan/phase/ticket.
 - [x] Remove the stale statement in the handoff ("no Rust service"); archived docs get a banner linking to current docs.
 
