@@ -46,7 +46,7 @@ A module uses only the modules after it in this list:
 
 ## The sandbox of a turn
 
-`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host.
+`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host. A project has its real path there.
 
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 

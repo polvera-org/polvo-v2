@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::runtime::crab::check_project_folder;
 use crate::spaces::git::{
     ProjectRepoKind, checkpoint_space, detect_repo_kind, initialize_ordinary_folder_history,
     read_git_history,
@@ -24,6 +25,8 @@ pub async fn attach_project_handler(
 ) -> ApiResult<SpaceDetailResponse> {
     blocking(move || {
         let probe = detect_repo_kind(Path::new(&req.local_path))
+            .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
+        check_project_folder(&state.data_dir, &probe.canonical_path)
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
         // Agents can write everything in a project, and Polvo trusts the Git config of a space.
         let spaces = state.storage.list_spaces().map_err(ApiError::internal)?;

@@ -6,13 +6,23 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sandcrab_sdk::MountMode;
+use anyhow::{Context, Result};
+use sandcrab_sdk::{HostMount, MountMode, MountPolicy, MountRoot};
 use tracing::warn;
 
 use crate::types::{ServiceCredentialSecret, SpaceId, variable_name};
 use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
 pub(super) const GUEST_HOME: &str = "/home/sandcrab";
+/// The folders that Polvo mounts in a sandbox besides the projects.
+const GUEST_FOLDERS: [&str; 6] = [
+    GUEST_HOME,
+    GUEST_TOOLS,
+    "/workspace/wiki",
+    "/workspace/self",
+    "/opt/polvo",
+    "/auth",
+];
 const IMAGE_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 #[derive(Debug, Clone)]
@@ -143,6 +153,31 @@ impl TurnEnvironment {
         ));
         self.variables.insert(name, secret);
     }
+}
+
+/// Fails if a sandbox cannot or must not have `folder` at its real path. Sandcrab decides, so that
+/// a turn never fails on a folder that this accepts.
+pub fn check_project_folder(data_dir: &Path, folder: &Path) -> Result<()> {
+    let root = MountRoot {
+        path: folder.to_path_buf(),
+        max_mode: MountMode::ReadWrite,
+    };
+    let mount = HostMount {
+        guest_path: Some(folder.to_path_buf()),
+        ..HostMount::new(folder, MountMode::ReadWrite)
+    };
+    data_dir
+        .canonicalize()
+        .map_err(Into::into)
+        .and_then(|data_dir| MountPolicy::new(vec![root], vec![data_dir]))
+        .and_then(|policy| policy.resolve(&[mount], &GUEST_FOLDERS.map(Path::new)))
+        .with_context(|| {
+            format!(
+                "Agents cannot work in {}. The folder holds Polvo's data, is inside it, or has the path of a folder that the sandbox needs",
+                folder.display()
+            )
+        })?;
+    Ok(())
 }
 
 /// Names that Polvo sets for some turn. A service credential cannot use them.

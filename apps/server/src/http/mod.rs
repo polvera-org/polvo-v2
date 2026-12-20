@@ -17,7 +17,7 @@ pub mod usage;
 pub mod wiki;
 pub mod wiki_rename;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
@@ -44,6 +44,7 @@ pub struct AppState {
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
     pub oauth: OAuthHub,
+    pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
 }
@@ -69,7 +70,8 @@ impl AppState {
             wiki_index: services.wiki_index,
             secrets: services.secrets,
             data_dir_writable: is_dir_writable(&services.data_dir),
-            oauth: OAuthHub::new(services.data_dir),
+            oauth: OAuthHub::new(services.data_dir.clone()),
+            data_dir: services.data_dir,
             runtime_mode: runtime_mode.to_string(),
         }
     }

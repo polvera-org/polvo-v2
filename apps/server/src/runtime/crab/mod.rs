@@ -32,7 +32,7 @@ use crate::vendor::{SANDBOX_TEMPLATE, ensure_gh};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub(crate) use cancel::{Cancels, cancelled};
-pub use environment::{MountEntry, TurnEnvironment, is_reserved_variable};
+pub use environment::{MountEntry, TurnEnvironment, check_project_folder, is_reserved_variable};
 pub use prompt::compose_space_system_prompt;
 pub use sandbox::{
     SpaceSandboxSpawner, detect_crabd_path, detect_sandcrab_template_dirs, path_is_file,
