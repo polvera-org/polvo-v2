@@ -190,12 +190,12 @@ Two statics stay: the lock per space folder and the lock per git repo. They are 
 
 **Accept:** no cycles and no process globals; two servers can run in one test process.
 
-### Step 4 · One place that builds the app (F9) — M
+### Step 4 · One place that builds the app (F9) — M — done
 
-- [ ] One function builds `AppState`, used by `main.rs` and by tests. Configuration is read once, there.
-- [ ] One shared test fixture in `tests/support/` replaces the hand-built ones.
+- [x] One function builds `AppState`, used by `main.rs` and by tests. `main.rs` reads the model settings once. Left out: provider keys, sandbox paths, `POLVO_ACP_COMMAND` and `POLVO_WIKI_QMD` are still read where they are used.
+- [x] One shared test fixture in `tests/support/` replaces the hand-built ones.
 
-**Accept:** `AppState` is built in one place, and no test file has its own copy.
+**Accept:** `AppState` is built in one place, and no test file has its own copy. The migration test and the ignored live tests keep their own setup.
 
 ### Step 5 · Types for ids and states (F6) — M/L
 
@@ -216,17 +216,27 @@ The diff is wide but adds few lines. Do it as its own commits, with no other cha
 
 **Accept:** no retry or readiness rule lives in `storage/sqlite/plans_*.rs`.
 
-### Step 7 · Thin HTTP handlers (F7, F8) — M
+### Step 7 · Thin HTTP handlers (F7, F8) — M — done
 
-- [ ] Check the login and load the space in one place, instead of in every handler.
-- [ ] One error type that turns into a response.
+- [x] Check the login and load the space in one place, instead of in every handler. The login check now comes before the body is read: a bad body without a login gives 401, not 422.
+- [x] One error type that turns into a response.
 - [x] A test checks `contracts/v1/examples` against the TypeScript types. No code generation.
 
 **Accept:** no handler checks the login itself or builds an error envelope by hand.
 
-### Step 9 · SQLite on async threads (F10) — S
+### Step 9 · SQLite on async threads (F10) — S — done
 
-- [ ] Measure first. If a normal write delays other requests noticeably, move the slow calls to `spawn_blocking`. Git checkpoints that wait for a lock do block for up to 0.8 s each: move those.
+- [x] Measure first. If a normal write delays other requests noticeably, move the slow calls to `spawn_blocking`. Git checkpoints that wait for a lock do block for up to 0.8 s each: move those.
+
+Database writes stay where they are: sending a message takes 0.3 ms. Git, file and health checks moved. Time of `GET /spaces` while other requests run (debug build, p95 / max):
+
+| Load | Before | After |
+|---|---|---|
+| none | 1.6 / 3.6 ms | 1.6 / 4.2 ms |
+| 8 chats sending | 12.9 / 20.4 ms | 13.8 / 23.8 ms |
+| 8 file saves | 66.9 / 69.8 ms | 0.5 / 2.0 ms |
+| 8 file saves, git lock held | 767.3 / 767.3 ms | 0.5 / 2.5 ms |
+| 8 health checks | 394.6 / 413.9 ms | 42.7 / 131.4 ms |
 
 ### Step 10 · Web structure (F13) — M
 
