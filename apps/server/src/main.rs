@@ -10,12 +10,13 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::proposals::save_leftover_copies;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
 };
 use polvo::storage::Storage;
 use polvo::wiki::WikiIndexManager;
-use sandcrab_sdk::{MountMode, MountRoot};
+use sandcrab_sdk::{MountMode, MountRoot, ReapScope};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -144,6 +145,12 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     let db_path = data_dir.join("polvo.sqlite3");
     let storage = Storage::open(&db_path)?;
 
+    // Before anything touches the turns of the last process: if it still runs, this fails here.
+    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
+    let listener = TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("failed to bind {addr}"))?;
+
     let interrupted = storage.mark_interrupted_on_startup()?;
     if !interrupted.is_empty() {
         info!(
@@ -256,7 +263,14 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
                     data_dir: data_dir.clone(),
                     tools_bridge: tools_bridge.clone(),
                 });
-            if live.sandcrab().is_some() {
+            if let Some(sandcrab) = live.sandcrab() {
+                // An agent whose sandbox outlived the last process could still write its files.
+                match sandcrab.reap_orphans(ReapScope::Owned).await {
+                    Ok(_) => save_leftover_copies(&storage, &workcopies_dir)?,
+                    Err(err) => {
+                        warn!(error = %err, "agent files left by a crash are saved at the next start, when Docker is available")
+                    }
+                }
                 info!(model = %live.model(), template = %live.template(), "live Sandcrab runtime ready");
             } else {
                 info!(model = %live.model(), template = %live.template(), "live runtime started without Sandcrab");
@@ -289,11 +303,6 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     };
 
     let app = build_router(state);
-    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
-    let listener = TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("failed to bind {addr}"))?;
-
     let url = format!("http://{addr}");
     println!("Polvo server listening on {url}");
     println!("Data directory: {}", data_dir.display());
