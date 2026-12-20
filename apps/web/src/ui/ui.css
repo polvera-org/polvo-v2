@@ -60,7 +60,7 @@ button[draggable='true']:active {
   background: var(--soft);
 }
 .danger {
-  color: #d34a47;
+  color: var(--polvo-danger);
 }
 .link {
   color: var(--accent);

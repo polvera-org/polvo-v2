@@ -233,7 +233,7 @@ The diff is wide but adds few lines. Do it as its own commits, with no other cha
 - [x] Group the code by feature and fold back the files that were split only for size. `SpaceApp` passes each part its own state, not one object with everything. Styles sit with their feature.
 - [x] Limit each file to 800 lines, with no limit per function. No check on imports between domains: chat shows plans, wiki links and proposals, so those imports are intended.
 - [x] Delete the mock credential form. The agent editor saves credentials to the server.
-- [ ] Enforce the project rule (never raw `<select>`/default scrollbars): add a lint/grep check to `check.sh` for `<select`, `overflow:` without `custom-scrollbar`.
+- [x] Enforce the project rule: `ui/controls.test.ts` fails on a raw `<button>`, `<input>`, `<textarea>`, `<select>` or `<label>` outside `ui/`. It runs in `test:unit`, so `check.sh` needs no change. Scrollbars need no check: `shell.css` styles every scroll area, and this repo has no `custom-scrollbar` class.
 
 ### Step 11 · Docs hygiene (F14) — S
 
