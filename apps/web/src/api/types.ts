@@ -1,3 +1,5 @@
+import type { FileSyncRecord } from './fileSyncTypes'
+
 export const API_VERSION = 1
 
 export type RetryPolicy = 'safe' | 'after_change' | 'never'
@@ -145,6 +147,7 @@ export interface ThreadSnapshot {
   messages: MessageRecord[]
   runs: RunRecord[]
   tools: ToolRecord[]
+  file_syncs?: FileSyncRecord[]
   context_summary?: ContextSummary
 }
 
@@ -246,6 +249,7 @@ export type EventKind =
   | 'run.finished'
   | 'tool.started'
   | 'tool.finished'
+  | 'agent_files.synced'
   | 'stream.reset'
   | string
 
@@ -420,42 +424,6 @@ export interface RevisionConflictResult {
 export type SaveFileOutcome =
   | ({ conflict: false } & FileSaveResponse)
   | RevisionConflictResult
-
-export interface WikiSearchHit {
-  path: string
-  title: string
-  heading?: string
-  score: number
-  snippet: string
-}
-
-export interface WikiSearchResponse {
-  v: number
-  space_id: string
-  query: string
-  backend: string
-  status: string
-  hits: WikiSearchHit[]
-}
-
-export interface WikiLinkItem {
-  source_path: string
-  raw_target: string
-  resolved_path?: string
-  status: string
-  display_text: string
-  heading?: string
-}
-
-export interface WikiLinksResponse {
-  v: number
-  space_id: string
-  path: string
-  outgoing: WikiLinkItem[]
-  backlinks: WikiLinkItem[]
-  unresolved: WikiLinkItem[]
-  related: string[]
-}
 
 // ---------------------------------------------------------------------------
 // Phase 4 API types: Provider accounts, service credentials, Git auth, usage

@@ -28,9 +28,8 @@ import {
   type ThreadInfo,
   type ThreadSnapshot,
   type WikiIndexSummary,
-  type WikiLinksResponse,
-  type WikiSearchResponse,
 } from './types'
+import type { WikiLinksResponse, WikiSearchResponse } from './wikiTypes'
 
 export function generateRequestId(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {

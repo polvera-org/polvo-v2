@@ -1,4 +1,5 @@
 import type { MappedApiError } from './errors'
+import type { FileSyncRecord } from './fileSyncTypes'
 import { applyThreadEventKind } from './reducer-thread-events'
 import type {
   EventEnvelope,
@@ -20,6 +21,7 @@ export interface ThreadState {
   messages: MessageRecord[]
   runs: RunRecord[]
   tools: ToolRecord[]
+  fileSyncs: FileSyncRecord[]
   contextSummary: ThreadSnapshot['context_summary']
   draft: string
   status: ConnectionStatus
@@ -47,6 +49,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     messages: [],
     runs: [],
     tools: [],
+    fileSyncs: [],
     contextSummary: undefined,
     draft: '',
     status: 'idle',
@@ -124,6 +127,7 @@ export function threadReducer(
         messages: snapshot.messages,
         runs: snapshot.runs,
         tools: snapshot.tools,
+        fileSyncs: snapshot.file_syncs ?? [],
         contextSummary: snapshot.context_summary,
         // Explicitly preserve the unsent draft across snapshot refetches / stream resets.
         draft: state.draft,
