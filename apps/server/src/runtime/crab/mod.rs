@@ -372,17 +372,12 @@ impl CrabRuntime {
             .map_err(|e| anyhow::anyhow!("failed to build Sandcrab agent: {e}"))?;
 
         let ctx = session::TurnExecutionContext {
-            space_id: req.space_id.clone(),
-            agent_id: req.agent_id.clone(),
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
+            turn: req.clone(),
             provider,
             account_alias,
             served_model: prepared.chosen_model,
             space_root: prepared.space_root,
-            wiki_index: self.services.as_ref().map(|s| s.wiki_index.clone()),
-            storage: self.services.as_ref().map(|s| s.storage.clone()),
-            plans: req.plans.clone(),
+            services: self.services.clone(),
         };
 
         Ok((agent, ctx))

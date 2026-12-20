@@ -5,30 +5,23 @@ use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
 use tracing::{info, warn};
 
-use crate::runtime::RuntimeEvent;
-use crate::runtime::plan_tools::PlanCaller;
-use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
+use crate::runtime::crab::CrabRuntimeServices;
+use crate::runtime::tools::execute_turn_tool;
 use crate::runtime::turn_output::{TurnOutput, summarize_tool_input};
-use crate::storage::Storage;
-use crate::types::{AgentId, RunError, RunId, RunOutcome, SpaceId, ThreadId};
-use crate::wiki::WikiIndexManager;
+use crate::runtime::{RuntimeEvent, TurnRequest};
+use crate::types::{RunError, RunOutcome};
 
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
 pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct TurnExecutionContext {
-    pub space_id: SpaceId,
-    pub agent_id: AgentId,
-    pub thread_id: ThreadId,
-    pub run_id: RunId,
+    pub turn: TurnRequest,
     pub provider: String,
     pub account_alias: String,
     pub served_model: String,
     pub space_root: Option<PathBuf>,
-    pub wiki_index: Option<WikiIndexManager>,
-    pub storage: Option<Storage>,
-    pub plans: Option<PlanCaller>,
+    pub services: Option<CrabRuntimeServices>,
 }
 
 /// How a turn ended, and whether its sandbox is known to have stopped.
@@ -110,7 +103,7 @@ async fn handle_event(
     match kind {
         EventKind::SandboxReady { info } => {
             info!(
-                run_id = %ctx.run_id,
+                run_id = %ctx.turn.run_id,
                 sandbox_id = %info.id,
                 backend = %info.backend,
                 template = %info.template,
@@ -119,7 +112,7 @@ async fn handle_event(
             );
         }
         EventKind::SandboxFailed { message } => {
-            warn!(run_id = %ctx.run_id, error = %message, "sandbox failed");
+            warn!(run_id = %ctx.turn.run_id, error = %message, "sandbox failed");
             state.last_error = Some(message);
         }
         EventKind::TextDelta { text } => state.output.text(text).await,
@@ -137,7 +130,7 @@ async fn handle_event(
             if outcome.is_error
                 && let Some(err_msg) = detect_sandbox_transport_loss(&outcome.output)
             {
-                warn!(run_id = %ctx.run_id, error = %err_msg, "sandbox transport lost during tool call");
+                warn!(run_id = %ctx.turn.run_id, error = %err_msg, "sandbox transport lost during tool call");
                 state.sandbox_transport_lost = Some(err_msg);
             }
             state
@@ -147,7 +140,7 @@ async fn handle_event(
         }
         EventKind::Usage { usage, .. } => state.output.usage(&ctx.served_model, &usage).await,
         EventKind::Error { message } => {
-            warn!(run_id = %ctx.run_id, error = %message, "engine error");
+            warn!(run_id = %ctx.turn.run_id, error = %message, "engine error");
             state.last_error = Some(message);
         }
         EventKind::TurnFinished { outcome, usage, .. } => {
@@ -177,26 +170,14 @@ async fn handle_event(
 }
 
 fn run_caller_tool(ctx: &TurnExecutionContext, name: &str, input: &Value) -> (Value, bool) {
-    let (Some(space_root), Some(wiki_index)) = (&ctx.space_root, &ctx.wiki_index) else {
+    let (Some(space_root), Some(svc)) = (&ctx.space_root, &ctx.services) else {
         return (
             json!({ "ok": false, "output": "Scoped workspace tools require a Git space." }),
             true,
         );
     };
-    let res = execute_scoped_tool_with(
-        &ctx.space_id,
-        space_root,
-        &ctx.agent_id,
-        wiki_index,
-        name,
-        input,
-        ScopedToolExtras {
-            storage: ctx.storage.as_ref(),
-            thread_id: Some(&ctx.thread_id),
-            run_id: Some(&ctx.run_id),
-            plans: ctx.plans.as_ref(),
-        },
-    );
+    let (storage, wiki_index) = (&svc.storage, &svc.wiki_index);
+    let res = execute_turn_tool(&ctx.turn, space_root, storage, wiki_index, name, input);
     (res.output, res.is_error)
 }
 

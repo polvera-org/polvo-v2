@@ -16,7 +16,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::runtime::TurnRequest;
-use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
+use crate::runtime::tools::{execute_turn_tool, tool_definitions};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
 use crate::types::RunId;
@@ -116,19 +116,13 @@ async fn call_tool(
     };
     // A tool may commit to the space repo.
     let outcome = tokio::task::spawn_blocking(move || {
-        execute_scoped_tool_with(
-            &grant.turn.space_id,
+        execute_turn_tool(
+            &grant.turn,
             &grant.space_root,
-            &grant.turn.agent_id,
+            &bridge.storage,
             &bridge.wiki_index,
             &body.name,
             &body.arguments,
-            ScopedToolExtras {
-                storage: Some(&bridge.storage),
-                thread_id: Some(&grant.turn.thread_id),
-                run_id: Some(&grant.turn.run_id),
-                plans: grant.turn.plans.as_ref(),
-            },
         )
     })
     .await;
