@@ -10,8 +10,10 @@ pub fn merge_unambiguous(base: &str, current: &str, proposed: &str) -> Option<St
     if proposed == base {
         return Some(current.to_string());
     }
+    if !current.starts_with(base) {
+        return None;
+    }
     let prop_suf = proposed.strip_prefix(base)?;
-    current.strip_prefix(base)?;
     // Two independent appends: keep current then proposed suffix.
     let mut out = current.to_string();
     if !out.ends_with('\n') && !prop_suf.starts_with('\n') {
