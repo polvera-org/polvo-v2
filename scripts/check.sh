@@ -29,6 +29,16 @@ if grep -rn "polvo-bot" Cargo.toml package.json; then
 fi
 echo "OK: No polvo-bot references"
 
+echo "==> Checking names for build phases"
+PHASE_NAMES="$(git ls-files apps scripts contracts .github | grep -iE 'phase[ _-]?[0-9]' || true)"
+PHASE_LINES="$(git grep -nIiE 'phase[ _-]?[0-9]' -- apps scripts contracts .github || true)"
+if [[ -n "$PHASE_NAMES$PHASE_LINES" ]]; then
+  printf '%s\n%s\n' "$PHASE_NAMES" "$PHASE_LINES" >&2
+  echo "FAIL: name things after what they do, not after a build phase (docs/archive may keep them)" >&2
+  exit 1
+fi
+echo "OK: no build phase names"
+
 echo "==> Checking host-sandbox feature is absent from polvo"
 TREE_FEATURES="$(cargo tree -p polvo -e features)"
 if printf '%s\n' "$TREE_FEATURES" | grep -n "host-sandbox"; then
@@ -59,7 +69,7 @@ echo "==> Checking Rust formatting"
 cargo fmt --all -- --check
 
 echo "==> Running cargo clippy -p polvo --all-targets"
-cargo clippy -p polvo --all-targets
+cargo clippy -p polvo --all-targets -- -D warnings
 
 echo "==> Running cargo test -p polvo"
 cargo test -p polvo
@@ -75,7 +85,8 @@ npm run test:e2e
 
 echo ""
 echo "========================================"
-echo "PASS: Polvo v2 fixture gate"
+echo "PASS: Polvo v2 verification"
+  - no build phase names in apps, scripts, contracts, .github
 echo "  - no polvo-bot in Cargo.toml/package.json"
 echo "  - no host-sandbox feature in polvo"
 echo "  - no sandcrab-guest crate in polvo"
@@ -86,7 +97,7 @@ else
 fi
 echo "  - npm run build"
 echo "  - cargo fmt --all -- --check"
-echo "  - cargo clippy -p polvo --all-targets"
+echo "  - cargo clippy -p polvo --all-targets -- -D warnings"
 echo "  - cargo test -p polvo"
 echo "  - cargo build -p polvo"
 echo "  - npm run test:unit"
