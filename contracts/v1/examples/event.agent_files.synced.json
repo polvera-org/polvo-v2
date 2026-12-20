@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "cursor": 7,
+  "thread_id": "thread_demo_main",
+  "run_id": "run_01",
+  "kind": "agent_files.synced",
+  "data": {
+    "agent_id": "agent_demo_polvo",
+    "items": [
+      { "kind": "memory", "action": "saved", "path": "memory/clients.md" },
+      { "kind": "skill", "action": "added", "path": "skills/invoice-check" },
+      { "kind": "identity", "action": "proposed", "path": "SOUL.md" },
+      {
+        "kind": "skill",
+        "action": "not_saved",
+        "path": "skills/reports",
+        "reason": "Another skill already has this name.",
+        "draft": "agents/agent_demo_polvo/drafts/skills/reports"
+      }
+    ]
+  }
+}

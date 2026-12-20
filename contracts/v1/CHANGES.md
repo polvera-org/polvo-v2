@@ -32,3 +32,8 @@
 - `GET /api/v1/spaces/{space_id}/credentials/services` / `POST /api/v1/spaces/{space_id}/credentials/services` / `DELETE /api/v1/spaces/{space_id}/credentials/services/{id}` — manage per-space proxied service credentials; deleting immediately revokes active broker handles.
 - `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); delete revokes immediately.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
+
+## Agent file results
+
+- Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent once per run, after the turn and before `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`.
+- Snapshot field `file_syncs`: a list of `{run_id, agent_id, items}`, the same data as the events of the thread's runs.
