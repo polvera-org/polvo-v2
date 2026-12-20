@@ -338,3 +338,35 @@ fn launch_snapshot_reports_missing_bindings_and_allows_wiki_only() {
     assert!(snap.projects.is_empty());
     assert_eq!(snap.skills, ["starter"]);
 }
+
+#[test]
+fn a_file_that_is_not_text_is_never_saved_over() {
+    let tmp = TempDir::new().unwrap();
+    let space_dir = tmp.path().join("s");
+    bootstrap_space(&space_dir, "Files Test").unwrap();
+    let bindings: HashMap<String, PathBuf> = HashMap::new();
+
+    // Text up to the 8 KiB mark, then a character cut in half by a byte that is not UTF-8.
+    let mut cut = "a".repeat(9000).into_bytes();
+    cut.extend([0xC3, 0x28]);
+    let big = "a".repeat(3 * 1024 * 1024);
+    for (name, bytes) in [("cut.md", cut), ("big.md", big.into_bytes())] {
+        std::fs::write(space_dir.join("wiki").join(name), &bytes).unwrap();
+        let read = read_file(&"s1".into(), &space_dir, &bindings, "wiki", name).unwrap();
+        assert!(read.is_binary && read.text.is_none(), "{name}");
+        let saved = save_file(
+            &"s1".into(),
+            &space_dir,
+            &bindings,
+            "wiki",
+            name,
+            "",
+            Some(&read.revision),
+        );
+        assert!(matches!(saved, Err(SpaceFsError::NotText)), "{name}");
+        assert_eq!(
+            std::fs::read(space_dir.join("wiki").join(name)).unwrap(),
+            bytes
+        );
+    }
+}

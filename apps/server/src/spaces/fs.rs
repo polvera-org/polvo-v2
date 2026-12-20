@@ -24,6 +24,8 @@ pub enum SpaceFsError {
         current_text: Option<String>,
     },
     MainAgentProtected,
+    /// The file on disk is binary or too large to edit, so a text save would destroy it.
+    NotText,
     InvalidConfig(String),
     Io(std::io::Error),
 }
@@ -43,6 +45,7 @@ impl std::fmt::Display for SpaceFsError {
             Self::AlreadyExists => write!(f, "file already exists"),
             Self::RevisionConflict { .. } => write!(f, "file revision conflict"),
             Self::MainAgentProtected => write!(f, "cannot delete or invalidate the main agent"),
+            Self::NotText => write!(f, "file is binary or too large to edit"),
             Self::InvalidConfig(m) => write!(f, "invalid config: {m}"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
         }
@@ -147,8 +150,7 @@ pub fn resolve_confined_path(
 }
 
 fn is_probably_binary(bytes: &[u8]) -> bool {
-    let sample = &bytes[..bytes.len().min(8192)];
-    sample.contains(&0) || std::str::from_utf8(sample).is_err()
+    bytes.contains(&0) || std::str::from_utf8(bytes).is_err()
 }
 
 pub fn list_files(
@@ -279,19 +281,20 @@ pub fn save_file(
     let (_base, target) = resolve_confined_path(space_root, project_bindings, root, rel_path)?;
 
     if target.is_file() {
+        if std::fs::metadata(&target)?.len() > MAX_TEXT_FILE_BYTES {
+            return Err(SpaceFsError::NotText);
+        }
         let current_bytes = std::fs::read(&target)?;
+        if is_probably_binary(&current_bytes) {
+            return Err(SpaceFsError::NotText);
+        }
         let current_rev = sha256_hex(&current_bytes);
         if let Some(expected) = expected_revision
             && expected != current_rev
         {
-            let current_text = if is_probably_binary(&current_bytes) {
-                None
-            } else {
-                Some(String::from_utf8_lossy(&current_bytes).to_string())
-            };
             return Err(SpaceFsError::RevisionConflict {
                 current_revision: current_rev,
-                current_text,
+                current_text: Some(String::from_utf8_lossy(&current_bytes).to_string()),
             });
         }
     } else if let Some(expected) = expected_revision
