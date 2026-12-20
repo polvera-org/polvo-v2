@@ -163,8 +163,8 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 - [x] Review each `#[test]` name while renaming: it should read as a sentence of behaviour (most already do).
 
 **1c. Web e2e + comments.**
-- [ ] `phase3-characterization` → `backend-unavailable-screen`; `phase3-workspace` → `space-workspace-flow`; `phase5-proposals` → `proposal-cards`; `phase6-plan-progress` → `plan-progress`; `prototype` → merge into `backend-unavailable-screen` (it tests the same screen). Keep `live-*`.
-- [ ] Remove/reword `// Phase N` comments in `storage/sqlite/{credentials,spaces}.rs`, `types/{spaces,files}.rs`, `http/*`, `spaces/*`, `runtime/tools.rs`, `proposals/*`, web `api/{client,types}.ts`, `SettingsSpaceSection.tsx`, `chat.css`, `contracts/v1/CHANGES.md`.
+- [x] `phase3-characterization` → `backend-unavailable-screen`; `phase3-workspace` → `space-workspace-flow`; `phase5-proposals` → `proposal-cards`; `phase6-plan-progress` → `plan-progress`; `prototype` → merge into `backend-unavailable-screen` (it tests the same screen). Keep `live-*`.
+- [x] Remove/reword `// Phase N` comments in `storage/sqlite/{credentials,spaces}.rs`, `types/{spaces,files}.rs`, `http/*`, `spaces/*`, `runtime/tools.rs`, `proposals/*`, web `api/{client,types}.ts`, `SettingsSpaceSection.tsx`, `chat.css`, `contracts/v1/CHANGES.md`.
 - [x] `scripts/check.sh`: rename banner "fixture gate" → "verification".
 
 **1d. Guardrail.** Add to `scripts/check.sh` (and so CI): fail if `git ls-files apps scripts contracts` has a path, or a non-doc line, matching `(?i)phase[ _-]?[0-9]`. Allow-list `docs/archive/**`. Prevents regression.
@@ -218,7 +218,7 @@ The diff is wide but adds few lines. Do it as its own commits, with no other cha
 
 - [ ] Check the login and load the space in one place, instead of in every handler.
 - [ ] One error type that turns into a response.
-- [ ] A test checks `contracts/v1/examples` against the TypeScript types. No code generation.
+- [x] A test checks `contracts/v1/examples` against the TypeScript types. No code generation.
 
 **Accept:** no handler checks the login itself or builds an error envelope by hand.
 
@@ -228,9 +228,9 @@ The diff is wide but adds few lines. Do it as its own commits, with no other cha
 
 ### Step 10 · Web structure (F13) — M
 
-- [ ] Replace size-driven splits with responsibility-driven modules. Candidates: fold `reducer-thread-*.ts` into `reducer.ts` + one `threadEvents/` folder keyed by event kind; merge `SpaceAppWorkspaceShell{,.types,Props}` and `SpaceAppView{,.types}`; fold single-use `*.types.ts` into their component file; `AgentEditor*` sections into `settings/agent-editor/`.
-- [ ] Keep the size lint, but raise the limits or make them warnings; add an architecture lint instead: `domains/*` may import `shared/`, `api/`, `character/`; never each other (route through `app/`).
-- [ ] Rename `credentialsMockSecret.tsx` (it is a masked-secret display, not a mock) and audit other `mock` identifiers left from the prototype.
+- [x] Group the code by feature and fold back the files that were split only for size. `SpaceApp` passes each part its own state, not one object with everything. Styles sit with their feature.
+- [x] Limit each file to 800 lines, with no limit per function. No check on imports between domains: chat shows plans, wiki links and proposals, so those imports are intended.
+- [x] Delete the mock credential form. The agent editor saves credentials to the server.
 - [ ] Enforce the project rule (never raw `<select>`/default scrollbars): add a lint/grep check to `check.sh` for `<select`, `overflow:` without `custom-scrollbar`.
 
 ### Step 11 · Docs hygiene (F14) — S
