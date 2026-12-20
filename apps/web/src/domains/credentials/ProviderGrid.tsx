@@ -48,12 +48,12 @@ export function ProviderGrid({
 }) {
   return (
     <>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <h3>AI Providers</h3>
         <p>Secrets are encrypted at rest on this device and never returned to the browser.</p>
         <ProviderCards items={PROVIDERS} accounts={accounts} open={open} />
       </section>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <h3>Coding Agents</h3>
         <p>Claude Code and Antigravity sign in with the vendor login. The login stays on this device.</p>
         <ProviderCards items={CODING_AGENTS} accounts={accounts} open={open} />

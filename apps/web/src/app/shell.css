@@ -220,19 +220,6 @@ dialog p {
   line-height: 1.55;
   color: var(--muted);
 }
-dialog input {
-  display: block;
-  min-width: 0;
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-weight: 420;
-  line-height: 1.45;
-  outline-color: var(--sky);
-  resize: vertical;
-}
 .pv-muted {
   color: var(--muted);
   font-size: 12px;

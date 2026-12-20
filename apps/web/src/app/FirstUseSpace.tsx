@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { createOrOpenSpace, mapUnknownError } from '../api'
 import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
+import { Field } from '../ui/Field'
 
 export function FirstUseSpace({
   onCreated,
@@ -36,26 +38,24 @@ export function FirstUseSpace({
           <p>Choose a folder on this computer. Polvo keeps the workspace in that directory.</p>
         </div>
       </header>
-      <form className="pref-stack" onSubmit={(e) => void submit(e)}>
-        <label>
-          Folder path
-          <input
+      <form className="stack" onSubmit={(e) => void submit(e)}>
+        <Field label="Folder path">
+          <Input
             value={rootPath}
             onChange={(e) => setRootPath(e.target.value)}
             placeholder="/Users/you/spaces/studio"
             aria-label="Space folder path"
             autoFocus
           />
-        </label>
-        <label>
-          Space name (optional)
-          <input
+        </Field>
+        <Field label="Space name (optional)">
+          <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Studio"
             aria-label="Space name"
           />
-        </label>
+        </Field>
         {error && (
           <p className="pv-error" role="alert">
             {error}

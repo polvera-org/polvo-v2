@@ -4,6 +4,8 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { Actions, AgentAccess, MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { skillSlug, type Skill } from './skill'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function SkillEditor({
   initial,
@@ -44,20 +46,18 @@ export function SkillEditor({
   const canSave = name.trim() && slug && body.trim() && !duplicate && !conflict
   return (
     <Sheet title={initial?.id ? 'Edit skill' : 'New skill'} close={close} wide>
-      <div className="pref-stack">
-        <label>
-          Name
-          <input value={name} placeholder="Research" onChange={(e) => rename(e.target.value)} />
-        </label>
+      <div className="stack">
+        <Field label="Name">
+          <Input value={name} placeholder="Research" onChange={(e) => rename(e.target.value)} />
+        </Field>
         {(duplicate || conflict) && <p role="alert">A skill or folder with that name already exists.</p>}
-        <label>
-          Description
-          <input
+        <Field label="Description">
+          <Input
             value={description}
             placeholder="When should an agent use this skill?"
             onChange={(e) => describe(e.target.value)}
           />
-        </label>
+        </Field>
         {assignTo ? (
           <p>Save the agent’s changes to assign this skill.</p>
         ) : (

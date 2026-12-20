@@ -7,6 +7,7 @@ import { importSkillFiles } from './skillsImportFiles'
 import { SkillsList } from './SkillsList'
 import { SkillsImportSheet } from './SkillsImportSheet'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 export function Skills({
   agents,
@@ -44,14 +45,14 @@ export function Skills({
     <>
       <p>Reusable instructions for agents in this space. Assigning a skill does not grant credentials.</p>
       <div className="pref-heading skill-search">
-        <input
+        <Input
           type="search"
           aria-label="Search skills"
           placeholder="Search skills…"
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <input
+        <Input
           type="file"
           ref={input}
           accept=".md"
@@ -61,7 +62,7 @@ export function Skills({
             e.target.value = ''
           }}
         />
-        <input
+        <Input
           type="file"
           hidden
           ref={folder}

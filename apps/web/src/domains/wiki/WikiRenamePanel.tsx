@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { applyWikiRename, previewWikiRename, type WikiRenamePatch } from '../../api'
 import type { Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
+import { Field } from '../../ui/Field'
+import { Input } from '../../ui/Input'
 
 export function WikiRenamePanel({
   spaceId,
@@ -47,10 +49,9 @@ export function WikiRenamePanel({
   return (
     <details className="pv-wiki-links" data-testid="wiki-rename">
       <summary>Rename note</summary>
-      <label className="pref-field">
-        New path
-        <input value={to} onChange={(e) => setTo(e.target.value)} />
-      </label>
+      <Field label="New path">
+        <Input value={to} onChange={(e) => setTo(e.target.value)} />
+      </Field>
       <div className="pref-actions">
         <Button disabled={busy || !to.trim() || to === from} onClick={() => void preview()}>
           Preview references

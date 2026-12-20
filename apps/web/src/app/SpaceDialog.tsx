@@ -6,6 +6,7 @@ import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
 import { newFilePath } from './newFilePath'
 import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
 
 export type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | 'Workspace tips' | null
 
@@ -86,7 +87,7 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
         </Button>
       </header>
       {modal === 'Add space' && (
-        <input
+        <Input
           autoFocus
           aria-label="Space folder path"
           placeholder="/Users/you/spaces/studio"
@@ -95,7 +96,7 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
         />
       )}
       {modal && modal !== 'Workspace tips' && (
-        <input
+        <Input
           autoFocus={modal !== 'Add space'}
           aria-label={modal}
           placeholder={placeholders[modal]}

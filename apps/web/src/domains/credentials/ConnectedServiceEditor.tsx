@@ -6,6 +6,8 @@ import type { ServiceInput } from './useCredentials'
 import { ConnectedServiceAuthFields } from './ConnectedServiceAuthFields'
 import { schemeForAuth } from './serviceMap'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ConnectedServiceEditor({
   initial,
@@ -43,19 +45,17 @@ export function ConnectedServiceEditor({
           }).finally(() => setBusy(false))
         }}
       >
-        <label>
-          Name
-          <input
+        <Field label="Name">
+          <Input
             required
             value={name}
             placeholder="Linear"
             readOnly={!!initial}
             onChange={(event) => setName(event.target.value)}
           />
-        </label>
-        <label>
-          Service URL
-          <input
+        </Field>
+        <Field label="Service URL">
+          <Input
             required
             type="url"
             value={origin}
@@ -63,7 +63,7 @@ export function ConnectedServiceEditor({
             onChange={(event) => setOrigin(event.target.value)}
           />
           <small>HTTPS origin only. No paths, query parameters or embedded secrets.</small>
-        </label>
+        </Field>
         <ConnectedServiceAuthFields
           auth={auth}
           setAuth={setAuth}

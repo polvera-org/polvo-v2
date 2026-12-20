@@ -4,6 +4,7 @@ import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
 import { Button } from '../../ui/Button'
+import { Textarea } from '../../ui/Input'
 
 export function ChatPaneCompose({
   agent,
@@ -52,7 +53,8 @@ export function ChatPaneCompose({
         </div>
       )}
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
-        <textarea
+        <Textarea
+          bare
           ref={input}
           rows={2}
           value={draft}

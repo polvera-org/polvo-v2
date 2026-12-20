@@ -8,6 +8,8 @@ import {
   type SpaceGitAuthInfo,
 } from '../../api'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
   const [info, setInfo] = useState<SpaceGitAuthInfo | null>(null)
@@ -62,7 +64,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
   }
 
   return (
-    <section className="pref-group" data-testid="space-git-panel">
+    <section className="stack pref-group" data-testid="space-git-panel">
       {status && <p role="status">{status}</p>}
       <GitSyncStatus history={history} />
       {info?.connected ? (
@@ -76,17 +78,14 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
         <p>Not connected. Local commits and history still work offline without a PAT.</p>
       )}
       <form onSubmit={(e) => void onConnect(e)}>
-        <label>
-          Git host
-          <input value={host} onChange={(e) => setHost(e.target.value)} required />
-        </label>
-        <label>
-          Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} />
-        </label>
-        <label>
-          Personal Access Token (write-only)
-          <input
+        <Field label="Git host">
+          <Input value={host} onChange={(e) => setHost(e.target.value)} required />
+        </Field>
+        <Field label="Username">
+          <Input value={username} onChange={(e) => setUsername(e.target.value)} />
+        </Field>
+        <Field label="Personal Access Token (write-only)">
+          <Input
             type="password"
             autoComplete="new-password"
             value={token}
@@ -94,7 +93,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
             placeholder="Paste fine-grained PAT"
             required
           />
-        </label>
+        </Field>
         <Button variant="primary" type="submit">
           {info?.connected ? 'Update Space Git PAT' : 'Connect Space Git PAT'}
         </Button>

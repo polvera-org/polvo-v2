@@ -1,5 +1,7 @@
 import type { OAuthSession } from '../../api/oauthClient'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function OauthFields({
   session,
@@ -41,16 +43,15 @@ export function OauthFields({
         </p>
       )}
       {session?.needs_code && session.status === 'pending' && (
-        <label>
-          Authorization code
-          <input
+        <Field label="Authorization code">
+          <Input
             value={code}
             onChange={(event) => setCode(event.target.value)}
             placeholder="Paste the code or callback URL"
             disabled={submitting}
           />
           <small>If the browser shows a code, paste it here to finish.</small>
-        </label>
+        </Field>
       )}
       {session?.needs_code && session.status === 'pending' && (
         <Button variant="quiet" disabled={submitting || !code.trim()} aria-busy={submitting} onClick={() => void submit()}>

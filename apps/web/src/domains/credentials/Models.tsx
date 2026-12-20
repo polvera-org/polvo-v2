@@ -163,7 +163,7 @@ function SwitchHarnessSheet({
 }) {
   return (
     <Sheet title="Switch harness?" close={cancel}>
-      <div className="pref-stack">
+      <div className="stack">
         <div className="pref-warning">
           <WarningIcon size={22} />
           <strong>

@@ -15,11 +15,11 @@ export function FirstUseProvider({
           <p>Polvo needs one model account before the first live chat. You can add more later in Settings.</p>
         </div>
       </header>
-      <div className="pref-stack">
+      <div className="stack">
         <Button variant="primary" onClick={onConnect}>
           Open Credentials
         </Button>
-        <Button onClick={onSkip}>
+        <Button variant="quiet" onClick={onSkip}>
           Continue without connecting
         </Button>
       </div>

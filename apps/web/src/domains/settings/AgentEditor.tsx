@@ -117,7 +117,7 @@ function SpaceAccess({
   setAccess: (ids: string[]) => void
 }) {
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <h3>Space access</h3>
       <SearchSelect
         label="Space access"
@@ -161,7 +161,7 @@ function Personality({
   const defaultSoul = team.find((a) => a.id === draft.id)?.soul
   const path = `agents/${draft.id}/SOUL.md`
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>Personality</h3>
         <span className="spacer" />
@@ -202,7 +202,7 @@ function DeleteAgent({
   const [confirming, confirm] = useState(false)
   return (
     <>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <div className="pref-heading">
           <p>
             {isMain
@@ -216,7 +216,7 @@ function DeleteAgent({
       </section>
       {confirming && !isMain && (
         <Sheet title={`Delete ${agent.name}?`} close={() => confirm(false)}>
-          <div className="pref-stack">
+          <div className="stack">
             <p>
               This removes the agent and its assignments from this space and closes its chats. Shared skills and
               credentials are kept. This cannot be undone.
@@ -271,7 +271,7 @@ function SaveFooter({
       </Button>
       {confirming && (
         <Sheet title="Switch harness?" close={() => confirm(false)}>
-          <div className="pref-stack">
+          <div className="stack">
             <p>
               {agent.name} will continue from a summary. Visible history stays, and some context may be lost.
             </p>

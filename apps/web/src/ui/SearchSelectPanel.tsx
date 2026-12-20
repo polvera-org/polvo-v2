@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import type { Choice } from './SearchSelect'
+import { Input } from './Input'
 import { SearchSelectOptions } from './SearchSelectOptions'
 import { searchSelectComboboxKeyDown } from './searchSelectComboboxKeyDown'
 
@@ -30,7 +31,8 @@ export function SearchSelectPanel<T extends string>(props: SearchSelectPanelProp
     <div ref={panel} popover="manual" className="search-panel">
       <div className="option-search">
         <MagnifyingGlassIcon size={17} />
-        <input
+        <Input
+          bare
           ref={search}
           role="combobox"
           autoComplete="off"

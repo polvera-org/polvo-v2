@@ -14,7 +14,7 @@ export function CredentialsServices({
   pick: (s: Service | null) => void
 }) {
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>Service credentials</h3>
         <Button variant="quiet" onClick={() => pick(null)}>

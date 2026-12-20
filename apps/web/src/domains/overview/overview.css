@@ -393,3 +393,11 @@
     padding: 20px 14px;
   }
 }
+.overview > .stack {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.overview > .stack > * {
+  max-width: 440px;
+}

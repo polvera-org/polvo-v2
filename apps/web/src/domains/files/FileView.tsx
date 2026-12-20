@@ -7,6 +7,7 @@ import type { ContentProps } from '../../app/Content'
 import { useFileViewState } from './useFileViewState'
 import { FileViewHeaderTools } from './FileViewHeaderTools'
 import { FileConflictBanner } from './FileConflictBanner'
+import { Textarea } from '../../ui/Input'
 
 export function FileView({
   doc,
@@ -69,7 +70,8 @@ export function FileView({
         </div>
       ) : view.editing ? (
         <div className="pv-content-editor">
-          <textarea
+          <Textarea
+            bare
             aria-label={`Edit ${view.name}`}
             spellCheck={false}
             value={view.text}

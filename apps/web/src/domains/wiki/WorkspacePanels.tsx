@@ -9,6 +9,7 @@ import {
 import type { Open } from '../../shared/model'
 import { WikiSearchHits, focusFirstWikiHit } from './WikiSearchHits'
 import './wiki.css'
+import { Input } from '../../ui/Input'
 
 export function HistoryBody({ spaceId }: { spaceId: string }) {
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
@@ -109,7 +110,8 @@ export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }
     <div className="pv-wiki-search" data-testid="wiki-search-box">
       <div className="pv-wiki-search-input">
         <MagnifyingGlassIcon size={14} />
-        <input
+        <Input
+          bare
           type="search"
           aria-label="Search wiki"
           placeholder="Search wiki…"

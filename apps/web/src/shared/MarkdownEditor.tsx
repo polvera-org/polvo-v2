@@ -5,6 +5,7 @@ import { Markdown } from '@tiptap/markdown'
 import { ArrowsOutSimpleIcon, ArrowsInSimpleIcon } from '@phosphor-icons/react'
 import { markdownEditorTools } from './markdownEditorTools'
 import { Button } from '../ui/Button'
+import { Textarea } from '../ui/Input'
 
 export function MarkdownEditor({
   value,
@@ -82,7 +83,8 @@ export function MarkdownEditor({
         </Button>
       </div>
       {raw ? (
-        <textarea
+        <Textarea
+          bare
           aria-label={`${label} Markdown`}
           rows={8}
           value={value}

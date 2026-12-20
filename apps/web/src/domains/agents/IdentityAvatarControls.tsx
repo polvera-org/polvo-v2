@@ -3,6 +3,7 @@ import { ShapesIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 export function IdentityAvatarControls({
   agent,
@@ -44,7 +45,7 @@ export function IdentityAvatarControls({
           Change shape
         </Button>
       )}
-      <input
+      <Input
         hidden
         ref={input}
         aria-label="Avatar image"

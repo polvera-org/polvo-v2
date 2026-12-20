@@ -1,3 +1,5 @@
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 export function SecretField({
   label,
   value,
@@ -12,9 +14,8 @@ export function SecretField({
   required?: boolean
 }) {
   return (
-    <label>
-      {label}
-      <input
+    <Field label={label}>
+      <Input
         aria-label={label}
         type="password"
         autoComplete="new-password"
@@ -24,6 +25,6 @@ export function SecretField({
         onChange={(event) => onChange(event.target.value)}
       />
       <small>{hint}</small>
-    </label>
+    </Field>
   )
 }

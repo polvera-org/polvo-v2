@@ -105,7 +105,7 @@ export function AgentAccess({
   change: (ids: string[]) => void
 }) {
   return (
-    <div className="pref-stack">
+    <div className="stack">
       <strong>Assigned agents</strong>
       <div className="agent-picks">
         {agents.map((a) => (

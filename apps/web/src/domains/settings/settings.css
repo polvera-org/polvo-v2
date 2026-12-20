@@ -63,29 +63,6 @@
   gap: 16px;
   margin-top: 22px;
 }
-.prefs label {
-  display: grid;
-  gap: 8px;
-  font-weight: 550;
-  width: 100%;
-  font-size: 13px;
-}
-.prefs :is(input, textarea, select) {
-  display: block;
-  min-width: 0;
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-weight: 420;
-  line-height: 1.45;
-  outline-color: var(--sky);
-  resize: vertical;
-}
-.prefs input:disabled {
-  background: var(--bg);
-}
 .agent-picks,
 .theme-grid,
 .identity,
@@ -164,18 +141,6 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.prefs :is(button, select),
-.pref-sheet :is(button, select) {
-  font-family: inherit;
-}
-.prefs label,
-.pref-sheet label {
-  display: grid;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 560;
-  min-width: 0;
-}
 .prefs small,
 .pref-sheet small {
   font-size: 12px;
@@ -183,28 +148,9 @@
   line-height: 1.45;
   font-weight: 430;
 }
-.pref-sheet :is(input:not([type='range']), select, textarea) {
-  width: 100%;
-  min-width: 0;
-  display: block;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-weight: 410;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  outline-color: var(--sky);
-}
 .pref-sheet input[type='range'] {
   padding: 0;
   accent-color: var(--accent);
-}
-.prefs select,
-.pref-sheet select {
-  color: var(--text);
-  max-width: 100%;
-  text-overflow: ellipsis;
 }
 .pref-sheet {
   max-height: 88dvh;
@@ -243,13 +189,6 @@
 }
 .pref-sheet .agent-picks button {
   padding: 6px 9px;
-}
-.pref-stack,
-.pref-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
 }
 .pref-group {
   margin-top: 26px;
@@ -347,7 +286,7 @@ button.pref-row:hover {
   flex: 1;
 }
 .pref-copy strong,
-.pref-stack strong,
+.stack strong,
 .pref-group strong {
   font-weight: 600;
 }

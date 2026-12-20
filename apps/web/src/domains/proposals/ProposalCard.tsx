@@ -4,6 +4,8 @@ import { ProposalCardDiff } from './ProposalCardDiff'
 import { ProposalCompare } from './ProposalCompare'
 import { useProposalDecision } from './useProposalDecision'
 import { Button } from '../../ui/Button'
+import { Textarea } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function ProposalCard({
   spaceId,
@@ -122,14 +124,14 @@ function ProposalPendingActions({
             void decision.steer()
           }}
         >
-          <label>
-            Feedback for a replacement
-            <textarea
+          <Field label="Feedback for a replacement">
+            <Textarea
+              bare
               value={decision.feedback}
               onChange={(event) => decision.setFeedback(event.target.value)}
               aria-label="Steer feedback"
             />
-          </label>
+          </Field>
           <p className="pv-proposal-note">Steer sends feedback. It does not apply this change.</p>
           <Button type="submit" disabled={decision.busy || !decision.feedback.trim()}>
             Send feedback

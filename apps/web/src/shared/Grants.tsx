@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowUpRightIcon, CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { Sheet, toggleId, type Resource } from './Preferences'
 import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
 
 export function Grants({
   kind,
@@ -25,7 +26,7 @@ export function Grants({
   )
   const label = kind === 'skill' ? 'Skills' : 'Credentials'
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>{label}</h3>
         <Button
@@ -114,8 +115,8 @@ function GrantsPickerSheet({
 }) {
   return (
     <Sheet title={`Add ${kind}`} close={close}>
-      <div className="pref-stack">
-        <input
+      <div className="stack">
+        <Input
           aria-label={`Search ${label.toLowerCase()}`}
           placeholder={`Search ${label.toLowerCase()}…`}
           value={query}

@@ -39,7 +39,7 @@ export function AgentModels({
     })
   }
   return (
-    <section className="pref-group">
+    <section className="stack pref-group">
       <div className="pref-heading">
         <h3>Default model</h3>
         <Button
@@ -104,7 +104,7 @@ function FallbackRow({
 }) {
   const { accounts } = useContext(ModelContext)
   return (
-    <div className="pref-stack">
+    <div className="stack">
       <ModelPicker
         scope="agent"
         label="Fallback model"

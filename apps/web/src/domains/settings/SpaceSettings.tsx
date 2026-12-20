@@ -5,6 +5,8 @@ import { ModelContext, ModelPicker, type Selection } from '../credentials/Models
 import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
 import { SpaceProjects } from './SpaceProjects'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
+import { Field } from '../../ui/Field'
 
 export function SpaceSettings({
   spaceId,
@@ -33,15 +35,14 @@ export function SpaceSettings({
           if (name.trim()) rename(name.trim())
         }}
       >
-        <label>
-          Space name
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+        <Field label="Space name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
         <Button type="submit" variant="primary" disabled={!name.trim() || space === name.trim()}>
           Save name
         </Button>
       </form>
-      <section className="pref-group">
+      <section className="stack pref-group">
         <strong>Space default model</strong>
         <ModelPicker
           scope="space"
