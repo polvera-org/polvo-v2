@@ -9,7 +9,7 @@ use std::process::Command;
 use sandcrab_sdk::MountMode;
 use tracing::warn;
 
-use crate::types::{ServiceCredentialSecret, SpaceId};
+use crate::types::{ServiceCredentialSecret, SpaceId, variable_name};
 use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
 pub(super) const GUEST_HOME: &str = "/home/sandcrab";
@@ -145,21 +145,22 @@ impl TurnEnvironment {
     }
 }
 
-fn variable_name(alias: &str) -> String {
-    let mut name: String = alias
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if name.starts_with(|c: char| c.is_ascii_digit()) {
-        name.insert(0, '_');
-    }
-    name
+/// Names that Polvo sets for some turn. A service credential cannot use them.
+pub fn is_reserved_variable(name: &str) -> bool {
+    matches!(
+        name,
+        "HOME"
+            | "PATH"
+            | "NPM_CONFIG_PREFIX"
+            | "GH_TOKEN"
+            | "GH_ENTERPRISE_TOKEN"
+            | "GH_HOST"
+            | "DISABLE_AUTOUPDATER"
+            | "DISABLE_UPDATES"
+            | "CLAUDE_CONFIG_DIR"
+            | "AGY_CLI_DISABLE_AUTO_UPDATE"
+    ) || name.starts_with("GIT_CONFIG_")
+        || name.starts_with("CLAUDE_CODE_")
 }
 
 /// Gives a new home the owner's Git name and email, so commits carry them.
@@ -228,6 +229,21 @@ mod tests {
                 "`_2FA` is for https://api.example.com. Send `Authorization: Basic` with the base64 of `$_2FA`.",
             ]
         );
+    }
+
+    #[test]
+    fn every_variable_of_polvo_is_reserved() {
+        let data = tempfile::TempDir::new().unwrap();
+        let mut env = TurnEnvironment::new(data.path(), &"space".into());
+        for host in ["github.com", "git.example.com"] {
+            env.sign_in_to_git(host, "me", "secret".to_string());
+        }
+        for harness in ["claude", "antigravity"] {
+            crate::runtime::acp::prepare::add_harness(data.path(), harness, &mut env).unwrap();
+        }
+        for name in env.variables.keys() {
+            assert!(is_reserved_variable(name), "{name}");
+        }
     }
 
     #[test]

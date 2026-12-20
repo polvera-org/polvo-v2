@@ -61,6 +61,7 @@ export function CredentialsPanel({ spaceId, agents }: { spaceId: string; agents:
       {service !== undefined && (
         <ConnectedServiceEditor
           initial={service ?? undefined}
+          status={live.status}
           close={() => setService(undefined)}
           save={async (input) => {
             if (await live.saveService(input)) setService(undefined)

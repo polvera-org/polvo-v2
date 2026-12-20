@@ -446,6 +446,8 @@ export interface ServiceCredentialInfo {
   id: string
   space_id: string
   alias: string
+  /** The environment variable that holds the secret. */
+  variable: string
   upstream_origin: string
   scheme: string
   header_name: string

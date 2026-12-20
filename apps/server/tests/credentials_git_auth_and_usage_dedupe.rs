@@ -93,10 +93,29 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert!(!txt.contains(svc_canary));
-    let svc_id = serde_json::from_str::<serde_json::Value>(&txt).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let saved: serde_json::Value = serde_json::from_str(&txt).unwrap();
+    assert_eq!(saved["variable"], "LINEAR");
+    let svc_id = saved["id"].as_str().unwrap().to_string();
+
+    // The agent could not get these: the variable is in use
+    for (alias, user) in [("path", "Polvo"), ("Linear", "the credential 'linear'")] {
+        let (st, txt) = send_req(
+            "POST",
+            &format!("/api/v1/spaces/{space_id}/credentials/services"),
+            Some(serde_json::json!({
+                "alias": alias,
+                "upstream_origin": "https://api.linear.app",
+                "scheme": "bearer",
+                "secret": svc_canary
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{alias}");
+        assert!(
+            txt.contains("variable_in_use") && txt.contains(user),
+            "{txt}"
+        );
+    }
 
     for origin in [
         "http://api.linear.app",

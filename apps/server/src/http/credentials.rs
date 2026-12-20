@@ -4,10 +4,12 @@ use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::runtime::crab::is_reserved_variable;
 use crate::runtime::providers::ALLOWLISTED_STORED_PROVIDERS;
 use crate::types::{
     API_VERSION, ProviderAccountInfo, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceId,
     UpsertProviderAccountRequest, UpsertServiceCredentialRequest, UpsertSpaceGitAuthRequest,
+    variable_name,
 };
 
 pub async fn list_provider_accounts_handler(State(state): State<AppState>) -> ApiResult<Value> {
@@ -89,6 +91,7 @@ pub async fn upsert_service_credential_handler(
         ));
     }
     require_alias_and_secret(&req.alias, &req.secret)?;
+    require_free_variable(&state, &space_id, req.alias.trim())?;
     let encrypted = encrypt(&state, &req.secret)?;
     let credential = state
         .storage
@@ -108,14 +111,17 @@ pub async fn delete_service_credential_handler(
     State(state): State<AppState>,
     Path((space_id, id)): Path<(SpaceId, String)>,
 ) -> ApiResult<Value> {
-    let alias = state
+    let deleted = state
         .storage
         .delete_service_credential(&space_id, &id)
-        .map_err(ApiError::internal)?
-        .ok_or_else(|| ApiError::not_found("not_found", "Service credential not found"))?;
-    Ok(Json(
-        json!({ "v": API_VERSION, "deleted": id, "revoked_alias": alias }),
-    ))
+        .map_err(ApiError::internal)?;
+    if !deleted {
+        return Err(ApiError::not_found(
+            "not_found",
+            "Service credential not found",
+        ));
+    }
+    Ok(Json(json!({ "v": API_VERSION, "deleted": id })))
 }
 
 pub async fn get_space_git_auth_handler(
@@ -193,6 +199,35 @@ fn require_alias_and_secret(alias: &str, secret: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+/// Two secrets cannot be in one variable. The agent would not get the second one.
+fn require_free_variable(
+    state: &AppState,
+    space_id: &SpaceId,
+    alias: &str,
+) -> Result<(), ApiError> {
+    let name = variable_name(alias);
+    let others = state
+        .storage
+        .list_service_credentials(space_id)
+        .map_err(ApiError::internal)?;
+    let user = if is_reserved_variable(&name) {
+        "Polvo".to_string()
+    } else if let Some(other) = others
+        .iter()
+        .find(|c| c.alias != alias && c.variable == name)
+    {
+        format!("the credential '{}'", other.alias)
+    } else {
+        return Ok(());
+    };
+    Err(ApiError::fixable(
+        "variable_in_use",
+        format!(
+            "The name '{alias}' gives the variable {name}, which {user} uses. Choose another name."
+        ),
+    ))
 }
 
 fn encrypt(state: &AppState, secret: &str) -> Result<String, ApiError> {

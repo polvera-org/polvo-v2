@@ -2,7 +2,7 @@ mod client;
 mod guest;
 mod host;
 mod launch;
-mod prepare;
+pub(crate) mod prepare;
 mod protocol;
 mod runtime;
 mod updates;

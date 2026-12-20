@@ -75,7 +75,7 @@ Every harness gets the same sandbox: the `ts-dev` image, 4 GB of memory, the pro
 - **Home.** `/home/sandcrab` is `homes/<space id>` in the data directory. All agents of a space share it, and it stays between turns. `npm install -g` installs there. Polvo writes a `.gitconfig` with your global Git name and email if the home has none. Everything else in the sandbox is gone after the turn.
 - **Network.** It is on. Turn it off for a space in Settings → Space, or with `network: false` in `space.yaml`. Claude Code and Antigravity then fail at once, because they cannot reach their model.
 - **Git and gh.** With a Git account in Settings → Space, both are signed in to its host and to no other. The token is in `GH_TOKEN`, or in `GH_ENTERPRISE_TOKEN` for a host other than github.com. SSH remotes of that host use HTTPS. Polvo installs the pinned `gh` in `tools/` of the data directory in the background, when the first sandbox starts. Turns do not wait for it. If that fails, the log says so and the next turn tries again.
-- **Service credentials.** Each one assigned to the agent is a variable named after its alias: `my-api` becomes `MY_API`. Polvo's own variables win over them.
+- **Service credentials.** Each one assigned to the agent is a variable named after its alias: `my-api` becomes `MY_API`. A name whose variable is already in use is refused.
 
 An agent can read and send the secrets it has. Give it only accounts that you trust it with.
 
