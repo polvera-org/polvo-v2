@@ -6,14 +6,14 @@ use sandcrab_sdk::MountMode;
 use crate::runtime::crab::TurnEnvironment;
 use crate::vendor::ensure_guest_payloads;
 
-/// Add the programs, the login and the variables of a harness to the turn.
-pub async fn prepare_guest_launch(
-    data_dir: &Path,
-    harness: &str,
-    env: &mut TurnEnvironment,
-) -> Result<()> {
+/// Install the programs of a harness and check that it is signed in.
+pub async fn install_harness(data_dir: &Path, harness: &str) -> Result<()> {
     ensure_guest_payloads(data_dir).await?;
-    require_guest_login(data_dir, harness).await?;
+    require_guest_login(data_dir, harness).await
+}
+
+/// Add the programs, the login and the variables of a harness to the turn.
+pub fn add_harness(data_dir: &Path, harness: &str, env: &mut TurnEnvironment) -> Result<()> {
     env.mount(
         crate::vendor::payload_root(data_dir),
         "/opt/polvo",

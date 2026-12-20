@@ -4,14 +4,15 @@ mod support;
 
 use std::sync::Arc;
 
-use polvo::runtime::acp::attach_run_tools;
+use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::{TurnEnvironment, detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, RuntimeEvent,
     ToolsBridge, TurnRequest,
 };
 use polvo::types::RunOutcome;
-use sandcrab_agent::engine::SandboxSpawner;
+use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use sandcrab_sdk::{ProcessSpec, Sandbox};
 use serde_json::{Value, json};
 use support::Fixture;
@@ -269,5 +270,41 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         .await
         .unwrap();
     assert_ne!(offline.exit_code, Some(0));
+
+    // A coding agent works in the sandbox: one that has no model.
+    let agent = ["python3", "-c", include_str!("fixtures/fake_acp.py")].map(String::from);
+    let req = request(&fx, "agent");
+    for (text, expected) in [
+        ("use tools", Ok(TurnOutcome::Done)),
+        ("crash", Err("boom: no space left")),
+    ] {
+        let acp_turn = AcpTurn {
+            cwd: &turn.env.default_cwd,
+            system_prompt: "system",
+            text,
+            text_with_history: text,
+            resume_session: None,
+            model: "test",
+            mcp_servers: &json!([]),
+        };
+        let (sink, _events) = tokio::sync::mpsc::channel(64);
+        let mut output = TurnOutput::new(&req, "claude", "test", &sink);
+        let (_cancel, mut never) = tokio::sync::watch::channel(false);
+        let variables = &turn.env.variables;
+        let ended = run_sandbox_turn(
+            &sandbox,
+            &agent,
+            variables,
+            &acp_turn,
+            &mut never,
+            &mut output,
+        )
+        .await;
+        match (ended, expected) {
+            (Ok(outcome), Ok(expected)) => assert_eq!(outcome, expected),
+            (Err(error), Err(end)) => assert!(format!("{error:#}").ends_with(end), "{error:#}"),
+            (ended, _) => panic!("{text}: {ended:?}"),
+        }
+    }
     sandbox.destroy().await.unwrap();
 }

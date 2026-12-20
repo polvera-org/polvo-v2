@@ -25,7 +25,7 @@ Issue #3. The sandbox is the boundary. Inside it the agent has the key, the netw
 
 - [x] One environment: image, memory, mounts, variables, network, home, `gh`, prompt. Delete the proxy.
 - [x] Polvo tools of Claude Code and Antigravity through a forward.
-- [ ] Claude Code and Antigravity: streaming, tool activity, usage, cancel, no prompts.
+- [x] Claude Code and Antigravity: streaming, tool activity, usage, cancel, no prompts.
 - [x] Project Git commands that cannot run the agent's programs.
 - [x] Network switch in the space settings, and credential texts that say what happens.
 - [x] Live test without a model: variables, network, home, tools, `gh`, forward.
