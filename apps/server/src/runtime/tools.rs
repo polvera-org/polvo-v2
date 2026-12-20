@@ -1,10 +1,9 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::events::EventHub;
-use crate::runtime::{Runtime, plan_tools, team_tools};
+use crate::runtime::plan_tools::PlanCaller;
+use crate::runtime::{plan_tools, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
 use crate::wiki::WikiIndexManager;
@@ -20,8 +19,7 @@ pub struct ScopedToolExtras<'a> {
     pub storage: Option<&'a Storage>,
     pub thread_id: Option<&'a str>,
     pub run_id: Option<&'a str>,
-    pub hub: Option<&'a EventHub>,
-    pub runtime: Option<Arc<dyn Runtime>>,
+    pub plans: Option<&'a PlanCaller>,
 }
 
 pub(super) struct ToolCall<'a> {

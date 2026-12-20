@@ -8,12 +8,13 @@ use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::plans::parse_plan;
-use polvo::plans::{dispatch_plan, install_plan_runtime};
+use polvo::plans::{TURN_HOOKS, dispatch_plan};
+use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
-use polvo::runtime::{Runtime, ScriptedRuntime};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space, sha256_hex};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot};
 use polvo::wiki::WikiIndexManager;
 use serde_json::json;
@@ -26,8 +27,7 @@ struct Fixture {
     storage: Storage,
     space_id: String,
     parent_thread_id: String,
-    hub: EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: Turns,
     wiki: WikiIndexManager,
     app: axum::Router,
     bearer: String,
@@ -55,8 +55,8 @@ impl Fixture {
             .create_thread(&rec.id, "polvo", "Parent conversation")
             .unwrap();
         let hub = EventHub::new();
-        let runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(delay_ms));
-        install_plan_runtime(runtime.clone(), hub.clone());
+        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
+        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
         let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
         let bearer = std::fs::read_to_string(data_dir.join("install.key"))
             .unwrap()
@@ -68,7 +68,7 @@ impl Fixture {
             storage: storage.clone(),
             auth,
             hub: hub.clone(),
-            runtime: runtime.clone(),
+            turns: turns.clone(),
             wiki_index: wiki.clone(),
             secrets,
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
@@ -83,8 +83,7 @@ impl Fixture {
             storage,
             space_id: rec.id,
             parent_thread_id: parent.id,
-            hub,
-            runtime,
+            turns,
             wiki,
             app: build_router(state),
             bearer,
@@ -108,15 +107,7 @@ impl Fixture {
     }
 
     fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(
-            &self.storage,
-            &self.hub,
-            self.runtime.clone(),
-            &self.space_id,
-            &self.space_dir,
-            "polvo",
-            &req,
-        )
+        dispatch_plan(&self.turns, &self.space_id, &self.space_dir, "polvo", &req)
     }
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
@@ -228,9 +219,7 @@ async fn invalid_graphs_launch_nothing() {
     assert!(missing.is_err(), "{missing:?}");
 
     let worker = dispatch_plan(
-        &fx.storage,
-        &fx.hub,
-        fx.runtime.clone(),
+        &fx.turns,
         &fx.space_id,
         &fx.space_dir,
         "ada",
@@ -377,6 +366,38 @@ async fn child_thread_is_an_independent_conversation() {
 }
 
 #[tokio::test]
+async fn two_servers_in_one_process_run_their_own_plans() {
+    let slow = Fixture::new(60_000);
+    let fast = Fixture::new(0);
+    let delegate = |fx: &Fixture| {
+        fx.add_agent("ada", "Ada");
+        let outcome = execute_scoped_tool_with(
+            &fx.space_id,
+            &fx.space_dir,
+            "polvo",
+            &fx.wiki,
+            "delegate_task",
+            &json!({ "agent": "ada", "task": "Work" }),
+            ScopedToolExtras {
+                storage: Some(&fx.storage),
+                thread_id: Some(&fx.parent_thread_id),
+                run_id: None,
+                plans: Some(&fx.turns.plan_caller()),
+            },
+        );
+        assert!(!outcome.is_error, "{:?}", outcome.output);
+        outcome.output["plan_run_id"].as_str().unwrap().to_string()
+    };
+    let slow_plan = delegate(&slow);
+    let fast_plan = delegate(&fast);
+    wait_until(Duration::from_secs(5), || {
+        fast.snapshot(&fast_plan).status == "succeeded"
+    })
+    .await;
+    assert_eq!(slow.snapshot(&slow_plan).nodes[0].state, "running");
+}
+
+#[tokio::test]
 async fn worker_cannot_submit_plan() {
     let fx = Fixture::new(20);
     fx.add_agent("ada", "Ada");
@@ -400,8 +421,7 @@ async fn worker_cannot_submit_plan() {
             storage: Some(&fx.storage),
             thread_id: Some(&fx.parent_thread_id),
             run_id: None,
-            hub: Some(&fx.hub),
-            runtime: Some(fx.runtime.clone()),
+            plans: Some(&fx.turns.plan_caller()),
         },
     );
     assert!(outcome.is_error);

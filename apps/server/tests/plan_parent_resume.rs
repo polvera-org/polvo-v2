@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use polvo::events::EventHub;
-use polvo::plans::{dispatch_plan, drain_parent_resumes, install_plan_runtime};
-use polvo::runtime::{Runtime, ScriptedRuntime};
+use polvo::plans::{TURN_HOOKS, dispatch_plan, drain_parent_resumes};
+use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::{Storage, payload_hash};
+use polvo::turns::Turns;
 use polvo::types::{
     CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RunOutcome,
 };
@@ -20,8 +21,7 @@ struct Fixture {
     storage: Storage,
     space_id: String,
     parent_thread_id: String,
-    hub: EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: Turns,
 }
 
 impl Fixture {
@@ -46,8 +46,8 @@ impl Fixture {
             .create_thread(&rec.id, "polvo", "Parent conversation")
             .unwrap();
         let hub = EventHub::new();
-        let runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(delay_ms));
-        install_plan_runtime(runtime.clone(), hub.clone());
+        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
+        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
         create_specialist_agent(
             &space_dir,
             &rec.id,
@@ -67,16 +67,13 @@ impl Fixture {
             storage,
             space_id: rec.id,
             parent_thread_id: parent.id,
-            hub,
-            runtime,
+            turns,
         }
     }
 
     fn dispatch(&self, operation_id: &str) -> PlanRunSnapshot {
         dispatch_plan(
-            &self.storage,
-            &self.hub,
-            self.runtime.clone(),
+            &self.turns,
             &self.space_id,
             &self.space_dir,
             "polvo",
@@ -166,14 +163,7 @@ async fn child_completion_resumes_parent_once_with_the_result() {
             .any(|m| m.role == "assistant" && !m.text.trim().is_empty())
     })
     .await;
-    drain_parent_resumes(
-        fx.storage.clone(),
-        fx.hub.clone(),
-        fx.runtime.clone(),
-        &fx.space_id,
-        Some(&fx.parent_thread_id),
-    )
-    .await;
+    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.parent_thread_id));
     assert_eq!(fx.resume_prompts().len(), 1);
 }
 
@@ -214,13 +204,6 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
             None,
         )
         .unwrap();
-    drain_parent_resumes(
-        fx.storage.clone(),
-        fx.hub.clone(),
-        fx.runtime.clone(),
-        &fx.space_id,
-        Some(&fx.parent_thread_id),
-    )
-    .await;
+    drain_parent_resumes(&fx.turns, &fx.space_id, Some(&fx.parent_thread_id));
     wait_until(Duration::from_secs(5), || fx.resume_prompts().len() == 1).await;
 }

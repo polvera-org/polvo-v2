@@ -16,7 +16,7 @@ use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-use crate::events::EventHub;
+use crate::runtime::TurnRequest;
 use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
@@ -26,10 +26,7 @@ const HANDLE_TTL: Duration = Duration::from_secs(60 * 30);
 
 #[derive(Clone)]
 struct ToolsGrant {
-    space_id: String,
-    agent_id: String,
-    thread_id: String,
-    run_id: String,
+    turn: TurnRequest,
     space_root: PathBuf,
     expires_at: Instant,
 }
@@ -39,7 +36,6 @@ pub struct ToolsBridge {
     grants: Arc<RwLock<HashMap<String, ToolsGrant>>>,
     storage: Storage,
     wiki_index: WikiIndexManager,
-    hub: EventHub,
     addr: SocketAddr,
 }
 
@@ -51,11 +47,7 @@ struct CallBody {
 }
 
 impl ToolsBridge {
-    pub async fn start(
-        storage: Storage,
-        wiki_index: WikiIndexManager,
-        hub: EventHub,
-    ) -> Result<Self> {
+    pub async fn start(storage: Storage, wiki_index: WikiIndexManager) -> Result<Self> {
         let grants = Arc::new(RwLock::new(HashMap::new()));
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -65,7 +57,6 @@ impl ToolsBridge {
             grants,
             storage,
             wiki_index,
-            hub,
             addr,
         };
         let app = Router::new()
@@ -90,22 +81,12 @@ impl ToolsBridge {
         format!("http://127.0.0.1:{}", self.port())
     }
 
-    pub async fn mint(
-        &self,
-        space_id: &str,
-        agent_id: &str,
-        thread_id: &str,
-        run_id: &str,
-        space_root: PathBuf,
-    ) -> String {
+    pub async fn mint(&self, turn: &TurnRequest, space_root: PathBuf) -> String {
         let handle = format!("tools_{}", Uuid::new_v4().simple());
         self.grants.write().await.insert(
             handle.clone(),
             ToolsGrant {
-                space_id: space_id.to_string(),
-                agent_id: agent_id.to_string(),
-                thread_id: thread_id.to_string(),
-                run_id: run_id.to_string(),
+                turn: turn.clone(),
                 space_root,
                 expires_at: Instant::now() + HANDLE_TTL,
             },
@@ -117,7 +98,7 @@ impl ToolsBridge {
         self.grants
             .write()
             .await
-            .retain(|_, grant| grant.run_id != run_id);
+            .retain(|_, grant| grant.turn.run_id != run_id);
     }
 
     async fn lookup(&self, handle: &str) -> Option<ToolsGrant> {
@@ -134,7 +115,11 @@ async fn list_tools(State(bridge): State<ToolsBridge>, Path(handle): Path<String
     let Some(grant) = bridge.lookup(&handle).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let is_main = caller_is_main_agent(&grant.space_root, &grant.space_id, &grant.agent_id);
+    let is_main = caller_is_main_agent(
+        &grant.space_root,
+        &grant.turn.space_id,
+        &grant.turn.agent_id,
+    );
     Json(json!({ "tools": tool_definitions(is_main) })).into_response()
 }
 
@@ -147,18 +132,17 @@ async fn call_tool(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let outcome = execute_scoped_tool_with(
-        &grant.space_id,
+        &grant.turn.space_id,
         &grant.space_root,
-        &grant.agent_id,
+        &grant.turn.agent_id,
         &bridge.wiki_index,
         &body.name,
         &body.arguments,
         ScopedToolExtras {
             storage: Some(&bridge.storage),
-            thread_id: Some(&grant.thread_id),
-            run_id: Some(&grant.run_id),
-            hub: Some(&bridge.hub),
-            runtime: crate::plans::installed_plan_runtime(),
+            thread_id: Some(&grant.turn.thread_id),
+            run_id: Some(&grant.turn.run_id),
+            plans: grant.turn.plans.as_ref(),
         },
     );
     Json(json!({ "is_error": outcome.is_error, "output": outcome.output })).into_response()

@@ -7,12 +7,13 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::plans::{dispatch_plan, install_plan_runtime, revise_plan, schedule_ready_work};
+use polvo::plans::{TURN_HOOKS, dispatch_plan, revise_plan, schedule_ready_work};
+use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
-use polvo::runtime::{Runtime, ScriptedRuntime};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{
     CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RevisePlanRequest,
 };
@@ -27,8 +28,7 @@ struct Fixture {
     storage: Storage,
     space_id: String,
     parent_thread_id: String,
-    hub: EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: Turns,
     wiki: WikiIndexManager,
     app: axum::Router,
     bearer: String,
@@ -56,8 +56,8 @@ impl Fixture {
             .create_thread(&rec.id, "polvo", "Parent conversation")
             .unwrap();
         let hub = EventHub::new();
-        let runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(delay_ms));
-        install_plan_runtime(runtime.clone(), hub.clone());
+        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
+        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
         let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
         let bearer = std::fs::read_to_string(data_dir.join("install.key"))
             .unwrap()
@@ -69,7 +69,7 @@ impl Fixture {
             storage: storage.clone(),
             auth,
             hub: hub.clone(),
-            runtime: runtime.clone(),
+            turns: turns.clone(),
             wiki_index: wiki.clone(),
             secrets,
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
@@ -84,8 +84,7 @@ impl Fixture {
             storage,
             space_id: rec.id,
             parent_thread_id: parent.id,
-            hub,
-            runtime,
+            turns,
             wiki,
             app: build_router(state),
             bearer,
@@ -109,22 +108,12 @@ impl Fixture {
     }
 
     fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(
-            &self.storage,
-            &self.hub,
-            self.runtime.clone(),
-            &self.space_id,
-            &self.space_dir,
-            "polvo",
-            &req,
-        )
+        dispatch_plan(&self.turns, &self.space_id, &self.space_dir, "polvo", &req)
     }
 
     fn revise(&self, plan_run_id: &str, req: RevisePlanRequest) -> anyhow::Result<PlanRunSnapshot> {
         revise_plan(
-            &self.storage,
-            &self.hub,
-            self.runtime.clone(),
+            &self.turns,
             &self.space_id,
             &self.space_dir,
             "polvo",
@@ -251,7 +240,7 @@ fn fail_running_node(fx: &Fixture, plan_run_id: &str, node_id: &str) {
     fx.storage
         .finish_attempt(&attempt_id, "failed", "forced failure")
         .unwrap();
-    schedule_ready_work(&fx.storage, &fx.hub, fx.runtime.clone(), &fx.space_id).unwrap();
+    schedule_ready_work(&fx.turns, &fx.space_id).unwrap();
 }
 
 #[tokio::test]
@@ -640,8 +629,7 @@ async fn worker_cannot_revise() {
             storage: Some(&fx.storage),
             thread_id: Some(&fx.parent_thread_id),
             run_id: None,
-            hub: Some(&fx.hub),
-            runtime: Some(fx.runtime.clone()),
+            plans: Some(&fx.turns.plan_caller()),
         },
     );
     assert!(outcome.is_error);

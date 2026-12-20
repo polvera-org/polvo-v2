@@ -10,11 +10,13 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans;
 use polvo::proposals::save_leftover_copies;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
 };
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot, ReapScope};
 use tokio::net::TcpListener;
@@ -210,10 +212,9 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
     let secrets = SecretStore::open_or_create(&data_dir)?;
     let broker = CredentialBroker::start().await.ok();
-    let tools_bridge =
-        polvo::runtime::ToolsBridge::start(storage.clone(), wiki_index.clone(), hub.clone())
-            .await
-            .ok();
+    let tools_bridge = polvo::runtime::ToolsBridge::start(storage.clone(), wiki_index.clone())
+        .await
+        .ok();
     let workcopies_dir = data_dir.join("workcopies");
     std::fs::create_dir_all(&workcopies_dir)?;
     allowed_mounts.push(MountRoot {
@@ -284,15 +285,15 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
             )
         }
     };
-    polvo::plans::install_plan_runtime(runtime.clone(), hub.clone());
-    polvo::plans::schedule_spaces_after_restart(&storage, &hub, runtime.clone())?;
-    polvo::plans::resume_parents_after_restart(&storage, &hub, runtime.clone())?;
+    let turns = Turns::new(storage.clone(), hub.clone(), runtime, plans::TURN_HOOKS);
+    plans::schedule_spaces_after_restart(&turns)?;
+    plans::resume_parents_after_restart(&turns)?;
 
     let state = AppState {
         storage,
         auth,
         hub,
-        runtime,
+        turns,
         wiki_index,
         secrets,
         oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),

@@ -736,6 +736,7 @@ async fn a_turn_that_cannot_start_leaves_no_working_copy() {
         harness_override: None,
         model_override: None,
         account_override: None,
+        plans: None,
     };
     runtime.run_turn(request, sink).await;
     let mut last = None;

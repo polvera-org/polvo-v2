@@ -349,7 +349,7 @@ impl CrabRuntime {
             space_root: prepared.space_root,
             wiki_index: self.services.as_ref().map(|s| s.wiki_index.clone()),
             storage: self.services.as_ref().map(|s| s.storage.clone()),
-            hub: self.services.as_ref().map(|s| s.hub.clone()),
+            plans: req.plans.clone(),
         };
 
         Ok((agent, ctx))

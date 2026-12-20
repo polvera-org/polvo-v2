@@ -52,15 +52,7 @@ pub async fn dispatch_plan_handler(
             }
         },
     };
-    match dispatch_plan(
-        &state.storage,
-        &state.hub,
-        state.runtime.clone(),
-        &space_id,
-        &root,
-        &dispatcher,
-        &req,
-    ) {
+    match dispatch_plan(&state.turns, &space_id, &root, &dispatcher, &req) {
         Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
         Err(e) => error_response(
             StatusCode::BAD_REQUEST,
@@ -188,15 +180,7 @@ pub async fn cancel_plan_run_handler(
         }
         Ok(Some(_)) => {}
     }
-    match cancel_plan_run(
-        &state.storage,
-        &state.hub,
-        state.runtime.clone(),
-        &space_id,
-        &plan_run_id,
-    )
-    .await
-    {
+    match cancel_plan_run(&state.turns, &space_id, &plan_run_id).await {
         Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
         Err(_) => error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -224,9 +208,7 @@ pub async fn retry_plan_node_handler(
     }
     let graph_revision = body.and_then(|Json(req)| req.graph_revision);
     match retry_plan_node(
-        &state.storage,
-        &state.hub,
-        state.runtime.clone(),
+        &state.turns,
         &space_id,
         &plan_run_id,
         &node_id,
@@ -261,9 +243,7 @@ pub async fn revise_plan_handler(
         }
     };
     match revise_plan(
-        &state.storage,
-        &state.hub,
-        state.runtime.clone(),
+        &state.turns,
         &space_id,
         &root,
         &dispatcher,

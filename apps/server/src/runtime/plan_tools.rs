@@ -1,13 +1,28 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::Runtime;
 use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out, string_field};
-use crate::events::EventHub;
-use crate::plans;
-use crate::storage::Storage;
-use crate::types::{DispatchPlanRequest, InlinePlanNode, RevisePlanRequest};
+use crate::types::{DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RevisePlanRequest};
+
+/// Carries out a plan change that an agent asks for. Each turn brings its own.
+pub type PlanCaller = Arc<dyn Fn(PlanCall<'_>) -> anyhow::Result<PlanRunSnapshot> + Send + Sync>;
+
+pub struct PlanCall<'a> {
+    pub space_id: &'a str,
+    pub space_root: &'a Path,
+    pub agent_id: &'a str,
+    pub change: PlanChange,
+}
+
+pub enum PlanChange {
+    Dispatch(DispatchPlanRequest),
+    Revise {
+        plan_run_id: String,
+        req: RevisePlanRequest,
+    },
+}
 
 pub(super) fn submit_plan() -> Tool {
     Tool {
@@ -87,43 +102,30 @@ fn nodes_schema() -> Value {
     })
 }
 
-fn services<'a>(
-    call: &ToolCall<'a>,
-) -> Result<(&'a Storage, EventHub, Arc<dyn Runtime>), ScopedToolOutcome> {
-    let extras = &call.extras;
-    let storage = extras
-        .storage
-        .ok_or_else(|| err_out("storage_unavailable", "Plans require operational storage"))?;
-    let hub = extras.hub.cloned().or_else(plans::installed_plan_hub);
-    let runtime = extras
-        .runtime
-        .clone()
-        .or_else(plans::installed_plan_runtime);
-    match (hub, runtime) {
-        (Some(hub), Some(runtime)) => Ok((storage, hub, runtime)),
-        _ => Err(err_out("runtime_unavailable", "Plans require a runtime")),
-    }
+fn change_plan(
+    call: &ToolCall<'_>,
+    change: PlanChange,
+    failure: &str,
+) -> Result<PlanRunSnapshot, ScopedToolOutcome> {
+    let Some(plans) = call.extras.plans else {
+        return Err(err_out("runtime_unavailable", "Plans require a runtime"));
+    };
+    plans(PlanCall {
+        space_id: call.space_id,
+        space_root: call.space_root,
+        agent_id: call.agent_id,
+        change,
+    })
+    .map_err(|e| err_out(failure, &e.to_string()))
 }
 
 fn revise(call: &ToolCall<'_>) -> ScopedToolOutcome {
-    let (storage, hub, runtime) = match services(call) {
-        Ok(services) => services,
-        Err(refused) => return refused,
-    };
     let (plan_run_id, req) = match parse_revise_input(call.input) {
         Ok(parsed) => parsed,
         Err(message) => return err_out("invalid_revise", &message),
     };
-    match plans::revise_plan(
-        storage,
-        &hub,
-        runtime,
-        call.space_id,
-        call.space_root,
-        call.agent_id,
-        &plan_run_id,
-        &req,
-    ) {
+    let change = PlanChange::Revise { plan_run_id, req };
+    match change_plan(call, change, "revise_failed") {
         Ok(snapshot) => ok_out(json!({
             "ok": true,
             "outcome": "revised",
@@ -133,7 +135,7 @@ fn revise(call: &ToolCall<'_>) -> ScopedToolOutcome {
             "nodes": snapshot.nodes,
             "message": "Plan updated. Snapshot returned immediately."
         })),
-        Err(e) => err_out("revise_failed", &e.to_string()),
+        Err(refused) => refused,
     }
 }
 
@@ -169,23 +171,11 @@ fn parse_revise_input(input: &Value) -> Result<(String, RevisePlanRequest), Stri
 }
 
 fn dispatch(call: &ToolCall<'_>, single: bool) -> ScopedToolOutcome {
-    let (storage, hub, runtime) = match services(call) {
-        Ok(services) => services,
-        Err(refused) => return refused,
-    };
     let req = match parse_dispatch_input(call, single) {
         Ok(req) => req,
         Err(message) => return err_out("invalid_plan", &message),
     };
-    match plans::dispatch_plan(
-        storage,
-        &hub,
-        runtime,
-        call.space_id,
-        call.space_root,
-        call.agent_id,
-        &req,
-    ) {
+    match change_plan(call, PlanChange::Dispatch(req), "dispatch_failed") {
         Ok(snapshot) => ok_out(json!({
             "ok": true,
             "outcome": "dispatched",
@@ -197,7 +187,7 @@ fn dispatch(call: &ToolCall<'_>, single: bool) -> ScopedToolOutcome {
             "nodes": snapshot.nodes,
             "message": "Durable handles returned immediately. Child results arrive later as plan.child_finished events."
         })),
-        Err(e) => err_out("dispatch_failed", &e.to_string()),
+        Err(refused) => refused,
     }
 }
 

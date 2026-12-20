@@ -3,10 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use polvo::events::EventHub;
-use polvo::runtime::{ScriptedRuntime, TurnRequest};
+use polvo::plans::TURN_HOOKS;
+use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::leftover_checkouts::find_leftover_checkouts;
 use polvo::storage::Storage;
-use polvo::turns::spawn_runtime_turn;
+use polvo::turns::Turns;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
@@ -84,21 +85,13 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
         .enqueue_send(&space_id, "owner", "q2", &thread_id, "again", "h2")
         .unwrap();
     let next_run = next.ack.run_id.clone();
-    spawn_runtime_turn(
+    Turns::new(
         storage.clone(),
         EventHub::new(),
         Arc::new(ScriptedRuntime::new(0)),
-        TurnRequest {
-            space_id: space_id.clone(),
-            agent_id: next.agent_id,
-            thread_id: thread_id.clone(),
-            run_id: next.ack.run_id,
-            text: "again".to_string(),
-            project_dir: next.project_dir,
-            readonly_dir: next.readonly_dir,
-            ..Default::default()
-        },
-    );
+        TURN_HOOKS,
+    )
+    .start(&space_id, &thread_id, "again".to_string(), next);
     let next_status = || {
         let snapshot = storage.get_thread_snapshot(&space_id, &thread_id).unwrap();
         let run = snapshot.runs.into_iter().find(|run| run.id == next_run);

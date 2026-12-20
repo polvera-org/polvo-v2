@@ -17,7 +17,6 @@ pub mod wiki;
 pub mod wiki_rename;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware;
@@ -26,8 +25,8 @@ use axum::routing::{delete, get, patch, post};
 use crate::auth::AuthService;
 use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
-use crate::runtime::Runtime;
 use crate::storage::Storage;
+use crate::turns::Turns;
 use crate::wiki::WikiIndexManager;
 
 pub(crate) use security::{authenticate, error_response};
@@ -37,7 +36,7 @@ pub struct AppState {
     pub storage: Storage,
     pub auth: AuthService,
     pub hub: EventHub,
-    pub runtime: Arc<dyn Runtime>,
+    pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
     pub oauth: crate::oauth::OAuthHub,

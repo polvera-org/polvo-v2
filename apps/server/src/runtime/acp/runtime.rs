@@ -330,15 +330,7 @@ async fn attach_run_tools(
     std::fs::create_dir_all(&script_dir).ok()?;
     let script_path = script_dir.join("polvo_mcp.py");
     std::fs::write(&script_path, include_str!("polvo_mcp.py")).ok()?;
-    let handle = bridge
-        .mint(
-            &req.space_id,
-            &req.agent_id,
-            &req.thread_id,
-            &req.run_id,
-            space_root,
-        )
-        .await;
+    let handle = bridge.mint(req, space_root).await;
     let guest = host_override_argv().is_none();
     let url = if guest {
         bridge.guest_base_url()

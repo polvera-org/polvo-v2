@@ -9,12 +9,13 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::plans::dispatch_plan;
+use polvo::plans::{TURN_HOOKS, dispatch_plan};
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, RunOutcome};
 use polvo::wiki::WikiIndexManager;
 use serde_json::{Value, json};
@@ -83,8 +84,7 @@ struct Space {
     tmp: TempDir,
     project: PathBuf,
     storage: Storage,
-    hub: EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: Turns,
     id: String,
     app: axum::Router,
     bearer: String,
@@ -110,11 +110,12 @@ impl Space {
         let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
         let bearer = auth.install_key().to_string();
         let hub = EventHub::new();
+        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
         let app = build_router(AppState {
             storage: storage.clone(),
             auth,
             hub: hub.clone(),
-            runtime: runtime.clone(),
+            turns: turns.clone(),
             wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
             secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
@@ -127,8 +128,7 @@ impl Space {
             tmp,
             project,
             storage,
-            hub,
-            runtime,
+            turns,
             id: rec.id,
             app,
             bearer,
@@ -340,9 +340,7 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
     };
 
     let plan = dispatch_plan(
-        &space.storage,
-        &space.hub,
-        space.runtime.clone(),
+        &space.turns,
         &space.id,
         &space.project,
         "polvo",

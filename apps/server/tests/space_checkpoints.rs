@@ -8,11 +8,13 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans::TURN_HOOKS;
 use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::{checkpoint_space, git_run, read_git_history};
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::CreateAgentRequest;
 use polvo::wiki::WikiIndexManager;
 use tempfile::TempDir;
@@ -84,11 +86,18 @@ impl HttpSpace {
         .unwrap();
         let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
         let bearer = auth.install_key().to_string();
+        let hub = EventHub::new();
+        let turns = Turns::new(
+            storage.clone(),
+            hub.clone(),
+            Arc::new(ScriptedRuntime::new(0)),
+            TURN_HOOKS,
+        );
         let app = build_router(AppState {
             storage,
             auth,
-            hub: EventHub::new(),
-            runtime: Arc::new(ScriptedRuntime::new(0)),
+            hub,
+            turns,
             wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
             secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),

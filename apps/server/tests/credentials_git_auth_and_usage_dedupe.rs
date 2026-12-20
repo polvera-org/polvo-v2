@@ -8,11 +8,13 @@ use polvo::auth::AuthService;
 use polvo::broker::{CredentialBroker, SecretStore};
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans::TURN_HOOKS;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest,
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{RunOutcome, SpaceUsageSummaryResponse, UsageRecord};
 use polvo::wiki::WikiIndexManager;
 use sandcrab_sdk::{MountMode, MountRoot};
@@ -44,11 +46,17 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let secrets = SecretStore::open_or_create(&data_dir).unwrap();
     let broker = CredentialBroker::start().await.unwrap();
 
+    let turns = Turns::new(
+        storage.clone(),
+        hub.clone(),
+        Arc::new(ScriptedRuntime::new(5)),
+        TURN_HOOKS,
+    );
     let state = AppState {
         storage: storage.clone(),
         auth,
         hub,
-        runtime: Arc::new(ScriptedRuntime::new(5)),
+        turns,
         wiki_index,
         secrets,
         oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),

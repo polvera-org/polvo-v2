@@ -112,6 +112,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             harness_override: Some("claude".to_string()),
             model_override: None,
             account_override: None,
+            plans: None,
         };
         let at_the_end = async {
             while let Some(event) = events.recv().await {

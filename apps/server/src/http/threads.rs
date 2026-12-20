@@ -12,9 +12,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::http::{AppState, authenticate, error_response};
-use crate::runtime::TurnRequest;
 use crate::storage::{EventsReplay, StorageError, payload_hash};
-use crate::turns::spawn_runtime_turn;
 use crate::types::{
     API_VERSION, ApiErrorEnvelope, CommandRequest, EventEnvelope, RetryPolicy, SpacesResponse,
 };
@@ -181,25 +179,7 @@ async fn handle_send_command(
     {
         Ok(res) => {
             let ack = res.ack.clone();
-            if !res.replayed {
-                state.hub.publish_many(&res.events).await;
-                spawn_runtime_turn(
-                    state.storage.clone(),
-                    state.hub.clone(),
-                    state.runtime.clone(),
-                    TurnRequest {
-                        space_id: space_id.to_string(),
-                        agent_id: res.agent_id,
-                        thread_id,
-                        run_id: res.ack.run_id,
-                        text,
-                        native_session_id: res.native_session_id,
-                        project_dir: res.project_dir,
-                        readonly_dir: res.readonly_dir,
-                        ..Default::default()
-                    },
-                );
-            }
+            state.turns.start(space_id, &thread_id, text, res);
             (StatusCode::OK, Json(ack)).into_response()
         }
         Err(StorageError::ThreadNotFound) => error_response(
@@ -276,7 +256,7 @@ async fn handle_cancel_command(
     {
         Ok(res) => {
             if !res.replayed {
-                state.runtime.cancel(run_id).await;
+                state.turns.runtime.cancel(run_id).await;
             }
             (StatusCode::OK, Json(res.ack)).into_response()
         }

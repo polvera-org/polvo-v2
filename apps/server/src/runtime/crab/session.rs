@@ -7,8 +7,8 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::events::EventHub;
 use crate::runtime::RuntimeEvent;
+use crate::runtime::plan_tools::PlanCaller;
 use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use crate::storage::Storage;
 use crate::types::{RunError, RunOutcome, UsageRecord};
@@ -28,7 +28,7 @@ pub struct TurnExecutionContext {
     pub space_root: Option<PathBuf>,
     pub wiki_index: Option<WikiIndexManager>,
     pub storage: Option<Storage>,
-    pub hub: Option<EventHub>,
+    pub plans: Option<PlanCaller>,
 }
 
 /// How a turn ended, and whether its sandbox is known to have stopped.
@@ -304,8 +304,7 @@ async fn dispatch_caller_tool(
                     storage: ctx.storage.as_ref(),
                     thread_id: Some(&ctx.thread_id),
                     run_id: Some(&ctx.run_id),
-                    hub: ctx.hub.as_ref(),
-                    runtime: crate::plans::installed_plan_runtime(),
+                    plans: ctx.plans.as_ref(),
                 },
             );
             (res.output, res.is_error)

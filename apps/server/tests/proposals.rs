@@ -7,6 +7,7 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans::TURN_HOOKS;
 use polvo::proposals::{
     ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal, compact_memory_for_launch,
     create_identity_proposal, identity_file, merge_unambiguous, reject_proposal, save_working_copy,
@@ -16,6 +17,7 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{ProposalState, SpaceDetailResponse};
 use polvo::wiki::WikiIndexManager;
 use serde_json::json;
@@ -416,11 +418,18 @@ impl Harness {
             .trim()
             .to_string();
         let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
+        let hub = EventHub::new();
+        let turns = Turns::new(
+            storage.clone(),
+            hub.clone(),
+            Arc::new(ScriptedRuntime::new(10)),
+            TURN_HOOKS,
+        );
         let state = AppState {
             storage: storage.clone(),
             auth,
-            hub: EventHub::new(),
-            runtime: Arc::new(ScriptedRuntime::new(10)),
+            hub,
+            turns,
             wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
             secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),

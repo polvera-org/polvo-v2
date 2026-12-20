@@ -6,8 +6,10 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans::TURN_HOOKS;
 use polvo::runtime::ScriptedRuntime;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{
     ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, SendAck,
     ThreadSnapshot,
@@ -57,11 +59,17 @@ impl TestHarness {
         let hub = EventHub::new();
         let wiki_index = polvo::wiki::WikiIndexManager::new(dir.path().join("wiki-index"));
         let secrets = polvo::broker::SecretStore::open_or_create(dir.path()).expect("secrets");
+        let turns = Turns::new(
+            storage.clone(),
+            hub.clone(),
+            Arc::new(ScriptedRuntime::new(delay_ms)),
+            TURN_HOOKS,
+        );
         let state = AppState {
             storage: storage.clone(),
             auth,
             hub,
-            runtime: Arc::new(ScriptedRuntime::new(delay_ms)),
+            turns,
             wiki_index,
             secrets,
             oauth: polvo::oauth::OAuthHub::new(dir.path().to_path_buf()),

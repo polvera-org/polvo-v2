@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use polvo::events::EventHub;
-use polvo::plans::install_plan_runtime;
-use polvo::runtime::{ScriptedRuntime, ToolsBridge};
+use polvo::plans::TURN_HOOKS;
+use polvo::runtime::{ScriptedRuntime, ToolsBridge, TurnRequest};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::wiki::WikiIndexManager;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -79,15 +80,21 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
         .register_or_open_space(&space.to_string_lossy(), "t", "Tools", "polvo", "m")
         .unwrap();
     let thread = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
-    let hub = EventHub::new();
     // The nodes are still running when the plan is revised.
-    install_plan_runtime(Arc::new(ScriptedRuntime::new(60_000)), hub.clone());
+    let runtime = Arc::new(ScriptedRuntime::new(60_000));
+    let turns = Turns::new(storage.clone(), EventHub::new(), runtime, TURN_HOOKS);
     let wiki = WikiIndexManager::new(tmp.path().join("wiki-index"));
-    let bridge = ToolsBridge::start(storage, wiki, hub).await.unwrap();
+    let bridge = ToolsBridge::start(storage, wiki).await.unwrap();
     let tools_of = async |agent: &str| {
-        let handle = bridge
-            .mint(&rec.id, agent, &thread, "run", space.clone())
-            .await;
+        let turn = TurnRequest {
+            space_id: rec.id.clone(),
+            agent_id: agent.to_string(),
+            thread_id: thread.clone(),
+            run_id: "run".to_string(),
+            plans: Some(turns.plan_caller()),
+            ..Default::default()
+        };
+        let handle = bridge.mint(&turn, space.clone()).await;
         Tools {
             url: format!("{}/{handle}", bridge.host_base_url()),
             http: reqwest::Client::new(),

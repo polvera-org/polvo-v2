@@ -22,7 +22,7 @@ pub use crab::{CrabRuntime, CrabRuntimeConfig};
 pub use fallback::FallbackRuntime;
 pub use tools_bridge::ToolsBridge;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct TurnRequest {
     pub space_id: String,
     pub agent_id: String,
@@ -35,6 +35,7 @@ pub struct TurnRequest {
     pub harness_override: Option<String>,
     pub model_override: Option<String>,
     pub account_override: Option<String>,
+    pub plans: Option<plan_tools::PlanCaller>,
 }
 
 #[derive(Debug, Clone)]

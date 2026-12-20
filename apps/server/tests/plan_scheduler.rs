@@ -7,13 +7,12 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
-use polvo::plans::{
-    dispatch_plan, install_plan_runtime, reconcile_interrupted_plans, schedule_ready_work,
-};
-use polvo::runtime::{Runtime, ScriptedRuntime};
+use polvo::plans::{TURN_HOOKS, dispatch_plan, reconcile_interrupted_plans, schedule_ready_work};
+use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot};
 use polvo::wiki::WikiIndexManager;
 use serde_json::json;
@@ -27,8 +26,7 @@ struct Fixture {
     storage: Storage,
     space_id: String,
     parent_thread_id: String,
-    hub: EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: Turns,
     app: axum::Router,
     bearer: String,
 }
@@ -56,8 +54,8 @@ impl Fixture {
             .create_thread(&rec.id, "polvo", "Parent conversation")
             .unwrap();
         let hub = EventHub::new();
-        let runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(delay_ms));
-        install_plan_runtime(runtime.clone(), hub.clone());
+        let runtime = Arc::new(ScriptedRuntime::new(delay_ms));
+        let turns = Turns::new(storage.clone(), hub.clone(), runtime, TURN_HOOKS);
         let (auth, _) = AuthService::initialize(&data_dir, 4141, false).unwrap();
         let bearer = std::fs::read_to_string(data_dir.join("install.key"))
             .unwrap()
@@ -69,7 +67,7 @@ impl Fixture {
             storage: storage.clone(),
             auth,
             hub: hub.clone(),
-            runtime: runtime.clone(),
+            turns: turns.clone(),
             wiki_index: wiki,
             secrets,
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
@@ -85,8 +83,7 @@ impl Fixture {
             storage,
             space_id: rec.id,
             parent_thread_id: parent.id,
-            hub,
-            runtime,
+            turns,
             app: build_router(state),
             bearer,
         }
@@ -109,15 +106,7 @@ impl Fixture {
     }
 
     fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(
-            &self.storage,
-            &self.hub,
-            self.runtime.clone(),
-            &self.space_id,
-            &self.space_dir,
-            "polvo",
-            &req,
-        )
+        dispatch_plan(&self.turns, &self.space_id, &self.space_dir, "polvo", &req)
     }
 
     fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
@@ -217,7 +206,7 @@ fn fail_running_node(fx: &Fixture, plan_run_id: &str, node_id: &str) {
     fx.storage
         .finish_attempt(&attempt_id, "failed", "forced failure")
         .unwrap();
-    schedule_ready_work(&fx.storage, &fx.hub, fx.runtime.clone(), &fx.space_id).unwrap();
+    schedule_ready_work(&fx.turns, &fx.space_id).unwrap();
 }
 
 #[tokio::test]
@@ -307,7 +296,7 @@ async fn two_graphs_share_worker_cap_fairly() {
             "freed slot",
         )
         .unwrap();
-    schedule_ready_work(&fx.storage, &fx.hub, fx.runtime.clone(), &fx.space_id).unwrap();
+    schedule_ready_work(&fx.turns, &fx.space_id).unwrap();
     let later_a = fx.snapshot(&graph_a.plan_run_id);
     let later_b = fx.snapshot(&graph_b.plan_run_id);
     assert_eq!(fx.node_state(&later_b, "b1"), "running");
@@ -441,8 +430,13 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     assert_eq!(attempts.len(), 3);
     assert!(attempts.iter().all(|a| a.state == "interrupted"));
 
-    let resume_runtime: Arc<dyn Runtime> = Arc::new(ScriptedRuntime::new(20));
-    schedule_ready_work(&restarted, &fx.hub, resume_runtime, &fx.space_id).unwrap();
+    let turns = Turns::new(
+        restarted.clone(),
+        EventHub::new(),
+        Arc::new(ScriptedRuntime::new(20)),
+        TURN_HOOKS,
+    );
+    schedule_ready_work(&turns, &fx.space_id).unwrap();
     let resumed = restarted
         .get_plan_run(&fx.space_id, &run.plan_run_id)
         .unwrap()

@@ -1,23 +1,17 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use anyhow::{Result, bail};
 
-use crate::events::EventHub;
 use crate::plans::launch::schedule_ready_work;
 use crate::plans::validate::{authorize_dispatch, validate_dispatch_targets};
 use crate::plans::{MAX_STEPS, MIN_STEPS, PlanPhase, PlanStep, is_stable_id};
-use crate::runtime::Runtime;
-use crate::storage::Storage;
+use crate::turns::Turns;
 use crate::types::{
     InlinePlanNode, NewPlanNode, PlanRunSnapshot, RevisePlanCommit, RevisePlanRequest,
 };
 
-#[allow(clippy::too_many_arguments)]
 pub fn revise_plan(
-    storage: &Storage,
-    hub: &EventHub,
-    runtime: Arc<dyn Runtime>,
+    turns: &Turns,
     space_id: &str,
     space_root: &Path,
     caller_agent_id: &str,
@@ -32,12 +26,15 @@ pub fn revise_plan(
         bail!("reason is required");
     }
     if let Some(existing) =
-        storage.find_plan_revision_by_operation(space_id, plan_run_id, operation_id)?
+        turns
+            .storage
+            .find_plan_revision_by_operation(space_id, plan_run_id, operation_id)?
     {
         return Ok(existing);
     }
 
-    let current = storage
+    let current = turns
+        .storage
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("plan run not found"))?;
     if current.status == "cancelled" {
@@ -48,7 +45,7 @@ pub fn revise_plan(
     }
 
     authorize_dispatch(
-        storage,
+        &turns.storage,
         space_root,
         space_id,
         caller_agent_id,
@@ -57,7 +54,7 @@ pub fn revise_plan(
     let steps = steps_from_inline(&req.nodes)?;
     validate_dispatch_targets(space_root, space_id, &current.dispatcher_agent_id, &steps)?;
 
-    let stored = storage.revise_plan_run(&RevisePlanCommit {
+    let stored = turns.storage.revise_plan_run(&RevisePlanCommit {
         space_id: space_id.to_string(),
         plan_run_id: plan_run_id.to_string(),
         operation_id: operation_id.to_string(),
@@ -68,32 +65,21 @@ pub fn revise_plan(
     })?;
 
     for run_id in stored.result.child_run_ids {
-        let runtime = runtime.clone();
-        cancel_child(runtime, run_id);
+        let runtime = turns.runtime.clone();
+        tokio::spawn(async move { runtime.cancel(&run_id).await });
     }
-    if let Some(event) = stored.event
-        && let Ok(handle) = tokio::runtime::Handle::try_current()
-    {
-        let hub = hub.clone();
-        handle.spawn(async move {
-            hub.publish(event).await;
-        });
+    if let Some(event) = stored.event {
+        let hub = turns.hub.clone();
+        tokio::spawn(async move { hub.publish(event).await });
     }
     if stored.result.replayed {
         return Ok(stored.result.snapshot);
     }
-    schedule_ready_work(storage, hub, runtime, space_id)?;
-    storage
+    schedule_ready_work(turns, space_id)?;
+    turns
+        .storage
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("revised plan run missing"))
-}
-
-fn cancel_child(runtime: Arc<dyn Runtime>, run_id: String) {
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn(async move {
-            runtime.cancel(&run_id).await;
-        });
-    }
 }
 
 fn steps_from_inline(nodes: &[InlinePlanNode]) -> Result<Vec<PlanStep>> {

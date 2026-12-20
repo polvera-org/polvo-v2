@@ -6,9 +6,11 @@ use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
+use polvo::plans::TURN_HOOKS;
 use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::git::git_run;
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use polvo::types::{
     FileReadResponse, GitHistoryResponse, RevisionConflictEnvelope, SpaceDetailResponse,
     WikiLinksResponse, WikiSearchResponse,
@@ -37,11 +39,17 @@ impl Harness {
         let hub = EventHub::new();
         let wiki_index = WikiIndexManager::new(data_dir.join("wiki-index"));
         let secrets = polvo::broker::SecretStore::open_or_create(&data_dir).unwrap();
+        let turns = Turns::new(
+            storage.clone(),
+            hub.clone(),
+            Arc::new(ScriptedRuntime::new(10)),
+            TURN_HOOKS,
+        );
         let state = AppState {
             storage,
             auth,
             hub,
-            runtime: Arc::new(ScriptedRuntime::new(10)),
+            turns,
             wiki_index,
             secrets,
             oauth: polvo::oauth::OAuthHub::new(data_dir.clone()),
