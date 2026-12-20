@@ -5,15 +5,15 @@ use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{CancelCommandResult, EnqueueSendResult, StorageError};
-use crate::types::{API_VERSION, CancelAck, SendAck};
+use crate::types::{API_VERSION, AgentId, CancelAck, RequestId, RunId, SendAck, SpaceId, ThreadId};
 
 impl Storage {
     pub fn enqueue_send(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         caller_id: &str,
-        request_id: &str,
-        thread_id: &str,
+        request_id: &RequestId,
+        thread_id: &ThreadId,
         text: &str,
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
@@ -21,7 +21,7 @@ impl Storage {
         let tx = conn.unchecked_transaction()?;
 
         // Check thread exists in this space first (prevents leaking cross-space info).
-        let thread_row: Option<(String, Option<String>)> = tx
+        let thread_row: Option<(AgentId, Option<String>)> = tx
             .query_row(
                 "SELECT agent_id, native_session_id FROM threads WHERE id = ?1 AND space_id = ?2",
                 params![thread_id, space_id],
@@ -65,7 +65,7 @@ impl Storage {
         }
 
         // Check for an already active run on this thread.
-        let active_run: Option<String> = tx
+        let active_run: Option<RunId> = tx
             .query_row(
                 "SELECT id FROM runs
                  WHERE space_id = ?1 AND thread_id = ?2 AND status IN ('queued', 'running')
@@ -80,7 +80,7 @@ impl Storage {
 
         let now = now_rfc3339();
         let message_id = format!("msg_{}", Uuid::new_v4().simple());
-        let run_id = format!("run_{}", Uuid::new_v4().simple());
+        let run_id: RunId = format!("run_{}", Uuid::new_v4().simple()).into();
 
         tx.execute(
             "INSERT INTO messages (id, space_id, thread_id, run_id, role, text, status, created_at, updated_at)
@@ -129,8 +129,8 @@ impl Storage {
 
         let ack = SendAck {
             v: API_VERSION,
-            space_id: space_id.to_string(),
-            request_id: request_id.to_string(),
+            space_id: space_id.clone(),
+            request_id: request_id.clone(),
             message_id,
             run_id,
         };
@@ -157,10 +157,10 @@ impl Storage {
 
     pub fn record_cancel(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         caller_id: &str,
-        request_id: &str,
-        run_id: &str,
+        request_id: &RequestId,
+        run_id: &RunId,
         payload_hash: &str,
     ) -> std::result::Result<CancelCommandResult, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -202,9 +202,9 @@ impl Storage {
         let now = now_rfc3339();
         let ack = CancelAck {
             v: API_VERSION,
-            space_id: space_id.to_string(),
-            request_id: request_id.to_string(),
-            run_id: run_id.to_string(),
+            space_id: space_id.clone(),
+            request_id: request_id.clone(),
+            run_id: run_id.clone(),
             status: "cancelling".to_string(),
         };
         let ack_json = serde_json::to_string(&ack).context("failed to serialize cancel ack")?;

@@ -4,7 +4,10 @@ use rusqlite::{OptionalExtension, params};
 use super::plans_claim::refresh_ready_nodes;
 use super::plans_finish::refresh_plan_status;
 use super::{Storage, now_rfc3339};
-use crate::types::{CancelPlanResult, MAX_PLAN_ATTEMPTS, PlanAttemptRecord, PlanRunSnapshot};
+use crate::types::{
+    AttemptId, CancelPlanResult, MAX_PLAN_ATTEMPTS, NodeId, PlanAttemptRecord, PlanRunId,
+    PlanRunSnapshot, RunId, SpaceId,
+};
 
 const ATTEMPT_SELECT: &str = "SELECT id, space_id, plan_run_id, node_id, attempt_number,
             child_thread_id, child_run_id, state, result_summary
@@ -13,8 +16,8 @@ const ATTEMPT_SELECT: &str = "SELECT id, space_id, plan_run_id, node_id, attempt
 impl Storage {
     pub fn list_attempts(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
     ) -> Result<Vec<PlanAttemptRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(&format!(
@@ -25,7 +28,11 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    pub fn cancel_plan_run(&self, space_id: &str, plan_run_id: &str) -> Result<CancelPlanResult> {
+    pub fn cancel_plan_run(
+        &self,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
+    ) -> Result<CancelPlanResult> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let status: Option<String> = tx
@@ -65,9 +72,9 @@ impl Storage {
 
     pub fn retry_plan_node(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
-        node_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
+        node_id: &NodeId,
         expected_graph_revision: Option<u32>,
     ) -> Result<PlanRunSnapshot> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -168,14 +175,14 @@ impl Storage {
 
 fn cancel_active_attempts(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
     now: &str,
-) -> Result<Vec<String>> {
+) -> Result<Vec<RunId>> {
     let mut stmt = tx.prepare(
         "SELECT id, child_run_id FROM plan_attempts
          WHERE plan_run_id = ?1 AND state IN ('claimed', 'running')",
     )?;
-    let rows: Vec<(String, Option<String>)> = stmt
+    let rows: Vec<(AttemptId, Option<RunId>)> = stmt
         .query_map(params![plan_run_id], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
     let mut child_run_ids = Vec::new();

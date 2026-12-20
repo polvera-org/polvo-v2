@@ -1,5 +1,5 @@
 use crate::storage::Storage;
-use crate::types::ClaimedPlanNode;
+use crate::types::{ClaimedPlanNode, NodeId};
 
 pub fn compose_child_prompt(
     storage: &Storage,
@@ -56,13 +56,13 @@ pub fn compose_child_prompt(
 pub fn compose_parent_resume_prompt(
     plan_title: Option<&str>,
     plan_status: &str,
-    node_id: &str,
+    node_id: &NodeId,
     node_title: Option<&str>,
     outcome: &str,
     summary: &str,
 ) -> String {
     let title = plan_title.unwrap_or("Plan");
-    let step = node_title.unwrap_or(node_id);
+    let step = node_title.unwrap_or(node_id.as_str());
     let summary = if summary.trim().is_empty() {
         "(no summary)"
     } else {

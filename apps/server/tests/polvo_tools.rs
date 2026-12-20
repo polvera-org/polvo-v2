@@ -75,9 +75,9 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
     let tools_of = async |agent: &str| {
         let turn = TurnRequest {
             space_id: fx.space_id.clone(),
-            agent_id: agent.to_string(),
+            agent_id: agent.into(),
             thread_id: fx.thread_id.clone(),
-            run_id: "run".to_string(),
+            run_id: "run".into(),
             plans: Some(fx.turns.plan_caller()),
             ..Default::default()
         };

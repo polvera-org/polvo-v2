@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
 
-use crate::types::{RunError, RunOutcome, UsageRecord};
+use crate::types::{AgentId, RunError, RunId, RunOutcome, SpaceId, ThreadId, UsageRecord};
 
 pub mod acp;
 pub mod crab;
@@ -24,10 +24,10 @@ pub use tools_bridge::ToolsBridge;
 
 #[derive(Clone, Default)]
 pub struct TurnRequest {
-    pub space_id: String,
-    pub agent_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
     pub text: String,
     pub native_session_id: Option<String>,
     pub project_dir: String,
@@ -81,13 +81,13 @@ pub enum RuntimeEvent {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>);
-    async fn cancel(&self, run_id: &str);
+    async fn cancel(&self, run_id: &RunId);
 }
 
 #[derive(Clone)]
 pub struct ScriptedRuntime {
     delay: Duration,
-    cancelled: Arc<Mutex<HashSet<String>>>,
+    cancelled: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl ScriptedRuntime {
@@ -98,15 +98,15 @@ impl ScriptedRuntime {
         }
     }
 
-    async fn is_cancelled(&self, run_id: &str) -> bool {
+    async fn is_cancelled(&self, run_id: &RunId) -> bool {
         self.cancelled.lock().await.contains(run_id)
     }
 
-    async fn clear_cancelled(&self, run_id: &str) {
+    async fn clear_cancelled(&self, run_id: &RunId) {
         self.cancelled.lock().await.remove(run_id);
     }
 
-    async fn sleep_or_cancel(&self, run_id: &str) -> bool {
+    async fn sleep_or_cancel(&self, run_id: &RunId) -> bool {
         if self.delay.is_zero() {
             return self.is_cancelled(run_id).await;
         }
@@ -126,7 +126,7 @@ impl ScriptedRuntime {
 
     async fn finish_cancelled(
         &self,
-        run_id: &str,
+        run_id: &RunId,
         sink: &mpsc::Sender<RuntimeEvent>,
         tool_call_id: Option<String>,
         message: Option<(String, String)>,
@@ -194,15 +194,15 @@ impl Runtime for ScriptedRuntime {
             .await;
     }
 
-    async fn cancel(&self, run_id: &str) {
-        self.cancelled.lock().await.insert(run_id.to_string());
+    async fn cancel(&self, run_id: &RunId) {
+        self.cancelled.lock().await.insert(run_id.clone());
     }
 }
 
 impl ScriptedRuntime {
     async fn emit_scripted_tool(
         &self,
-        run_id: &str,
+        run_id: &RunId,
         sink: &mpsc::Sender<RuntimeEvent>,
         tool_call_id: String,
     ) -> bool {
@@ -230,7 +230,7 @@ impl ScriptedRuntime {
 
     async fn emit_scripted_reply(
         &self,
-        run_id: &str,
+        run_id: &RunId,
         sink: &mpsc::Sender<RuntimeEvent>,
         message_id: &str,
         user_text: &str,

@@ -1,13 +1,13 @@
 use chrono::{Datelike, Duration, Local, SecondsFormat, TimeZone, Utc};
 use polvo::storage::Storage;
-use polvo::types::UsageRecord;
+use polvo::types::{RunId, SpaceId, UsageRecord};
 use tempfile::TempDir;
 
 #[allow(clippy::too_many_arguments)]
 fn usage(
-    space_id: &str,
+    space_id: &SpaceId,
     dedupe_key: &str,
-    run_id: &str,
+    run_id: &RunId,
     model: &str,
     tokens: (u64, u64, u64, u64),
     cost: Option<i64>,
@@ -16,10 +16,10 @@ fn usage(
 ) -> UsageRecord {
     UsageRecord {
         dedupe_key: dedupe_key.into(),
-        space_id: space_id.into(),
+        space_id: space_id.clone(),
         agent_id: "polvo".into(),
         thread_id: "t1".into(),
-        run_id: run_id.into(),
+        run_id: run_id.clone(),
         provider: "subq".into(),
         account_alias: "primary".into(),
         served_model: model.into(),
@@ -51,7 +51,7 @@ fn overview_counts_cache_partial_cost_and_space_scope() {
     let first = usage(
         &space.id,
         "r1:resp:1",
-        "r1",
+        &"r1".into(),
         "subq",
         (100, 40, 10, 5),
         Some(2_000_000_000),
@@ -65,7 +65,7 @@ fn overview_counts_cache_partial_cost_and_space_scope() {
         .record_usage_deduped(&usage(
             &space.id,
             "r1:resp:2",
-            "r1",
+            &"r1".into(),
             "unknown",
             (20, 5, 0, 0),
             None,
@@ -77,7 +77,7 @@ fn overview_counts_cache_partial_cost_and_space_scope() {
         .record_usage_deduped(&usage(
             &other.id,
             "other:resp:1",
-            "r9",
+            &"r9".into(),
             "subq",
             (999, 999, 0, 0),
             Some(9_000_000_000),
@@ -99,13 +99,20 @@ fn overview_counts_cache_partial_cost_and_space_scope() {
         .unwrap();
 
     let second_thread = storage
-        .create_thread(&space.id, "agent_overview_polvo", "Second run")
+        .create_thread(&space.id, &"agent_overview_polvo".into(), "Second run")
         .unwrap();
     storage
-        .enqueue_send(&space.id, "owner", "q1", &thread_id, "one", "h1")
+        .enqueue_send(&space.id, "owner", &"q1".into(), &thread_id, "one", "h1")
         .unwrap();
     storage
-        .enqueue_send(&space.id, "owner", "q2", &second_thread.id, "two", "h2")
+        .enqueue_send(
+            &space.id,
+            "owner",
+            &"q2".into(),
+            &second_thread.id,
+            "two",
+            "h2",
+        )
         .unwrap();
 
     let summary = storage.get_space_usage_summary(&space.id).unwrap();
@@ -163,7 +170,7 @@ fn overview_month_window_excludes_previous_local_month() {
         .record_usage_deduped(&usage(
             &space.id,
             "prev:resp:1",
-            "r-prev",
+            &"r-prev".into(),
             "subq",
             (10, 1, 0, 0),
             Some(1_000_000_000),
@@ -175,7 +182,7 @@ fn overview_month_window_excludes_previous_local_month() {
         .record_usage_deduped(&usage(
             &space.id,
             "curr:resp:1",
-            "r-curr",
+            &"r-curr".into(),
             "subq",
             (4, 1, 0, 0),
             Some(500_000_000),

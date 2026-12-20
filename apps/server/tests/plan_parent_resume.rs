@@ -70,7 +70,7 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
         .enqueue_send(
             &fx.space_id,
             "owner",
-            "hold-parent",
+            &"hold-parent".into(),
             &fx.thread_id,
             "hold parent",
             &hash,

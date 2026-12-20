@@ -8,13 +8,15 @@ use crate::plans::source::{pin_plan_source, steps_from_parse};
 use crate::plans::validate::{authorize_dispatch, child_depth, validate_dispatch_targets};
 use crate::spaces::schema::load_and_validate_space;
 use crate::turns::Turns;
-use crate::types::{DispatchPlanRequest, NewPlanNode, NewPlanRun, PlanRunSnapshot};
+use crate::types::{
+    AgentId, DispatchPlanRequest, NewPlanNode, NewPlanRun, PlanRunSnapshot, SpaceId,
+};
 
 pub fn dispatch_plan(
     turns: &Turns,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    caller_agent_id: &str,
+    caller_agent_id: &AgentId,
     req: &DispatchPlanRequest,
 ) -> Result<PlanRunSnapshot> {
     if req.operation_id.trim().is_empty() {
@@ -32,7 +34,7 @@ pub fn dispatch_plan(
         space_root,
         space_id,
         caller_agent_id,
-        req.parent_thread_id.as_deref(),
+        req.parent_thread_id.as_ref(),
     )?;
     let bindings = turns.storage.project_folders(space_id);
     let pinned = pin_plan_source(space_root, &bindings, req)?;
@@ -41,7 +43,7 @@ pub fn dispatch_plan(
     let spawned_depth = child_depth(authority.depth)?;
 
     let new_run = NewPlanRun {
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         operation_id: req.operation_id.trim().to_string(),
         parent_thread_id: req.parent_thread_id.clone(),
         parent_run_id: req.parent_run_id.clone(),
@@ -78,7 +80,7 @@ pub fn dispatch_plan(
         .ok_or_else(|| anyhow::anyhow!("plan run missing after launch"))
 }
 
-pub fn default_dispatcher(space_root: &Path, space_id: &str) -> Result<String> {
+pub fn default_dispatcher(space_root: &Path, space_id: &SpaceId) -> Result<AgentId> {
     Ok(load_and_validate_space(space_root, space_id)?
         .space_yaml
         .main_agent)
@@ -87,15 +89,15 @@ pub fn default_dispatcher(space_root: &Path, space_id: &str) -> Result<String> {
 fn nodes_from_steps(
     steps: &[PlanStep],
     depth: u32,
-    ancestry: &[String],
-    dispatcher: &str,
+    ancestry: &[AgentId],
+    dispatcher: &AgentId,
 ) -> Vec<NewPlanNode> {
     steps
         .iter()
         .map(|step| {
             let mut node_ancestry = ancestry.to_vec();
-            if node_ancestry.last().map(String::as_str) != Some(dispatcher) {
-                node_ancestry.push(dispatcher.to_string());
+            if node_ancestry.last() != Some(dispatcher) {
+                node_ancestry.push(dispatcher.clone());
             }
             node_ancestry.push(step.agent.clone());
             NewPlanNode {

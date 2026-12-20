@@ -1,44 +1,44 @@
 //! One logical agent has one `agents` row per space, whichever code path made it.
 
 use polvo::storage::Storage;
-use polvo::types::SpaceInfo;
+use polvo::types::{AgentId, SpaceId, SpaceInfo};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
-fn register(store: &Storage, tag: &str) -> String {
+fn register(store: &Storage, tag: &str) -> SpaceId {
     let (rec, _) = store
         .register_or_open_space(
             &format!("/tmp/agent-rows-{tag}"),
             &format!("portable-{tag}"),
             tag,
-            "polvo",
+            &"polvo".into(),
             "",
         )
         .unwrap();
     rec.id
 }
 
-fn space(store: &Storage, space_id: &str) -> SpaceInfo {
+fn space(store: &Storage, space_id: &SpaceId) -> SpaceInfo {
     store
         .list_spaces()
         .unwrap()
         .into_iter()
-        .find(|s| s.id == space_id)
+        .find(|s| s.id == *space_id)
         .unwrap()
 }
 
-fn agent_ids(store: &Storage, space_id: &str) -> Vec<String> {
+fn agent_ids(store: &Storage, space_id: &SpaceId) -> Vec<String> {
     let mut ids: Vec<String> = space(store, space_id)
         .agents
         .into_iter()
-        .map(|a| a.id)
+        .map(|a| a.id.to_string())
         .collect();
     ids.sort();
     ids
 }
 
-fn polvo_pair() -> Vec<(String, String)> {
-    vec![("polvo".to_string(), "polvo".to_string())]
+fn polvo_pair() -> Vec<(AgentId, String)> {
+    vec![("polvo".into(), "polvo".to_string())]
 }
 
 #[test]
@@ -46,7 +46,9 @@ fn thread_then_sync_leaves_one_polvo_row() {
     let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
-    store.create_thread(&space_id, "polvo", "Main").unwrap();
+    store
+        .create_thread(&space_id, &"polvo".into(), "Main")
+        .unwrap();
     store.sync_space_agents(&space_id, &polvo_pair()).unwrap();
 
     assert_eq!(agent_ids(&store, &space_id), vec!["polvo"]);
@@ -58,9 +60,13 @@ fn sync_then_thread_reuses_the_synced_row() {
     let space_id = register(&store, "a");
 
     store.sync_space_agents(&space_id, &polvo_pair()).unwrap();
-    store.create_thread(&space_id, "polvo", "Main").unwrap();
+    store
+        .create_thread(&space_id, &"polvo".into(), "Main")
+        .unwrap();
     store.sync_space_agents(&space_id, &polvo_pair()).unwrap();
-    store.create_thread(&space_id, "polvo", "Second").unwrap();
+    store
+        .create_thread(&space_id, &"polvo".into(), "Second")
+        .unwrap();
 
     assert_eq!(agent_ids(&store, &space_id), vec!["polvo"]);
     assert_eq!(space(&store, &space_id).threads.len(), 2);
@@ -71,14 +77,16 @@ fn sync_renames_the_row_a_thread_created() {
     let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
-    store.create_thread(&space_id, "scribe", "Main").unwrap();
     store
-        .sync_space_agents(&space_id, &[("scribe".to_string(), "Scribe".to_string())])
+        .create_thread(&space_id, &"scribe".into(), "Main")
+        .unwrap();
+    store
+        .sync_space_agents(&space_id, &[("scribe".into(), "Scribe".to_string())])
         .unwrap();
 
     let agents = space(&store, &space_id).agents;
     assert_eq!(agents.len(), 1);
-    assert_eq!(agents[0].id, "scribe");
+    assert_eq!(agents[0].id, "scribe".into());
     assert_eq!(agents[0].name, "Scribe");
 }
 
@@ -89,14 +97,14 @@ fn two_spaces_each_list_their_own_polvo() {
     let second = register(&store, "b");
 
     for id in [&first, &second] {
-        store.create_thread(id, "polvo", "Main").unwrap();
+        store.create_thread(id, &"polvo".into(), "Main").unwrap();
         store.sync_space_agents(id, &polvo_pair()).unwrap();
     }
 
     assert_eq!(agent_ids(&store, &first), vec!["polvo"]);
     assert_eq!(agent_ids(&store, &second), vec!["polvo"]);
-    assert_eq!(space(&store, &first).threads[0].agent_id, "polvo");
-    assert_eq!(space(&store, &second).threads[0].agent_id, "polvo");
+    assert_eq!(space(&store, &first).threads[0].agent_id, "polvo".into());
+    assert_eq!(space(&store, &second).threads[0].agent_id, "polvo".into());
 }
 
 fn count(conn: &Connection, sql: &str, args: &[&str]) -> i64 {
@@ -117,7 +125,7 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
 }
 
 /// Inserts a row for every table that points at an agent, using `agent`.
-fn insert_agent_references(conn: &Connection, space_id: &str, tag: &str, agent: &str) {
+fn insert_agent_references(conn: &Connection, space_id: &SpaceId, tag: &str, agent: &str) {
     let now = "2026-01-01T00:00:00.000Z";
     let ancestry = format!(r#"["root","{agent}","leaf"]"#);
     conn.execute(
@@ -185,7 +193,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         let now = "2026-01-01T00:00:00.000Z";
         let agents = [
-            ("polvo".to_string(), s1.clone(), "polvo"),
+            ("polvo".into(), s1.clone(), "polvo"),
             (format!("{s1}:polvo"), s1.clone(), "polvo"),
             (format!("{s1}:helper"), s1.clone(), "helper"),
             (format!("{s2}:polvo"), s2.clone(), "polvo"),
@@ -258,7 +266,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         count(
             &conn,
             "SELECT COUNT(*) FROM agents WHERE id = 'polvo' AND space_id = ?1",
-            &[&s1]
+            &[s1.as_str()]
         ),
         1
     );
@@ -324,7 +332,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
     ];
     for sql in moved {
         let args: Vec<&str> = if sql.contains("?1") {
-            vec![&s1]
+            vec![s1.as_str()]
         } else {
             vec![]
         };
@@ -334,7 +342,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         text(
             &conn,
             "SELECT main_agent_id FROM spaces WHERE id = ?1",
-            &[&s1]
+            &[s1.as_str()]
         ),
         "polvo"
     );
@@ -363,7 +371,7 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
     ];
     for sql in stay {
         let args: Vec<&str> = if sql.contains("?1") {
-            vec![&s2]
+            vec![s2.as_str()]
         } else {
             vec![]
         };
@@ -453,7 +461,7 @@ fn merging_keeps_one_link_when_both_forms_were_linked() {
         count(
             &conn,
             "SELECT COUNT(*) FROM space_agent_links WHERE space_id = ?1 AND agent_id = 'polvo'",
-            &[&space_id]
+            &[space_id.as_str()]
         ),
         1
     );

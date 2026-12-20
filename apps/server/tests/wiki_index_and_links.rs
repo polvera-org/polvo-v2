@@ -28,14 +28,14 @@ fn wiki_space_isolation_and_rebuild_from_markdown_only() {
     )
     .unwrap();
 
-    let sum_a = mgr.reindex_space("space_a", &wiki_a).unwrap();
-    let sum_b = mgr.reindex_space("space_b", &wiki_b).unwrap();
+    let sum_a = mgr.reindex_space(&"space_a".into(), &wiki_a).unwrap();
+    let sum_b = mgr.reindex_space(&"space_b".into(), &wiki_b).unwrap();
     assert_eq!(sum_a.note_count, 1);
     assert_eq!(sum_b.note_count, 1);
 
     // Search phrase NOT in title returns ranked snippet with path and heading anchor
     let res_a = mgr
-        .search("space_a", &wiki_a, "quantum-platypus-delta", 5)
+        .search(&"space_a".into(), &wiki_a, "quantum-platypus-delta", 5)
         .unwrap();
     assert_eq!(res_a.hits.len(), 1);
     assert_eq!(res_a.hits[0].path, "wiki/alpha.md");
@@ -43,14 +43,14 @@ fn wiki_space_isolation_and_rebuild_from_markdown_only() {
 
     // Strict space isolation: space_a never sees space_b's sentinel
     let cross = mgr
-        .search("space_a", &wiki_a, "obsidian-narwhal-omega", 5)
+        .search(&"space_a".into(), &wiki_a, "obsidian-narwhal-omega", 5)
         .unwrap();
     assert!(cross.hits.is_empty());
 
     // Erase index completely -> rebuilds cleanly from canonical Markdown alone
     std::fs::remove_dir_all(&idx_root).unwrap();
     let res_b = mgr
-        .search("space_b", &wiki_b, "obsidian-narwhal-omega", 5)
+        .search(&"space_b".into(), &wiki_b, "obsidian-narwhal-omega", 5)
         .unwrap();
     assert_eq!(res_b.hits.len(), 1);
     assert_eq!(res_b.hits[0].path, "wiki/beta.md");
@@ -85,7 +85,7 @@ Inline code `[[fake-inline]]` should be ignored.\n\n\
     assert!(!note_a.links.iter().any(|l| l.raw_target.contains("fake")));
 
     let mgr = WikiIndexManager::new(tmp.path().join("idx"));
-    let links_b = mgr.get_links("s1", &wiki_dir, "b.md").unwrap();
+    let links_b = mgr.get_links(&"s1".into(), &wiki_dir, "b.md").unwrap();
     assert!(
         links_b
             .backlinks
@@ -99,7 +99,7 @@ Inline code `[[fake-inline]]` should be ignored.\n\n\
     );
 
     // Check unresolved and ambiguous links on A
-    let links_a = mgr.get_links("s1", &wiki_dir, "a.md").unwrap();
+    let links_a = mgr.get_links(&"s1".into(), &wiki_dir, "a.md").unwrap();
     assert!(
         links_a
             .unresolved
@@ -140,7 +140,14 @@ fn wiki_rename_rewrites_references_and_moves_the_note() {
     std::fs::write(wiki.join("a.md"), "See [[b|Note B]] and [B](b.md).\n").unwrap();
     std::fs::write(wiki.join("b.md"), "# Note B\n").unwrap();
 
-    let updated = apply_wiki_rename("s1", &space, &HashMap::new(), "b.md", "b-renamed.md").unwrap();
+    let updated = apply_wiki_rename(
+        &"s1".into(),
+        &space,
+        &HashMap::new(),
+        "b.md",
+        "b-renamed.md",
+    )
+    .unwrap();
     assert!(updated.iter().any(|p| p == "wiki/b-renamed.md"));
     assert!(!wiki.join("b.md").exists());
     assert!(wiki.join("b-renamed.md").is_file());

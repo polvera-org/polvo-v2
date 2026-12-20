@@ -3,14 +3,17 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
-use crate::types::{API_VERSION, NewPlanRun, PlanNodeSnapshot, PlanRunSnapshot};
+use crate::types::{
+    API_VERSION, AgentId, AttemptId, NewPlanRun, NodeId, PlanNodeSnapshot, PlanRunId,
+    PlanRunSnapshot, RunId, SpaceId, ThreadId,
+};
 
 impl Storage {
     pub fn insert_plan_run(&self, run: &NewPlanRun) -> Result<PlanRunSnapshot> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let id = format!("plan_{}", Uuid::new_v4().simple());
+        let id: PlanRunId = format!("plan_{}", Uuid::new_v4().simple()).into();
         tx.execute(
             "INSERT INTO plan_runs (
                 id, space_id, operation_id, parent_thread_id, parent_run_id,
@@ -67,8 +70,8 @@ impl Storage {
 
     pub fn get_plan_run(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
     ) -> Result<Option<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_plan_run(&conn, space_id, plan_run_id)
@@ -76,11 +79,11 @@ impl Storage {
 
     pub fn find_plan_run_by_operation(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         operation_id: &str,
     ) -> Result<Option<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let id: Option<String> = conn
+        let id: Option<PlanRunId> = conn
             .query_row(
                 "SELECT id FROM plan_runs WHERE space_id = ?1 AND operation_id = ?2",
                 params![space_id, operation_id],
@@ -93,11 +96,11 @@ impl Storage {
         }
     }
 
-    pub fn list_plan_runs(&self, space_id: &str) -> Result<Vec<PlanRunSnapshot>> {
+    pub fn list_plan_runs(&self, space_id: &SpaceId) -> Result<Vec<PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt =
             conn.prepare("SELECT id FROM plan_runs WHERE space_id = ?1 ORDER BY created_at ASC")?;
-        let ids: Vec<String> = stmt
+        let ids: Vec<PlanRunId> = stmt
             .query_map(params![space_id], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         let mut out = Vec::new();
@@ -111,13 +114,13 @@ impl Storage {
 
     pub fn bind_attempt_launch(
         &self,
-        attempt_id: &str,
-        child_thread_id: &str,
-        child_run_id: &str,
+        attempt_id: &AttemptId,
+        child_thread_id: &ThreadId,
+        child_run_id: &RunId,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let row: Option<(String, String)> = tx
+        let row: Option<(PlanRunId, NodeId)> = tx
             .query_row(
                 "SELECT plan_run_id, node_id FROM plan_attempts WHERE id = ?1",
                 params![attempt_id],
@@ -154,8 +157,8 @@ impl Storage {
 
 fn load_plan_run(
     conn: &rusqlite::Connection,
-    space_id: &str,
-    plan_run_id: &str,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
 ) -> Result<Option<PlanRunSnapshot>> {
     let row = conn
         .query_row(
@@ -167,14 +170,14 @@ fn load_plan_run(
             params![plan_run_id, space_id],
             |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
+                    row.get::<_, PlanRunId>(0)?,
+                    row.get::<_, SpaceId>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<ThreadId>>(3)?,
+                    row.get::<_, Option<RunId>>(4)?,
+                    row.get::<_, AgentId>(5)?,
+                    row.get::<_, AgentId>(6)?,
+                    row.get::<_, Option<AgentId>>(7)?,
                     row.get::<_, String>(8)?,
                     row.get::<_, i64>(9)?,
                     row.get::<_, Option<String>>(10)?,
@@ -239,7 +242,7 @@ fn load_plan_run(
 
 fn load_plan_revisions(
     conn: &rusqlite::Connection,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
 ) -> Result<Vec<crate::types::PlanRevisionSnapshot>> {
     let mut stmt = conn.prepare(
         "SELECT graph_revision, operation_id, reason, created_at
@@ -259,7 +262,7 @@ fn load_plan_revisions(
 
 fn load_plan_nodes(
     conn: &rusqlite::Connection,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
 ) -> Result<Vec<PlanNodeSnapshot>> {
     let mut stmt = conn.prepare(
         "SELECT node_id, phase, agent_id, title, detail, artifact, depends_on_json, state,

@@ -9,16 +9,16 @@ use polvo::plans::{TURN_HOOKS, reconcile_interrupted_plans, schedule_ready_work}
 use polvo::runtime::ScriptedRuntime;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::PlanRunSnapshot;
+use polvo::types::{NodeId, PlanRunSnapshot};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
 impl Fixture {
-    fn node_state<'a>(&self, snapshot: &'a PlanRunSnapshot, node_id: &str) -> &'a str {
+    fn node_state<'a>(&self, snapshot: &'a PlanRunSnapshot, node_id: &NodeId) -> &'a str {
         snapshot
             .nodes
             .iter()
-            .find(|n| n.node_id == node_id)
+            .find(|n| n.node_id == *node_id)
             .unwrap()
             .state
             .as_str()
@@ -42,12 +42,12 @@ async fn failed_branch_does_not_block_unrelated_sibling() {
         .unwrap();
     fx.fail_running_node(&run.plan_run_id, "left");
     wait_until(Duration::from_secs(5), || {
-        fx.node_state(&fx.snapshot(&run.plan_run_id), "right") == "succeeded"
+        fx.node_state(&fx.snapshot(&run.plan_run_id), &"right".into()) == "succeeded"
     })
     .await;
     let later = fx.snapshot(&run.plan_run_id);
-    assert_eq!(fx.node_state(&later, "left"), "failed");
-    assert_eq!(fx.node_state(&later, "right"), "succeeded");
+    assert_eq!(fx.node_state(&later, &"left".into()), "failed");
+    assert_eq!(fx.node_state(&later, &"right".into()), "succeeded");
 }
 
 #[tokio::test]
@@ -67,11 +67,15 @@ async fn dependents_of_failed_node_stay_blocked() {
         .unwrap();
     fx.fail_running_node(&run.plan_run_id, "left");
     wait_until(Duration::from_secs(5), || {
-        fx.node_state(&fx.snapshot(&run.plan_run_id), "right") == "succeeded"
+        fx.node_state(&fx.snapshot(&run.plan_run_id), &"right".into()) == "succeeded"
     })
     .await;
     let later = fx.snapshot(&run.plan_run_id);
-    let join = later.nodes.iter().find(|n| n.node_id == "join").unwrap();
+    let join = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "join".into())
+        .unwrap();
     assert_eq!(join.state, "blocked");
     assert!(join.child_thread_id.is_none());
     assert!(join.attempt_id.is_none());
@@ -103,11 +107,11 @@ async fn two_graphs_share_worker_cap_fairly() {
     let graph_b = fx
         .dispatch(plan(&fx, "op_fair_b", vec![node("b1", "ada", "B1", &[])]))
         .unwrap();
-    assert_eq!(fx.node_state(&graph_b, "b1"), "ready");
+    assert_eq!(fx.node_state(&graph_b, &"b1".into()), "ready");
     let first_a = graph_a.nodes.iter().find(|n| n.state == "running").unwrap();
     fx.storage
         .finish_attempt(
-            first_a.attempt_id.as_deref().unwrap(),
+            first_a.attempt_id.as_ref().unwrap(),
             "succeeded",
             "freed slot",
         )
@@ -115,8 +119,12 @@ async fn two_graphs_share_worker_cap_fairly() {
     schedule_ready_work(&fx.turns, &fx.space_id).unwrap();
     let later_a = fx.snapshot(&graph_a.plan_run_id);
     let later_b = fx.snapshot(&graph_b.plan_run_id);
-    assert_eq!(fx.node_state(&later_b, "b1"), "running");
-    let a4 = later_a.nodes.iter().find(|n| n.node_id == "a4").unwrap();
+    assert_eq!(fx.node_state(&later_b, &"b1".into()), "running");
+    let a4 = later_a
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "a4".into())
+        .unwrap();
     assert_eq!(a4.state, "ready");
     assert!(a4.child_thread_id.is_none());
 }
@@ -191,9 +199,13 @@ async fn cancel_stops_descendants_and_prevents_late_launch() {
     tokio::time::sleep(Duration::from_millis(700)).await;
     let later = fx.snapshot(&run.plan_run_id);
     assert_eq!(later.status, "cancelled");
-    assert_eq!(fx.node_state(&later, "root"), "cancelled");
-    assert_eq!(fx.node_state(&later, "child"), "cancelled");
-    let child = later.nodes.iter().find(|n| n.node_id == "child").unwrap();
+    assert_eq!(fx.node_state(&later, &"root".into()), "cancelled");
+    assert_eq!(fx.node_state(&later, &"child".into()), "cancelled");
+    let child = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "child".into())
+        .unwrap();
     assert!(child.child_thread_id.is_none());
     assert_eq!(
         fx.storage.list_threads(&fx.space_id).unwrap().len(),
@@ -242,7 +254,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     for (node_id, attempt_id) in &claimed {
         let node = after.nodes.iter().find(|n| n.node_id == *node_id).unwrap();
         assert_eq!(node.state, "failed");
-        assert_eq!(node.attempt_id.as_deref(), Some(attempt_id.as_str()));
+        assert_eq!(node.attempt_id.as_ref(), Some(attempt_id));
     }
     let attempts = restarted
         .list_attempts(&fx.space_id, &run.plan_run_id)
@@ -267,7 +279,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
             .iter()
             .find(|n| n.node_id == *node_id)
             .unwrap();
-        assert_eq!(node.attempt_id.as_deref(), Some(attempt_id.as_str()));
+        assert_eq!(node.attempt_id.as_ref(), Some(attempt_id));
         assert_eq!(node.state, "failed");
     }
     let ready_node = resumed.nodes.iter().find(|n| n.node_id == ready).unwrap();
@@ -313,7 +325,7 @@ async fn duplicate_completion_and_notification_remain_once_only() {
             attempt_id: attempt_id.clone(),
             parent_thread_id: Some(fx.thread_id.clone()),
             parent_run_id: None,
-            node_id: "solo".to_string(),
+            node_id: "solo".into(),
             payload: json!({ "attempt_id": attempt_id }),
         })
         .unwrap();

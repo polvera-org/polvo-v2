@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{
     Storage, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
 };
-use crate::types::{ProjectBinding, SpaceInfo, SpaceRecord};
+use crate::types::{AgentId, ProjectBinding, SpaceId, SpaceInfo, SpaceRecord, ThreadId};
 
 impl Storage {
     pub fn upsert_dev_space(
@@ -16,12 +16,12 @@ impl Storage {
         name: &str,
         project_dir: &str,
         readonly_dir: &str,
-    ) -> Result<(SpaceInfo, String)> {
+    ) -> Result<(SpaceInfo, ThreadId)> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
 
-        let existing_space: Option<String> = tx
+        let existing_space: Option<SpaceId> = tx
             .query_row(
                 "SELECT id FROM spaces WHERE name = ?1 LIMIT 1",
                 params![name],
@@ -36,7 +36,7 @@ impl Storage {
             )?;
             id
         } else {
-            let id = format!("space_{}", slugify(name));
+            let id: SpaceId = format!("space_{}", slugify(name)).into();
             tx.execute(
                 "INSERT INTO spaces (id, name, project_dir, readonly_dir, next_cursor, min_cursor, created_at)
                  VALUES (?1, ?2, ?3, ?4, 1, 0, ?5)",
@@ -45,7 +45,7 @@ impl Storage {
             id
         };
 
-        let existing_agent: Option<String> = tx
+        let existing_agent: Option<AgentId> = tx
             .query_row(
                 "SELECT id FROM agents WHERE space_id = ?1 AND name = 'polvo' LIMIT 1",
                 params![space_id],
@@ -56,7 +56,7 @@ impl Storage {
         let agent_id = if let Some(id) = existing_agent {
             id
         } else {
-            let id = format!("agent_{}_polvo", slugify(name));
+            let id: AgentId = format!("agent_{}_polvo", slugify(name)).into();
             tx.execute(
                 "INSERT INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, 'polvo', ?3)",
                 params![id, space_id, now],
@@ -64,7 +64,7 @@ impl Storage {
             id
         };
 
-        let existing_thread: Option<String> = tx
+        let existing_thread: Option<ThreadId> = tx
             .query_row(
                 "SELECT id FROM threads WHERE space_id = ?1 ORDER BY created_at ASC LIMIT 1",
                 params![space_id],
@@ -75,7 +75,7 @@ impl Storage {
         let thread_id = if let Some(id) = existing_thread {
             id
         } else {
-            let id = format!("thread_{}_main", slugify(name));
+            let id: ThreadId = format!("thread_{}_main", slugify(name)).into();
             tx.execute(
                 "INSERT INTO threads (id, space_id, agent_id, title, native_session_id, created_at, updated_at)
                  VALUES (?1, ?2, ?3, 'Main', NULL, ?4, ?4)",
@@ -92,7 +92,7 @@ impl Storage {
     pub fn list_spaces(&self) -> Result<Vec<SpaceInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare("SELECT id FROM spaces ORDER BY created_at ASC, id ASC")?;
-        let ids: Vec<String> = stmt
+        let ids: Vec<SpaceId> = stmt
             .query_map([], |row| row.get(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut out = Vec::new();
@@ -102,7 +102,7 @@ impl Storage {
         Ok(out)
     }
 
-    pub fn get_space(&self, space_id: &str) -> Result<Option<SpaceRecord>> {
+    pub fn get_space(&self, space_id: &SpaceId) -> Result<Option<SpaceRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
@@ -140,7 +140,7 @@ impl Storage {
         root_path: &str,
         portable_id: &str,
         name: &str,
-        main_agent_id: &str,
+        main_agent_id: &AgentId,
         default_model: &str,
     ) -> Result<(SpaceRecord, bool)> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -148,7 +148,7 @@ impl Storage {
         let now = now_rfc3339();
 
         // 1. Exact root_path match -> reopen
-        let by_root: Option<String> = tx
+        let by_root: Option<SpaceId> = tx
             .query_row(
                 "SELECT id FROM spaces WHERE root_path = ?1 LIMIT 1",
                 params![root_path],
@@ -167,7 +167,7 @@ impl Storage {
         }
 
         // 2. Same portable_id at a different path -> move vs clone
-        let existing_same_portable: Vec<(String, String)> = {
+        let existing_same_portable: Vec<(SpaceId, String)> = {
             let mut stmt = tx.prepare(
                 "SELECT id, root_path FROM spaces WHERE portable_id = ?1 AND root_path != ''",
             )?;
@@ -190,7 +190,8 @@ impl Storage {
         }
 
         let is_clone = !existing_same_portable.is_empty();
-        let new_id = format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let new_id: SpaceId =
+            format!("space_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
         let readonly_placeholder = format!("{root_path}/skills");
         tx.execute(
             "INSERT INTO spaces (id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id, default_model, is_clone, next_cursor, min_cursor, created_at)
@@ -216,9 +217,9 @@ impl Storage {
 
     pub fn update_space_meta(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         name: &str,
-        main_agent_id: &str,
+        main_agent_id: &AgentId,
         default_model: &str,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -229,7 +230,11 @@ impl Storage {
         Ok(())
     }
 
-    pub fn sync_space_agents(&self, space_id: &str, agents: &[(String, String)]) -> Result<()> {
+    pub fn sync_space_agents(
+        &self,
+        space_id: &SpaceId,
+        agents: &[(AgentId, String)],
+    ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
@@ -246,7 +251,7 @@ impl Storage {
 
     pub fn upsert_project_binding(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         project_id: &str,
         alias: &str,
         local_path: &str,
@@ -266,7 +271,7 @@ impl Storage {
         Ok(())
     }
 
-    pub fn list_project_bindings(&self, space_id: &str) -> Result<Vec<ProjectBinding>> {
+    pub fn list_project_bindings(&self, space_id: &SpaceId) -> Result<Vec<ProjectBinding>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT project_id, alias, local_path, kind FROM space_projects WHERE space_id = ?1 ORDER BY alias ASC",
@@ -283,7 +288,7 @@ impl Storage {
     }
 
     /// The local folder of each attached project, by alias. Empty if it cannot be read.
-    pub fn project_folders(&self, space_id: &str) -> HashMap<String, PathBuf> {
+    pub fn project_folders(&self, space_id: &SpaceId) -> HashMap<String, PathBuf> {
         self.list_project_bindings(space_id)
             .unwrap_or_default()
             .into_iter()
@@ -291,7 +296,7 @@ impl Storage {
             .collect()
     }
 
-    pub fn delete_project_binding(&self, space_id: &str, project_id: &str) -> Result<bool> {
+    pub fn delete_project_binding(&self, space_id: &SpaceId, project_id: &str) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let deleted = conn.execute(
             "DELETE FROM space_projects WHERE space_id = ?1 AND project_id = ?2",

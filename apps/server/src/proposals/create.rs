@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 
 use crate::spaces::schema::{AgentYaml, sha256_hex};
 use crate::storage::Storage;
-use crate::types::{NewProposal, NewProposalFile, ProposalRecord, ProposalState};
+use crate::types::{
+    AgentId, NewProposal, NewProposalFile, ProposalRecord, ProposalState, RunId, SpaceId, ThreadId,
+};
 
 use super::diff::unified_diff;
 use super::identity::{identity_file, reject_symlink, reject_unsafe_bytes};
@@ -17,11 +19,11 @@ pub struct ProposeFileInput {
 
 pub struct ProposeIdentityRequest<'a> {
     pub storage: &'a Storage,
-    pub space_id: &'a str,
+    pub space_id: &'a SpaceId,
     pub space_root: &'a Path,
-    pub agent_id: &'a str,
-    pub thread_id: Option<&'a str>,
-    pub run_id: Option<&'a str>,
+    pub agent_id: &'a AgentId,
+    pub thread_id: Option<&'a ThreadId>,
+    pub run_id: Option<&'a RunId>,
     pub reason: &'a str,
     pub files: &'a [ProposeFileInput],
 }
@@ -55,7 +57,7 @@ pub fn create_identity_proposal(
     let pending = storage.list_proposals(space_id, Some(ProposalState::Pending), None)?;
     let is_new = |path: &str| new_files.iter().any(|f: &NewProposalFile| f.path == path);
     let mut taken_over = Vec::new();
-    for old in pending.into_iter().filter(|p| p.agent_id == agent_id) {
+    for old in pending.into_iter().filter(|p| p.agent_id == *agent_id) {
         if !old.files.iter().any(|f| is_new(&f.path)) {
             continue;
         }
@@ -85,10 +87,10 @@ pub fn create_identity_proposal(
 
     let group_id = format!("grp_{}", &content_hash[..12]);
     let rec = storage.insert_proposal(&NewProposal {
-        space_id: space_id.to_string(),
-        agent_id: agent_id.to_string(),
-        thread_id: thread_id.map(str::to_string),
-        run_id: run_id.map(str::to_string),
+        space_id: space_id.clone(),
+        agent_id: agent_id.clone(),
+        thread_id: thread_id.cloned(),
+        run_id: run_id.cloned(),
         group_id,
         reason: reason.trim().to_string(),
         requested_access,
@@ -100,7 +102,7 @@ pub fn create_identity_proposal(
 
 fn prepare_identity_file(
     space_root: &Path,
-    agent_id: &str,
+    agent_id: &AgentId,
     file: &ProposeFileInput,
 ) -> Result<(NewProposalFile, Vec<String>)> {
     let name = identity_file(agent_id, &file.path)?;
@@ -132,13 +134,20 @@ fn prepare_identity_file(
     ))
 }
 
-fn validate_proposed_yaml(space_root: &Path, agent_id: &str, content: &str) -> Result<Vec<String>> {
+fn validate_proposed_yaml(
+    space_root: &Path,
+    agent_id: &AgentId,
+    content: &str,
+) -> Result<Vec<String>> {
     let proposed: AgentYaml = serde_yaml::from_str(content)
         .map_err(|e| anyhow::anyhow!("invalid YAML in agent.yaml: {e}"))?;
-    if proposed.id != agent_id {
+    if proposed.id != *agent_id {
         bail!("agent.yaml id must remain '{agent_id}'");
     }
-    let current_path = space_root.join("agents").join(agent_id).join("agent.yaml");
+    let current_path = space_root
+        .join("agents")
+        .join(agent_id.as_str())
+        .join("agent.yaml");
     let current: AgentYaml = if current_path.is_file() {
         serde_yaml::from_slice(&std::fs::read(&current_path)?)?
     } else {
@@ -163,9 +172,9 @@ fn validate_proposed_yaml(space_root: &Path, agent_id: &str, content: &str) -> R
     Ok(added)
 }
 
-fn hash_proposal(agent_id: &str, files: &[NewProposalFile]) -> String {
+fn hash_proposal(agent_id: &AgentId, files: &[NewProposalFile]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(agent_id.as_bytes());
+    hasher.update(agent_id.as_str().as_bytes());
     let mut ordered = files.to_vec();
     ordered.sort_by(|a, b| a.path.cmp(&b.path));
     for file in ordered {
@@ -180,7 +189,7 @@ pub fn record_proposal_created(
     storage: &Storage,
     proposal: &ProposalRecord,
 ) -> Result<Option<crate::types::EventEnvelope>> {
-    let Some(thread_id) = proposal.thread_id.as_deref() else {
+    let Some(thread_id) = proposal.thread_id.as_ref() else {
         return Ok(None);
     };
     let data = serde_json::json!({
@@ -195,7 +204,7 @@ pub fn record_proposal_created(
     Ok(Some(storage.record_simple_event(
         &proposal.space_id,
         thread_id,
-        proposal.run_id.as_deref(),
+        proposal.run_id.as_ref(),
         "proposal.created",
         &data,
     )?))

@@ -49,9 +49,9 @@ impl Fixture {
             &self.workcopies(),
             &self.space_dir,
             &self.space_id,
-            "polvo",
+            &"polvo".into(),
             &self.thread_id,
-            "run",
+            &"run".into(),
         )
         .unwrap()
     }
@@ -242,7 +242,7 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
         name: "Ada".to_string(),
         ..Default::default()
     };
-    stage_and_publish_agent(&fx.space_dir, "files", &sibling).unwrap();
+    stage_and_publish_agent(&fx.space_dir, &"files".into(), &sibling).unwrap();
     let binary = [0u8, 159, 146, 150, 255];
     let add = |copy: &WorkingCopy| {
         let dir = copy.self_dir().join("skills/charts");
@@ -260,10 +260,10 @@ fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     assert_eq!(std::fs::read(&tool).unwrap(), binary);
     assert_eq!(tool.metadata().unwrap().permissions().mode() & 0o777, 0o755);
     assert_eq!(fx.skills(), ["reports", "charts"]);
-    let team = load_and_validate_space(&fx.space_dir, "files")
+    let team = load_and_validate_space(&fx.space_dir, &"files".into())
         .unwrap()
         .agents;
-    let other = team.iter().find(|agent| agent.id == "ada").unwrap();
+    let other = team.iter().find(|agent| agent.id == "ada".into()).unwrap();
     assert!(!other.skills.contains(&"charts".to_string()));
 
     assert_eq!(
@@ -464,7 +464,7 @@ fn files_left_by_a_crash_are_saved_once_at_the_next_start() {
     save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
     let syncs = fx.syncs();
     assert_eq!(syncs.len(), 1);
-    assert_eq!(syncs[0].run_id, "run");
+    assert_eq!(syncs[0].run_id, "run".into());
     assert_unfinished_turn_saved(&fx, &syncs[0].items);
 }
 
@@ -681,7 +681,7 @@ fn two_attempts_of_one_run_have_their_own_copies() {
     assert!(
         syncs
             .iter()
-            .all(|s| s.run_id == "run" && s.agent_id == "polvo")
+            .all(|s| s.run_id == "run".into() && s.agent_id == "polvo".into())
     );
 }
 
@@ -691,9 +691,9 @@ async fn a_turn_that_cannot_start_leaves_no_working_copy() {
     let (sink, mut events) = tokio::sync::mpsc::channel(64);
     let request = TurnRequest {
         space_id: fx.space_id.clone(),
-        agent_id: "polvo".to_string(),
+        agent_id: "polvo".into(),
         thread_id: fx.thread_id.clone(),
-        run_id: "run".to_string(),
+        run_id: "run".into(),
         text: "hello".to_string(),
         native_session_id: None,
         project_dir: fx.space_dir.to_string_lossy().to_string(),

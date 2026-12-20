@@ -8,8 +8,8 @@ use crate::plans::{
     cancel_plan_run, default_dispatcher, dispatch_plan, retry_plan_node, revise_plan,
 };
 use crate::types::{
-    API_VERSION, DispatchPlanRequest, PlanRunListResponse, PlanRunSnapshot, RetryPlanNodeRequest,
-    RevisePlanRequest,
+    API_VERSION, AgentId, DispatchPlanRequest, NodeId, PlanRunId, PlanRunListResponse,
+    PlanRunSnapshot, RetryPlanNodeRequest, RevisePlanRequest, SpaceId, ThreadId,
 };
 
 const PLAN_LIST_LIMIT: usize = 40;
@@ -26,7 +26,7 @@ pub async fn dispatch_plan_handler(
     Json(req): Json<DispatchPlanRequest>,
 ) -> ApiResult<PlanRunSnapshot> {
     let dispatcher = match &req.dispatcher_agent_id {
-        Some(id) if !id.trim().is_empty() => id.clone(),
+        Some(id) if !id.as_str().trim().is_empty() => id.clone(),
         _ => main_agent(&space)?,
     };
     let snapshot = dispatch_plan(&state.turns, &space.id, &space.root, &dispatcher, &req)
@@ -51,7 +51,7 @@ pub async fn list_plan_runs_handler(
     if let Some(path) = wanted(query.source_path) {
         runs.retain(|run| run.source_path.as_ref() == Some(&path));
     }
-    if let Some(thread_id) = wanted(query.parent_thread_id) {
+    if let Some(thread_id) = wanted(query.parent_thread_id).map(ThreadId::from) {
         runs.retain(|run| run.parent_thread_id.as_ref() == Some(&thread_id));
     }
     runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -65,7 +65,7 @@ pub async fn list_plan_runs_handler(
 
 pub async fn get_plan_run_handler(
     State(state): State<AppState>,
-    Path((space_id, plan_run_id)): Path<(String, String)>,
+    Path((space_id, plan_run_id)): Path<(SpaceId, PlanRunId)>,
 ) -> ApiResult<PlanRunSnapshot> {
     load_plan_run(&state, &space_id, &plan_run_id).map(Json)
 }
@@ -73,7 +73,7 @@ pub async fn get_plan_run_handler(
 pub async fn cancel_plan_run_handler(
     State(state): State<AppState>,
     space: Space,
-    Path((_, plan_run_id)): Path<(String, String)>,
+    Path((_, plan_run_id)): Path<(SpaceId, PlanRunId)>,
 ) -> ApiResult<PlanRunSnapshot> {
     load_plan_run(&state, &space.id, &plan_run_id)?;
     let snapshot = cancel_plan_run(&state.turns, &space.id, &plan_run_id)
@@ -85,7 +85,7 @@ pub async fn cancel_plan_run_handler(
 pub async fn retry_plan_node_handler(
     State(state): State<AppState>,
     space: Space,
-    Path((_, plan_run_id, node_id)): Path<(String, String, String)>,
+    Path((_, plan_run_id, node_id)): Path<(SpaceId, PlanRunId, NodeId)>,
     body: Option<Json<RetryPlanNodeRequest>>,
 ) -> ApiResult<PlanRunSnapshot> {
     let graph_revision = body.and_then(|Json(req)| req.graph_revision);
@@ -103,7 +103,7 @@ pub async fn retry_plan_node_handler(
 pub async fn revise_plan_handler(
     State(state): State<AppState>,
     space: Space,
-    Path((_, plan_run_id)): Path<(String, String)>,
+    Path((_, plan_run_id)): Path<(SpaceId, PlanRunId)>,
     Json(req): Json<RevisePlanRequest>,
 ) -> ApiResult<PlanRunSnapshot> {
     let snapshot = revise_plan(
@@ -118,14 +118,14 @@ pub async fn revise_plan_handler(
     Ok(Json(snapshot))
 }
 
-fn main_agent(space: &Space) -> Result<String, ApiError> {
+fn main_agent(space: &Space) -> Result<AgentId, ApiError> {
     default_dispatcher(&space.root, &space.id).map_err(|e| ApiError::fixable("invalid_space", e))
 }
 
 fn load_plan_run(
     state: &AppState,
-    space_id: &str,
-    plan_run_id: &str,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
 ) -> Result<PlanRunSnapshot, ApiError> {
     state
         .storage

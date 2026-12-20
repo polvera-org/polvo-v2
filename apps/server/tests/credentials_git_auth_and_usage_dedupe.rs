@@ -11,7 +11,7 @@ use polvo::runtime::{
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
-use polvo::types::{RunOutcome, SpaceUsageSummaryResponse, UsageRecord};
+use polvo::types::{RunOutcome, SpaceId, SpaceUsageSummaryResponse, UsageRecord};
 use sandcrab_sdk::{MountMode, MountRoot};
 use support::Server;
 use tempfile::TempDir;
@@ -46,7 +46,7 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     .await;
     assert_eq!(st, StatusCode::OK);
     let sp: serde_json::Value = serde_json::from_str(&txt).unwrap();
-    let space_id = sp["id"].as_str().unwrap().to_string();
+    let space_id = SpaceId::from(sp["id"].as_str().unwrap());
 
     // 1. Provider account: canary secret never echoed back
     let provider_canary = "CANARY_PROVIDER_KEY_88219";
@@ -106,8 +106,8 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let handle = broker
         .mint_handle(
             &space_id,
-            "polvo",
-            "run_live",
+            &"polvo".into(),
+            &"run_live".into(),
             "linear",
             "https://api.linear.app",
             "bearer",
@@ -159,9 +159,9 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let rec = UsageRecord {
         dedupe_key: "run_x:resp:1".to_string(),
         space_id: space_id.clone(),
-        agent_id: "polvo".to_string(),
-        thread_id: "t1".to_string(),
-        run_id: "run_x".to_string(),
+        agent_id: "polvo".into(),
+        thread_id: "t1".into(),
+        run_id: "run_x".into(),
         provider: "subq".to_string(),
         account_alias: "main-subq".to_string(),
         served_model: "subq-savant-latest".to_string(),
@@ -229,9 +229,9 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
     let (tx, mut rx) = mpsc::channel(128);
     let req = TurnRequest {
         space_id: sp_info.id.clone(),
-        agent_id: "polvo".to_string(),
-        thread_id: "t_dogfood".to_string(),
-        run_id: "run_dogfood_1".to_string(),
+        agent_id: "polvo".into(),
+        thread_id: "t_dogfood".into(),
+        run_id: "run_dogfood_1".into(),
         text: "Use bash to create /workspace/project/dogfood.txt containing exactly DOGFOOD-P4-OK, then confirm.".to_string(),
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),

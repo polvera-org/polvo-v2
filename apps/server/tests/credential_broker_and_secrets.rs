@@ -63,9 +63,9 @@ async fn credential_broker_injects_only_at_bound_origin_blocks_redirects_and_rev
     let broker = CredentialBroker::start().await.unwrap();
     let handle = broker
         .mint_handle(
-            "space_1",
-            "polvo",
-            "run_1",
+            &"space_1".into(),
+            &"polvo".into(),
+            &"run_1".into(),
             "dummy_api",
             &upstream_origin,
             "bearer",
@@ -107,7 +107,7 @@ async fn credential_broker_injects_only_at_bound_origin_blocks_redirects_and_rev
     assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
 
     // 4. Immediate revocation on credential removal or run cancel
-    broker.revoke_run("run_1").await;
+    broker.revoke_run(&"run_1".into()).await;
     let revoked_resp = client
         .get(format!("{broker_base}/{handle}/check"))
         .send()

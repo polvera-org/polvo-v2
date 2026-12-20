@@ -11,7 +11,7 @@ use crate::runtime::RuntimeEvent;
 use crate::runtime::plan_tools::PlanCaller;
 use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use crate::storage::Storage;
-use crate::types::{RunError, RunOutcome, UsageRecord};
+use crate::types::{AgentId, RunError, RunId, RunOutcome, SpaceId, ThreadId, UsageRecord};
 use crate::wiki::WikiIndexManager;
 
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
@@ -19,10 +19,10 @@ pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct TurnExecutionContext {
-    pub space_id: String,
-    pub agent_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
     pub provider: String,
     pub account_alias: String,
     pub served_model: String,

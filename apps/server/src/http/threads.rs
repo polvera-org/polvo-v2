@@ -16,7 +16,9 @@ use crate::http::helpers::find_space;
 use crate::http::security::Principal;
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::storage::{EventsReplay, payload_hash};
-use crate::types::{API_VERSION, CommandRequest, EventEnvelope, SpacesResponse, ThreadSnapshot};
+use crate::types::{
+    API_VERSION, CommandRequest, EventEnvelope, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct EventsQuery {
@@ -38,7 +40,7 @@ pub(super) async fn list_spaces_handler(
 
 pub(super) async fn get_thread_snapshot_handler(
     State(state): State<AppState>,
-    Path((space_id, thread_id)): Path<(String, String)>,
+    Path((space_id, thread_id)): Path<(SpaceId, ThreadId)>,
 ) -> ApiResult<ThreadSnapshot> {
     let mut snapshot = state
         .storage
@@ -50,7 +52,7 @@ pub(super) async fn get_thread_snapshot_handler(
 
 pub(super) async fn commands_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
     Extension(Principal(caller_id)): Extension<Principal>,
     Json(cmd): Json<CommandRequest>,
 ) -> Result<Response, ApiError> {
@@ -109,7 +111,7 @@ pub(super) async fn commands_handler(
 
 pub(super) async fn events_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
     Query(query): Query<EventsQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -140,7 +142,7 @@ pub(super) async fn events_handler(
                 v: API_VERSION,
                 space_id: space_id.clone(),
                 cursor: current_cursor,
-                thread_id: String::new(),
+                thread_id: ThreadId::default(),
                 run_id: None,
                 kind: "stream.reset".to_string(),
                 data: json!({ "reason": reason, "current_cursor": current_cursor }),
@@ -172,7 +174,7 @@ pub(super) async fn events_handler(
                             v: API_VERSION,
                             space_id: space_id.clone(),
                             cursor: last_cursor,
-                            thread_id: String::new(),
+                            thread_id: ThreadId::default(),
                             run_id: None,
                             kind: "stream.reset".to_string(),
                             data: json!({ "reason": "lagged", "current_cursor": last_cursor }),

@@ -12,6 +12,7 @@ use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::AgentYaml;
 use crate::spaces::snapshot::skill_folder_name;
 use crate::storage::Storage;
+use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 
 /// The files an agent works on during one turn, outside the space.
 ///
@@ -21,10 +22,10 @@ use crate::storage::Storage;
 pub struct WorkingCopy {
     #[serde(skip)]
     pub dir: PathBuf,
-    pub space_id: String,
-    pub agent_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
 }
 
 impl WorkingCopy {
@@ -54,17 +55,17 @@ impl WorkingCopy {
 pub fn stage_working_copy(
     workcopies_dir: &Path,
     space_root: &Path,
-    space_id: &str,
-    agent_id: &str,
-    thread_id: &str,
-    run_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
 ) -> Result<WorkingCopy> {
     let copy = WorkingCopy {
         dir: workcopies_dir.join(format!("{run_id}-{}", Uuid::new_v4().simple())),
-        space_id: space_id.to_string(),
-        agent_id: agent_id.to_string(),
-        thread_id: thread_id.to_string(),
-        run_id: run_id.to_string(),
+        space_id: space_id.clone(),
+        agent_id: agent_id.clone(),
+        thread_id: thread_id.clone(),
+        run_id: run_id.clone(),
     };
     copy_agent_files(&copy, space_root)
         .inspect_err(|_| {
@@ -76,7 +77,7 @@ pub fn stage_working_copy(
 
 fn copy_agent_files(copy: &WorkingCopy, space_root: &Path) -> Result<()> {
     let _guard = lock_agent_files(space_root);
-    let agent_dir = space_root.join("agents").join(&copy.agent_id);
+    let agent_dir = space_root.join("agents").join(copy.agent_id.as_str());
     let mut files = files_in(&agent_dir)?.files;
     files.retain(|rel, _| !rel.starts_with("skills/"));
 

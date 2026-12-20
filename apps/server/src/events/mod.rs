@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast};
 
-use crate::types::EventEnvelope;
+use crate::types::{EventEnvelope, SpaceId};
 
 const DEFAULT_CHANNEL_CAPACITY: usize = 512;
 
 #[derive(Clone, Default)]
 pub struct EventHub {
-    channels: Arc<RwLock<HashMap<String, broadcast::Sender<EventEnvelope>>>>,
+    channels: Arc<RwLock<HashMap<SpaceId, broadcast::Sender<EventEnvelope>>>>,
 }
 
 impl EventHub {
@@ -16,10 +16,10 @@ impl EventHub {
         Self::default()
     }
 
-    pub async fn subscribe(&self, space_id: &str) -> broadcast::Receiver<EventEnvelope> {
+    pub async fn subscribe(&self, space_id: &SpaceId) -> broadcast::Receiver<EventEnvelope> {
         let mut map = self.channels.write().await;
         let sender = map
-            .entry(space_id.to_string())
+            .entry(space_id.clone())
             .or_insert_with(|| broadcast::channel(DEFAULT_CHANNEL_CAPACITY).0);
         sender.subscribe()
     }

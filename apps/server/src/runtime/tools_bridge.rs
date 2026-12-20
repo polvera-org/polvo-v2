@@ -20,6 +20,7 @@ use crate::runtime::TurnRequest;
 use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
+use crate::types::RunId;
 use crate::wiki::WikiIndexManager;
 
 const HANDLE_TTL: Duration = Duration::from_secs(60 * 30);
@@ -94,11 +95,11 @@ impl ToolsBridge {
         handle
     }
 
-    pub async fn revoke_run(&self, run_id: &str) {
+    pub async fn revoke_run(&self, run_id: &RunId) {
         self.grants
             .write()
             .await
-            .retain(|_, grant| grant.turn.run_id != run_id);
+            .retain(|_, grant| grant.turn.run_id != *run_id);
     }
 
     async fn lookup(&self, handle: &str) -> Option<ToolsGrant> {

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use crate::spaces::schema::{SpaceYaml, atomic_write, sha256_hex};
-use crate::types::{API_VERSION, FileEntry, FileReadResponse, FileSaveResponse};
+use crate::types::{API_VERSION, FileEntry, FileReadResponse, FileSaveResponse, SpaceId};
 
 const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".polvo-tmp", "dist"];
@@ -247,7 +247,7 @@ fn walk_root(
 }
 
 pub fn read_file(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     project_bindings: &HashMap<String, PathBuf>,
     root: &str,
@@ -262,7 +262,7 @@ pub fn read_file(
     if size_bytes > MAX_TEXT_FILE_BYTES {
         return Ok(FileReadResponse {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             root: root.to_string(),
             path: rel_path.to_string(),
             revision: format!("large:{size_bytes}"),
@@ -281,7 +281,7 @@ pub fn read_file(
     };
     Ok(FileReadResponse {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         root: root.to_string(),
         path: rel_path.to_string(),
         revision,
@@ -292,7 +292,7 @@ pub fn read_file(
 }
 
 pub fn save_file(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     project_bindings: &HashMap<String, PathBuf>,
     root: &str,
@@ -333,7 +333,7 @@ pub fn save_file(
 
     Ok(FileSaveResponse {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         root: root.to_string(),
         path: rel_path.to_string(),
         revision,
@@ -342,7 +342,7 @@ pub fn save_file(
 }
 
 pub fn create_file(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     project_bindings: &HashMap<String, PathBuf>,
     root: &str,
@@ -358,7 +358,7 @@ pub fn create_file(
     let revision = sha256_hex(bytes);
     Ok(FileSaveResponse {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         root: root.to_string(),
         path: rel_path.to_string(),
         revision,

@@ -20,12 +20,12 @@ fn offline_bootstrap_creates_single_polvo_and_rejects_nonempty() {
     let space_dir = tmp.path().join("my-space");
 
     let boot = bootstrap_space(&space_dir, "My Space").unwrap();
-    assert_eq!(boot.space_yaml.main_agent, "polvo");
+    assert_eq!(boot.space_yaml.main_agent, "polvo".into());
     assert!(!boot.initial_commit.is_empty());
 
-    let loaded = load_and_validate_space(&space_dir, "local_s1").unwrap();
+    let loaded = load_and_validate_space(&space_dir, &"local_s1".into()).unwrap();
     assert_eq!(loaded.agents.len(), 1);
-    assert_eq!(loaded.agents[0].id, "polvo");
+    assert_eq!(loaded.agents[0].id, "polvo".into());
     assert!(loaded.agents[0].is_main);
     assert!(loaded.repairs.is_empty());
     assert!(loaded.diagnostics.is_empty());
@@ -49,13 +49,13 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
     bootstrap_space(&space_dir, "Main Test").unwrap();
 
     // Cannot delete main agent
-    let err = delete_agent_dir(&space_dir, "polvo").unwrap_err();
+    let err = delete_agent_dir(&space_dir, &"polvo".into()).unwrap_err();
     assert!(matches!(err, SpaceFsError::MainAgentProtected));
 
     // Create specialist and promote it
     let ada = stage_and_publish_agent(
         &space_dir,
-        "local_s",
+        &"local_s".into(),
         &CreateAgentRequest {
             name: "Ada".to_string(),
             role: Some("Engineer".to_string()),
@@ -67,20 +67,20 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
         },
     )
     .unwrap();
-    assert_eq!(ada.id, "ada");
+    assert_eq!(ada.id, "ada".into());
 
-    promote_main_agent(&space_dir, "ada").unwrap();
-    let loaded = load_and_validate_space(&space_dir, "local_s").unwrap();
-    assert_eq!(loaded.space_yaml.main_agent, "ada");
-    assert_eq!(loaded.agents[0].id, "ada");
+    promote_main_agent(&space_dir, &"ada".into()).unwrap();
+    let loaded = load_and_validate_space(&space_dir, &"local_s".into()).unwrap();
+    assert_eq!(loaded.space_yaml.main_agent, "ada".into());
+    assert_eq!(loaded.agents[0].id, "ada".into());
     assert!(loaded.agents[0].is_main);
 
     // Now ada is protected and former main polvo can be deleted
     assert!(matches!(
-        delete_agent_dir(&space_dir, "ada"),
+        delete_agent_dir(&space_dir, &"ada".into()),
         Err(SpaceFsError::MainAgentProtected)
     ));
-    delete_agent_dir(&space_dir, "polvo").unwrap();
+    delete_agent_dir(&space_dir, &"polvo".into()).unwrap();
 
     // Corrupt main_agent reference -> deterministic repair picks first valid agent (ada)
     let sy_path = space_dir.join("space.yaml");
@@ -91,8 +91,8 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
     )
     .unwrap();
 
-    let repaired = load_and_validate_space(&space_dir, "local_s").unwrap();
-    assert_eq!(repaired.space_yaml.main_agent, "ada");
+    let repaired = load_and_validate_space(&space_dir, &"local_s".into()).unwrap();
+    assert_eq!(repaired.space_yaml.main_agent, "ada".into());
     assert!(!repaired.repairs.is_empty());
 }
 
@@ -105,7 +105,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
     let bindings: HashMap<String, PathBuf> = HashMap::new();
 
     // Read wiki/index.md
-    let read1 = read_file("s1", &space_dir, &bindings, "wiki", "index.md").unwrap();
+    let read1 = read_file(&"s1".into(), &space_dir, &bindings, "wiki", "index.md").unwrap();
     let rev1 = read1.revision.clone();
 
     // External edit changes file on disk
@@ -113,7 +113,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
 
     // Stale save returns RevisionConflict with current revision and text, without clobbering
     let conflict = save_file(
-        "s1",
+        &"s1".into(),
         &space_dir,
         &bindings,
         "wiki",
@@ -140,11 +140,11 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
 
     // Path traversal rejected
     assert!(matches!(
-        read_file("s1", &space_dir, &bindings, "wiki", "../space.yaml"),
+        read_file(&"s1".into(), &space_dir, &bindings, "wiki", "../space.yaml"),
         Err(SpaceFsError::InvalidPath)
     ));
     assert!(matches!(
-        read_file("s1", &space_dir, &bindings, "wiki", ".git/HEAD"),
+        read_file(&"s1".into(), &space_dir, &bindings, "wiki", ".git/HEAD"),
         Err(SpaceFsError::InvalidPath)
     ));
 
@@ -155,7 +155,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
         std::fs::write(&outside, "TOP_SECRET").unwrap();
         std::os::unix::fs::symlink(&outside, space_dir.join("wiki/escape.md")).unwrap();
         assert!(matches!(
-            read_file("s1", &space_dir, &bindings, "wiki", "escape.md"),
+            read_file(&"s1".into(), &space_dir, &bindings, "wiki", "escape.md"),
             Err(SpaceFsError::SymlinkEscape)
         ));
     }
@@ -166,7 +166,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
         "# Polvo\nUpdated externally!\n",
     )
     .unwrap();
-    let reloaded = load_and_validate_space(&space_dir, "s1").unwrap();
+    let reloaded = load_and_validate_space(&space_dir, &"s1".into()).unwrap();
     assert!(reloaded.agents[0].soul.contains("Updated externally!"));
 
     // Invalid YAML reports diagnostic without blocking file browsing
@@ -176,7 +176,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
         "id: [unclosed\n",
     )
     .unwrap();
-    let with_diag = load_and_validate_space(&space_dir, "s1").unwrap();
+    let with_diag = load_and_validate_space(&space_dir, &"s1".into()).unwrap();
     assert!(
         with_diag
             .diagnostics
@@ -187,7 +187,7 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
     assert!(entries.iter().any(|e| e.full_path == "wiki/index.md"));
 
     // Create + delete file
-    create_file("s1", &space_dir, &bindings, "wiki", "temp.md", "hi").unwrap();
+    create_file(&"s1".into(), &space_dir, &bindings, "wiki", "temp.md", "hi").unwrap();
     delete_file(&space_dir, &bindings, "wiki", "temp.md").unwrap();
 }
 
@@ -207,7 +207,8 @@ fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
 
     std::fs::write(folder.join("doc.md"), "v2 content\n").unwrap();
     checkpoint_space(&folder, "user", "Update doc", Some(&["doc.md"])).unwrap();
-    let hist = read_git_history(&folder, "s1", Some("notes"), "ordinary_folder", 10).unwrap();
+    let hist =
+        read_git_history(&folder, &"s1".into(), Some("notes"), "ordinary_folder", 10).unwrap();
     assert!(hist.commits.len() >= 2);
     let prev = git_run(&folder, &["show", "HEAD~1:doc.md"]).unwrap();
     assert_eq!(prev, "v1 content\n");
@@ -249,7 +250,7 @@ fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
     )
     .unwrap();
     assert!(checkpoint_space(&repo, "polvo", "Should pause", None).is_err());
-    let paused_hist = read_git_history(&repo, "s1", Some("repo"), "git_repo", 5).unwrap();
+    let paused_hist = read_git_history(&repo, &"s1".into(), Some("repo"), "git_repo", 5).unwrap();
     assert!(paused_hist.paused);
     std::fs::remove_file(repo.join(".git/MERGE_HEAD")).unwrap();
 }
@@ -264,7 +265,8 @@ fn launch_snapshot_reports_missing_bindings_and_allows_wiki_only() {
     let creds = HashSet::new();
 
     // Wiki-only agent with no assigned projects has zero missing bindings
-    let snap = build_launch_snapshot(&space_dir, "s1", "polvo", &bindings, &creds).unwrap();
+    let snap = build_launch_snapshot(&space_dir, &"s1".into(), &"polvo".into(), &bindings, &creds)
+        .unwrap();
     assert!(snap.missing_bindings.is_empty());
     assert!(snap.projects.is_empty());
     assert_eq!(snap.skills, ["starter"]);

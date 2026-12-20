@@ -1,3 +1,4 @@
+mod as_text;
 mod credentials;
 mod messages;
 #[cfg(test)]
@@ -27,7 +28,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentInfo, EventEnvelope, RunOutcome, SpaceInfo, SpaceRecord, ThreadInfo,
+    API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, RunOutcome, SpaceId, SpaceInfo,
+    SpaceRecord, ThreadId, ThreadInfo,
 };
 
 impl From<rusqlite::Error> for StorageError {
@@ -78,7 +80,7 @@ impl Storage {
     }
 }
 
-pub(super) fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<SpaceRecord> {
+pub(super) fn load_space_record_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceRecord> {
     conn.query_row(
         "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
                 default_model, is_clone, next_cursor, min_cursor, created_at
@@ -106,9 +108,9 @@ pub(super) fn load_space_record_tx(conn: &Connection, space_id: &str) -> Result<
 
 pub(super) fn insert_event_tx(
     conn: &Connection,
-    space_id: &str,
-    thread_id: &str,
-    run_id: Option<&str>,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    run_id: Option<&RunId>,
     kind: &str,
     data: &serde_json::Value,
     now: &str,
@@ -130,17 +132,17 @@ pub(super) fn insert_event_tx(
     )?;
     Ok(EventEnvelope {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         cursor,
-        thread_id: thread_id.to_string(),
-        run_id: run_id.map(str::to_string),
+        thread_id: thread_id.clone(),
+        run_id: run_id.cloned(),
         kind: kind.to_string(),
         data: data.clone(),
     })
 }
 
-pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<SpaceInfo> {
-    let (id, name): (String, String) = conn.query_row(
+pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceInfo> {
+    let (id, name): (SpaceId, String) = conn.query_row(
         "SELECT id, name FROM spaces WHERE id = ?1",
         params![space_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
@@ -150,9 +152,8 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
         let mut stmt =
             conn.prepare("SELECT id, space_id, name FROM agents WHERE space_id = ?1 ORDER BY id")?;
         let rows = stmt.query_map(params![space_id], |row| {
-            let raw_id: String = row.get(0)?;
             Ok(AgentInfo {
-                id: portable_agent_id(space_id, &raw_id),
+                id: row.get::<_, AgentId>(0)?.without_space(space_id),
                 space_id: row.get(1)?,
                 name: row.get(2)?,
             })
@@ -166,11 +167,10 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
              FROM threads WHERE space_id = ?1 ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
-            let raw_agent: String = row.get(2)?;
             Ok(ThreadInfo {
                 id: row.get(0)?,
                 space_id: row.get(1)?,
-                agent_id: portable_agent_id(space_id, &raw_agent),
+                agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                 title: row.get(3)?,
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,
@@ -193,10 +193,10 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
 /// form wins if both exist.
 pub(super) fn resolve_agent_row(
     conn: &Connection,
-    space_id: &str,
-    agent_id: &str,
-) -> Result<Option<String>> {
-    let plain = portable_agent_id(space_id, agent_id);
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+) -> Result<Option<AgentId>> {
+    let plain = agent_id.without_space(space_id);
     let scoped = format!("{space_id}:{plain}");
     Ok(conn
         .query_row(
@@ -213,22 +213,22 @@ pub(super) fn resolve_agent_row(
 /// only when another space already owns the plain one.
 pub(super) fn ensure_agent_row(
     conn: &Connection,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
     name: &str,
     now: &str,
-) -> Result<String> {
+) -> Result<AgentId> {
     if let Some(id) = resolve_agent_row(conn, space_id, agent_id)? {
         return Ok(id);
     }
-    let plain = portable_agent_id(space_id, agent_id);
+    let plain = agent_id.without_space(space_id);
     let taken: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM agents WHERE id = ?1)",
         params![plain],
         |row| row.get(0),
     )?;
     let id = if taken {
-        format!("{space_id}:{plain}")
+        format!("{space_id}:{plain}").into()
     } else {
         plain
     };
@@ -237,13 +237,6 @@ pub(super) fn ensure_agent_row(
         params![id, space_id, name, now],
     )?;
     Ok(id)
-}
-
-pub(super) fn portable_agent_id(space_id: &str, raw_agent_id: &str) -> String {
-    raw_agent_id
-        .strip_prefix(&format!("{space_id}:"))
-        .unwrap_or(raw_agent_id)
-        .to_string()
 }
 
 pub(super) fn outcome_to_str(outcome: &RunOutcome) -> &'static str {

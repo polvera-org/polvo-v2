@@ -62,7 +62,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         let sent = storage.enqueue_send(
             &fx.space_id,
             "me",
-            request_id,
+            &request_id.into(),
             &fx.thread_id,
             "hello",
             request_id,
@@ -71,7 +71,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         let (sink, mut events) = tokio::sync::mpsc::channel(1);
         let request = TurnRequest {
             space_id: fx.space_id.clone(),
-            agent_id: "polvo".to_string(),
+            agent_id: "polvo".into(),
             thread_id: fx.thread_id.clone(),
             run_id: run_id.clone(),
             text: "hello".to_string(),

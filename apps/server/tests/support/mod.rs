@@ -18,7 +18,10 @@ use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot};
+use polvo::types::{
+    CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, NodeId, PlanRunId, PlanRunSnapshot,
+    SpaceId, ThreadId,
+};
 use sandcrab_sdk::NetworkPolicy;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -110,8 +113,8 @@ impl Server {
 pub struct Fixture {
     server: Server,
     pub space_dir: PathBuf,
-    pub space_id: String,
-    pub thread_id: String,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
 }
 
 impl Deref for Fixture {
@@ -127,7 +130,7 @@ impl Fixture {
         let server = Server::new(delay_ms);
         let space_dir = server.tmp.path().join("space");
         bootstrap_space(&space_dir, "Test Space").unwrap();
-        let space = load_and_validate_space(&space_dir, "pending")
+        let space = load_and_validate_space(&space_dir, &"pending".into())
             .unwrap()
             .space_yaml;
         let (rec, _) = server
@@ -142,7 +145,7 @@ impl Fixture {
             .unwrap();
         let thread = server
             .storage
-            .create_thread(&rec.id, "polvo", "Chat")
+            .create_thread(&rec.id, &"polvo".into(), "Chat")
             .unwrap();
         Self {
             server,
@@ -157,19 +160,29 @@ impl Fixture {
     }
 
     pub fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(&self.turns, &self.space_id, &self.space_dir, "polvo", &req)
+        dispatch_plan(
+            &self.turns,
+            &self.space_id,
+            &self.space_dir,
+            &"polvo".into(),
+            &req,
+        )
     }
 
-    pub fn snapshot(&self, plan_run_id: &str) -> PlanRunSnapshot {
+    pub fn snapshot(&self, plan_run_id: &PlanRunId) -> PlanRunSnapshot {
         self.storage
             .get_plan_run(&self.space_id, plan_run_id)
             .unwrap()
             .unwrap()
     }
 
-    pub fn fail_running_node(&self, plan_run_id: &str, node_id: &str) {
+    pub fn fail_running_node(&self, plan_run_id: &PlanRunId, node_id: &str) {
         let snap = self.snapshot(plan_run_id);
-        let node = snap.nodes.iter().find(|n| n.node_id == node_id).unwrap();
+        let node = snap
+            .nodes
+            .iter()
+            .find(|n| n.node_id.as_str() == node_id)
+            .unwrap();
         let attempt_id = node.attempt_id.clone().expect("running attempt");
         self.storage
             .finish_attempt(&attempt_id, "failed", "forced failure")
@@ -178,23 +191,30 @@ impl Fixture {
     }
 }
 
-pub fn add_agent(storage: &Storage, space_dir: &Path, space_id: &str, id: &str, name: &str) {
+pub fn add_agent(storage: &Storage, space_dir: &Path, space_id: &SpaceId, id: &str, name: &str) {
     let request = CreateAgentRequest {
-        id: Some(id.to_string()),
+        id: Some(id.into()),
         name: name.to_string(),
         purpose: Some(name.to_string()),
         ..Default::default()
     };
-    create_specialist_agent(space_dir, space_id, "polvo", &request, Some(storage)).unwrap();
+    create_specialist_agent(
+        space_dir,
+        space_id,
+        &"polvo".into(),
+        &request,
+        Some(storage),
+    )
+    .unwrap();
 }
 
 pub fn node(id: &str, agent: &str, title: &str, depends_on: &[&str]) -> InlinePlanNode {
     InlinePlanNode {
-        id: id.to_string(),
+        id: id.into(),
         phase: "build".to_string(),
-        agent: agent.to_string(),
+        agent: agent.into(),
         title: title.to_string(),
-        depends_on: depends_on.iter().map(|s| s.to_string()).collect(),
+        depends_on: depends_on.iter().copied().map(NodeId::from).collect(),
         detail: Some(title.to_string()),
         artifact: None,
     }

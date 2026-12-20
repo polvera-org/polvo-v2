@@ -11,7 +11,7 @@ use polvo::plans::dispatch_plan;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
-use polvo::types::{DispatchPlanRequest, RunOutcome};
+use polvo::types::{DispatchPlanRequest, RequestId, RunId, RunOutcome, SpaceId, ThreadId};
 use serde_json::{Value, json};
 use support::{Server, add_agent, node, wait_until};
 use tokio::sync::{Barrier, Notify, mpsc};
@@ -46,7 +46,7 @@ impl Runtime for TwoAtOnceRuntime {
         let _ = sink.send(succeeded()).await;
     }
 
-    async fn cancel(&self, _run_id: &str) {}
+    async fn cancel(&self, _run_id: &RunId) {}
 }
 
 /// Reports the end of a turn, then stays open until the test releases it.
@@ -65,7 +65,7 @@ impl Runtime for SlowToCloseRuntime {
         self.release.notified().await;
     }
 
-    async fn cancel(&self, _run_id: &str) {}
+    async fn cancel(&self, _run_id: &RunId) {}
 }
 
 fn succeeded() -> RuntimeEvent {
@@ -78,7 +78,7 @@ fn succeeded() -> RuntimeEvent {
 struct Space {
     server: Server,
     project: PathBuf,
-    id: String,
+    id: SpaceId,
 }
 
 impl Space {
@@ -92,7 +92,7 @@ impl Space {
                 &project.to_string_lossy(),
                 "portable",
                 "Overlap",
-                "polvo",
+                &"polvo".into(),
                 "model",
             )
             .unwrap();
@@ -103,15 +103,15 @@ impl Space {
         }
     }
 
-    fn new_thread(&self, title: &str) -> String {
+    fn new_thread(&self, title: &str) -> ThreadId {
         self.server
             .storage
-            .create_thread(&self.id, "polvo", title)
+            .create_thread(&self.id, &"polvo".into(), title)
             .unwrap()
             .id
     }
 
-    async fn send(&self, thread_id: &str, request_id: &str) -> (StatusCode, Value) {
+    async fn send(&self, thread_id: &ThreadId, request_id: &RequestId) -> (StatusCode, Value) {
         let body = json!({
             "v": 1,
             "command": "send",
@@ -124,7 +124,7 @@ impl Space {
         self.server.http("POST", &uri, Some(body)).await
     }
 
-    fn run_statuses(&self, thread_id: &str) -> Vec<String> {
+    fn run_statuses(&self, thread_id: &ThreadId) -> Vec<String> {
         self.server
             .storage
             .get_thread_snapshot(&self.id, thread_id)
@@ -138,8 +138,8 @@ impl Space {
     async fn run_two_chats(&self) {
         let first = self.new_thread("First");
         let second = self.new_thread("Second");
-        assert_eq!(self.send(&first, "q1").await.0, StatusCode::OK);
-        assert_eq!(self.send(&second, "q2").await.0, StatusCode::OK);
+        assert_eq!(self.send(&first, &"q1".into()).await.0, StatusCode::OK);
+        assert_eq!(self.send(&second, &"q2".into()).await.0, StatusCode::OK);
         wait_until(LIMIT, || {
             self.run_statuses(&first) == ["succeeded"]
                 && self.run_statuses(&second) == ["succeeded"]
@@ -160,17 +160,17 @@ async fn thread_accepts_the_next_message_only_after_the_runtime_returns() {
     let space = Space::new(runtime.clone(), |dir| std::fs::create_dir_all(dir).unwrap());
     let thread = space.new_thread("Chat");
 
-    assert_eq!(space.send(&thread, "q1").await.0, StatusCode::OK);
+    assert_eq!(space.send(&thread, &"q1".into()).await.0, StatusCode::OK);
     wait_until(LIMIT, || runtime.reported.load(Ordering::SeqCst) == 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let (status, body) = space.send(&thread, "q2").await;
+    let (status, body) = space.send(&thread, &"q2".into()).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "run_active");
 
     runtime.release.notify_one();
     wait_until(LIMIT, || space.run_statuses(&thread) == ["succeeded"]).await;
-    assert_eq!(space.send(&thread, "q3").await.0, StatusCode::OK);
+    assert_eq!(space.send(&thread, &"q3".into()).await.0, StatusCode::OK);
 }
 
 /// A repository with a remote and a `verify.sh` that leaves a marker if anything runs it.
@@ -274,7 +274,7 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
         &space.server.turns,
         &space.id,
         &space.project,
-        "polvo",
+        &"polvo".into(),
         &DispatchPlanRequest {
             operation_id: "op_siblings".to_string(),
             parent_thread_id: None,

@@ -36,9 +36,9 @@ fn a_fresh_database_keeps_spaces_sessions_accounts_and_usage() {
     let rec = UsageRecord {
         dedupe_key: "r1:resp:1".to_string(),
         space_id: space.id.clone(),
-        agent_id: "polvo".to_string(),
+        agent_id: "polvo".into(),
         thread_id,
-        run_id: "r1".to_string(),
+        run_id: "r1".into(),
         provider: "subq".to_string(),
         account_alias: "primary".to_string(),
         served_model: "subq-savant-latest".to_string(),

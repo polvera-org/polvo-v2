@@ -1,6 +1,6 @@
+use crate::types::{AgentId, RequestId, RunId, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
 pub const API_VERSION: u32 = 1;
 pub const PRINCIPAL_OWNER: &str = "owner";
 
@@ -20,7 +20,7 @@ pub struct ApiErrorBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,16 +75,16 @@ pub struct PairResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentInfo {
-    pub id: String,
-    pub space_id: String,
+    pub id: AgentId,
+    pub space_id: SpaceId,
     pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadInfo {
-    pub id: String,
-    pub space_id: String,
-    pub agent_id: String,
+    pub id: ThreadId,
+    pub space_id: SpaceId,
+    pub agent_id: AgentId,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_session_id: Option<String>,
@@ -94,7 +94,7 @@ pub struct ThreadInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpaceInfo {
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
     pub agents: Vec<AgentInfo>,
     pub threads: Vec<ThreadInfo>,
@@ -109,10 +109,10 @@ pub struct SpacesResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageRecord {
     pub id: String,
-    pub space_id: String,
-    pub thread_id: String,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub role: String,
     pub text: String,
     pub status: String,
@@ -138,10 +138,10 @@ pub struct RunError {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RunRecord {
-    pub id: String,
-    pub space_id: String,
-    pub thread_id: String,
-    pub agent_id: String,
+    pub id: RunId,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
+    pub agent_id: AgentId,
     pub user_message_id: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -162,7 +162,7 @@ pub struct RunRecord {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolRecord {
     pub tool_call_id: String,
-    pub run_id: String,
+    pub run_id: RunId,
     pub name: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,15 +185,15 @@ pub struct AgentFileItem {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileSyncRecord {
     #[serde(default)]
-    pub run_id: String,
-    pub agent_id: String,
+    pub run_id: RunId,
+    pub agent_id: AgentId,
     pub items: Vec<AgentFileItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadSnapshot {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub cursor: i64,
     pub thread: ThreadInfo,
     pub messages: Vec<MessageRecord>,
@@ -222,45 +222,45 @@ pub struct ContextSummary {
 pub enum CommandRequest {
     Send {
         v: u32,
-        space_id: String,
-        thread_id: String,
-        request_id: String,
+        space_id: SpaceId,
+        thread_id: ThreadId,
+        request_id: RequestId,
         text: String,
     },
     Cancel {
         v: u32,
-        space_id: String,
-        run_id: String,
-        request_id: String,
+        space_id: SpaceId,
+        run_id: RunId,
+        request_id: RequestId,
     },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SendAck {
     pub v: u32,
-    pub space_id: String,
-    pub request_id: String,
+    pub space_id: SpaceId,
+    pub request_id: RequestId,
     pub message_id: String,
-    pub run_id: String,
+    pub run_id: RunId,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CancelAck {
     pub v: u32,
-    pub space_id: String,
-    pub request_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub request_id: RequestId,
+    pub run_id: RunId,
     pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct EventEnvelope {
     pub v: u32,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub cursor: i64,
-    pub thread_id: String,
+    pub thread_id: ThreadId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub kind: String,
     pub data: Value,
 }

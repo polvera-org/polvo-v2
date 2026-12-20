@@ -5,11 +5,15 @@ use tracing::error;
 use crate::plans::prompt::compose_parent_resume_prompt;
 use crate::storage::{StorageError, payload_hash};
 use crate::turns::Turns;
-use crate::types::PendingPlanResume;
+use crate::types::{PendingPlanResume, SpaceId, ThreadId};
 
-pub fn drain_parent_resumes(turns: &Turns, space_id: &str, parent_thread_id: Option<&str>) {
+pub fn drain_parent_resumes(
+    turns: &Turns,
+    space_id: &SpaceId,
+    parent_thread_id: Option<&ThreadId>,
+) {
     if let Err(err) = resume_parents(turns, space_id, parent_thread_id) {
-        error!(error = %err, space_id, "failed to resume Polvo with plan results");
+        error!(error = %err, %space_id, "failed to resume Polvo with plan results");
     }
 }
 
@@ -18,7 +22,7 @@ pub fn resume_parents_after_restart(turns: &Turns) -> Result<()> {
     let pending = turns
         .storage
         .list_unresumed_plan_notifications(None, None)?;
-    let mut spaces: Vec<String> = pending.into_iter().map(|n| n.space_id).collect();
+    let mut spaces: Vec<SpaceId> = pending.into_iter().map(|n| n.space_id).collect();
     spaces.sort();
     spaces.dedup();
     for space_id in spaces {
@@ -27,7 +31,11 @@ pub fn resume_parents_after_restart(turns: &Turns) -> Result<()> {
     Ok(())
 }
 
-fn resume_parents(turns: &Turns, space_id: &str, parent_thread_id: Option<&str>) -> Result<()> {
+fn resume_parents(
+    turns: &Turns,
+    space_id: &SpaceId,
+    parent_thread_id: Option<&ThreadId>,
+) -> Result<()> {
     turns.storage.mark_parentless_plan_notifications_resumed()?;
     let pending = turns
         .storage
@@ -40,7 +48,7 @@ fn resume_parents(turns: &Turns, space_id: &str, parent_thread_id: Option<&str>)
 
 /// Leaves the notification for later when the parent thread is busy.
 fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
-    let Some(thread_id) = note.parent_thread_id.as_deref() else {
+    let Some(thread_id) = note.parent_thread_id.as_ref() else {
         turns.storage.mark_plan_notification_resumed(&note.id)?;
         return Ok(());
     };
@@ -74,7 +82,7 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         outcome,
         summary,
     );
-    let request_id = format!("plan-resume:{}", note.attempt_id);
+    let request_id = format!("plan-resume:{}", note.attempt_id).into();
     let hash = payload_hash(&json!({
         "plan_run_id": note.plan_run_id,
         "attempt_id": note.attempt_id,

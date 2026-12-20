@@ -6,6 +6,7 @@ use crate::runtime::plan_tools::PlanCaller;
 use crate::runtime::{plan_tools, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
+use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 use crate::wiki::WikiIndexManager;
 
 #[derive(Debug, Clone)]
@@ -17,15 +18,15 @@ pub struct ScopedToolOutcome {
 #[derive(Clone, Default)]
 pub struct ScopedToolExtras<'a> {
     pub storage: Option<&'a Storage>,
-    pub thread_id: Option<&'a str>,
-    pub run_id: Option<&'a str>,
+    pub thread_id: Option<&'a ThreadId>,
+    pub run_id: Option<&'a RunId>,
     pub plans: Option<&'a PlanCaller>,
 }
 
 pub(super) struct ToolCall<'a> {
-    pub space_id: &'a str,
+    pub space_id: &'a SpaceId,
     pub space_root: &'a Path,
-    pub agent_id: &'a str,
+    pub agent_id: &'a AgentId,
     pub wiki_index: &'a WikiIndexManager,
     pub input: &'a Value,
     pub extras: ScopedToolExtras<'a>,
@@ -66,9 +67,9 @@ pub fn tool_definitions(is_main_agent: bool) -> Vec<Value> {
 }
 
 pub fn execute_scoped_tool_with(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    agent_id: &str,
+    agent_id: &AgentId,
     wiki_index: &WikiIndexManager,
     tool_name: &str,
     input: &Value,

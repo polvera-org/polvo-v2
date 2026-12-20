@@ -1,5 +1,6 @@
 mod credentials;
 mod files;
+mod ids;
 mod plans;
 mod proposals;
 mod protocol;
@@ -7,6 +8,7 @@ mod spaces;
 
 pub use credentials::*;
 pub use files::*;
+pub use ids::*;
 pub use plans::*;
 pub use proposals::*;
 pub use protocol::*;

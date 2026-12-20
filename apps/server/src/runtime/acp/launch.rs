@@ -1,15 +1,15 @@
 use std::path::Path;
 
 use crate::spaces::schema::{load_and_validate_space, normalize_harness};
-
-pub fn agent_harness(space_root: &Path, space_id: &str, agent_id: &str) -> String {
+use crate::types::{AgentId, SpaceId};
+pub fn agent_harness(space_root: &Path, space_id: &SpaceId, agent_id: &AgentId) -> String {
     let Ok(loaded) = load_and_validate_space(space_root, space_id) else {
         return "crab".to_string();
     };
     loaded
         .agents
         .into_iter()
-        .find(|a| a.id == agent_id)
+        .find(|a| a.id == *agent_id)
         .map(|a| normalize_harness(&a.harness))
         .unwrap_or_else(|| "crab".to_string())
 }

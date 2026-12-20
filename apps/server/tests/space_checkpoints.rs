@@ -64,7 +64,7 @@ fn parallel_checkpoints_commit_only_their_own_paths() {
         let (repo, reading) = (repo.clone(), reading.clone());
         std::thread::spawn(move || {
             while reading.load(Ordering::Relaxed) {
-                read_git_history(&repo, "s1", None, "space", 5).unwrap();
+                read_git_history(&repo, &"s1".into(), None, "space", 5).unwrap();
             }
         })
     };

@@ -1,4 +1,5 @@
 use polvo::plans::{MAX_PLAN_BYTES, parse_plan};
+use polvo::types::NodeId;
 
 const ATLAS_PLAN: &str = r#"# Atlas product launch
 
@@ -124,9 +125,12 @@ fn valid_atlas_fixture_parses() {
     );
     assert_eq!(parsed.version, Some(1));
     assert_eq!(parsed.steps.len(), 5);
-    assert_eq!(parsed.steps[0].id, "scope");
-    assert_eq!(parsed.steps[3].depends_on, vec!["design", "signup"]);
-    assert_eq!(parsed.steps[4].agent, "polvo");
+    assert_eq!(parsed.steps[0].id, "scope".into());
+    assert_eq!(
+        parsed.steps[3].depends_on,
+        ["design", "signup"].map(NodeId::from)
+    );
+    assert_eq!(parsed.steps[4].agent, "polvo".into());
 }
 
 #[test]
@@ -241,7 +245,11 @@ fn oversized_input_is_rejected() {
 fn optional_detail_and_artifact_are_preserved() {
     let parsed = parse_plan(LAUNCH_PLAN);
     assert!(parsed.ok(), "{:?}", parsed.diagnostics);
-    let story = parsed.steps.iter().find(|s| s.id == "story").unwrap();
+    let story = parsed
+        .steps
+        .iter()
+        .find(|s| s.id == "story".into())
+        .unwrap();
     assert_eq!(
         story.detail.as_deref(),
         Some("Choose the primary promise and proof points for small teams.")
@@ -250,7 +258,11 @@ fn optional_detail_and_artifact_are_preserved() {
         story.artifact.as_deref(),
         Some("projects/Atlas/Launch brief.md")
     );
-    let scope = parsed.steps.iter().find(|s| s.id == "scope").unwrap();
+    let scope = parsed
+        .steps
+        .iter()
+        .find(|s| s.id == "scope".into())
+        .unwrap();
     assert!(scope.detail.is_some());
     assert!(scope.artifact.is_none());
     let atlas = parse_plan(ATLAS_PLAN);

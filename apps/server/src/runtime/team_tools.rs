@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out, string_field};
 use crate::spaces::create_agent::create_specialist_agent;
-use crate::types::CreateAgentRequest;
+use crate::types::{AgentId, CreateAgentRequest};
 
 pub(super) fn create_agent() -> Tool {
     Tool {
@@ -40,7 +40,7 @@ fn run_create_agent(call: &ToolCall<'_>) -> ScopedToolOutcome {
     };
     let field = |key| string_field(call.input, key);
     let req = CreateAgentRequest {
-        id: field("id"),
+        id: field("id").map(AgentId::from),
         name,
         role: field("role"),
         purpose: field("purpose"),

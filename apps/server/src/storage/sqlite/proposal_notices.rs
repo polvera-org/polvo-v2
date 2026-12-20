@@ -3,15 +3,15 @@ use rusqlite::params;
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
-use crate::types::ProposalNotice;
+use crate::types::{AgentId, ProposalId, ProposalNotice, SpaceId, ThreadId};
 
 impl Storage {
     pub fn insert_proposal_notice(
         &self,
-        space_id: &str,
-        agent_id: &str,
-        thread_id: Option<&str>,
-        proposal_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
+        thread_id: Option<&ThreadId>,
+        proposal_id: &ProposalId,
         decision: &str,
         feedback: Option<&str>,
     ) -> Result<()> {
@@ -37,8 +37,8 @@ impl Storage {
 
     pub fn list_undelivered_proposal_notices(
         &self,
-        space_id: &str,
-        agent_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
     ) -> Result<Vec<ProposalNotice>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(

@@ -3,6 +3,7 @@ mod cli;
 mod guest;
 mod parse;
 
+use crate::types::SpaceId;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,7 +33,7 @@ struct OAuthInner {
 struct OAuthSession {
     view: OAuthSessionView,
     alias: String,
-    billing_space_id: Option<String>,
+    billing_space_id: Option<SpaceId>,
     monthly_fee_cents: i64,
     secret_path: PathBuf,
     started_at: std::time::SystemTime,
@@ -56,7 +57,7 @@ pub struct StartOAuthRequest {
     pub provider: String,
     pub alias: String,
     #[serde(default)]
-    pub billing_space_id: Option<String>,
+    pub billing_space_id: Option<SpaceId>,
     #[serde(default)]
     pub monthly_fee_cents: i64,
 }
@@ -282,7 +283,7 @@ async fn persist_account(
         &guard.view.provider,
         &guard.alias,
         &encrypted,
-        guard.billing_space_id.as_deref(),
+        guard.billing_space_id.as_ref(),
         guard.monthly_fee_cents,
         "USD",
         None,

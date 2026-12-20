@@ -6,7 +6,7 @@ use crate::broker::CredentialBroker;
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::providers::ALLOWLISTED_STORED_PROVIDERS;
 use crate::types::{
-    API_VERSION, ProviderAccountInfo, ServiceCredentialInfo, SpaceGitAuthInfo,
+    API_VERSION, ProviderAccountInfo, ServiceCredentialInfo, SpaceGitAuthInfo, SpaceId,
     UpsertProviderAccountRequest, UpsertServiceCredentialRequest, UpsertSpaceGitAuthRequest,
 };
 
@@ -36,7 +36,7 @@ pub async fn upsert_provider_account_handler(
             &req.provider,
             req.alias.trim(),
             &encrypted,
-            req.billing_space_id.as_deref(),
+            req.billing_space_id.as_ref(),
             req.monthly_fee_cents,
             req.currency.as_deref().unwrap_or("USD"),
             req.billing_month.as_deref(),
@@ -64,7 +64,7 @@ pub async fn delete_provider_account_handler(
 
 pub async fn list_service_credentials_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
 ) -> ApiResult<Value> {
     let credentials = state
         .storage
@@ -77,7 +77,7 @@ pub async fn list_service_credentials_handler(
 
 pub async fn upsert_service_credential_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
     Json(req): Json<UpsertServiceCredentialRequest>,
 ) -> ApiResult<ServiceCredentialInfo> {
     let origin = CredentialBroker::validate_upstream_origin(&req.upstream_origin)
@@ -106,7 +106,7 @@ pub async fn upsert_service_credential_handler(
 
 pub async fn delete_service_credential_handler(
     State(state): State<AppState>,
-    Path((space_id, id)): Path<(String, String)>,
+    Path((space_id, id)): Path<(SpaceId, String)>,
 ) -> ApiResult<Value> {
     let alias = state
         .storage
@@ -124,7 +124,7 @@ pub async fn delete_service_credential_handler(
 
 pub async fn get_space_git_auth_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
 ) -> ApiResult<SpaceGitAuthInfo> {
     let info = state
         .storage
@@ -135,7 +135,7 @@ pub async fn get_space_git_auth_handler(
 
 pub async fn upsert_space_git_auth_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
     Json(req): Json<UpsertSpaceGitAuthRequest>,
 ) -> ApiResult<SpaceGitAuthInfo> {
     if req.provider_host.trim().is_empty() || req.token.trim().is_empty() {
@@ -159,7 +159,7 @@ pub async fn upsert_space_git_auth_handler(
 
 pub async fn delete_space_git_auth_handler(
     State(state): State<AppState>,
-    Path(space_id): Path<String>,
+    Path(space_id): Path<SpaceId>,
 ) -> ApiResult<Value> {
     let _ = state.storage.delete_space_git_auth(&space_id);
     if let Some(broker) = &state.broker {

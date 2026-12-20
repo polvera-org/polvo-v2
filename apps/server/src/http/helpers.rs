@@ -7,14 +7,14 @@ use crate::http::{ApiError, AppState};
 use crate::spaces::git::read_git_history;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::{
-    API_VERSION, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceRecord,
-    WikiIndexSummary,
+    API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
+    SpaceRecord, WikiIndexSummary,
 };
 
 /// The space named by `{space_id}` in the route. A handler that takes one runs only if the
 /// space exists and has a folder.
 pub struct Space {
-    pub id: String,
+    pub id: SpaceId,
     pub root: PathBuf,
     pub is_clone: bool,
 }
@@ -27,7 +27,7 @@ impl FromRequestParts<AppState> for Space {
             .await
             .map_err(|e| ApiError::invalid("invalid_path", e))?;
         let space_id = params.iter().find(|(name, _)| *name == "space_id");
-        let rec = find_space(state, space_id.map_or("", |(_, id)| id))?;
+        let rec = find_space(state, &space_id.map_or("", |(_, id)| id).into())?;
         if rec.root_path.is_empty() {
             return Err(ApiError::invalid(
                 "not_git_space",
@@ -51,7 +51,7 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(ApiError::internal)?
 }
 
-pub(super) fn find_space(state: &AppState, space_id: &str) -> Result<SpaceRecord, ApiError> {
+pub(super) fn find_space(state: &AppState, space_id: &SpaceId) -> Result<SpaceRecord, ApiError> {
     state
         .storage
         .get_space(space_id)
@@ -60,7 +60,7 @@ pub(super) fn find_space(state: &AppState, space_id: &str) -> Result<SpaceRecord
 }
 
 fn resolve_project_bindings(
-    space_id: &str,
+    space_id: &SpaceId,
     projects_yaml: &[crate::spaces::schema::ProjectYaml],
     bindings: Vec<ProjectBinding>,
 ) -> (Vec<ProjectBindingInfo>, Vec<String>) {
@@ -122,14 +122,14 @@ fn resolve_project_bindings(
 
 pub(super) fn build_space_detail(
     state: &AppState,
-    space_id: &str,
+    space_id: &SpaceId,
     root: &Path,
     is_clone: bool,
 ) -> Result<SpaceDetailResponse, ApiError> {
     let loaded = load_and_validate_space(root, space_id)
         .map_err(|e| ApiError::fixable("invalid_space", e))?;
 
-    let agent_pairs: Vec<(String, String)> = loaded
+    let agent_pairs: Vec<(AgentId, String)> = loaded
         .agents
         .iter()
         .map(|a| (a.id.clone(), a.name.clone()))
@@ -161,7 +161,7 @@ pub(super) fn build_space_detail(
 
     Ok(SpaceDetailResponse {
         v: API_VERSION,
-        id: space_id.to_string(),
+        id: space_id.clone(),
         portable_id: loaded.space_yaml.id,
         name: loaded.space_yaml.title,
         main_agent_id: loaded.space_yaml.main_agent,

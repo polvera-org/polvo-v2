@@ -10,16 +10,16 @@ use polvo::proposals::{
 };
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
-use polvo::types::{ProposalState, SpaceDetailResponse};
+use polvo::types::{ProposalState, SpaceDetailResponse, SpaceId, ThreadId};
 use serde_json::json;
 use support::{Fixture, Server};
 
 /// Proposes identity file changes for the `polvo` agent.
 fn propose(
     storage: &Storage,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &std::path::Path,
-    thread_id: Option<&str>,
+    thread_id: Option<&ThreadId>,
     reason: &str,
     files: &[ProposeFileInput],
 ) -> anyhow::Result<polvo::types::ProposalRecord> {
@@ -27,7 +27,7 @@ fn propose(
         storage,
         space_id,
         space_root,
-        agent_id: "polvo",
+        agent_id: &"polvo".into(),
         thread_id,
         run_id: None,
         reason,
@@ -55,9 +55,12 @@ impl Fixture {
 
 #[test]
 fn only_soul_and_agent_yaml_are_identity_files() {
-    assert_eq!(identity_file("polvo", "SOUL.md").unwrap(), "SOUL.md");
     assert_eq!(
-        identity_file("polvo", "agents/polvo/agent.yaml").unwrap(),
+        identity_file(&"polvo".into(), "SOUL.md").unwrap(),
+        "SOUL.md"
+    );
+    assert_eq!(
+        identity_file(&"polvo".into(), "agents/polvo/agent.yaml").unwrap(),
         "agent.yaml"
     );
     for path in [
@@ -68,7 +71,7 @@ fn only_soul_and_agent_yaml_are_identity_files() {
         "agents/other/SOUL.md",
         "secrets.txt",
     ] {
-        assert!(identity_file("polvo", path).is_err(), "{path}");
+        assert!(identity_file(&"polvo".into(), path).is_err(), "{path}");
     }
 }
 
@@ -128,13 +131,13 @@ fn steer_stores_feedback_without_applying() {
         std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap(),
         before
     );
-    let notice = take_undelivered_notice_prompt(&fx.storage, &fx.space_id, "polvo")
+    let notice = take_undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
         .unwrap()
         .expect("steer should queue an author notice");
     assert!(notice.contains("was steered"));
     assert!(notice.contains("Keep the planning habit."));
     assert!(
-        take_undelivered_notice_prompt(&fx.storage, &fx.space_id, "polvo")
+        take_undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
             .unwrap()
             .is_none()
     );
@@ -294,7 +297,7 @@ fn staged_credential_alias_does_not_self_grant_until_apply() {
     let snap = build_launch_snapshot(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &HashMap::new(),
         &bound,
     )
@@ -305,7 +308,7 @@ fn staged_credential_alias_does_not_self_grant_until_apply() {
     let snap_after = build_launch_snapshot(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &HashMap::new(),
         &bound,
     )
@@ -323,9 +326,9 @@ fn working_copy_scan_proposes_identity_and_saves_memory() {
         &fx.tmp.path().join("workcopies"),
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &fx.thread_id,
-        "run_wc",
+        &"run_wc".into(),
     )
     .unwrap();
     let mine = copy.self_dir();
@@ -421,7 +424,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["id"], proposal.id);
+    assert_eq!(body["id"], proposal.id.as_str());
 
     let (status, body) = h
         .http(

@@ -41,13 +41,13 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
         version: SPACE_SCHEMA_VERSION,
         id: format!("sp_{}", Uuid::new_v4().simple()),
         title: clean_title.clone(),
-        main_agent: "polvo".to_string(),
+        main_agent: "polvo".into(),
         default_model: DEFAULT_SPACE_MODEL.to_string(),
         extra: BTreeMap::new(),
     };
 
     let polvo_yaml = AgentYaml {
-        id: "polvo".to_string(),
+        id: "polvo".into(),
         name: "Polvo".to_string(),
         role: "Orchestrator".to_string(),
         color: "#48cae4".to_string(),

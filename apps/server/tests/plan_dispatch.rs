@@ -7,11 +7,11 @@ use polvo::plans::dispatch_plan;
 use polvo::plans::parse_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::sha256_hex;
-use polvo::types::{DispatchPlanRequest, PlanRunSnapshot};
+use polvo::types::{DispatchPlanRequest, PlanRunId, PlanRunSnapshot, ThreadId};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
-fn child_threads(snapshot: &PlanRunSnapshot) -> Vec<String> {
+fn child_threads(snapshot: &PlanRunSnapshot) -> Vec<ThreadId> {
     snapshot
         .nodes
         .iter()
@@ -43,7 +43,7 @@ async fn invalid_graphs_launch_nothing() {
         &fx.turns,
         &fx.space_id,
         &fx.space_dir,
-        "ada",
+        &"ada".into(),
         &plan(&fx, "op_worker", vec![node("solo", "ada", "Nope", &[])]),
     );
     assert!(worker.is_err(), "{worker:?}");
@@ -112,8 +112,16 @@ async fn dependent_node_waits_for_predecessor_success() {
             ],
         ))
         .unwrap();
-    let scope = run.nodes.iter().find(|n| n.node_id == "scope").unwrap();
-    let build = run.nodes.iter().find(|n| n.node_id == "build").unwrap();
+    let scope = run
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "scope".into())
+        .unwrap();
+    let build = run
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "build".into())
+        .unwrap();
     assert_eq!(scope.state, "running");
     assert_eq!(build.state, "blocked");
     assert!(build.child_thread_id.is_none());
@@ -122,14 +130,22 @@ async fn dependent_node_waits_for_predecessor_success() {
         let snap = fx.snapshot(&run.plan_run_id);
         snap.nodes
             .iter()
-            .find(|n| n.node_id == "build")
+            .find(|n| n.node_id == "build".into())
             .map(|n| n.child_thread_id.is_some())
             .unwrap_or(false)
     })
     .await;
     let later = fx.snapshot(&run.plan_run_id);
-    let scope = later.nodes.iter().find(|n| n.node_id == "scope").unwrap();
-    let build = later.nodes.iter().find(|n| n.node_id == "build").unwrap();
+    let scope = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "scope".into())
+        .unwrap();
+    let build = later
+        .nodes
+        .iter()
+        .find(|n| n.node_id == "build".into())
+        .unwrap();
     assert_eq!(scope.state, "succeeded");
     assert!(build.child_thread_id.is_some());
 }
@@ -145,7 +161,7 @@ async fn child_thread_is_an_independent_conversation() {
         .enqueue_send(
             &fx.space_id,
             "owner",
-            "parent_msg",
+            &"parent_msg".into(),
             &fx.thread_id,
             secret,
             &hash,
@@ -195,7 +211,7 @@ async fn two_servers_in_one_process_run_their_own_plans() {
         let outcome = execute_scoped_tool_with(
             &fx.space_id,
             &fx.space_dir,
-            "polvo",
+            &"polvo".into(),
             &fx.services.wiki_index,
             "delegate_task",
             &json!({ "agent": "ada", "task": "Work" }),
@@ -207,7 +223,7 @@ async fn two_servers_in_one_process_run_their_own_plans() {
             },
         );
         assert!(!outcome.is_error, "{:?}", outcome.output);
-        outcome.output["plan_run_id"].as_str().unwrap().to_string()
+        PlanRunId::from(outcome.output["plan_run_id"].as_str().unwrap())
     };
     let slow_plan = delegate(&slow);
     let fast_plan = delegate(&fast);
@@ -225,7 +241,7 @@ async fn worker_cannot_submit_plan() {
     let outcome = execute_scoped_tool_with(
         &fx.space_id,
         &fx.space_dir,
-        "ada",
+        &"ada".into(),
         &fx.services.wiki_index,
         "submit_plan",
         &json!({
@@ -320,7 +336,7 @@ async fn child_completion_records_one_durable_parent_notification() {
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);
-    assert_eq!(notes[0].node_id, "solo");
+    assert_eq!(notes[0].node_id, "solo".into());
 
     let events = match fx.storage.get_events_after(&fx.space_id, 0).unwrap() {
         polvo::storage::EventsReplay::Events(evts) => evts,
@@ -332,7 +348,7 @@ async fn child_completion_records_one_durable_parent_notification() {
         .collect();
     assert_eq!(finished.len(), 1);
     assert_eq!(finished[0].thread_id, fx.thread_id);
-    assert_eq!(finished[0].data["attempt_id"], notes[0].attempt_id);
+    assert_eq!(finished[0].data["attempt_id"], notes[0].attempt_id.as_str());
 }
 
 #[tokio::test]
@@ -517,7 +533,7 @@ fn list_spaces_returns_portable_agent_ids_on_threads() {
         space
             .threads
             .iter()
-            .all(|thread| thread.agent_id == "polvo")
+            .all(|thread| thread.agent_id == "polvo".into())
     );
-    assert!(space.agents.iter().all(|agent| agent.id == "polvo"));
+    assert!(space.agents.iter().all(|agent| agent.id == "polvo".into()));
 }

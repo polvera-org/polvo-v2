@@ -5,7 +5,7 @@ mod sqlite;
 
 use sha2::{Digest, Sha256};
 
-use crate::types::{CancelAck, EventEnvelope, RevisePlanResult, SendAck};
+use crate::types::{AgentId, CancelAck, EventEnvelope, RevisePlanResult, RunId, SendAck};
 
 pub use sqlite::Storage;
 
@@ -14,7 +14,7 @@ pub enum StorageError {
     ThreadNotFound,
     RunNotFound,
     RequestConflict,
-    RunActive { run_id: String },
+    RunActive { run_id: RunId },
     Other(anyhow::Error),
 }
 
@@ -31,7 +31,7 @@ pub struct EnqueueSendResult {
     pub replayed: bool,
     pub project_dir: String,
     pub readonly_dir: String,
-    pub agent_id: String,
+    pub agent_id: AgentId,
     pub native_session_id: Option<String>,
 }
 

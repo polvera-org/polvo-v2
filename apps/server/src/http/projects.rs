@@ -12,7 +12,9 @@ use crate::spaces::git::{
     read_git_history,
 };
 use crate::spaces::schema::{ProjectYaml, slugify_id, write_project_yaml};
-use crate::types::{API_VERSION, AttachProjectRequest, GitHistoryResponse, SpaceDetailResponse};
+use crate::types::{
+    API_VERSION, AttachProjectRequest, GitHistoryResponse, SpaceDetailResponse, SpaceId,
+};
 
 pub async fn attach_project_handler(
     State(state): State<AppState>,
@@ -83,7 +85,7 @@ pub async fn attach_project_handler(
 
 pub async fn detach_project_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, project_id)): AxumPath<(String, String)>,
+    AxumPath((space_id, project_id)): AxumPath<(SpaceId, String)>,
 ) -> Json<Value> {
     let _ = state.storage.delete_project_binding(&space_id, &project_id);
     Json(json!({ "v": API_VERSION, "detached": project_id }))
@@ -91,7 +93,7 @@ pub async fn detach_project_handler(
 
 pub async fn project_history_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, project_id)): AxumPath<(String, String)>,
+    AxumPath((space_id, project_id)): AxumPath<(SpaceId, String)>,
 ) -> ApiResult<GitHistoryResponse> {
     blocking(move || {
         let binding = state

@@ -8,7 +8,7 @@ use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{AgentYaml, load_and_validate_space, sha256_hex};
 use crate::storage::Storage;
-use crate::types::{EventEnvelope, ProposalRecord, ProposalState};
+use crate::types::{EventEnvelope, ProposalId, ProposalRecord, ProposalState, SpaceId};
 
 use super::identity::{identity_file, reject_symlink};
 
@@ -32,9 +32,9 @@ impl From<anyhow::Error> for ApplyError {
 
 pub fn apply_proposal(
     storage: &Storage,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    proposal_id: &str,
+    proposal_id: &ProposalId,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
     let _guard = lock_agent_files(space_root);
     let proposal = load_owned(storage, space_id, proposal_id)?;
@@ -63,8 +63,8 @@ pub fn apply_proposal(
 
 pub fn reject_proposal(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
     let proposal = load_owned(storage, space_id, proposal_id)?;
     if proposal.state == ProposalState::Rejected {
@@ -81,8 +81,8 @@ pub fn reject_proposal(
 
 pub fn steer_proposal(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
     feedback: &str,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
     let feedback = feedback.trim();
@@ -113,7 +113,7 @@ pub fn record_proposal_resolved(
     proposal: &ProposalRecord,
     decision: &str,
 ) -> Result<Option<EventEnvelope>> {
-    let Some(thread_id) = proposal.thread_id.as_deref() else {
+    let Some(thread_id) = proposal.thread_id.as_ref() else {
         return Ok(None);
     };
     let data = serde_json::json!({
@@ -127,7 +127,7 @@ pub fn record_proposal_resolved(
     Ok(Some(storage.record_simple_event(
         &proposal.space_id,
         thread_id,
-        proposal.run_id.as_deref(),
+        proposal.run_id.as_ref(),
         "proposal.resolved",
         &data,
     )?))
@@ -135,8 +135,8 @@ pub fn record_proposal_resolved(
 
 fn load_owned(
     storage: &Storage,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
 ) -> Result<ProposalRecord, ApplyError> {
     storage
         .get_proposal(space_id, proposal_id)?
@@ -175,7 +175,7 @@ fn recheck_files(space_root: &Path, proposal: &ProposalRecord) -> Result<(), App
 }
 
 fn write_files(
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
     proposal: &ProposalRecord,
 ) -> Result<(), ApplyError> {

@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::types::{PlanDiagnostic, PlanStep};
+use crate::types::NodeId;
 
 pub fn validate_graph(steps: &[PlanStep], diagnostics: &mut Vec<PlanDiagnostic>) {
     let mut seen = HashSet::new();
     for step in steps {
-        if !seen.insert(step.id.as_str()) {
+        if !seen.insert(&step.id) {
             diagnostics.push(PlanDiagnostic::error(
                 "duplicate_step_id",
                 format!("Duplicate step id `{}`.", step.id),
@@ -15,11 +16,11 @@ pub fn validate_graph(steps: &[PlanStep], diagnostics: &mut Vec<PlanDiagnostic>)
         }
     }
 
-    let ids: HashSet<&str> = steps.iter().map(|s| s.id.as_str()).collect();
+    let ids: HashSet<&NodeId> = steps.iter().map(|s| &s.id).collect();
     for step in steps {
         let mut dep_seen = HashSet::new();
         for dep in &step.depends_on {
-            if !dep_seen.insert(dep.as_str()) {
+            if !dep_seen.insert(dep) {
                 diagnostics.push(PlanDiagnostic::error(
                     "duplicate_dependency",
                     format!(
@@ -30,7 +31,7 @@ pub fn validate_graph(steps: &[PlanStep], diagnostics: &mut Vec<PlanDiagnostic>)
                     "List each predecessor once.",
                 ));
             }
-            if !ids.contains(dep.as_str()) {
+            if !ids.contains(dep) {
                 diagnostics.push(PlanDiagnostic::error(
                     "missing_reference",
                     format!(
@@ -54,26 +55,24 @@ pub fn validate_graph(steps: &[PlanStep], diagnostics: &mut Vec<PlanDiagnostic>)
     }
 }
 
-fn find_cycle(steps: &[PlanStep]) -> Option<String> {
-    let ids: HashSet<&str> = steps.iter().map(|s| s.id.as_str()).collect();
-    let mut incoming: HashMap<&str, usize> = ids.iter().map(|id| (*id, 0)).collect();
-    let mut outgoing: HashMap<&str, Vec<&str>> = ids.iter().map(|id| (*id, Vec::new())).collect();
+fn find_cycle(steps: &[PlanStep]) -> Option<NodeId> {
+    let ids: HashSet<&NodeId> = steps.iter().map(|s| &s.id).collect();
+    let mut incoming: HashMap<&NodeId, usize> = ids.iter().map(|id| (*id, 0)).collect();
+    let mut outgoing: HashMap<&NodeId, Vec<&NodeId>> =
+        ids.iter().map(|id| (*id, Vec::new())).collect();
 
     for step in steps {
         for dep in &step.depends_on {
-            if ids.contains(dep.as_str()) && dep != &step.id {
-                outgoing
-                    .get_mut(dep.as_str())
-                    .unwrap()
-                    .push(step.id.as_str());
-                *incoming.get_mut(step.id.as_str()).unwrap() += 1;
+            if ids.contains(dep) && dep != &step.id {
+                outgoing.get_mut(dep).unwrap().push(&step.id);
+                *incoming.get_mut(&step.id).unwrap() += 1;
             } else if dep == &step.id {
                 return Some(step.id.clone());
             }
         }
     }
 
-    let mut ready: Vec<&str> = incoming
+    let mut ready: Vec<&NodeId> = incoming
         .iter()
         .filter(|(_, n)| **n == 0)
         .map(|(id, _)| *id)
@@ -97,6 +96,6 @@ fn find_cycle(steps: &[PlanStep]) -> Option<String> {
         incoming
             .into_iter()
             .find(|(_, n)| *n > 0)
-            .map(|(id, _)| id.to_string())
+            .map(|(id, _)| id.clone())
     }
 }

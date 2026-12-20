@@ -7,15 +7,16 @@ use crate::plans::validate::{authorize_dispatch, validate_dispatch_targets};
 use crate::plans::{MAX_STEPS, MIN_STEPS, PlanPhase, PlanStep, is_stable_id};
 use crate::turns::Turns;
 use crate::types::{
-    InlinePlanNode, NewPlanNode, PlanRunSnapshot, RevisePlanCommit, RevisePlanRequest,
+    AgentId, InlinePlanNode, NewPlanNode, PlanRunId, PlanRunSnapshot, RevisePlanCommit,
+    RevisePlanRequest, SpaceId,
 };
 
 pub fn revise_plan(
     turns: &Turns,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    caller_agent_id: &str,
-    plan_run_id: &str,
+    caller_agent_id: &AgentId,
+    plan_run_id: &PlanRunId,
     req: &RevisePlanRequest,
 ) -> Result<PlanRunSnapshot> {
     let operation_id = req.operation_id.trim();
@@ -49,14 +50,14 @@ pub fn revise_plan(
         space_root,
         space_id,
         caller_agent_id,
-        current.parent_thread_id.as_deref(),
+        current.parent_thread_id.as_ref(),
     )?;
     let steps = steps_from_inline(&req.nodes)?;
     validate_dispatch_targets(space_root, space_id, &current.dispatcher_agent_id, &steps)?;
 
     let stored = turns.storage.revise_plan_run(&RevisePlanCommit {
-        space_id: space_id.to_string(),
-        plan_run_id: plan_run_id.to_string(),
+        space_id: space_id.clone(),
+        plan_run_id: plan_run_id.clone(),
         operation_id: operation_id.to_string(),
         expected_graph_revision: req.graph_revision,
         reason: req.reason.trim().to_string(),
@@ -91,10 +92,10 @@ fn steps_from_inline(nodes: &[InlinePlanNode]) -> Result<Vec<PlanStep>> {
     }
     let mut steps = Vec::with_capacity(nodes.len());
     for node in nodes {
-        if !is_stable_id(&node.id) {
+        if !is_stable_id(node.id.as_str()) {
             bail!("invalid step id `{}`", node.id);
         }
-        if !is_stable_id(&node.agent) {
+        if !is_stable_id(node.agent.as_str()) {
             bail!("invalid agent id `{}`", node.agent);
         }
         let Some(phase) = PlanPhase::parse(&node.phase) else {
@@ -128,7 +129,7 @@ fn nodes_from_steps(steps: &[PlanStep], current: &PlanRunSnapshot) -> Vec<NewPla
         .iter()
         .map(|step| {
             let mut ancestry = current.ancestry.clone();
-            if ancestry.last().map(String::as_str) != Some(current.dispatcher_agent_id.as_str()) {
+            if ancestry.last() != Some(&current.dispatcher_agent_id) {
                 ancestry.push(current.dispatcher_agent_id.clone());
             }
             ancestry.push(step.agent.clone());

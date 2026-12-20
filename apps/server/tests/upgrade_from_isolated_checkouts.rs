@@ -8,16 +8,17 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::leftover_checkouts::find_leftover_checkouts;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
+use polvo::types::{RunId, SpaceId, ThreadId};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
-fn register_space(storage: &Storage, project: &Path) -> String {
+fn register_space(storage: &Storage, project: &Path) -> SpaceId {
     let (space, _) = storage
         .register_or_open_space(
             &project.to_string_lossy(),
             &project.to_string_lossy(),
             "Upgraded",
-            "polvo",
+            &"polvo".into(),
             "model",
         )
         .unwrap();
@@ -32,7 +33,13 @@ fn count(conn: &Connection, table: &str) -> i64 {
 }
 
 /// The state an older version left when it stopped with one turn running and one waiting for it.
-fn record_waiting_turn(db: &Path, space_id: &str, thread_id: &str, run_id: &str, project: &str) {
+fn record_waiting_turn(
+    db: &Path,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+    project: &str,
+) {
     let conn = Connection::open(db).unwrap();
     conn.execute(
         "INSERT INTO git_leases (id, canonical_path, space_id, owner_kind, owner_id, mode, checkout_path, state, created_at)
@@ -58,11 +65,11 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
         let storage = Storage::open(&db).unwrap();
         let space_id = register_space(&storage, &project);
         let thread_id = storage
-            .create_thread(&space_id, "polvo", "Chat")
+            .create_thread(&space_id, &"polvo".into(), "Chat")
             .unwrap()
             .id;
         let sent = storage
-            .enqueue_send(&space_id, "owner", "q1", &thread_id, "hello", "h1")
+            .enqueue_send(&space_id, "owner", &"q1".into(), &thread_id, "hello", "h1")
             .unwrap();
         (space_id, thread_id, sent.ack.run_id)
     };
@@ -82,7 +89,7 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
     assert_eq!(snapshot.messages[0].text, "hello");
 
     let next = storage
-        .enqueue_send(&space_id, "owner", "q2", &thread_id, "again", "h2")
+        .enqueue_send(&space_id, "owner", &"q2".into(), &thread_id, "again", "h2")
         .unwrap();
     let next_run = next.ack.run_id.clone();
     Turns::new(

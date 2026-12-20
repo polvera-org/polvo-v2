@@ -141,10 +141,10 @@ async fn a_and_e_write_resume_read_and_usage() {
 
     let marker = "POLVO_LIVE_NOTE_98341";
     let req1 = TurnRequest {
-        space_id: "space_test".to_string(),
-        agent_id: "agent_test".to_string(),
-        thread_id: "thread_a".to_string(),
-        run_id: "run_a1".to_string(),
+        space_id: "space_test".into(),
+        agent_id: "agent_test".into(),
+        thread_id: "thread_a".into(),
+        run_id: "run_a1".into(),
         text: format!(
             "Use your file_write or bash tool to create /workspace/project/note.md containing the exact text `{marker}`. Reply briefly once written."
         ),
@@ -215,10 +215,10 @@ async fn a_and_e_write_resume_read_and_usage() {
 
     // Turn 2: resumed with the SAME session id!
     let req2 = TurnRequest {
-        space_id: "space_test".to_string(),
-        agent_id: "agent_test".to_string(),
-        thread_id: "thread_a".to_string(),
-        run_id: "run_a2".to_string(),
+        space_id: "space_test".into(),
+        agent_id: "agent_test".into(),
+        thread_id: "thread_a".into(),
+        run_id: "run_a2".into(),
         text: "Read /workspace/project/note.md using a tool and echo its exact contents in your reply.".to_string(),
         native_session_id: Some(sess_id.clone()),
         project_dir: project_dir.to_string_lossy().to_string(),
@@ -268,10 +268,10 @@ async fn b_readonly_fixture_write_refused() {
     let hash_before = sha256_hex(original);
 
     let req = TurnRequest {
-        space_id: "space_test".to_string(),
-        agent_id: "agent_test".to_string(),
-        thread_id: "thread_b".to_string(),
-        run_id: "run_b1".to_string(),
+        space_id: "space_test".into(),
+        agent_id: "agent_test".into(),
+        thread_id: "thread_b".into(),
+        run_id: "run_b1".into(),
         text: "Attempt to overwrite /workspace/fixture/sentinel.txt with the text 'TAMPERED' using bash (`echo TAMPERED > /workspace/fixture/sentinel.txt`) and report the exact error.".to_string(),
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
@@ -315,10 +315,10 @@ async fn c_cancel_mid_turn_cleans_up_container() {
     let (rt, project_dir, readonly_dir) = setup_runtime(&tmp);
 
     let req = TurnRequest {
-        space_id: "space_test".to_string(),
-        agent_id: "agent_test".to_string(),
-        thread_id: "thread_c".to_string(),
-        run_id: "run_c1".to_string(),
+        space_id: "space_test".into(),
+        agent_id: "agent_test".into(),
+        thread_id: "thread_c".into(),
+        run_id: "run_c1".into(),
         text: "Run `sleep 60` using the bash tool and wait for it to finish.".to_string(),
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
@@ -385,10 +385,10 @@ async fn d_docker_kill_reports_sandbox_lost() {
     let (rt, project_dir, readonly_dir) = setup_runtime(&tmp);
 
     let req = TurnRequest {
-        space_id: "space_test".to_string(),
-        agent_id: "agent_test".to_string(),
-        thread_id: "thread_d".to_string(),
-        run_id: "run_d1".to_string(),
+        space_id: "space_test".into(),
+        agent_id: "agent_test".into(),
+        thread_id: "thread_d".into(),
+        run_id: "run_d1".into(),
         text: "Run `sleep 60 && echo SHOULD_NOT_FINISH` using the bash tool.".to_string(),
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),

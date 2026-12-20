@@ -19,9 +19,9 @@ fn start_turn(fx: &Fixture, name: &str, line: &str) -> WorkingCopy {
         &fx.tmp.path().join("workcopies"),
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &fx.thread_id,
-        name,
+        &name.into(),
     )
     .unwrap();
     append(&copy.self_dir().join("MEMORY.md"), line);

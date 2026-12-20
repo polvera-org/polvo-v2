@@ -7,7 +7,7 @@ use crate::plans::prompt::compact_result_summary;
 use crate::plans::resume::drain_parent_resumes;
 use crate::storage::Storage;
 use crate::turns::{FinishedTurn, Turns};
-use crate::types::{NewPlanNotification, RunOutcome};
+use crate::types::{NewPlanNotification, RunOutcome, SpaceId, ThreadId};
 
 pub async fn after_turn(turns: Turns, turn: FinishedTurn) {
     if let Err(err) = finish_child_attempt(&turns, &turn).await {
@@ -17,7 +17,7 @@ pub async fn after_turn(turns: Turns, turn: FinishedTurn) {
 }
 
 async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> {
-    let space_id = turn.space_id.as_str();
+    let space_id = &turn.space_id;
     let Some(attempt) = turns
         .storage
         .find_attempt_by_child_run(space_id, &turn.run_id)?
@@ -45,7 +45,7 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
     Ok(())
 }
 
-fn child_summary(storage: &Storage, space_id: &str, thread_id: &str) -> String {
+fn child_summary(storage: &Storage, space_id: &SpaceId, thread_id: &ThreadId) -> String {
     let Ok(snapshot) = storage.get_thread_snapshot(space_id, thread_id) else {
         return String::new();
     };
@@ -60,7 +60,7 @@ fn child_summary(storage: &Storage, space_id: &str, thread_id: &str) -> String {
 
 async fn notify_parent(
     turns: &Turns,
-    space_id: &str,
+    space_id: &SpaceId,
     attempt: &crate::types::PlanAttemptRecord,
     state: &str,
     summary: &str,
@@ -82,7 +82,7 @@ async fn notify_parent(
     if let Some(event) = turns
         .storage
         .record_parent_notification(&NewPlanNotification {
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             plan_run_id: run.plan_run_id,
             attempt_id: attempt.id.clone(),
             parent_thread_id: run.parent_thread_id,

@@ -24,7 +24,7 @@ use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
-use crate::types::{ProviderAccountSecret, RunOutcome};
+use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub use prompt::compose_space_system_prompt;
@@ -179,8 +179,8 @@ pub struct CrabRuntime {
     model: String,
     network_policy: NetworkPolicy,
     services: Option<CrabRuntimeServices>,
-    active_handles: Arc<Mutex<HashMap<String, EngineHandle>>>,
-    pending_cancels: Arc<Mutex<HashSet<String>>>,
+    active_handles: Arc<Mutex<HashMap<RunId, EngineHandle>>>,
+    pending_cancels: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl CrabRuntime {
@@ -484,12 +484,12 @@ impl Runtime for CrabRuntime {
             .await;
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         let maybe_handle = self.active_handles.lock().await.get(run_id).cloned();
         if let Some(handle) = maybe_handle {
             let _ = handle.cancel();
         } else {
-            self.pending_cancels.lock().await.insert(run_id.to_string());
+            self.pending_cancels.lock().await.insert(run_id.clone());
         }
         if let Some(svc) = &self.services
             && let Some(broker) = &svc.broker

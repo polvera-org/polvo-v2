@@ -1,12 +1,13 @@
 use std::path::Path;
 
+use crate::types::AgentId;
 use anyhow::{Result, bail};
 
 const MAX_PROPOSAL_BYTES: usize = 2 * 1024 * 1024;
 
 /// The name inside the agent folder of an identity file: `SOUL.md` or `agent.yaml`.
 /// `path` is that name or `agents/<agent_id>/<name>`.
-pub fn identity_file(agent_id: &str, path: &str) -> Result<&'static str> {
+pub fn identity_file(agent_id: &AgentId, path: &str) -> Result<&'static str> {
     match path
         .strip_prefix(&format!("agents/{agent_id}/"))
         .unwrap_or(path)

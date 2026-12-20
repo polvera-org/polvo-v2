@@ -7,8 +7,8 @@ use axum::body::Body;
 use http::{Request, StatusCode, header};
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
-    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, SendAck,
-    ThreadSnapshot,
+    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, SendAck, SpaceId,
+    ThreadId, ThreadSnapshot,
 };
 use serde_json::{Value, json};
 use support::Server;
@@ -16,10 +16,10 @@ use tower::ServiceExt;
 
 struct TestHarness {
     server: Server,
-    space1: String,
-    thread1: String,
-    space2: String,
-    thread2: String,
+    space1: SpaceId,
+    thread1: ThreadId,
+    space2: SpaceId,
+    thread2: ThreadId,
 }
 
 impl TestHarness {
@@ -149,7 +149,7 @@ async fn lost_ack_resend_and_request_conflict() {
     assert_eq!(status4, StatusCode::CONFLICT);
     let err4: ApiErrorEnvelope = serde_json::from_slice(&body4).unwrap();
     assert_eq!(err4.error.code, "run_active");
-    assert_eq!(err4.error.run_id.as_deref(), Some(ack1.run_id.as_str()));
+    assert_eq!(err4.error.run_id.as_ref(), Some(&ack1.run_id));
 
     // Verify only one run exists in the snapshot.
     let snap = h
@@ -237,7 +237,14 @@ async fn strict_cursor_replay_and_gap_reset() {
     let res = h
         .server
         .storage
-        .enqueue_send(&h.space1, "owner", "r1", &h.thread1, "hello", "hash1")
+        .enqueue_send(
+            &h.space1,
+            "owner",
+            &"r1".into(),
+            &h.thread1,
+            "hello",
+            "hash1",
+        )
         .unwrap();
     assert_eq!(res.events.len(), 2);
     let max_cursor = res.events.last().unwrap().cursor;
@@ -324,7 +331,7 @@ async fn restart_marks_active_runs_interrupted() {
         .enqueue_send(
             &h.space1,
             "owner",
-            "r_restart",
+            &"r_restart".into(),
             &h.thread1,
             "work",
             "hash_r",
@@ -474,7 +481,7 @@ fn contract_v1_examples_deserialize() {
         serde_json::from_str(&read_json("event.agent_files.synced.json")).unwrap();
     let mut written = serde_json::to_value(&snapshot.file_syncs[0]).unwrap();
     let run_id = written.as_object_mut().unwrap().remove("run_id");
-    assert_eq!(run_id, synced.run_id.map(Value::from));
+    assert_eq!(run_id, synced.run_id.map(|id| json!(id)));
     assert_eq!(written, synced.data);
 
     for ev_file in [

@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use super::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::Storage;
-use crate::types::{ModelFallback, RunError, RunOutcome};
+use crate::types::{ModelFallback, RunError, RunId, RunOutcome};
 
 const MAX_ERRORS: usize = 3;
 
@@ -47,7 +47,7 @@ impl Runtime for FallbackRuntime {
             .await;
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         self.inner.cancel(run_id).await;
     }
 }

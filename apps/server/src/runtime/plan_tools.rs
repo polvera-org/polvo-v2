@@ -4,22 +4,25 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out, string_field};
-use crate::types::{DispatchPlanRequest, InlinePlanNode, PlanRunSnapshot, RevisePlanRequest};
+use crate::types::{
+    AgentId, DispatchPlanRequest, InlinePlanNode, PlanRunId, PlanRunSnapshot, RevisePlanRequest,
+    SpaceId,
+};
 
 /// Carries out a plan change that an agent asks for. Each turn brings its own.
 pub type PlanCaller = Arc<dyn Fn(PlanCall<'_>) -> anyhow::Result<PlanRunSnapshot> + Send + Sync>;
 
 pub struct PlanCall<'a> {
-    pub space_id: &'a str,
+    pub space_id: &'a SpaceId,
     pub space_root: &'a Path,
-    pub agent_id: &'a str,
+    pub agent_id: &'a AgentId,
     pub change: PlanChange,
 }
 
 pub enum PlanChange {
     Dispatch(DispatchPlanRequest),
     Revise {
-        plan_run_id: String,
+        plan_run_id: PlanRunId,
         req: RevisePlanRequest,
     },
 }
@@ -139,7 +142,7 @@ fn revise(call: &ToolCall<'_>) -> ScopedToolOutcome {
     }
 }
 
-fn parse_revise_input(input: &Value) -> Result<(String, RevisePlanRequest), String> {
+fn parse_revise_input(input: &Value) -> Result<(PlanRunId, RevisePlanRequest), String> {
     let plan_run_id =
         string_field(input, "plan_run_id").ok_or_else(|| "plan_run_id is required".to_string())?;
     let operation_id = string_field(input, "operation_id")
@@ -159,7 +162,7 @@ fn parse_revise_input(input: &Value) -> Result<(String, RevisePlanRequest), Stri
         None => Vec::new(),
     };
     Ok((
-        plan_run_id,
+        plan_run_id.into(),
         RevisePlanRequest {
             operation_id,
             graph_revision,
@@ -197,8 +200,8 @@ fn parse_dispatch_input(call: &ToolCall<'_>, single: bool) -> Result<DispatchPla
         .unwrap_or_else(|| format!("op_{}", uuid::Uuid::new_v4().simple()));
     let mut req = DispatchPlanRequest {
         operation_id,
-        parent_thread_id: call.extras.thread_id.map(ToOwned::to_owned),
-        parent_run_id: call.extras.run_id.map(ToOwned::to_owned),
+        parent_thread_id: call.extras.thread_id.cloned(),
+        parent_run_id: call.extras.run_id.cloned(),
         dispatcher_agent_id: None,
         source_path: None,
         source: None,
@@ -224,9 +227,9 @@ fn one_node(input: &Value) -> Result<InlinePlanNode, String> {
     let agent = string_field(input, "agent").ok_or_else(|| "agent is required".to_string())?;
     let task = string_field(input, "task").ok_or_else(|| "task is required".to_string())?;
     Ok(InlinePlanNode {
-        id: "delegate".to_string(),
+        id: "delegate".into(),
         phase: "build".to_string(),
-        agent,
+        agent: agent.into(),
         title: task.clone(),
         depends_on: Vec::new(),
         detail: Some(task),

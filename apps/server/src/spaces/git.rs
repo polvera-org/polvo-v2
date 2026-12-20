@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tracing::warn;
 
-use crate::types::{API_VERSION, GitCommitSummary, GitHistoryResponse};
+use crate::types::{API_VERSION, GitCommitSummary, GitHistoryResponse, SpaceId};
 
 const GIT_LOCK_RETRIES: usize = 5;
 const GIT_LOCK_RETRY_DELAY: Duration = Duration::from_millis(100);
@@ -285,7 +285,7 @@ pub fn read_safe_remote_url(repo: &Path) -> Option<String> {
 
 pub fn read_git_history(
     repo: &Path,
-    space_id: &str,
+    space_id: &SpaceId,
     project_id: Option<&str>,
     kind: &str,
     limit: usize,
@@ -365,7 +365,7 @@ pub fn read_git_history(
 
     Ok(GitHistoryResponse {
         v: API_VERSION,
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         project_id: project_id.map(str::to_string),
         kind: kind.to_string(),
         branch,

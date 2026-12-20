@@ -4,10 +4,10 @@ use serde_json::json;
 use crate::plans::prompt::compose_child_prompt;
 use crate::storage::payload_hash;
 use crate::turns::Turns;
-use crate::types::{ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, PlanRunSnapshot};
+use crate::types::{ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, PlanRunSnapshot, SpaceId};
 
 /// One space-wide scheduling path: claim fairly, then start claimed attempts.
-pub fn schedule_ready_work(turns: &Turns, space_id: &str) -> Result<()> {
+pub fn schedule_ready_work(turns: &Turns, space_id: &SpaceId) -> Result<()> {
     loop {
         let claimed = turns
             .storage
@@ -31,14 +31,14 @@ pub fn schedule_ready_work(turns: &Turns, space_id: &str) -> Result<()> {
 
 fn start_claimed_node(
     turns: &Turns,
-    space_id: &str,
+    space_id: &SpaceId,
     snapshot: &PlanRunSnapshot,
     node: &ClaimedPlanNode,
 ) -> Result<()> {
     let Some(current) = snapshot.nodes.iter().find(|n| n.node_id == node.node_id) else {
         return Ok(());
     };
-    if current.state != "running" || current.attempt_id.as_deref() != Some(&node.attempt_id) {
+    if current.state != "running" || current.attempt_id.as_ref() != Some(&node.attempt_id) {
         return Ok(());
     }
     let title = format!("{} · {}", node.node_id, node.title);
@@ -46,7 +46,7 @@ fn start_claimed_node(
         .storage
         .create_thread(space_id, &node.agent_id, &title)?;
     let prompt = compose_child_prompt(&turns.storage, node, snapshot.goal.as_deref());
-    let request_id = format!("plan:{}", node.attempt_id);
+    let request_id = format!("plan:{}", node.attempt_id).into();
     let hash = payload_hash(&json!({
         "plan_run_id": snapshot.plan_run_id,
         "attempt_id": node.attempt_id,

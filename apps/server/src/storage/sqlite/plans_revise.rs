@@ -9,17 +9,20 @@ use super::plans_claim::refresh_ready_nodes;
 use super::plans_finish::refresh_plan_status;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::StoredReviseResult;
-use crate::types::{NewPlanNode, PlanNodeSnapshot, RevisePlanCommit, RevisePlanResult};
+use crate::types::{
+    AttemptId, NewPlanNode, NodeId, PlanNodeSnapshot, PlanRunId, RevisePlanCommit,
+    RevisePlanResult, RunId, SpaceId, ThreadId,
+};
 
 impl Storage {
     pub fn find_plan_revision_by_operation(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
         operation_id: &str,
     ) -> Result<Option<crate::types::PlanRunSnapshot>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let found: Option<String> = conn
+        let found: Option<PlanRunId> = conn
             .query_row(
                 "SELECT plan_run_id FROM plan_revisions
                  WHERE space_id = ?1 AND plan_run_id = ?2 AND operation_id = ?3",
@@ -79,7 +82,7 @@ impl Storage {
 }
 
 struct AppliedRevision {
-    child_run_ids: Vec<String>,
+    child_run_ids: Vec<RunId>,
     event: Option<crate::types::EventEnvelope>,
 }
 
@@ -102,7 +105,7 @@ fn apply_revision_tx(
     tx: &rusqlite::Transaction<'_>,
     commit: &RevisePlanCommit,
 ) -> Result<AppliedRevision> {
-    let row: Option<(String, i64, Option<String>, Option<String>)> = tx
+    let row: Option<(String, i64, Option<ThreadId>, Option<RunId>)> = tx
         .query_row(
             "SELECT status, graph_revision, parent_thread_id, parent_run_id
              FROM plan_runs WHERE id = ?1 AND space_id = ?2",
@@ -121,12 +124,9 @@ fn apply_revision_tx(
     }
 
     let current = load_nodes_tx(tx, &commit.plan_run_id)?;
-    let desired: HashMap<&str, &NewPlanNode> = commit
-        .nodes
-        .iter()
-        .map(|n| (n.node_id.as_str(), n))
-        .collect();
-    let cancelled: HashSet<&str> = commit.cancelled_nodes.iter().map(String::as_str).collect();
+    let desired: HashMap<&NodeId, &NewPlanNode> =
+        commit.nodes.iter().map(|n| (&n.node_id, n)).collect();
+    let cancelled: HashSet<&NodeId> = commit.cancelled_nodes.iter().collect();
     validate_live_constraints(&current, &desired, &cancelled)?;
 
     let now = now_rfc3339();
@@ -169,12 +169,12 @@ fn apply_revision_tx(
         "reason": commit.reason,
         "message": "Plan updated"
     });
-    let event = if let Some(thread_id) = parent_thread_id.as_deref() {
+    let event = if let Some(thread_id) = parent_thread_id.as_ref() {
         Some(insert_event_tx(
             tx,
             &commit.space_id,
             thread_id,
-            parent_run_id.as_deref(),
+            parent_run_id.as_ref(),
             "plan.updated",
             &payload,
             &now,
@@ -190,10 +190,10 @@ fn apply_revision_tx(
 
 fn validate_live_constraints(
     current: &[PlanNodeSnapshot],
-    desired: &HashMap<&str, &NewPlanNode>,
-    cancelled: &HashSet<&str>,
+    desired: &HashMap<&NodeId, &NewPlanNode>,
+    cancelled: &HashSet<&NodeId>,
 ) -> Result<()> {
-    let current_ids: HashSet<&str> = current.iter().map(|n| n.node_id.as_str()).collect();
+    let current_ids: HashSet<&NodeId> = current.iter().map(|n| &n.node_id).collect();
     for node_id in cancelled {
         if !current_ids.contains(node_id) {
             bail!("cancelled node `{node_id}` is not in the current plan");
@@ -202,7 +202,7 @@ fn validate_live_constraints(
     for node in current {
         match node.state.as_str() {
             "succeeded" => {
-                let Some(next) = desired.get(node.node_id.as_str()) else {
+                let Some(next) = desired.get(&node.node_id) else {
                     bail!("succeeded node `{}` cannot be removed", node.node_id);
                 };
                 if next.agent_id != node.agent_id
@@ -213,10 +213,10 @@ fn validate_live_constraints(
                 }
             }
             "running" => {
-                if cancelled.contains(node.node_id.as_str()) {
+                if cancelled.contains(&node.node_id) {
                     continue;
                 }
-                let Some(next) = desired.get(node.node_id.as_str()) else {
+                let Some(next) = desired.get(&node.node_id) else {
                     bail!(
                         "running node `{}` cannot be omitted without explicit cancellation",
                         node.node_id
@@ -233,7 +233,7 @@ fn validate_live_constraints(
         }
     }
     for node_id in cancelled {
-        let Some(node) = current.iter().find(|n| n.node_id == *node_id) else {
+        let Some(node) = current.iter().find(|n| n.node_id == **node_id) else {
             continue;
         };
         if node.state != "running" {
@@ -245,21 +245,21 @@ fn validate_live_constraints(
 
 fn persist_desired_graph(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
     current: &[PlanNodeSnapshot],
-    desired: &HashMap<&str, &NewPlanNode>,
-    cancelled: &HashSet<&str>,
+    desired: &HashMap<&NodeId, &NewPlanNode>,
+    cancelled: &HashSet<&NodeId>,
 ) -> Result<()> {
-    let current_map: HashMap<&str, &PlanNodeSnapshot> =
-        current.iter().map(|n| (n.node_id.as_str(), n)).collect();
+    let current_map: HashMap<&NodeId, &PlanNodeSnapshot> =
+        current.iter().map(|n| (&n.node_id, n)).collect();
     for node in current {
-        if desired.contains_key(node.node_id.as_str()) {
+        if desired.contains_key(&node.node_id) {
             continue;
         }
         if node.state == "succeeded" {
             bail!("succeeded node `{}` cannot be removed", node.node_id);
         }
-        if node.state == "running" && !cancelled.contains(node.node_id.as_str()) {
+        if node.state == "running" && !cancelled.contains(&node.node_id) {
             bail!(
                 "running node `{}` cannot be omitted without explicit cancellation",
                 node.node_id
@@ -271,7 +271,7 @@ fn persist_desired_graph(
         )?;
     }
     for next in desired.values() {
-        match current_map.get(next.node_id.as_str()) {
+        match current_map.get(&next.node_id) {
             Some(existing) => update_existing_node(tx, plan_run_id, existing, next, cancelled)?,
             None => insert_new_node(tx, plan_run_id, next)?,
         }
@@ -281,18 +281,18 @@ fn persist_desired_graph(
 
 fn update_existing_node(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
     existing: &PlanNodeSnapshot,
     next: &NewPlanNode,
-    cancelled: &HashSet<&str>,
+    cancelled: &HashSet<&NodeId>,
 ) -> Result<()> {
     if existing.state == "succeeded" {
         return Ok(());
     }
-    if existing.state == "running" && !cancelled.contains(existing.node_id.as_str()) {
+    if existing.state == "running" && !cancelled.contains(&existing.node_id) {
         return Ok(());
     }
-    if existing.state == "cancelled" || cancelled.contains(existing.node_id.as_str()) {
+    if existing.state == "cancelled" || cancelled.contains(&existing.node_id) {
         return Ok(());
     }
     let identity_changed =
@@ -330,7 +330,7 @@ fn update_existing_node(
 
 fn insert_new_node(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
     node: &NewPlanNode,
 ) -> Result<()> {
     tx.execute(
@@ -355,24 +355,23 @@ fn insert_new_node(
     Ok(())
 }
 
-fn invalidate_stale_successes(tx: &rusqlite::Transaction<'_>, plan_run_id: &str) -> Result<()> {
+fn invalidate_stale_successes(
+    tx: &rusqlite::Transaction<'_>,
+    plan_run_id: &PlanRunId,
+) -> Result<()> {
     loop {
         let nodes = load_nodes_tx(tx, plan_run_id)?;
-        let succeeded: HashSet<&str> = nodes
+        let succeeded: HashSet<&NodeId> = nodes
             .iter()
             .filter(|n| n.state == "succeeded")
-            .map(|n| n.node_id.as_str())
+            .map(|n| &n.node_id)
             .collect();
         let mut stale = Vec::new();
         for node in &nodes {
             if node.state != "succeeded" {
                 continue;
             }
-            if node
-                .depends_on
-                .iter()
-                .any(|dep| !succeeded.contains(dep.as_str()))
-            {
+            if node.depends_on.iter().any(|dep| !succeeded.contains(dep)) {
                 stale.push(node.node_id.clone());
             }
         }
@@ -393,15 +392,15 @@ fn invalidate_stale_successes(tx: &rusqlite::Transaction<'_>, plan_run_id: &str)
 
 fn cancel_running_node(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
-    node_id: &str,
+    plan_run_id: &PlanRunId,
+    node_id: &NodeId,
     now: &str,
-) -> Result<Vec<String>> {
+) -> Result<Vec<RunId>> {
     let mut stmt = tx.prepare(
         "SELECT id, child_run_id FROM plan_attempts
          WHERE plan_run_id = ?1 AND node_id = ?2 AND state IN ('claimed', 'running')",
     )?;
-    let rows: Vec<(String, Option<String>)> = stmt
+    let rows: Vec<(AttemptId, Option<RunId>)> = stmt
         .query_map(params![plan_run_id, node_id], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?
@@ -425,7 +424,10 @@ fn cancel_running_node(
     Ok(child_run_ids)
 }
 
-fn load_nodes_tx(conn: &rusqlite::Connection, plan_run_id: &str) -> Result<Vec<PlanNodeSnapshot>> {
+fn load_nodes_tx(
+    conn: &rusqlite::Connection,
+    plan_run_id: &PlanRunId,
+) -> Result<Vec<PlanNodeSnapshot>> {
     let mut stmt = conn.prepare(
         "SELECT node_id, phase, agent_id, title, detail, artifact, depends_on_json, state,
                 child_thread_id, child_run_id, attempt_id, depth, ancestry_json

@@ -9,7 +9,7 @@ use crate::spaces::git::{checkpoint_space, read_git_history};
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
 use crate::types::{
     CreateOrOpenSpaceRequest, CreateThreadRequest, GitHistoryResponse, SpaceDetailResponse,
-    ThreadInfo, UpdateSpaceRequest,
+    SpaceId, ThreadInfo, UpdateSpaceRequest,
 };
 
 pub async fn create_or_open_space_handler(
@@ -27,7 +27,7 @@ pub async fn create_or_open_space_handler(
         }
         let canon =
             std::fs::canonicalize(raw_path).map_err(|e| ApiError::invalid("invalid_path", e))?;
-        let space = load_and_validate_space(&canon, "pending")
+        let space = load_and_validate_space(&canon, &"pending".into())
             .map_err(|e| ApiError::fixable("invalid_space", e))?
             .space_yaml;
 
@@ -75,7 +75,7 @@ pub async fn update_space_handler(
             &space.root,
             req.name.as_deref(),
             req.default_model.as_deref(),
-            req.main_agent_id.as_deref(),
+            req.main_agent_id.as_ref(),
         )
         .map_err(|e| ApiError::fixable("invalid_space_update", e))?;
         let _ = state.storage.update_space_meta(
@@ -98,7 +98,7 @@ pub async fn update_space_handler(
 
 pub async fn create_thread_handler(
     State(state): State<AppState>,
-    AxumPath(space_id): AxumPath<String>,
+    AxumPath(space_id): AxumPath<SpaceId>,
     Json(req): Json<CreateThreadRequest>,
 ) -> ApiResult<ThreadInfo> {
     find_space(&state, &space_id)?;

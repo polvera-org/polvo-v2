@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::{Storage, now_rfc3339};
 use crate::types::{
     ProviderAccountInfo, ProviderAccountSecret, ServiceCredentialInfo, ServiceCredentialSecret,
-    SpaceGitAuthInfo, SpaceGitAuthSecret,
+    SpaceGitAuthInfo, SpaceGitAuthSecret, SpaceId,
 };
 
 impl Storage {
@@ -35,7 +35,7 @@ impl Storage {
         provider: &str,
         alias: &str,
         encrypted_secret: &str,
-        billing_space_id: Option<&str>,
+        billing_space_id: Option<&SpaceId>,
         monthly_fee_cents: i64,
         currency: &str,
         billing_month: Option<&str>,
@@ -148,7 +148,7 @@ impl Storage {
 
     pub fn upsert_service_credential(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         alias: &str,
         upstream_origin: &str,
         scheme: &str,
@@ -190,7 +190,10 @@ impl Storage {
         .map_err(Into::into)
     }
 
-    pub fn list_service_credentials(&self, space_id: &str) -> Result<Vec<ServiceCredentialInfo>> {
+    pub fn list_service_credentials(
+        &self,
+        space_id: &SpaceId,
+    ) -> Result<Vec<ServiceCredentialInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
@@ -211,7 +214,11 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    pub fn delete_service_credential(&self, space_id: &str, id: &str) -> Result<Option<String>> {
+    pub fn delete_service_credential(
+        &self,
+        space_id: &SpaceId,
+        id: &str,
+    ) -> Result<Option<String>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let alias: Option<String> = conn
             .query_row(
@@ -231,7 +238,7 @@ impl Storage {
 
     pub fn list_service_credential_secrets(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
     ) -> Result<Vec<ServiceCredentialSecret>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
@@ -253,7 +260,7 @@ impl Storage {
 
     pub fn upsert_space_git_auth(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         provider_host: &str,
         username: &str,
         encrypted_token: &str,
@@ -271,7 +278,7 @@ impl Storage {
             params![space_id, provider_host, username, encrypted_token, now],
         )?;
         Ok(SpaceGitAuthInfo {
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             connected: true,
             provider_host: Some(provider_host.to_string()),
             username: Some(username.to_string()),
@@ -279,7 +286,7 @@ impl Storage {
         })
     }
 
-    pub fn get_space_git_auth(&self, space_id: &str) -> Result<SpaceGitAuthInfo> {
+    pub fn get_space_git_auth(&self, space_id: &SpaceId) -> Result<SpaceGitAuthInfo> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let row: Option<(String, String, String)> = conn
             .query_row(
@@ -290,14 +297,14 @@ impl Storage {
             .optional()?;
         match row {
             Some((host, user, updated)) => Ok(SpaceGitAuthInfo {
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 connected: true,
                 provider_host: Some(host),
                 username: Some(user),
                 updated_at: Some(updated),
             }),
             None => Ok(SpaceGitAuthInfo {
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 connected: false,
                 provider_host: None,
                 username: None,
@@ -306,7 +313,7 @@ impl Storage {
         }
     }
 
-    pub fn delete_space_git_auth(&self, space_id: &str) -> Result<bool> {
+    pub fn delete_space_git_auth(&self, space_id: &SpaceId) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let n = conn.execute(
             "DELETE FROM space_git_auth WHERE space_id = ?1",
@@ -315,7 +322,10 @@ impl Storage {
         Ok(n > 0)
     }
 
-    pub fn get_space_git_auth_secret(&self, space_id: &str) -> Result<Option<SpaceGitAuthSecret>> {
+    pub fn get_space_git_auth_secret(
+        &self,
+        space_id: &SpaceId,
+    ) -> Result<Option<SpaceGitAuthSecret>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT provider_host, username, encrypted_token FROM space_git_auth WHERE space_id = ?1",

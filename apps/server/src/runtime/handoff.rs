@@ -1,11 +1,12 @@
 use crate::storage::Storage;
+use crate::types::{SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
 pub fn maybe_handoff_prompt(
     storage: Option<&Storage>,
-    space_id: &str,
-    thread_id: &str,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
     native_session_id: Option<&str>,
     user_text: &str,
 ) -> String {
@@ -185,7 +186,7 @@ mod tests {
             .enqueue_send(
                 &space.id,
                 "test",
-                "r1",
+                &"r1".into(),
                 &thread_id,
                 "primeira pergunta",
                 "h1",
@@ -204,7 +205,14 @@ mod tests {
         // Ends the first run, so the thread accepts another message.
         storage.mark_interrupted_on_startup().unwrap();
         storage
-            .enqueue_send(&space.id, "test", "r2", &thread_id, "pergunta atual", "h2")
+            .enqueue_send(
+                &space.id,
+                "test",
+                &"r2".into(),
+                &thread_id,
+                "pergunta atual",
+                "h2",
+            )
             .unwrap();
 
         let prompt = maybe_handoff_prompt(

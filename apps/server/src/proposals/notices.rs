@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 
 use crate::storage::Storage;
-use crate::types::{ProposalNotice, ProposalRecord, ProposalState};
+use crate::types::{AgentId, ProposalNotice, ProposalRecord, ProposalState, SpaceId};
 
 use super::workcopy::{WorkingCopy, files_in};
 
@@ -15,7 +15,7 @@ pub fn queue_proposal_notice(
     storage.insert_proposal_notice(
         &proposal.space_id,
         &proposal.agent_id,
-        proposal.thread_id.as_deref(),
+        proposal.thread_id.as_ref(),
         &proposal.id,
         decision,
         proposal.steer_feedback.as_deref(),
@@ -24,8 +24,8 @@ pub fn queue_proposal_notice(
 
 pub fn take_undelivered_notice_prompt(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
 ) -> Result<Option<String>> {
     let notices = storage.list_undelivered_proposal_notices(space_id, agent_id)?;
     if notices.is_empty() {
@@ -57,12 +57,12 @@ pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Opt
         .get_thread_snapshot(&copy.space_id, &copy.thread_id)
         .map_err(|err| anyhow!("{err:?}"))?;
     let previous = chat.runs.iter().take_while(|run| run.id != copy.run_id);
-    let last_run = previous.last().map(|run| run.id.as_str());
+    let last_run = previous.last().map(|run| &run.id);
     let mut out = String::new();
     for item in chat
         .file_syncs
         .iter()
-        .filter(|sync| Some(sync.run_id.as_str()) == last_run)
+        .filter(|sync| Some(&sync.run_id) == last_run)
         .flat_map(|sync| &sync.items)
         .filter(|item| item.action == "not_saved")
     {

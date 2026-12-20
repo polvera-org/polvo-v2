@@ -12,7 +12,9 @@ use crate::events::EventHub;
 use crate::runtime::plan_tools::{PlanCall, PlanCaller};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::{EnqueueSendResult, Storage};
-use crate::types::{EventEnvelope, PlanRunSnapshot, RunError, RunOutcome};
+use crate::types::{
+    EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId,
+};
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
 const RUNTIME_CLOSE_LIMIT: Duration = Duration::from_secs(10);
@@ -34,9 +36,9 @@ pub struct TurnHooks {
 }
 
 pub struct FinishedTurn {
-    pub space_id: String,
-    pub thread_id: String,
-    pub run_id: String,
+    pub space_id: SpaceId,
+    pub thread_id: ThreadId,
+    pub run_id: RunId,
     pub outcome: RunOutcome,
 }
 
@@ -56,14 +58,20 @@ impl Turns {
     }
 
     /// Run the turn that a message has just queued, unless it was queued before.
-    pub fn start(&self, space_id: &str, thread_id: &str, text: String, queued: EnqueueSendResult) {
+    pub fn start(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        text: String,
+        queued: EnqueueSendResult,
+    ) {
         if queued.replayed {
             return;
         }
         let req = TurnRequest {
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             agent_id: queued.agent_id,
-            thread_id: thread_id.to_string(),
+            thread_id: thread_id.clone(),
             run_id: queued.ack.run_id,
             text,
             native_session_id: queued.native_session_id,
@@ -282,7 +290,7 @@ async fn run_turn(
 async fn next_event(
     rx: &mut mpsc::Receiver<RuntimeEvent>,
     close_deadline: Option<Instant>,
-    run_id: &str,
+    run_id: &RunId,
 ) -> Option<RuntimeEvent> {
     let Some(deadline) = close_deadline else {
         return rx.recv().await;
@@ -291,7 +299,7 @@ async fn next_event(
         Ok(event) => event,
         Err(_) => {
             warn!(
-                run_id,
+                %run_id,
                 "runtime did not close in time after the end of the turn"
             );
             None
@@ -323,7 +331,7 @@ mod tests {
             std::future::pending::<()>().await;
         }
 
-        async fn cancel(&self, _run_id: &str) {}
+        async fn cancel(&self, _run_id: &RunId) {}
     }
 
     #[tokio::test]
@@ -333,7 +341,14 @@ mod tests {
         let dir = tmp.path().to_string_lossy().to_string();
         let (space, thread_id) = storage.upsert_dev_space("dev", &dir, &dir).unwrap();
         let sent = storage
-            .enqueue_send(&space.id, "owner", "q1", &thread_id, "hello", "hash")
+            .enqueue_send(
+                &space.id,
+                "owner",
+                &"q1".into(),
+                &thread_id,
+                "hello",
+                "hash",
+            )
             .unwrap();
 
         let hooks = TurnHooks {

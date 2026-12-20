@@ -5,20 +5,28 @@ use anyhow::{Result, bail};
 
 use super::WikiIndexManager;
 use crate::spaces::git::checkpoint_space;
+use crate::types::{AgentId, SpaceId};
 
 /// Commit what an agent changed in the wiki, and refresh the search index if there was something.
 pub fn commit_wiki_changes(
     index: &WikiIndexManager,
-    space_id: &str,
+    space_id: &SpaceId,
     space_root: &Path,
-    agent_id: &str,
+    agent_id: &AgentId,
 ) -> Result<()> {
     let wiki = space_root.join("wiki");
     // Git runs commands that the config of a nested repository names, and agents write here.
     if has_git_folder(&wiki)? {
         bail!("there is a Git repository inside the wiki");
     }
-    if checkpoint_space(space_root, agent_id, "Update the wiki", Some(&["wiki"]))?.is_some() {
+    if checkpoint_space(
+        space_root,
+        agent_id.as_str(),
+        "Update the wiki",
+        Some(&["wiki"]),
+    )?
+    .is_some()
+    {
         index.reindex_space(space_id, &wiki)?;
     }
     Ok(())

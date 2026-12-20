@@ -69,7 +69,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
     assert!(linked.projects.is_empty());
     assert!(linked.credential_aliases.is_empty());
     assert!(linked.use_default_model);
-    assert_ne!(linked.id, "polvo");
+    assert_ne!(linked.id, "polvo".into());
 
     let (status, renamed) = h
         .http(
@@ -93,7 +93,7 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
     let cloned_ada = cloned
         .agents
         .iter()
-        .find(|agent| agent.id == ada_id)
+        .find(|agent| agent.id.as_str() == ada_id)
         .unwrap();
     assert!(cloned_ada.profile_id.is_none());
 }

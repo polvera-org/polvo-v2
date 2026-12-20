@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::checkpoint_space;
-use crate::types::API_VERSION;
+use crate::types::{API_VERSION, SpaceId};
 use crate::wiki::{apply_wiki_rename, normalize_wiki_rel, preview_rename};
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +31,7 @@ pub struct WikiRenamePatch {
 #[derive(Debug, Serialize)]
 pub struct WikiRenamePreviewResponse {
     v: u32,
-    space_id: String,
+    space_id: SpaceId,
     from: String,
     to: String,
     patches: Vec<WikiRenamePatch>,

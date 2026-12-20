@@ -15,7 +15,9 @@ use crate::spaces::schema::{
     AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, normalize_harness,
     sha256_hex, stage_and_publish_agent,
 };
-use crate::types::{API_VERSION, AgentDetail, CreateAgentRequest, UpdateAgentRequest};
+use crate::types::{
+    API_VERSION, AgentDetail, AgentId, CreateAgentRequest, SpaceId, UpdateAgentRequest,
+};
 
 pub async fn create_agent_handler(
     State(state): State<AppState>,
@@ -32,7 +34,7 @@ pub async fn create_agent_handler(
             .sync_space_agents(&space.id, &[(agent.id.clone(), agent.name.clone())]);
         let main_id = load_and_validate_space(&space.root, &space.id)
             .map(|loaded| loaded.space_yaml.main_agent)
-            .unwrap_or_else(|_| "polvo".to_string());
+            .unwrap_or_else(|_| "polvo".into());
         let _ = record_main_delegation(&space.root, &main_id, &agent.id);
         let agent_rel = format!("agents/{}", agent.id);
         let main_yaml = format!("agents/{main_id}/agent.yaml");
@@ -125,11 +127,11 @@ fn apply_agent_yaml_patch(ay: &mut AgentYaml, req: UpdateAgentRequest) {
 pub async fn update_agent_handler(
     State(state): State<AppState>,
     space: Space,
-    AxumPath((_, agent_id)): AxumPath<(String, String)>,
+    AxumPath((_, agent_id)): AxumPath<(SpaceId, AgentId)>,
     Json(req): Json<UpdateAgentRequest>,
 ) -> ApiResult<AgentDetail> {
     blocking(move || {
-        let agent_dir = space.root.join("agents").join(&agent_id);
+        let agent_dir = space.root.join("agents").join(agent_id.as_str());
         let yaml_path = agent_dir.join("agent.yaml");
         if !yaml_path.is_file() {
             return Err(ApiError::not_found(
@@ -192,21 +194,25 @@ fn check_revision(expected: Option<&str>, current: &[u8]) -> Result<(), SpaceFsE
     }
 }
 
-fn agent_detail(state: &AppState, space: &Space, agent_id: &str) -> Result<AgentDetail, ApiError> {
+fn agent_detail(
+    state: &AppState,
+    space: &Space,
+    agent_id: &AgentId,
+) -> Result<AgentDetail, ApiError> {
     let mut agents = load_and_validate_space(&space.root, &space.id)
         .map_err(ApiError::internal)?
         .agents;
     attach_profile_ids(&state.storage, &space.id, &mut agents);
     agents
         .into_iter()
-        .find(|a| a.id == agent_id)
+        .find(|a| a.id == *agent_id)
         .ok_or_else(|| ApiError::not_found("agent_not_found", "Agent not found"))
 }
 
 pub async fn delete_agent_handler(
     State(state): State<AppState>,
     space: Space,
-    AxumPath((_, agent_id)): AxumPath<(String, String)>,
+    AxumPath((_, agent_id)): AxumPath<(SpaceId, AgentId)>,
 ) -> ApiResult<Value> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);

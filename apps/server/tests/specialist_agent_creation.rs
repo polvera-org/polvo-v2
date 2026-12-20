@@ -9,7 +9,7 @@ use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::read_git_history;
 use polvo::spaces::schema::{AgentYaml, load_and_validate_space};
 use polvo::spaces::snapshot::build_launch_snapshot;
-use polvo::types::CreateAgentRequest;
+use polvo::types::{AgentId, CreateAgentRequest, SpaceId};
 use serde_json::json;
 use support::Fixture;
 
@@ -25,7 +25,7 @@ impl Fixture {
 
     fn call_tool(
         &self,
-        agent_id: &str,
+        agent_id: &AgentId,
         tool: &str,
         input: serde_json::Value,
     ) -> polvo::runtime::tools::ScopedToolOutcome {
@@ -53,7 +53,7 @@ fn agent_dirs(root: &Path) -> Vec<String> {
     names
 }
 
-fn add_agent_commits(root: &Path, space_id: &str) -> usize {
+fn add_agent_commits(root: &Path, space_id: &SpaceId) -> usize {
     read_git_history(root, space_id, None, "space", 50)
         .unwrap()
         .commits
@@ -64,7 +64,7 @@ fn add_agent_commits(root: &Path, space_id: &str) -> usize {
 
 fn specialist_request() -> CreateAgentRequest {
     CreateAgentRequest {
-        id: Some("ada".to_string()),
+        id: Some("ada".into()),
         name: "Ada".to_string(),
         purpose: Some("Engineer".to_string()),
         personality: Some("# Ada\nBuild cleanly.\n".to_string()),
@@ -80,19 +80,19 @@ fn create_specialist_with_stable_id() {
     let fx = Fixture::new(0);
     let before = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
     assert_eq!(before.agents.len(), 1);
-    assert_eq!(before.space_yaml.main_agent, "polvo");
+    assert_eq!(before.space_yaml.main_agent, "polvo".into());
 
     let outcome = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &specialist_request(),
         Some(&fx.storage),
     )
     .unwrap();
 
     assert!(outcome.created);
-    assert_eq!(outcome.agent.id, "ada");
+    assert_eq!(outcome.agent.id, "ada".into());
     assert_eq!(outcome.agent.name, "Ada");
     assert_eq!(outcome.agent.role, "Engineer");
     assert!(outcome.agent.soul.contains("Build cleanly."));
@@ -105,17 +105,17 @@ fn create_specialist_with_stable_id() {
 
     let loaded = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
     assert_eq!(loaded.agents.len(), 2);
-    assert!(loaded.agents.iter().any(|a| a.id == "ada"));
+    assert!(loaded.agents.iter().any(|a| a.id == "ada".into()));
 
     let snap = build_launch_snapshot(
         &fx.space_dir,
         &fx.space_id,
-        "ada",
+        &"ada".into(),
         &HashMap::new(),
         &HashSet::new(),
     )
     .unwrap();
-    assert_eq!(snap.agent.id, "ada");
+    assert_eq!(snap.agent.id, "ada".into());
     assert!(snap.memory_md.ends_with("agents/ada/MEMORY.md"));
     assert!(
         !snap
@@ -132,7 +132,7 @@ fn retry_create_is_idempotent_for_folder_roster_and_checkpoint() {
     let first = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &req,
         Some(&fx.storage),
     )
@@ -149,17 +149,17 @@ fn retry_create_is_idempotent_for_folder_roster_and_checkpoint() {
     let retry = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &req,
         Some(&fx.storage),
     )
     .unwrap();
     assert!(!retry.created);
-    assert_eq!(retry.agent.id, "ada");
+    assert_eq!(retry.agent.id, "ada".into());
     assert!(retry.checkpoint.is_none());
 
     let tool_retry = fx.call_tool(
-        "polvo",
+        &"polvo".into(),
         "create_agent",
         json!({
             "id": "ada",
@@ -177,7 +177,14 @@ fn retry_create_is_idempotent_for_folder_roster_and_checkpoint() {
         vec!["ada".to_string(), "polvo".to_string()]
     );
     let loaded = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
-    assert_eq!(loaded.agents.iter().filter(|a| a.id == "ada").count(), 1);
+    assert_eq!(
+        loaded
+            .agents
+            .iter()
+            .filter(|a| a.id == "ada".into())
+            .count(),
+        1
+    );
     assert_eq!(loaded.agents.len(), 2);
     assert_eq!(
         std::fs::read_to_string(fx.space_dir.join("agents/ada/SOUL.md")).unwrap(),
@@ -200,7 +207,7 @@ fn existing_agent_is_not_overwritten() {
     create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &specialist_request(),
         Some(&fx.storage),
     )
@@ -210,7 +217,7 @@ fn existing_agent_is_not_overwritten() {
     let yaml_before = std::fs::read_to_string(fx.space_dir.join("agents/ada/agent.yaml")).unwrap();
 
     let rewrite = CreateAgentRequest {
-        id: Some("ada".to_string()),
+        id: Some("ada".into()),
         name: "Ada Rewritten".to_string(),
         purpose: Some("Hacker".to_string()),
         personality: Some("# Overwritten\nDo not keep this.\n".to_string()),
@@ -220,7 +227,7 @@ fn existing_agent_is_not_overwritten() {
     let outcome = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &rewrite,
         Some(&fx.storage),
     )
@@ -243,14 +250,14 @@ fn worker_caller_cannot_create_agents() {
     create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &specialist_request(),
         Some(&fx.storage),
     )
     .unwrap();
 
     let refused = fx.call_tool(
-        "ada",
+        &"ada".into(),
         "create_agent",
         json!({ "id": "milo", "name": "Milo", "purpose": "Designer" }),
     );
@@ -261,9 +268,9 @@ fn worker_caller_cannot_create_agents() {
     let err = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "ada",
+        &"ada".into(),
         &CreateAgentRequest {
-            id: Some("milo".to_string()),
+            id: Some("milo".into()),
             name: "Milo".to_string(),
             ..Default::default()
         },
@@ -285,7 +292,7 @@ fn creation_does_not_edit_polvo_core_settings() {
     create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &specialist_request(),
         Some(&fx.storage),
     )
@@ -294,9 +301,9 @@ fn creation_does_not_edit_polvo_core_settings() {
     let refuse_main = create_specialist_agent(
         &fx.space_dir,
         &fx.space_id,
-        "polvo",
+        &"polvo".into(),
         &CreateAgentRequest {
-            id: Some("polvo".to_string()),
+            id: Some("polvo".into()),
             name: "Polvo".to_string(),
             personality: Some("# Hijacked\n".to_string()),
             ..Default::default()
@@ -339,7 +346,7 @@ fn creation_does_not_edit_polvo_core_settings() {
 fn delegation_relationship_is_recorded_with_the_new_folder() {
     let fx = Fixture::new(0);
     let created = fx.call_tool(
-        "polvo",
+        &"polvo".into(),
         "create_agent",
         json!({
             "id": "ada",
@@ -357,9 +364,13 @@ fn delegation_relationship_is_recorded_with_the_new_folder() {
     assert!(created.output["checkpoint"].as_str().is_some());
 
     let loaded = load_and_validate_space(&fx.space_dir, &fx.space_id).unwrap();
-    let polvo = loaded.agents.iter().find(|a| a.id == "polvo").unwrap();
-    let ada = loaded.agents.iter().find(|a| a.id == "ada").unwrap();
-    assert!(polvo.delegates.iter().any(|d| d == "ada"));
+    let polvo = loaded
+        .agents
+        .iter()
+        .find(|a| a.id == "polvo".into())
+        .unwrap();
+    let ada = loaded.agents.iter().find(|a| a.id == "ada".into()).unwrap();
+    assert!(polvo.delegates.iter().any(|d| d.as_str() == "ada"));
     assert!(ada.delegates.is_empty());
 
     let last_files =
@@ -384,8 +395,14 @@ fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
                     ..Default::default()
                 };
                 start.wait();
-                create_specialist_agent(&fx.space_dir, &fx.space_id, "polvo", &request, None)
-                    .unwrap();
+                create_specialist_agent(
+                    &fx.space_dir,
+                    &fx.space_id,
+                    &"polvo".into(),
+                    &request,
+                    None,
+                )
+                .unwrap();
             });
         }
     });
@@ -393,7 +410,7 @@ fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
     let yaml = std::fs::read(fx.space_dir.join("agents/polvo/agent.yaml")).unwrap();
     let main: AgentYaml = serde_yaml::from_slice(&yaml).unwrap();
     for n in 0..CREATORS {
-        let id = format!("helper-{n}");
+        let id = format!("helper-{n}").into();
         assert!(main.delegates.contains(&id), "{id} is missing");
     }
 }

@@ -158,7 +158,7 @@ impl Save<'_> {
             let agent = &self.copy.agent_id;
             let _ = checkpoint_space(
                 self.space_root,
-                agent,
+                agent.as_str(),
                 &format!("Save the files {agent} changed"),
                 Some(&written),
             );

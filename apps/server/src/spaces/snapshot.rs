@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::spaces::schema::load_and_validate_space;
-use crate::types::AgentDetail;
+use crate::types::{AgentDetail, AgentId, SpaceId};
 
 #[derive(Debug, Clone)]
 pub struct ProjectMountSpec {
@@ -15,7 +15,7 @@ pub struct ProjectMountSpec {
 
 #[derive(Debug, Clone)]
 pub struct LaunchSnapshot {
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub space_root: PathBuf,
     pub agent: AgentDetail,
     /// Every agent of the space, this one included.
@@ -44,8 +44,8 @@ pub fn skill_folder_name(skill_ref: &str) -> &str {
 /// - Never includes other agents' directories or the space `.git` directory.
 pub fn build_launch_snapshot(
     space_root: &Path,
-    local_space_id: &str,
-    agent_id: &str,
+    local_space_id: &SpaceId,
+    agent_id: &AgentId,
     project_bindings: &HashMap<String, PathBuf>,
     bound_credential_aliases: &HashSet<String>,
 ) -> Result<LaunchSnapshot> {
@@ -53,7 +53,7 @@ pub fn build_launch_snapshot(
     let agent = loaded
         .agents
         .iter()
-        .find(|a| a.id == agent_id)
+        .find(|a| a.id == *agent_id)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("agent '{agent_id}' not found in space"))?;
 
@@ -110,14 +110,14 @@ pub fn build_launch_snapshot(
         bail!("space wiki directory missing: {}", wiki_dir.display());
     }
 
-    let agent_dir = space_root.join("agents").join(&agent.id);
+    let agent_dir = space_root.join("agents").join(agent.id.as_str());
     let memory_md = agent_dir.join("MEMORY.md");
     let memory_dir = agent_dir.join("memory");
     std::fs::create_dir_all(&memory_dir)?;
 
     let is_main_agent = agent.is_main;
     Ok(LaunchSnapshot {
-        space_id: local_space_id.to_string(),
+        space_id: local_space_id.clone(),
         space_root: std::fs::canonicalize(space_root).unwrap_or_else(|_| space_root.to_path_buf()),
         agent,
         team: loaded.agents,

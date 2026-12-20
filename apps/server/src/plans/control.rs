@@ -3,12 +3,12 @@ use anyhow::Result;
 use crate::plans::launch::schedule_ready_work;
 use crate::storage::Storage;
 use crate::turns::Turns;
-use crate::types::{CancelPlanResult, PlanRunSnapshot};
+use crate::types::{CancelPlanResult, NodeId, PlanRunId, PlanRunSnapshot, SpaceId};
 
 pub async fn cancel_plan_run(
     turns: &Turns,
-    space_id: &str,
-    plan_run_id: &str,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
 ) -> Result<PlanRunSnapshot> {
     let CancelPlanResult { child_run_ids, .. } =
         turns.storage.cancel_plan_run(space_id, plan_run_id)?;
@@ -24,9 +24,9 @@ pub async fn cancel_plan_run(
 
 pub fn retry_plan_node(
     turns: &Turns,
-    space_id: &str,
-    plan_run_id: &str,
-    node_id: &str,
+    space_id: &SpaceId,
+    plan_run_id: &PlanRunId,
+    node_id: &NodeId,
     expected_graph_revision: Option<u32>,
 ) -> Result<PlanRunSnapshot> {
     turns

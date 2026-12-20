@@ -3,20 +3,18 @@ use std::path::{Path, PathBuf};
 
 use crate::http::AppState;
 use crate::spaces::snapshot::build_launch_snapshot;
-use crate::types::ContextSummary;
+use crate::types::{AgentId, ContextSummary, SpaceId};
 
 pub fn context_summary_for(
     state: &AppState,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
 ) -> Option<ContextSummary> {
     let rec = state.storage.get_space(space_id).ok().flatten()?;
     if rec.root_path.is_empty() {
         return None;
     }
-    let agent_id = agent_id
-        .strip_prefix(&format!("{space_id}:"))
-        .unwrap_or(agent_id);
+    let agent_id = agent_id.without_space(space_id);
     let root = PathBuf::from(&rec.root_path);
     let bindings = state.storage.project_folders(space_id);
     let bound: HashSet<String> = state
@@ -26,7 +24,7 @@ pub fn context_summary_for(
         .into_iter()
         .map(|cred| cred.alias)
         .collect();
-    let snap = build_launch_snapshot(&root, space_id, agent_id, &bindings, &bound).ok()?;
+    let snap = build_launch_snapshot(&root, space_id, &agent_id, &bindings, &bound).ok()?;
     Some(ContextSummary {
         agent_name: snap.agent.name,
         model: snap.agent.model,

@@ -49,7 +49,7 @@ async fn reopen_move_clone_external_edit_conflict_and_wiki() {
     assert_eq!(status, StatusCode::OK);
     let detail: SpaceDetailResponse = serde_json::from_value(body).unwrap();
     assert!(!detail.is_clone);
-    assert_eq!(detail.main_agent_id, "polvo");
+    assert_eq!(detail.main_agent_id, "polvo".into());
     assert_eq!(detail.agents.len(), 1);
     let space1_id = detail.id.clone();
 

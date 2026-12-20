@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusqlite::params;
 
 use super::Storage;
-use crate::types::{SpaceUsageSummaryResponse, UsageRecord};
+use crate::types::{SpaceId, SpaceUsageSummaryResponse, UsageRecord};
 
 impl Storage {
     pub fn record_usage_deduped(&self, rec: &UsageRecord) -> Result<bool> {
@@ -33,7 +33,7 @@ impl Storage {
         Ok(inserted > 0)
     }
 
-    pub fn get_space_usage_summary(&self, space_id: &str) -> Result<SpaceUsageSummaryResponse> {
+    pub fn get_space_usage_summary(&self, space_id: &SpaceId) -> Result<SpaceUsageSummaryResponse> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         super::usage_summary::load_space_usage_summary(&conn, space_id)
     }

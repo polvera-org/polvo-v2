@@ -1,0 +1,57 @@
+//! One type per kind of id, so that the compiler rejects swapped ids. In JSON, YAML and the
+//! database an id is plain text. Text becomes an id once, where it enters the server.
+
+use serde::{Deserialize, Serialize};
+
+macro_rules! id_types {
+    ($($(#[$doc:meta])* $name:ident)*) => {$(
+        $(#[$doc])*
+        #[derive(
+            Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl<T: Into<String>> From<T> for $name {
+            fn from(text: T) -> Self {
+                Self(text.into())
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.pad(&self.0)
+            }
+        }
+    )*};
+}
+
+id_types! {
+    SpaceId
+    ThreadId
+    RunId
+    /// The agent's folder name in the space.
+    AgentId
+    PlanRunId
+    /// One step of a plan.
+    NodeId
+    /// One try at a step of a plan.
+    AttemptId
+    ProposalId
+    /// Chosen by the caller, so that a repeated request runs once.
+    RequestId
+}
+
+impl AgentId {
+    /// Older builds stored some agents as `<space_id>:<agent>`. Returns the `<agent>` part.
+    pub fn without_space(&self, space_id: &SpaceId) -> Self {
+        let prefix = format!("{space_id}:");
+        self.0.strip_prefix(&prefix).unwrap_or(&self.0).into()
+    }
+}

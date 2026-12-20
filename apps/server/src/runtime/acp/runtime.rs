@@ -17,7 +17,7 @@ use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
 use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_turn_files};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::normalize_harness;
-use crate::types::{RunError, RunOutcome};
+use crate::types::{RunError, RunId, RunOutcome};
 
 #[derive(Clone)]
 pub struct AcpRuntime {
@@ -25,8 +25,8 @@ pub struct AcpRuntime {
     template: String,
     model: String,
     services: Option<CrabRuntimeServices>,
-    active: Arc<Mutex<HashMap<String, Arc<Process>>>>,
-    pending_cancels: Arc<Mutex<HashSet<String>>>,
+    active: Arc<Mutex<HashMap<RunId, Arc<Process>>>>,
+    pending_cancels: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl AcpRuntime {
@@ -85,7 +85,7 @@ impl Runtime for RoutedRuntime {
         }
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         self.live.cancel(run_id).await;
         self.acp.cancel(run_id).await;
     }
@@ -137,11 +137,11 @@ impl Runtime for AcpRuntime {
         finish(&sink, outcome, error).await;
     }
 
-    async fn cancel(&self, run_id: &str) {
+    async fn cancel(&self, run_id: &RunId) {
         if let Some(process) = self.active.lock().await.get(run_id).cloned() {
             let _ = process.cancel(None).await;
         } else {
-            self.pending_cancels.lock().await.insert(run_id.to_string());
+            self.pending_cancels.lock().await.insert(run_id.clone());
         }
     }
 }

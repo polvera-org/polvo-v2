@@ -10,8 +10,8 @@ use crate::spaces::schema::{
     stage_and_publish_agent,
 };
 use crate::storage::Storage;
-use crate::types::AgentLink;
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
+use crate::types::{AgentId, AgentLink, SpaceId};
 
 #[derive(Debug)]
 pub enum ProfileError {
@@ -43,7 +43,7 @@ pub fn identity_revision(agent: &AgentDetail) -> String {
     sha256_hex(payload.as_bytes())
 }
 
-pub fn attach_profile_ids(storage: &Storage, space_id: &str, agents: &mut [AgentDetail]) {
+pub fn attach_profile_ids(storage: &Storage, space_id: &SpaceId, agents: &mut [AgentDetail]) {
     let Ok(links) = storage.list_space_agent_links(space_id) else {
         return;
     };
@@ -57,7 +57,7 @@ pub fn attach_profile_ids(storage: &Storage, space_id: &str, agents: &mut [Agent
 
 pub fn memberships_for_space(
     storage: &Storage,
-    space_id: &str,
+    space_id: &SpaceId,
     agents: &[AgentDetail],
 ) -> Vec<AgentMembershipGroup> {
     agents
@@ -71,8 +71,8 @@ pub fn memberships_for_space(
 
 pub fn memberships_for_agent(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
 ) -> Vec<AgentMembership> {
     let profile_id = storage
         .get_agent_profile_id(space_id, agent_id)
@@ -95,9 +95,9 @@ pub fn memberships_for_agent(
 
 fn membership_row(
     storage: &Storage,
-    current_space: &str,
-    current_agent: &str,
-    space_id: &str,
+    current_space: &SpaceId,
+    current_agent: &AgentId,
+    space_id: &SpaceId,
     name: &str,
     links: &[AgentLink],
 ) -> Option<AgentMembership> {
@@ -105,23 +105,20 @@ fn membership_row(
     if rec.root_path.is_empty() {
         return None;
     }
-    let linked = links.iter().find(|link| link.space_id == space_id);
+    let linked = links.iter().find(|link| link.space_id == *space_id);
     let assigned = if space_id == current_space {
         true
     } else {
         linked.is_some()
     };
     let local_id = if space_id == current_space {
-        Some(current_agent.to_string())
+        Some(current_agent.clone())
     } else {
         linked.map(|link| link.agent_id.clone())
     };
-    let main = local_id
-        .as_deref()
-        .map(|id| rec.main_agent_id == id)
-        .unwrap_or(false);
+    let main = local_id.as_ref().is_some_and(|id| rec.main_agent_id == *id);
     Some(AgentMembership {
-        space_id: space_id.to_string(),
+        space_id: space_id.clone(),
         name: name.to_string(),
         assigned,
         main,
@@ -131,9 +128,9 @@ fn membership_row(
 
 pub fn apply_space_access(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
-    space_ids: &[String],
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+    space_ids: &[SpaceId],
 ) -> Result<(), ProfileError> {
     if space_ids.is_empty() {
         return Err(ProfileError::Invalid(
@@ -142,7 +139,7 @@ pub fn apply_space_access(
     }
     let source = load_agent(storage, space_id, agent_id)?;
     let profile_id = ensure_profile(storage, space_id, agent_id, &source)?;
-    let wanted: Vec<String> = unique_ids(space_ids);
+    let wanted = unique_ids(space_ids);
     share_into_spaces(storage, space_id, &source, &profile_id, &wanted)?;
     revoke_missing_spaces(storage, &profile_id, &wanted)?;
     Ok(())
@@ -150,8 +147,8 @@ pub fn apply_space_access(
 
 pub fn propagate_identity(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
 ) -> Result<(), ProfileError> {
     let Some(profile_id) = storage
         .get_agent_profile_id(space_id, agent_id)
@@ -165,7 +162,7 @@ pub fn propagate_identity(
         .list_profile_links(&profile_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     for link in links {
-        if link.space_id == space_id && link.agent_id == agent_id {
+        if link.space_id == *space_id && link.agent_id == *agent_id {
             let _ = storage.update_link_revision(&link.space_id, &link.agent_id, &next_rev);
             continue;
         }
@@ -174,14 +171,14 @@ pub fn propagate_identity(
     Ok(())
 }
 
-pub fn unlink_deleted_agent(storage: &Storage, space_id: &str, agent_id: &str) {
+pub fn unlink_deleted_agent(storage: &Storage, space_id: &SpaceId, agent_id: &AgentId) {
     let _ = storage.unlink_space_agent(space_id, agent_id);
 }
 
 fn ensure_profile(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
     agent: &AgentDetail,
 ) -> Result<String, ProfileError> {
     if let Some(existing) = storage
@@ -201,10 +198,10 @@ fn ensure_profile(
 
 fn share_into_spaces(
     storage: &Storage,
-    source_space: &str,
+    source_space: &SpaceId,
     source: &AgentDetail,
     profile_id: &str,
-    wanted: &[String],
+    wanted: &[SpaceId],
 ) -> Result<(), ProfileError> {
     let links = storage
         .list_profile_links(profile_id)
@@ -223,7 +220,7 @@ fn share_into_spaces(
 
 fn share_into_one(
     storage: &Storage,
-    dest_id: &str,
+    dest_id: &SpaceId,
     source: &AgentDetail,
     profile_id: &str,
 ) -> Result<(), ProfileError> {
@@ -274,13 +271,13 @@ fn share_into_one(
 fn revoke_missing_spaces(
     storage: &Storage,
     profile_id: &str,
-    wanted: &[String],
+    wanted: &[SpaceId],
 ) -> Result<(), ProfileError> {
     let links = storage
         .list_profile_links(profile_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     for link in links {
-        if wanted.iter().any(|id| id == &link.space_id) {
+        if wanted.contains(&link.space_id) {
             continue;
         }
         revoke_one(storage, &link)?;
@@ -347,12 +344,15 @@ fn propagate_one(
 fn write_identity(
     storage: &Storage,
     root: &Path,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
     source: &AgentDetail,
 ) -> Result<(), ProfileError> {
-    let yaml_path = root.join("agents").join(agent_id).join("agent.yaml");
-    let soul_path = root.join("agents").join(agent_id).join("SOUL.md");
+    let yaml_path = root
+        .join("agents")
+        .join(agent_id.as_str())
+        .join("agent.yaml");
+    let soul_path = root.join("agents").join(agent_id.as_str()).join("SOUL.md");
     let bytes = std::fs::read(&yaml_path).map_err(|e| ProfileError::Invalid(e.to_string()))?;
     let mut yaml: AgentYaml =
         serde_yaml::from_slice(&bytes).map_err(|e| ProfileError::Invalid(e.to_string()))?;
@@ -365,7 +365,7 @@ fn write_identity(
     atomic_write(&yaml_path, out.as_bytes()).map_err(|e| ProfileError::Invalid(e.to_string()))?;
     atomic_write(&soul_path, source.soul.as_bytes())
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    let _ = storage.sync_space_agents(space_id, &[(agent_id.to_string(), source.name.clone())]);
+    let _ = storage.sync_space_agents(space_id, &[(agent_id.clone(), source.name.clone())]);
     let agent_rel = format!("agents/{agent_id}");
     let _ = checkpoint_space(
         root,
@@ -376,11 +376,14 @@ fn write_identity(
     Ok(())
 }
 
-fn write_avatar(root: &Path, agent_id: &str, avatar: Option<&str>) -> Result<(), ProfileError> {
+fn write_avatar(root: &Path, agent_id: &AgentId, avatar: Option<&str>) -> Result<(), ProfileError> {
     let Some(avatar) = avatar.filter(|value| !value.is_empty()) else {
         return Ok(());
     };
-    let yaml_path = root.join("agents").join(agent_id).join("agent.yaml");
+    let yaml_path = root
+        .join("agents")
+        .join(agent_id.as_str())
+        .join("agent.yaml");
     let bytes = std::fs::read(&yaml_path).map_err(|e| ProfileError::Invalid(e.to_string()))?;
     let mut yaml: AgentYaml =
         serde_yaml::from_slice(&bytes).map_err(|e| ProfileError::Invalid(e.to_string()))?;
@@ -392,8 +395,8 @@ fn write_avatar(root: &Path, agent_id: &str, avatar: Option<&str>) -> Result<(),
 
 fn load_agent(
     storage: &Storage,
-    space_id: &str,
-    agent_id: &str,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
 ) -> Result<AgentDetail, ProfileError> {
     let rec = storage
         .get_space(space_id)
@@ -404,18 +407,18 @@ fn load_agent(
     loaded
         .agents
         .into_iter()
-        .find(|agent| agent.id == agent_id)
+        .find(|agent| agent.id == *agent_id)
         .ok_or_else(|| ProfileError::Invalid(format!("agent '{agent_id}' was not found")))
 }
 
-fn unique_ids(ids: &[String]) -> Vec<String> {
+fn unique_ids(ids: &[SpaceId]) -> Vec<SpaceId> {
     let mut out = Vec::new();
     for id in ids {
-        let trimmed = id.trim();
-        if trimmed.is_empty() || out.iter().any(|seen| seen == trimmed) {
+        let id = SpaceId::from(id.as_str().trim());
+        if id.as_str().is_empty() || out.contains(&id) {
             continue;
         }
-        out.push(trimmed.to_string());
+        out.push(id);
     }
     out
 }

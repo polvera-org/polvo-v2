@@ -4,15 +4,15 @@ use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::types::{
-    EventEnvelope, NewPlanNotification, PlanAttemptRecord, PlanNotificationRecord,
-    PredecessorSummary,
+    AttemptId, EventEnvelope, NewPlanNotification, NodeId, PlanAttemptRecord,
+    PlanNotificationRecord, PlanRunId, PredecessorSummary, RunId, SpaceId, ThreadId,
 };
 
 impl Storage {
     pub fn find_attempt_by_child_run(
         &self,
-        space_id: &str,
-        child_run_id: &str,
+        space_id: &SpaceId,
+        child_run_id: &RunId,
     ) -> Result<Option<PlanAttemptRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
@@ -25,8 +25,8 @@ impl Storage {
 
     pub fn find_attempt_by_child_thread(
         &self,
-        space_id: &str,
-        child_thread_id: &str,
+        space_id: &SpaceId,
+        child_thread_id: &ThreadId,
     ) -> Result<Option<PlanAttemptRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
@@ -40,7 +40,7 @@ impl Storage {
 
     pub fn finish_attempt(
         &self,
-        attempt_id: &str,
+        attempt_id: &AttemptId,
         state: &str,
         summary: &str,
     ) -> Result<Option<PlanAttemptRecord>> {
@@ -90,7 +90,7 @@ impl Storage {
         self.find_attempt_by_id(attempt_id)
     }
 
-    fn find_attempt_by_id(&self, attempt_id: &str) -> Result<Option<PlanAttemptRecord>> {
+    fn find_attempt_by_id(&self, attempt_id: &AttemptId) -> Result<Option<PlanAttemptRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_attempt(
             &conn,
@@ -136,12 +136,12 @@ impl Storage {
                 now
             ],
         )?;
-        let event = if let Some(thread_id) = note.parent_thread_id.as_deref() {
+        let event = if let Some(thread_id) = note.parent_thread_id.as_ref() {
             Some(insert_event_tx(
                 &tx,
                 &note.space_id,
                 thread_id,
-                note.parent_run_id.as_deref(),
+                note.parent_run_id.as_ref(),
                 "plan.child_finished",
                 &note.payload,
                 &now,
@@ -155,8 +155,8 @@ impl Storage {
 
     pub fn list_plan_notifications(
         &self,
-        space_id: &str,
-        plan_run_id: &str,
+        space_id: &SpaceId,
+        plan_run_id: &PlanRunId,
     ) -> Result<Vec<PlanNotificationRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
@@ -179,8 +179,8 @@ impl Storage {
 
     pub fn predecessor_summaries(
         &self,
-        plan_run_id: &str,
-        depends_on: &[String],
+        plan_run_id: &PlanRunId,
+        depends_on: &[NodeId],
     ) -> Result<Vec<PredecessorSummary>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut out = Vec::new();
@@ -209,7 +209,7 @@ impl Storage {
 
 pub(super) fn refresh_plan_status(
     tx: &rusqlite::Transaction<'_>,
-    plan_run_id: &str,
+    plan_run_id: &PlanRunId,
     now: &str,
 ) -> Result<()> {
     let current: String = tx.query_row(

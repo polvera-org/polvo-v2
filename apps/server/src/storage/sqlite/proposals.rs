@@ -3,14 +3,17 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
-use crate::types::{NewProposal, ProposalFileRecord, ProposalRecord, ProposalState};
+use crate::types::{
+    AgentId, NewProposal, ProposalFileRecord, ProposalId, ProposalRecord, ProposalState, RunId,
+    SpaceId, ThreadId,
+};
 
 impl Storage {
     pub fn insert_proposal(&self, proposal: &NewProposal) -> Result<ProposalRecord> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let id = format!("prop_{}", Uuid::new_v4().simple());
+        let id: ProposalId = format!("prop_{}", Uuid::new_v4().simple()).into();
         let access_json = serde_json::to_string(&proposal.requested_access)?;
         tx.execute(
             "INSERT INTO proposals
@@ -51,8 +54,8 @@ impl Storage {
 
     pub fn get_proposal(
         &self,
-        space_id: &str,
-        proposal_id: &str,
+        space_id: &SpaceId,
+        proposal_id: &ProposalId,
     ) -> Result<Option<ProposalRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         load_proposal(&conn, space_id, proposal_id)
@@ -60,9 +63,9 @@ impl Storage {
 
     pub fn list_proposals(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         state: Option<ProposalState>,
-        thread_id: Option<&str>,
+        thread_id: Option<&ThreadId>,
     ) -> Result<Vec<ProposalRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut sql = String::from("SELECT id FROM proposals WHERE space_id = ?1");
@@ -78,7 +81,7 @@ impl Storage {
         }
         sql.push_str(" ORDER BY created_at ASC, id ASC");
         let mut stmt = conn.prepare(&sql)?;
-        let ids: Vec<String> = match (state, thread_id) {
+        let ids: Vec<ProposalId> = match (state, thread_id) {
             (Some(st), Some(tid)) => stmt
                 .query_map(params![space_id, st.as_str(), tid], |row| row.get(0))?
                 .collect::<std::result::Result<_, _>>()?,
@@ -103,12 +106,12 @@ impl Storage {
 
     pub fn find_pending_by_hash(
         &self,
-        space_id: &str,
-        agent_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
         content_hash: &str,
     ) -> Result<Option<ProposalRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let id: Option<String> = conn
+        let id: Option<ProposalId> = conn
             .query_row(
                 "SELECT id FROM proposals
                  WHERE space_id = ?1 AND agent_id = ?2 AND content_hash = ?3 AND state = 'pending'
@@ -125,10 +128,10 @@ impl Storage {
 
     pub fn supersede_pending_for_paths(
         &self,
-        space_id: &str,
-        agent_id: &str,
+        space_id: &SpaceId,
+        agent_id: &AgentId,
         paths: &[String],
-        except_id: Option<&str>,
+        except_id: Option<&ProposalId>,
     ) -> Result<Vec<ProposalRecord>> {
         if paths.is_empty() {
             return Ok(Vec::new());
@@ -140,12 +143,12 @@ impl Storage {
                  JOIN proposal_files f ON f.proposal_id = p.id
                  WHERE p.space_id = ?1 AND p.agent_id = ?2 AND p.state = 'pending'",
             )?;
-            let ids: Vec<String> = stmt
+            let ids: Vec<ProposalId> = stmt
                 .query_map(params![space_id, agent_id], |row| row.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             let mut recs = Vec::new();
             for id in ids {
-                if except_id == Some(id.as_str()) {
+                if except_id == Some(&id) {
                     continue;
                 }
                 if let Some(rec) = load_proposal(&conn, space_id, &id)? {
@@ -170,8 +173,8 @@ impl Storage {
 
     pub fn update_proposal_state(
         &self,
-        space_id: &str,
-        proposal_id: &str,
+        space_id: &SpaceId,
+        proposal_id: &ProposalId,
         state: ProposalState,
         steer_feedback: Option<&str>,
     ) -> Result<ProposalRecord> {
@@ -206,8 +209,8 @@ impl Storage {
 
 fn load_proposal(
     conn: &rusqlite::Connection,
-    space_id: &str,
-    proposal_id: &str,
+    space_id: &SpaceId,
+    proposal_id: &ProposalId,
 ) -> Result<Option<ProposalRecord>> {
     let row = conn
         .query_row(
@@ -217,11 +220,11 @@ fn load_proposal(
             params![proposal_id, space_id],
             |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, ProposalId>(0)?,
+                    row.get::<_, SpaceId>(1)?,
+                    row.get::<_, AgentId>(2)?,
+                    row.get::<_, Option<ThreadId>>(3)?,
+                    row.get::<_, Option<RunId>>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, String>(6)?,
                     row.get::<_, String>(7)?,
@@ -274,7 +277,7 @@ fn load_proposal(
 
 fn load_proposal_files(
     conn: &rusqlite::Connection,
-    proposal_id: &str,
+    proposal_id: &ProposalId,
 ) -> Result<Vec<ProposalFileRecord>> {
     let mut stmt = conn.prepare(
         "SELECT path, base_revision, proposed_bytes, diff_text

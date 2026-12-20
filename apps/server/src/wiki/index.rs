@@ -7,7 +7,7 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
+    API_VERSION, SpaceId, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
 };
 use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
 use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
@@ -17,7 +17,7 @@ use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
 #[derive(Clone)]
 pub struct WikiIndexManager {
     index_root: PathBuf,
-    locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    locks: Arc<Mutex<HashMap<SpaceId, Arc<Mutex<()>>>>>,
     prefer_qmd: bool,
 }
 
@@ -38,23 +38,23 @@ impl WikiIndexManager {
         self
     }
 
-    fn space_lock(&self, space_id: &str) -> Arc<Mutex<()>> {
+    fn space_lock(&self, space_id: &SpaceId) -> Arc<Mutex<()>> {
         let mut map = self.locks.lock().expect("wiki locks poisoned");
-        map.entry(space_id.to_string())
+        map.entry(space_id.clone())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
     }
 
-    pub fn space_index_dir(&self, space_id: &str) -> PathBuf {
-        self.index_root.join(space_id)
+    pub fn space_index_dir(&self, space_id: &SpaceId) -> PathBuf {
+        self.index_root.join(space_id.as_str())
     }
 
-    fn fts_db_path(&self, space_id: &str) -> PathBuf {
+    fn fts_db_path(&self, space_id: &SpaceId) -> PathBuf {
         self.space_index_dir(space_id).join("fts.sqlite3")
     }
 
     /// Rebuild the per-space FTS5 index from canonical `wiki/*.md` files.
-    pub fn reindex_space(&self, space_id: &str, wiki_dir: &Path) -> Result<WikiIndexSummary> {
+    pub fn reindex_space(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<WikiIndexSummary> {
         let lock = self.space_lock(space_id);
         let _guard = lock.lock().expect("wiki space lock poisoned");
 
@@ -111,7 +111,7 @@ impl WikiIndexManager {
     /// Automatically rebuilds a missing index from canonical Markdown files.
     pub fn search(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         wiki_dir: &Path,
         query: &str,
         limit: usize,
@@ -122,7 +122,7 @@ impl WikiIndexManager {
         if trimmed.is_empty() {
             return Ok(WikiSearchResponse {
                 v: API_VERSION,
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 query: String::new(),
                 backend: "sqlite_fts".to_string(),
                 status: "ready".to_string(),
@@ -137,7 +137,7 @@ impl WikiIndexManager {
         {
             return Ok(WikiSearchResponse {
                 v: API_VERSION,
-                space_id: space_id.to_string(),
+                space_id: space_id.clone(),
                 query: trimmed.to_string(),
                 backend: "qmd".to_string(),
                 status: "ready".to_string(),
@@ -216,7 +216,7 @@ impl WikiIndexManager {
 
         Ok(WikiSearchResponse {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             query: trimmed.to_string(),
             backend: "sqlite_fts".to_string(),
             status: "ready".to_string(),
@@ -227,7 +227,7 @@ impl WikiIndexManager {
     /// Compute outgoing links, backlinks, unresolved links, and related notes for a wiki note.
     pub fn get_links(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         wiki_dir: &Path,
         rel_path: &str,
     ) -> Result<WikiLinksResponse> {
@@ -288,7 +288,7 @@ impl WikiIndexManager {
 
         Ok(WikiLinksResponse {
             v: API_VERSION,
-            space_id: space_id.to_string(),
+            space_id: space_id.clone(),
             path: full_target,
             outgoing,
             backlinks,
