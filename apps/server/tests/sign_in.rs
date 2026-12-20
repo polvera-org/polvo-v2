@@ -171,7 +171,7 @@ async fn the_first_run_needs_the_pairing_code_and_sets_the_password() {
     let (status, _, body) = Call::post("/api/v1/auth/setup", wrong).send(&app).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(error_code(&body), "wrong_pairing_code");
-    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+    // A wrong code does not hold up the right one, so a flood of wrong tries cannot block it.
 
     let code = pairing_code(data);
     let body = json!({ "code": code, "password": PASSWORD });

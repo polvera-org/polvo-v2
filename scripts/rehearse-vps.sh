@@ -104,7 +104,6 @@ echo "==> First run"
 expect 401 "$(request "$URL/api/v1/spaces")" "spaces need sign-in"
 expect 401 "$(json -d "$WRONG_SETUP" "$URL/api/v1/auth/setup")" \
   "wrong pairing code"
-sleep 0.3 # every wrong try makes the next one wait
 expect 204 "$(json -c "$JAR" -d "$SETUP" "$URL/api/v1/auth/setup")" \
   "pairing code and new password"
 grep -q "polvo_session" "$JAR"

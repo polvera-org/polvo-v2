@@ -9,6 +9,7 @@ use chrono::{Duration, Utc};
 use crate::auth::{
     Attempt, AuthService, MIN_PASSWORD_CHARS, SESSION_DAYS, generate_session_token, sha256_hex,
 };
+use crate::http::helpers::blocking;
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
     API_VERSION, AuthStatus, ChangePasswordRequest, PRINCIPAL_OWNER, RetryPolicy, SetupRequest,
@@ -99,6 +100,8 @@ pub(super) async fn auth_status_handler(State(state): State<AppState>) -> ApiRes
 }
 
 /// The first sign-in: the pairing code claims Polvo and sets the owner's password.
+/// It does not wait after wrong codes, so wrong passwords sent to sign-in cannot block it.
+/// The code has 48 random bits, too many to guess.
 pub(super) async fn setup_handler(
     State(state): State<AppState>,
     Json(req): Json<SetupRequest>,
@@ -110,22 +113,20 @@ pub(super) async fn setup_handler(
         ));
     }
     check_new_password(&req.password)?;
+    if !state.auth.is_pairing_code(&req.code) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_pairing_code",
+            "Use the code that the server printed at its last start.",
+            RetryPolicy::AfterChange,
+        ));
+    }
     let auth = state.auth.clone();
-    let attempt = state
-        .auth
-        .attempt(move || {
-            if !auth.is_pairing_code(&req.code) {
-                return Ok(false);
-            }
-            auth.set_password(&req.password)?;
-            Ok(true)
-        })
-        .await;
-    accepted(
-        attempt,
-        "wrong_pairing_code",
-        "Use the code that the server printed at its last start.",
-    )?;
+    blocking(move || {
+        auth.set_password(&req.password)
+            .map_err(|_| ApiError::internal("Failed to save the password"))
+    })
+    .await?;
     start_session(&state)
 }
 
