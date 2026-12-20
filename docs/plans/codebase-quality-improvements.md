@@ -131,7 +131,7 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 - [x] `build.rs` embeds every file in the folder, in filename order, and fails the build for a bad file name. Adding a migration means adding one file.
 - [x] One loop applies each missing migration in its own transaction, together with its `schema_migrations` row.
 - [x] Databases that track `user_version` get their first N migrations recorded on the first open, from a fixed list of the 11 old numbers. `user_version` stays at 11 from then on, so an older build does not run them again.
-- [ ] New migration `<timestamp>_drop_unused_wiki_and_checkpoint_tables.sql` dropping `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state`, and the git lease and deferred-turn tables left unused by step B (first four verified unreferenced; the wiki index lives in its own `wiki-index/` FTS database). Add as a *new* migration, never edit history.
+- [x] New migration `<timestamp>_drop_unused_wiki_and_checkpoint_tables.sql` dropping `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state`. `git_leases`, `git_checkouts` and `git_deferred` stay: no code touches them, but a database from before step B may hold the only record of a copy with unmerged work (first four verified unreferenced; the wiki index lives in its own `wiki-index/` FTS database). Add as a *new* migration, never edit history.
 - [x] Guard tests (`storage/sqlite/migrations_tests.rs`): a database at each `user_version` from 1 to 11 upgrades to the same schema as a fresh one; a late-merged migration runs; a failing one leaves no trace and is retried; a second open changes nothing. There is no stored schema snapshot, because two branches that each add a migration would conflict in it.
 
 **1b. Integration tests** (`apps/server/tests/`). Name by subject; keep one file per capability.
@@ -157,15 +157,15 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 | `probe_boundaries.rs` | `sandbox_boundaries_live.rs` (live/ignored) |
 | `api_tests.rs`, `storage_abstraction.rs`, `disk_resume.rs`, `cli.rs`, `live_docker.rs` | keep; rename `live_docker.rs` → `live_runtime_docker.rs` for symmetry |
 
-- [ ] Rename test **functions** (`phase2_gate_reopen_move_clone_…` → `reopen_move_clone_and_external_edit_conflict_roundtrip`, `phase4_contract_fixture_deserializes` → `credentials_contract_fixtures_deserialize`, `live_phase4_dogfood_…` → `live_project_edit_usage_dedupe_and_cleanup`).
-- [ ] Rename fixture strings/markers: `"Phase 6 Spawn"` → `"Plan Dispatch"`, `POLVO_PHASE1_NOTE_98341` → `POLVO_LIVE_NOTE_98341`, etc.
-- [ ] `disk_resume.rs`: `run_phase_1/2` means "two processes", not plan phases → `write_session` / `resume_session`.
-- [ ] Review each `#[test]` name while renaming: it should read as a sentence of behaviour (most already do).
+- [x] Rename test **functions** (`phase2_gate_reopen_move_clone_…` → `reopen_move_clone_external_edit_conflict_and_wiki`, `phase4_contract_fixture_deserializes` → `credentials_contract_fixtures_deserialize`, `live_phase4_dogfood_…` → `live_project_edit_usage_dedupe_and_cleanup`).
+- [x] Rename fixture strings/markers: `"Phase 6 Spawn"` → `"Plan Dispatch"`, `POLVO_PHASE1_NOTE_98341` → `POLVO_LIVE_NOTE_98341`, etc.
+- [x] `disk_resume.rs`: `run_phase_1/2` means "two processes", not plan phases → `write_session` / `resume_session`.
+- [x] Review each `#[test]` name while renaming: it should read as a sentence of behaviour (most already do).
 
 **1c. Web e2e + comments.**
 - [ ] `phase3-characterization` → `backend-unavailable-screen`; `phase3-workspace` → `space-workspace-flow`; `phase5-proposals` → `proposal-cards`; `phase6-plan-progress` → `plan-progress`; `prototype` → merge into `backend-unavailable-screen` (it tests the same screen). Keep `live-*`.
 - [ ] Remove/reword `// Phase N` comments in `storage/sqlite/{credentials,spaces}.rs`, `types/{spaces,files}.rs`, `http/*`, `spaces/*`, `runtime/tools.rs`, `proposals/*`, web `api/{client,types}.ts`, `SettingsSpaceSection.tsx`, `chat.css`, `contracts/v1/CHANGES.md`.
-- [ ] `scripts/check.sh`: rename banner "fixture gate" → "verification".
+- [x] `scripts/check.sh`: rename banner "fixture gate" → "verification".
 
 **1d. Guardrail.** Add to `scripts/check.sh` (and so CI): fail if `git ls-files apps scripts contracts` has a path, or a non-doc line, matching `(?i)phase[ _-]?[0-9]`. Allow-list `docs/archive/**`. Prevents regression.
 
@@ -235,10 +235,10 @@ The diff is wide but adds few lines. Do it as its own commits, with no other cha
 
 ### Step 11 · Docs hygiene (F14) — S
 
-- [ ] Move `docs/plans/initial-plan*.md`, `implementation-handoff.md`, and `docs/evidence/phase-*` to `docs/archive/initial-build/` with a README stating "historical; not the runbook". This is the one place phase numbers may remain (guardrail allow-list in 1d).
+- [x] Move `docs/plans/initial-plan*.md`, `implementation-handoff.md`, and `docs/evidence/phase-*` to `docs/archive/initial-build/` with a README stating "historical; not the runbook". This is the one place phase numbers may remain (guardrail allow-list in 1d).
 - [ ] Add `docs/architecture.md`: the diagram and context table from §1, the dependency rule, "where does X go" examples, how to add an endpoint/migration/test. Link from `docs/README.md` and the root `README.md`.
 - [x] Migration policy in `docs/dev/local.md`: name by *what changes*, never edit applied files, new file per change, never reference plan/phase/ticket.
-- [ ] Remove the stale statement in the handoff ("no Rust service"); archived docs get a banner linking to current docs.
+- [x] Remove the stale statement in the handoff ("no Rust service"); archived docs get a banner linking to current docs.
 
 ## 3 · Sequencing
 
