@@ -4,7 +4,7 @@ import { team, type Agent, type Doc, type Membership, type Open } from '../../sh
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { SearchSelect } from '../../shared/SearchSelect'
 import { Identity } from '../agents/Identity'
-import type { Skill } from '../skills/Skills'
+import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'

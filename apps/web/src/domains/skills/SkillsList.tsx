@@ -1,7 +1,7 @@
 import { CaretRightIcon, SparkleIcon } from '@phosphor-icons/react'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
-import type { Skill } from './Skills'
+import type { Skill } from './skill'
 
 export function SkillsList({
   available,

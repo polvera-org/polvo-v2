@@ -3,7 +3,8 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { Grants } from '../../shared/Preferences'
 import { ConnectedServiceEditor } from '../credentials/ConnectedServiceEditor'
 import { useCredentials } from '../credentials/useCredentials'
-import { SkillEditor, type Skill } from '../skills/Skills'
+import type { Skill } from '../skills/skill'
+import { SkillEditor } from '../skills/SkillEditor'
 
 /** The skills and service credentials that an agent may use. */
 export function AgentGrants({

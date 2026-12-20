@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { skillFolderId, skillUiId } from './Skills'
+import { skillFolderId, skillUiId } from './skill'
 import { agentPatchFromDraft, mapAgentDetail } from '../agents/mapAgentDetail'
 import type { AgentDetail } from '../../api'
 

@@ -5,16 +5,8 @@ import {
   saveSpaceFile,
   type FileEntry,
 } from '../../api'
-import type { Doc } from '../../shared/model'
+import type { Doc, FileSaveUiResult } from '../../shared/model'
 import { fileEntryUiPath, uiPathToApi } from './spaceFilePaths'
-
-export type FileSaveUiResult =
-  | { ok: true; revision?: string; text?: string }
-  | {
-      ok: false
-      conflict?: { current_revision: string; current_text?: string; message: string }
-      error?: string
-    }
 
 export function docsFromEntries(entries: FileEntry[]): Doc[] {
   return entries

@@ -1,11 +1,28 @@
 import { PlusIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useStored } from '../../shared/model'
+import { useStored, type Agent, type Chat, type Item, type Open } from '../../shared/model'
 import { RailButton, Status } from './sidebarShared'
-import type { RosterProps } from './Roster.types'
 import { RosterAgentBranch } from './RosterAgentBranch'
 
-export function Roster({ agents, chats, focus, open, add, close, fresh, edit }: RosterProps) {
+export function Roster({
+  agents,
+  chats,
+  focus,
+  open,
+  add,
+  close,
+  fresh,
+  edit,
+}: {
+  agents: Agent[]
+  chats: Chat[]
+  focus: Item | null
+  open: Open
+  add: () => void
+  close: () => void
+  fresh: (id: string) => void
+  edit: (id: string) => void
+}) {
   const working = agents.filter((a) => a.status === 'working').length
   const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { [agents[0].id]: true })
   const [all, setAll] = useState<string[]>([])

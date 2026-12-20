@@ -5,14 +5,25 @@ import {
   SidebarSimpleIcon,
   FilePlusIcon,
 } from '@phosphor-icons/react'
-import { useStored } from '../../shared/model'
+import { useStored, type Doc, type Item, type Open } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
 import { RailButton } from './sidebarShared'
-import type { FilesSidebarProps } from './FilesSidebar.types'
 import { renderFilesTree } from './filesTreeRender'
 
-export function Files({ docs, open, focus, close, create }: FilesSidebarProps) {
+export function FilesSidebar({
+  docs,
+  open,
+  focus,
+  close,
+  create,
+}: {
+  docs: Doc[]
+  open: Open
+  focus: Item | null
+  close: () => void
+  create: () => void
+}) {
   const [expanded, setExpanded] = useStored('expanded', ['projects', 'wiki'])
   const [history, setHistory] = useState(false)
   const paths = docs.map((d) => d.path)

@@ -1,5 +1,5 @@
 import type { Doc, SaveFile } from '../../shared/model'
-import { skillText, type Skill } from './Skills'
+import { skillText, type Skill } from './skill'
 
 /** Shows the skill at once, then writes it and its supporting files. */
 export async function saveSkillFiles(

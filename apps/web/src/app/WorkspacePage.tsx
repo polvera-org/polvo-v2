@@ -1,7 +1,9 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent } from 'react'
 import { SidebarSimpleIcon } from '@phosphor-icons/react'
 import { Content, type ContentProps } from './Content'
-import { Files, RailButton, Roster } from '../domains/workspace/Sidebars'
+import { FilesSidebar } from '../domains/workspace/FilesSidebar'
+import { Roster } from '../domains/workspace/Roster'
+import { RailButton } from '../domains/workspace/sidebarShared'
 import { Workspace, type WorkspaceRequest } from '../domains/workspace/Workspace'
 import { type Chat, useStored, type Agent, type Doc, type Item } from '../shared/model'
 import type { Modal } from './SpaceDialog'
@@ -160,7 +162,7 @@ export function WorkspacePage({
       {right && (
         <>
           {grip('right')}
-          <Files
+          <FilesSidebar
             docs={docs}
             focus={focus}
             open={open}

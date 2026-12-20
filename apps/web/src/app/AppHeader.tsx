@@ -7,7 +7,7 @@ import {
   PlusIcon,
   QuestionIcon,
 } from '@phosphor-icons/react'
-import { RailButton } from '../domains/workspace/Sidebars'
+import { RailButton } from '../domains/workspace/sidebarShared'
 import type { Space } from '../shared/model'
 import type { Page } from './AppDock'
 import type { Modal } from './SpaceDialog'

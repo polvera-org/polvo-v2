@@ -7,20 +7,7 @@ import { readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { flowFromSnapshot, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
-import { PlanViewContext, planMarkdownComponents } from './planMarkdown'
-
-function Progress({ value }: { value: number }) {
-  return (
-    <div
-      className="pv-content-progress"
-      role="progressbar"
-      aria-label="Plan completion"
-      aria-valuenow={value}
-    >
-      <span style={{ width: `${value}%` }} />
-    </div>
-  )
-}
+import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdown'
 
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()

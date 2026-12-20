@@ -1,7 +1,58 @@
-import type { OverviewProps } from './Overview.types'
-import { OverviewBody } from './OverviewBody'
+import type { Agent, Item } from '../../shared/model'
+import { useOverviewUsage } from './useOverviewUsage'
+import { OverviewMetricsSection } from './OverviewMetricsSection'
+import { OverviewLowerSection } from './OverviewLowerSection'
+import { applyActivity } from './overviewActivity'
 import './overview.css'
 
-export function Overview(props: OverviewProps) {
-  return <OverviewBody {...props} />
+export function Overview({
+  agents,
+  open,
+  space,
+  fee,
+}: {
+  agents: Agent[]
+  open: (item: Item) => void
+  space: string
+  fee: number
+}) {
+  const usage = useOverviewUsage(fee)
+  const liveAgents = applyActivity(agents, usage.liveUsage)
+  const active = liveAgents.filter((agent) => agent.status === 'working')
+  const waitingAgents = liveAgents.filter((agent) => agent.status === 'attention')
+  return (
+    <main className="overview">
+      <header className="overview-heading">
+        <div>
+          <div className="overview-eyebrow">SPACE OVERVIEW</div>
+          <h1>{space}</h1>
+          <p>Your workspace at a glance</p>
+        </div>
+        <div className="overview-period">
+          Month to date <span>{usage.month}</span>
+        </div>
+      </header>
+      <OverviewMetricsSection
+        agents={liveAgents}
+        active={active}
+        waiting={waitingAgents.length}
+        liveUsage={usage.liveUsage}
+        inputTokens={usage.inputTokens}
+        outputTokens={usage.outputTokens}
+        cacheTokens={usage.cacheTokens}
+        tokens={usage.tokens}
+        charges={usage.charges}
+        effectiveFee={usage.effectiveFee}
+        costPartial={usage.costPartial}
+      />
+      <OverviewLowerSection
+        active={active}
+        waiting={waitingAgents}
+        open={open}
+        space={space}
+        month={usage.month}
+        liveUsage={usage.liveUsage}
+      />
+    </main>
+  )
 }

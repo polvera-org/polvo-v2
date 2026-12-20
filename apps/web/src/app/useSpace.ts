@@ -12,9 +12,8 @@ import {
   readSpaceDoc,
   retainLoadedDocs,
   saveSpaceDoc,
-  type FileSaveUiResult,
 } from '../domains/files/spaceFiles'
-import type { Agent, Doc } from '../shared/model'
+import type { Agent, Doc, FileSaveUiResult } from '../shared/model'
 import { rosterFromDetail, rosterFromListed, soulDocsFromAgents } from './spaceRoster'
 
 /** The agents, files and chats of one space, as the server has them. */

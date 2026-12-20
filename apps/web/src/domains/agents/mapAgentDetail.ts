@@ -1,7 +1,7 @@
 import { isSilhouetteShape } from '../../character/silhouette'
 import { colors, type Agent } from '../../shared/model'
 import type { AgentDetail, AgentInfo } from '../../api'
-import { skillFolderId, skillUiId } from '../skills/Skills'
+import { skillFolderId, skillUiId } from '../skills/skill'
 
 export function mapAgentDetail(detail: AgentDetail): Agent {
   return {

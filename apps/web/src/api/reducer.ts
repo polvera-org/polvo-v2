@@ -1,6 +1,6 @@
 import type { MappedApiError } from './errors'
 import type { FileSyncRecord } from './fileSyncTypes'
-import { applyThreadEventKind } from './reducer-thread-events'
+import { applyThreadEventKind } from './threadEvents'
 import type {
   EventEnvelope,
   MessageRecord,

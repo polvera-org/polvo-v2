@@ -7,7 +7,7 @@ import { useWorkspacePaneLayout } from './WorkspacePaneLayout'
 import { workspaceIcon, workspaceLabel } from './workspaceItemUi'
 import { useWorkspaceDnD } from './useWorkspaceDnD'
 import { useWorkspaceTabMenus } from './useWorkspaceTabMenus'
-import { makeTabName, renameWorkspaceTab } from './useWorkspaceTabMenus.helpers'
+import { makeTabName, renameWorkspaceTab } from './useWorkspaceTabMenus'
 import { workspaceItems } from './useWorkspaceItems'
 import {
   useWorkspaceAgentPrune,

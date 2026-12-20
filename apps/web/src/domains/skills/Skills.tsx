@@ -1,79 +1,112 @@
-import { parse, stringify } from 'yaml'
-import { type Resource } from '../../shared/Preferences'
-import type { Doc, Agent, Open } from '../../shared/model'
+import { useRef, useState } from 'react'
+import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react'
+import type { Agent, Doc, Open } from '../../shared/model'
+import { SkillEditor } from './SkillEditor'
+import type { Skill } from './skill'
+import { importSkillFiles } from './skillsImportFiles'
+import { SkillsList } from './SkillsList'
+import { SkillsImportSheet } from './SkillsImportSheet'
 
-export type Skill = Resource & { body: string; meta: Record<string, unknown>; supporting?: Doc[] }
-export type Library = {
+export function Skills({
+  agents,
+  skills,
+  saveSkill,
+  open,
+  files,
+}: {
+  agents: Agent[]
   skills: Skill[]
   saveSkill: (skill: Skill, assigned: string[]) => void
   files: Doc[]
   open: Open
-  agents: Agent[]
-}
-export function skillSlug(name: string) {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-|-$/g, '')
-}
-export function skillFromFile(doc: Doc): Skill {
-  const match = doc.text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  let meta: Record<string, unknown> = {}
-  if (match) {
-    const value = parse(match[1], { maxAliasCount: 0 })
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
-    meta = value
+}) {
+  const [query, search] = useState(''),
+    [skill, set] = useState<Skill | null>(),
+    [error, fail] = useState('')
+  const input = useRef<HTMLInputElement>(null),
+    folder = useRef<HTMLInputElement>(null)
+  const [importing, showImport] = useState(false)
+  const available = skills.filter((s) =>
+    `${s.name} ${s.description}`.toLowerCase().includes(query.toLowerCase()),
+  )
+  async function onImport(selected: File[]) {
+    try {
+      const imported = await importSkillFiles(selected)
+      fail('')
+      set(imported)
+    } catch {
+      fail('Choose a valid SKILL.md or a folder containing it. Limit: 100 text files and 500 KB total.')
+    }
+    showImport(false)
   }
-  const body = doc.text.slice(match?.[0].length ?? 0).trimStart()
-  const title = body.match(/^# (.+)$/m)?.[1]
-  return {
-    id: doc.path,
-    name: typeof meta.name === 'string' ? meta.name : title || doc.path.split('/')[1],
-    description:
-      typeof meta.description === 'string'
-        ? meta.description
-        : (body
-            .split('\n')
-            .find((l) => l.trim() && !l.startsWith('#'))
-            ?.slice(0, 160) ?? ''),
-    body,
-    meta,
-  }
-}
-export function skillText(skill: Skill) {
-  return `---\n${stringify({ ...skill.meta, name: skill.name, description: skill.description })}---\n\n${skill.body}`
-}
-export function skillUiId(id: string) {
-  if (/^skills\/[^/]+\/SKILL\.md$/i.test(id)) return id
-  return `skills/${id}/SKILL.md`
-}
-export function skillFolderId(id: string) {
-  const match = /^skills\/([^/]+)\/SKILL\.md$/i.exec(id)
-  return match ? match[1] : id
-}
-export function listSkills(files: Doc[]) {
-  return files
-    .filter((f) => /^skills\/[^/]+\/SKILL\.md$/.test(f.path))
-    .map((f) => {
-      try {
-        return skillFromFile(f)
-      } catch {
-        return {
-          id: f.path,
-          name: f.path.split('/')[1],
-          description: 'Invalid YAML · Open file to repair',
-          meta: {},
-          body: f.text,
-          invalid: true,
-        }
-      }
-    })
-}
-export { SkillEditor } from './SkillEditor'
-import { SkillsLibrary } from './SkillsLibrary'
-import type { SkillsLibraryProps } from './Skills.types'
-
-export function Skills(props: SkillsLibraryProps) {
-  return <SkillsLibrary {...props} />
+  return (
+    <>
+      <p>Reusable instructions for agents in this space. Assigning a skill does not grant credentials.</p>
+      <div className="pref-heading skill-search">
+        <input
+          type="search"
+          aria-label="Search skills"
+          placeholder="Search skills…"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <input
+          type="file"
+          ref={input}
+          accept=".md"
+          hidden
+          onChange={(e) => {
+            void onImport(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+        <input
+          type="file"
+          hidden
+          ref={folder}
+          {...{ webkitdirectory: '' }}
+          onChange={(e) => {
+            void onImport(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+        <button className="quiet" onClick={() => showImport(true)}>
+          <UploadSimpleIcon />
+          Import
+        </button>
+        <SkillsImportSheet
+          open={importing}
+          close={() => showImport(false)}
+          onPickFile={() => input.current?.click()}
+          onPickFolder={() => folder.current?.click()}
+        />
+        <button className="primary" onClick={() => set(null)}>
+          <PlusIcon />
+          New skill
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <SkillsList
+        available={available}
+        agents={agents}
+        open={open}
+        onSelect={set}
+        emptyMessage={query ? 'No matching skills.' : 'Create a skill or import a SKILL.md file.'}
+      />
+      {skill !== undefined && (
+        <SkillEditor
+          initial={skill ?? undefined}
+          agents={agents}
+          skills={skills}
+          save={saveSkill}
+          files={files}
+          open={open}
+          close={() => {
+            set(undefined)
+            search('')
+          }}
+        />
+      )}
+    </>
+  )
 }
