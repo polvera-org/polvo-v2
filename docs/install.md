@@ -37,7 +37,7 @@ That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and ope
 
 ## Password
 
-The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. The wait is the same for every browser. If someone keeps sending wrong passwords, new browsers cannot sign in, while browsers that are signed in keep working. To get in anyway, block that address in your firewall or proxy, or reset the password as below: the first-run setup does not wait.
+The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Behind the proxy the wait is counted for each client address, so someone guessing slows only themselves. Without a public address every client shares one wait. The first-run setup does not wait.
 
 If you forget the password, stop Polvo, run `polvo reset-password`, and start it again. That signs every browser out and prints a new pairing code. Pass `--data-dir` to both commands if you use one.
 

@@ -132,6 +132,7 @@ pub(super) async fn setup_handler(
 
 pub(super) async fn sign_in_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<SignInRequest>,
 ) -> Result<Response, ApiError> {
     if !state.auth.password_set() {
@@ -143,7 +144,7 @@ pub(super) async fn sign_in_handler(
     let auth = state.auth.clone();
     let attempt = state
         .auth
-        .attempt(move || auth.verify_password(&req.password))
+        .attempt(&headers, move || auth.verify_password(&req.password))
         .await;
     accepted(
         attempt,
@@ -178,7 +179,7 @@ pub(super) async fn change_password_handler(
     let auth = state.auth.clone();
     let attempt = state
         .auth
-        .attempt(move || {
+        .attempt(&headers, move || {
             if !auth.verify_password(&req.current_password)? {
                 return Ok(false);
             }

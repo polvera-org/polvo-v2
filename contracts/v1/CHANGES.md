@@ -6,7 +6,7 @@
   - `POST /api/v1/auth/setup` with `{code, password}` is the first sign-in: the pairing code that the server printed, and a new password of at least 8 characters. It refuses with `409 password_set` once a password exists, `401 wrong_pairing_code` and `400 weak_password`.
   - `POST /api/v1/auth/sign-in` with `{password}`. It refuses with `401 wrong_password`, or `409 no_password` before the first sign-in.
   - Both answer `204` and set the cookie `polvo_session` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`, and `Secure` when the public address is https. A session ends after 30 days.
-- After a wrong password, every sign-in and password change waits: 250 ms after the first, twice as long after each next one, at most 60 s. A try that comes too early gets `429 too_many_attempts` and is not checked. The setup does not wait.
+- After a wrong password, the next sign-in or password change from the same client waits (the client is the last `X-Forwarded-For` entry when a public address is set; otherwise all clients share one wait): 250 ms after the first, twice as long after each next one, at most 60 s. A try that comes too early gets `429 too_many_attempts` and is not checked. The setup does not wait.
 - `POST /api/v1/auth/sign-out` ends the session of the cookie and answers `204` with a cookie of `Max-Age=0`.
 - `POST /api/v1/auth/password` with `{current_password, new_password}` answers `204` and ends every other session. It refuses with `401 wrong_password` and `400 weak_password`.
 - Health endpoint: `GET /api/v1/health` (authenticated) returns prerequisite statuses with safe hints only (no filesystem paths or secrets).
