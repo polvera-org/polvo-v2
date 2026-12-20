@@ -12,19 +12,23 @@ use super::paths::{
 
 const INSTALL_SCRIPT: &str = r#"
 set -euo pipefail
+trap 'echo "failed: $BASH_COMMAND" >&2' ERR
 ARCH=$(uname -m)
 case "$ARCH" in
   aarch64) AGY_ARCH=linux_arm64 ;;
   x86_64) AGY_ARCH=linux_amd64 ;;
   *) echo "unsupported guest arch $ARCH" >&2; exit 1 ;;
 esac
+# A failed install leaves its work behind; start again from nothing.
+rm -rf /opt/polvo/tmp /opt/polvo/home
 mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home
 cd /opt/polvo/tmp
 export HOME=/opt/polvo/home
 npm install --prefix /opt/polvo/claude-agent-acp --omit=optional --no-audit --no-fund \
   "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}"
 curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CLI_VERSION}"
-CLAUDE_BIN=$(find /opt/polvo/home/.local -name claude | head -n 1)
+# The installer also makes a folder named claude (~/.local/state/claude).
+CLAUDE_BIN=$(find /opt/polvo/home/.local -name claude \( -type f -o -type l \) | head -n 1)
 test -n "$CLAUDE_BIN"
 CLAUDE_REAL=$(readlink -f "$CLAUDE_BIN")
 test -f "$CLAUDE_REAL"
