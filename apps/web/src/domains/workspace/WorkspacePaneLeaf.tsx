@@ -8,6 +8,7 @@ import {
   paneDrag,
   remove,
   select,
+  setThread,
   split,
   tabDrag,
   type Leaf,
@@ -71,6 +72,7 @@ export function pushWorkspacePaneLeaf({
           <PaneHandle ctx={ctx} t={t} n={n} tools={tools} />
         ),
         previewPlan,
+        (thread) => set((prev) => setThread(prev, n.id, thread)),
       )}
     </div>,
   )

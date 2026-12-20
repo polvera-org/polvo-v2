@@ -235,4 +235,26 @@ test.describe.serial('Live scripted backend integration', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Workspace' }).click()
   })
+
+  test('starts a new chat from the agent menu and from a split, and keeps it after a reload', async () => {
+    const chats = page.getByRole('list', { name: 'Polvo chats' }).getByRole('listitem')
+    const before = await chats.count()
+    await page.getByRole('button', { name: 'Actions for Polvo' }).click()
+    await page.getByRole('button', { name: 'Create new chat' }).click()
+    await expect(chats).toHaveCount(before + 1)
+
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    await chatPane.getByRole('textbox', { name: 'Message Polvo' }).fill('Hello from a new chat')
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Split right' }).click()
+    await expect(chats).toHaveCount(before + 2)
+    await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
+
+    await page.reload()
+    await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
+    await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
+    await expect(chats).toHaveCount(before + 2)
+  })
 })

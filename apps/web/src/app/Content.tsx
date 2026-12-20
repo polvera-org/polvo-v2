@@ -15,6 +15,7 @@ export type ContentProps = {
   save: SaveFile
   open: (item: Item, split?: boolean, keep?: boolean) => void
   previewPlan: (path: string) => void
+  threadCreated: (thread: string) => void
   loadFile: (path: string) => Promise<void>
   reloadFile: (path: string) => Promise<void>
   createFile: (path: string, text?: string) => Promise<unknown>
@@ -53,6 +54,7 @@ export function Content(props: ContentProps) {
       threadId={thread}
       header={header}
       previewPlan={props.previewPlan}
+      threadCreated={props.threadCreated}
     />
   )
 }
