@@ -1,8 +1,13 @@
 import { useEffect, useRef, type ComponentProps } from 'react'
 
-/** A modal dialog, open while `open` is true. Escape and a click on the backdrop call `close`. */
+/**
+ * A modal dialog, open while `open` is true. Escape and a click on the backdrop call `close`.
+ * The click must start and end on the backdrop: a drag out of a field keeps the dialog open.
+ */
 export function Dialog({ open = true, close, ...props }: ComponentProps<'dialog'> & { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
+  // Whether the last press started and ended on the backdrop. A drag's click lands on the dialog too.
+  const press = useRef({ down: false, up: false })
   useEffect(() => {
     const dialog = ref.current!
     if (!open) return
@@ -13,8 +18,14 @@ export function Dialog({ open = true, close, ...props }: ComponentProps<'dialog'
     <dialog
       ref={ref}
       onCancel={close}
+      onPointerDown={(e) => {
+        press.current = { down: e.target === ref.current, up: false }
+      }}
+      onPointerUp={(e) => {
+        press.current.up = e.target === ref.current
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) close()
+        if (e.target === ref.current && press.current.down && press.current.up) close()
       }}
       {...props}
     />
