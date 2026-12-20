@@ -7,10 +7,6 @@ pub struct FileEntry {
     pub root: String,      // "projects" | "wiki" | "skills" | "agents"
     pub path: String,      // relative to root, e.g. "index.md" or "atlas/README.md"
     pub full_path: String, // logical path e.g. "wiki/index.md"
-    pub is_dir: bool,
-    pub size_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub revision: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

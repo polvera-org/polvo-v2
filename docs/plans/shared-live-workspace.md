@@ -29,7 +29,7 @@ Tracks 1-2, 3-4 and 5-6 can run in parallel. 7 needs 4 and 5.
 - [x] 1. Mount real paths (S `runtime/crab/context.rs:168`). Refuse to attach a folder that holds Polvo's data, or that the sandbox cannot mount at its real path. Test: `turn_environment.rs`.
 - [x] 2. Prompt. Plan messages start with the task. Live tests: parallel steps make, merge and remove worktrees; a simple chat makes none.
 - [x] 3. Drafts keep their base revision and survive deletion of the file. Conflicts offer "Save mine". Browser test.
-- [ ] 4. List without hashes or links, skip what vanishes, reread loaded files. A failed reload keeps the list.
+- [x] 4. List without hashes or links, skip what vanishes, reread loaded files. A failed reload keeps the list.
 - [ ] 5. One stream per tab, reopened if it closes. Chats hold events until their snapshot arrives. Test: `live-scripted.spec.ts`.
 - [ ] 6. Plans and usage (one hook, not two) reload on events; timers go. Test: `plan-progress.spec.ts`.
 - [ ] 7. Watch the space and its projects, except skipped folders, at most 2 events a second. Reopen when projects change. Tests: sandbox and outside writes show within 2 s; reads send nothing.

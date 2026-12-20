@@ -204,6 +204,61 @@ fn root_confined_files_revision_conflict_symlink_escape_and_invalid_yaml() {
 }
 
 #[test]
+fn listing_goes_on_while_folders_come_and_go() {
+    let tmp = TempDir::new().unwrap();
+    let space_dir = tmp.path().join("s");
+    bootstrap_space(&space_dir, "Busy").unwrap();
+    let project = tmp.path().join("app");
+    std::fs::create_dir_all(project.join(".worktrees/fix")).unwrap();
+    std::fs::write(project.join(".worktrees/fix/a.txt"), "a").unwrap();
+    std::fs::write(project.join("real.md"), "real").unwrap();
+    let bindings = HashMap::from([("app".to_string(), project.clone())]);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        symlink("real.md", project.join("link.md")).unwrap();
+        symlink(".", project.join("loop")).unwrap();
+        symlink("/nowhere", project.join("broken")).unwrap();
+        let locked = project.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let busy = project.join(".worktrees/busy");
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                for i in 0..20 {
+                    std::fs::create_dir_all(busy.join(format!("{i}/deep"))).unwrap();
+                    std::fs::write(busy.join(format!("{i}/deep/f")), "x").unwrap();
+                }
+                std::fs::remove_dir_all(&busy).unwrap();
+            }
+        });
+        let listings: Vec<_> = (0..300)
+            .map(|_| list_files(&space_dir, &bindings, Some("projects")))
+            .collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        for listing in listings {
+            let steady: Vec<_> = listing
+                .unwrap()
+                .into_iter()
+                .map(|e| e.full_path)
+                .filter(|p| !p.contains("/busy/"))
+                .collect();
+            assert_eq!(
+                steady,
+                ["projects/app/.worktrees/fix/a.txt", "projects/app/real.md"]
+            );
+        }
+    });
+    #[cfg(unix)]
+    std::fs::remove_dir(project.join("locked")).unwrap();
+}
+
+#[test]
 fn attach_ordinary_folder_dirty_git_repo_and_subfolder() {
     let tmp = TempDir::new().unwrap();
 

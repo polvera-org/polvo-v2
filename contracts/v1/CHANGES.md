@@ -22,7 +22,7 @@
 - `POST /api/v1/spaces/{space_id}/projects` — attach an existing Git repo, ordinary folder (initialized with local history), or empty dir; stores canonical path in local SQLite only. A folder that holds a space is refused.
 - `DELETE /api/v1/spaces/{space_id}/projects/{project_id}` — detach project binding only (never deletes user files or history).
 - `GET /api/v1/spaces/{space_id}/history` and `GET /api/v1/spaces/{space_id}/projects/{project_id}/history` — collapsed History panel data (branch, commits, sync state, plain-language kind). Only the history of the space has `dirty_count`; `git status` in a project could run programs that an agent put in its config.
-- `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`).
+- `GET /api/v1/spaces/{space_id}/files` — root-confined tree listing across logical roots (`projects`, `wiki`, `skills`, `agents`). An entry is `{root, path, full_path}`; `GET …/file` has the revision and size. Links, and folders that are gone or may not be read, are left out.
 - `GET /api/v1/spaces/{space_id}/file` / `PUT /api/v1/spaces/{space_id}/file` / `POST /api/v1/spaces/{space_id}/file` / `DELETE /api/v1/spaces/{space_id}/file` — root-confined file CRUD with SHA-256 `expected_revision`; `PUT` returns `409 revision_conflict` with `current_revision` and `current_text` without discarding caller draft.
 - `GET /api/v1/spaces/{space_id}/wiki/search?q=...` — offline FTS5 / `qmd` search returning ranked snippets, paths, and heading anchors.
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
