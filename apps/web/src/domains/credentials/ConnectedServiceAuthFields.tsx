@@ -1,4 +1,4 @@
-import { SearchSelect } from '../../shared/SearchSelect'
+import { SearchSelect } from '../../ui/SearchSelect'
 import type { Service } from './serviceMap'
 import { SecretField } from './SecretField'
 

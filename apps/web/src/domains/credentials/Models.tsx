@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react'
-import { SearchSelect, type Choice } from '../../shared/SearchSelect'
+import { SearchSelect, type Choice } from '../../ui/SearchSelect'
 import { WarningIcon } from '@phosphor-icons/react'
 import { Actions, Sheet } from '../../shared/Preferences'
 import {
