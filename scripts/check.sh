@@ -39,6 +39,28 @@ if [[ -n "$PHASE_NAMES$PHASE_LINES" ]]; then
 fi
 echo "OK: no build phase names"
 
+echo "==> Checking the direction of server dependencies"
+# Highest first. A module may use only the modules after it.
+MODULES="http plans turns runtime oauth proposals wiki spaces storage auth broker vendor events types"
+SERVER_SRC="apps/server/src"
+if [[ "$(sed -n 's/^pub mod \(.*\);/\1/p' "$SERVER_SRC/lib.rs" | sort)" != "$(printf '%s\n' $MODULES | sort)" ]]; then
+  echo "FAIL: MODULES in scripts/check.sh does not match $SERVER_SRC/lib.rs" >&2
+  exit 1
+fi
+WRONG_WAY="$(
+  HIGHER="\{"
+  for module in $MODULES; do
+    git grep --untracked -nE "crate::($HIGHER)" -- "$SERVER_SRC/$module" "$SERVER_SRC/$module.rs" || true
+    HIGHER+="|$module([^a-z_]|\$)"
+  done
+)"
+if [[ -n "$WRONG_WAY" ]]; then
+  printf '%s\n' "$WRONG_WAY" >&2
+  echo "FAIL: a module uses a higher one; pass what it needs in from main" >&2
+  exit 1
+fi
+echo "OK: server dependencies go one way"
+
 echo "==> Checking host-sandbox feature is absent from polvo"
 TREE_FEATURES="$(cargo tree -p polvo -e features)"
 if printf '%s\n' "$TREE_FEATURES" | grep -n "host-sandbox"; then
@@ -86,7 +108,8 @@ npm run test:e2e
 echo ""
 echo "========================================"
 echo "PASS: Polvo v2 verification"
-  - no build phase names in apps, scripts, contracts, .github
+echo "  - no build phase names in apps, scripts, contracts, .github"
+echo "  - server dependencies go one way"
 echo "  - no polvo-bot in Cargo.toml/package.json"
 echo "  - no host-sandbox feature in polvo"
 echo "  - no sandcrab-guest crate in polvo"
