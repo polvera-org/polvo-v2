@@ -30,6 +30,15 @@ export function serviceFromCredential(info: ServiceCredentialInfo): Service {
   }
 }
 
+/** The environment variable of a credential. The server names it the same way in `variable_name`. */
+export function variableName(alias: string) {
+  return alias
+    .trim()
+    .replace(/[^A-Za-z0-9]/gu, '_')
+    .toUpperCase()
+    .replace(/^(?=\d)/, '_')
+}
+
 export function schemeForAuth(auth: Service['auth']) {
   return schemeFromAuth[auth]
 }

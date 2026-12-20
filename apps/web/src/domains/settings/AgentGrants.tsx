@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { Grants } from '../../shared/Preferences'
 import { ConnectedServiceEditor } from '../credentials/ConnectedServiceEditor'
+import { variableName } from '../credentials/serviceMap'
 import { useCredentials } from '../credentials/useCredentials'
 import type { Skill } from '../skills/skill'
 import { SkillEditor } from '../skills/SkillEditor'
@@ -44,7 +45,7 @@ export function AgentGrants({
       />
       <Grants
         kind="credential"
-        items={services.map((s) => ({ id: s.name, name: s.name, description: s.origin }))}
+        items={services.map((s) => ({ id: s.name, name: s.name, description: `${variableName(s.name)} · ${s.origin}` }))}
         ids={draft.credentials ?? []}
         change={(credentials) => patch({ credentials })}
         create={() => create('credential')}

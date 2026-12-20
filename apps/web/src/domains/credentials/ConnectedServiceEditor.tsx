@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Actions, Sheet } from '../../shared/Preferences'
-import type { Service } from './serviceMap'
 import { originFor } from './credentialsOrigin'
 import type { ServiceInput } from './useCredentials'
 import { ConnectedServiceAuthFields } from './ConnectedServiceAuthFields'
-import { schemeForAuth } from './serviceMap'
+import { schemeForAuth, variableName, type Service } from './serviceMap'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
@@ -53,6 +52,15 @@ export function ConnectedServiceEditor({
             readOnly={!!initial}
             onChange={(event) => setName(event.target.value)}
           />
+          <small>
+            {name.trim() ? (
+              <>
+                Assigned agents get the secret as the variable <code>{variableName(name)}</code>.
+              </>
+            ) : (
+              'It also names the environment variable that holds the secret.'
+            )}
+          </small>
         </Field>
         <Field label="Service URL">
           <Input

@@ -27,7 +27,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
       if (res.provider_host) setHost(res.provider_host)
       if (res.username) setUsername(res.username)
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Failed to load Git auth status')
+      setStatus(err instanceof Error ? err.message : 'Could not load the Git account')
     }
   }, [spaceId])
 
@@ -46,20 +46,20 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
         token: token.trim(),
       })
       setToken('')
-      setStatus('Space Git identity connected (scoped to this space only).')
+      setStatus('Git account saved. The agents of this space get it on their next turn.')
       await refresh()
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Failed to save Space Git PAT')
+      setStatus(err instanceof Error ? err.message : 'Could not save the Git account')
     }
   }
 
   async function onDisconnect() {
     try {
       await deleteSpaceGitAuth(spaceId)
-      setStatus('Space Git identity disconnected and broker helper revoked.')
+      setStatus('Git account removed. A running turn keeps the token until it ends.')
       await refresh()
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Failed to disconnect Space Git auth')
+      setStatus(err instanceof Error ? err.message : 'Could not remove the Git account')
     }
   }
 
@@ -67,6 +67,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
     <section className="stack pref-group" data-testid="space-git-panel">
       {status && <p role="status">{status}</p>}
       <GitSyncStatus history={history} />
+      <p>The agents of this space get the token, and can use it with git and gh.</p>
       {info?.connected ? (
         <p>
           Connected to <strong>{info.provider_host}</strong> as <code>{info.username}</code>.{' '}
@@ -75,7 +76,7 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
           </Button>
         </p>
       ) : (
-        <p>Not connected. Local commits and history still work offline without a PAT.</p>
+        <p>Not connected. Commits and history on this computer work without an account.</p>
       )}
       <form onSubmit={(e) => void onConnect(e)}>
         <Field label="Git host">
@@ -84,18 +85,19 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
         <Field label="Username">
           <Input value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
-        <Field label="Personal Access Token (write-only)">
+        <Field label="Personal access token">
           <Input
             type="password"
             autoComplete="new-password"
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="Paste fine-grained PAT"
+            placeholder="Paste a token"
             required
           />
+          <small>You cannot read it here again.</small>
         </Field>
         <Button variant="primary" type="submit">
-          {info?.connected ? 'Update Space Git PAT' : 'Connect Space Git PAT'}
+          {info?.connected ? 'Update Git account' : 'Connect Git account'}
         </Button>
       </form>
     </section>
@@ -112,7 +114,7 @@ function GitSyncStatus({ history }: { history: GitHistoryResponse | null }) {
   return (
     <p data-testid="git-sync-status">
       {sync}
-      {history.dirty_count > 0 ? ` · ${history.dirty_count} modified` : ''}
+      {history.dirty_count ? ` · ${history.dirty_count} modified` : ''}
     </p>
   )
 }

@@ -74,7 +74,7 @@ From an extracted release tarball:
 
 Uninstall removes the `polvo` binary and any login autostart service. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
 
-To revoke credentials without uninstalling, disconnect the account in Settings → Credentials or remove a Space Git PAT. Also revoke any token that was already used inside a guest.
+To revoke credentials without uninstalling, disconnect the account in Settings → Credentials or disconnect the Git account in Settings → Space. Also revoke any token that was already used inside a guest.
 
 ## What travels with a clone
 

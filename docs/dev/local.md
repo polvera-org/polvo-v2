@@ -73,8 +73,8 @@ ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_
 Every harness gets the same sandbox: the `ts-dev` image, 4 GB of memory, the projects, the wiki and the agent's own files.
 
 - **Home.** `/home/sandcrab` is `homes/<space id>` in the data directory. All agents of a space share it, and it stays between turns. `npm install -g` installs there. Polvo writes a `.gitconfig` with your global Git name and email if the home has none. Everything else in the sandbox is gone after the turn.
-- **Network.** It is on. Turn it off for a space with `network: false` in `space.yaml` or with `PATCH /api/v1/spaces/{space_id}`. Claude Code and Antigravity then fail at once, because they cannot reach their model.
-- **Git and gh.** With a Git account in Settings → Credentials, both are signed in to its host and to no other. The token is in `GH_TOKEN`, or in `GH_ENTERPRISE_TOKEN` for a host other than github.com. SSH remotes of that host use HTTPS. Polvo installs the pinned `gh` in `tools/` of the data directory before the first turn. If that fails, the turn runs without it and the log says so.
+- **Network.** It is on. Turn it off for a space in Settings → Space, or with `network: false` in `space.yaml`. Claude Code and Antigravity then fail at once, because they cannot reach their model.
+- **Git and gh.** With a Git account in Settings → Space, both are signed in to its host and to no other. The token is in `GH_TOKEN`, or in `GH_ENTERPRISE_TOKEN` for a host other than github.com. SSH remotes of that host use HTTPS. Polvo installs the pinned `gh` in `tools/` of the data directory before the first turn. If that fails, the turn runs without it and the log says so.
 - **Service credentials.** Each one assigned to the agent is a variable named after its alias: `my-api` becomes `MY_API`. Polvo's own variables win over them.
 
 An agent can read and send the secrets it has. Give it only accounts that you trust it with.
@@ -151,6 +151,6 @@ Local operational state lives in the platform Polvo data directory: SQLite, encr
 
 Cancelling a run stops the current attempt. Durable file edits already written to a project or wiki stay. Unsaved composer drafts stay in the browser. Interrupted runs are marked interrupted on restart and need an explicit retry.
 
-To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Space Git PAT. Later turns do not get it. A running turn keeps its variables until it ends, so also revoke a leaked secret at the provider.
+To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Git account in Settings → Space. Later turns do not get it. A running turn keeps its variables until it ends, so also revoke a leaked secret at the provider.
 
 If a file save hits a revision conflict, Polvo keeps the current disk text and asks you to reload or overwrite. Unsaved editor drafts remain until you discard them.
