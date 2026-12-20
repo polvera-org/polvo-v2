@@ -36,7 +36,7 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
     let Some(finished) = turns.storage.finish_attempt(&attempt.id, state, &summary)? else {
         return Ok(());
     };
-    notify_parent(turns, space_id, &finished, &summary).await?;
+    notify_parent(turns, space_id, &finished, &summary)?;
     schedule_ready_work(turns, space_id)?;
     drain_parent_resumes(turns, space_id, None);
     Ok(())
@@ -55,7 +55,7 @@ fn child_summary(storage: &Storage, space_id: &SpaceId, thread_id: &ThreadId) ->
         .unwrap_or_default()
 }
 
-async fn notify_parent(
+fn notify_parent(
     turns: &Turns,
     space_id: &SpaceId,
     attempt: &crate::types::PlanAttemptRecord,
@@ -87,7 +87,7 @@ async fn notify_parent(
             payload,
         })?
     {
-        turns.hub.publish(event).await;
+        turns.storage.hub.publish(event);
     }
     Ok(())
 }

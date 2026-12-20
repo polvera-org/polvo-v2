@@ -25,7 +25,6 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
 use crate::auth::AuthService;
-use crate::events::EventHub;
 use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
 use crate::runtime::crab::CrabRuntimeServices;
@@ -39,7 +38,6 @@ pub use error::{ApiError, ApiResult};
 pub struct AppState {
     pub storage: Storage,
     pub auth: AuthService,
-    pub hub: EventHub,
     pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
@@ -56,16 +54,10 @@ impl AppState {
         runtime: Arc<dyn Runtime>,
         runtime_mode: &str,
     ) -> Self {
-        let turns = Turns::new(
-            services.storage.clone(),
-            services.hub.clone(),
-            runtime,
-            crate::plans::TURN_HOOKS,
-        );
+        let turns = Turns::new(services.storage.clone(), runtime, crate::plans::TURN_HOOKS);
         Self {
             storage: services.storage,
             auth,
-            hub: services.hub,
             turns,
             wiki_index: services.wiki_index,
             secrets: services.secrets,

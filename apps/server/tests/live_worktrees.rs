@@ -35,7 +35,6 @@ async fn start(agents: &[&str]) -> (Fixture, Turns, PathBuf) {
     .with_services(fx.services.clone());
     let turns = Turns::new(
         fx.storage.clone(),
-        fx.services.hub.clone(),
         Arc::new(RoutedRuntime::new(crab)),
         TURN_HOOKS,
     );

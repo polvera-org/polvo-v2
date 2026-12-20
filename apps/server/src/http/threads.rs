@@ -123,7 +123,7 @@ pub(super) async fn events_handler(
         .and_then(|s| s.trim().parse::<i64>().ok());
     let after_cursor = last_event_id.or(query.after).unwrap_or(0);
 
-    let rx = state.hub.subscribe(&space_id).await;
+    let rx = state.storage.hub.subscribe(&space_id);
     let initial = state
         .storage
         .get_events_after(&space_id, after_cursor)

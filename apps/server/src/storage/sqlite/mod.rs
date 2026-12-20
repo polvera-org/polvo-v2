@@ -26,6 +26,7 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::events::EventHub;
 use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, SpaceId, SpaceInfo, SpaceRecord,
@@ -38,10 +39,11 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
-/// Cloneable handle to the database.
+/// Cloneable handle to the database and to the streams that follow it.
 #[derive(Clone)]
 pub struct Storage {
     conn: Arc<Mutex<Connection>>,
+    pub hub: EventHub,
 }
 
 impl Storage {
@@ -76,6 +78,7 @@ impl Storage {
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            hub: EventHub::default(),
         })
     }
 }

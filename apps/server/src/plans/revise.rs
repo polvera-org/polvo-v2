@@ -72,8 +72,7 @@ pub fn revise_plan(
         tokio::spawn(async move { runtime.cancel(&run_id).await });
     }
     if let Some(event) = stored.event {
-        let hub = turns.hub.clone();
-        tokio::spawn(async move { hub.publish(event).await });
+        turns.storage.hub.publish(event);
     }
     if stored.result.replayed {
         return Ok(stored.result.snapshot);

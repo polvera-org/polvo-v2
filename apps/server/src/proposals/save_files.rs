@@ -6,7 +6,6 @@ use serde_json::json;
 use tracing::warn;
 
 use super::workcopy::{Files, WorkingCopy, copy_file, files_in, join, path_in_space, same_files};
-use crate::events::EventHub;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::storage::Storage;
@@ -28,20 +27,17 @@ pub enum TurnEnd {
 /// stopped and before they report the end of the run.
 pub async fn save_after_turn(
     storage: Storage,
-    hub: &EventHub,
     space_root: PathBuf,
     copy: WorkingCopy,
     end: TurnEnd,
 ) {
-    let saved =
-        tokio::task::spawn_blocking(move || save_working_copy(&storage, &space_root, &copy, end));
-    match saved.await {
-        Ok(events) => {
-            for event in events {
-                hub.publish(event).await;
-            }
+    let saved = tokio::task::spawn_blocking(move || {
+        for event in save_working_copy(&storage, &space_root, &copy, end) {
+            storage.hub.publish(event);
         }
-        Err(err) => warn!(error = %err, "saving the agent's files stopped early"),
+    });
+    if let Err(err) = saved.await {
+        warn!(error = %err, "saving the agent's files stopped early");
     }
 }
 
