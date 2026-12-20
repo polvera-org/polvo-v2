@@ -60,10 +60,10 @@ Pass `--data-dir` to keep operational state somewhere else.
 
 1. Run `polvo`. It prints `Open this link to set your password: http://127.0.0.1:4141/#code=…` and opens that link. The installer prints the same link when it starts the service. The code after `#` never reaches the server's logs.
 2. Choose a password. If you open the address without the link, the page asks for the code too: the server printed it, and it is in the file `pairing-code` in the data directory until a password is set.
-3. Choose where Polvo works. A new space goes in `~/Polvo/<name>` unless you pick another folder; Existing space opens a folder that already is one. A folder browser picks both, so no path is typed.
+3. Choose where Polvo works. A new space goes in `~/Polvo/<name>` unless you pick another folder. Existing folder opens a space, or makes a folder you have into one: Polvo adds `space.yaml`, `agents`, `skills`, `wiki` and `projects`, and starts Git there. A folder browser picks both, so no path is typed.
 4. Meet the main agent. Its name, look and personality are filled in; Continue keeps them.
-5. Connect a model: ChatGPT, OpenRouter, SubQ, OpenCode Go, Anthropic, Claude Code or Antigravity. Polvo checks that the account answers and points the main agent at it. Skip it to do it later.
-6. Optionally attach a project folder and a GitHub token, or skip and finish.
+5. Connect a model: ChatGPT, OpenRouter, SubQ, OpenCode Go, Anthropic, Claude Code or Antigravity. Polvo points the main agent at it. It sends an API or ChatGPT account one short request to check that it answers; a Claude Code or Antigravity login is checked by its first reply. Skip the step to do it later: the first account you connect in Settings → Credentials becomes the main agent's.
+6. Optionally attach a project folder; the main agent gets it. Add a Git account later in Settings → Space.
 7. The empty chat suggests a first message. If you skipped the model, the chat says so and links to Settings → Credentials.
 
 Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`.
