@@ -26,8 +26,8 @@ Issue #4. Files shows the real folders live. Paths are in `apps/server/src` (S) 
 
 Tracks 1-2, 3-4 and 5-6 can run in parallel. 7 needs 4 and 5.
 
-- [ ] 1. Mount real paths (S `runtime/crab/context.rs:168`). Refuse to attach a folder that holds Polvo's data, or that the sandbox cannot mount at its real path. Test: `turn_environment.rs`.
-- [ ] 2. Prompt. Plan messages start with the task. Live tests: parallel steps make, merge and remove worktrees; a simple chat makes none.
+- [x] 1. Mount real paths (S `runtime/crab/context.rs:168`). Refuse to attach a folder that holds Polvo's data, or that the sandbox cannot mount at its real path. Test: `turn_environment.rs`.
+- [x] 2. Prompt. Plan messages start with the task. Live tests: parallel steps make, merge and remove worktrees; a simple chat makes none.
 - [ ] 3. Drafts keep their base revision and survive deletion of the file. Conflicts offer "Save mine". Browser test.
 - [ ] 4. List without hashes or links, skip what vanishes, reread loaded files. A failed reload keeps the list.
 - [ ] 5. One stream per tab, reopened if it closes. Chats hold events until their snapshot arrives. Test: `live-scripted.spec.ts`.
