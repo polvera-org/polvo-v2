@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
+use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 
 use crate::http::context::context_summary_for;
 use crate::http::helpers::{blocking, find_space};
-use crate::http::security::Principal;
+use crate::http::security::{Principal, authenticate};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::watch::FileWatch;
 use crate::storage::payload_hash;
@@ -102,9 +103,11 @@ pub(super) async fn commands_handler(
 }
 
 /// Sends what happens in a space from now on. A client loads everything again when its stream opens.
+/// The stream ends when its login ends, so a signed-out browser gets nothing more.
 pub(super) async fn events_handler(
     State(state): State<AppState>,
     Path(space_id): Path<SpaceId>,
+    headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
     let root: PathBuf = find_space(&state, &space_id)?.root_path.into();
     let rx = state.storage.hub.subscribe(&space_id);
@@ -121,7 +124,8 @@ pub(super) async fn events_handler(
     })
     .await?;
 
-    let events = stream::unfold((rx, files), move |(mut rx, mut files)| {
+    let login = (state, headers);
+    let events = stream::unfold((rx, files, login), move |(mut rx, mut files, login)| {
         let files_changed = EventEnvelope::change(&space_id, "files.changed");
         let watch = watch.clone();
         async move {
@@ -130,10 +134,11 @@ pub(super) async fn events_handler(
                 event = rx.recv() => event.ok()?,
                 () = files.changed() => files_changed,
             };
+            authenticate(&login.0, &login.1).ok()?;
             if event.kind == "projects.changed" {
                 files = tokio::task::spawn_blocking(watch).await.ok()?;
             }
-            Some((Event::default().json_data(event), (rx, files)))
+            Some((Event::default().json_data(event), (rx, files, login)))
         }
     });
     let events = Sse::new(events).keep_alive(

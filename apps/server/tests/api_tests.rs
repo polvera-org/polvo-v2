@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use polvo::auth::sha256_hex;
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
     ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, EventEnvelope, RunState, SendAck,
@@ -281,6 +282,40 @@ async fn stream_ends_when_its_client_falls_behind() {
             data: json!({}),
         });
     }
+    assert_eq!(stream.next(WAIT).await, Ok(None));
+}
+
+#[tokio::test]
+async fn stream_ends_when_its_session_ends() {
+    let h = TestHarness::new(false, 0);
+    let token = "session-token";
+    h.server
+        .storage
+        .create_auth_session(
+            &sha256_hex(token),
+            "owner",
+            chrono::Utc::now() + chrono::Duration::days(1),
+        )
+        .unwrap();
+    let cookie = format!("polvo_session={token}");
+    let mut stream = h
+        .server
+        .open_stream_with(&h.space1, header::COOKIE, &cookie)
+        .await;
+    let event = |cursor| EventEnvelope {
+        v: 1,
+        space_id: h.space1.clone(),
+        cursor,
+        thread_id: h.thread1.clone(),
+        run_id: None,
+        kind: "message.created".into(),
+        data: json!({ "text": "private" }),
+    };
+    h.server.storage.hub.publish(event(1));
+    assert_eq!(stream.next(WAIT).await.unwrap().unwrap().cursor, 1);
+
+    h.server.storage.end_auth_sessions(None).unwrap();
+    h.server.storage.hub.publish(event(2));
     assert_eq!(stream.next(WAIT).await, Ok(None));
 }
 

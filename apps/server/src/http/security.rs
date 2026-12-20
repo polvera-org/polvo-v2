@@ -62,7 +62,7 @@ pub(super) async fn require_login(
     Ok(next.run(req).await)
 }
 
-fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
+pub(super) fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
     if let Some(bearer) = AuthService::extract_bearer(headers) {
         if state.auth.verify_bearer(bearer) {
             return Ok(PRINCIPAL_OWNER.to_string());
