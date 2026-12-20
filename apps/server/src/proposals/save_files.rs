@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use serde_json::json;
 use tracing::warn;
 
-use super::workcopy::{Files, WorkingCopy, copy_file, files_in, join, same_files};
+use super::workcopy::{Files, WorkingCopy, copy_file, files_in, join, path_in_space, same_files};
 use crate::events::EventHub;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
@@ -242,16 +242,8 @@ impl Save<'_> {
         format!("agents/{}/{rel}", self.copy.agent_id)
     }
 
-    /// The place of a file in the space. A link on the way could lead out of it.
     pub(super) fn live_path(&self, rel: &str) -> Result<PathBuf> {
-        let mut path = self.space_root.to_path_buf();
-        for part in rel.split('/') {
-            path.push(part);
-            if path.is_symlink() {
-                bail!("{rel} is behind a link in the space.");
-            }
-        }
-        Ok(path)
+        path_in_space(self.space_root, rel)
     }
 
     fn failed(&mut self, kind: &str, path: &str, err: &anyhow::Error) {

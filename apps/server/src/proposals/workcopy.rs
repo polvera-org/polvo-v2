@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 use uuid::Uuid;
@@ -85,10 +85,14 @@ fn copy_agent_files(copy: &WorkingCopy, space_root: &Path) -> Result<()> {
         if skill.contains('/') || skill.starts_with('.') {
             continue;
         }
-        // The catalog is the owner's, so a skill folder may be a link.
-        if let Ok(dir) = std::fs::canonicalize(space_root.join("skills").join(skill)) {
-            for (rel, file) in files_in(&dir)?.files {
-                files.insert(format!("skills/{skill}/{rel}"), file);
+        match path_in_space(space_root, &format!("skills/{skill}")) {
+            Ok(dir) => {
+                for (rel, file) in files_in(&dir)?.files {
+                    files.insert(format!("skills/{skill}/{rel}"), file);
+                }
+            }
+            Err(err) => {
+                warn!(agent_id = %copy.agent_id, error = %err, "the agent runs without a skill")
             }
         }
     }
@@ -124,6 +128,18 @@ pub fn save_leftover_copies(storage: &Storage, workcopies_dir: &Path) -> Result<
         );
     }
     Ok(())
+}
+
+/// The place of a file in the space. A link on the way could lead out of it.
+pub(super) fn path_in_space(space_root: &Path, rel: &str) -> Result<PathBuf> {
+    let mut path = space_root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        if path.is_symlink() {
+            bail!("{rel} is behind a link in the space.");
+        }
+    }
+    Ok(path)
 }
 
 /// Files by path relative to the folder that was listed. A single file is listed under "".

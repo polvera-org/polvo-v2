@@ -518,6 +518,22 @@ fn links_in_the_working_copy_are_never_followed() {
 }
 
 #[test]
+fn a_skill_behind_a_link_in_the_space_is_not_given_to_the_agent() {
+    let fx = fixture();
+    let outside = fx.tmp.path().join("outside");
+    write(&outside.join("reports/SKILL.md"), "PRIVATE\n");
+    let skills = fx.space.join("skills");
+
+    std::fs::remove_dir_all(skills.join("reports")).unwrap();
+    symlink(outside.join("reports"), skills.join("reports")).unwrap();
+    assert!(!fx.start().self_dir().join("skills").exists());
+
+    std::fs::remove_dir_all(&skills).unwrap();
+    symlink(&outside, &skills).unwrap();
+    assert!(!fx.start().self_dir().join("skills").exists());
+}
+
+#[test]
 fn nothing_is_written_through_a_link_in_the_space() {
     let fx = fixture();
     let outside = fx.tmp.path().join("outside");
