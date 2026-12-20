@@ -99,7 +99,7 @@ git worktree remove ".worktrees/<task>" && git branch -d <task>
 ```
 If it stops on a conflict, or because the project has new commits, fix and commit in the worktree and run it again. Never force, stash or reset. If Git refuses for another reason, such as uncommitted changes, keep the worktree and tell the user."#;
 
-/// `others` are the agents that work in these projects now.
+/// `others` are the agents that work in these projects now. Only they make worktrees useful.
 pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec], others: &[String]) {
     if projects.is_empty() {
         return;
@@ -117,8 +117,8 @@ pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec], other
         for line in others {
             prompt.push_str(&format!("- {line}\n"));
         }
+        prompt.push_str(WORKTREES);
     }
-    prompt.push_str(WORKTREES);
 }
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.

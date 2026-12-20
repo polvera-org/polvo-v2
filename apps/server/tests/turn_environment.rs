@@ -170,14 +170,14 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
             .run_id
     };
     let own = queue("polvo");
-    queue("ada");
     queue("ben");
+    let (runtime, own) = (fx.live_runtime(), request(&fx, own.as_str()));
+    let alone = runtime.prepare_turn(&own).await.unwrap().system_prompt;
+    assert!(!alone.contains("work there now"), "{alone}");
+    assert!(!alone.contains("git worktree"), "{alone}");
+    queue("ada");
 
-    let turn = fx
-        .live_runtime()
-        .prepare_turn(&request(&fx, own.as_str()))
-        .await
-        .unwrap();
+    let turn = runtime.prepare_turn(&own).await.unwrap();
 
     let mounted: Vec<_> = turn.env.mounts.iter().map(|m| &m.guest_path).collect();
     assert!(mounted.contains(&&app), "{mounted:?}");
@@ -187,6 +187,7 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
     for text in [
         format!("- site: {}\n- app: {}\n", site.display(), app.display()),
         "work there now:\n- ada in site, app: Fix the menu\n\n".to_string(),
+        "git worktree add".to_string(),
     ] {
         assert!(prompt.contains(&text), "{text} is not in: {prompt}");
     }
@@ -484,7 +485,23 @@ async fn live_sandbox_runs_the_worktree_commands_of_the_prompt() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "my app").await;
     let folders = json!({ "projects": ["my app"] });
-    send(&fx, "PATCH", "/agents/polvo", folders).await;
+    send(&fx, "PATCH", "/agents/polvo", folders.clone()).await;
+    // The prompt explains worktrees while another agent works in the project.
+    fx.add_agent("ada", "ada");
+    send(&fx, "PATCH", "/agents/ada", folders).await;
+    let thread = fx
+        .storage
+        .create_thread(&fx.space_id, &"ada".into(), "Chat");
+    fx.storage
+        .enqueue_send(
+            &fx.space_id,
+            "owner",
+            &"ada".into(),
+            &thread.unwrap().id,
+            "Fix",
+            "ada",
+        )
+        .unwrap();
     let write = |path: &str, text: &str| std::fs::write(app.join(path), text).unwrap();
     let read = |path: &str| std::fs::read_to_string(app.join(path)).unwrap();
     let git = |args: &[&str]| git_run(&app, args).unwrap();
