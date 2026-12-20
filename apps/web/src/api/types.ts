@@ -303,6 +303,8 @@ export interface ProjectBindingInfo {
   remote_url?: string
   bound: boolean
   kind: string
+  /** The attached folder on this machine; none while unbound. */
+  path?: string
   branch?: string
   missing_hint?: string
 }

@@ -82,6 +82,7 @@ fn resolve_project_bindings(
                 remote_url: py.remote_url.clone(),
                 bound: folder.is_some(),
                 kind: binding.kind.clone(),
+                path: Some(binding.local_path.clone()),
                 branch: folder.map(|folder| current_branch(&folder)),
                 missing_hint: hint,
             });
@@ -98,6 +99,7 @@ fn resolve_project_bindings(
                 remote_url: py.remote_url.clone(),
                 bound: false,
                 kind: "unbound".to_string(),
+                path: None,
                 branch: None,
                 missing_hint: Some(hint),
             });

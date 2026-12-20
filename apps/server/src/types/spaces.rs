@@ -86,6 +86,9 @@ pub struct ProjectBindingInfo {
     pub remote_url: Option<String>,
     pub bound: bool,
     pub kind: String, // "git_repo" | "ordinary_folder" | "subfolder" | "unbound"
+    /// The attached folder on this machine; none while unbound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub missing_hint: Option<String>,
