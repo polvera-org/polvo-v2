@@ -319,13 +319,11 @@ export async function saveSpaceFile(
     const d = data as {
       current_revision: string
       current_text?: string
-      error?: { message?: string }
     }
     return {
       conflict: true,
       current_revision: d.current_revision,
       current_text: d.current_text,
-      message: d.error?.message ?? 'File changed externally',
     }
   }
   if (!response.ok) {

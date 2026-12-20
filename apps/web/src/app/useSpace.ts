@@ -1,106 +1,109 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { mapUnknownError, updateSpace } from '../api'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { chatsFromThreads } from '../domains/chat/chatsFromThreads'
 import type { Selection } from '../domains/credentials/Models'
 import { useAgentStatus } from '../domains/overview/useAgentStatus'
+import { useDraftPaths } from '../domains/files/drafts'
 import {
   createSpaceDoc,
-  listSpaceDocs,
-  loadSkillDocs,
+  keepLoadedDocs,
   mergeDoc,
   readSpaceDoc,
-  retainLoadedDocs,
+  reloadSpaceDocs,
   saveSpaceDoc,
+  withDeletedDrafts,
 } from '../domains/files/spaceFiles'
-import type { Agent, Doc, FileSaveUiResult } from '../shared/model'
-import { rosterFromDetail, rosterFromListed, soulDocsFromAgents } from './spaceRoster'
+import type { Doc, SaveFile } from '../shared/model'
+import { rosterFromDetail, rosterFromListed } from './spaceRoster'
 
 /** The agents, files and chats of one space, as the server has them. */
 export function useSpace(spaceId: string) {
   const backend = useContext(BackendContext)
-  const [roster, setRoster] = useState<Agent[]>([])
+  const { detail, space, refresh } = backend
   const [files, setFiles] = useState<Doc[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [filesError, setFilesError] = useState<string | null>(null)
+  const current = useRef(files)
+  current.current = files
+  // Numbers the reloads, so that a slow one never replaces newer files.
+  const started = useRef(0)
+  const shown = useRef(0)
 
   const reload = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+    const run = ++started.current
     try {
-      if (backend.detail?.id === spaceId) setRoster(rosterFromDetail(backend.detail))
-      else if (backend.space?.id === spaceId) setRoster(rosterFromListed(backend.space))
-      if (backend.gitSpace || backend.detail) {
-        const loaded = await loadSkillDocs(spaceId, await listSpaceDocs(spaceId))
-        setFiles((prev) => retainLoadedDocs(prev, loaded))
-      } else {
-        setFiles([])
-      }
+      const next = await reloadSpaceDocs(spaceId, () => current.current)
+      if (run < shown.current) return
+      shown.current = run
+      setFiles((prev) => keepLoadedDocs(prev, next))
+      setFilesError(null)
     } catch (err) {
-      setError(mapUnknownError(err).message)
-      setRoster([])
-      setFiles([])
-    } finally {
-      setLoading(false)
+      if (run > shown.current) setFilesError(mapUnknownError(err).message)
     }
-  }, [backend.detail, backend.gitSpace, backend.space, spaceId])
+  }, [spaceId])
 
   useEffect(() => {
     void reload()
-  }, [reload])
+  }, [reload, detail])
 
-  const agents = useAgentStatus(roster, spaceId)
-  const chats = useMemo(
-    () => chatsFromThreads(spaceId, backend.space?.threads ?? [], agents),
-    [agents, backend.space, spaceId],
+  /** Shows what a write left on disk. Reloads that started before it are out of date. */
+  const wrote = useCallback(
+    (change: (docs: Doc[]) => Doc[]) => {
+      shown.current = ++started.current
+      setFiles(change)
+      void reload()
+    },
+    [reload],
   )
-  const docs = useMemo(() => {
-    const souls = soulDocsFromAgents(roster)
-    const listed = files.filter((f) => !souls.some((s) => s.path === f.path && !f.loaded))
-    return [...listed, ...souls.filter((s) => !listed.some((d) => d.path === s.path))]
-  }, [files, roster])
 
-  const refresh = useCallback(async () => {
-    await backend.refresh()
-    await reload()
-  }, [backend.refresh, reload])
+  const roster = useMemo(() => {
+    if (detail?.id === spaceId) return rosterFromDetail(detail)
+    return space?.id === spaceId ? rosterFromListed(space) : []
+  }, [detail, space, spaceId])
+  const agents = useAgentStatus(roster, spaceId)
+  const chats = useMemo(() => chatsFromThreads(spaceId, space?.threads ?? [], agents), [agents, space, spaceId])
+  const draftPaths = useDraftPaths()
+  const docs = useMemo(() => withDeletedDrafts(files, draftPaths), [files, draftPaths])
 
-  const reloadFile = useCallback(
+  const loadFile = useCallback(
     async (path: string) => {
       try {
         const next = await readSpaceDoc(spaceId, path)
         setFiles((prev) => mergeDoc(prev, next))
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not read file')
+      } catch {
+        // The file may be gone. The list says so.
+        await reload()
       }
     },
-    [spaceId],
+    [reload, spaceId],
   )
-  const loadFile = useCallback(
-    async (path: string) => {
-      const existing = docs.find((d) => d.path === path)
-      if (!existing?.loaded || !existing.revision) await reloadFile(path)
-    },
-    [docs, reloadFile],
-  )
-  const save = useCallback(
-    async (path: string, text: string): Promise<FileSaveUiResult> => {
-      const result = await saveSpaceDoc(spaceId, path, text, docs.find((d) => d.path === path)?.revision)
-      if (result.ok) {
-        setFiles((prev) => mergeDoc(prev, { path, text, revision: result.revision, loaded: true }))
-        if (path.endsWith('/SOUL.md')) await backend.refresh()
-      }
+  const save = useCallback<SaveFile>(
+    async (path, text, revision) => {
+      const result = await saveSpaceDoc(spaceId, path, text, revision)
+      const { conflict } = result.ok ? {} : result
+      if (result.ok) wrote((docs) => mergeDoc(docs, { path, text, revision: result.revision, loaded: true }))
+      else if (conflict?.current_revision)
+        wrote((docs) =>
+          mergeDoc(docs, {
+            path,
+            text: conflict.current_text ?? '',
+            revision: conflict.current_revision,
+            loaded: true,
+          }),
+        )
+      else if (conflict) wrote((docs) => docs.filter((doc) => doc.path !== path))
+      if (result.ok && path.endsWith('/SOUL.md')) void refresh()
       return result
     },
-    [backend.refresh, docs, spaceId],
+    [refresh, spaceId, wrote],
   )
   const createFile = useCallback(
     async (path: string, text = '') => {
       const doc = await createSpaceDoc(spaceId, path, text)
-      setFiles((prev) => mergeDoc(prev, doc))
+      wrote((docs) => mergeDoc(docs, doc))
       return doc
     },
-    [spaceId],
+    [spaceId, wrote],
   )
   const setDefaultModel = useCallback(
     async (next: Selection) => {
@@ -112,16 +115,13 @@ export function useSpace(spaceId: string) {
 
   return {
     agents,
-    files,
-    setFiles,
     docs,
     chats,
-    loading,
-    error: error ?? backend.detailError?.message ?? null,
-    defaultModel: backend.detail?.default_model || 'subq-savant-latest',
+    filesError,
+    error: backend.detailError?.message ?? null,
+    defaultModel: detail?.default_model || 'subq-savant-latest',
     setDefaultModel,
     loadFile,
-    reloadFile,
     save,
     createFile,
     refresh,

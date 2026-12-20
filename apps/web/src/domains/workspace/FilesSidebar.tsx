@@ -14,12 +14,14 @@ import { Button } from '../../ui/Button'
 
 export function FilesSidebar({
   docs,
+  error,
   open,
   focus,
   close,
   create,
 }: {
   docs: Doc[]
+  error: string | null
   open: Open
   focus: Item | null
   close: () => void
@@ -44,6 +46,11 @@ export function FilesSidebar({
         </RailButton>
       </div>
       {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
+      {error && (
+        <p className="pv-error" role="alert">
+          Could not reload the files. {error}
+        </p>
+      )}
       <div className="side-scroll">{tree}</div>
       {history && liveSpaceId && <HistoryBody spaceId={liveSpaceId} />}
       <Button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>

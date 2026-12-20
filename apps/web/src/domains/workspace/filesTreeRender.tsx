@@ -73,7 +73,7 @@ export function renderFilesTree({
               <span style={{ width: 12 }} />
             )}
             <Icon size={17} weight={folder ? 'duotone' : 'regular'} className={folder ? 'folder-icon' : ''} />
-            <span>{depth === 0 ? labels[name] || name : name}</span>
+            <span>{name === '.worktrees' ? 'Parallel tasks' : (depth === 0 && labels[name]) || name}</span>
           </Button>
         </div>
         {folder && opened && renderFilesTree({ prefix: path + '/', depth: depth + 1, paths, expanded, setExpanded, focus, open })}

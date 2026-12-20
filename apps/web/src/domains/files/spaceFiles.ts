@@ -9,14 +9,7 @@ import type { Doc, FileSaveUiResult } from '../../shared/model'
 import { fileEntryUiPath, uiPathToApi } from './spaceFilePaths'
 
 export function docsFromEntries(entries: FileEntry[]): Doc[] {
-  return entries
-    .filter((e) => !e.is_dir)
-    .map((e) => ({
-      path: fileEntryUiPath(e),
-      text: '',
-      revision: e.revision,
-      loaded: false,
-    }))
+  return entries.map((e) => ({ path: fileEntryUiPath(e), text: '', loaded: false }))
 }
 
 export async function listSpaceDocs(spaceId: string): Promise<Doc[]> {
@@ -40,7 +33,7 @@ export async function saveSpaceDoc(
   spaceId: string,
   uiPath: string,
   text: string,
-  expectedRevision?: string,
+  expectedRevision: string,
 ): Promise<FileSaveUiResult> {
   const ref = uiPathToApi(uiPath)
   if (!ref) return { ok: false, error: 'Unsupported file path' }
@@ -52,11 +45,10 @@ export async function saveSpaceDoc(
         conflict: {
           current_revision: outcome.current_revision,
           current_text: outcome.current_text,
-          message: outcome.message,
         },
       }
     }
-    return { ok: true, revision: outcome.revision, text }
+    return { ok: true, revision: outcome.revision }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Save failed' }
   }
@@ -69,25 +61,41 @@ export async function createSpaceDoc(spaceId: string, uiPath: string, text: stri
   return { path: uiPath, text, revision: saved.revision, loaded: true }
 }
 
-export async function loadSkillDocs(spaceId: string, docs: Doc[]): Promise<Doc[]> {
-  const pending = docs.filter((doc) => /^skills\/[^/]+\/SKILL\.md$/.test(doc.path) && !doc.loaded)
-  const loaded = await Promise.all(
-    pending.map((doc) => readSpaceDoc(spaceId, doc.path).catch(() => doc)),
+/** Lists the files, and reads again the open ones and the skills. `previous` gives the known files. */
+export async function reloadSpaceDocs(spaceId: string, previous: () => Doc[]): Promise<Doc[]> {
+  const listed = await listSpaceDocs(spaceId)
+  const loaded = loadedByPath(previous())
+  return Promise.all(
+    listed.map(async (doc) => {
+      const current = loaded.get(doc.path)
+      if (!current && !/^skills\/[^/]+\/SKILL\.md$/.test(doc.path)) return doc
+      const next = await readSpaceDoc(spaceId, doc.path).catch(() => current ?? doc)
+      return current && current.revision === next.revision ? current : next
+    }),
   )
-  return loaded.reduce(mergeDoc, docs)
+}
+
+/** The reloaded list, with the text of files that were opened while it loaded. */
+export function keepLoadedDocs(previous: Doc[], reloaded: Doc[]): Doc[] {
+  const loaded = loadedByPath(previous)
+  return reloaded.map((doc) => (doc.loaded ? doc : (loaded.get(doc.path) ?? doc)))
+}
+
+const loadedByPath = (docs: Doc[]) => new Map(docs.filter((d) => d.loaded).map((d) => [d.path, d]))
+
+/** Adds the deleted files that still have a draft. They have no revision. */
+export function withDeletedDrafts(docs: Doc[], draftPaths: string[]): Doc[] {
+  // Without a list, nobody knows what was deleted.
+  if (!docs.length) return docs
+  const deleted = draftPaths.filter((path) => !docs.some((doc) => doc.path === path))
+  if (!deleted.length) return docs
+  return [...docs, ...deleted.map((path) => ({ path, text: '', revision: '', loaded: true }))].sort((a, b) =>
+    a.path < b.path ? -1 : 1,
+  )
 }
 
 export function mergeDoc(docs: Doc[], next: Doc): Doc[] {
   return docs.some((d) => d.path === next.path)
-    ? docs.map((d) => (d.path === next.path ? { ...d, ...next } : d))
+    ? docs.map((d) => (d.path === next.path ? next : d))
     : [...docs, next]
-}
-
-export function retainLoadedDocs(previous: Doc[], listed: Doc[]): Doc[] {
-  return listed.map((entry) => {
-    const current = previous.find((doc) => doc.path === entry.path)
-    if (!current?.loaded) return entry
-    if (current.revision && entry.revision && current.revision !== entry.revision) return entry
-    return { ...entry, text: current.text, loaded: true, revision: current.revision ?? entry.revision }
-  })
 }

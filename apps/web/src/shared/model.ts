@@ -22,13 +22,10 @@ export type Agent = {
 }
 export type Doc = { path: string; text: string; revision?: string; loaded?: boolean }
 export type FileSaveUiResult =
-  | { ok: true; revision?: string; text?: string }
-  | {
-      ok: false
-      conflict?: { current_revision: string; current_text?: string; message: string }
-      error?: string
-    }
-export type SaveFile = (path: string, text: string) => void | Promise<void | FileSaveUiResult>
+  | { ok: true; revision: string }
+  | { ok: false; conflict?: { current_revision: string; current_text?: string }; error?: string }
+/** Saves over `revision`, which is empty for a new file. The server refuses any other revision. */
+export type SaveFile = (path: string, text: string, revision: string) => Promise<FileSaveUiResult>
 export type Space = { id: string; name: string }
 export type Membership = Space & { assigned: boolean; main: boolean }
 export type Chat = { agent: string; thread: string; title: string; updated: number }

@@ -1,0 +1,54 @@
+import { useContext, useMemo, useSyncExternalStore } from 'react'
+import { SpacePrefix } from '../../shared/model'
+
+/** Unsaved text of a file, and the revision it started from. The revision is empty for a new file. */
+export type Draft = { text: string; revision: string }
+
+const textKey = 'polvo:file-draft:'
+const baseKey = 'polvo:file-draft-base:'
+const watchers = new Set<() => void>()
+
+function subscribe(watcher: () => void) {
+  watchers.add(watcher)
+  return () => void watchers.delete(watcher)
+}
+
+const read = (key: string) => sessionStorage.getItem(key)
+
+/** Drafts live in the session storage, so they survive a reload and every pane shows the same one. */
+export function readDraft(space: string, path: string): Draft | null {
+  const text = read(space + textKey + path)
+  return text === null ? null : { text, revision: read(space + baseKey + path) ?? '' }
+}
+
+/** Keeps a draft, or forgets it with `null`. */
+export function setDraft(space: string, path: string, draft: Draft | null) {
+  if (draft) {
+    sessionStorage.setItem(space + baseKey + path, draft.revision)
+    sessionStorage.setItem(space + textKey + path, draft.text)
+  } else {
+    sessionStorage.removeItem(space + textKey + path)
+    sessionStorage.removeItem(space + baseKey + path)
+  }
+  watchers.forEach((watcher) => watcher())
+}
+
+export function useDraft(path: string): Draft | null {
+  const space = useContext(SpacePrefix)
+  const text = useSyncExternalStore(subscribe, () => read(space + textKey + path))
+  const revision = useSyncExternalStore(subscribe, () => read(space + baseKey + path)) ?? ''
+  return text === null ? null : { text, revision }
+}
+
+/** The files that have a draft. It changes only when a draft appears or goes. */
+export function useDraftPaths(): string[] {
+  const prefix = useContext(SpacePrefix) + textKey
+  const paths = useSyncExternalStore(subscribe, () =>
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+      .sort()
+      .join('\n'),
+  )
+  return useMemo(() => paths.split('\n').filter(Boolean), [paths])
+}

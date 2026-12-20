@@ -17,7 +17,6 @@ export type ContentProps = {
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   loadFile: (path: string) => Promise<void>
-  reloadFile: (path: string) => Promise<void>
   createFile: (path: string, text?: string) => Promise<unknown>
 }
 
@@ -31,7 +30,7 @@ export function Content(props: ContentProps) {
         {header()}
         <div className="pv-content-empty">
           <FileTextIcon size={24} />
-          <strong>File not found</strong>
+          <strong>{docs.length ? 'File not found' : 'Loading file…'}</strong>
           <span>{item.id}</span>
         </div>
       </section>

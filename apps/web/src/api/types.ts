@@ -383,9 +383,6 @@ export interface FileEntry {
   root: string
   path: string
   full_path: string
-  is_dir: boolean
-  size_bytes: number
-  revision?: string
 }
 
 export interface FileListResponse {
@@ -419,7 +416,6 @@ export interface RevisionConflictResult {
   conflict: true
   current_revision: string
   current_text?: string
-  message: string
 }
 
 export type SaveFileOutcome =

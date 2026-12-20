@@ -173,4 +173,4 @@ Cancelling a run stops the current attempt. Durable file edits already written t
 
 To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Git account in Settings → Space. Later turns do not get it. A running turn keeps its variables until it ends, so also revoke a leaked secret at the provider.
 
-If a file save hits a revision conflict, Polvo keeps the current disk text and asks you to reload or overwrite. Unsaved editor drafts remain until you discard them.
+A file draft keeps the revision it started from. If the file changed or was deleted since, Polvo refuses the save. Choose **Save mine** to overwrite, or take the version on disk. Drafts stay in the browser tab until you save or discard them, also if the file is gone.

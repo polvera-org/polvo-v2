@@ -2,7 +2,13 @@ import { parse, stringify } from 'yaml'
 import type { Resource } from '../../shared/Preferences'
 import type { Doc } from '../../shared/model'
 
-export type Skill = Resource & { body: string; meta: Record<string, unknown>; supporting?: Doc[] }
+export type Skill = Resource & {
+  body: string
+  meta: Record<string, unknown>
+  /** The revision it was read at. A new skill has none. */
+  revision?: string
+  supporting?: Doc[]
+}
 export function skillSlug(name: string) {
   return name
     .trim()
@@ -32,6 +38,7 @@ export function skillFromFile(doc: Doc): Skill {
             ?.slice(0, 160) ?? ''),
     body,
     meta,
+    revision: doc.revision,
   }
 }
 export function skillText(skill: Skill) {
