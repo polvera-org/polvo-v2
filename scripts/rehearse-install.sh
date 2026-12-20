@@ -23,16 +23,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_pair_code() {
+PASSWORD="rehearsal password"
+
+wait_for_start() {
   local deadline=$((SECONDS + 20))
   while (( SECONDS < deadline )); do
-    if grep -q "Pairing code" "$LOG" 2>/dev/null; then
-      awk -F': ' '/Pairing code/ { print $2; exit }' "$LOG"
+    if grep -q "Data directory" "$LOG" 2>/dev/null; then
       return 0
     fi
     sleep 0.1
   done
-  echo "Timed out waiting for pairing code" >&2
+  echo "Timed out waiting for the server" >&2
   cat "$LOG" >&2 || true
   return 1
 }
@@ -41,7 +42,7 @@ start_server() {
   : > "$LOG"
   "$PREFIX/bin/polvo" --runtime scripted --port "$PORT" --data-dir "$DATA_DIR" --no-open >"$LOG" 2>&1 &
   PID=$!
-  PAIR_CODE="$(wait_for_pair_code)"
+  wait_for_start
 }
 
 stop_server() {
@@ -52,12 +53,24 @@ stop_server() {
   PID=""
 }
 
-pair() {
+# The first sign-in: the pairing code from the log and a new password.
+set_up_password() {
+  local code
+  code="$(awk -F': ' '/^Pairing code/ { print $2; exit }' "$LOG")"
+  test -n "$code"
   curl -fsS -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
     -H "Origin: http://127.0.0.1:${PORT}" \
     -H "Content-Type: application/json" \
-    -d "{\"code\":\"${PAIR_CODE}\"}" \
-    "http://127.0.0.1:${PORT}/api/v1/auth/pair" >/dev/null
+    -d "{\"code\":\"${code}\",\"password\":\"${PASSWORD}\"}" \
+    "http://127.0.0.1:${PORT}/api/v1/auth/setup" >/dev/null
+}
+
+sign_in() {
+  curl -fsS -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
+    -H "Origin: http://127.0.0.1:${PORT}" \
+    -H "Content-Type: application/json" \
+    -d "{\"password\":\"${PASSWORD}\"}" \
+    "http://127.0.0.1:${PORT}/api/v1/auth/sign-in" >/dev/null
 }
 
 echo "==> Packaging host release"
@@ -80,7 +93,7 @@ cd "$WORKDIR"
 start_server
 HTML="$(curl -fsS "http://127.0.0.1:${PORT}/")"
 echo "$HTML" | grep -qi 'id="root"'
-pair
+set_up_password
 curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:${PORT}/api/v1/health" | grep -q '"runtime_mode":"scripted"'
 curl -fsS -b "$COOKIE_JAR" \
   -H "Origin: http://127.0.0.1:${PORT}" \
@@ -94,10 +107,16 @@ curl -fsS -b "$COOKIE_JAR" \
   -d "{\"local_path\":\"${PROJECT_DIR}\"}" \
   "http://127.0.0.1:${PORT}/api/v1/spaces/${SPACE_ID}/projects" >/dev/null
 
-echo "==> Restart and reconnect"
+echo "==> Restart: the browser stays signed in, and prints no pairing code"
 stop_server
 start_server
-pair
+if grep -q "Pairing code" "$LOG"; then
+  echo "FAIL: a pairing code after the password was set" >&2
+  exit 1
+fi
+curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:${PORT}/api/v1/spaces" | grep -q "$SPACE_ID"
+rm -f "$COOKIE_JAR"
+sign_in
 curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:${PORT}/api/v1/spaces" | grep -q "$SPACE_ID"
 stop_server
 
@@ -109,4 +128,4 @@ test -f "$SPACE_DIR/space.yaml" || test -d "$SPACE_DIR/.git"
 test -f "$PROJECT_DIR/README.md"
 test -d "$DATA_DIR"
 
-echo "PASS: install, first start, restart, reconnect, and uninstall rehearsal"
+echo "PASS: install, first start, restart, sign-in, and uninstall rehearsal"

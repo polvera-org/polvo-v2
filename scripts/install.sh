@@ -68,7 +68,7 @@ fi
 
 if [[ "${POLVO_INSTALL_SERVICE:-}" == "1" ]] || ask_yes_no "$service_prompt" "n"; then
   install_autostart_service "$BIN_DIR/polvo"
-  echo "Open http://127.0.0.1:4141 and enter the pairing code from the service logs if this is a first run."
+  echo "Open ${POLVO_PUBLIC_URL:-http://127.0.0.1:4141}. On the first run, enter the pairing code from the service logs and choose a password."
 else
   echo "Start Polvo by typing: polvo"
 fi
