@@ -195,15 +195,3 @@ fn write_files(
     }
     Ok(())
 }
-
-pub fn apply_error_message(err: &ApplyError) -> String {
-    match err {
-        ApplyError::NotFound => "proposal not found".to_string(),
-        ApplyError::StaleBase { path, .. } => {
-            format!("stale base for {path}; compare or regenerate, owner edits were preserved")
-        }
-        ApplyError::InvalidSchema(m) => m.clone(),
-        ApplyError::NotPending(s) => format!("proposal is {}", s.as_str()),
-        ApplyError::Other(e) => e.to_string(),
-    }
-}

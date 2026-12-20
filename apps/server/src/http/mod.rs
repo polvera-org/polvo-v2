@@ -1,6 +1,7 @@
 pub mod agents;
 mod context;
 pub mod credentials;
+mod error;
 pub mod files;
 mod health;
 mod helpers;
@@ -33,7 +34,7 @@ use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::wiki::WikiIndexManager;
 
-pub(crate) use security::{authenticate, error_response};
+pub use error::{ApiError, ApiResult};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -86,7 +87,6 @@ fn is_dir_writable(dir: &Path) -> bool {
 
 pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
-        .route("/api/v1/auth/pair", post(security::pair_handler))
         .route("/api/v1/health", get(health::health_handler))
         .route(
             "/api/v1/spaces",
@@ -211,7 +211,13 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
-            security::api_security_middleware,
+            security::require_login,
+        ))
+        // Pairing is how a browser logs in, so it comes after the login check.
+        .route("/api/v1/auth/pair", post(security::pair_handler))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::check_request_source,
         ));
 
     api_router

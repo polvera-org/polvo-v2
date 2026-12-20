@@ -1,12 +1,11 @@
 use axum::Json;
-use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::extract::{Path, State};
 use serde::Deserialize;
+use serde_json::{Value, json};
 
-use crate::http::{AppState, authenticate, error_response};
+use crate::http::{ApiError, ApiResult, AppState};
 use crate::oauth::StartOAuthRequest;
-use crate::types::{API_VERSION, ApiErrorEnvelope, RetryPolicy};
+use crate::types::API_VERSION;
 
 #[derive(Debug, Deserialize)]
 pub struct SubmitOAuthCodeRequest {
@@ -15,75 +14,37 @@ pub struct SubmitOAuthCodeRequest {
 
 pub async fn start_oauth_handler(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    uri: Uri,
     Json(req): Json<StartOAuthRequest>,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    match state
+) -> ApiResult<Value> {
+    let session = state
         .oauth
         .start(req, state.storage.clone(), state.secrets.clone())
         .await
-    {
-        Ok(session) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "v": API_VERSION, "session": session })),
-        )
-            .into_response(),
-        Err(e) => error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new(
-                "oauth_start_failed",
-                e.to_string(),
-                RetryPolicy::AfterChange,
-            ),
-        ),
-    }
+        .map_err(|e| ApiError::fixable("oauth_start_failed", e))?;
+    Ok(Json(json!({ "v": API_VERSION, "session": session })))
 }
 
 pub async fn oauth_status_handler(
     State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
-        return resp;
-    }
-    match state.oauth.status(&id).await {
-        Some(session) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "v": API_VERSION, "session": session })),
-        )
-            .into_response(),
-        None => error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "OAuth session not found", RetryPolicy::Never),
-        ),
-    }
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
+    let session = state
+        .oauth
+        .status(&id)
+        .await
+        .ok_or_else(|| ApiError::not_found("not_found", "OAuth session not found"))?;
+    Ok(Json(json!({ "v": API_VERSION, "session": session })))
 }
 
 pub async fn submit_oauth_code_handler(
     State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    headers: HeaderMap,
-    uri: Uri,
+    Path(id): Path<String>,
     Json(req): Json<SubmitOAuthCodeRequest>,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    match state.oauth.submit_code(&id, &req.code).await {
-        Ok(session) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "v": API_VERSION, "session": session })),
-        )
-            .into_response(),
-        Err(e) => error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new("oauth_code_failed", e.to_string(), RetryPolicy::AfterChange),
-        ),
-    }
+) -> ApiResult<Value> {
+    let session = state
+        .oauth
+        .submit_code(&id, &req.code)
+        .await
+        .map_err(|e| ApiError::fixable("oauth_code_failed", e))?;
+    Ok(Json(json!({ "v": API_VERSION, "session": session })))
 }

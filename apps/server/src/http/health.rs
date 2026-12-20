@@ -1,20 +1,10 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
 
-use crate::http::{AppState, authenticate};
+use crate::http::AppState;
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
 
-pub(crate) async fn health_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
-        return resp;
-    }
-
+pub(super) async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
     let data_dir = if state.data_dir_writable {
         Prerequisite {
             status: PrereqStatus::Ok,
@@ -35,7 +25,7 @@ pub(crate) async fn health_handler(
     let (docker, template, crabd, provider_key) =
         probe_runtime_prerequisites(&state.runtime_mode, has_db_provider);
 
-    let resp = HealthResponse {
+    Json(HealthResponse {
         v: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
         runtime_mode: state.runtime_mode.clone(),
@@ -46,8 +36,7 @@ pub(crate) async fn health_handler(
             provider_key,
             data_dir,
         },
-    };
-    (StatusCode::OK, Json(resp)).into_response()
+    })
 }
 
 fn probe_runtime_prerequisites(

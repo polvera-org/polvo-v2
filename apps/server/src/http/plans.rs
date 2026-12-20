@@ -1,17 +1,15 @@
 use axum::Json;
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
-use crate::http::helpers::load_space_root;
-use crate::http::{AppState, authenticate, error_response};
+use crate::http::helpers::Space;
+use crate::http::{ApiError, ApiResult, AppState};
 use crate::plans::{
     cancel_plan_run, default_dispatcher, dispatch_plan, retry_plan_node, revise_plan,
 };
 use crate::types::{
-    API_VERSION, ApiErrorEnvelope, DispatchPlanRequest, PlanRunListResponse, RetryPlanNodeRequest,
-    RetryPolicy, RevisePlanRequest,
+    API_VERSION, DispatchPlanRequest, PlanRunListResponse, PlanRunSnapshot, RetryPlanNodeRequest,
+    RevisePlanRequest,
 };
 
 const PLAN_LIST_LIMIT: usize = 40;
@@ -24,273 +22,125 @@ pub struct PlanListQuery {
 
 pub async fn dispatch_plan_handler(
     State(state): State<AppState>,
-    AxumPath(space_id): AxumPath<String>,
-    headers: HeaderMap,
-    uri: Uri,
+    space: Space,
     Json(req): Json<DispatchPlanRequest>,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    let root = match load_space_root(&state, &space_id) {
-        Ok(r) => r,
-        Err(resp) => return resp,
+) -> ApiResult<PlanRunSnapshot> {
+    let dispatcher = match &req.dispatcher_agent_id {
+        Some(id) if !id.trim().is_empty() => id.clone(),
+        _ => main_agent(&space)?,
     };
-    let dispatcher = match req
-        .dispatcher_agent_id
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-    {
-        Some(id) => id,
-        None => match default_dispatcher(&root, &space_id) {
-            Ok(id) => id,
-            Err(e) => {
-                return error_response(
-                    StatusCode::BAD_REQUEST,
-                    ApiErrorEnvelope::new("invalid_space", e.to_string(), RetryPolicy::AfterChange),
-                );
-            }
-        },
-    };
-    match dispatch_plan(&state.turns, &space_id, &root, &dispatcher, &req) {
-        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
-        Err(e) => error_response(
-            StatusCode::BAD_REQUEST,
-            ApiErrorEnvelope::new("invalid_plan", e.to_string(), RetryPolicy::Never),
-        ),
-    }
+    let snapshot = dispatch_plan(&state.turns, &space.id, &space.root, &dispatcher, &req)
+        .map_err(|e| ApiError::invalid("invalid_plan", e))?;
+    Ok(Json(snapshot))
 }
 
 pub async fn list_plan_runs_handler(
     State(state): State<AppState>,
-    AxumPath(space_id): AxumPath<String>,
+    space: Space,
     Query(query): Query<PlanListQuery>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
-        return resp;
+) -> ApiResult<PlanRunListResponse> {
+    let mut runs = state
+        .storage
+        .list_plan_runs(&space.id)
+        .map_err(|_| ApiError::internal("Failed to list plan runs"))?;
+    let wanted = |filter: Option<String>| {
+        filter
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(path) = wanted(query.source_path) {
+        runs.retain(|run| run.source_path.as_ref() == Some(&path));
     }
-    if let Err(resp) = load_space_root(&state, &space_id) {
-        return resp;
+    if let Some(thread_id) = wanted(query.parent_thread_id) {
+        runs.retain(|run| run.parent_thread_id.as_ref() == Some(&thread_id));
     }
-    match state.storage.list_plan_runs(&space_id) {
-        Ok(mut runs) => {
-            if let Some(path) = query
-                .source_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                runs.retain(|run| run.source_path.as_deref() == Some(path));
-            }
-            if let Some(thread_id) = query
-                .parent_thread_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                runs.retain(|run| run.parent_thread_id.as_deref() == Some(thread_id));
-            }
-            runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-            runs.truncate(PLAN_LIST_LIMIT);
-            (
-                StatusCode::OK,
-                Json(PlanRunListResponse {
-                    v: API_VERSION,
-                    space_id,
-                    runs,
-                }),
-            )
-                .into_response()
-        }
-        Err(_) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new(
-                "internal_error",
-                "Failed to list plan runs",
-                RetryPolicy::Safe,
-            ),
-        ),
-    }
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    runs.truncate(PLAN_LIST_LIMIT);
+    Ok(Json(PlanRunListResponse {
+        v: API_VERSION,
+        space_id: space.id,
+        runs,
+    }))
 }
 
 pub async fn get_plan_run_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, plan_run_id)): AxumPath<(String, String)>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, false).await {
-        return resp;
-    }
-    match state.storage.get_plan_run(&space_id, &plan_run_id) {
-        Ok(Some(snapshot)) => (StatusCode::OK, Json(snapshot)).into_response(),
-        Ok(None) => error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new(
-                "plan_run_not_found",
-                "Plan run not found",
-                RetryPolicy::Never,
-            ),
-        ),
-        Err(_) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new(
-                "internal_error",
-                "Failed to load plan run",
-                RetryPolicy::Safe,
-            ),
-        ),
-    }
+    Path((space_id, plan_run_id)): Path<(String, String)>,
+) -> ApiResult<PlanRunSnapshot> {
+    load_plan_run(&state, &space_id, &plan_run_id).map(Json)
 }
 
 pub async fn cancel_plan_run_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, plan_run_id)): AxumPath<(String, String)>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    if let Err(resp) = load_space_root(&state, &space_id) {
-        return resp;
-    }
-    match state.storage.get_plan_run(&space_id, &plan_run_id) {
-        Ok(None) => {
-            return error_response(
-                StatusCode::NOT_FOUND,
-                ApiErrorEnvelope::new(
-                    "plan_run_not_found",
-                    "Plan run not found",
-                    RetryPolicy::Never,
-                ),
-            );
-        }
-        Err(_) => {
-            return error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                ApiErrorEnvelope::new(
-                    "internal_error",
-                    "Failed to load plan run",
-                    RetryPolicy::Safe,
-                ),
-            );
-        }
-        Ok(Some(_)) => {}
-    }
-    match cancel_plan_run(&state.turns, &space_id, &plan_run_id).await {
-        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
-        Err(_) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new(
-                "internal_error",
-                "Failed to cancel plan run",
-                RetryPolicy::Safe,
-            ),
-        ),
-    }
+    space: Space,
+    Path((_, plan_run_id)): Path<(String, String)>,
+) -> ApiResult<PlanRunSnapshot> {
+    load_plan_run(&state, &space.id, &plan_run_id)?;
+    let snapshot = cancel_plan_run(&state.turns, &space.id, &plan_run_id)
+        .await
+        .map_err(|_| ApiError::internal("Failed to cancel plan run"))?;
+    Ok(Json(snapshot))
 }
 
 pub async fn retry_plan_node_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, plan_run_id, node_id)): AxumPath<(String, String, String)>,
-    headers: HeaderMap,
-    uri: Uri,
+    space: Space,
+    Path((_, plan_run_id, node_id)): Path<(String, String, String)>,
     body: Option<Json<RetryPlanNodeRequest>>,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    if let Err(resp) = load_space_root(&state, &space_id) {
-        return resp;
-    }
+) -> ApiResult<PlanRunSnapshot> {
     let graph_revision = body.and_then(|Json(req)| req.graph_revision);
-    match retry_plan_node(
+    let snapshot = retry_plan_node(
         &state.turns,
-        &space_id,
+        &space.id,
         &plan_run_id,
         &node_id,
         graph_revision,
-    ) {
-        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
-        Err(e) => map_retry_error(e),
-    }
+    )
+    .map_err(|e| plan_change_error("invalid_retry", e))?;
+    Ok(Json(snapshot))
 }
 
 pub async fn revise_plan_handler(
     State(state): State<AppState>,
-    AxumPath((space_id, plan_run_id)): AxumPath<(String, String)>,
-    headers: HeaderMap,
-    uri: Uri,
+    space: Space,
+    Path((_, plan_run_id)): Path<(String, String)>,
     Json(req): Json<RevisePlanRequest>,
-) -> Response {
-    if let Err(resp) = authenticate(&state, &headers, &uri, true).await {
-        return resp;
-    }
-    let root = match load_space_root(&state, &space_id) {
-        Ok(r) => r,
-        Err(resp) => return resp,
-    };
-    let dispatcher = match default_dispatcher(&root, &space_id) {
-        Ok(id) => id,
-        Err(e) => {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                ApiErrorEnvelope::new("invalid_space", e.to_string(), RetryPolicy::AfterChange),
-            );
-        }
-    };
-    match revise_plan(
+) -> ApiResult<PlanRunSnapshot> {
+    let snapshot = revise_plan(
         &state.turns,
-        &space_id,
-        &root,
-        &dispatcher,
+        &space.id,
+        &space.root,
+        &main_agent(&space)?,
         &plan_run_id,
         &req,
-    ) {
-        Ok(snapshot) => (StatusCode::OK, Json(snapshot)).into_response(),
-        Err(e) => map_revise_error(e),
-    }
+    )
+    .map_err(|e| plan_change_error("invalid_revise", e))?;
+    Ok(Json(snapshot))
 }
 
-fn map_revise_error(err: anyhow::Error) -> Response {
-    let message = err.to_string();
-    if message.contains("not found") {
-        return error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("plan_run_not_found", message, RetryPolicy::Never),
-        );
-    }
-    if message.contains("stale graph revision") {
-        return error_response(
-            StatusCode::CONFLICT,
-            ApiErrorEnvelope::new("stale_graph_revision", message, RetryPolicy::AfterChange),
-        );
-    }
-    error_response(
-        StatusCode::BAD_REQUEST,
-        ApiErrorEnvelope::new("invalid_revise", message, RetryPolicy::Never),
-    )
+fn main_agent(space: &Space) -> Result<String, ApiError> {
+    default_dispatcher(&space.root, &space.id).map_err(|e| ApiError::fixable("invalid_space", e))
 }
 
-fn map_retry_error(err: anyhow::Error) -> Response {
+fn load_plan_run(
+    state: &AppState,
+    space_id: &str,
+    plan_run_id: &str,
+) -> Result<PlanRunSnapshot, ApiError> {
+    state
+        .storage
+        .get_plan_run(space_id, plan_run_id)
+        .map_err(|_| ApiError::internal("Failed to load plan run"))?
+        .ok_or_else(|| ApiError::not_found("plan_run_not_found", "Plan run not found"))
+}
+
+fn plan_change_error(code: &str, err: anyhow::Error) -> ApiError {
     let message = err.to_string();
     if message.contains("not found") {
-        return error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("plan_run_not_found", message, RetryPolicy::Never),
-        );
+        ApiError::not_found("plan_run_not_found", message)
+    } else if message.contains("stale graph revision") {
+        ApiError::conflict("stale_graph_revision", message)
+    } else {
+        ApiError::invalid(code, message)
     }
-    if message.contains("stale graph revision") {
-        return error_response(
-            StatusCode::CONFLICT,
-            ApiErrorEnvelope::new("stale_graph_revision", message, RetryPolicy::AfterChange),
-        );
-    }
-    error_response(
-        StatusCode::BAD_REQUEST,
-        ApiErrorEnvelope::new("invalid_retry", message, RetryPolicy::Never),
-    )
 }

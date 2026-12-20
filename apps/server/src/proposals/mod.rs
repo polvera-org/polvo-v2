@@ -15,8 +15,7 @@ mod save_rules;
 mod workcopy;
 
 pub use apply::{
-    ApplyError, apply_error_message, apply_proposal, record_proposal_resolved, reject_proposal,
-    steer_proposal,
+    ApplyError, apply_proposal, record_proposal_resolved, reject_proposal, steer_proposal,
 };
 pub use create::{
     ProposeFileInput, ProposeIdentityRequest, create_identity_proposal, record_proposal_created,

@@ -29,31 +29,6 @@ pub struct ApiErrorEnvelope {
     pub error: ApiErrorBody,
 }
 
-impl ApiErrorEnvelope {
-    pub fn new(code: impl Into<String>, message: impl Into<String>, retry: RetryPolicy) -> Self {
-        Self {
-            v: API_VERSION,
-            error: ApiErrorBody {
-                code: code.into(),
-                message: message.into(),
-                retry,
-                repair: None,
-                run_id: None,
-            },
-        }
-    }
-
-    pub fn with_repair(mut self, repair: impl Into<String>) -> Self {
-        self.error.repair = Some(repair.into());
-        self
-    }
-
-    pub fn with_run_id(mut self, run_id: impl Into<String>) -> Self {
-        self.error.run_id = Some(run_id.into());
-        self
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PrereqStatus {

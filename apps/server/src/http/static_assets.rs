@@ -1,8 +1,7 @@
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
-use crate::http::error_response;
-use crate::types::{ApiErrorEnvelope, RetryPolicy};
+use crate::http::ApiError;
 
 // Debug builds read the web app from disk. Release builds embed it.
 #[cfg(debug_assertions)]
@@ -16,10 +15,7 @@ struct WebAssets;
 pub(crate) async fn static_fallback_handler(uri: Uri) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") || path == "/api" {
-        return error_response(
-            StatusCode::NOT_FOUND,
-            ApiErrorEnvelope::new("not_found", "API route not found", RetryPolicy::Never),
-        );
+        return ApiError::not_found("not_found", "API route not found").into_response();
     }
 
     let trimmed = path.trim_start_matches('/');
