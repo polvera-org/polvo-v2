@@ -12,6 +12,10 @@ pub const CLAUDE_CLI_VERSION: &str = "2.1.332";
 pub const CLAUDE_ACP_VERSION: &str = "0.112.0";
 pub const AGY_VERSION: &str = "1.6.1";
 
+pub const GH_VERSION: &str = "2.108.0";
+/// Where every sandbox sees `tools_root`.
+pub const GUEST_TOOLS: &str = "/opt/polvo-tools";
+
 #[derive(Debug, Clone)]
 pub struct GuestPayload {
     pub root: PathBuf,
@@ -27,6 +31,16 @@ pub fn linux_arch() -> &'static str {
 
 pub fn guest_image() -> String {
     format!("sandcrab/{SANDBOX_TEMPLATE}:0.1.0-{}", linux_arch())
+}
+
+/// What Polvo gives to the sandboxes of every harness.
+pub fn tools_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("tools")
+}
+
+/// The folder in `tools_root` that holds the pinned `gh`.
+pub fn gh_dir() -> String {
+    format!("gh-{GH_VERSION}")
 }
 
 pub fn payload_root(data_dir: &Path) -> PathBuf {

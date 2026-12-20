@@ -1,62 +1,69 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
 use sandcrab_sdk::MountMode;
 use serde_json::Value;
 use tracing::warn;
 
-use crate::broker::build_git_credential_helper_script;
 use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
+use crate::runtime::crab::environment::GUEST_HOME;
 use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_own_files, append_team, append_wiki_launch_map,
+    DEFAULT_SYSTEM_PROMPT, append_computer, append_own_files, append_team, append_wiki_launch_map,
     compose_space_system_prompt,
 };
-use crate::runtime::crab::{CrabRuntimeServices, sandbox};
+use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
 use crate::spaces::snapshot::build_launch_snapshot;
 use crate::types::ServiceCredentialSecret;
 
 pub struct PreparedSpaceTurn {
     pub system_prompt: String,
-    pub default_cwd: String,
-    pub mounts: Vec<sandbox::MountEntry>,
+    pub env: TurnEnvironment,
     pub space_root: Option<PathBuf>,
     pub chosen_model: String,
     pub chosen_alias: Option<String>,
     pub tools: Vec<Value>,
-    pub git_helper_dir: Option<PathBuf>,
     pub working_copy: Option<WorkingCopy>,
 }
 
 pub async fn prepare_space_turn(
     svc: Option<&CrabRuntimeServices>,
     req: &TurnRequest,
+    data_dir: &Path,
+    default_model: &str,
+) -> PreparedSpaceTurn {
+    let mut out = prepare_space(svc, req, data_dir, default_model).await;
+    append_computer(&mut out.system_prompt, &out.env);
+    out
+}
+
+async fn prepare_space(
+    svc: Option<&CrabRuntimeServices>,
+    req: &TurnRequest,
+    data_dir: &Path,
     default_model: &str,
 ) -> PreparedSpaceTurn {
     let mut out = PreparedSpaceTurn {
         system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
-        default_cwd: "/workspace/project".to_string(),
-        mounts: Vec::new(),
+        env: TurnEnvironment::new(data_dir, &req.space_id),
         space_root: None,
         chosen_model: default_model.to_string(),
         chosen_alias: None,
         tools: Vec::new(),
-        git_helper_dir: None,
         working_copy: None,
     };
 
     let Some(svc) = svc else {
-        add_fallback_mounts(&mut out.mounts, req);
+        add_fallback_mounts(&mut out.env, req);
         return out;
     };
     let Ok(Some(space_rec)) = svc.storage.get_space(&req.space_id) else {
-        add_fallback_mounts(&mut out.mounts, req);
+        add_fallback_mounts(&mut out.env, req);
         return out;
     };
     if space_rec.root_path.is_empty() {
-        add_fallback_mounts(&mut out.mounts, req);
+        add_fallback_mounts(&mut out.env, req);
         return out;
     }
 
@@ -69,6 +76,8 @@ pub async fn prepare_space_turn(
         .unwrap_or_default();
     let bound_aliases: HashSet<String> = all_creds.iter().map(|c| c.alias.clone()).collect();
 
+    // Without readable settings, the owner may have turned the network off.
+    out.env.network = false;
     let Ok(snap) = build_launch_snapshot(
         &root,
         &req.space_id,
@@ -76,11 +85,12 @@ pub async fn prepare_space_turn(
         &bindings,
         &bound_aliases,
     ) else {
-        add_fallback_mounts(&mut out.mounts, req);
+        add_fallback_mounts(&mut out.env, req);
         return out;
     };
 
     out.space_root = Some(root.clone());
+    out.env.network = snap.network;
     out.tools = tool_definitions(snap.is_main_agent);
     if !snap.agent.model.trim().is_empty() {
         out.chosen_model = snap.agent.model.clone();
@@ -109,19 +119,13 @@ pub async fn prepare_space_turn(
     mount_snapshot_dirs(&mut out, &snap);
     stage_self_working_copy(&mut out, svc, req, &root).await;
 
-    mint_assigned_broker_handles(
+    add_accounts(
+        &mut out.env,
         svc,
         req,
         &snap.agent.credential_aliases,
         all_creds,
-        &mut out.system_prompt,
-    )
-    .await;
-    out.git_helper_dir = stage_space_git_helper(svc, req).await;
-
-    if out.mounts.is_empty() {
-        add_fallback_mounts(&mut out.mounts, req);
-    }
+    );
     out
 }
 
@@ -159,24 +163,19 @@ fn mount_snapshot_dirs(
 ) {
     for proj in &snap.projects {
         if proj.host_path.is_dir() {
-            out.mounts.push(sandbox::MountEntry {
-                host_path: proj.host_path.clone(),
-                guest_path: PathBuf::from(format!("/workspace/projects/{}", proj.alias)),
-                mode: MountMode::ReadWrite,
-            });
-            if out.default_cwd == "/workspace/project" {
-                out.default_cwd = format!("/workspace/projects/{}", proj.alias);
+            let guest_path = format!("/workspace/projects/{}", proj.alias);
+            if out.env.default_cwd == GUEST_HOME {
+                out.env.default_cwd = guest_path.clone();
             }
+            out.env
+                .mount(&proj.host_path, guest_path, MountMode::ReadWrite);
         }
     }
     if snap.wiki_dir.is_dir() {
-        out.mounts.push(sandbox::MountEntry {
-            host_path: snap.wiki_dir.clone(),
-            guest_path: PathBuf::from("/workspace/wiki"),
-            mode: MountMode::ReadWrite,
-        });
-        if out.default_cwd == "/workspace/project" {
-            out.default_cwd = "/workspace/wiki".to_string();
+        out.env
+            .mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
+        if out.env.default_cwd == GUEST_HOME {
+            out.env.default_cwd = "/workspace/wiki".to_string();
         }
     }
 }
@@ -203,11 +202,8 @@ async fn stage_self_working_copy(
     .await;
     match staged.map_err(anyhow::Error::from).flatten() {
         Ok(copy) => {
-            out.mounts.push(sandbox::MountEntry {
-                host_path: copy.self_dir(),
-                guest_path: PathBuf::from("/workspace/self"),
-                mode: MountMode::ReadWrite,
-            });
+            out.env
+                .mount(copy.self_dir(), "/workspace/self", MountMode::ReadWrite);
             let unsaved = unsaved_files_prompt(&svc.storage, &copy).unwrap_or_else(|err| {
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
                 None
@@ -221,100 +217,40 @@ async fn stage_self_working_copy(
     }
 }
 
-fn add_fallback_mounts(mounts: &mut Vec<sandbox::MountEntry>, req: &TurnRequest) {
-    mounts.push(sandbox::MountEntry {
-        host_path: PathBuf::from(&req.project_dir),
-        guest_path: PathBuf::from("/workspace/project"),
-        mode: MountMode::ReadWrite,
-    });
-    mounts.push(sandbox::MountEntry {
-        host_path: PathBuf::from(&req.readonly_dir),
-        guest_path: PathBuf::from("/workspace/fixture"),
-        mode: MountMode::ReadOnly,
-    });
+fn add_fallback_mounts(env: &mut TurnEnvironment, req: &TurnRequest) {
+    env.default_cwd = "/workspace/project".to_string();
+    env.mount(&req.project_dir, "/workspace/project", MountMode::ReadWrite);
+    env.mount(&req.readonly_dir, "/workspace/fixture", MountMode::ReadOnly);
 }
 
-async fn mint_assigned_broker_handles(
+fn add_accounts(
+    env: &mut TurnEnvironment,
     svc: &CrabRuntimeServices,
     req: &TurnRequest,
     assigned_aliases: &[String],
-    all_creds: Vec<ServiceCredentialSecret>,
-    system_prompt: &mut String,
+    credentials: Vec<ServiceCredentialSecret>,
 ) {
-    let Some(broker) = &svc.broker else { return };
-    if assigned_aliases.is_empty() {
-        return;
-    }
-    let mut lines = Vec::new();
-    for cred in all_creds {
-        let ServiceCredentialSecret {
-            alias,
-            upstream_origin: origin,
-            scheme,
-            header_name,
-            encrypted_secret,
-        } = cred;
-        if assigned_aliases.contains(&alias)
-            && let Ok(secret) = svc.secrets.decrypt(&encrypted_secret)
-            && let Ok(handle) = broker
-                .mint_handle(
-                    &req.space_id,
-                    &req.agent_id,
-                    &req.run_id,
-                    &alias,
-                    &origin,
-                    &scheme,
-                    &header_name,
-                    secret,
-                    Duration::from_secs(3600),
-                )
-                .await
-        {
-            lines.push(format!(
-                "- `{alias}` ({origin}): http://host.docker.internal:{}/{handle}",
-                broker.port()
-            ));
+    match svc.storage.get_space_git_auth_secret(&req.space_id) {
+        Ok(Some(auth)) => match svc.secrets.decrypt(&auth.encrypted_token) {
+            Ok(token) => env.sign_in_to_git(&auth.provider_host, &auth.username, token),
+            Err(err) => {
+                warn!(run_id = %req.run_id, error = %err, "the turn runs without its Git sign-in")
+            }
+        },
+        Ok(None) => {}
+        Err(err) => {
+            warn!(run_id = %req.run_id, error = %err, "the turn runs without its Git sign-in")
         }
     }
-    if !lines.is_empty() {
-        system_prompt.push_str(
-            "\n\nAssigned service credential broker endpoints (never expect raw keys in env):\n",
-        );
-        system_prompt.push_str(&lines.join("\n"));
+    for credential in credentials {
+        if !assigned_aliases.contains(&credential.alias) {
+            continue;
+        }
+        match svc.secrets.decrypt(&credential.encrypted_secret) {
+            Ok(secret) => env.add_credential(&credential, secret),
+            Err(err) => {
+                warn!(run_id = %req.run_id, alias = %credential.alias, error = %err, "the turn runs without a service credential")
+            }
+        }
     }
-}
-
-async fn stage_space_git_helper(svc: &CrabRuntimeServices, req: &TurnRequest) -> Option<PathBuf> {
-    let broker = svc.broker.as_ref()?;
-    let auth = svc
-        .storage
-        .get_space_git_auth_secret(&req.space_id)
-        .ok()??;
-    let tok = svc.secrets.decrypt(&auth.encrypted_token).ok()?;
-    let origin = format!("https://{}", auth.provider_host);
-    let handle = broker
-        .mint_handle(
-            &req.space_id,
-            &req.agent_id,
-            &req.run_id,
-            "__space_git__",
-            &origin,
-            "basic",
-            "Authorization",
-            format!("{}:{tok}", auth.username),
-            Duration::from_secs(3600),
-        )
-        .await
-        .ok()?;
-    let helper_dir = std::env::temp_dir().join(format!("polvo-git-{}", req.run_id));
-    std::fs::create_dir_all(&helper_dir).ok()?;
-    let script = build_git_credential_helper_script(&auth.provider_host, broker.port(), &handle);
-    let script_path = helper_dir.join("git-credential-polvo");
-    std::fs::write(&script_path, script).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700));
-    }
-    Some(helper_dir)
 }

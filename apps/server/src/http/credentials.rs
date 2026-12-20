@@ -1,8 +1,8 @@
+use anyhow::{Context, bail};
 use axum::Json;
 use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
-use crate::broker::CredentialBroker;
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::providers::ALLOWLISTED_STORED_PROVIDERS;
 use crate::types::{
@@ -80,7 +80,7 @@ pub async fn upsert_service_credential_handler(
     Path(space_id): Path<SpaceId>,
     Json(req): Json<UpsertServiceCredentialRequest>,
 ) -> ApiResult<ServiceCredentialInfo> {
-    let origin = CredentialBroker::validate_upstream_origin(&req.upstream_origin)
+    let origin = validate_origin(&req.upstream_origin)
         .map_err(|e| ApiError::fixable("invalid_origin", e))?;
     if !matches!(req.scheme.as_str(), "bearer" | "api_key_header" | "basic") {
         return Err(ApiError::invalid(
@@ -113,10 +113,6 @@ pub async fn delete_service_credential_handler(
         .delete_service_credential(&space_id, &id)
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::not_found("not_found", "Service credential not found"))?;
-    // A running sandbox loses access right away.
-    if let Some(broker) = &state.broker {
-        broker.revoke_credential(&space_id, &alias).await;
-    }
     Ok(Json(
         json!({ "v": API_VERSION, "deleted": id, "revoked_alias": alias }),
     ))
@@ -144,12 +140,15 @@ pub async fn upsert_space_git_auth_handler(
             "provider_host and token are required",
         ));
     }
+    let host = req.provider_host.trim().trim_start_matches("https://");
+    let origin = validate_origin(&format!("https://{host}"))
+        .map_err(|e| ApiError::fixable("invalid_git_auth", e))?;
     let encrypted = encrypt(&state, &req.token)?;
     let info = state
         .storage
         .upsert_space_git_auth(
             &space_id,
-            req.provider_host.trim(),
+            origin.trim_start_matches("https://"),
             req.username.as_deref().unwrap_or("x-access-token"),
             &encrypted,
         )
@@ -162,10 +161,28 @@ pub async fn delete_space_git_auth_handler(
     Path(space_id): Path<SpaceId>,
 ) -> ApiResult<Value> {
     let _ = state.storage.delete_space_git_auth(&space_id);
-    if let Some(broker) = &state.broker {
-        broker.revoke_credential(&space_id, "__space_git__").await;
-    }
     Ok(Json(json!({ "v": API_VERSION, "disconnected": true })))
+}
+
+/// The agent is told to send the secret to this origin, so it must be one, and encrypted on the way.
+fn validate_origin(origin: &str) -> anyhow::Result<String> {
+    let parsed = url::Url::parse(origin.trim()).context("invalid upstream_origin URL")?;
+    let host = parsed
+        .host_str()
+        .context("upstream_origin must include a host")?;
+    let is_loopback_http =
+        parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost");
+    if parsed.scheme() != "https" && !is_loopback_http {
+        bail!("upstream_origin must use https:// (or loopback http:// for local testing)");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("upstream_origin must not contain embedded credentials");
+    }
+    if parsed.path() != "/" && !parsed.path().is_empty() {
+        bail!("upstream_origin must be an origin without a path");
+    }
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Ok(format!("{}://{host}{port}", parsed.scheme()))
 }
 
 fn require_alias_and_secret(alias: &str, secret: &str) -> Result<(), ApiError> {

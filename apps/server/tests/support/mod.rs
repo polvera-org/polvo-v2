@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
-use polvo::broker::CredentialBroker;
 use polvo::http::{AppState, build_router};
 use polvo::plans::{dispatch_plan, schedule_ready_work};
 use polvo::runtime::crab::CrabRuntimeServices;
@@ -22,7 +21,6 @@ use polvo::types::{
     AttemptState, CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, NodeId, PlanRunId,
     PlanRunSnapshot, SpaceId, ThreadId,
 };
-use sandcrab_sdk::NetworkPolicy;
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -44,16 +42,15 @@ impl Server {
     }
 
     pub fn with_runtime(runtime: Arc<dyn Runtime>) -> Self {
-        Self::start(runtime, false, None)
+        Self::start(runtime, false)
     }
 
-    pub fn start(runtime: Arc<dyn Runtime>, dev: bool, broker: Option<CredentialBroker>) -> Self {
+    pub fn start(runtime: Arc<dyn Runtime>, dev: bool) -> Self {
         let tmp = TempDir::new().unwrap();
         let data_dir = tmp.path().join("data");
         let (auth, pairing_code) = AuthService::initialize(&data_dir, 4141, dev).unwrap();
         let bearer = auth.install_key().to_string();
-        let mut services = CrabRuntimeServices::open(data_dir).unwrap();
-        services.broker = broker;
+        let services = CrabRuntimeServices::open(data_dir).unwrap();
         let state = AppState::new(auth, services.clone(), runtime, "scripted");
         Self {
             tmp,
@@ -95,14 +92,10 @@ impl Server {
         CrabRuntime::new(CrabRuntimeConfig {
             data_dir: self.services.data_dir.clone(),
             model: "subq/test".to_string(),
-            template: "ts-dev".to_string(),
             crabd_path: None,
             templates_dir: None,
             template_pins_dir: None,
             api_key: "test".to_string(),
-            allowed_mounts: Vec::new(),
-            allow_unpinned_images: false,
-            network_policy: NetworkPolicy::Disabled,
         })
         .unwrap()
         .with_services(self.services.clone())

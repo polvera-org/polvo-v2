@@ -2,17 +2,14 @@ mod support;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use http::StatusCode;
-use polvo::broker::CredentialBroker;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest,
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
 use polvo::types::{RunOutcome, SpaceId, SpaceUsageSummaryResponse, UsageRecord};
-use sandcrab_sdk::{MountMode, MountRoot};
 use support::Server;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -27,9 +24,8 @@ fn credentials_contract_fixtures_deserialize() {
 
 #[tokio::test]
 async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
-    let broker = CredentialBroker::start().await.unwrap();
     let runtime = Arc::new(ScriptedRuntime::new(5));
-    let server = Server::start(runtime, false, Some(broker.clone()));
+    let server = Server::start(runtime, false);
     let storage = &server.storage;
     let send_req = async |method: &str, uri: &str, body: Option<serde_json::Value>| {
         let (status, body) = server.http(method, uri, body).await;
@@ -82,7 +78,7 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert!(oauth_txt.contains("unsupported oauth provider"));
 
-    // 2. Service credential: canary never echoed, delete revokes live broker handle immediately
+    // 2. Service credential: canary never echoed, and the origin must be one
     let svc_canary = "CANARY_SVC_SECRET_44109";
     let (st, txt) = send_req(
         "POST",
@@ -102,21 +98,24 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
         .unwrap()
         .to_string();
 
-    // Mint an active handle, then delete credential via HTTP -> handle must be revoked immediately!
-    let handle = broker
-        .mint_handle(
-            &space_id,
-            &"polvo".into(),
-            &"run_live".into(),
-            "linear",
-            "https://api.linear.app",
-            "bearer",
-            "Authorization",
-            svc_canary.to_string(),
-            Duration::from_secs(60),
+    for origin in [
+        "http://api.linear.app",
+        "https://me:pw@api.linear.app",
+        "https://api.linear.app/v1",
+    ] {
+        let (st, _) = send_req(
+            "POST",
+            &format!("/api/v1/spaces/{space_id}/credentials/services"),
+            Some(serde_json::json!({
+                "alias": "bad",
+                "upstream_origin": origin,
+                "scheme": "bearer",
+                "secret": svc_canary
+            })),
         )
-        .await
-        .unwrap();
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{origin}");
+    }
 
     let (st, _) = send_req(
         "DELETE",
@@ -125,16 +124,6 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-
-    let revoked = reqwest::Client::new()
-        .get(format!(
-            "http://127.0.0.1:{}/{handle}/graphql",
-            broker.port()
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
 
     // 3. Space Git PAT: separate from service credentials, canary never returned
     let git_canary = "ghp_CANARY_GIT_PAT_55301";
@@ -154,6 +143,13 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     assert_eq!(st, StatusCode::OK);
     assert!(!txt.contains(git_canary));
     assert!(txt.contains("\"connected\":true"));
+    let (st, _) = send_req(
+        "PUT",
+        &format!("/api/v1/spaces/{space_id}/git-auth"),
+        Some(serde_json::json!({ "provider_host": "github.com/org", "token": git_canary })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 
     // 4. Billing deduplication: duplicate dedupe_key cannot double-count tokens or cost
     let rec = UsageRecord {
@@ -210,20 +206,7 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
         )
         .unwrap();
 
-    let cfg = CrabRuntimeConfig::from_env(
-        data_dir.clone(),
-        vec![
-            MountRoot {
-                path: project_dir.clone(),
-                max_mode: MountMode::ReadWrite,
-            },
-            MountRoot {
-                path: skills_dir.clone(),
-                max_mode: MountMode::ReadOnly,
-            },
-        ],
-    )
-    .expect("SUBQ_API_KEY + crabd required");
+    let cfg = CrabRuntimeConfig::from_env(data_dir.clone()).expect("SUBQ_API_KEY + crabd required");
 
     let rt = CrabRuntime::new(cfg).expect("CrabRuntime init");
     let (tx, mut rx) = mpsc::channel(128);

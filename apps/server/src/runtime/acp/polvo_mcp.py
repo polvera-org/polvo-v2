@@ -11,29 +11,9 @@ URL = os.environ.get("POLVO_TOOLS_URL", "").rstrip("/")
 HANDLE = os.environ.get("POLVO_TOOLS_HANDLE", "")
 
 
-def read_message():
-    header = sys.stdin.buffer.readline()
-    if not header:
-        return None
-    if header.lower().startswith(b"content-length:"):
-        length = int(header.split(b":", 1)[1].strip() or b"0")
-        while True:
-            line = sys.stdin.buffer.readline()
-            if line in (b"\r\n", b"\n", b""):
-                break
-        body = sys.stdin.buffer.read(length)
-        return json.loads(body.decode("utf-8"))
-    text = header.decode("utf-8").strip()
-    if not text:
-        return read_message()
-    return json.loads(text)
-
-
 def write_message(payload):
-    raw = json.dumps(payload).encode("utf-8")
-    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii"))
-    sys.stdout.buffer.write(raw)
-    sys.stdout.buffer.flush()
+    sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
 
 
 def http_json(method, path, body=None):
@@ -111,11 +91,11 @@ def main():
     if not URL or not HANDLE:
         sys.stderr.write("POLVO_TOOLS_URL and POLVO_TOOLS_HANDLE are required\n")
         sys.exit(1)
-    while True:
-        msg = read_message()
-        if msg is None:
-            return
-        reply = handle(msg)
+    # MCP over stdio is one JSON message per line.
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        reply = handle(json.loads(line))
         if reply is not None:
             write_message(reply)
 

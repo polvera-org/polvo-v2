@@ -4,6 +4,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
+use super::acp::NETWORK_OFF;
 use super::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::Storage;
@@ -74,9 +75,9 @@ async fn try_model(
                 return true;
             }
             Attempt::Failed(error) => {
-                let limit = is_limit_error(&error);
+                let repeats = is_limit_error(&error) || error.code == NETWORK_OFF;
                 *last_error = Some(error);
-                if limit {
+                if repeats {
                     return false;
                 }
                 if attempt + 1 < MAX_ERRORS {

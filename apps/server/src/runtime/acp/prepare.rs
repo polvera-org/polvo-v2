@@ -1,61 +1,39 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use sandcrab_sdk::{MountMode, NetworkPolicy};
+use sandcrab_sdk::MountMode;
 
-use crate::runtime::crab::sandbox::MountEntry;
-use crate::vendor::{ensure_guest_payloads, payload_ready};
+use crate::runtime::crab::TurnEnvironment;
+use crate::vendor::ensure_guest_payloads;
 
+/// Add the programs, the login and the variables of a harness to the turn.
 pub async fn prepare_guest_launch(
     data_dir: &Path,
     harness: &str,
-    mounts: &mut Vec<MountEntry>,
-) -> Result<NetworkPolicy> {
+    env: &mut TurnEnvironment,
+) -> Result<()> {
     ensure_guest_payloads(data_dir).await?;
-    if !payload_ready(data_dir) {
-        bail!("pinned guest vendor payloads are not installed");
-    }
     require_guest_login(data_dir, harness).await?;
-    mounts.push(MountEntry {
-        host_path: crate::vendor::payload_root(data_dir),
-        guest_path: "/opt/polvo".into(),
-        mode: MountMode::ReadOnly,
-    });
+    env.mount(
+        crate::vendor::payload_root(data_dir),
+        "/opt/polvo",
+        MountMode::ReadOnly,
+    );
     let auth = data_dir.join("oauth").join(harness);
     std::fs::create_dir_all(&auth)?;
-    mounts.push(MountEntry {
-        host_path: auth,
-        guest_path: format!("/auth/{harness}").into(),
-        mode: MountMode::ReadWrite,
-    });
-    Ok(NetworkPolicy::Unrestricted)
-}
-
-pub fn guest_env(harness: &str) -> Vec<(String, String)> {
-    let mut env = vec![
-        (
-            "PATH".into(),
-            "/opt/polvo/bin:/usr/local/bin:/usr/bin:/bin".into(),
-        ),
-        ("HOME".into(), "/home/sandcrab".into()),
-        ("DISABLE_AUTOUPDATER".into(), "1".into()),
-        ("DISABLE_UPDATES".into(), "1".into()),
-    ];
+    env.mount(auth, format!("/auth/{harness}"), MountMode::ReadWrite);
+    env.set("DISABLE_AUTOUPDATER", "1");
+    env.set("DISABLE_UPDATES", "1");
     if harness == "claude" {
-        env.extend([
-            ("CLAUDE_CONFIG_DIR".into(), "/auth/claude".into()),
-            (
-                "CLAUDE_CODE_EXECUTABLE".into(),
-                crate::vendor::GUEST_CLAUDE.into(),
-            ),
-            ("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()),
-            ("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS".into(), "1".into()),
-        ]);
+        env.set("CLAUDE_CONFIG_DIR", "/auth/claude");
+        env.set("CLAUDE_CODE_EXECUTABLE", crate::vendor::GUEST_CLAUDE);
+        env.set("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+        env.set("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1");
     }
     if harness == "antigravity" {
-        env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+        env.set("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     }
-    env
+    Ok(())
 }
 
 async fn require_guest_login(data_dir: &Path, harness: &str) -> Result<()> {

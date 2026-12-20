@@ -1,12 +1,12 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{Output, Process, ProcessSpec, Sandbox, StderrMode, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
-use crate::runtime::crab::sandbox::SpaceSandboxSpawner;
+use crate::runtime::crab::SpaceSandboxSpawner;
 
 pub struct GuestAcpHandle {
     pub sandbox: Sandbox,
@@ -17,7 +17,7 @@ pub async fn spawn_guest_acp(
     spawner: &SpaceSandboxSpawner,
     argv: &[String],
     cwd: &str,
-    env: &[(String, String)],
+    variables: &BTreeMap<String, String>,
 ) -> Result<(
     GuestAcpHandle,
     tokio::io::DuplexStream,
@@ -27,9 +27,9 @@ pub async fn spawn_guest_acp(
     let mut spec = ProcessSpec::new(argv.iter().cloned())
         .cwd(cwd)
         .stdin(StdinMode::Pipe)
-        .stderr(StderrMode::Stream)
-        .timeout(Duration::from_secs(600));
-    for (key, value) in env {
+        .stderr(StderrMode::Stream);
+    // The process starts with an empty environment, not with the one of the sandbox.
+    for (key, value) in variables {
         spec = spec.env(key, value);
     }
     let (process, mut output) = sandbox
@@ -66,20 +66,4 @@ pub async fn spawn_guest_acp(
         }
     });
     Ok((GuestAcpHandle { sandbox, process }, host_stdin, host_stdout))
-}
-
-pub fn guest_spawner(
-    sandcrab: Arc<sandcrab_sdk::Sandcrab>,
-    template: String,
-    default_cwd: String,
-    mounts: Vec<crate::runtime::crab::sandbox::MountEntry>,
-    network_policy: sandcrab_sdk::NetworkPolicy,
-) -> SpaceSandboxSpawner {
-    SpaceSandboxSpawner {
-        sandcrab,
-        template,
-        default_cwd,
-        mounts,
-        network_policy,
-    }
 }

@@ -332,13 +332,13 @@ async fn probe_staged_layout_and_mounts() {
 }
 
 #[tokio::test]
-#[ignore = "boundary probe 3: guest -> broker reachability & netguard on Docker"]
-async fn probe_guest_broker_reachability() {
+#[ignore = "boundary probe 3: guest -> host port reachability & netguard on Docker"]
+async fn probe_guest_host_port_reachability() {
     // Start dummy HTTP server on host loopback.
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback listener");
-    let broker_port = listener.local_addr().expect("local_addr").port();
+    let tools_port = listener.local_addr().expect("local_addr").port();
     let server_task = tokio::spawn(async move {
         loop {
             let Ok((mut sock, _addr)) = listener.accept().await else {
@@ -347,7 +347,7 @@ async fn probe_guest_broker_reachability() {
             tokio::spawn(async move {
                 let mut buf = [0u8; 1024];
                 let _ = sock.read(&mut buf).await;
-                let body = "BROKER-OK-77";
+                let body = "HOST-OK-77";
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -357,24 +357,24 @@ async fn probe_guest_broker_reachability() {
             });
         }
     });
-    println!("[probe 3] dummy broker listening on 127.0.0.1:{broker_port}");
+    println!("[probe 3] dummy service listening on 127.0.0.1:{tools_port}");
 
     let tmp = TempDir::new().expect("tempdir");
     let sc = build_docker_sandcrab(&tmp, vec![]);
 
-    // 3a. NetworkPolicy::Disabled + forward(broker_port) + serve_forwards_with.
+    // 3a. NetworkPolicy::Disabled + forward(tools_port) + serve_forwards_with.
     let sb = sc
         .spawn(
             SandboxConfig::from_template("ts-dev")
                 .network(NetworkPolicy::Disabled)
-                .forward(broker_port),
+                .forward(tools_port),
         )
         .await
         .expect("spawn disabled+forward sandbox");
 
     sb.serve_forwards_with(move |guest_port| async move {
-        if guest_port == broker_port {
-            TcpStream::connect(("127.0.0.1", broker_port)).await
+        if guest_port == tools_port {
+            TcpStream::connect(("127.0.0.1", tools_port)).await
         } else {
             Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -387,7 +387,7 @@ async fn probe_guest_broker_reachability() {
     let (code, out, err) = run_sh(
         &sb,
         &format!(
-            "if command -v curl >/dev/null 2>&1; then curl -sS --max-time 5 http://127.0.0.1:{broker_port}/; else echo NO_CURL; fi"
+            "if command -v curl >/dev/null 2>&1; then curl -sS --max-time 5 http://127.0.0.1:{tools_port}/; else echo NO_CURL; fi"
         ),
     )
     .await;
@@ -396,8 +396,8 @@ async fn probe_guest_broker_reachability() {
     println!("[probe 3a] forward_stats: {stats:?}");
     assert_eq!(code, Some(0));
     assert!(
-        out.contains("BROKER-OK-77"),
-        "expected BROKER-OK-77, got {out:?}"
+        out.contains("HOST-OK-77"),
+        "expected HOST-OK-77, got {out:?}"
     );
 
     // Confirm no direct egress when disabled.
@@ -420,12 +420,10 @@ async fn probe_guest_broker_reachability() {
 
     let (code, out, err) = run_sh(
         &sb_u,
-        &format!("curl -sS --max-time 4 http://host.docker.internal:{broker_port}/"),
+        &format!("curl -sS --max-time 4 http://host.docker.internal:{tools_port}/"),
     )
     .await;
-    println!(
-        "[probe 3b] host.docker.internal:{broker_port}: exit={code:?} out={out:?} err={err:?}"
-    );
+    println!("[probe 3b] host.docker.internal:{tools_port}: exit={code:?} out={out:?} err={err:?}");
 
     let (code, out, err) = run_sh(
         &sb_u,

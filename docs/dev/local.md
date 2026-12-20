@@ -57,7 +57,7 @@ Settings → Agents has one searchable Model list across every configured harnes
 
 Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login.
 
-Vendor turns also receive a run-scoped Polvo MCP bridge for wiki search, specialist creation and plan dispatch. The handle expires with the run. Native vendor delegation is not a Polvo plan.
+Vendor turns also get Polvo's tools for wiki search, specialist creation and plan dispatch, as an MCP server. Its access ends with the run. Native vendor delegation is not a Polvo plan.
 
 Pinned versions:
 
@@ -67,6 +67,17 @@ Pinned versions:
 The Claude adapter runs on the Node of the `ts-dev` image.
 
 ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments.
+
+## The sandbox of an agent
+
+Every harness gets the same sandbox: the `ts-dev` image, 4 GB of memory, the projects, the wiki and the agent's own files.
+
+- **Home.** `/home/sandcrab` is `homes/<space id>` in the data directory. All agents of a space share it, and it stays between turns. `npm install -g` installs there. Polvo writes a `.gitconfig` with your global Git name and email if the home has none. Everything else in the sandbox is gone after the turn.
+- **Network.** It is on. Turn it off for a space with `network: false` in `space.yaml` or with `PATCH /api/v1/spaces/{space_id}`. Claude Code and Antigravity then fail at once, because they cannot reach their model.
+- **Git and gh.** With a Git account in Settings → Credentials, both are signed in to its host and to no other. The token is in `GH_TOKEN`, or in `GH_ENTERPRISE_TOKEN` for a host other than github.com. SSH remotes of that host use HTTPS. Polvo installs the pinned `gh` in `tools/` of the data directory before the first turn. If that fails, the turn runs without it and the log says so.
+- **Service credentials.** Each one assigned to the agent is a variable named after its alias: `my-api` becomes `MY_API`. Polvo's own variables win over them.
+
+An agent can read and send the secrets it has. Give it only accounts that you trust it with.
 
 ## Wiki
 
@@ -113,14 +124,18 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests stay ignored unless their environment is present.
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. This one needs Docker, `crabd` and the network, but no account:
+
+```sh
+cargo test -p polvo --test turn_environment -- --ignored
+```
 
 Release packaging and the Linux/macOS CI workflows are documented in [install.md](../install.md) and [release.md](../release.md).
 
 ## Known limits for this local build
 
 - The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
-- Guest Git over HTTPS with a space PAT is implemented and covered by denial tests; a live disposable-remote push is still a separate check.
+- A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
 - Subscription quota cards appear only for ChatGPT, Claude, and Antigravity logins, and remain labeled preview samples. API-key accounts, including Anthropic, do not get quota cards. Token, cache, spend, and activity numbers come from local records.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
 - A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
@@ -132,10 +147,10 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 A Git clone of a space carries agents, memory, skills, wiki notes, logical project references, and space history. It does not carry chats, usage, proposals, secrets, pane layouts, wiki indexes, absolute project paths, or profile links. Re-attach project folders and reconnect credentials on the new machine.
 
-Local operational state lives in the platform Polvo data directory: SQLite, encrypted secrets, OAuth homes, vendor payloads, and work copies. Back that directory up if you need chats and credentials. Spaces themselves are ordinary Git repositories and can be copied independently.
+Local operational state lives in the platform Polvo data directory: SQLite, encrypted secrets, OAuth homes, the homes of the spaces, `gh` and vendor payloads, and work copies. Back that directory up if you need chats and credentials. Spaces themselves are ordinary Git repositories and can be copied independently.
 
 Cancelling a run stops the current attempt. Durable file edits already written to a project or wiki stay. Unsaved composer drafts stay in the browser. Interrupted runs are marked interrupted on restart and need an explicit retry.
 
-To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Space Git PAT. Proxy handles for a removed service credential are revoked immediately. A PAT already used inside a guest should also be revoked at the provider.
+To revoke access, disconnect the provider or coding-agent login in Settings → Credentials, remove a service credential, or disconnect the Space Git PAT. Later turns do not get it. A running turn keeps its variables until it ends, so also revoke a leaked secret at the provider.
 
 If a file save hits a revision conflict, Polvo keeps the current disk text and asks you to reload or overwrite. Unsaved editor drafts remain until you discard them.

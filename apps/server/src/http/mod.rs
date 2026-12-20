@@ -25,7 +25,6 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 
 use crate::auth::AuthService;
-use crate::broker::CredentialBroker;
 use crate::events::EventHub;
 use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
@@ -45,7 +44,6 @@ pub struct AppState {
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
     pub oauth: OAuthHub,
-    pub broker: Option<CredentialBroker>,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
 }
@@ -70,7 +68,6 @@ impl AppState {
             turns,
             wiki_index: services.wiki_index,
             secrets: services.secrets,
-            broker: services.broker,
             data_dir_writable: is_dir_writable(&services.data_dir),
             oauth: OAuthHub::new(services.data_dir),
             runtime_mode: runtime_mode.to_string(),

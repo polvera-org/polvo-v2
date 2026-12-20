@@ -4,38 +4,38 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use async_trait::async_trait;
-use sandcrab_sdk::{Process, Sandcrab};
+use sandcrab_sdk::Process;
 use tokio::sync::{Mutex, mpsc};
 use tracing::warn;
 use uuid::Uuid;
 
 use super::client::run_stdio_turn;
-use super::guest::{guest_spawner, spawn_guest_acp};
+use super::guest::spawn_guest_acp;
 use super::host::run_host_command_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
 use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
 use crate::runtime::crab::{CrabRuntime, CrabRuntimeServices, context, save_turn_files};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use crate::spaces::schema::normalize_harness;
+use crate::spaces::schema::{atomic_write, normalize_harness};
 use crate::types::{RunError, RunId, RunOutcome};
+use crate::vendor::{GUEST_TOOLS, tools_root};
+
+/// The error of a turn whose harness needs the network, in a space that has it off.
+pub const NETWORK_OFF: &str = "network_off";
+const MCP_SCRIPT: &str = "polvo_mcp.py";
 
 #[derive(Clone)]
 pub struct AcpRuntime {
-    sandcrab: Option<Arc<Sandcrab>>,
-    template: String,
-    model: String,
-    services: Option<CrabRuntimeServices>,
+    /// Prepares the turn and starts its sandbox.
+    crab: CrabRuntime,
     active: Arc<Mutex<HashMap<RunId, Arc<Process>>>>,
     pending_cancels: Arc<Mutex<HashSet<RunId>>>,
 }
 
 impl AcpRuntime {
-    pub fn from_crab(live: &CrabRuntime) -> Self {
+    pub fn new(crab: CrabRuntime) -> Self {
         Self {
-            sandcrab: live.sandcrab().cloned(),
-            template: live.template().to_string(),
-            model: live.model().to_string(),
-            services: live.services().cloned(),
+            crab,
             active: Arc::new(Mutex::new(HashMap::new())),
             pending_cancels: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -50,7 +50,7 @@ pub struct RoutedRuntime {
 
 impl RoutedRuntime {
     pub fn new(live: CrabRuntime) -> Self {
-        let acp = AcpRuntime::from_crab(&live);
+        let acp = AcpRuntime::new(live.clone());
         Self { live, acp }
     }
 
@@ -100,25 +100,34 @@ impl Runtime for AcpRuntime {
             finish(&sink, RunOutcome::Cancelled, None).await;
             return;
         }
-        let mut prepared =
-            context::prepare_space_turn(self.services.as_ref(), &req, &self.model).await;
+        let mut prepared = self.crab.prepare_turn(&req).await;
         let space_root = prepared.space_root.clone();
         let working_copy = prepared.working_copy.take();
         let mut sandbox_stopped = true;
-        let (outcome, error) = match self
-            .execute_turn(&req, &prepared, &sink, &mut sandbox_stopped)
-            .await
-        {
-            Ok(outcome) => (outcome, None),
-            Err(err) => (
+        let (outcome, error) = if prepared.env.network {
+            match self
+                .execute_turn(&req, &mut prepared, &sink, &mut sandbox_stopped)
+                .await
+            {
+                Ok(outcome) => (outcome, None),
+                Err(err) => (
+                    RunOutcome::Failed,
+                    Some(RunError {
+                        code: "acp_unavailable".to_string(),
+                        message: err.to_string(),
+                    }),
+                ),
+            }
+        } else {
+            (
                 RunOutcome::Failed,
                 Some(RunError {
-                    code: "acp_unavailable".to_string(),
-                    message: err.to_string(),
+                    code: NETWORK_OFF.to_string(),
+                    message: "The network of this space is off, and Claude Code and Antigravity need it to reach their models. Turn it on in the space settings, or choose a Crab model.".to_string(),
                 }),
-            ),
+            )
         };
-        if let Some(svc) = &self.services
+        if let Some(svc) = self.crab.services()
             && let Some(bridge) = &svc.tools_bridge
         {
             bridge.revoke_run(&run_id).await;
@@ -126,7 +135,7 @@ impl Runtime for AcpRuntime {
         self.active.lock().await.remove(&run_id);
         self.pending_cancels.lock().await.remove(&run_id);
         save_turn_files(
-            self.services.as_ref(),
+            self.crab.services(),
             &req,
             space_root,
             working_copy,
@@ -150,7 +159,7 @@ impl AcpRuntime {
     async fn execute_turn(
         &self,
         req: &TurnRequest,
-        prepared: &context::PreparedSpaceTurn,
+        prepared: &mut context::PreparedSpaceTurn,
         sink: &mpsc::Sender<RuntimeEvent>,
         sandbox_stopped: &mut bool,
     ) -> anyhow::Result<RunOutcome> {
@@ -171,24 +180,21 @@ impl AcpRuntime {
             .unwrap_or_else(|| ".".to_string());
 
         let prompt = crate::runtime::handoff::maybe_handoff_prompt(
-            self.services.as_ref().map(|s| &s.storage),
+            self.crab.services().map(|s| &s.storage),
             &req.space_id,
             &req.thread_id,
             req.native_session_id.as_deref(),
             &req.text,
         );
         let model = vendor_model(&harness, &prepared.chosen_model);
-        let tools = attach_run_tools(self.services.as_ref(), req, prepared).await;
+        let tools = attach_run_tools(self.crab.services(), req, prepared).await;
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
             system_prompt.push_str(
                 "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki search, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
             );
         }
-        let mcp_servers = tools
-            .as_ref()
-            .map(|grant| grant.mcp_servers.clone())
-            .unwrap_or_else(|| serde_json::json!([]));
+        let mcp_servers = tools.unwrap_or_else(|| serde_json::json!([]));
         let result = if let Some(argv) = host_override_argv() {
             run_host_command_turn(
                 &argv,
@@ -210,7 +216,6 @@ impl AcpRuntime {
                 &model,
                 &system_prompt,
                 &mcp_servers,
-                tools.as_ref(),
                 sandbox_stopped,
             )
             .await?
@@ -232,49 +237,27 @@ impl AcpRuntime {
     async fn run_guest_turn(
         &self,
         req: &TurnRequest,
-        prepared: &context::PreparedSpaceTurn,
+        prepared: &mut context::PreparedSpaceTurn,
         harness: &str,
         prompt: &str,
         model: &str,
         system_prompt: &str,
         mcp_servers: &serde_json::Value,
-        tools: Option<&RunTools>,
         sandbox_stopped: &mut bool,
     ) -> anyhow::Result<super::client::AcpTurnResult> {
         let argv = guest_argv(harness).ok_or_else(|| {
             anyhow::anyhow!("no ACP launch command is configured for harness {harness}")
         })?;
-        let data_dir = self
-            .services
-            .as_ref()
-            .map(|s| s.data_dir.clone())
-            .ok_or_else(|| anyhow::anyhow!("live services are required for guest ACP"))?;
-        let mut mounts = prepared.mounts.clone();
-        let network = super::prepare::prepare_guest_launch(&data_dir, harness, &mut mounts).await?;
-        let mut env = super::prepare::guest_env(harness);
-        if let Some(tools) = tools {
-            mounts.push(crate::runtime::crab::sandbox::MountEntry {
-                host_path: tools.script_dir.clone(),
-                guest_path: PathBuf::from("/opt/polvo-tools"),
-                mode: sandcrab_sdk::MountMode::ReadOnly,
-            });
-            env.push(("POLVO_TOOLS_URL".into(), tools.guest_url.clone()));
-            env.push(("POLVO_TOOLS_HANDLE".into(), tools.handle.clone()));
-        }
-        let sandcrab = self.sandcrab.clone().ok_or_else(|| {
-            anyhow::anyhow!(
-                "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
-            )
-        })?;
-        let spawner = guest_spawner(
-            sandcrab,
-            self.template.clone(),
-            prepared.default_cwd.clone(),
-            mounts,
-            network,
-        );
+        let data_dir = &self
+            .crab
+            .services()
+            .context("live services are required for guest ACP")?
+            .data_dir;
+        let env = &mut prepared.env;
+        super::prepare::prepare_guest_launch(data_dir, harness, env).await?;
+        let spawner = self.crab.sandbox_spawner(env).await?;
         let (handle, mut stdin, stdout) =
-            spawn_guest_acp(&spawner, &argv, &prepared.default_cwd, &env)
+            spawn_guest_acp(&spawner, &argv, &env.default_cwd, &env.variables)
                 .await
                 .map_err(|err| {
                     anyhow::anyhow!(
@@ -288,7 +271,7 @@ impl AcpRuntime {
         let result = run_stdio_turn(
             &mut stdin,
             stdout,
-            &prepared.default_cwd,
+            &prepared.env.default_cwd,
             system_prompt,
             prompt,
             req.native_session_id.as_deref(),
@@ -311,51 +294,34 @@ impl AcpRuntime {
     }
 }
 
-struct RunTools {
-    handle: String,
-    guest_url: String,
-    script_dir: PathBuf,
-    mcp_servers: serde_json::Value,
-}
-
-async fn attach_run_tools(
+/// Lets the harness reach Polvo's tools until the run ends. Returns its list of MCP servers.
+pub async fn attach_run_tools(
     services: Option<&CrabRuntimeServices>,
     req: &TurnRequest,
-    prepared: &context::PreparedSpaceTurn,
-) -> Option<RunTools> {
+    prepared: &mut context::PreparedSpaceTurn,
+) -> Option<serde_json::Value> {
     let svc = services?;
     let bridge = svc.tools_bridge.as_ref()?;
     let space_root = prepared.space_root.clone()?;
-    let script_dir = svc.data_dir.join("tools");
-    std::fs::create_dir_all(&script_dir).ok()?;
-    let script_path = script_dir.join("polvo_mcp.py");
-    std::fs::write(&script_path, include_str!("polvo_mcp.py")).ok()?;
+    let host_dir = tools_root(&svc.data_dir);
+    // Another sandbox may be reading it.
+    atomic_write(&host_dir.join(MCP_SCRIPT), include_bytes!("polvo_mcp.py")).ok()?;
+    let dir = if host_override_argv().is_none() {
+        PathBuf::from(GUEST_TOOLS)
+    } else {
+        host_dir
+    };
+    prepared.env.tools_port = Some(bridge.port());
     let handle = bridge.mint(req, space_root).await;
-    let guest = host_override_argv().is_none();
-    let url = if guest {
-        bridge.guest_base_url()
-    } else {
-        bridge.host_base_url()
-    };
-    let command_script = if guest {
-        "/opt/polvo-tools/polvo_mcp.py".to_string()
-    } else {
-        script_path.to_string_lossy().to_string()
-    };
-    Some(RunTools {
-        handle: handle.clone(),
-        guest_url: url.clone(),
-        script_dir,
-        mcp_servers: serde_json::json!([{
-            "name": "polvo",
-            "command": "python3",
-            "args": [command_script],
-            "env": [
-                { "name": "POLVO_TOOLS_URL", "value": url },
-                { "name": "POLVO_TOOLS_HANDLE", "value": handle }
-            ]
-        }]),
-    })
+    Some(serde_json::json!([{
+        "name": "polvo",
+        "command": "python3",
+        "args": [dir.join(MCP_SCRIPT)],
+        "env": [
+            { "name": "POLVO_TOOLS_URL", "value": format!("http://127.0.0.1:{}", bridge.port()) },
+            { "name": "POLVO_TOOLS_HANDLE", "value": handle }
+        ]
+    }]))
 }
 
 fn host_override_argv() -> Option<Vec<String>> {
