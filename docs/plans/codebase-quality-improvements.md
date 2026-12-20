@@ -1,6 +1,6 @@
 # Codebase quality improvements
 
-Status: in progress · Tracks: issue #1 · Scope: `apps/server` (Rust), `apps/web` (TS), tests, migrations, docs · Lens: hexagonal architecture + DDD
+Status: in progress · Tracks: issue #1 · Scope: `apps/server` (Rust), `apps/web` (TS), tests, migrations, docs · Rule: [the simplest approach that works](../../AGENTS.md)
 
 The product works and is covered end to end. The problems below are structural: they make change slower and riskier than it needs to be. Steps A–C come first: they fix bugs and delete code, so later steps do not clean up code that is about to go. Steps 1–11 follow, ordered by leverage (impact ÷ cost). Every step must leave `scripts/check.sh` green and be shippable on its own.
 
@@ -29,42 +29,19 @@ The product works and is covered end to end. The problems below are structural: 
 
 **What is already good (keep):** `Runtime` and storage as traits; contract examples in `contracts/v1/` deserialised by both sides' tests; path confinement in `spaces/fs.rs`; secrets never in Git; durable once-only semantics (operation ids, request ids) with real tests.
 
-## 1 · Target architecture (north star)
+## 1 · Target shape
 
-Dependencies point inward only. Enforced first by a script, then by crate boundaries (step 8).
+One crate, the same modules, and dependencies that go one way:
 
 ```
-        ┌────────────────────────── bin: polvo (composition root) ───────────────────────────┐
-        │  config · wiring · startup reconciliation                                           │
-        └───────┬───────────────────────────┬──────────────────────────────┬──────────────────┘
-   driving adapters                  application                      driven adapters
-   ───────────────                   ───────────                      ───────────────
-   http (axum, SSE, static)   →   use cases / services  ←  sqlite store (rusqlite, migrations)
-   cli                            RunSupervisor             runtime: crab (Sandcrab), acp, scripted
-                                  PlanService               git (process), qmd/wiki index
-                                  ProposalService           broker/secret store, oauth
-                                  SpaceService …            filesystem (space repo, work copies)
-                                         │  uses
-                                         ▼
-                                  ports (traits): Stores · Runtime · Clock · IdGen · GitPort · WikiIndex …
-                                         │
-                                         ▼
-                                  domain (pure, no I/O, no serde-wire): ids, Space, Thread/Run,
-                                  PlanRun/PlanGraph + state machine, Proposal, Usage, events
+main → http → plans → turns → { runtime, proposals } → { spaces, wiki } → storage → types
 ```
 
-Bounded contexts (today's modules map almost 1:1, they just need explicit seams):
+- `turns` runs one agent turn: start the runtime, save its events, save its files, report the end. Today that code sits in `spaces`.
+- When one module must call back into a higher one, pass it in from `main`. No process globals.
+- A check in `scripts/check.sh` fails on a dependency that goes the wrong way.
 
-| Context | Owns | Talks to others via |
-|---|---|---|
-| **Conversation** | threads, messages, runs, event log (cursor), commands (idempotency) | emits `RunFinished` event |
-| **Space** | space registry, agents, profile links, project bindings, space schema (YAML) | read-only queries |
-| **Planning** | plan runs, nodes, attempts, notifications, revisions, scheduling | `RunFinished` in; `StartTurn` port out |
-| **Change control** | proposals, notices, work copies, memory | `Space` queries; `RunFinished` |
-| **Source control** | checkpoint commits of the space repo | `RunFinished` in |
-| **Access** | auth sessions, provider accounts, service credentials, broker, oauth | ports only |
-| **Usage** | deduped usage records, summaries | `UsageRecorded` in |
-| **Knowledge** | wiki links, FTS index | `WikiIndex` port |
+Left out on purpose, because nothing needs them today: splitting the crate, one storage trait per context, clock and id ports, separate domain, wire and database types, a database writer thread, and a newtype for every id.
 
 ## 2 · Plan, highest leverage first
 
@@ -93,15 +70,42 @@ Agents work in the live folders. If parallel work needs a git worktree, the agen
 
 Rule: if it changes what something *is*, it is a file. If it makes something *happen now*, it is a tool.
 
-- [ ] Keep `create_agent`, `submit_plan`, `delegate_task`, `revise_plan`, `wiki_search`. Retire the other seven. `list_agents` becomes a team list in the main agent's prompt.
-- [ ] Extend the after-turn sync with skills: a new `self/skills/<name>/` folder (with scripts and references) moves to the shared catalog and is assigned to the agent, with no approval. Edits to assigned skills go back to the catalog.
-- [ ] Never overwrite a skill of the same name, and never lose concurrent edits: keep the draft and report it.
-- [ ] Deleting a memory file works. Deleting a skill folder only unassigns it.
-- [ ] Show each result in chat and tell the agent on its next turn. Pick up edits left by a crash on restart.
-- [ ] Refresh the wiki index after a turn that changed the wiki.
-- [ ] Define each tool once: schema and handler together, with a test that calls every tool using its own schema.
+**Tools.** Keep `create_agent`, `submit_plan`, `delegate_task`, `revise_plan`, `wiki_search`. Delete the other seven. `list_agents` becomes a short team list in the main agent's prompt. Define each tool once, schema and handler together, with a test that calls every tool using its own schema.
 
-**Accept:** an agent can write memory, propose an identity change, and create and edit a skill with scripts, using only files.
+**One save, after the turn.** Before a turn, Polvo copies the agent's folder and its assigned skills to `self/`, with an untouched copy beside it in `base/`. Once the sandbox has stopped, and before the run is reported as finished, one function compares the two and saves the changes. Crab, ACP and crash recovery all call it. The save in the middle of a turn goes away. One lock per space covers every Polvo write to `agents/` and `skills/`.
+
+| What the agent did | Nobody else changed it | Someone else changed it |
+|---|---|---|
+| Edited memory | Save | Merge if clear, otherwise draft |
+| Deleted a memory file | Delete | Keep the file |
+| Added `skills/<name>/` with a `SKILL.md` | Add to the catalog and assign | Name taken: draft |
+| Edited an assigned skill | Save the folder to the catalog | Draft of the folder |
+| Deleted a skill folder | Unassign; the catalog keeps it | Same |
+| Edited `SOUL.md` or `agent.yaml` | Proposal | Draft |
+
+- A draft is the agent's version in `agents/<id>/drafts/`. The user sees it in Files and the agent gets it back in `self/drafts/`.
+- If the turn failed, was cancelled or crashed: save memory edits, make proposals, turn skill changes into drafts, ignore deletions.
+- Polvo adds and removes the agent's own skills in `agent.yaml` directly. Other edits to that file are a proposal that keeps the new skill list.
+- Only regular files inside `self/` are saved, never links. Limits for a skill: 5 MiB per file, 20 MiB in total. Over the limit, or if saving fails, keep the working copy and report its path.
+- The result is one `agent_files.synced` event in the existing event log. A reloaded chat rebuilds it from there, as it does for tool calls. No new table.
+- The prompt names the items that were not saved last turn in this chat, and the drafts that exist.
+- At startup, save what a crash left behind, with the rules for a failed turn. Log older copies that have no `base/` and leave them alone.
+- After a turn, commit what changed under `wiki/`, and refresh the search index if there was something to commit.
+
+Event data:
+
+```json
+{ "agent_id": "ada", "items": [
+  { "kind": "memory", "action": "saved", "path": "memory/clients.md" },
+  { "kind": "skill", "action": "added", "path": "skills/invoice-check" },
+  { "kind": "skill", "action": "not_saved", "path": "skills/reports",
+    "reason": "Another skill already has this name.",
+    "draft": "agents/ada/drafts/skills/reports" } ] }
+```
+
+`kind`: `memory`, `skill`, `identity`, `other`. `action`: `added`, `saved`, `deleted`, `unassigned`, `proposed`, `not_saved`.
+
+**Accept:** an agent can write memory, propose an identity change, and create and edit a skill with scripts, using only files. The result shows in chat.
 
 ### Step 1 · Behavioural names everywhere (F1, F11) — S/M
 
@@ -167,103 +171,56 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 
 **Accept:** `git grep -niE 'phase[ _-]?[0-9]' -- apps scripts contracts .github` is empty; `cargo test -p polvo` and `npm run test:e2e` pass; schema snapshot test passes against an upgraded DB.
 
-### Step 2 · Kill the facade; fix the storage port (F4, F6 part) — M
+### Step 2 · One storage interface (F4) — M
 
-Why second: it touches every call site once, and every later step is simpler with honest ports.
+- [ ] Delete the forwarding methods in `storage/mod.rs` and the `.store()` calls. Callers use the store directly. Keep the trait only if a second implementation exists.
+- [ ] Move record types out of `storage::sqlite::*`, and replace tuple results with named structs.
+- [ ] Move `set_min_cursor_for_test` off the production interface.
 
-- [ ] Delete `Storage` delegation methods. `Storage` becomes a thin `Clone` newtype around `Arc<dyn PolvoStore>` (or drop it and pass `Arc<dyn PolvoStore>`); remove `.store()`. 78 call sites collapse to direct trait calls.
-- [ ] Split by context so consumers depend on the narrow port they use: `ConversationStore`, `SpaceStore`, `PlanStore`, `ProposalStore`, `CredentialStore`, `UsageStore`, `AuthStore`. Functions take `&dyn PlanStore`, not the whole store. (`PolvoStore` stays as the umbrella the adapter implements.)
-- [ ] Move `AgentLink` (and other row/record structs) from `storage::sqlite::*` into the owning context; the trait module must not name `sqlite`.
-- [ ] Replace tuple returns with named structs (`ProjectBinding { id, alias, local_path, kind }`, `StoredProviderSecret`, `ServiceSecret`, `GitAuthSecret`).
-- [ ] Remove `set_min_cursor_for_test` from the trait; expose it on `SqliteStore` only (tests construct it concretely) or via a `#[cfg(test)]`/`test-support` extension trait.
-- [ ] `clear_agent_native_sessions` (loop in the facade) becomes a real store method (one SQL statement).
+**Accept:** one way to call storage; nothing outside `storage/` and `main.rs` names `sqlite`.
 
-**Accept:** `rg 'sqlite' apps/server/src --glob '!storage/sqlite/**' --glob '!main.rs'` returns only `use` lines for `SqliteStore` construction in the composition root; no `.store()`.
+### Step 3 · One-way dependencies (F2, F3) — M
 
-### Step 3 · Break the cycles: introduce the application layer (F2, F3) — L
+- [ ] Move `spawn_runtime_turn` from `spaces` to `turns`. Plans get the end of a run through one callback passed in from `main`.
+- [ ] Delete `plans/runtime_slot.rs`. Pass what it held through constructors.
+- [ ] Move `normalize_harness` out of `runtime::acp`, so `spaces` does not import `runtime`.
+- [ ] Add the dependency check to `scripts/check.sh`.
 
-Highest *architectural* leverage; it is what makes steps 4–8 possible.
+**Accept:** no cycles and no process globals; two servers can run in one test process.
 
-- [ ] **Extract `RunSupervisor`** from `spaces::spawn_runtime_turn` into `app/run_supervisor.rs`. It owns: runtime → event persistence → hub publish. It does **not** know about git or plans.
-- [ ] **Introduce a run-lifecycle port:** `trait RunObserver { async fn on_run_finished(&self, ev: &RunFinished) }`. `PlanService`, the after-turn file sync (step C), and later `Usage` implement it; the composition root registers them. This replaces the hard-coded calls at the end of `spawn_runtime_turn`.
-- [ ] **Introduce a `TurnLauncher` port** (`fn start_turn(&self, TurnRequest)`) implemented by `RunSupervisor`. `plans::launch/resume` call the port instead of `crate::spaces::spawn_runtime_turn` / `Runtime` directly. This removes `plans → runtime` and `spaces → plans`.
-- [ ] **Delete `plans/runtime_slot.rs`.** `plan_tools`, `tools_bridge`, `crab/session.rs` receive an `Arc<dyn PlanDispatcher>` (+ `EventPublisher`) through their constructor (`CrabRuntimeServices` already carries the other services; add it there). Order the construction in `main` so there is no chicken-and-egg: build `RunSupervisor` → `PlanService` → tools → runtime, with the late-bound edge being a single `OnceCell` *inside* the composition root, not a process global.
-- [ ] Move `normalize_harness` out of `runtime::acp` into the `Space` domain (used by space schema validation: this is the `spaces → runtime` edge).
-- [ ] Add `scripts/check-layering.sh` (a few `rg` rules) to CI: forbidden edges list (e.g. `storage|types|events` import nothing from other modules; `http` imports no `rusqlite`; `plans`/`proposals`/`spaces` import no `runtime` or `http`; no cycles between top-level modules). Turns the diagram into a failing check until crates make it a compile error.
+### Step 4 · One place that builds the app (F9) — M
 
-**Accept:** `plans`, `spaces`, `proposals` no longer import `runtime` or each other except through ports; no `static`/`OnceLock` outside `main`; two independent app instances can coexist in one test process.
+- [ ] One function builds `AppState`, used by `main.rs` and by tests. Configuration is read once, there.
+- [ ] One shared test fixture in `tests/support/` replaces the hand-built ones.
 
-### Step 4 · Composition root + testkit (F9) — M
+**Accept:** `AppState` is built in one place, and no test file has its own copy.
 
-Cheap once step 3 exists; large payoff for test speed of writing and for onboarding.
+### Step 5 · Run and plan states as enums (F6) — S/M
 
-- [ ] `polvo::bootstrap::build(AppConfig) -> App` (storage, hub, secrets, broker, tools bridge, runtime choice, supervisor, services, startup reconciliation) used by `main.rs` and tests. `main.rs` shrinks to: parse CLI → `AppConfig` → `build` → serve.
-- [ ] `AppConfig` parsed once from CLI+env (replace 12 scattered `env::var` in `oauth/cli`, `crab/{mod,sandbox}`, `acp/runtime`, `wiki/index`, `http/health`). Everything below receives config explicitly.
-- [ ] Move startup work out of `main`: interrupted-run/plan/git reconciliation and the sandbox mount allow-list computation become `app::startup` functions with tests.
-- [ ] `tests/support/` (`mod support;`): `TestApp::builder().with_scripted_runtime(delay).with_space("…").with_agent(…).build()`, plus `request()` helper and `wait_until`. Replace the ≥9 hand-rolled `Fixture`/`Harness`/`bootstrap` copies (~80–100 lines each).
-- [ ] Inject `Clock` and `IdGenerator` ports (today `now_rfc3339()`/`Uuid::new_v4()` are called inline) so tests stop sleeping/polling for ordering.
+- [ ] Enums for run, plan, step and attempt states, with one conversion to and from text in storage. The wire format does not change.
 
-**Accept:** one place constructs `AppState`; adding a service means editing `bootstrap.rs` only; each integration test file loses its fixture block.
+Ids stay strings. Wrapping every one touches hundreds of signatures, and we have seen no bug it would have caught.
 
-### Step 5 · Typed domain: ids, states, events (F6) — M/L
+**Accept:** state names appear as text only in the enums and in SQL.
 
-Do per context, starting with Planning (most states, most bugs possible).
+### Step 6 · Plan rules out of the SQL (F5, F12) — M
 
-- [ ] Newtype ids: `SpaceId`, `ThreadId`, `RunId`, `AgentId`, `PlanRunId`, `NodeId`, `AttemptId`, `ProposalId`, `RequestId`. `#[serde(transparent)]` keeps the wire format byte-identical. Compiler now rejects `(thread_id, run_id)` swaps in the 519 signatures. Introduce at the port boundary first, then outward; use `From<&str>`/`AsRef<str>` to keep the diff reviewable.
-- [ ] Enums with `FromStr`/`as_str` for persisted states: `RunStatus`, `PlanRunState`, `PlanNodeState`, `AttemptState`, `ProposalState` (exists), `OwnerKind`, `MessageRole`. SQL keeps TEXT; conversion lives in the adapter. An unknown value becomes an error, not a silent branch.
-- [ ] `RuntimeEvent` becomes the single internal event vocabulary; the persisted/wire `EventEnvelope.kind` strings (`"tool.started"`…) are produced in exactly one mapper (`event_kind()`), not inline in the supervisor.
+- [ ] Plain functions decide which steps are ready, when to retry, what a cancel stops and whether a revision is valid. Storage loads, calls them and writes, in one transaction.
+- [ ] Unit tests for those functions. The existing integration tests pass unchanged.
 
-**Accept:** `rg '"(queued|running|succeeded|failed|cancelled|held|released|ready|blocked|interrupted)"' apps/server/src` hits only the enum `as_str`/`FromStr` impls and SQL text.
+**Accept:** no retry or readiness rule lives in `storage/sqlite/plans_*.rs`.
 
-### Step 6 · Pull domain rules out of the SQL adapter (F5, F12) — L
+### Step 7 · Thin HTTP handlers (F7, F8) — M
 
-Highest *testability* leverage; do after step 5 so the state types exist.
+- [ ] Check the login and load the space in one place, instead of in every handler.
+- [ ] One error type that turns into a response.
+- [ ] A test checks `contracts/v1/examples` against the TypeScript types. No code generation.
 
-- [ ] `planning::domain::PlanGraph` / `PlanRun`: pure types and functions for readiness (`ready_nodes`), fair selection across runs, attempt limits (`MAX_PLAN_ATTEMPTS`), cancel cascade, retry eligibility, revision validation (`validate`, `flow` already partly pure). Input: current snapshot; output: a *decision* (`Claim(nodes)`, `Finish{…}`, `Revise{added, removed}`).
-- [ ] Adapter methods become "load snapshot → apply decision in one transaction (with revision check) → return". Keep the once-only semantics by keeping the write in a single SQL transaction; the *rule* moves, the *atomicity* stays in the adapter.
-- [ ] Same treatment, smaller, for `proposals::classify`.
-- [ ] Unit tests (no DB, no HTTP, no tokio) for: diamond/fan-in readiness, failure propagation, retry limit boundary, fair claim across two runs, revise rejecting a running node, cancel idempotency. Property test on graph acyclicity.
-- [ ] Keep the existing integration tests unchanged as the safety net; they should pass untouched.
+**Accept:** no handler checks the login itself or builds an error envelope by hand.
 
-**Accept:** `storage/sqlite/plans_*.rs` contain no `if attempts >= …`-style policy; new unit tests cover each rule; `plans_finish.rs`/`plans_revise.rs` shrink by roughly half.
+### Step 9 · SQLite on async threads (F10) — S
 
-### Step 7 · Thin, uniform HTTP layer + separate wire DTOs (F7, F8) — M/L
-
-- [ ] axum extractors: `Authenticated` (principal), `SpaceCtx { space, root }` (does `load_space_root`), `Json<T>` rejection mapped to the API envelope. Delete the 47 + 32 manual calls. Note `api_security_middleware` already checks host/origin; move the bearer check there or into `Authenticated`.
-- [ ] One `ApiError` enum implementing `IntoResponse`; `From<StorageError>`, `From<SpaceFsError>`, `From<PlanError>`… Handlers return `Result<Json<T>, ApiError>`. Removes the repeated `error_response(StatusCode::…, ApiErrorEnvelope::new(…))` blocks and the `too_many_arguments` handlers.
-- [ ] Domain services return typed errors (`thiserror` enums per context) instead of `anyhow` + string matching; the HTTP mapping is one table.
-- [ ] Move logic out of handlers into services: default-dispatcher resolution and list filter/sort/limit (`http/plans.rs`), command idempotency + spawn (`threads.rs`), file save conflict handling.
-- [ ] Split `types/` into `contract/` (serde wire DTOs for `/api/v1`, versioned, covered by `contracts/v1/examples`) and per-context `domain/` types. Persistence records (`NewPlanRun`, `NewProposal`…) live next to their port. No `serde` derive on domain entities unless they are the wire type by design.
-- [ ] Frontend contract: generate `apps/web/src/api/*Types.ts` from the Rust `contract` module (e.g. `ts-rs`/`specta`) **or**, cheaper, a CI test that every `contracts/v1/examples/*.json` type-checks against the TS types. Pick one; today drift is only caught by manual review.
-
-**Accept:** a typical handler is ≤ 15 lines; no handler imports `rusqlite`, `crate::storage::sqlite`, or builds an `ApiErrorEnvelope`; adding an endpoint touches contract + service + one route line.
-
-### Step 8 · Make the layering a compile error: split the crate (F2) — L
-
-Only after steps 3, 5 and 7, otherwise the split just freezes the cycles.
-
-```
-crates/
-  polvo-domain/        ids, entities, state machines, domain events, errors   (no tokio/axum/rusqlite)
-  polvo-app/           ports (traits) + services/use cases                    (depends: domain)
-  polvo-store-sqlite/  rusqlite adapter + migrations                          (depends: app, domain)
-  polvo-runtime/       crab (Sandcrab), acp, scripted                         (depends: app, domain)
-  polvo-infra/         git process, qmd/wiki index, broker/secrets, oauth     (depends: app, domain)
-  polvo-http/          axum router, extractors, contract DTOs, static assets  (depends: app, domain)
-apps/server            bin: composition root only
-```
-
-- [ ] Move one crate at a time in dependency order (domain → app → store → runtime/infra → http); keep `cargo test --workspace` green after each.
-- [ ] Sandcrab types (`MountRoot`, `MountMode`) stay inside `polvo-runtime`; `main` builds mounts through a runtime-owned `SandboxPolicy` so the pin is isolated in one crate (the `check.sh` host-sandbox/guest checks then target that crate).
-- [ ] Payoff: incremental builds (touching a handler no longer recompiles the runtime), enforced dependency rule, a Postgres adapter becomes a new crate instead of a refactor.
-
-**Accept:** `cargo tree` shows no `rusqlite`/`axum`/`sandcrab` under `polvo-domain` or `polvo-app`.
-
-### Step 9 · Async-safe persistence (F10) — M
-
-- [ ] Wrap store calls from async code in `spawn_blocking`, **or** (better) give the SQLite adapter a dedicated writer thread fed by a channel plus a small read-connection pool (WAL already enabled). Keep the `ConversationStore` etc. trait sync or make it `async` consistently, decided once.
-- [ ] Add a regression test: a slow transaction does not delay an SSE heartbeat.
-- [ ] Put the wiki FTS index (`wiki/index.rs`, direct rusqlite) behind a `WikiIndex` port; `wiki` is then testable with an in-memory fake and no longer an extra SQLite consumer outside `storage`.
+- [ ] Measure first. If a normal write delays other requests noticeably, move the slow calls to `spawn_blocking`. Git checkpoints that wait for a lock do block for up to 0.8 s each: move those.
 
 ### Step 10 · Web structure (F13) — M
 
@@ -281,19 +238,7 @@ apps/server            bin: composition root only
 
 ## 3 · Sequencing
 
-```
-A bugs ──> B remove clones ──> C files first ──> steps below
-
-1 names/migrations ─┬─> 2 storage ports ──> 3 app layer ──┬─> 4 bootstrap+testkit
-(after C)           │                                     ├─> 5 typed domain ──> 6 domain rules out of SQL
-                    └─> 11 docs (parallel)                └─> 7 http + contract ──────────┐
-                                                                                          v
-                         9 async persistence (after 2)      10 web (independent)     8 crate split
-```
-
-Steps 1, 10, 11 are independent of the Rust refactors and can run in parallel with them. Steps 2→3→4 are the spine; 5/6/7 can be done by different people once 3 lands (disjoint files: domain types / adapters / http).
-
-Suggested PRs: one each for A, B and C; then Step 1a+1b+1d (rename migrations/tests + guard); Step 1c + 11 (e2e/comments/docs); Step 2 (facade removal).
+A → B → C → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 9, with 10 and 11 beside them. All of it is one pull request for issue #1, with commits that each pass the checks.
 
 ## 4 · Risks and decisions
 
@@ -302,17 +247,13 @@ Suggested PRs: one each for A, B and C; then Step 1a+1b+1d (rename migrations/te
 | Renaming migrations | Old databases store only a number. A wrong mapping from number to name would skip a migration or run one twice. | A fixed list maps 1–11 to names; tests upgrade from each version (1a). Never rename a file after it is merged. **Decision: keep them all, do not squash.** |
 | Migrations that run out of order | A migration merged late runs after newer ones on existing databases, but before them on fresh ones. | Each migration must not depend on an unmerged one. If two touch the same table, rename the unmerged file with a new timestamp. |
 | Dropping unused tables | Someone may rely on them out of band. | Verified no references in `src/`; ship as a new migration, easy to revert by another migration. |
-| Newtype ids | Large diff. | Do per-context; wire format unchanged (`transparent`); compiler-driven. |
 | Moving rules out of SQL | Subtle concurrency semantics (once-only claims) could regress. | Atomicity stays in one adapter transaction; existing integration tests (`plan_scheduler`, `plan_live_revision`, `plan_parent_resume`) are the regression net and must pass unmodified. |
-| Crate split | Build/CI churn; Sandcrab git pin and `check.sh` assertions reference `-p polvo`. | Do last; update `check.sh` to `--workspace`; keep the pin in one crate. |
-| TS type generation | New tool in CI. | **Decision:** generate (`ts-rs`/`specta`) vs example-conformance test. Recommend conformance test first (no new codegen), generate later if drift appears. |
-| Async persistence model | Changing sync traits to async touches every call site. | Decide at Step 2 (while the traits are being reshaped anyway) to avoid doing it twice. |
 
-## 5 · Definition of done for the whole plan
+## 5 · Done when
 
-- No "phase"/plan-history wording in names or code outside `docs/archive/`; enforced in CI.
-- No module cycles; layering enforced by compiler (crates) and, until then, by `scripts/check-layering.sh`.
-- No process-global mutable state; `AppState` built in one place.
-- Ids and states are types; domain rules have unit tests that do not need SQLite or HTTP.
-- Handlers are thin; wire contract is separate from domain types and verified against both server and web.
-- `docs/architecture.md` explains where code goes, and matches the code.
+- No plan or phase wording in names or code outside `docs/archive/`, and a check keeps it that way.
+- Dependencies go one way, and a check keeps it that way.
+- `AppState` is built in one place, with no process globals.
+- Plan rules have unit tests that need no database.
+- `docs/architecture.md` says where code goes, and matches the code.
+- An existing database still opens.
