@@ -32,6 +32,6 @@ Tracks 1-2, 3-4 and 5-6 can run in parallel. 7 needs 4 and 5.
 - [x] 4. List without hashes or links, skip what vanishes, reread loaded files. A failed reload keeps the list.
 - [x] 5. One stream per tab, reopened if it closes. Chats hold events until their snapshot arrives. Test: `live-scripted.spec.ts`.
 - [x] 6. Plans and usage (one hook, not two) reload on events; timers go. Test: `plan-progress.spec.ts`.
-- [x] 7. Watch the space and its projects, except skipped folders, at most 2 events a second. Reopen when projects change. Tests: sandbox and outside writes show within 2 s; reads send nothing.
+- [x] 7. Watch the space and its projects, except skipped folders, at most 2 events a second. Watch again when projects change. Tests: sandbox and outside writes show within 2 s; reads send nothing.
 
 `overlapping_turns.rs` proves the rest.

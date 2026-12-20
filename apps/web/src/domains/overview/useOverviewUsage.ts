@@ -1,10 +1,6 @@
-import { useContext } from 'react'
-import { BackendContext } from '../backend/BackendProvider'
-import { useSpaceUsage } from './useSpaceUsage'
+import type { SpaceUsageSummaryResponse } from '../../api'
 
-export function useOverviewUsage(fee: number) {
-  const live = useContext(BackendContext)
-  const liveUsage = useSpaceUsage(live.status === 'authed' ? (live.space?.id ?? null) : null)
+export function useOverviewUsage(fee: number, liveUsage: SpaceUsageSummaryResponse | null) {
   const inputTokens = liveUsage ? liveUsage.total_input_tokens : 0
   const outputTokens = liveUsage ? liveUsage.total_output_tokens : 0
   const cacheTokens = liveUsage

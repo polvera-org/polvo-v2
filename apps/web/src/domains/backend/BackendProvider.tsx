@@ -57,11 +57,8 @@ export const BackendContext = createContext<BackendContextValue>(defaultBackendC
 
 export function BackendProvider({ children }: { children: ReactNode }) {
   const state = useBackendState()
-  const { detail, refresh } = state
+  const { refresh } = state
   const spaceId = state.status === 'authed' ? (state.space?.id ?? null) : null
-  // The server watches the projects that a space has when its stream opens.
-  const projects =
-    detail?.id === spaceId ? detail.projects.filter((p) => p.bound).map((p) => p.id).join() : ''
   useEffect(() => {
     if (!spaceId) return
     let lost = false
@@ -71,13 +68,16 @@ export function BackendProvider({ children }: { children: ReactNode }) {
         if (lost) void refresh()
         lost = false
       },
+      event: (event) => {
+        if (event.kind === 'projects.changed') void refresh()
+      },
     })
     const close = openSpaceStream(spaceId)
     return () => {
       unlisten()
       close()
     }
-  }, [spaceId, projects, refresh])
+  }, [spaceId, refresh])
   const proposals = useSpaceProposals(state.gitSpace ? spaceId : null)
   return (
     <BackendContext.Provider

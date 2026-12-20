@@ -118,6 +118,7 @@ export function SpaceApp({
               {page === 'Overview' && (
                 <Overview
                   agents={agents}
+                  usage={space.usage}
                   open={open}
                   space={name}
                   fee={accounts

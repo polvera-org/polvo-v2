@@ -30,28 +30,39 @@ export function useSpace(spaceId: string) {
   const started = useRef(0)
   const shown = useRef(0)
 
-  const reload = useCallback(async () => {
-    const run = ++started.current
-    try {
-      const next = await reloadSpaceDocs(spaceId, () => current.current)
-      if (run < shown.current) return
-      shown.current = run
-      setFiles((prev) => keepLoadedDocs(prev, next))
-      setFilesError(null)
-    } catch (err) {
-      if (run > shown.current) setFilesError(mapUnknownError(err).message)
+  // Runs one reload at a time, and one more if a change came in the meantime.
+  const reload = useMemo(() => {
+    let loading = false
+    let changed = false
+    return async () => {
+      changed = true
+      if (loading) return
+      loading = true
+      while (changed) {
+        changed = false
+        const run = ++started.current
+        try {
+          const next = await reloadSpaceDocs(spaceId, () => current.current)
+          if (run < shown.current) continue
+          shown.current = run
+          setFiles((prev) => keepLoadedDocs(prev, next))
+          setFilesError(null)
+        } catch (err) {
+          if (run > shown.current) setFilesError(mapUnknownError(err).message)
+        }
+      }
+      loading = false
     }
   }, [spaceId])
 
-  useEffect(() => {
-    void reload()
-  }, [reload, detail])
+  // Files show even when the stream cannot open.
+  useEffect(() => void reload(), [reload])
   useEffect(
     () =>
       listenToSpace(spaceId, {
         open: () => void reload(),
         event: (event) => {
-          if (event.kind === 'files.changed') void reload()
+          if (event.kind === 'files.changed' || event.kind === 'projects.changed') void reload()
         },
       }),
     [reload, spaceId],
@@ -127,6 +138,7 @@ export function useSpace(spaceId: string) {
 
   return {
     agents,
+    usage,
     docs,
     chats,
     filesError,

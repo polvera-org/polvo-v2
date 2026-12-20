@@ -1,4 +1,5 @@
 import type { Agent, Item } from '../../shared/model'
+import type { SpaceUsageSummaryResponse } from '../../api'
 import { useOverviewUsage } from './useOverviewUsage'
 import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
@@ -9,13 +10,15 @@ export function Overview({
   open,
   space,
   fee,
+  usage: liveUsage,
 }: {
   agents: Agent[]
   open: (item: Item) => void
   space: string
   fee: number
+  usage: SpaceUsageSummaryResponse | null
 }) {
-  const usage = useOverviewUsage(fee)
+  const usage = useOverviewUsage(fee, liveUsage)
   const active = agents.filter((agent) => agent.status === 'working')
   const waitingAgents = agents.filter((agent) => agent.status === 'attention')
   return (
