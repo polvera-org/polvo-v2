@@ -35,7 +35,7 @@ export function useSpaceModels(current: string) {
       if (live.gitSpace || live.detail) {
         const listed = await listSpaceDocs(spaceId)
         const loaded = await loadSkillDocs(spaceId, listed)
-        setFiles((prev) => loaded.reduce(mergeDoc, retainLoadedDocs(prev, listed)))
+        setFiles((prev) => retainLoadedDocs(prev, loaded))
       } else {
         setFiles([])
       }

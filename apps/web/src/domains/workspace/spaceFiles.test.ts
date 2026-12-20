@@ -15,4 +15,10 @@ describe('retainLoadedDocs', () => {
     const previous = [{ path: 'wiki/index.md', text: '# Wiki', revision: 'abc', loaded: true }]
     expect(retainLoadedDocs(previous, listed)).toEqual(listed)
   })
+
+  it('takes a new revision that was read with the list', () => {
+    const listed = [{ path: 'skills/a/SKILL.md', text: 'new', revision: 'def', loaded: true }]
+    const previous = [{ path: 'skills/a/SKILL.md', text: 'old', revision: 'abc', loaded: true }]
+    expect(retainLoadedDocs(previous, listed)).toEqual(listed)
+  })
 })
