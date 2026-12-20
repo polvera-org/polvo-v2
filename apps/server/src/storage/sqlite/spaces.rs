@@ -4,7 +4,9 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{SqliteStore, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify};
+use super::{
+    SqliteStore, ensure_agent_row, load_space_info_tx, load_space_record_tx, now_rfc3339, slugify,
+};
 use crate::storage::traits::SpaceStore;
 use crate::types::{SpaceInfo, SpaceRecord};
 
@@ -227,38 +229,11 @@ impl SqliteStore {
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
         for (agent_id, agent_name) in agents {
-            let exists: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM agents WHERE id = ?1 AND space_id = ?2",
-                    params![agent_id, space_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if exists.is_some() {
-                tx.execute(
-                    "UPDATE agents SET name = ?1 WHERE id = ?2 AND space_id = ?3",
-                    params![agent_name, agent_id, space_id],
-                )?;
-            } else {
-                // Use composite or space-local agent id if global PK collides across spaces
-                let db_id = if tx
-                    .query_row(
-                        "SELECT id FROM agents WHERE id = ?1",
-                        params![agent_id],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-                    .is_some()
-                {
-                    format!("{space_id}:{agent_id}")
-                } else {
-                    agent_id.clone()
-                };
-                tx.execute(
-                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![db_id, space_id, agent_name, now],
-                )?;
-            }
+            let row_id = ensure_agent_row(&tx, space_id, agent_id, agent_name, &now)?;
+            tx.execute(
+                "UPDATE agents SET name = ?1 WHERE id = ?2",
+                params![agent_name, row_id],
+            )?;
         }
         tx.commit()?;
         Ok(())

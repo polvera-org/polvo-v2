@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{SqliteStore, insert_event_tx, now_rfc3339, parse_outcome};
+use super::{SqliteStore, ensure_agent_row, insert_event_tx, now_rfc3339, parse_outcome};
 use crate::storage::traits::{EventsReplay, StorageError};
 use crate::types::{
     API_VERSION, EventEnvelope, MessageRecord, RunError, RunRecord, ThreadInfo, ThreadSnapshot,
@@ -289,22 +289,7 @@ impl SqliteStore {
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
 
-        // Resolve DB agent row (either exact agent_id or space_id:agent_id)
-        let db_agent_id: String = tx
-            .query_row(
-                "SELECT id FROM agents WHERE space_id = ?1 AND (id = ?2 OR id = ?3) LIMIT 1",
-                params![space_id, agent_id, format!("{space_id}:{agent_id}")],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| {
-                let id = format!("{space_id}:{agent_id}");
-                let _ = tx.execute(
-                    "INSERT OR IGNORE INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, space_id, agent_id, now],
-                );
-                id
-            });
+        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id, &now)?;
 
         let thread_id = format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]);
         let clean_title = if title.trim().is_empty() {

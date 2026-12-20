@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::storage::traits::{PolvoStore, StorageBackend, StorageError};
 use crate::types::{
@@ -38,6 +38,8 @@ const MIGRATION_0007: &str = include_str!("../../../migrations/sqlite/0007_phase
 const MIGRATION_0008: &str = include_str!("../../../migrations/sqlite/0008_phase6_git.sql");
 const MIGRATION_0009: &str = include_str!("../../../migrations/sqlite/0009_phase6_resume.sql");
 const MIGRATION_0010: &str = include_str!("../../../migrations/sqlite/0010_phase5_notices.sql");
+const MIGRATION_0011: &str =
+    include_str!("../../../migrations/sqlite/0011_merge_duplicate_agent_rows.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -172,6 +174,15 @@ impl SqliteStore {
             tx.commit()?;
         }
 
+        if user_version < 11 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_0011)
+                .context("failed to apply migration 0011_merge_duplicate_agent_rows.sql")?;
+            tx.pragma_update(None, "user_version", 11)
+                .context("failed to update PRAGMA user_version to 11")?;
+            tx.commit()?;
+        }
+
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -292,6 +303,57 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &str) -> Result<Sp
         agents,
         threads,
     })
+}
+
+/// Finds the `agents` row of an agent in one space. Older builds stored the id
+/// as `<agent>` or as `<space_id>:<agent>`; both are accepted, and the plain
+/// form wins if both exist.
+pub(super) fn resolve_agent_row(
+    conn: &Connection,
+    space_id: &str,
+    agent_id: &str,
+) -> Result<Option<String>> {
+    let plain = portable_agent_id(space_id, agent_id);
+    let scoped = format!("{space_id}:{plain}");
+    Ok(conn
+        .query_row(
+            "SELECT id FROM agents WHERE space_id = ?1 AND id IN (?2, ?3)
+             ORDER BY (id = ?2) DESC LIMIT 1",
+            params![space_id, plain, scoped],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Returns the `agents` row id for an agent in one space, creating the row if
+/// it is missing. `agents.id` is global, so the row uses the space-scoped id
+/// only when another space already owns the plain one.
+pub(super) fn ensure_agent_row(
+    conn: &Connection,
+    space_id: &str,
+    agent_id: &str,
+    name: &str,
+    now: &str,
+) -> Result<String> {
+    if let Some(id) = resolve_agent_row(conn, space_id, agent_id)? {
+        return Ok(id);
+    }
+    let plain = portable_agent_id(space_id, agent_id);
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM agents WHERE id = ?1)",
+        params![plain],
+        |row| row.get(0),
+    )?;
+    let id = if taken {
+        format!("{space_id}:{plain}")
+    } else {
+        plain
+    };
+    conn.execute(
+        "INSERT INTO agents (id, space_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, space_id, name, now],
+    )?;
+    Ok(id)
 }
 
 pub(super) fn portable_agent_id(space_id: &str, raw_agent_id: &str) -> String {
