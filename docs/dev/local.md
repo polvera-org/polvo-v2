@@ -71,6 +71,16 @@ ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_
 
 Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
+## Turns that overlap
+
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn. An agent that needs a separate Git worktree creates it itself.
+
+A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when the runtime has closed, so it can show as running for up to 10 seconds after the last reply.
+
+Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Wiki files that an agent edits in its folder stay uncommitted until that note is saved in the app.
+
+Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
+
 ## Verification
 
 ```sh

@@ -11,7 +11,7 @@ The product works and is covered end to end. The problems below are structural: 
 | # | Finding | Evidence |
 |---|---|---|
 | F1 | **Delivery-plan history leaks into names.** Migrations, tests, e2e specs, comments, fixture strings and docs are named after the build phase, not behaviour. | `0002_phase2_spaces.sql` … `0010_phase5_notices.sql`; `tests/phase{2..8}_*.rs` (17 files); `e2e/phase{3,5,6}-*.spec.ts`; `// Phase 2:` comments in `storage/` and `types/`; test fns `phase2_gate_…`, `live_phase4_dogfood_…`; fixture titles `"Phase 6 Spawn"`. Note the order is also misleading: `0010_phase5_notices` comes after phase 6. |
-| F2 | **Module cycles; no layering.** Everything can import everything. | `spaces → runtime`, `runtime → plans`, `plans → runtime`, `git → spaces`, `git → runtime`, `spaces → git/plans`. `spaces::spawn_runtime_turn` is really the run supervisor but lives in `spaces`, and calls `git::finish_run_git`, `plans::on_child_run_finished`, `plans::drain_parent_resumes`, `git::resume_deferred_turns` directly. |
+| F2 | **Module cycles; no layering.** Everything can import everything. | `spaces → runtime`, `runtime → plans`, `plans → runtime`, `spaces → plans`. `spaces::spawn_runtime_turn` is really the run supervisor but lives in `spaces`, and calls `plans::on_child_run_finished` and `plans::drain_parent_resumes` directly. |
 | F3 | **Global mutable singleton** wires plans to the runtime. | `plans/runtime_slot.rs` (`OnceLock<Mutex<Option<…>>>`), read from `runtime/plan_tools.rs`, `tools_bridge.rs`, `crab/session.rs`. Tests must call `install_plan_runtime` and cannot run isolated instances. |
 | F4 | **Storage facade is redundant *and* bypassed.** | `storage/mod.rs` = 470 lines of pure delegation to `PolvoStore`; yet `.store()` is called 78 times outside `storage/` to skip it. A port trait leaks an adapter type (`storage::sqlite::profiles::AgentLink` in `traits.rs`). Test hook `set_min_cursor_for_test` sits on the production trait. Several methods return anonymous tuples (`(String,String,String,String)`). |
 | F5 | **Domain rules live in the SQL adapter.** | `storage/sqlite/plans_finish.rs` (21 state literals), `plans_revise.rs`, `plans_claim.rs`, `plans_control.rs`: retry limits, fair claiming, cancel cascade, graph revision are implemented inside rusqlite transactions. They can only be tested through the DB. |
@@ -24,7 +24,7 @@ The product works and is covered end to end. The problems below are structural: 
 | F12 | **Test pyramid is inverted.** | 8k lines of HTTP-level integration tests; only 5 inline unit-test modules in 25k lines. The pure logic worth unit-testing (plan graph, state machine, proposal classification, path confinement) is only reachable through HTTP + SQLite. |
 | F13 | **Web: file-size lint shapes the design.** | `limits.test.ts` enforces 500-line files/100-line functions; result is splits by size not responsibility: `SpaceAppWorkspaceShell{,.types,Props}`, `AgentEditor{AccessSection,GrantsAndDialogs,SaveFooter,Body}`, `reducer-thread-{events,messages,runs,tools,upsert}`. `*.types.ts` siblings for single components. |
 | F14 | **Stale docs read as current.** | `implementation-handoff.md` says "ready to start phase 1… there is no Rust service". `docs/plans/initial-plan-phase-*.md` and `docs/evidence/phase-*` are build history sitting beside live docs. No architecture doc states the dependency rule. |
-| F15 | **Polvo isolates work behind the user's back.** | `git/{lease,wire,integrate,recover}.rs` clone the space repo for overlapping chats, defer turns when the repo is dirty, merge back, run the space's `verify.sh` on the host and push. |
+| F15 | **Polvo isolated work behind the user's back.** Fixed by step B. | `git/{lease,wire,integrate,recover}.rs` cloned the space repo for overlapping chats, deferred turns when the repo was dirty, merged back, ran the space's `verify.sh` on the host and pushed. |
 | F16 | **Tools duplicate the filesystem.** | 12 Polvo tools; 6 of them write or read files the agent can already reach. `proposals/workcopy.rs` already saves memory edits and turns identity edits into proposals after a turn. Tool schemas (`crab/context.rs`) and handlers (`runtime/tools.rs`) live apart, which is how `create_skill` ended up advertising `content` and requiring `body`. |
 
 **What is already good (keep):** `Runtime` and storage as traits; contract examples in `contracts/v1/` deserialised by both sides' tests; path confinement in `spaces/fs.rs`; secrets never in Git; durable once-only semantics (operation ids, request ids) with real tests.
@@ -82,10 +82,10 @@ Each step lists *what*, *why it ranks here*, *acceptance*. Sizes: S ≤ 1 day, M
 
 Agents work in the live folders. If parallel work needs a git worktree, the agent creates it. The rest of that design is issue #4.
 
-- [ ] Delete writer leases, clones, deferred turns, automatic merge, host `verify.sh` and automatic push, with their storage methods, types and tests.
-- [ ] Turns start right away, whether or not the space has uncommitted files. Keep turns within one conversation in order.
-- [ ] Polvo's own commits to the space repo (checkpoints) must be safe when several turns finish together.
-- [ ] Upgrades: an existing database opens, a turn deferred by the old version does not hang forever, and `.polvo-git-checkouts` is never deleted. Log the path of leftover copies.
+- [x] Delete writer leases, clones, deferred turns, automatic merge, host `verify.sh` and automatic push, with their storage methods, types and tests.
+- [x] Turns start right away, whether or not the space has uncommitted files. Keep turns within one conversation in order.
+- [x] Polvo's own commits to the space repo (checkpoints) must be safe when several turns finish together.
+- [x] Upgrades: an existing database opens, a turn deferred by the old version does not hang forever, and `.polvo-git-checkouts` is never deleted. Log the path of leftover copies.
 
 **Accept:** two chats in one space overlap with a clean and with a dirty repo; nothing in `apps/server/src` clones, merges, pushes or runs `verify.sh` for a turn.
 
@@ -139,7 +139,6 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 | `phase4_dogfood.rs` | `credentials_git_auth_and_usage_dedupe.rs` |
 | `phase5_proposals.rs` | `proposals.rs` |
 | `phase6_create_agent.rs` | `specialist_agent_creation.rs` |
-| `phase6_git.rs` | removed or reduced in step B; name what is left by behaviour |
 | `phase6_guidance.rs` | `dispatch_confirmation_guidance.rs` |
 | `phase6_plan_parser.rs` | `plan_markdown_parser.rs` |
 | `phase6_resume.rs` | `plan_parent_resume.rs` |
@@ -183,13 +182,13 @@ Why second: it touches every call site once, and every later step is simpler wit
 Highest *architectural* leverage; it is what makes steps 4–8 possible.
 
 - [ ] **Extract `RunSupervisor`** from `spaces::spawn_runtime_turn` into `app/run_supervisor.rs`. It owns: runtime → event persistence → hub publish. It does **not** know about git or plans.
-- [ ] **Introduce a run-lifecycle port:** `trait RunObserver { async fn on_run_finished(&self, ev: &RunFinished) }`. `PlanService`, the after-turn file sync (step C), and later `Usage` implement it; the composition root registers them. This replaces the four hard-coded calls at the end of `spawn_runtime_turn`.
-- [ ] **Introduce a `TurnLauncher` port** (`fn start_turn(&self, TurnRequest)`) implemented by `RunSupervisor`. `plans::launch/resume` call the port instead of `crate::spaces::spawn_runtime_turn` / `Runtime` directly. This removes `git → spaces`, `plans → runtime`, `spaces → plans/git`.
+- [ ] **Introduce a run-lifecycle port:** `trait RunObserver { async fn on_run_finished(&self, ev: &RunFinished) }`. `PlanService`, the after-turn file sync (step C), and later `Usage` implement it; the composition root registers them. This replaces the hard-coded calls at the end of `spawn_runtime_turn`.
+- [ ] **Introduce a `TurnLauncher` port** (`fn start_turn(&self, TurnRequest)`) implemented by `RunSupervisor`. `plans::launch/resume` call the port instead of `crate::spaces::spawn_runtime_turn` / `Runtime` directly. This removes `plans → runtime` and `spaces → plans`.
 - [ ] **Delete `plans/runtime_slot.rs`.** `plan_tools`, `tools_bridge`, `crab/session.rs` receive an `Arc<dyn PlanDispatcher>` (+ `EventPublisher`) through their constructor (`CrabRuntimeServices` already carries the other services; add it there). Order the construction in `main` so there is no chicken-and-egg: build `RunSupervisor` → `PlanService` → tools → runtime, with the late-bound edge being a single `OnceCell` *inside* the composition root, not a process global.
 - [ ] Move `normalize_harness` out of `runtime::acp` into the `Space` domain (used by space schema validation: this is the `spaces → runtime` edge).
-- [ ] Add `scripts/check-layering.sh` (a few `rg` rules) to CI: forbidden edges list (e.g. `storage|types|events` import nothing from other modules; `http` imports no `rusqlite`; `plans`/`proposals`/`git`/`spaces` import no `runtime` or `http`; no cycles between top-level modules). Turns the diagram into a failing check until crates make it a compile error.
+- [ ] Add `scripts/check-layering.sh` (a few `rg` rules) to CI: forbidden edges list (e.g. `storage|types|events` import nothing from other modules; `http` imports no `rusqlite`; `plans`/`proposals`/`spaces` import no `runtime` or `http`; no cycles between top-level modules). Turns the diagram into a failing check until crates make it a compile error.
 
-**Accept:** `plans`, `git`, `spaces`, `proposals` no longer import `runtime` or each other except through ports; no `static`/`OnceLock` outside `main`; two independent app instances can coexist in one test process.
+**Accept:** `plans`, `spaces`, `proposals` no longer import `runtime` or each other except through ports; no `static`/`OnceLock` outside `main`; two independent app instances can coexist in one test process.
 
 ### Step 4 · Composition root + testkit (F9) — M
 
