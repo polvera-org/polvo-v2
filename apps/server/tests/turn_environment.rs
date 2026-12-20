@@ -12,6 +12,7 @@ use polvo::runtime::{
     ToolsBridge, TurnRequest,
 };
 use polvo::types::RunOutcome;
+use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use sandcrab_sdk::{ProcessSpec, Sandbox};
 use serde_json::{Value, json};
@@ -168,6 +169,8 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     })
     .unwrap()
     .with_services(services.clone());
+
+    ensure_gh(&services.data_dir).await.unwrap();
 
     let req = request(&fx, "one");
     let mut turn = crab.prepare_turn(&req).await;

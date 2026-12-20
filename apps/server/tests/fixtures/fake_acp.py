@@ -99,6 +99,10 @@ for line in lines:
         elif text == "ignore the cancel":
             wait_for_cancel()
             continue
+        elif text == "stop reading":
+            say("Working")
+            while True:
+                send({"id": "x" * 1000, "method": "fs/read_text_file", "params": {}})
         elif text == "refuse":
             result["stopReason"] = "refusal"
         elif text == "crash":

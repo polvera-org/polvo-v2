@@ -6,7 +6,7 @@ use sandcrab_agent::engine::TurnOutcome;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::{sleep, timeout};
 use tracing::warn;
 
 use super::protocol::{
@@ -16,6 +16,7 @@ use super::protocol::{
 };
 use super::updates::{Updates, report_usage};
 use crate::runtime::RuntimeEvent;
+use crate::runtime::crab::cancelled;
 use crate::runtime::turn_output::TurnOutput;
 
 /// A longer line is skipped.
@@ -33,11 +34,6 @@ pub struct AcpTurn<'a> {
     pub resume_session: Option<&'a str>,
     pub model: &'a str,
     pub mcp_servers: &'a Value,
-}
-
-/// Waits until the run is cancelled.
-pub async fn cancelled(cancel: &mut watch::Receiver<bool>) {
-    let _ = cancel.wait_for(|cancelled| *cancelled).await;
 }
 
 /// Runs one turn and reports what the agent does while it works.
@@ -60,7 +56,17 @@ pub async fn run_stdio_turn(
         () = cancelled(cancel) => return Ok(TurnOutcome::Interrupted),
         started = start_prompt(&mut agent, turn) => started?,
     };
-    let result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, output).await;
+    let mut limit = cancel.clone();
+    // This covers every step: an agent that stops reading also blocks our writes.
+    let give_up = async {
+        cancelled(&mut limit).await;
+        sleep(CANCEL_LIMIT).await;
+    };
+    let result = tokio::select! {
+        biased;
+        () = give_up => Ok(None),
+        result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, output) => result.map(Some),
+    };
     output.finish_message().await;
     let result = result?;
     output
@@ -127,34 +133,31 @@ async fn open_session<'a, W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     Ok((id.to_string(), turn.text_with_history))
 }
 
-/// Reports updates until the agent answers the prompt. `None`: it did not stop after a cancel.
+/// Reports updates until the agent answers the prompt. Passes a cancel on.
 async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     agent: &mut Connection<W, R>,
     session_id: &str,
     prompt_id: u64,
     cancel: &mut watch::Receiver<bool>,
     output: &mut TurnOutput<'_>,
-) -> Result<Option<Value>> {
+) -> Result<Value> {
     let mut updates = Updates::default();
-    let mut stop_at: Option<Instant> = None;
+    let mut cancel_sent = false;
     loop {
         let message = tokio::select! {
             biased;
-            () = cancelled(cancel), if stop_at.is_none() => {
+            () = cancelled(cancel), if !cancel_sent => {
                 let params = session_cancel_params(session_id);
                 agent.write(&notification("session/cancel", params)).await?;
-                stop_at = Some(Instant::now() + CANCEL_LIMIT);
+                cancel_sent = true;
                 continue;
-            }
-            () = sleep_until(stop_at.unwrap_or_else(Instant::now)), if stop_at.is_some() => {
-                return Ok(None);
             }
             message = agent.read() => message?,
         };
         if message.method.as_deref() == Some("session/update") {
             updates.report(&message.params["update"], output).await;
         } else if let Some(result) = agent.settle(message, prompt_id).await? {
-            return Ok(Some(result));
+            return Ok(result);
         }
     }
 }

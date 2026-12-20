@@ -1,5 +1,7 @@
 mod support;
 
+use std::time::Duration;
+
 use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
 use polvo::types::RunOutcome;
 use support::Fixture;
@@ -14,14 +16,14 @@ fn a_cancelled_run_ends_as_cancelled_before_and_during_the_turn() {
     let runtime = RoutedRuntime::new(fx.live_runtime());
 
     // Runs a turn and returns its text, its tokens and how it ended.
-    let turn = async |run_id: &str, text: &str, cancel_first: bool| {
+    let turn = async |run_id: &str, harness: &str, text: &str, cancel_first: bool| {
         let request = TurnRequest {
             space_id: fx.space_id.clone(),
             agent_id: "polvo".into(),
             thread_id: fx.thread_id.clone(),
             run_id: run_id.into(),
             text: text.to_string(),
-            harness_override: Some("claude".to_string()),
+            harness_override: Some(harness.to_string()),
             ..TurnRequest::default()
         };
         if cancel_first {
@@ -48,11 +50,19 @@ fn a_cancelled_run_ends_as_cancelled_before_and_during_the_turn() {
     };
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let before = turn("before", "wait", true).await;
+        let before = turn("before", "claude", "wait", true).await;
         assert_eq!(before, (String::new(), 0, RunOutcome::Cancelled));
-        let during = turn("during", "wait", false).await;
+        let crab = turn("crab", "crab", "wait", true).await;
+        assert_eq!(crab, (String::new(), 0, RunOutcome::Cancelled));
+        let during = turn("during", "claude", "wait", false).await;
         assert_eq!(during, ("Working".to_string(), 7, RunOutcome::Cancelled));
-        let stubborn = turn("stubborn", "ignore the cancel", false).await;
+        let stubborn = turn("stubborn", "claude", "ignore the cancel", false).await;
         assert_eq!(stubborn, ("Working".to_string(), 0, RunOutcome::Cancelled));
+        let stuck = turn("stuck", "claude", "stop reading", false);
+        let stuck = tokio::time::timeout(Duration::from_secs(20), stuck).await;
+        assert_eq!(
+            stuck.expect("the run ends although the agent reads nothing"),
+            ("Working".to_string(), 0, RunOutcome::Cancelled)
+        );
     });
 }

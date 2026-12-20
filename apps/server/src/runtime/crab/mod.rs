@@ -1,16 +1,15 @@
+mod cancel;
 pub mod context;
 pub mod environment;
 pub(super) mod prompt;
 pub(crate) mod sandbox;
 pub(crate) mod session;
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use sandcrab_agent::engine::EngineHandle;
 use sandcrab_agent::llm::LlmClient;
 use sandcrab_agent::llm::openai_chat::{OpenAiChatClient, OpenAiChatConfig};
 use sandcrab_agent::llm::provider::{SUBQ_BASE_URL, SUBQ_KEY_ENV, Secret, StaticKey};
@@ -20,7 +19,7 @@ use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
     ResourceOverrides, SandboxConfig, Sandcrab,
 };
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{mpsc, watch};
 
 use crate::events::EventHub;
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
@@ -32,6 +31,7 @@ use crate::types::{ProviderAccountSecret, RunId, RunOutcome};
 use crate::vendor::{SANDBOX_TEMPLATE, ensure_gh};
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
+pub(crate) use cancel::{Cancels, cancelled};
 pub use environment::{MountEntry, TurnEnvironment};
 pub use prompt::compose_space_system_prompt;
 pub use sandbox::{
@@ -176,8 +176,7 @@ pub struct CrabRuntime {
     store: Arc<FileSessionStore>,
     config: CrabRuntimeConfig,
     services: Option<CrabRuntimeServices>,
-    active_handles: Arc<Mutex<HashMap<RunId, EngineHandle>>>,
-    pending_cancels: Arc<Mutex<HashSet<RunId>>>,
+    pub(crate) cancels: Cancels,
 }
 
 impl CrabRuntime {
@@ -204,8 +203,7 @@ impl CrabRuntime {
             store,
             config,
             services: None,
-            active_handles: Arc::new(Mutex::new(HashMap::new())),
-            pending_cancels: Arc::new(Mutex::new(HashSet::new())),
+            cancels: Cancels::default(),
         })
     }
 
@@ -302,9 +300,13 @@ impl CrabRuntime {
             });
         }
         let sandcrab = self.sandcrab(folders)?;
-        if let Err(err) = ensure_gh(&self.config.data_dir).await {
-            tracing::warn!(error = %err, "the turn runs without gh");
-        }
+        // The turn does not wait for the download. The sandbox sees gh as soon as it is there.
+        let data_dir = self.config.data_dir.clone();
+        tokio::spawn(async move {
+            if let Err(err) = ensure_gh(&data_dir).await {
+                tracing::warn!(error = %err, "gh is not installed; the next turn tries again");
+            }
+        });
         Ok(SpaceSandboxSpawner { sandcrab, config })
     }
 
@@ -391,6 +393,7 @@ impl CrabRuntime {
         &self,
         req: &TurnRequest,
         prepared: context::PreparedSpaceTurn,
+        cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
     ) -> session::TurnResult {
         let (agent, ctx) = match self.build_turn_agent(req, prepared).await {
@@ -426,13 +429,9 @@ impl CrabRuntime {
                 .await;
         }
 
-        let mut result = if self.pending_cancels.lock().await.remove(&req.run_id) {
+        let mut result = if *cancel.borrow() {
             session::TurnResult::new(RunOutcome::Cancelled, None)
         } else {
-            self.active_handles
-                .lock()
-                .await
-                .insert(req.run_id.clone(), handle.clone());
             let prompt = crate::runtime::handoff::maybe_handoff_prompt(
                 self.services.as_ref().map(|s| &s.storage),
                 &req.space_id,
@@ -443,7 +442,15 @@ impl CrabRuntime {
             match handle.prompt(&prompt) {
                 Ok(_) => {
                     let output = TurnOutput::new(req, &ctx.provider, &ctx.account_alias, sink);
-                    session::drain_turn_events(&ctx, &handle, &mut events, output).await
+                    let stop = async {
+                        cancelled(cancel).await;
+                        let _ = handle.cancel();
+                        std::future::pending().await
+                    };
+                    tokio::select! {
+                        result = session::drain_turn_events(&ctx, &handle, &mut events, output) => result,
+                        result = stop => result,
+                    }
                 }
                 Err(err) => session::TurnResult::failed(
                     "engine_stopped",
@@ -465,36 +472,29 @@ impl Runtime for CrabRuntime {
         let run_id = &req.run_id;
         let _ = sink.send(RuntimeEvent::RunStarted).await;
 
+        let mut cancel = self.cancels.signal(run_id);
         let mut prepared = self.prepare_turn(&req).await;
         let space_root = prepared.space_root.clone();
         let working_copy = prepared.working_copy.take();
-        let result = self.execute_turn(&req, prepared, &sink).await;
-
-        self.active_handles.lock().await.remove(run_id);
-        self.pending_cancels.lock().await.remove(run_id);
+        let result = self.execute_turn(&req, prepared, &mut cancel, &sink).await;
+        let (outcome, error) =
+            self.cancels
+                .end_run(run_id, &cancel, (result.outcome, result.error));
         save_turn_files(
             self.services.as_ref(),
             &req,
             space_root,
             working_copy,
-            result.outcome == RunOutcome::Succeeded,
+            outcome == RunOutcome::Succeeded,
             result.sandbox_stopped,
         )
         .await;
         let _ = sink
-            .send(RuntimeEvent::RunFinished {
-                outcome: result.outcome,
-                error: result.error,
-            })
+            .send(RuntimeEvent::RunFinished { outcome, error })
             .await;
     }
 
     async fn cancel(&self, run_id: &RunId) {
-        let maybe_handle = self.active_handles.lock().await.get(run_id).cloned();
-        if let Some(handle) = maybe_handle {
-            let _ = handle.cancel();
-        } else {
-            self.pending_cancels.lock().await.insert(run_id.clone());
-        }
+        self.cancels.cancel(run_id);
     }
 }

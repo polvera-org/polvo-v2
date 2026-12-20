@@ -1,6 +1,4 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
 use async_trait::async_trait;
@@ -8,14 +6,14 @@ use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
-use super::client::{AcpTurn, cancelled};
+use super::client::AcpTurn;
 use super::guest::run_sandbox_turn;
 use super::host::run_host_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
 use super::prepare::{add_harness, install_harness};
 use crate::runtime::crab::session::{SANDBOX_STOP_LIMIT, map_turn_outcome};
 use crate::runtime::crab::{
-    CrabRuntime, CrabRuntimeServices, TurnEnvironment, context, save_turn_files,
+    CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
 };
 use crate::runtime::handoff::maybe_handoff_prompt;
 use crate::runtime::turn_output::TurnOutput;
@@ -32,21 +30,11 @@ const MCP_SCRIPT: &str = "polvo_mcp.py";
 pub struct AcpRuntime {
     /// Prepares the turn and starts its sandbox.
     crab: CrabRuntime,
-    /// Turns true when the run is cancelled, which can happen before the run starts.
-    cancels: Arc<Mutex<HashMap<RunId, watch::Sender<bool>>>>,
 }
 
 impl AcpRuntime {
     pub fn new(crab: CrabRuntime) -> Self {
-        Self {
-            crab,
-            cancels: Arc::default(),
-        }
-    }
-
-    fn cancel_signal(&self, run_id: &RunId) -> watch::Sender<bool> {
-        let mut cancels = self.cancels.lock().unwrap();
-        cancels.entry(run_id.clone()).or_default().clone()
+        Self { crab }
     }
 }
 
@@ -94,8 +82,8 @@ impl Runtime for RoutedRuntime {
     }
 
     async fn cancel(&self, run_id: &RunId) {
+        // Both runtimes wait for the same signal.
         self.live.cancel(run_id).await;
-        self.acp.cancel(run_id).await;
     }
 }
 
@@ -104,12 +92,12 @@ impl Runtime for AcpRuntime {
     async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
         let run_id = req.run_id.clone();
         let _ = sink.send(RuntimeEvent::RunStarted).await;
-        let mut cancel = self.cancel_signal(&run_id).subscribe();
+        let mut cancel = self.crab.cancels.signal(&run_id);
         let mut prepared = self.crab.prepare_turn(&req).await;
         let space_root = prepared.space_root.clone();
         let working_copy = prepared.working_copy.take();
         let mut sandbox_stopped = true;
-        let (mut outcome, mut error) = if prepared.env.network {
+        let end = if prepared.env.network {
             match self
                 .execute_turn(
                     &req,
@@ -143,10 +131,7 @@ impl Runtime for AcpRuntime {
         {
             bridge.revoke_run(&run_id).await;
         }
-        self.cancels.lock().unwrap().remove(&run_id);
-        if *cancel.borrow() {
-            (outcome, error) = (RunOutcome::Cancelled, None);
-        }
+        let (outcome, error) = self.crab.cancels.end_run(&run_id, &cancel, end);
         save_turn_files(
             self.crab.services(),
             &req,
@@ -162,7 +147,7 @@ impl Runtime for AcpRuntime {
     }
 
     async fn cancel(&self, run_id: &RunId) {
-        self.cancel_signal(run_id).send_replace(true);
+        self.crab.cancel(run_id).await;
     }
 }
 
