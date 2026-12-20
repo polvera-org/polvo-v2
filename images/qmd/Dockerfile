@@ -1,21 +1,15 @@
-# Product qmd image for Polvo wiki retrieval.
-# Pins @tobilu/qmd 2.9.0 on Node.js 22 (MIT). Does not bundle Bun.
-# Base: sandcrab/base:0.1.0-arm64. Build:
-#   docker build -t polvo/qmd:2.9.0 images/qmd
+# qmd for Polvo's wiki search, with its embedding model. Polvo builds it on demand
+# from this file (`apps/server/src/wiki/qmd/mod.rs`); no other files are needed.
+FROM node:22-bookworm-slim
 
-FROM node:22-bookworm-slim AS qmd-builder
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
-RUN npm install -g --no-audit --no-fund @tobilu/qmd@2.9.0 \
+# qmd reads code with tree-sitter's WebAssembly grammars, so the native builds are skipped.
+# better-sqlite3 then fetches its prebuilt binary.
+RUN npm install -g --ignore-scripts --no-audit --no-fund @tobilu/qmd@2.9.0 \
+ && cd /usr/local/lib/node_modules/@tobilu/qmd \
+ && npm rebuild better-sqlite3 \
  && npm cache clean --force
 
-FROM sandcrab/base:0.1.0-arm64
-
-COPY --from=qmd-builder /usr/local/bin/node /usr/local/bin/node
-COPY --from=qmd-builder /usr/local/lib/node_modules/@tobilu/qmd /usr/local/lib/node_modules/@tobilu/qmd
-RUN ln -s /usr/local/lib/node_modules/@tobilu/qmd/bin/qmd /usr/local/bin/qmd
-
-CMD ["qmd", "--help"]
+ADD --chmod=644 --checksum=sha256:b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63 \
+  https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/0f741b5a6585bd53aeb15cd1372c56f2a0f65e12/embeddinggemma-300M-Q8_0.gguf \
+  /opt/embeddinggemma-300M-Q8_0.gguf
+ENV QMD_EMBED_MODEL=/opt/embeddinggemma-300M-Q8_0.gguf

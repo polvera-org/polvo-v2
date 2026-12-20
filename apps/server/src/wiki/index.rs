@@ -7,30 +7,32 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, SpaceId, WikiIndexSummary, WikiLinksResponse, WikiSearchHit, WikiSearchResponse,
+    API_VERSION, SpaceId, WikiIndexSummary, WikiLinksResponse, WikiSearchBackend, WikiSearchHit,
+    WikiSearchResponse, WikiSearchState,
 };
 use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
-use crate::wiki::qmd::{try_qmd_available, try_qmd_search};
+use crate::wiki::qmd::Qmd;
 
-/// Single-writer per-space wiki index manager.
-/// Keeps mutable indexes strictly outside Git under `<index_root>/<space_id>/fts.sqlite3`.
+/// Wiki search: qmd when this Polvo has it, full-text search otherwise or meanwhile.
+/// Indexes live outside Git, under `<index_root>/<space_id>/`: `fts.sqlite3` and `qmd/`.
 #[derive(Clone)]
 pub struct WikiIndexManager {
     index_root: PathBuf,
     locks: Arc<Mutex<HashMap<SpaceId, Arc<Mutex<()>>>>>,
-    prefer_qmd: bool,
+    qmd: Qmd,
 }
 
 impl WikiIndexManager {
     pub fn new(index_root: PathBuf) -> Self {
-        let prefer_qmd = std::env::var("POLVO_WIKI_QMD")
-            .ok()
-            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
         Self {
+            qmd: Qmd::new(index_root.clone()),
             index_root,
             locks: Arc::new(Mutex::new(HashMap::new())),
-            prefer_qmd,
         }
+    }
+
+    pub fn qmd(&self) -> &Qmd {
+        &self.qmd
     }
 
     fn space_lock(&self, space_id: &SpaceId) -> Arc<Mutex<()>> {
@@ -40,7 +42,7 @@ impl WikiIndexManager {
             .clone()
     }
 
-    pub fn space_index_dir(&self, space_id: &SpaceId) -> PathBuf {
+    fn space_index_dir(&self, space_id: &SpaceId) -> PathBuf {
         self.index_root.join(space_id.as_str())
     }
 
@@ -48,7 +50,7 @@ impl WikiIndexManager {
         self.space_index_dir(space_id).join("fts.sqlite3")
     }
 
-    /// Rebuild the per-space FTS5 index from canonical `wiki/*.md` files.
+    /// Rebuild the full-text index of a space from its `wiki/*.md` files, and update qmd's.
     pub fn reindex_space(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<WikiIndexSummary> {
         let lock = self.space_lock(space_id);
         let _guard = lock.lock().expect("wiki space lock poisoned");
@@ -86,15 +88,16 @@ impl WikiIndexManager {
             )?;
         }
         tx.commit()?;
+        self.qmd.refresh(space_id);
 
-        let backend = if self.prefer_qmd && try_qmd_available() {
-            "qmd".to_string()
+        let backend = if self.qmd.setup().state == WikiSearchState::Ready {
+            WikiSearchBackend::Qmd
         } else {
-            "sqlite_fts".to_string()
+            WikiSearchBackend::SqliteFts
         };
 
         Ok(WikiIndexSummary {
-            backend,
+            backend: backend.as_str().to_string(),
             status: "ready".to_string(),
             note_count: notes.len(),
             last_indexed_at: Some(Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
@@ -102,8 +105,8 @@ impl WikiIndexManager {
         })
     }
 
-    /// Search a space's wiki using offline BM25 FTS5 (or optional `qmd` in Docker when enabled).
-    /// Automatically rebuilds a missing index from canonical Markdown files.
+    /// Search a space's wiki with qmd, or with full-text search when qmd cannot answer.
+    /// Rebuilds a missing full-text index from the Markdown files.
     pub fn search(
         &self,
         space_id: &SpaceId,
@@ -119,26 +122,25 @@ impl WikiIndexManager {
                 v: API_VERSION,
                 space_id: space_id.clone(),
                 query: String::new(),
-                backend: "sqlite_fts".to_string(),
-                status: "ready".to_string(),
+                backend: WikiSearchBackend::SqliteFts,
+                status: self.qmd.setup().state,
                 hits: Vec::new(),
             });
         }
 
-        // Optional qmd container path when explicitly enabled
-        if self.prefer_qmd
-            && let Ok(Some(hits)) =
-                try_qmd_search(wiki_dir, &self.space_index_dir(space_id), trimmed, limit)
-        {
-            return Ok(WikiSearchResponse {
-                v: API_VERSION,
-                space_id: space_id.clone(),
-                query: trimmed.to_string(),
-                backend: "qmd".to_string(),
-                status: "ready".to_string(),
-                hits,
-            });
-        }
+        let status = match self.qmd.search(space_id, wiki_dir, trimmed, limit) {
+            Ok(hits) => {
+                return Ok(WikiSearchResponse {
+                    v: API_VERSION,
+                    space_id: space_id.clone(),
+                    query: trimmed.to_string(),
+                    backend: WikiSearchBackend::Qmd,
+                    status: WikiSearchState::Ready,
+                    hits,
+                });
+            }
+            Err(status) => status,
+        };
 
         let db_path = self.fts_db_path(space_id);
         if !db_path.is_file() {
@@ -213,8 +215,8 @@ impl WikiIndexManager {
             v: API_VERSION,
             space_id: space_id.clone(),
             query: trimmed.to_string(),
-            backend: "sqlite_fts".to_string(),
-            status: "ready".to_string(),
+            backend: WikiSearchBackend::SqliteFts,
+            status,
             hits,
         })
     }
@@ -362,13 +364,14 @@ pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// Any word of the query may match; BM25 ranks notes that have more of them, and rarer ones, first.
 fn sanitize_fts_query(raw: &str) -> String {
     let tokens: Vec<String> = raw
         .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
         .filter(|t| !t.is_empty())
         .map(|t| format!("\"{}\"", t.replace('"', "")))
         .collect();
-    tokens.join(" ")
+    tokens.join(" OR ")
 }
 
 fn extract_best_snippet(body: &str, query: &str) -> (Option<String>, String) {

@@ -87,6 +87,11 @@ pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
         .route("/api/v1/health", get(health::health_handler))
         .route("/api/v1/folders", get(folders::list_folders_handler))
+        .route("/api/v1/wiki-search", get(wiki::wiki_search_setup_handler))
+        .route(
+            "/api/v1/wiki-search/install",
+            post(wiki::wiki_search_install_handler),
+        )
         .route(
             "/api/v1/spaces",
             get(threads::list_spaces_handler).post(spaces::create_or_open_space_handler),

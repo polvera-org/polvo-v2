@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::types::{WikiIndexSummary, WikiLinksResponse, WikiSearchResponse};
+use crate::types::{WikiIndexSummary, WikiLinksResponse, WikiSearchResponse, WikiSearchSetup};
 
 #[derive(Debug, Deserialize)]
 pub struct WikiSearchQuery {
@@ -67,4 +67,15 @@ pub async fn wiki_reindex_handler(
     })
     .await
     .map(Json)
+}
+
+/// Whether this Polvo has qmd, the semantic search, and how its install goes.
+pub async fn wiki_search_setup_handler(State(state): State<AppState>) -> Json<WikiSearchSetup> {
+    Json(state.wiki_index.qmd().setup())
+}
+
+/// Start the install of qmd: a Docker image with its search model.
+pub async fn wiki_search_install_handler(State(state): State<AppState>) -> Json<WikiSearchSetup> {
+    state.wiki_index.qmd().install();
+    Json(state.wiki_index.qmd().setup())
 }

@@ -1,5 +1,5 @@
 use super::protocol::ApiErrorBody;
-use crate::types::SpaceId;
+use crate::types::{SpaceId, WikiSearchBackend, WikiSearchState};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -73,9 +73,24 @@ pub struct WikiSearchResponse {
     pub v: u32,
     pub space_id: SpaceId,
     pub query: String,
-    pub backend: String,
-    pub status: String,
+    pub backend: WikiSearchBackend,
+    /// The state of qmd in this space. `ready` with `sqlite_fts` means qmd refused this query.
+    pub status: WikiSearchState,
     pub hits: Vec<WikiSearchHit>,
+}
+
+/// Whether this Polvo has qmd, and the install in progress.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WikiSearchSetup {
+    pub v: u32,
+    pub state: WikiSearchState,
+    /// What the install does now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub download_bytes: u64,
+    pub disk_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
