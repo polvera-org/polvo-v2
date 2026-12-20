@@ -95,7 +95,7 @@ impl Server {
         CrabRuntime::new(CrabRuntimeConfig {
             data_dir: self.services.data_dir.clone(),
             model: "subq/test".to_string(),
-            template: "base".to_string(),
+            template: "ts-dev".to_string(),
             crabd_path: None,
             templates_dir: None,
             template_pins_dir: None,

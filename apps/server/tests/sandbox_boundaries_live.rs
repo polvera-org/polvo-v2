@@ -145,7 +145,7 @@ async fn probe_backend_capabilities() {
             println!("[probe 1] libkrun build: OK");
             println!("[probe 1] libkrun backend_capabilities: {kcaps:#?}");
             let started = Instant::now();
-            match krun_sc.spawn(SandboxConfig::from_template("base")).await {
+            match krun_sc.spawn(SandboxConfig::from_template("ts-dev")).await {
                 Ok(sb) => {
                     let (code, stdout, stderr) = run_sh(&sb, "echo KRUN-OK && uname -a").await;
                     println!(
@@ -204,7 +204,7 @@ async fn probe_staged_layout_and_mounts() {
     );
 
     // 2a. Valid staged layout: RO skills, RW memory, RW proj-a, RW proj-b.
-    let mut cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
+    let mut cfg = SandboxConfig::from_template("ts-dev").network(NetworkPolicy::Disabled);
     cfg.host_mounts
         .push(mount_ro(&skills_c, "/workspace/skills"));
     cfg.host_mounts
@@ -253,7 +253,7 @@ async fn probe_staged_layout_and_mounts() {
     // 2b. Nested mount refusal.
     let nested_dir = proj_a_c.join("nested");
     std::fs::create_dir_all(&nested_dir).expect("mkdir nested");
-    let mut nested_cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
+    let mut nested_cfg = SandboxConfig::from_template("ts-dev").network(NetworkPolicy::Disabled);
     nested_cfg
         .host_mounts
         .push(mount_rw(&proj_a_c, "/workspace/proj-a"));
@@ -273,7 +273,7 @@ async fn probe_staged_layout_and_mounts() {
     // 2c. Symlink mount behavior:
     // (i) Passing a symlink path directly inside an allowed root.
     let mut symlink_inner_cfg =
-        SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
+        SandboxConfig::from_template("ts-dev").network(NetworkPolicy::Disabled);
     symlink_inner_cfg
         .host_mounts
         .push(mount_ro(&inner_link, "/workspace/linked"));
@@ -365,7 +365,7 @@ async fn probe_guest_broker_reachability() {
     // 3a. NetworkPolicy::Disabled + forward(broker_port) + serve_forwards_with.
     let sb = sc
         .spawn(
-            SandboxConfig::from_template("base")
+            SandboxConfig::from_template("ts-dev")
                 .network(NetworkPolicy::Disabled)
                 .forward(broker_port),
         )
@@ -414,7 +414,7 @@ async fn probe_guest_broker_reachability() {
 
     // 3b. NetworkPolicy::Unrestricted: verify netguard blocks host.docker.internal & 169.254.169.254.
     let sb_u = sc
-        .spawn(SandboxConfig::from_template("base").network(NetworkPolicy::Unrestricted))
+        .spawn(SandboxConfig::from_template("ts-dev").network(NetworkPolicy::Unrestricted))
         .await
         .expect("spawn unrestricted sandbox");
 
@@ -492,7 +492,7 @@ async fn probe_git_and_worktrees() {
     println!("[probe 4] host wt .git contents: {wt_gitfile:?}");
 
     let sc = build_docker_sandcrab(&tmp, vec![root_rw(&repo_c), root_rw(&wt_c)]);
-    let mut git_cfg = SandboxConfig::from_template("base").network(NetworkPolicy::Disabled);
+    let mut git_cfg = SandboxConfig::from_template("ts-dev").network(NetworkPolicy::Disabled);
     git_cfg
         .host_mounts
         .push(mount_rw(&repo_c, "/workspace/repo"));

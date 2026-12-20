@@ -25,7 +25,7 @@ That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) an
 ## Prerequisites
 
 - Node 22.12+ and a current stable Rust toolchain
-- For live Crab: Docker, the Sandcrab `crabd` binary, and the `sandcrab/base:0.1.0` template
+- For live Crab: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 - Optional wiki semantic search: `POLVO_WIKI_QMD=1` and the `polvo/qmd:2.9.0` image. Full-text search works without qmd.
 
@@ -63,7 +63,8 @@ Pinned versions:
 
 - Claude adapter `@agentclientprotocol/claude-agent-acp` `0.112.0` with CLI `2.1.332`
 - Antigravity CLI `1.6.1` via `agy acp --gemini-dir /auth/antigravity`
-- Node.js `v22.24.0` for the Claude ACP adapter
+
+The Claude adapter runs on the Node of the `ts-dev` image.
 
 ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments.
 
@@ -118,7 +119,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 ## Known limits for this local build
 
-- The first vendor turn downloads Node, the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
+- The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
 - Guest Git over HTTPS with a space PAT is implemented and covered by denial tests; a live disposable-remote push is still a separate check.
 - Subscription quota cards appear only for ChatGPT, Claude, and Antigravity logins, and remain labeled preview samples. API-key accounts, including Anthropic, do not get quota cards. Token, cache, spend, and activity numbers come from local records.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.

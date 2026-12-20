@@ -12,7 +12,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 ## Prerequisites
 
 - macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
-- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/base:0.1.0` template
+- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 
 The server starts in live mode by default. Pairing, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.

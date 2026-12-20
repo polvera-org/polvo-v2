@@ -17,7 +17,7 @@ pub async fn prepare_guest_launch(
     }
     require_guest_login(data_dir, harness).await?;
     mounts.push(MountEntry {
-        host_path: crate::vendor::payload_root_for(data_dir),
+        host_path: crate::vendor::payload_root(data_dir),
         guest_path: "/opt/polvo".into(),
         mode: MountMode::ReadOnly,
     });
@@ -35,7 +35,7 @@ pub fn guest_env(harness: &str) -> Vec<(String, String)> {
     let mut env = vec![
         (
             "PATH".into(),
-            "/opt/polvo/node/bin:/opt/polvo/bin:/usr/local/bin:/usr/bin:/bin".into(),
+            "/opt/polvo/bin:/usr/local/bin:/usr/bin:/bin".into(),
         ),
         ("HOME".into(), "/home/sandcrab".into()),
         ("DISABLE_AUTOUPDATER".into(), "1".into()),
@@ -86,7 +86,7 @@ async fn require_guest_login(data_dir: &Path, harness: &str) -> Result<()> {
 }
 
 async fn guest_claude_logged_in(data_dir: &Path) -> bool {
-    let payload = crate::vendor::payload_root_for(data_dir);
+    let payload = crate::vendor::payload_root(data_dir);
     let auth = data_dir.join("oauth").join("claude");
     let output = tokio::process::Command::new("docker")
         .args([

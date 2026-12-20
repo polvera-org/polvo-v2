@@ -29,7 +29,7 @@ fn parse_frame_reads_request_and_update() {
 #[test]
 fn guest_argv_uses_pinned_payload_paths() {
     let claude = guest_argv("claude").unwrap();
-    assert_eq!(claude[0], "/opt/polvo/bin/node");
+    assert_eq!(claude[0], "/usr/local/bin/node");
     assert!(claude[1].contains("claude-agent-acp"));
     let agy = guest_argv("antigravity").unwrap();
     assert_eq!(agy[0], "/opt/polvo/bin/agy");

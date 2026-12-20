@@ -3,29 +3,23 @@ use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
 use tokio::process::Command;
+use tokio::sync::Mutex;
 
 use super::paths::{
-    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GuestPayload, NODE_VERSION, guest_image,
-    payload_ready, payload_root,
+    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GuestPayload, guest_image, payload_ready,
+    payload_root,
 };
 
 const INSTALL_SCRIPT: &str = r#"
 set -euo pipefail
 ARCH=$(uname -m)
 case "$ARCH" in
-  aarch64) NODE_ARCH=linux-arm64; AGY_ARCH=linux_arm64 ;;
-  x86_64) NODE_ARCH=linux-x64; AGY_ARCH=linux_amd64 ;;
+  aarch64) AGY_ARCH=linux_arm64 ;;
+  x86_64) AGY_ARCH=linux_amd64 ;;
   *) echo "unsupported guest arch $ARCH" >&2; exit 1 ;;
 esac
-mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home /opt/polvo/node
+mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home
 cd /opt/polvo/tmp
-curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-${NODE_ARCH}.tar.xz" -o node.tar.xz
-tar -xJf node.tar.xz
-NODE_DIR=$(echo node-${NODE_VERSION}-*)
-cp -a "$NODE_DIR"/. /opt/polvo/node/
-ln -sfn /opt/polvo/node/bin/node /opt/polvo/bin/node
-ln -sfn /opt/polvo/node/bin/npm /opt/polvo/bin/npm
-export PATH="/opt/polvo/node/bin:/opt/polvo/bin:$PATH"
 export HOME=/opt/polvo/home
 npm install --prefix /opt/polvo/claude-agent-acp --omit=optional --no-audit --no-fund \
   "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}"
@@ -54,12 +48,16 @@ cp "$AGY_REAL" /opt/polvo/bin/agy
 chmod 755 /opt/polvo/bin/agy
 /opt/polvo/bin/claude --version >/opt/polvo/claude.version
 /opt/polvo/bin/agy --version >/opt/polvo/agy.version || true
-printf 'claude=%s\nacp=%s\nnode=%s\nagy=%s\n' "$CLAUDE_CLI_VERSION" "$CLAUDE_ACP_VERSION" "$NODE_VERSION" "$AGY_VERSION" > /opt/polvo/READY
+printf 'claude=%s\nacp=%s\nagy=%s\n' "$CLAUDE_CLI_VERSION" "$CLAUDE_ACP_VERSION" "$AGY_VERSION" > /opt/polvo/READY
 rm -rf /opt/polvo/tmp /opt/polvo/home
 "#;
 
+/// Two first turns can start at once. The second waits and finds the install of the first.
+static INSTALLING: Mutex<()> = Mutex::const_new(());
+
 pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<GuestPayload> {
     let root = payload_root(data_dir);
+    let _installing = INSTALLING.lock().await;
     if payload_ready(data_dir) {
         return Ok(GuestPayload { root });
     }
@@ -68,7 +66,7 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<GuestPayload> {
     run_install(&root).await?;
     if !payload_ready(data_dir) {
         bail!(
-            "guest vendor install finished without the pinned Claude, adapter, Node, and Antigravity binaries"
+            "guest vendor install finished without the pinned Claude, adapter, and Antigravity binaries"
         );
     }
     Ok(GuestPayload { root })
@@ -78,7 +76,6 @@ async fn run_install(root: &Path) -> Result<()> {
     let image = guest_image();
     let mount = format!("{}:/opt/polvo", root.display());
     let script = INSTALL_SCRIPT
-        .replace("${NODE_VERSION}", NODE_VERSION)
         .replace("${CLAUDE_ACP_VERSION}", CLAUDE_ACP_VERSION)
         .replace("${CLAUDE_CLI_VERSION}", CLAUDE_CLI_VERSION)
         .replace("${AGY_VERSION}", AGY_VERSION);
@@ -122,7 +119,7 @@ mod tests {
     #[test]
     fn guest_image_matches_host_arch() {
         let image = guest_image();
-        assert!(image.starts_with("sandcrab/base:0.1.0-"));
+        assert!(image.starts_with("sandcrab/ts-dev:0.1.0-"));
         assert!(image.ends_with(linux_arch()));
     }
 }

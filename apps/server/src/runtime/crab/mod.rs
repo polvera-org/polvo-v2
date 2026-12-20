@@ -31,7 +31,6 @@ pub use prompt::compose_space_system_prompt;
 pub use sandbox::{detect_crabd_path, detect_sandcrab_template_dirs, path_is_file};
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";
-pub const DEFAULT_TEMPLATE: &str = "base";
 
 #[derive(Clone)]
 pub struct CrabRuntimeServices {
@@ -108,7 +107,7 @@ impl CrabRuntimeConfig {
         Self {
             data_dir,
             model,
-            template: DEFAULT_TEMPLATE.to_string(),
+            template: crate::vendor::SANDBOX_TEMPLATE.to_string(),
             crabd_path: detect_crabd_path(),
             templates_dir,
             template_pins_dir,
