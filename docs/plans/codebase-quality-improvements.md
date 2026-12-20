@@ -41,7 +41,7 @@ main → http → plans → turns → { runtime, proposals } → { spaces, wiki 
 - When one module must call back into a higher one, pass it in from `main`. No process globals.
 - A check in `scripts/check.sh` fails on a dependency that goes the wrong way.
 
-Left out on purpose, because nothing needs them today: splitting the crate, one storage trait per context, clock and id ports, separate domain, wire and database types, a database writer thread, and a newtype for every id.
+Left out on purpose, because nothing needs them today: splitting the crate, one storage trait per context, clock and id ports, separate domain, wire and database types, and a database writer thread.
 
 ## 2 · Plan, highest leverage first
 
@@ -195,13 +195,17 @@ Mechanical, no behaviour change, and removes the noise that hides everything els
 
 **Accept:** `AppState` is built in one place, and no test file has its own copy.
 
-### Step 5 · Run and plan states as enums (F6) — S/M
+### Step 5 · Types for ids and states (F6) — M/L
 
 - [ ] Enums for run, plan, step and attempt states, with one conversion to and from text in storage. The wire format does not change.
 
-Ids stay strings. Wrapping every one touches hundreds of signatures, and we have seen no bug it would have caught.
+- [ ] One type per id: `SpaceId`, `ThreadId`, `RunId`, `AgentId`, `PlanRunId`, `NodeId`, `AttemptId`, `ProposalId`, `RequestId`. The compiler then rejects swapped ids, which matters most when agents write the code.
+- [ ] Define them all with one small macro in `types/`. JSON and database values stay plain text, so no API change and no migration.
+- [ ] Turn text into an id once, where it enters: HTTP, the database, agent.yaml and tool input. Pass the type from there on.
 
-**Accept:** state names appear as text only in the enums and in SQL.
+The diff is wide but adds few lines. Do it as its own commits, with no other change mixed in.
+
+**Accept:** no function takes one of these ids as `&str` or `String`, and state names appear as text only in the enums and in SQL. The contract examples pass unchanged.
 
 ### Step 6 · Plan rules out of the SQL (F5, F12) — M
 

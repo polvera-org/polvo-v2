@@ -30,6 +30,7 @@ Simple does not mean careless. Never trade away the user's data, the sandbox bou
 ## Code rules
 
 - Name things after what they do, never after a plan, phase or ticket.
+- Ids and states have their own types (`ThreadId`, `RunState`), never plain strings. Let the compiler catch the mistake.
 - SQLite migrations are named `<UTC YYYYMMDDHHMM>_<what_it_does>.sql`. Never edit or rename one that was merged. See [docs/dev/local.md](docs/dev/local.md).
 - In the web app, use our own components, never raw native controls. Check light and dark themes.
 - Run `scripts/check.sh` before you call work done.
