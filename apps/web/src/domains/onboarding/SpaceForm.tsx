@@ -6,7 +6,7 @@ import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
 import './onboarding.css'
 
-/** Creates a space in a new folder, or opens a folder that is one. Used by the first run and by Add space. */
+/** Creates a space in a new folder, or in a folder the owner has. Used by the first run and by Add space. */
 export function SpaceForm({
   done,
   children,
@@ -55,8 +55,8 @@ export function SpaceForm({
           <small>Start in a new folder.</small>
         </Button>
         <Button className="choice" aria-pressed={mode === 'existing'} onClick={() => setMode('existing')}>
-          <strong>Existing space</strong>
-          <small>Open a folder that already is a Polvo space.</small>
+          <strong>Existing folder</strong>
+          <small>Open a space, or make a folder you have into one.</small>
         </Button>
       </div>
       {mode === 'new' ? (
@@ -72,7 +72,13 @@ export function SpaceForm({
           )}
         </>
       ) : (
-        <FolderField label="Space folder" value={existing} change={setExisting} />
+        <>
+          <FolderField label="Space folder" value={existing} change={setExisting} />
+          <p className="welcome-note">
+            If the folder is not a space yet, Polvo adds <code>space.yaml</code>, the folders <code>agents</code>,{' '}
+            <code>skills</code>, <code>wiki</code> and <code>projects</code>, and starts Git in it.
+          </p>
+        </>
       )}
       {error && (
         <p className="pv-error" role="alert">

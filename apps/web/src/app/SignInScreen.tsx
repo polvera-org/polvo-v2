@@ -21,6 +21,18 @@ export function SignInScreen() {
     if (error?.code === 'wrong_pairing_code') setAskCode(true)
   }, [error])
 
+  // The link opened in a tab that already shows this screen changes only the hash.
+  useEffect(() => {
+    const read = () => {
+      const next = takeLinkCode()
+      if (!next) return
+      setCode(next)
+      setAskCode(false)
+    }
+    window.addEventListener('hashchange', read)
+    return () => window.removeEventListener('hashchange', read)
+  }, [])
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     const ok = await submitSignIn(password, firstRun ? code : undefined)

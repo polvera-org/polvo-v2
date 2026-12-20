@@ -11,7 +11,8 @@ import { BackendUnavailable } from './BackendUnavailable'
 
 export function App() {
   const backend = useContext(BackendContext)
-  const [theme, changeTheme] = useStored<Theme>('theme', 'light')
+  // Until the owner picks one, the screens follow the system.
+  const [theme, changeTheme] = useStored<Theme>('theme', 'system')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -40,8 +41,8 @@ function AuthedApp({
 }) {
   const backend = useContext(BackendContext)
   const { accounts, ready: accountsReady } = useModelAccounts()
-  // Decided once: an owner with no space gets the first run, and keeps it until Finish.
-  const [onboarding, setOnboarding] = useState(() => !backend.spaces.length)
+  // An owner with no space gets the first run. The space it creates keeps it open until Finish.
+  const [firstRun, setFirstRun] = useState(false)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))
   const current = backend.space?.id ?? liveSpaces[0]?.id ?? ''
   const switchSpace = (id: string) => backend.selectSpace(id)
@@ -49,14 +50,15 @@ function AuthedApp({
     if (!current) return
     void updateSpace(current, { name }).then(() => backend.refresh())
   }
-  if (onboarding || !liveSpaces.length) {
+  if (firstRun || !liveSpaces.length) {
     return (
       <Onboarding
         created={async (space) => {
+          setFirstRun(true)
           backend.selectSpace(space.id)
           await backend.refresh()
         }}
-        done={() => setOnboarding(false)}
+        done={() => setFirstRun(false)}
       />
     )
   }

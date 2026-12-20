@@ -7,6 +7,7 @@ import { useOauth } from './useOauth'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+import { FeeField } from './FeeField'
 
 export function CodingAgentEditor({
   provider,
@@ -39,9 +40,7 @@ export function CodingAgentEditor({
           <Input required value={alias} onChange={(event) => setAlias(event.target.value)} />
         </Field>
         <OauthFields {...oauth} connected={!!existing} />
-        <Field label="Monthly fee (USD)">
-          <Input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </Field>
+        <FeeField value={fee} change={setFee} />
         {existing && (
           <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)

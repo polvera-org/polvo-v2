@@ -6,6 +6,7 @@ import { SecretField } from './SecretField'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+import { FeeField } from './FeeField'
 
 export function ProviderEditor({
   provider,
@@ -50,9 +51,7 @@ export function ProviderEditor({
               : 'Write-only. The key is encrypted on this device and never shown again.'
           }
         />
-        <Field label="Monthly fee (USD)">
-          <Input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </Field>
+        <FeeField value={fee} change={setFee} />
         {existing && (
           <Button
             variant="danger"

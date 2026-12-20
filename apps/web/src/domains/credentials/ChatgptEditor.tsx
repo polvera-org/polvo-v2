@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 import { SearchSelect } from '../../ui/SearchSelect'
+import { FeeField } from './FeeField'
 
 export function ChatgptEditor({
   spaceId,
@@ -71,9 +72,7 @@ export function ChatgptEditor({
         ) : (
           <OauthFields {...oauth} connected={existing?.provider === 'chatgpt_siwc'} />
         )}
-        <Field label="Monthly fee (USD)">
-          <Input type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </Field>
+        <FeeField value={fee} change={setFee} />
         {existing && (
           <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)

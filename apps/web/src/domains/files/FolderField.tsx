@@ -9,12 +9,10 @@ export function FolderField({
   label,
   value,
   change,
-  hint,
 }: {
   label: string
   value: string
   change: (path: string) => void
-  hint?: string
 }) {
   const [browsing, setBrowsing] = useState(false)
   return (
@@ -32,7 +30,7 @@ export function FolderField({
         />
       ) : (
         <div className="folder-field">
-          <code>{value || hint || 'No folder chosen'}</code>
+          <code>{value || 'No folder chosen'}</code>
           <Button variant="quiet" aria-label={`Choose ${label.toLowerCase()}`} onClick={() => setBrowsing(true)}>
             Choose…
           </Button>
@@ -88,6 +86,11 @@ function FolderPicker({
         </Button>
         <code>{listing?.path ?? at}</code>
       </div>
+      {listing && at && listing.path !== at && (
+        <p className="folder-picker-note">
+          <code>{at}</code> does not exist yet, so this is the nearest folder. Cancel to keep it; Polvo makes it.
+        </p>
+      )}
       <div className="folder-picker-list">
         {error && <p role="alert">{error}</p>}
         {listing?.folders.map((folder) => (

@@ -32,6 +32,14 @@
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
+.folder-picker-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.folder-picker-note code {
+  overflow-wrap: anywhere;
+}
 .folder-picker-list {
   display: grid;
   align-content: start;
