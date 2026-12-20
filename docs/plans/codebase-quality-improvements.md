@@ -20,7 +20,7 @@ The product works and is covered end to end. The problems below are structural: 
 | F8 | **HTTP handlers do cross-cutting and business work.** | `authenticate(...)` called manually in 47 handlers, `load_space_root` in 32; each handler builds its own `ApiErrorEnvelope`. `http/plans.rs` resolves the default dispatcher and filters/sorts/truncates the list inline. `handle_send_command` takes 9 args behind `#[allow(clippy::too_many_arguments)]`. |
 | F9 | **Composition root is copy-pasted.** | `AppState { … }` is built by hand in `main.rs` and in ≥9 test files (`Fixture::new` / `Harness::new`). `main.rs` (350 lines) also does domain work: mount allow-list building, startup reconciliation. 12 `env::var` reads are scattered over 6 modules. |
 | F10 | **SQLite on the async runtime.** | One `Arc<Mutex<Connection>>`, called synchronously from async handlers and tasks; zero `spawn_blocking`. A slow write stalls a tokio worker (and the SSE stream shares them). |
-| F11 | **Dead schema and hand-rolled migration runner.** | Tables `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state` (0002) are never read or written. `SqliteStore::from_connection` repeats a 9-line block 10 times. |
+| F11 | **Dead schema and hand-rolled migration runner.** | Tables `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state` (0002) are never read or written. The runner repeated a 9-line block per migration (fixed by step 1a). |
 | F12 | **Test pyramid is inverted.** | 8k lines of HTTP-level integration tests; only 5 inline unit-test modules in 25k lines. The pure logic worth unit-testing (plan graph, state machine, proposal classification, path confinement) is only reachable through HTTP + SQLite. |
 | F13 | **Web: file-size lint shapes the design.** | `limits.test.ts` enforces 500-line files/100-line functions; result is splits by size not responsibility: `SpaceAppWorkspaceShell{,.types,Props}`, `AgentEditor{AccessSection,GrantsAndDialogs,SaveFooter,Body}`, `reducer-thread-{events,messages,runs,tools,upsert}`. `*.types.ts` siblings for single components. |
 | F14 | **Stale docs read as current.** | `implementation-handoff.md` says "ready to start phase 1… there is no Rust service". `docs/plans/initial-plan-phase-*.md` and `docs/evidence/phase-*` are build history sitting beside live docs. No architecture doc states the dependency rule. |
@@ -70,15 +70,15 @@ Bounded contexts (today's modules map almost 1:1, they just need explicit seams)
 
 Each step lists *what*, *why it ranks here*, *acceptance*. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 week.
 
-### Step A · Small bugs — S
+### Step A · Small bugs — S — done
 
-- [ ] **Duplicate agent rows.** `create_thread` inserts `<space_id>:<agent_id>` when the agent row is missing; `sync_space_agents` then looks only for the plain id and inserts a second row. Resolve both forms in one helper, and merge existing duplicates in a new migration, moving their threads.
-- [ ] **Handoff keeps the wrong end.** `runtime/handoff.rs` adds messages oldest first and stops at the limit, so recent messages are lost. Keep the newest that fit, in order. Cut on a character boundary; today it can panic on accented text.
-- [ ] **Empty chat always scrolls.** `.pv-content-empty` is 100% tall and sits below `.pv-context`. Fill the remaining space instead.
+- [x] **Duplicate agent rows.** `create_thread` inserts `<space_id>:<agent_id>` when the agent row is missing; `sync_space_agents` then looks only for the plain id and inserts a second row. Resolve both forms in one helper, and merge existing duplicates in a new migration, moving their threads.
+- [x] **Handoff keeps the wrong end.** `runtime/handoff.rs` adds messages oldest first and stops at the limit, so recent messages are lost. Keep the newest that fit, in order. Cut on a character boundary; today it can panic on accented text.
+- [x] **Empty chat always scrolls.** `.pv-content-empty` is 100% tall and sits below `.pv-context`. Fill the remaining space instead.
 
 **Accept:** a regression test for each; a new space lists one `polvo`; an existing database with duplicates opens with one row and all its threads.
 
-### Step B · Remove the hidden clone system (F15) — M
+### Step B · Remove the hidden clone system (F15) — M — done
 
 Agents work in the live folders. If parallel work needs a git worktree, the agent creates it. The rest of that design is issue #4.
 
@@ -107,25 +107,28 @@ Rule: if it changes what something *is*, it is a file. If it makes something *ha
 
 Mechanical, no behaviour change, and removes the noise that hides everything else. First of the refactor steps, so later PRs touch well-named files.
 
-**1a. Migrations.** Rename files and make the runner data-driven. Installed databases track a numeric `PRAGMA user_version`, not file names, so renaming is safe; **do not squash or renumber** (an installer shipped, so databases at versions 1–10 exist).
+**1a. Migrations.** Files are named `<UTC YYYYMMDDHHMM>_<what_it_does>.sql`, after the time they were created. Running numbers collide when two people each add a migration; timestamps rarely do, and they still sort. The database records each applied migration by name in `schema_migrations`, so a migration merged late still runs. **Do not squash, rename or edit an applied migration**: an installer shipped, so databases at `user_version` 1–11 exist.
 
-| Now | Proposed |
+| Before | Now |
 |---|---|
-| `0001_init.sql` | `0001_conversations_runs_and_event_log.sql` |
-| `0002_phase2_spaces.sql` | `0002_space_registry_and_project_bindings.sql` |
-| `0003_phase4_runtime.sql` | `0003_credentials_and_usage_records.sql` |
-| `0004_phase5_proposals.sql` | `0004_proposals.sql` |
-| `0005_phase6_plans.sql` | `0005_plan_runs_nodes_and_attempts.sql` |
-| `0006_phase6_schedule.sql` | `0006_plan_multi_attempt_and_fair_claiming.sql` |
-| `0007_phase6_revise.sql` | `0007_plan_revisions.sql` |
-| `0008_phase6_git.sql` | `0008_git_leases_checkouts_and_deferred_turns.sql` |
-| `0009_phase6_resume.sql` | `0009_plan_notification_resume_tracking.sql` |
-| `0010_phase5_notices.sql` | `0010_proposal_notices.sql` |
+| `0001_init.sql` | `202612191209_conversations_runs_and_event_log.sql` |
+| `0002_phase2_spaces.sql` | `202612191313_space_registry_and_project_bindings.sql` |
+| `0003_phase4_runtime.sql` | `202612191339_credentials_and_usage_records.sql` |
+| `0004_phase5_proposals.sql` | `202612191426_proposals.sql` |
+| `0005_phase6_plans.sql` | `202612191617_plan_runs_nodes_and_attempts.sql` |
+| `0006_phase6_schedule.sql` | `202612191639_plan_multi_attempt_and_fair_claiming.sql` |
+| `0007_phase6_revise.sql` | `202612191651_plan_revisions.sql` |
+| `0008_phase6_git.sql` | `202612191703_git_leases_checkouts_and_deferred_turns.sql` |
+| `0009_phase6_resume.sql` | `202612191706_plan_notification_resume_tracking.sql` |
+| `0010_phase5_notices.sql` | `202612191754_proposal_notices.sql` |
+| `0011_merge_duplicate_agent_rows.sql` | `202612201355_merge_duplicate_agent_rows.sql` |
 
-- [ ] Replace the 10 `const MIGRATION_00NN` + 10 `if user_version < N` blocks with `const MIGRATIONS: &[(i64, &str, &str)]` (version, name, sql) and one loop. Error context uses the new name.
-- [ ] Strip "Phase N" from SQL header comments.
-- [ ] New migration `<next number>_drop_unused_wiki_and_checkpoint_tables.sql` dropping `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state`, and the git lease and deferred-turn tables left unused by step B (first four verified unreferenced; the wiki index lives in its own `wiki-index/` FTS database). Add as a *new* migration, never edit history.
-- [ ] Guard test: apply all migrations to a fresh DB and assert schema == snapshot; apply the **old** 10 files' schema (captured before the rename) and assert the upgrade path yields the same schema. Proves rename + loop refactor changed nothing.
+- [x] Rename the files, with the UTC time of the commit that added each one. Strip file names and "Phase N" from the SQL header comments.
+- [x] `build.rs` embeds every file in the folder, in filename order, and fails the build for a bad file name. Adding a migration means adding one file.
+- [x] One loop applies each missing migration in its own transaction, together with its `schema_migrations` row.
+- [x] Databases that track `user_version` get their first N migrations recorded on the first open, from a fixed list of the 11 old numbers. `user_version` stays at 11 from then on, so an older build does not run them again.
+- [ ] New migration `<timestamp>_drop_unused_wiki_and_checkpoint_tables.sql` dropping `git_checkpoints`, `wiki_notes`, `wiki_links`, `wiki_index_state`, and the git lease and deferred-turn tables left unused by step B (first four verified unreferenced; the wiki index lives in its own `wiki-index/` FTS database). Add as a *new* migration, never edit history.
+- [x] Guard tests (`storage/sqlite/migrations_tests.rs`): a database at each `user_version` from 1 to 11 upgrades to the same schema as a fresh one; a late-merged migration runs; a failing one leaves no trace and is retried; a second open changes nothing. There is no stored schema snapshot, because two branches that each add a migration would conflict in it.
 
 **1b. Integration tests** (`apps/server/tests/`). Name by subject; keep one file per capability.
 
@@ -273,7 +276,7 @@ apps/server            bin: composition root only
 
 - [ ] Move `docs/plans/initial-plan*.md`, `implementation-handoff.md`, and `docs/evidence/phase-*` to `docs/archive/initial-build/` with a README stating "historical; not the runbook". This is the one place phase numbers may remain (guardrail allow-list in 1d).
 - [ ] Add `docs/architecture.md`: the diagram and context table from §1, the dependency rule, "where does X go" examples, how to add an endpoint/migration/test. Link from `docs/README.md` and the root `README.md`.
-- [ ] Migration policy in `docs/dev/local.md`: name by *what changes*, never edit applied files, new file per change, never reference plan/phase/ticket.
+- [x] Migration policy in `docs/dev/local.md`: name by *what changes*, never edit applied files, new file per change, never reference plan/phase/ticket.
 - [ ] Remove the stale statement in the handoff ("no Rust service"); archived docs get a banner linking to current docs.
 
 ## 3 · Sequencing
@@ -296,7 +299,8 @@ Suggested PRs: one each for A, B and C; then Step 1a+1b+1d (rename migrations/te
 
 | Item | Risk | Mitigation / decision needed |
 |---|---|---|
-| Renaming migrations | A deployed DB tracks `user_version` only; names are not stored. Low risk. Squashing would break upgrades. | Rename only; schema-snapshot + upgrade test (1a). **Decision: keep them all, do not squash.** |
+| Renaming migrations | Old databases store only a number. A wrong mapping from number to name would skip a migration or run one twice. | A fixed list maps 1–11 to names; tests upgrade from each version (1a). Never rename a file after it is merged. **Decision: keep them all, do not squash.** |
+| Migrations that run out of order | A migration merged late runs after newer ones on existing databases, but before them on fresh ones. | Each migration must not depend on an unmerged one. If two touch the same table, rename the unmerged file with a new timestamp. |
 | Dropping unused tables | Someone may rely on them out of band. | Verified no references in `src/`; ship as a new migration, easy to revert by another migration. |
 | Newtype ids | Large diff. | Do per-context; wire format unchanged (`transparent`); compiler-driven. |
 | Moving rules out of SQL | Subtle concurrency semantics (once-only claims) could regress. | Atomicity stays in one adapter transaction; existing integration tests (`plan_scheduler`, `plan_live_revision`, `plan_parent_resume`) are the regression net and must pass unmodified. |

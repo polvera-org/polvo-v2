@@ -81,6 +81,21 @@ Polvo commits to the space repository when it saves a change there, for example 
 
 Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
 
+## Adding a migration
+
+Print the timestamp, in UTC:
+
+```sh
+date -u +%Y%m%d%H%M
+```
+
+Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, for example `202701311530_add_thread_labels.sql`. The build finds it, and fails if the name does not match the pattern. Polvo applies it the next time it opens a database.
+
+- Name the file after what changes, never after a plan step or an issue.
+- Do not edit or rename a migration after it is merged. Databases record it by name, so a renamed file runs again. Add a new migration instead.
+- Do not write `BEGIN` or `COMMIT`. Polvo runs each migration in its own transaction, and a failed one is rolled back and retried on the next open.
+- A migration merged late also runs on databases that already have newer ones. If it touches the same table as a newer one, give your file a new timestamp before you merge it.
+
 ## Verification
 
 ```sh
