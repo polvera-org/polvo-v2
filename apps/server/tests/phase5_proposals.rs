@@ -282,6 +282,49 @@ fn stale_base_and_owner_edit_during_review_do_not_overwrite() {
 }
 
 #[test]
+fn a_new_soul_proposal_keeps_the_pending_agent_yaml_change() {
+    let fx = SpaceFixture::new();
+    let yaml_path = fx.space_dir.join("agents/polvo/agent.yaml");
+    let yaml = std::fs::read_to_string(&yaml_path).unwrap() + "credential_aliases: [mail]\n";
+    let yaml = yaml.replacen("credential_aliases: []\n", "", 1);
+    let first = create_identity_proposal(
+        &fx.storage,
+        &fx.space_id,
+        &fx.space_dir,
+        "polvo",
+        None,
+        None,
+        "Both files",
+        &[
+            ProposeFileInput {
+                path: "SOUL.md".to_string(),
+                content: "# First\n".to_string(),
+            },
+            ProposeFileInput {
+                path: "agent.yaml".to_string(),
+                content: yaml.clone(),
+            },
+        ],
+    )
+    .unwrap();
+
+    let second = fx.propose_soul("# Second\n");
+
+    assert_ne!(first.id, second.id);
+    assert_eq!(second.requested_access, ["credential:mail"]);
+    let pending = fx
+        .storage
+        .store()
+        .list_proposals(&fx.space_id, Some(ProposalState::Pending), None)
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    apply_proposal(&fx.storage, &fx.space_id, &fx.space_dir, &second.id).unwrap();
+    assert_eq!(std::fs::read_to_string(&yaml_path).unwrap(), yaml);
+    let soul = std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap();
+    assert_eq!(soul, "# Second\n");
+}
+
+#[test]
 fn invalid_yaml_is_rejected_at_propose_and_apply() {
     let fx = SpaceFixture::new();
     let err = create_identity_proposal(

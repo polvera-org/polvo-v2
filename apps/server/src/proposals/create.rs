@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use crate::spaces::schema::{AgentYaml, sha256_hex};
 use crate::storage::Storage;
-use crate::types::{NewProposal, NewProposalFile, ProposalRecord};
+use crate::types::{NewProposal, NewProposalFile, ProposalRecord, ProposalState};
 
 use super::classify::{
     DestinationKind, classify_agent_destination, reject_symlink, reject_unsafe_bytes,
@@ -73,6 +73,30 @@ pub fn create_identity_proposal_ex(
         requested_access.extend(prepared.1);
         new_files.push(prepared.0);
     }
+    // This proposal replaces every pending one that shares a file with it, so it takes over the
+    // files that only those have.
+    let pending = storage
+        .store()
+        .list_proposals(space_id, Some(ProposalState::Pending), None)?;
+    let is_new = |path: &str| new_files.iter().any(|f: &NewProposalFile| f.path == path);
+    let mut taken_over = Vec::new();
+    for old in pending.into_iter().filter(|p| p.agent_id == agent_id) {
+        if !old.files.iter().any(|f| is_new(&f.path)) {
+            continue;
+        }
+        for file in old.files.into_iter().filter(|f| !is_new(&f.path)) {
+            if file.path.ends_with("/agent.yaml") {
+                requested_access.extend(old.requested_access.iter().cloned());
+            }
+            taken_over.push(NewProposalFile {
+                path: file.path,
+                base_revision: file.base_revision,
+                proposed_bytes: file.proposed_text.into_bytes(),
+                diff_text: file.diff_text,
+            });
+        }
+    }
+    new_files.extend(taken_over);
     requested_access.sort();
     requested_access.dedup();
 
@@ -183,6 +207,7 @@ fn hash_proposal(agent_id: &str, files: &[NewProposalFile]) -> String {
     ordered.sort_by(|a, b| a.path.cmp(&b.path));
     for file in ordered {
         hasher.update(file.path.as_bytes());
+        hasher.update(file.base_revision.as_bytes());
         hasher.update(&file.proposed_bytes);
     }
     hex::encode(hasher.finalize())
