@@ -50,7 +50,7 @@ export function OauthFields({
             placeholder="Paste the code or callback URL"
             disabled={submitting}
           />
-          <small>If the browser shows a code, paste it here to finish.</small>
+          <small>If the browser shows a code, or ends on a page that does not open, paste the code or that page's address here to finish.</small>
         </Field>
       )}
       {session?.needs_code && session.status === 'pending' && (

@@ -37,6 +37,8 @@ struct OAuthSession {
     started_at: std::time::SystemTime,
     ready_at_start: bool,
     cli: Option<cli::CliLogin>,
+    /// The loopback address a ChatGPT sign-in redirects to.
+    callback: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -103,6 +105,7 @@ impl OAuthHub {
             started_at,
             ready_at_start,
             cli: begun.cli,
+            callback: begun.callback,
         }));
         self.inner.sessions.lock().await.insert(id, session.clone());
         self.spawn_watch(session, storage, secrets);
@@ -127,6 +130,13 @@ impl OAuthHub {
         if guard.view.status != "pending" {
             return Ok(guard.view.clone());
         }
+        if let Some(callback) = guard.callback.clone() {
+            let view = guard.view.clone();
+            // The listener answers only after it saved the login, which the watch reads.
+            drop(guard);
+            chatgpt::forward_callback(&callback, code).await?;
+            return Ok(view);
+        }
         let cli = guard
             .cli
             .as_mut()
@@ -139,12 +149,14 @@ impl OAuthHub {
         match provider {
             "chatgpt_siwc" => {
                 let dir = self.inner.data_dir.join("oauth").join("chatgpt");
-                let url = chatgpt::start(&dir).await?;
+                let (url, callback) = chatgpt::start(&dir).await?;
                 Ok(BegunLogin {
                     url,
-                    needs_code: false,
+                    // Only when the browser cannot reach this machine's loopback.
+                    needs_code: true,
                     secret_path: dir.join(sandcrab_agent::llm::siwc::FILE_NAME),
                     cli: None,
+                    callback: Some(callback),
                 })
             }
             "claude" | "antigravity" => self.begin_guest_cli(provider).await,
@@ -165,6 +177,7 @@ impl OAuthHub {
             needs_code: true,
             secret_path,
             cli: Some(login),
+            callback: None,
         })
     }
 
@@ -191,6 +204,7 @@ struct BegunLogin {
     needs_code: bool,
     secret_path: PathBuf,
     cli: Option<cli::CliLogin>,
+    callback: Option<String>,
 }
 
 async fn watch_until_done(
