@@ -14,7 +14,6 @@ export function ChatPaneBody({ agent, space, thread, header, previewPlan }: Chat
   const input = useRef<HTMLTextAreaElement>(null)
   const previousCount = useRef(0)
 
-  const latestRun = state.runs.at(-1)
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
 
@@ -71,7 +70,6 @@ export function ChatPaneBody({ agent, space, thread, header, previewPlan }: Chat
         thread={thread}
         state={state}
         activeRun={activeRun}
-        latestRun={latestRun}
         activeRunId={activeRunId ?? null}
         previewPlan={previewPlan}
         scroll={scroll}

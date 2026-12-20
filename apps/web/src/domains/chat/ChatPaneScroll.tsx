@@ -12,7 +12,6 @@ export function ChatPaneScroll({
   thread,
   state,
   activeRun,
-  latestRun,
   activeRunId,
   previewPlan,
   scroll,
@@ -22,7 +21,6 @@ export function ChatPaneScroll({
   thread: ThreadInfo
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
-  latestRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
   previewPlan: (path: string) => void
   scroll: RefObject<HTMLDivElement | null>
@@ -47,7 +45,6 @@ export function ChatPaneScroll({
               agent={agent}
               state={state}
               activeRun={activeRun}
-              latestRun={latestRun}
               activeRunId={activeRunId ?? null}
             />
           )}
