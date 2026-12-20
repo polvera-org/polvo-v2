@@ -7,7 +7,9 @@ use polvo::plans::dispatch_plan;
 use polvo::plans::parse_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::sha256_hex;
-use polvo::types::{DispatchPlanRequest, PlanRunId, PlanRunSnapshot, ThreadId};
+use polvo::types::{
+    DispatchPlanRequest, NodeState, PlanRunId, PlanRunSnapshot, PlanState, ThreadId,
+};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -66,7 +68,7 @@ async fn valid_plan_returns_handles_immediately_with_one_thread_per_started_node
         .unwrap();
     assert!(started.elapsed() < Duration::from_millis(200));
     assert_eq!(run.nodes.len(), 1);
-    assert_eq!(run.nodes[0].state, "running");
+    assert_eq!(run.nodes[0].state, NodeState::Running);
     let thread_id = run.nodes[0].child_thread_id.clone().expect("child thread");
     assert!(run.nodes[0].attempt_id.is_some());
     assert!(run.nodes[0].child_run_id.is_some());
@@ -93,7 +95,11 @@ async fn independent_ready_nodes_can_both_start() {
             ],
         ))
         .unwrap();
-    let running: Vec<_> = run.nodes.iter().filter(|n| n.state == "running").collect();
+    let running: Vec<_> = run
+        .nodes
+        .iter()
+        .filter(|n| n.state == NodeState::Running)
+        .collect();
     assert_eq!(running.len(), 2);
     assert_eq!(child_threads(&run).len(), 2);
 }
@@ -122,8 +128,8 @@ async fn dependent_node_waits_for_predecessor_success() {
         .iter()
         .find(|n| n.node_id == "build".into())
         .unwrap();
-    assert_eq!(scope.state, "running");
-    assert_eq!(build.state, "blocked");
+    assert_eq!(scope.state, NodeState::Running);
+    assert_eq!(build.state, NodeState::Blocked);
     assert!(build.child_thread_id.is_none());
 
     wait_until(Duration::from_secs(5), || {
@@ -146,7 +152,7 @@ async fn dependent_node_waits_for_predecessor_success() {
         .iter()
         .find(|n| n.node_id == "build".into())
         .unwrap();
-    assert_eq!(scope.state, "succeeded");
+    assert_eq!(scope.state, NodeState::Succeeded);
     assert!(build.child_thread_id.is_some());
 }
 
@@ -228,10 +234,10 @@ async fn two_servers_in_one_process_run_their_own_plans() {
     let slow_plan = delegate(&slow);
     let fast_plan = delegate(&fast);
     wait_until(Duration::from_secs(5), || {
-        fast.snapshot(&fast_plan).status == "succeeded"
+        fast.snapshot(&fast_plan).status == PlanState::Succeeded
     })
     .await;
-    assert_eq!(slow.snapshot(&slow_plan).nodes[0].state, "running");
+    assert_eq!(slow.snapshot(&slow_plan).nodes[0].state, NodeState::Running);
 }
 
 #[tokio::test]
@@ -328,7 +334,7 @@ async fn child_completion_records_one_durable_parent_notification() {
         ))
         .unwrap();
     wait_until(Duration::from_secs(5), || {
-        fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
+        fx.snapshot(&run.plan_run_id).nodes[0].state == NodeState::Succeeded
     })
     .await;
     let notes = fx

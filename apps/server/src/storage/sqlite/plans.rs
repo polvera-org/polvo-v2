@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::{Storage, now_rfc3339};
 use crate::types::{
     API_VERSION, AgentId, AttemptId, NewPlanRun, NodeId, PlanNodeSnapshot, PlanRunId,
-    PlanRunSnapshot, RunId, SpaceId, ThreadId,
+    PlanRunSnapshot, PlanState, RunId, SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -185,7 +185,7 @@ fn load_plan_run(
                     row.get::<_, Option<String>>(12)?,
                     row.get::<_, Option<String>>(13)?,
                     row.get::<_, i64>(14)?,
-                    row.get::<_, String>(15)?,
+                    row.get::<_, PlanState>(15)?,
                     row.get::<_, String>(16)?,
                     row.get::<_, String>(17)?,
                 ))

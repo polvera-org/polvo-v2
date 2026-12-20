@@ -8,7 +8,7 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::spaces::leftover_checkouts::find_leftover_checkouts;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{RunId, SpaceId, ThreadId};
+use polvo::types::{RunId, RunState, SpaceId, ThreadId};
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
@@ -85,7 +85,7 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
     storage.mark_interrupted_on_startup().unwrap();
 
     let snapshot = storage.get_thread_snapshot(&space_id, &thread_id).unwrap();
-    assert_eq!(snapshot.runs[0].status, "interrupted");
+    assert_eq!(snapshot.runs[0].status, RunState::Interrupted);
     assert_eq!(snapshot.messages[0].text, "hello");
 
     let next = storage
@@ -105,12 +105,12 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
         run.unwrap().status
     };
     for _ in 0..500 {
-        if next_status() == "succeeded" {
+        if next_status() == RunState::Succeeded {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(next_status(), "succeeded");
+    assert_eq!(next_status(), RunState::Succeeded);
 
     let conn = Connection::open(&db).unwrap();
     assert_eq!(count(&conn, "git_deferred"), 1);

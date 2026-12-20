@@ -3,11 +3,11 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339, parse_outcome};
+use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
 use crate::storage::{EventsReplay, StorageError};
 use crate::types::{
-    API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId, RunRecord,
-    SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
+    API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId,
+    RunOutcome, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
 };
 
 impl Storage {
@@ -38,7 +38,7 @@ impl Storage {
             )?;
 
             let data = json!({
-                "outcome": "interrupted",
+                "outcome": RunOutcome::Interrupted,
                 "error": {
                     "code": "server_restarted",
                     "message": "Server restarted while run was active"
@@ -122,7 +122,6 @@ impl Storage {
                  FROM runs WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
             )?;
             let rows = stmt.query_map(params![space_id, thread_id], |row| {
-                let outcome_str: Option<String> = row.get(6)?;
                 let error_code: Option<String> = row.get(7)?;
                 let error_msg: Option<String> = row.get(8)?;
                 Ok(RunRecord {
@@ -132,7 +131,7 @@ impl Storage {
                     agent_id: row.get(3)?,
                     user_message_id: row.get(4)?,
                     status: row.get(5)?,
-                    outcome: outcome_str.as_deref().and_then(parse_outcome),
+                    outcome: row.get(6)?,
                     error: match (error_code, error_msg) {
                         (Some(code), Some(message)) => Some(RunError { code, message }),
                         _ => None,

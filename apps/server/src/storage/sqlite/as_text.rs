@@ -1,10 +1,11 @@
-//! Ids are stored as plain text.
+//! Ids and states are stored as plain text.
 
 use rusqlite::ToSql;
-use rusqlite::types::{FromSql, FromSqlResult, ToSqlOutput, ValueRef};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 
 use crate::types::{
-    AgentId, AttemptId, NodeId, PlanRunId, ProposalId, RequestId, RunId, SpaceId, ThreadId,
+    AgentId, AttemptId, AttemptState, NodeId, NodeState, PlanRunId, PlanState, ProposalId,
+    ProposalState, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId,
 };
 
 macro_rules! stored_as_text {
@@ -17,10 +18,15 @@ macro_rules! stored_as_text {
 
         impl FromSql for $name {
             fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-                Ok(value.as_str()?.into())
+                Self::try_from(value.as_str()?)
+                    .map_err(Into::into)
+                    .map_err(FromSqlError::Other)
             }
         }
     )*};
 }
 
-stored_as_text! { AgentId AttemptId NodeId PlanRunId ProposalId RequestId RunId SpaceId ThreadId }
+stored_as_text! {
+    AgentId AttemptId NodeId PlanRunId ProposalId RequestId RunId SpaceId ThreadId
+    AttemptState NodeState PlanState ProposalState RunOutcome RunState
+}

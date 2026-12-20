@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
-use crate::types::{ClaimedPlanNode, NodeId, PlanRunId, SpaceId};
+use crate::types::{ClaimedPlanNode, NodeId, NodeState, PlanRunId, PlanState, SpaceId};
 
 impl Storage {
     pub fn claim_ready_nodes(
@@ -159,28 +159,32 @@ pub(super) fn refresh_ready_nodes(
     tx: &rusqlite::Transaction<'_>,
     plan_run_id: &PlanRunId,
 ) -> Result<()> {
-    let status: Option<String> = tx
+    let status: Option<PlanState> = tx
         .query_row(
             "SELECT status FROM plan_runs WHERE id = ?1",
             params![plan_run_id],
             |row| row.get(0),
         )
         .optional()?;
-    if status.as_deref() == Some("cancelled") {
+    if status == Some(PlanState::Cancelled) {
         return Ok(());
     }
     let nodes = load_node_rows(tx, plan_run_id)?;
     let succeeded: std::collections::HashSet<&NodeId> = nodes
         .iter()
-        .filter(|n| n.state == "succeeded")
+        .filter(|n| n.state == NodeState::Succeeded)
         .map(|n| &n.node_id)
         .collect();
     for node in &nodes {
-        if node.state != "blocked" && node.state != "ready" {
+        if !matches!(node.state, NodeState::Blocked | NodeState::Ready) {
             continue;
         }
         let ready = node.depends_on.iter().all(|dep| succeeded.contains(dep));
-        let next = if ready { "ready" } else { "blocked" };
+        let next = if ready {
+            NodeState::Ready
+        } else {
+            NodeState::Blocked
+        };
         if next != node.state {
             tx.execute(
                 "UPDATE plan_nodes SET state = ?1 WHERE plan_run_id = ?2 AND node_id = ?3",
@@ -193,7 +197,7 @@ pub(super) fn refresh_ready_nodes(
 
 struct NodeRow {
     node_id: NodeId,
-    state: String,
+    state: NodeState,
     depends_on: Vec<NodeId>,
 }
 

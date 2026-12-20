@@ -90,7 +90,7 @@ fn finished_events(events: &[RuntimeEvent]) -> Vec<(RunOutcome, Option<RunError>
     events
         .iter()
         .filter_map(|ev| match ev {
-            RuntimeEvent::RunFinished { outcome, error } => Some((outcome.clone(), error.clone())),
+            RuntimeEvent::RunFinished { outcome, error } => Some((*outcome, error.clone())),
             _ => None,
         })
         .collect()

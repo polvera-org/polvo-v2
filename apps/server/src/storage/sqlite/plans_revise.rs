@@ -10,8 +10,8 @@ use super::plans_finish::refresh_plan_status;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::StoredReviseResult;
 use crate::types::{
-    AttemptId, NewPlanNode, NodeId, PlanNodeSnapshot, PlanRunId, RevisePlanCommit,
-    RevisePlanResult, RunId, SpaceId, ThreadId,
+    AttemptId, NewPlanNode, NodeId, NodeState, PlanNodeSnapshot, PlanRunId, PlanState,
+    RevisePlanCommit, RevisePlanResult, RunId, SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -105,7 +105,7 @@ fn apply_revision_tx(
     tx: &rusqlite::Transaction<'_>,
     commit: &RevisePlanCommit,
 ) -> Result<AppliedRevision> {
-    let row: Option<(String, i64, Option<ThreadId>, Option<RunId>)> = tx
+    let row: Option<(PlanState, i64, Option<ThreadId>, Option<RunId>)> = tx
         .query_row(
             "SELECT status, graph_revision, parent_thread_id, parent_run_id
              FROM plan_runs WHERE id = ?1 AND space_id = ?2",
@@ -116,7 +116,7 @@ fn apply_revision_tx(
     let Some((status, graph_revision, parent_thread_id, parent_run_id)) = row else {
         bail!("plan run not found");
     };
-    if status == "cancelled" {
+    if status == PlanState::Cancelled {
         bail!("cancelled plan runs cannot be revised");
     }
     if graph_revision as u32 != commit.expected_graph_revision {
@@ -200,8 +200,8 @@ fn validate_live_constraints(
         }
     }
     for node in current {
-        match node.state.as_str() {
-            "succeeded" => {
+        match node.state {
+            NodeState::Succeeded => {
                 let Some(next) = desired.get(&node.node_id) else {
                     bail!("succeeded node `{}` cannot be removed", node.node_id);
                 };
@@ -212,7 +212,7 @@ fn validate_live_constraints(
                     bail!("succeeded node `{}` cannot be rewritten", node.node_id);
                 }
             }
-            "running" => {
+            NodeState::Running => {
                 if cancelled.contains(&node.node_id) {
                     continue;
                 }
@@ -236,7 +236,7 @@ fn validate_live_constraints(
         let Some(node) = current.iter().find(|n| n.node_id == **node_id) else {
             continue;
         };
-        if node.state != "running" {
+        if node.state != NodeState::Running {
             bail!("only running nodes can be cancelled during revision");
         }
     }
@@ -256,10 +256,10 @@ fn persist_desired_graph(
         if desired.contains_key(&node.node_id) {
             continue;
         }
-        if node.state == "succeeded" {
+        if node.state == NodeState::Succeeded {
             bail!("succeeded node `{}` cannot be removed", node.node_id);
         }
-        if node.state == "running" && !cancelled.contains(&node.node_id) {
+        if node.state == NodeState::Running && !cancelled.contains(&node.node_id) {
             bail!(
                 "running node `{}` cannot be omitted without explicit cancellation",
                 node.node_id
@@ -286,19 +286,23 @@ fn update_existing_node(
     next: &NewPlanNode,
     cancelled: &HashSet<&NodeId>,
 ) -> Result<()> {
-    if existing.state == "succeeded" {
+    if existing.state == NodeState::Succeeded {
         return Ok(());
     }
-    if existing.state == "running" && !cancelled.contains(&existing.node_id) {
+    if existing.state == NodeState::Running && !cancelled.contains(&existing.node_id) {
         return Ok(());
     }
-    if existing.state == "cancelled" || cancelled.contains(&existing.node_id) {
+    if existing.state == NodeState::Cancelled || cancelled.contains(&existing.node_id) {
         return Ok(());
     }
     let identity_changed =
         existing.agent_id != next.agent_id || existing.depends_on != next.depends_on;
-    let keep_failed = existing.state == "failed" && !identity_changed;
-    let state = if keep_failed { "failed" } else { "blocked" };
+    let keep_failed = existing.state == NodeState::Failed && !identity_changed;
+    let state = if keep_failed {
+        NodeState::Failed
+    } else {
+        NodeState::Blocked
+    };
     tx.execute(
         "UPDATE plan_nodes
          SET phase = ?1, agent_id = ?2, title = ?3, detail = ?4, artifact = ?5,
@@ -363,12 +367,12 @@ fn invalidate_stale_successes(
         let nodes = load_nodes_tx(tx, plan_run_id)?;
         let succeeded: HashSet<&NodeId> = nodes
             .iter()
-            .filter(|n| n.state == "succeeded")
+            .filter(|n| n.state == NodeState::Succeeded)
             .map(|n| &n.node_id)
             .collect();
         let mut stale = Vec::new();
         for node in &nodes {
-            if node.state != "succeeded" {
+            if node.state != NodeState::Succeeded {
                 continue;
             }
             if node.depends_on.iter().any(|dep| !succeeded.contains(dep)) {

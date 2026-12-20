@@ -5,7 +5,9 @@ use std::time::Duration;
 use http::StatusCode;
 use polvo::plans::revise_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
-use polvo::types::{InlinePlanNode, NodeId, PlanRunId, PlanRunSnapshot, RevisePlanRequest};
+use polvo::types::{
+    InlinePlanNode, NodeId, NodeState, PlanRunId, PlanRunSnapshot, PlanState, RevisePlanRequest,
+};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -69,11 +71,11 @@ async fn add_recovery_node_after_failed_test_keeps_succeeded_sibling() {
         ))
         .unwrap();
     wait_until(Duration::from_secs(5), || {
-        fx.node(&fx.snapshot(&run.plan_run_id), "docs").state == "succeeded"
+        fx.node(&fx.snapshot(&run.plan_run_id), "docs").state == NodeState::Succeeded
     })
     .await;
     wait_until(Duration::from_secs(5), || {
-        fx.node(&fx.snapshot(&run.plan_run_id), "test").state == "running"
+        fx.node(&fx.snapshot(&run.plan_run_id), "test").state == NodeState::Running
     })
     .await;
     fx.fail_running_node(&run.plan_run_id, "test");
@@ -97,12 +99,12 @@ async fn add_recovery_node_after_failed_test_keeps_succeeded_sibling() {
         )
         .unwrap();
     assert_eq!(revised.graph_revision, before.graph_revision + 1);
-    assert_eq!(fx.node(&revised, "docs").state, "succeeded");
+    assert_eq!(fx.node(&revised, "docs").state, NodeState::Succeeded);
     assert_eq!(fx.node(&revised, "docs").attempt_id, docs_attempt);
-    assert_eq!(fx.node(&revised, "test").state, "failed");
+    assert_eq!(fx.node(&revised, "test").state, NodeState::Failed);
     assert!(revised.nodes.iter().any(|n| n.node_id == "diagnose".into()));
     wait_until(Duration::from_secs(5), || {
-        fx.node(&fx.snapshot(&run.plan_run_id), "retest").state == "succeeded"
+        fx.node(&fx.snapshot(&run.plan_run_id), "retest").state == NodeState::Succeeded
     })
     .await;
     let later = fx.snapshot(&run.plan_run_id);
@@ -135,7 +137,7 @@ async fn replace_pending_worker() {
             ],
         ))
         .unwrap();
-    assert_eq!(fx.node(&run, "pending").state, "blocked");
+    assert_eq!(fx.node(&run, "pending").state, NodeState::Blocked);
     let revised = fx
         .revise(
             &run.plan_run_id,
@@ -151,7 +153,7 @@ async fn replace_pending_worker() {
         )
         .unwrap();
     assert_eq!(fx.node(&revised, "pending").agent_id, "milo".into());
-    assert_eq!(fx.node(&revised, "root").state, "running");
+    assert_eq!(fx.node(&revised, "root").state, NodeState::Running);
     assert_eq!(
         fx.node(&revised, "root").attempt_id,
         fx.node(&run, "root").attempt_id
@@ -189,8 +191,8 @@ async fn change_pending_dependencies() {
         )
         .unwrap();
     assert_eq!(fx.node(&revised, "right").depends_on, vec!["left".into()]);
-    assert_eq!(fx.node(&revised, "right").state, "blocked");
-    assert_eq!(fx.node(&revised, "root").state, "running");
+    assert_eq!(fx.node(&revised, "right").state, NodeState::Blocked);
+    assert_eq!(fx.node(&revised, "root").state, NodeState::Running);
 }
 
 #[tokio::test]
@@ -219,7 +221,7 @@ async fn stale_graph_revision_is_rejected_and_running_work_unchanged() {
     assert!(err.to_string().contains("stale graph revision"));
     let later = fx.snapshot(&run.plan_run_id);
     assert_eq!(later.graph_revision, run.graph_revision);
-    assert_eq!(fx.node(&later, "solo").state, "running");
+    assert_eq!(fx.node(&later, "solo").state, NodeState::Running);
     assert_eq!(fx.node(&later, "solo").attempt_id, attempt);
 
     let (status, body) = fx
@@ -280,7 +282,7 @@ async fn cyclic_update_is_rejected_and_previous_graph_intact() {
     assert_eq!(later.graph_revision, run.graph_revision);
     assert_eq!(fx.node(&later, "root").depends_on, Vec::<NodeId>::new());
     assert_eq!(fx.node(&later, "child").depends_on, vec!["root".into()]);
-    assert_eq!(fx.node(&later, "root").state, "running");
+    assert_eq!(fx.node(&later, "root").state, NodeState::Running);
 }
 
 #[tokio::test]
@@ -327,7 +329,7 @@ async fn cannot_rewrite_succeeded_node() {
         ))
         .unwrap();
     wait_until(Duration::from_secs(5), || {
-        fx.node(&fx.snapshot(&run.plan_run_id), "solo").state == "succeeded"
+        fx.node(&fx.snapshot(&run.plan_run_id), "solo").state == NodeState::Succeeded
     })
     .await;
     let before = fx.snapshot(&run.plan_run_id);
@@ -533,7 +535,7 @@ async fn cancelled_running_node_can_be_replaced() {
             ],
         ))
         .unwrap();
-    assert_eq!(fx.node(&run, "root").state, "running");
+    assert_eq!(fx.node(&run, "root").state, NodeState::Running);
     let mut req = revise_req(
         "rev_cancel_replace",
         run.graph_revision,
@@ -546,15 +548,15 @@ async fn cancelled_running_node_can_be_replaced() {
     );
     req.cancelled_nodes = vec!["root".into()];
     let revised = fx.revise(&run.plan_run_id, req).unwrap();
-    assert_eq!(fx.node(&revised, "root").state, "cancelled");
+    assert_eq!(fx.node(&revised, "root").state, NodeState::Cancelled);
     assert_eq!(fx.node(&revised, "child").depends_on, vec!["root2".into()]);
     wait_until(Duration::from_secs(8), || {
-        fx.node(&fx.snapshot(&run.plan_run_id), "child").state == "succeeded"
+        fx.node(&fx.snapshot(&run.plan_run_id), "child").state == NodeState::Succeeded
     })
     .await;
     let later = fx.snapshot(&run.plan_run_id);
-    assert_eq!(later.status, "succeeded");
-    assert_eq!(fx.node(&later, "root").state, "cancelled");
+    assert_eq!(later.status, PlanState::Succeeded);
+    assert_eq!(fx.node(&later, "root").state, NodeState::Cancelled);
 }
 
 #[tokio::test]

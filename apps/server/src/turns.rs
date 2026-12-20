@@ -268,7 +268,7 @@ async fn run_turn(
         };
         (RunOutcome::Failed, Some(err))
     });
-    match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome.clone(), run_error) {
+    match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
         Ok(Some(env)) => hub.publish(env).await,
         Ok(None) => {}
         Err(err) => {
@@ -313,6 +313,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::types::RunState;
 
     /// Reports two endings, then never returns.
     struct NeverReturns;
@@ -374,14 +375,14 @@ mod tests {
 
         let status = || {
             let snapshot = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
-            snapshot.runs[0].status.clone()
+            snapshot.runs[0].status
         };
         for _ in 0..200 {
-            if status() != "queued" {
+            if status() != RunState::Queued {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert_eq!(status(), "succeeded");
+        assert_eq!(status(), RunState::Succeeded);
     }
 }

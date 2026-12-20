@@ -26,8 +26,8 @@ pub async fn list_proposals_handler(
         .state
         .as_deref()
         .map(|s| {
-            ProposalState::parse(s)
-                .ok_or_else(|| ApiError::invalid("invalid_state", "Unknown proposal state"))
+            ProposalState::try_from(s)
+                .map_err(|_| ApiError::invalid("invalid_state", "Unknown proposal state"))
         })
         .transpose()?;
     let proposals = state

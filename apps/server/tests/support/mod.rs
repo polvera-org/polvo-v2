@@ -19,8 +19,8 @@ use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{
-    CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, NodeId, PlanRunId, PlanRunSnapshot,
-    SpaceId, ThreadId,
+    AttemptState, CreateAgentRequest, DispatchPlanRequest, InlinePlanNode, NodeId, PlanRunId,
+    PlanRunSnapshot, SpaceId, ThreadId,
 };
 use sandcrab_sdk::NetworkPolicy;
 use serde_json::Value;
@@ -185,7 +185,7 @@ impl Fixture {
             .unwrap();
         let attempt_id = node.attempt_id.clone().expect("running attempt");
         self.storage
-            .finish_attempt(&attempt_id, "failed", "forced failure")
+            .finish_attempt(&attempt_id, AttemptState::Failed, "forced failure")
             .unwrap();
         schedule_ready_work(&self.turns, &self.space_id).unwrap();
     }

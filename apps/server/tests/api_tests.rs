@@ -7,8 +7,8 @@ use axum::body::Body;
 use http::{Request, StatusCode, header};
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
-    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, SendAck, SpaceId,
-    ThreadId, ThreadSnapshot,
+    ApiErrorEnvelope, CancelAck, CommandRequest, EventEnvelope, HealthResponse, RunState, SendAck,
+    SpaceId, ThreadId, ThreadSnapshot,
 };
 use serde_json::{Value, json};
 use support::Server;
@@ -352,7 +352,7 @@ async fn restart_marks_active_runs_interrupted() {
         .get_thread_snapshot(&h.space1, &h.thread1)
         .unwrap();
     let run = snap.runs.iter().find(|r| r.id == run_id).unwrap();
-    assert_eq!(run.status, "interrupted");
+    assert_eq!(run.status, RunState::Interrupted);
     assert_eq!(run.error.as_ref().unwrap().code, "server_restarted");
 }
 

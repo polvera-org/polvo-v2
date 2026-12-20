@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use polvo::plans::drain_parent_resumes;
 use polvo::storage::payload_hash;
-use polvo::types::{PlanRunSnapshot, RunOutcome};
+use polvo::types::{NodeState, PlanRunSnapshot, RunOutcome};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -38,7 +38,7 @@ async fn child_completion_resumes_parent_once_with_the_result() {
     let fx = Fixture::new(20);
     let run = dispatch(&fx, "op_resume");
     wait_until(Duration::from_secs(5), || {
-        fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
+        fx.snapshot(&run.plan_run_id).nodes[0].state == NodeState::Succeeded
     })
     .await;
     wait_until(Duration::from_secs(5), || fx.resume_prompts().len() == 1).await;
@@ -78,7 +78,7 @@ async fn busy_parent_thread_delays_resume_until_the_active_run_finishes() {
         .unwrap();
     let run = dispatch(&fx, "op_busy_resume");
     wait_until(Duration::from_secs(5), || {
-        fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
+        fx.snapshot(&run.plan_run_id).nodes[0].state == NodeState::Succeeded
     })
     .await;
     assert!(fx.resume_prompts().is_empty());

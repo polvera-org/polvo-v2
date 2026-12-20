@@ -7,7 +7,7 @@ use crate::plans::prompt::compact_result_summary;
 use crate::plans::resume::drain_parent_resumes;
 use crate::storage::Storage;
 use crate::turns::{FinishedTurn, Turns};
-use crate::types::{NewPlanNotification, RunOutcome, SpaceId, ThreadId};
+use crate::types::{AttemptState, NewPlanNotification, RunOutcome, SpaceId, ThreadId};
 
 pub async fn after_turn(turns: Turns, turn: FinishedTurn) {
     if let Err(err) = finish_child_attempt(&turns, &turn).await {
@@ -24,22 +24,19 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
     else {
         return Ok(());
     };
-    if matches!(
-        attempt.state.as_str(),
-        "succeeded" | "failed" | "cancelled" | "interrupted"
-    ) {
+    if attempt.state.is_finished() {
         return Ok(());
     }
     let state = match turn.outcome {
-        RunOutcome::Succeeded => "succeeded",
-        RunOutcome::Cancelled => "cancelled",
-        _ => "failed",
+        RunOutcome::Succeeded => AttemptState::Succeeded,
+        RunOutcome::Cancelled => AttemptState::Cancelled,
+        _ => AttemptState::Failed,
     };
     let summary = child_summary(&turns.storage, space_id, &turn.thread_id);
     let Some(finished) = turns.storage.finish_attempt(&attempt.id, state, &summary)? else {
         return Ok(());
     };
-    notify_parent(turns, space_id, &finished, &finished.state, &summary).await?;
+    notify_parent(turns, space_id, &finished, &summary).await?;
     schedule_ready_work(turns, space_id)?;
     drain_parent_resumes(turns, space_id, None);
     Ok(())
@@ -62,7 +59,6 @@ async fn notify_parent(
     turns: &Turns,
     space_id: &SpaceId,
     attempt: &crate::types::PlanAttemptRecord,
-    state: &str,
     summary: &str,
 ) -> Result<()> {
     let Some(run) = turns.storage.get_plan_run(space_id, &attempt.plan_run_id)? else {
@@ -76,7 +72,7 @@ async fn notify_parent(
         "attempt_id": attempt.id,
         "child_thread_id": attempt.child_thread_id,
         "child_run_id": attempt.child_run_id,
-        "outcome": state,
+        "outcome": attempt.state,
         "summary": summary
     });
     if let Some(event) = turns

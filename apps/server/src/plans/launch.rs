@@ -4,7 +4,9 @@ use serde_json::json;
 use crate::plans::prompt::compose_child_prompt;
 use crate::storage::payload_hash;
 use crate::turns::Turns;
-use crate::types::{ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, PlanRunSnapshot, SpaceId};
+use crate::types::{
+    ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, NodeState, PlanRunSnapshot, PlanState, SpaceId,
+};
 
 /// One space-wide scheduling path: claim fairly, then start claimed attempts.
 pub fn schedule_ready_work(turns: &Turns, space_id: &SpaceId) -> Result<()> {
@@ -20,7 +22,7 @@ pub fn schedule_ready_work(turns: &Turns, space_id: &SpaceId) -> Result<()> {
                 .storage
                 .get_plan_run(space_id, &node.plan_run_id)?
                 .ok_or_else(|| anyhow::anyhow!("plan run missing after claim"))?;
-            if snapshot.status == "cancelled" {
+            if snapshot.status == PlanState::Cancelled {
                 continue;
             }
             start_claimed_node(turns, space_id, &snapshot, &node)?;
@@ -38,7 +40,8 @@ fn start_claimed_node(
     let Some(current) = snapshot.nodes.iter().find(|n| n.node_id == node.node_id) else {
         return Ok(());
     };
-    if current.state != "running" || current.attempt_id.as_ref() != Some(&node.attempt_id) {
+    if current.state != NodeState::Running || current.attempt_id.as_ref() != Some(&node.attempt_id)
+    {
         return Ok(());
     }
     let title = format!("{} · {}", node.node_id, node.title);

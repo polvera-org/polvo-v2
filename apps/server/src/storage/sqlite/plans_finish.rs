@@ -4,8 +4,9 @@ use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::types::{
-    AttemptId, EventEnvelope, NewPlanNotification, NodeId, PlanAttemptRecord,
-    PlanNotificationRecord, PlanRunId, PredecessorSummary, RunId, SpaceId, ThreadId,
+    AttemptId, AttemptState, EventEnvelope, NewPlanNotification, NodeId, NodeState,
+    PlanAttemptRecord, PlanNotificationRecord, PlanRunId, PlanState, PredecessorSummary, RunId,
+    SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -41,7 +42,7 @@ impl Storage {
     pub fn finish_attempt(
         &self,
         attempt_id: &AttemptId,
-        state: &str,
+        state: AttemptState,
         summary: &str,
     ) -> Result<Option<PlanAttemptRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -55,23 +56,24 @@ impl Storage {
         let Some(attempt) = current else {
             return Ok(None);
         };
-        if is_terminal_attempt(&attempt.state) {
+        if attempt.state.is_finished() {
             tx.commit()?;
             return Ok(Some(attempt));
         }
-        let plan_status: String = tx.query_row(
+        let plan_status: PlanState = tx.query_row(
             "SELECT status FROM plan_runs WHERE id = ?1",
             params![attempt.plan_run_id],
             |row| row.get(0),
         )?;
-        let attempt_state = if plan_status == "cancelled" {
-            "cancelled"
+        let attempt_state = if plan_status == PlanState::Cancelled {
+            AttemptState::Cancelled
         } else {
             state
         };
         let node_state = match attempt_state {
-            "interrupted" => "failed",
-            other => other,
+            AttemptState::Succeeded => NodeState::Succeeded,
+            AttemptState::Cancelled => NodeState::Cancelled,
+            _ => NodeState::Failed,
         };
         let now = now_rfc3339();
         tx.execute(
@@ -212,12 +214,12 @@ pub(super) fn refresh_plan_status(
     plan_run_id: &PlanRunId,
     now: &str,
 ) -> Result<()> {
-    let current: String = tx.query_row(
+    let current: PlanState = tx.query_row(
         "SELECT status FROM plan_runs WHERE id = ?1",
         params![plan_run_id],
         |row| row.get(0),
     )?;
-    if current == "cancelled" {
+    if current == PlanState::Cancelled {
         tx.execute(
             "UPDATE plan_runs SET updated_at = ?1 WHERE id = ?2",
             params![now, plan_run_id],
@@ -225,36 +227,32 @@ pub(super) fn refresh_plan_status(
         return Ok(());
     }
     let mut stmt = tx.prepare("SELECT state FROM plan_nodes WHERE plan_run_id = ?1")?;
-    let states: Vec<String> = stmt
+    let states: Vec<NodeState> = stmt
         .query_map(params![plan_run_id], |row| row.get(0))?
         .collect::<std::result::Result<_, _>>()?;
     let status = if states
         .iter()
-        .any(|s| matches!(s.as_str(), "running" | "ready" | "claimed"))
+        .any(|s| matches!(s, NodeState::Running | NodeState::Ready))
     {
-        "running"
-    } else if states.iter().any(|s| s == "failed") {
-        "failed"
-    } else if states.iter().any(|s| s == "blocked") {
-        "running"
+        PlanState::Running
+    } else if states.contains(&NodeState::Failed) {
+        PlanState::Failed
+    } else if states.contains(&NodeState::Blocked) {
+        PlanState::Running
     } else if states
         .iter()
-        .all(|s| matches!(s.as_str(), "succeeded" | "cancelled" | "skipped"))
-        && states.iter().any(|s| s == "succeeded")
+        .all(|s| matches!(s, NodeState::Succeeded | NodeState::Cancelled))
+        && states.contains(&NodeState::Succeeded)
     {
-        "succeeded"
+        PlanState::Succeeded
     } else {
-        "cancelled"
+        PlanState::Cancelled
     };
     tx.execute(
         "UPDATE plan_runs SET status = ?1, updated_at = ?2 WHERE id = ?3",
         params![status, now, plan_run_id],
     )?;
     Ok(())
-}
-
-fn is_terminal_attempt(state: &str) -> bool {
-    matches!(state, "succeeded" | "failed" | "cancelled" | "interrupted")
 }
 
 pub(super) fn load_attempt(

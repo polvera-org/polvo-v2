@@ -9,7 +9,7 @@ use polvo::plans::{TURN_HOOKS, reconcile_interrupted_plans, schedule_ready_work}
 use polvo::runtime::ScriptedRuntime;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{NodeId, PlanRunSnapshot};
+use polvo::types::{AttemptState, NodeId, NodeState, PlanRunSnapshot, PlanState};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -76,10 +76,10 @@ async fn dependents_of_failed_node_stay_blocked() {
         .iter()
         .find(|n| n.node_id == "join".into())
         .unwrap();
-    assert_eq!(join.state, "blocked");
+    assert_eq!(join.state, NodeState::Blocked);
     assert!(join.child_thread_id.is_none());
     assert!(join.attempt_id.is_none());
-    assert_eq!(later.status, "failed");
+    assert_eq!(later.status, PlanState::Failed);
 }
 
 #[tokio::test]
@@ -101,18 +101,22 @@ async fn two_graphs_share_worker_cap_fairly() {
     let running_a = graph_a
         .nodes
         .iter()
-        .filter(|n| n.state == "running")
+        .filter(|n| n.state == NodeState::Running)
         .count();
     assert_eq!(running_a, 3);
     let graph_b = fx
         .dispatch(plan(&fx, "op_fair_b", vec![node("b1", "ada", "B1", &[])]))
         .unwrap();
     assert_eq!(fx.node_state(&graph_b, &"b1".into()), "ready");
-    let first_a = graph_a.nodes.iter().find(|n| n.state == "running").unwrap();
+    let first_a = graph_a
+        .nodes
+        .iter()
+        .find(|n| n.state == NodeState::Running)
+        .unwrap();
     fx.storage
         .finish_attempt(
             first_a.attempt_id.as_ref().unwrap(),
-            "succeeded",
+            AttemptState::Succeeded,
             "freed slot",
         )
         .unwrap();
@@ -125,7 +129,7 @@ async fn two_graphs_share_worker_cap_fairly() {
         .iter()
         .find(|n| n.node_id == "a4".into())
         .unwrap();
-    assert_eq!(a4.state, "ready");
+    assert_eq!(a4.state, NodeState::Ready);
     assert!(a4.child_thread_id.is_none());
 }
 
@@ -165,7 +169,7 @@ async fn retry_creates_new_attempt_and_keeps_failed_evidence() {
         .unwrap();
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0].id, first_attempt);
-    assert_eq!(attempts[0].state, "failed");
+    assert_eq!(attempts[0].state, AttemptState::Failed);
     assert_eq!(attempts[1].id, second_attempt);
 }
 
@@ -198,7 +202,7 @@ async fn cancel_stops_descendants_and_prevents_late_launch() {
     assert_eq!(body["status"], "cancelled");
     tokio::time::sleep(Duration::from_millis(700)).await;
     let later = fx.snapshot(&run.plan_run_id);
-    assert_eq!(later.status, "cancelled");
+    assert_eq!(later.status, PlanState::Cancelled);
     assert_eq!(fx.node_state(&later, &"root".into()), "cancelled");
     assert_eq!(fx.node_state(&later, &"child".into()), "cancelled");
     let child = later
@@ -239,7 +243,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     let ready = run
         .nodes
         .iter()
-        .find(|n| n.state == "ready")
+        .find(|n| n.state == NodeState::Ready)
         .unwrap()
         .node_id
         .clone();
@@ -253,14 +257,18 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
         .unwrap();
     for (node_id, attempt_id) in &claimed {
         let node = after.nodes.iter().find(|n| n.node_id == *node_id).unwrap();
-        assert_eq!(node.state, "failed");
+        assert_eq!(node.state, NodeState::Failed);
         assert_eq!(node.attempt_id.as_ref(), Some(attempt_id));
     }
     let attempts = restarted
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(attempts.len(), 3);
-    assert!(attempts.iter().all(|a| a.state == "interrupted"));
+    assert!(
+        attempts
+            .iter()
+            .all(|a| a.state == AttemptState::Interrupted)
+    );
 
     let turns = Turns::new(
         restarted.clone(),
@@ -280,7 +288,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
             .find(|n| n.node_id == *node_id)
             .unwrap();
         assert_eq!(node.attempt_id.as_ref(), Some(attempt_id));
-        assert_eq!(node.state, "failed");
+        assert_eq!(node.state, NodeState::Failed);
     }
     let ready_node = resumed.nodes.iter().find(|n| n.node_id == ready).unwrap();
     assert!(ready_node.attempt_id.is_some());
@@ -302,7 +310,7 @@ async fn duplicate_completion_and_notification_remain_once_only() {
         ))
         .unwrap();
     wait_until(Duration::from_secs(5), || {
-        fx.snapshot(&run.plan_run_id).nodes[0].state == "succeeded"
+        fx.snapshot(&run.plan_run_id).nodes[0].state == NodeState::Succeeded
     })
     .await;
     let attempt_id = fx.snapshot(&run.plan_run_id).nodes[0]
@@ -310,7 +318,7 @@ async fn duplicate_completion_and_notification_remain_once_only() {
         .clone()
         .unwrap();
     fx.storage
-        .finish_attempt(&attempt_id, "failed", "late duplicate")
+        .finish_attempt(&attempt_id, AttemptState::Failed, "late duplicate")
         .unwrap();
     let notes = fx
         .storage
@@ -335,5 +343,8 @@ async fn duplicate_completion_and_notification_remain_once_only() {
         .list_plan_notifications(&fx.space_id, &run.plan_run_id)
         .unwrap();
     assert_eq!(notes.len(), 1);
-    assert_eq!(fx.snapshot(&run.plan_run_id).nodes[0].state, "succeeded");
+    assert_eq!(
+        fx.snapshot(&run.plan_run_id).nodes[0].state,
+        NodeState::Succeeded
+    );
 }

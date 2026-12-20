@@ -7,8 +7,8 @@ use crate::plans::validate::{authorize_dispatch, validate_dispatch_targets};
 use crate::plans::{MAX_STEPS, MIN_STEPS, PlanPhase, PlanStep, is_stable_id};
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, InlinePlanNode, NewPlanNode, PlanRunId, PlanRunSnapshot, RevisePlanCommit,
-    RevisePlanRequest, SpaceId,
+    AgentId, InlinePlanNode, NewPlanNode, NodeState, PlanRunId, PlanRunSnapshot, PlanState,
+    RevisePlanCommit, RevisePlanRequest, SpaceId,
 };
 
 pub fn revise_plan(
@@ -38,7 +38,7 @@ pub fn revise_plan(
         .storage
         .get_plan_run(space_id, plan_run_id)?
         .ok_or_else(|| anyhow::anyhow!("plan run not found"))?;
-    if current.status == "cancelled" {
+    if current.status == PlanState::Cancelled {
         bail!("cancelled plan runs cannot be revised");
     }
     if req.graph_revision != current.graph_revision {
@@ -141,7 +141,7 @@ fn nodes_from_steps(steps: &[PlanStep], current: &PlanRunSnapshot) -> Vec<NewPla
                 detail: step.detail.clone(),
                 artifact: step.artifact.clone(),
                 depends_on: step.depends_on.clone(),
-                state: "blocked".to_string(),
+                state: NodeState::Blocked,
                 depth,
                 ancestry,
             }

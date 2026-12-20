@@ -2,7 +2,7 @@ use anyhow::Result;
 use rusqlite::params;
 use serde_json::json;
 
-use super::{Storage, insert_event_tx, now_rfc3339, outcome_to_str};
+use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::types::{EventEnvelope, RunError, RunId, RunOutcome, SpaceId, ThreadId};
 
 impl Storage {
@@ -208,7 +208,6 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let outcome_str = outcome_to_str(&outcome);
         let (err_code, err_msg) = match &error {
             Some(e) => (Some(e.code.as_str()), Some(e.message.as_str())),
             None => (None, None),
@@ -217,13 +216,13 @@ impl Storage {
             "UPDATE runs
              SET status = ?1, outcome = ?1, error_code = ?2, error_message = ?3, finished_at = ?4
              WHERE id = ?5 AND space_id = ?6 AND outcome IS NULL",
-            params![outcome_str, err_code, err_msg, now, run_id, space_id],
+            params![outcome, err_code, err_msg, now, run_id, space_id],
         )?;
         if changed == 0 {
             tx.commit()?;
             return Ok(None);
         }
-        let mut data = json!({ "outcome": outcome_str });
+        let mut data = json!({ "outcome": outcome });
         if let Some(e) = &error {
             data["error"] = json!({ "code": e.code, "message": e.message });
         }

@@ -1,4 +1,7 @@
-use crate::types::{AgentId, AttemptId, NodeId, PlanRunId, RunId, SpaceId, ThreadId};
+use crate::types::{
+    AgentId, AttemptId, AttemptState, NodeId, NodeState, PlanRunId, PlanState, RunId, SpaceId,
+    ThreadId,
+};
 use serde::{Deserialize, Serialize};
 
 /// Concurrent child-worker cap for the durable scheduler.
@@ -52,7 +55,7 @@ pub struct NewPlanNode {
     pub detail: Option<String>,
     pub artifact: Option<String>,
     pub depends_on: Vec<NodeId>,
-    pub state: String,
+    pub state: NodeState,
     pub depth: u32,
     pub ancestry: Vec<AgentId>,
 }
@@ -87,7 +90,7 @@ pub struct PlanNodeSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
     pub depends_on: Vec<NodeId>,
-    pub state: String,
+    pub state: NodeState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child_thread_id: Option<ThreadId>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,7 +132,7 @@ pub struct PlanRunSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
     pub graph_revision: u32,
-    pub status: String,
+    pub status: PlanState,
     pub nodes: Vec<PlanNodeSnapshot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revisions: Vec<PlanRevisionSnapshot>,
@@ -207,7 +210,7 @@ pub struct PlanAttemptRecord {
     pub attempt_number: u32,
     pub child_thread_id: Option<ThreadId>,
     pub child_run_id: Option<RunId>,
-    pub state: String,
+    pub state: AttemptState,
     pub result_summary: Option<String>,
 }
 

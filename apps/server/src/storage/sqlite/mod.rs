@@ -28,8 +28,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, RunOutcome, SpaceId, SpaceInfo,
-    SpaceRecord, ThreadId, ThreadInfo,
+    API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, SpaceId, SpaceInfo, SpaceRecord,
+    ThreadId, ThreadInfo,
 };
 
 impl From<rusqlite::Error> for StorageError {
@@ -237,27 +237,6 @@ pub(super) fn ensure_agent_row(
         params![id, space_id, name, now],
     )?;
     Ok(id)
-}
-
-pub(super) fn outcome_to_str(outcome: &RunOutcome) -> &'static str {
-    match outcome {
-        RunOutcome::Succeeded => "succeeded",
-        RunOutcome::Failed => "failed",
-        RunOutcome::Cancelled => "cancelled",
-        RunOutcome::Interrupted => "interrupted",
-        RunOutcome::SandboxLost => "sandbox_lost",
-    }
-}
-
-pub(super) fn parse_outcome(s: &str) -> Option<RunOutcome> {
-    match s {
-        "succeeded" => Some(RunOutcome::Succeeded),
-        "failed" => Some(RunOutcome::Failed),
-        "cancelled" => Some(RunOutcome::Cancelled),
-        "interrupted" => Some(RunOutcome::Interrupted),
-        "sandbox_lost" => Some(RunOutcome::SandboxLost),
-        _ => None,
-    }
 }
 
 pub(super) fn slugify(input: &str) -> String {

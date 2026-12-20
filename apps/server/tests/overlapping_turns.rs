@@ -11,7 +11,9 @@ use polvo::plans::dispatch_plan;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
-use polvo::types::{DispatchPlanRequest, RequestId, RunId, RunOutcome, SpaceId, ThreadId};
+use polvo::types::{
+    DispatchPlanRequest, NodeState, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId,
+};
 use serde_json::{Value, json};
 use support::{Server, add_agent, node, wait_until};
 use tokio::sync::{Barrier, Notify, mpsc};
@@ -124,7 +126,7 @@ impl Space {
         self.server.http("POST", &uri, Some(body)).await
     }
 
-    fn run_statuses(&self, thread_id: &ThreadId) -> Vec<String> {
+    fn run_statuses(&self, thread_id: &ThreadId) -> Vec<RunState> {
         self.server
             .storage
             .get_thread_snapshot(&self.id, thread_id)
@@ -141,8 +143,8 @@ impl Space {
         assert_eq!(self.send(&first, &"q1".into()).await.0, StatusCode::OK);
         assert_eq!(self.send(&second, &"q2".into()).await.0, StatusCode::OK);
         wait_until(LIMIT, || {
-            self.run_statuses(&first) == ["succeeded"]
-                && self.run_statuses(&second) == ["succeeded"]
+            self.run_statuses(&first) == [RunState::Succeeded]
+                && self.run_statuses(&second) == [RunState::Succeeded]
         })
         .await;
     }
@@ -169,7 +171,10 @@ async fn thread_accepts_the_next_message_only_after_the_runtime_returns() {
     assert_eq!(body["error"]["code"], "run_active");
 
     runtime.release.notify_one();
-    wait_until(LIMIT, || space.run_statuses(&thread) == ["succeeded"]).await;
+    wait_until(LIMIT, || {
+        space.run_statuses(&thread) == [RunState::Succeeded]
+    })
+    .await;
     assert_eq!(space.send(&thread, &"q3".into()).await.0, StatusCode::OK);
 }
 
@@ -301,7 +306,7 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
             .unwrap()
             .nodes
             .iter()
-            .all(|n| n.state == "succeeded")
+            .all(|n| n.state == NodeState::Succeeded)
     })
     .await;
     space.assert_turns_used_the_live_folder(&runtime);

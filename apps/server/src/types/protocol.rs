@@ -1,4 +1,4 @@
-use crate::types::{AgentId, RequestId, RunId, SpaceId, ThreadId};
+use crate::types::{AgentId, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub const API_VERSION: u32 = 1;
@@ -121,16 +121,6 @@ pub struct MessageRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RunOutcome {
-    Succeeded,
-    Failed,
-    Cancelled,
-    Interrupted,
-    SandboxLost,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RunError {
     pub code: String,
     pub message: String,
@@ -143,7 +133,7 @@ pub struct RunRecord {
     pub thread_id: ThreadId,
     pub agent_id: AgentId,
     pub user_message_id: String,
-    pub status: String,
+    pub status: RunState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]

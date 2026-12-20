@@ -5,8 +5,8 @@ use super::plans_claim::refresh_ready_nodes;
 use super::plans_finish::refresh_plan_status;
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    AttemptId, CancelPlanResult, MAX_PLAN_ATTEMPTS, NodeId, PlanAttemptRecord, PlanRunId,
-    PlanRunSnapshot, RunId, SpaceId,
+    AttemptId, AttemptState, CancelPlanResult, MAX_PLAN_ATTEMPTS, NodeId, NodeState,
+    PlanAttemptRecord, PlanRunId, PlanRunSnapshot, PlanState, RunId, SpaceId,
 };
 
 const ATTEMPT_SELECT: &str = "SELECT id, space_id, plan_run_id, node_id, attempt_number,
@@ -35,7 +35,7 @@ impl Storage {
     ) -> Result<CancelPlanResult> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let status: Option<String> = tx
+        let status: Option<PlanState> = tx
             .query_row(
                 "SELECT status FROM plan_runs WHERE id = ?1 AND space_id = ?2",
                 params![plan_run_id, space_id],
@@ -47,7 +47,7 @@ impl Storage {
         };
         let now = now_rfc3339();
         let mut child_run_ids = Vec::new();
-        if status != "cancelled" {
+        if status != PlanState::Cancelled {
             child_run_ids = cancel_active_attempts(&tx, plan_run_id, &now)?;
             tx.execute(
                 "UPDATE plan_nodes SET state = 'cancelled'
@@ -79,7 +79,7 @@ impl Storage {
     ) -> Result<PlanRunSnapshot> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let row: Option<(String, i64)> = tx
+        let row: Option<(PlanState, i64)> = tx
             .query_row(
                 "SELECT status, graph_revision FROM plan_runs WHERE id = ?1 AND space_id = ?2",
                 params![plan_run_id, space_id],
@@ -89,7 +89,7 @@ impl Storage {
         let Some((status, graph_revision)) = row else {
             bail!("plan run not found");
         };
-        if status == "cancelled" {
+        if status == PlanState::Cancelled {
             bail!("cancelled plan runs cannot retry nodes");
         }
         if let Some(expected) = expected_graph_revision
@@ -97,7 +97,7 @@ impl Storage {
         {
             bail!("stale graph revision");
         }
-        let node_state: Option<String> = tx
+        let node_state: Option<NodeState> = tx
             .query_row(
                 "SELECT state FROM plan_nodes WHERE plan_run_id = ?1 AND node_id = ?2",
                 params![plan_run_id, node_id],
@@ -107,7 +107,7 @@ impl Storage {
         let Some(node_state) = node_state else {
             bail!("plan node not found");
         };
-        if node_state != "failed" {
+        if node_state != NodeState::Failed {
             bail!("only failed nodes can be retried");
         }
         let attempts: i64 = tx.query_row(
@@ -165,7 +165,7 @@ impl Storage {
         Ok(pending
             .into_iter()
             .map(|mut attempt| {
-                attempt.state = "interrupted".to_string();
+                attempt.state = AttemptState::Interrupted;
                 attempt.result_summary = Some("server_restarted".to_string());
                 attempt
             })

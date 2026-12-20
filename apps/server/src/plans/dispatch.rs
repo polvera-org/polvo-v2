@@ -9,7 +9,7 @@ use crate::plans::validate::{authorize_dispatch, child_depth, validate_dispatch_
 use crate::spaces::schema::load_and_validate_space;
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, DispatchPlanRequest, NewPlanNode, NewPlanRun, PlanRunSnapshot, SpaceId,
+    AgentId, DispatchPlanRequest, NewPlanNode, NewPlanRun, NodeState, PlanRunSnapshot, SpaceId,
 };
 
 pub fn dispatch_plan(
@@ -109,9 +109,9 @@ fn nodes_from_steps(
                 artifact: step.artifact.clone(),
                 depends_on: step.depends_on.clone(),
                 state: if step.depends_on.is_empty() {
-                    "ready".to_string()
+                    NodeState::Ready
                 } else {
-                    "blocked".to_string()
+                    NodeState::Blocked
                 },
                 depth,
                 ancestry: node_ancestry,

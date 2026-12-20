@@ -104,7 +104,7 @@ async fn run_buffered(inner: &Arc<dyn Runtime>, req: TurnRequest) -> Attempt {
     let mut finished = None;
     while let Some(event) = rx.recv().await {
         if let RuntimeEvent::RunFinished { outcome, error } = &event {
-            finished = Some((outcome.clone(), error.clone()));
+            finished = Some((*outcome, error.clone()));
         }
         if !matches!(event, RuntimeEvent::RunStarted) {
             events.push(event);

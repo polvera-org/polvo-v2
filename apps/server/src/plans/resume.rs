@@ -5,7 +5,7 @@ use tracing::error;
 use crate::plans::prompt::compose_parent_resume_prompt;
 use crate::storage::{StorageError, payload_hash};
 use crate::turns::Turns;
-use crate::types::{PendingPlanResume, SpaceId, ThreadId};
+use crate::types::{AttemptState, PendingPlanResume, PlanState, SpaceId, ThreadId};
 
 pub fn drain_parent_resumes(
     turns: &Turns,
@@ -65,7 +65,8 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         .payload
         .get("outcome")
         .and_then(|v| v.as_str())
-        .unwrap_or("failed");
+        .and_then(|text| AttemptState::try_from(text).ok())
+        .unwrap_or(AttemptState::Failed);
     let summary = note
         .payload
         .get("summary")
@@ -75,8 +76,8 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         snapshot.as_ref().and_then(|run| run.title.as_deref()),
         snapshot
             .as_ref()
-            .map(|run| run.status.as_str())
-            .unwrap_or("running"),
+            .map(|run| run.status)
+            .unwrap_or(PlanState::Running),
         &note.node_id,
         node_title.as_deref(),
         outcome,

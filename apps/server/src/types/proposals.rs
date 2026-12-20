@@ -1,38 +1,5 @@
-use crate::types::{AgentId, ProposalId, RunId, SpaceId, ThreadId};
+use crate::types::{AgentId, ProposalId, ProposalState, RunId, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ProposalState {
-    Pending,
-    Applied,
-    Rejected,
-    Steered,
-    Superseded,
-}
-
-impl ProposalState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Applied => "applied",
-            Self::Rejected => "rejected",
-            Self::Steered => "steered",
-            Self::Superseded => "superseded",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "pending" => Some(Self::Pending),
-            "applied" => Some(Self::Applied),
-            "rejected" => Some(Self::Rejected),
-            "steered" => Some(Self::Steered),
-            "superseded" => Some(Self::Superseded),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProposalFileRecord {

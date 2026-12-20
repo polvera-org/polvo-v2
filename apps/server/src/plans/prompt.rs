@@ -1,5 +1,5 @@
 use crate::storage::Storage;
-use crate::types::{ClaimedPlanNode, NodeId};
+use crate::types::{AttemptState, ClaimedPlanNode, NodeId, PlanState};
 
 pub fn compose_child_prompt(
     storage: &Storage,
@@ -55,10 +55,10 @@ pub fn compose_child_prompt(
 
 pub fn compose_parent_resume_prompt(
     plan_title: Option<&str>,
-    plan_status: &str,
+    plan_status: PlanState,
     node_id: &NodeId,
     node_title: Option<&str>,
-    outcome: &str,
+    outcome: AttemptState,
     summary: &str,
 ) -> String {
     let title = plan_title.unwrap_or("Plan");
@@ -71,15 +71,17 @@ pub fn compose_parent_resume_prompt(
     format!(
         "A delegated plan step finished.\n\n\
          Plan: {title}\n\
-         Status: {plan_status}\n\
+         Status: {}\n\
          Step: {node_id} · {step}\n\
-         Outcome: {outcome}\n\
+         Outcome: {}\n\
          Summary: {summary}\n\n\
          Verify the actual outcome against the user's request. \
          Update the shared wiki where useful. \
          Report what changed, what was published, and what remains unresolved. \
          Do not present a failed dependency or missing verification as success. \
-         If the graph needs recovery, revise it."
+         If the graph needs recovery, revise it.",
+        plan_status.as_str(),
+        outcome.as_str(),
     )
 }
 
