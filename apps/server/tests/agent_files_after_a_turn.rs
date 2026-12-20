@@ -227,6 +227,24 @@ fn a_memory_file_renamed_by_letter_case_keeps_its_text() {
 }
 
 #[test]
+fn a_memory_file_replaced_by_a_folder_keeps_both() {
+    let fx = fixture();
+    let copy = fx.start();
+    let old = copy.self_dir().join("memory/old.md");
+    std::fs::remove_file(&old).unwrap();
+    write(&old.join("facts.txt"), "A fact in a folder.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory not_saved memory/old.md -> agents/polvo/drafts/memory/old.md"]
+    );
+    assert_eq!(read(&fx.agent("memory/old.md")), "Old fact.\n");
+    assert_eq!(
+        read(&fx.agent("drafts/memory/old.md/facts.txt")),
+        "A fact in a folder.\n"
+    );
+}
+
+#[test]
 fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
     let fx = fixture();
     let sibling = CreateAgentRequest {

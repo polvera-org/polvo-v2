@@ -23,6 +23,11 @@ impl Save<'_> {
         let live = files_in(&live_path)?.files;
         let unchanged = same_files(&live, base)?;
         let Some(my_file) = mine.get("") else {
+            if !mine.is_empty() {
+                return Ok(Outcome::Draft(
+                    "A memory file cannot be a folder.".to_string(),
+                ));
+            }
             return Ok(match (self.finished, unchanged) {
                 (true, true) => {
                     std::fs::remove_file(&live_path)?;
