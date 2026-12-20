@@ -11,7 +11,7 @@ curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/inst
 polvo
 ```
 
-The installer supports macOS Apple Silicon and Linux x86_64. It asks whether to install a login service: systemd on Linux, or a LaunchAgent on macOS. Typing `polvo` starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. The first time, enter the pairing code printed by the server and choose a password. Use `--runtime scripted` for deterministic replies without Docker or a model account.
+The installer supports macOS Apple Silicon and Linux x86_64. It asks whether to install a login service: systemd on Linux, or a LaunchAgent on macOS. Typing `polvo` starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens that address in your browser. The first time, it opens a link with a one-time pairing code, so you only choose a password; [docs/install.md](docs/install.md#first-run) walks through the rest. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
 Uninstall with `./uninstall.sh` from an extracted release tarball. Spaces, attached projects, and the Polvo data directory stay in place.
 
@@ -23,7 +23,7 @@ npm run build
 cargo run -p polvo
 ```
 
-That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4141). The first time, enter the pairing code printed by the server and choose a password.
+That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4141). The first time, it opens a link with the pairing code, so you only choose a password.
 
 ## Workspace
 

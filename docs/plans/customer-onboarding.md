@@ -31,12 +31,12 @@ Issue #2. A new user goes from install to a first useful reply without reading d
 ## Steps
 
 - [x] Plan.
-- [ ] Server: link with the code, `GET /api/v1/folders`, the account check. Tests.
-- [ ] Installer prints the link.
-- [ ] Web: first screen, folder picker, onboarding, Add space and Attach project with the picker.
-- [ ] Web: what is missing, suggested prompt, theme in `App`. Delete the old screens.
-- [ ] Contract, `CHANGES.md`, `docs/install.md`.
-- [ ] E2e: skip the model and see what is missing; every step. Screenshots light, dark, 800×600, phone.
+- [x] Server: link with the code, `GET /api/v1/folders`, the account check. Tests.
+- [x] Installer prints the link.
+- [x] Web: first screen, folder picker, onboarding, Add space and Attach project with the picker.
+- [x] Web: what is missing, suggested prompt, theme in `App`. Delete the old screens.
+- [x] Contract, `CHANGES.md`, `docs/install.md`.
+- [x] E2e: skip the model and see what is missing; every step. Screenshots light, dark, 800×600, phone.
 
 ## Not here
 

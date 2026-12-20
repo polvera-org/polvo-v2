@@ -4,6 +4,7 @@ mod support;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use polvo::types::FolderListResponse;
 use serde_json::json;
 use support::Server;
 use tower::ServiceExt;
@@ -11,6 +12,17 @@ use tower::ServiceExt;
 fn folders_uri(path: &str) -> String {
     let encoded: String = url::form_urlencoded::byte_serialize(path.as_bytes()).collect();
     format!("/api/v1/folders?path={encoded}")
+}
+
+#[test]
+fn the_contract_example_of_a_folder_listing_deserializes() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../contracts/v1/examples/folders.list.json"
+    );
+    let listing: FolderListResponse =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(listing.folders.len(), 2);
 }
 
 #[tokio::test]

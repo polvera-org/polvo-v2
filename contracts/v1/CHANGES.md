@@ -50,3 +50,9 @@
 
 - Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent after the turn and before `run.finished`, if the agent changed its own files. A run that tries again with another model can send one per attempt. After a crash it arrives at the next start, later than `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`.
 - Snapshot field `file_syncs`: a list of `{run_id, agent_id, items}`, the same data as the events of the thread's runs.
+
+## First run
+
+- The first-run link is `<address>/#code=<pairing code>`. The server prints it, and opens it in the browser when it opens one; the installer prints it too. The code stays after `#`, so the browser never sends it to the server or keeps it in a log. The page reads it, removes it from the address and history, and sends it to `POST /api/v1/auth/setup`. The code also stays in the file `pairing-code` of the data folder until a password is set.
+- `GET /api/v1/folders?path=` lists the folders in an absolute `path`, or in the home folder of the server without one, for the folder picker. It answers `{v, path, parent?, folders: [{name, path}]}`, sorted by name. Files and folders whose name starts with `.` are left out. A path that does not exist lists its nearest existing parent, and `path` says which folder was listed. A relative path is refused with `400 invalid_path`. It needs the login.
+- `POST /api/v1/credentials/providers/{id}/check` with `{model?}` sends one short request with the account and answers `204` when it works. An API account needs `model`; a Claude Code or Antigravity login passes without a request. It refuses with `400 provider_check_failed` and the provider's error, and `404 not_found` for an unknown id. With `--runtime scripted` it answers `204` without a request.
