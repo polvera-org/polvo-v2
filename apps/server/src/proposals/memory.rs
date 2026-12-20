@@ -2,16 +2,13 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::spaces::fs::{SpaceFsError, save_file};
-use crate::spaces::git::{checkpoint_space, git_run};
+use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::sha256_hex;
 
 use super::classify::{
     DestinationKind, classify_agent_destination, reject_symlink, reject_unsafe_bytes,
 };
-
-/// How many commits back to look for the text a turn started from.
-const BASE_SEARCH_COMMITS: &str = "200";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemoryWriteOutcome {
@@ -72,83 +69,24 @@ pub fn write_memory_checked(
     } else {
         String::new()
     };
-    let current_text = String::from_utf8_lossy(&current_bytes).to_string();
 
-    let to_write = match expected_revision {
-        Some(exp) if !exp.is_empty() && exp != current_rev => {
-            match resolve_conflict(space_root, &dest.space_rel, exp, &current_text, content) {
-                ConflictResolution::Merged(text) => text,
-                ConflictResolution::KeepCurrentPreserveDraft => {
-                    return preserve_conflict_draft(
-                        space_id,
-                        space_root,
-                        agent_id,
-                        &dest.agent_rel,
-                        content,
-                    );
-                }
-            }
-        }
-        _ => content.to_string(),
-    };
+    // The writer did not see the current text, so writing over it could lose a change.
+    if let Some(expected) = expected_revision
+        && !expected.is_empty()
+        && expected != current_rev
+        && current_bytes != content.as_bytes()
+    {
+        return preserve_conflict_draft(space_id, space_root, agent_id, &dest.agent_rel, content);
+    }
 
     persist_memory(
         space_id,
         space_root,
         agent_id,
         &dest,
-        &to_write,
+        content,
         expected_revision.is_some() && expected_revision != Some(current_rev.as_str()),
     )
-}
-
-enum ConflictResolution {
-    Merged(String),
-    KeepCurrentPreserveDraft,
-}
-
-fn resolve_conflict(
-    space_root: &Path,
-    space_rel: &str,
-    expected_revision: &str,
-    current: &str,
-    proposed: &str,
-) -> ConflictResolution {
-    if current == proposed {
-        return ConflictResolution::Merged(current.to_string());
-    }
-    // Without the text the writer started from, nothing can be merged safely.
-    if let Some(base) = recover_base_text(space_root, space_rel, expected_revision)
-        && let Some(merged) = merge_unambiguous(&base, current, proposed)
-    {
-        return ConflictResolution::Merged(merged);
-    }
-    ConflictResolution::KeepCurrentPreserveDraft
-}
-
-fn recover_base_text(
-    space_root: &Path,
-    space_rel: &str,
-    expected_revision: &str,
-) -> Option<String> {
-    // Other turns of the same agent have saved and committed since this one started, so the
-    // base text is somewhere in the history of the file, not only at `HEAD`.
-    let commits = git_run(
-        space_root,
-        &[
-            "log",
-            "--format=%H",
-            "-n",
-            BASE_SEARCH_COMMITS,
-            "--",
-            space_rel,
-        ],
-    )
-    .ok()?;
-    commits.lines().find_map(|commit| {
-        let shown = git_run(space_root, &["show", &format!("{commit}:{space_rel}")]).ok()?;
-        (sha256_hex(shown.as_bytes()) == expected_revision).then_some(shown)
-    })
 }
 
 /// Merge only unambiguous concurrent edits: identical result, one-sided change,

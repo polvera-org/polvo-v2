@@ -10,6 +10,8 @@ mod diff;
 mod memory;
 mod memory_index;
 mod notices;
+mod save_files;
+mod save_rules;
 mod workcopy;
 
 pub use apply::{
@@ -28,4 +30,5 @@ pub use diff::unified_diff;
 pub use memory::{MemoryWriteOutcome, merge_unambiguous, write_memory_checked};
 pub use memory_index::compact_memory_for_launch;
 pub use notices::{compose_notice_prompt, queue_proposal_notice, take_undelivered_notice_prompt};
-pub use workcopy::{ReconcileReport, WorkingCopy, reconcile_working_copy, stage_working_copy};
+pub use save_files::{TurnEnd, save_after_turn, save_working_copy};
+pub use workcopy::{WorkingCopy, save_leftover_copies, stage_working_copy};

@@ -195,6 +195,26 @@ pub struct ToolRecord {
     pub summary: String,
 }
 
+/// What Polvo did with one thing an agent changed in its own files during a turn.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentFileItem {
+    pub kind: String,
+    pub action: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileSyncRecord {
+    #[serde(default)]
+    pub run_id: String,
+    pub agent_id: String,
+    pub items: Vec<AgentFileItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadSnapshot {
     pub v: u32,
@@ -204,6 +224,8 @@ pub struct ThreadSnapshot {
     pub messages: Vec<MessageRecord>,
     pub runs: Vec<RunRecord>,
     pub tools: Vec<ToolRecord>,
+    #[serde(default)]
+    pub file_syncs: Vec<FileSyncRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_summary: Option<ContextSummary>,
 }

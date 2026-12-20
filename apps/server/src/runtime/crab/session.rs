@@ -8,12 +8,14 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::events::EventHub;
-use crate::proposals::{WorkingCopy, reconcile_working_copy};
 use crate::runtime::RuntimeEvent;
 use crate::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use crate::storage::Storage;
 use crate::types::{RunError, RunOutcome, UsageRecord};
 use crate::wiki::WikiIndexManager;
+
+/// How long a sandbox may take to stop. Docker first gives its processes time to end.
+pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
 pub struct TurnExecutionContext {
     pub space_id: String,
@@ -27,7 +29,36 @@ pub struct TurnExecutionContext {
     pub wiki_index: Option<WikiIndexManager>,
     pub storage: Option<Storage>,
     pub hub: Option<EventHub>,
-    pub working_copy: Option<WorkingCopy>,
+}
+
+/// How a turn ended, and whether its sandbox is known to have stopped.
+pub struct TurnResult {
+    pub outcome: RunOutcome,
+    pub error: Option<RunError>,
+    pub sandbox_stopped: bool,
+}
+
+impl TurnResult {
+    pub fn new(outcome: RunOutcome, error: Option<RunError>) -> Self {
+        Self {
+            outcome,
+            error,
+            sandbox_stopped: false,
+        }
+    }
+
+    /// The turn failed before it had a sandbox.
+    pub fn not_started(code: &str, err: impl std::fmt::Display) -> Self {
+        Self {
+            sandbox_stopped: true,
+            ..Self::failed(code, err.to_string())
+        }
+    }
+
+    pub fn failed(code: &str, message: String) -> Self {
+        let code = code.to_string();
+        Self::new(RunOutcome::Failed, Some(RunError { code, message }))
+    }
 }
 
 struct TurnState {
@@ -37,7 +68,6 @@ struct TurnState {
     total_output_tokens: u64,
     usage_seq: u64,
     saw_usage: bool,
-    emitted_terminal: bool,
     last_error: Option<String>,
     sandbox_transport_lost: Option<String>,
 }
@@ -51,9 +81,18 @@ impl TurnState {
             total_output_tokens: 0,
             usage_seq: 0,
             saw_usage: false,
-            emitted_terminal: false,
             last_error: None,
             sandbox_transport_lost: None,
+        }
+    }
+
+    fn stopped_early(&mut self, sandbox_stopped: bool) -> TurnResult {
+        let message = self.last_error.take().unwrap_or_else(|| {
+            "Session event stream closed before emitting TurnFinished".to_string()
+        });
+        TurnResult {
+            sandbox_stopped,
+            ..TurnResult::failed("runtime_stopped", message)
         }
     }
 
@@ -70,36 +109,22 @@ impl TurnState {
     }
 }
 
+/// Forward events until the turn ends. The session is still open afterwards.
 pub async fn drain_turn_events(
     ctx: &TurnExecutionContext,
     handle: &EngineHandle,
     events: &mut Events,
     sink: &mpsc::Sender<RuntimeEvent>,
-) {
+) -> TurnResult {
     let mut state = TurnState::new();
-
-    while let Some(event) = events.recv().await {
-        if handle_event(ctx, handle, event.kind, &mut state, sink).await {
-            break;
-        }
+    let mut result = None;
+    while result.is_none()
+        && let Some(event) = events.recv().await
+    {
+        result = handle_event(ctx, handle, event.kind, &mut state, sink).await;
     }
-
     state.flush_message(sink).await;
-    reconcile_turn_working_copy(ctx).await;
-
-    if !state.emitted_terminal {
-        let _ = sink
-            .send(RuntimeEvent::RunFinished {
-                outcome: RunOutcome::Failed,
-                error: Some(RunError {
-                    code: "runtime_stopped".to_string(),
-                    message: state.last_error.unwrap_or_else(|| {
-                        "Session event stream closed before emitting TurnFinished".to_string()
-                    }),
-                }),
-            })
-            .await;
-    }
+    result.unwrap_or_else(|| state.stopped_early(false))
 }
 
 async fn handle_event(
@@ -108,7 +133,7 @@ async fn handle_event(
     kind: EventKind,
     state: &mut TurnState,
     sink: &mpsc::Sender<RuntimeEvent>,
-) -> bool {
+) -> Option<TurnResult> {
     match kind {
         EventKind::SandboxReady { info } => {
             info!(
@@ -234,40 +259,19 @@ async fn handle_event(
                     })
                     .await;
             }
-            if !state.emitted_terminal {
-                state.emitted_terminal = true;
-                let effective_outcome = match (outcome, state.sandbox_transport_lost.take()) {
-                    (TurnOutcome::Done, Some(msg)) => TurnOutcome::SandboxLost(msg),
-                    (other, _) => other,
-                };
-                let (run_outcome, run_error) =
-                    map_turn_outcome(effective_outcome, state.last_error.take());
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: run_outcome,
-                        error: run_error,
-                    })
-                    .await;
-            }
-            let _ = handle.close();
+            let effective_outcome = match (outcome, state.sandbox_transport_lost.take()) {
+                (TurnOutcome::Done, Some(msg)) => TurnOutcome::SandboxLost(msg),
+                (other, _) => other,
+            };
+            let (outcome, error) = map_turn_outcome(effective_outcome, state.last_error.take());
+            return Some(TurnResult::new(outcome, error));
         }
-        EventKind::Closed {
-            sandbox,
-            destroy_error,
-        } => {
-            if let Some(err) = destroy_error {
-                warn!(
-                    run_id = %ctx.run_id,
-                    sandbox = ?sandbox,
-                    error = %err,
-                    "sandbox destroy reported an error during close"
-                );
-            }
-            return true;
+        EventKind::Closed { destroy_error, .. } => {
+            return Some(state.stopped_early(destroy_error.is_none()));
         }
         _ => {}
     }
-    false
+    None
 }
 
 async fn dispatch_caller_tool(
@@ -286,8 +290,6 @@ async fn dispatch_caller_tool(
             summary,
         })
         .await;
-
-    reconcile_turn_working_copy(ctx).await;
 
     let (output, is_error) = match (&ctx.space_root, &ctx.wiki_index) {
         (Some(space_root), Some(wiki_index)) => {
@@ -324,54 +326,23 @@ async fn dispatch_caller_tool(
         .await;
 }
 
-async fn publish_created_proposal(
-    ctx: &TurnExecutionContext,
-    storage: &Storage,
-    proposal_id: &str,
-) {
-    let Ok(Some(proposal)) = storage.store().get_proposal(&ctx.space_id, proposal_id) else {
-        return;
-    };
-    let Ok(Some(env)) = crate::proposals::record_proposal_created(storage, &proposal) else {
-        return;
-    };
-    if let Some(hub) = &ctx.hub {
-        hub.publish(env).await;
-    }
-}
-
-pub(super) async fn reconcile_turn_working_copy(ctx: &TurnExecutionContext) {
-    let (Some(storage), Some(space_root), Some(copy)) =
-        (&ctx.storage, &ctx.space_root, &ctx.working_copy)
-    else {
-        return;
-    };
-    if let Ok(report) = reconcile_working_copy(
-        storage,
-        &ctx.space_id,
-        space_root,
-        copy,
-        Some(&ctx.thread_id),
-        Some(&ctx.run_id),
-    ) {
-        for proposal_id in report.proposed {
-            publish_created_proposal(ctx, storage, &proposal_id).await;
-        }
-    }
-}
-
-pub async fn wait_for_closed(events: &mut Events) {
-    let wait = tokio::time::timeout(Duration::from_secs(10), async {
-        while let Some(ev) = events.recv().await {
-            if matches!(ev.kind, EventKind::Closed { .. }) {
-                break;
+/// True when the sandbox is known to be gone.
+pub async fn wait_for_closed(events: &mut Events) -> bool {
+    let closed = async {
+        while let Some(event) = events.recv().await {
+            if let EventKind::Closed { destroy_error, .. } = event.kind {
+                return destroy_error;
             }
         }
-    })
-    .await;
-    if wait.is_err() {
-        warn!("timed out waiting for EventKind::Closed during session teardown");
+        Some("the session ended without a close event".to_string())
+    };
+    let problem = tokio::time::timeout(SANDBOX_STOP_LIMIT, closed)
+        .await
+        .unwrap_or_else(|_| Some("the session did not close in time".to_string()));
+    if let Some(error) = &problem {
+        warn!(%error, "the sandbox may still be running");
     }
+    problem.is_none()
 }
 
 pub fn map_turn_outcome(

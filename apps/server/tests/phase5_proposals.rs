@@ -8,9 +8,9 @@ use polvo::auth::AuthService;
 use polvo::events::EventHub;
 use polvo::http::{AppState, build_router};
 use polvo::proposals::{
-    DestinationKind, MemoryWriteOutcome, ProposeFileInput, apply_proposal,
+    DestinationKind, MemoryWriteOutcome, ProposeFileInput, TurnEnd, apply_proposal,
     classify_agent_destination, compact_memory_for_launch, create_identity_proposal,
-    merge_unambiguous, reject_proposal, stage_working_copy, steer_proposal,
+    merge_unambiguous, reject_proposal, save_working_copy, stage_working_copy, steer_proposal,
     take_undelivered_notice_prompt, write_memory_checked,
 };
 use polvo::runtime::ScriptedRuntime;
@@ -460,25 +460,28 @@ fn memory_cannot_write_identity_or_grant_credentials() {
 #[test]
 fn working_copy_scan_proposes_identity_and_saves_memory() {
     let fx = SpaceFixture::new();
-    let copy_dir = fx._tmp.path().join("workcopy");
-    let copy = stage_working_copy(&fx.space_dir, "polvo", &copy_dir).unwrap();
-    std::fs::write(
-        copy.root.join("MEMORY.md"),
-        "# Memory\nFrom working copy.\n",
-    )
-    .unwrap();
-    std::fs::write(copy.root.join("SOUL.md"), "# Polvo\nFrom working copy.\n").unwrap();
-    let report = polvo::proposals::reconcile_working_copy(
-        &fx.storage,
-        &fx.space_id,
+    let copy = stage_working_copy(
+        &fx._tmp.path().join("workcopies"),
         &fx.space_dir,
-        &copy,
-        Some(&fx.thread_id),
-        Some("run_wc"),
+        &fx.space_id,
+        "polvo",
+        &fx.thread_id,
+        "run_wc",
     )
     .unwrap();
-    assert!(report.saved.iter().any(|p| p.ends_with("MEMORY.md")));
-    assert_eq!(report.proposed.len(), 1);
+    let mine = copy.self_dir();
+    std::fs::write(mine.join("MEMORY.md"), "# Memory\nFrom working copy.\n").unwrap();
+    std::fs::write(mine.join("SOUL.md"), "# Polvo\nFrom working copy.\n").unwrap();
+    let events = save_working_copy(&fx.storage, &fx.space_dir, &copy, TurnEnd::Succeeded);
+    let names: Vec<_> = events.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(names, ["proposal.created", "agent_files.synced"]);
+    assert!(
+        events[1].data["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| { i["path"] == "MEMORY.md" && i["action"] == "saved" })
+    );
     assert!(
         std::fs::read_to_string(fx.space_dir.join("agents/polvo/MEMORY.md"))
             .unwrap()

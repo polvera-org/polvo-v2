@@ -1,0 +1,143 @@
+use std::os::unix::fs::PermissionsExt;
+
+use polvo::events::EventHub;
+use polvo::runtime::crab::CrabRuntimeServices;
+use polvo::runtime::{
+    CrabRuntime, CrabRuntimeConfig, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest,
+};
+use polvo::spaces::schema::bootstrap_space;
+use polvo::storage::Storage;
+use polvo::types::{AgentFileItem, RunOutcome};
+use polvo::wiki::WikiIndexManager;
+use sandcrab_sdk::NetworkPolicy;
+use tempfile::TempDir;
+
+/// An agent without tools. On the first turn it writes memory and its identity and creates a skill
+/// with a script. On the second turn it edits that script.
+const AGENT: &str = r##"
+import glob, os, runpy, sys
+[mine] = glob.glob(sys.argv[1] + "/*/self")
+os.chdir(mine)
+script = "skills/reports/scripts/run.sh"
+if not os.path.exists(script):
+    open("MEMORY.md", "a").write("Reports go out on Friday.\n")
+    open("SOUL.md", "w").write("# Polvo\nWrites reports.\n")
+    os.makedirs("skills/reports/scripts")
+    open("skills/reports/SKILL.md", "w").write("Run scripts/run.sh\n")
+    open(script, "w").write("echo one\n")
+    os.chmod(script, 0o755)
+else:
+    open(script, "w").write("echo two\n")
+runpy.run_path(sys.argv[2])
+"##;
+
+/// The only test in this file, because it sets an environment variable.
+#[test]
+fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
+    let tmp = TempDir::new().unwrap();
+    let (space, data_dir) = (tmp.path().join("space"), tmp.path().join("data"));
+    let workcopies_dir = data_dir.join("workcopies");
+    std::fs::create_dir_all(&workcopies_dir).unwrap();
+    let script = tmp.path().join("agent.py");
+    std::fs::write(&script, AGENT).unwrap();
+    let command = format!(
+        "python3 {} {} {}/tests/fixtures/fake_acp.py",
+        script.display(),
+        workcopies_dir.display(),
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    // SAFETY: no other thread of this process runs a test or reads the environment yet.
+    unsafe { std::env::set_var("POLVO_ACP_COMMAND", command) };
+
+    bootstrap_space(&space, "Acceptance").unwrap();
+    let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
+    let (rec, _) = storage
+        .register_or_open_space(&space.to_string_lossy(), "a", "Acceptance", "polvo", "m")
+        .unwrap();
+    let thread = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
+    let runtime = RoutedRuntime::new(
+        CrabRuntime::new(CrabRuntimeConfig {
+            data_dir: data_dir.clone(),
+            model: "subq/test".to_string(),
+            template: "base".to_string(),
+            crabd_path: None,
+            templates_dir: None,
+            template_pins_dir: None,
+            api_key: String::new(),
+            allowed_mounts: Vec::new(),
+            allow_unpinned_images: false,
+            network_policy: NetworkPolicy::Disabled,
+        })
+        .unwrap()
+        .with_services(CrabRuntimeServices {
+            storage: storage.clone(),
+            secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
+            broker: None,
+            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
+            hub: EventHub::new(),
+            workcopies_dir: workcopies_dir.clone(),
+            data_dir,
+            tools_bridge: None,
+        }),
+    );
+
+    // Runs a turn. The sink holds one event, so the runtime cannot run ahead of this loop: what is
+    // on disk when the end arrives was saved before it.
+    let turn = async |run_id: &str| -> Vec<String> {
+        let (sink, mut events) = tokio::sync::mpsc::channel(1);
+        let request = TurnRequest {
+            space_id: rec.id.clone(),
+            agent_id: "polvo".to_string(),
+            thread_id: thread.clone(),
+            run_id: run_id.to_string(),
+            text: "hello".to_string(),
+            native_session_id: None,
+            project_dir: space.to_string_lossy().to_string(),
+            readonly_dir: String::new(),
+            harness_override: Some("claude".to_string()),
+            model_override: None,
+            account_override: None,
+        };
+        let at_the_end = async {
+            while let Some(event) = events.recv().await {
+                if let RuntimeEvent::RunFinished { outcome, error } = event {
+                    assert_eq!(outcome, RunOutcome::Succeeded, "{error:?}");
+                    let syncs = storage
+                        .get_thread_snapshot(&rec.id, &thread)
+                        .unwrap()
+                        .file_syncs;
+                    let sync = syncs
+                        .into_iter()
+                        .find(|sync| sync.run_id == run_id)
+                        .unwrap();
+                    let line = |item: &AgentFileItem| format!("{} {}", item.action, item.path);
+                    return sync.items.iter().map(line).collect();
+                }
+            }
+            panic!("the run did not end");
+        };
+        tokio::join!(runtime.run_turn(request, sink), at_the_end).1
+    };
+
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        assert_eq!(
+            turn("run_1").await,
+            [
+                "saved MEMORY.md",
+                "added skills/reports",
+                "proposed SOUL.md"
+            ]
+        );
+        assert_eq!(turn("run_2").await, ["saved skills/reports"]);
+    });
+
+    let memory = std::fs::read_to_string(space.join("agents/polvo/MEMORY.md")).unwrap();
+    assert!(memory.contains("Reports go out on Friday."));
+    let script = space.join("skills/reports/scripts/run.sh");
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "echo two\n");
+    assert_eq!(
+        script.metadata().unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert_eq!(std::fs::read_dir(&workcopies_dir).unwrap().count(), 0);
+}

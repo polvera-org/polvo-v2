@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
 
-use polvo::proposals::{WorkingCopy, reconcile_working_copy, stage_working_copy};
+use polvo::proposals::{TurnEnd, WorkingCopy, save_working_copy, stage_working_copy};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
+use polvo::types::AgentFileItem;
 use tempfile::TempDir;
 
 struct Fixture {
@@ -11,6 +12,7 @@ struct Fixture {
     space_dir: PathBuf,
     storage: Storage,
     space_id: String,
+    thread_id: String,
 }
 
 fn fixture() -> Fixture {
@@ -27,11 +29,16 @@ fn fixture() -> Fixture {
             "test-model",
         )
         .unwrap();
+    let thread_id = storage
+        .create_thread(&space.id, "polvo", "Chat")
+        .unwrap()
+        .id;
     Fixture {
         tmp,
         space_dir,
         storage,
         space_id: space.id,
+        thread_id,
     }
 }
 
@@ -42,9 +49,27 @@ fn append(path: &Path, text: &str) {
 }
 
 fn start_turn(fx: &Fixture, name: &str, line: &str) -> WorkingCopy {
-    let copy = stage_working_copy(&fx.space_dir, "polvo", &fx.tmp.path().join(name)).unwrap();
-    append(&copy.root.join("MEMORY.md"), line);
+    let copy = stage_working_copy(
+        &fx.tmp.path().join("workcopies"),
+        &fx.space_dir,
+        &fx.space_id,
+        "polvo",
+        &fx.thread_id,
+        name,
+    )
+    .unwrap();
+    append(&copy.self_dir().join("MEMORY.md"), line);
     copy
+}
+
+fn end_turn(storage: &Storage, space_dir: &Path, copy: &WorkingCopy) -> Vec<AgentFileItem> {
+    save_working_copy(storage, space_dir, copy, TurnEnd::Succeeded)
+        .iter()
+        .filter(|event| event.kind == "agent_files.synced")
+        .flat_map(|event| {
+            serde_json::from_value::<Vec<AgentFileItem>>(event.data["items"].clone()).unwrap()
+        })
+        .collect()
 }
 
 fn memory_file(fx: &Fixture) -> String {
@@ -57,27 +82,11 @@ fn memory_lines_from_turns_that_end_one_after_the_other_are_both_kept() {
     let chat_a = start_turn(&fx, "chat-a", "fact from chat A\n");
     let chat_b = start_turn(&fx, "chat-b", "fact from chat B\n");
 
-    let report_a = reconcile_working_copy(
-        &fx.storage,
-        &fx.space_id,
-        &fx.space_dir,
-        &chat_a,
-        None,
-        None,
-    )
-    .unwrap();
-    let report_b = reconcile_working_copy(
-        &fx.storage,
-        &fx.space_id,
-        &fx.space_dir,
-        &chat_b,
-        None,
-        None,
-    )
-    .unwrap();
+    let items_a = end_turn(&fx.storage, &fx.space_dir, &chat_a);
+    let items_b = end_turn(&fx.storage, &fx.space_dir, &chat_b);
 
-    assert!(report_a.not_saved.is_empty(), "{report_a:?}");
-    assert!(report_b.not_saved.is_empty(), "{report_b:?}");
+    assert!(items_a.iter().all(|i| i.action == "saved"), "{items_a:?}");
+    assert!(items_b.iter().all(|i| i.action == "saved"), "{items_b:?}");
     let memory = memory_file(&fx);
     assert!(memory.contains("fact from chat A"), "{memory}");
     assert!(memory.contains("fact from chat B"), "{memory}");
@@ -93,13 +102,11 @@ fn memory_lines_from_turns_that_end_together_are_all_kept() {
             .map(|i| {
                 let copy = start_turn(&fx, &format!("chat-{i}"), &format!("fact {i}\n"));
                 let storage = fx.storage.clone();
-                let space_id = fx.space_id.clone();
                 let space_dir = fx.space_dir.clone();
                 let start = start.clone();
                 std::thread::spawn(move || {
                     start.wait();
-                    reconcile_working_copy(&storage, &space_id, &space_dir, &copy, None, None)
-                        .unwrap()
+                    end_turn(&storage, &space_dir, &copy)
                 })
             })
             .collect();
@@ -117,7 +124,7 @@ fn memory_lines_from_turns_that_end_together_are_all_kept() {
 }
 
 #[test]
-fn an_edit_with_an_unknown_base_is_kept_as_a_draft_not_written_over_the_file() {
+fn an_edit_that_started_from_an_uncommitted_file_is_kept_as_a_draft_not_written_over_the_file() {
     let fx = fixture();
     let memory_path = fx.space_dir.join("agents/polvo/MEMORY.md");
     // The owner has an uncommitted edit when the chat copies the file, then rewrites it again.
@@ -126,17 +133,15 @@ fn an_edit_with_an_unknown_base_is_kept_as_a_draft_not_written_over_the_file() {
     let chat = start_turn(&fx, "chat", "fact from the chat\n");
     std::fs::write(&memory_path, "# Memory\nOwner rewrote this.\n").unwrap();
 
-    let report =
-        reconcile_working_copy(&fx.storage, &fx.space_id, &fx.space_dir, &chat, None, None)
-            .unwrap();
+    let items = end_turn(&fx.storage, &fx.space_dir, &chat);
 
     assert_eq!(memory_file(&fx), "# Memory\nOwner rewrote this.\n");
-    assert!(report.saved.is_empty(), "{report:?}");
-    assert_eq!(report.not_saved.len(), 1, "{report:?}");
-    let drafts: Vec<_> = std::fs::read_dir(fx.space_dir.join("agents/polvo/memory"))
-        .unwrap()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("conflict-"))
-        .collect();
-    assert_eq!(drafts.len(), 1);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].action, "not_saved");
+    let draft = "agents/polvo/drafts/MEMORY.md";
+    assert_eq!(items[0].draft.as_deref(), Some(draft));
+    assert_eq!(
+        std::fs::read_to_string(fx.space_dir.join(draft)).unwrap(),
+        "# Memory\nOwner draft.\nfact from the chat\n"
+    );
 }

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use sandcrab_sdk::MountMode;
 use serde_json::json;
+use tracing::warn;
 
 use crate::broker::build_git_credential_helper_script;
 use crate::proposals::{WorkingCopy, stage_working_copy};
@@ -198,14 +199,25 @@ fn stage_self_working_copy(
     req: &TurnRequest,
     root: &std::path::Path,
 ) {
-    let copy_dir = svc.workcopies_dir.join(&req.run_id);
-    if let Ok(copy) = stage_working_copy(root, &req.agent_id, &copy_dir) {
-        out.mounts.push(sandbox::MountEntry {
-            host_path: copy.root.clone(),
-            guest_path: PathBuf::from("/workspace/self"),
-            mode: MountMode::ReadWrite,
-        });
-        out.working_copy = Some(copy);
+    match stage_working_copy(
+        &svc.workcopies_dir,
+        root,
+        &req.space_id,
+        &req.agent_id,
+        &req.thread_id,
+        &req.run_id,
+    ) {
+        Ok(copy) => {
+            out.mounts.push(sandbox::MountEntry {
+                host_path: copy.self_dir(),
+                guest_path: PathBuf::from("/workspace/self"),
+                mode: MountMode::ReadWrite,
+            });
+            out.working_copy = Some(copy);
+        }
+        Err(err) => {
+            warn!(run_id = %req.run_id, error = %err, "the agent runs without its own files");
+        }
     }
 }
 

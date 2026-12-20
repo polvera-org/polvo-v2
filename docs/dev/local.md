@@ -75,9 +75,19 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn. An agent that needs a separate Git worktree creates it itself.
 
-A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when the runtime has closed, so it can show as running for up to 10 seconds after the last reply.
+A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
 Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Wiki files that an agent edits in its folder stay uncommitted until that note is saved in the app.
+
+An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
+
+- Memory is saved, and merged if the file also changed elsewhere.
+- A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
+- `SOUL.md` and `agent.yaml` become a proposal.
+- What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
+- After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
+
+Polvo never saves links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
 
 Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
 

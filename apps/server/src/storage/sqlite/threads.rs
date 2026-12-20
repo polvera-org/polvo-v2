@@ -6,8 +6,8 @@ use uuid::Uuid;
 use super::{SqliteStore, ensure_agent_row, insert_event_tx, now_rfc3339, parse_outcome};
 use crate::storage::traits::{EventsReplay, StorageError};
 use crate::types::{
-    API_VERSION, EventEnvelope, MessageRecord, RunError, RunRecord, ThreadInfo, ThreadSnapshot,
-    ToolRecord,
+    API_VERSION, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunRecord, ThreadInfo,
+    ThreadSnapshot, ToolRecord,
 };
 
 impl SqliteStore {
@@ -217,6 +217,25 @@ impl SqliteStore {
                 .collect::<Vec<_>>()
         };
 
+        let file_syncs = {
+            let mut stmt = conn.prepare(
+                "SELECT run_id, data_json FROM events
+                 WHERE space_id = ?1 AND thread_id = ?2 AND kind = 'agent_files.synced'
+                 ORDER BY cursor ASC",
+            )?;
+            let rows = stmt.query_map(params![space_id, thread_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut syncs = Vec::new();
+            for row in rows {
+                let (run_id, data_json) = row?;
+                if let Ok(sync) = serde_json::from_str::<FileSyncRecord>(&data_json) {
+                    syncs.push(FileSyncRecord { run_id, ..sync });
+                }
+            }
+            syncs
+        };
+
         Ok(ThreadSnapshot {
             v: API_VERSION,
             space_id: space_id.to_string(),
@@ -225,6 +244,7 @@ impl SqliteStore {
             messages,
             runs,
             tools,
+            file_syncs,
             context_summary: None,
         })
     }

@@ -33,6 +33,13 @@ pub struct LaunchSnapshot {
     pub missing_bindings: Vec<String>,
 }
 
+/// `agent.yaml` may name a skill as `reports`, `skills/reports` or `skills/reports/SKILL.md`.
+pub fn skill_folder_name(skill_ref: &str) -> &str {
+    skill_ref
+        .trim_start_matches("skills/")
+        .trim_end_matches("/SKILL.md")
+}
+
 /// Build an immutable launch snapshot for one agent attempt:
 /// - ONLY assigned projects (missing local bindings are reported with fix hints; wiki-only needs zero projects)
 /// - ONLY configured skills
@@ -78,10 +85,7 @@ pub fn build_launch_snapshot(
 
     let mut skills = Vec::new();
     for skill_ref in &agent.skills {
-        let skill_id = skill_ref
-            .trim_start_matches("skills/")
-            .trim_end_matches("/SKILL.md")
-            .to_string();
+        let skill_id = skill_folder_name(skill_ref).to_string();
         let host_dir = space_root.join("skills").join(&skill_id);
         if host_dir.join("SKILL.md").is_file() {
             skills.push(SkillMountSpec {

@@ -1,0 +1,658 @@
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use polvo::events::EventHub;
+use polvo::proposals::{
+    TurnEnd, WorkingCopy, apply_proposal, save_leftover_copies, save_working_copy,
+    stage_working_copy,
+};
+use polvo::runtime::crab::CrabRuntimeServices;
+use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
+use polvo::spaces::schema::{AgentYaml, bootstrap_space};
+use polvo::storage::Storage;
+use polvo::types::{AgentFileItem, FileSyncRecord, ProposalRecord, ProposalState};
+use polvo::wiki::WikiIndexManager;
+use sandcrab_sdk::NetworkPolicy;
+use tempfile::TempDir;
+
+const SKILL: &str = "---\nname: reports\ndescription: Write reports\n---\nRun run.sh.\n";
+
+struct Fixture {
+    tmp: TempDir,
+    space: PathBuf,
+    storage: Storage,
+    space_id: String,
+    thread_id: String,
+}
+
+/// A space whose main agent has one assigned skill, `reports`, with a script.
+fn fixture() -> Fixture {
+    let tmp = TempDir::new().unwrap();
+    let space = tmp.path().join("space");
+    bootstrap_space(&space, "Files").unwrap();
+    write(&space.join("skills/reports/SKILL.md"), SKILL);
+    write(&space.join("skills/reports/scripts/run.sh"), "echo one\n");
+    write(&space.join("agents/polvo/memory/old.md"), "Old fact.\n");
+    let yaml_path = space.join("agents/polvo/agent.yaml");
+    let mut yaml: AgentYaml = serde_yaml::from_str(&read(&yaml_path)).unwrap();
+    yaml.skills = vec!["reports".to_string()];
+    write(&yaml_path, serde_yaml::to_string(&yaml).unwrap());
+
+    let storage = Storage::open(&tmp.path().join("db.sqlite3")).unwrap();
+    let (rec, _) = storage
+        .register_or_open_space(&space.to_string_lossy(), "files", "Files", "polvo", "m")
+        .unwrap();
+    let thread_id = storage.create_thread(&rec.id, "polvo", "Chat").unwrap().id;
+    Fixture {
+        tmp,
+        space,
+        storage,
+        space_id: rec.id,
+        thread_id,
+    }
+}
+
+fn write(path: &Path, text: impl AsRef<[u8]>) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+impl Fixture {
+    fn workcopies(&self) -> PathBuf {
+        self.tmp.path().join("workcopies")
+    }
+
+    fn start(&self) -> WorkingCopy {
+        stage_working_copy(
+            &self.workcopies(),
+            &self.space,
+            &self.space_id,
+            "polvo",
+            &self.thread_id,
+            "run",
+        )
+        .unwrap()
+    }
+
+    fn end(&self, copy: &WorkingCopy, end: TurnEnd) -> Vec<AgentFileItem> {
+        let before = self.syncs().len();
+        save_working_copy(&self.storage, &self.space, copy, end);
+        self.syncs()
+            .split_off(before)
+            .pop()
+            .map_or(Vec::new(), |sync| sync.items)
+    }
+
+    fn succeed(&self, copy: &WorkingCopy) -> Vec<AgentFileItem> {
+        self.end(copy, TurnEnd::Succeeded)
+    }
+
+    fn syncs(&self) -> Vec<FileSyncRecord> {
+        self.storage
+            .get_thread_snapshot(&self.space_id, &self.thread_id)
+            .unwrap()
+            .file_syncs
+    }
+
+    fn agent(&self, rel: &str) -> PathBuf {
+        self.space.join("agents/polvo").join(rel)
+    }
+
+    fn skills(&self) -> Vec<String> {
+        let yaml: AgentYaml = serde_yaml::from_str(&read(&self.agent("agent.yaml"))).unwrap();
+        yaml.skills
+    }
+
+    fn pending(&self) -> Vec<ProposalRecord> {
+        self.storage
+            .store()
+            .list_proposals(&self.space_id, Some(ProposalState::Pending), None)
+            .unwrap()
+    }
+
+    fn kept_copies(&self) -> usize {
+        std::fs::read_dir(self.workcopies()).unwrap().count()
+    }
+}
+
+/// `kind action path`, and the draft if there is one.
+fn lines(items: &[AgentFileItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| {
+            let draft = item.draft.as_ref().map(|d| format!(" -> {d}"));
+            format!(
+                "{} {} {}{}",
+                item.kind,
+                item.action,
+                item.path,
+                draft.unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_unchanged_copy_saves_and_reports_nothing() {
+    let fx = fixture();
+    let copy = fx.start();
+    assert_eq!(
+        read(&copy.self_dir().join("skills/reports/SKILL.md")),
+        SKILL
+    );
+    assert!(fx.succeed(&copy).is_empty());
+    assert!(fx.syncs().is_empty());
+    assert_eq!(fx.kept_copies(), 0);
+}
+
+#[test]
+fn memory_is_saved_merged_or_kept_as_a_draft() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("memory/old.md"), "New fact.\n");
+    write(&copy.self_dir().join("memory/extra.md"), "Extra.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory saved memory/extra.md", "memory saved memory/old.md"]
+    );
+    assert_eq!(read(&fx.agent("memory/old.md")), "New fact.\n");
+    assert_eq!(read(&fx.agent("memory/extra.md")), "Extra.\n");
+
+    let copy = fx.start();
+    write(
+        &copy.self_dir().join("memory/old.md"),
+        "New fact.\nAgent.\n",
+    );
+    write(&copy.self_dir().join("memory/extra.md"), "Agent rewrote.\n");
+    write(&fx.agent("memory/old.md"), "New fact.\nOwner.\n");
+    write(&fx.agent("memory/extra.md"), "Owner rewrote.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [
+            "memory not_saved memory/extra.md -> agents/polvo/drafts/memory/extra.md",
+            "memory saved memory/old.md"
+        ]
+    );
+    let merged = read(&fx.agent("memory/old.md"));
+    assert!(
+        merged.contains("Agent.") && merged.contains("Owner."),
+        "{merged}"
+    );
+    assert_eq!(read(&fx.agent("memory/extra.md")), "Owner rewrote.\n");
+    assert_eq!(
+        read(&fx.agent("drafts/memory/extra.md")),
+        "Agent rewrote.\n"
+    );
+}
+
+#[test]
+fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
+    let fx = fixture();
+    let copy = fx.start();
+    std::fs::remove_file(copy.self_dir().join("memory/old.md")).unwrap();
+    assert_eq!(lines(&fx.succeed(&copy)), ["memory deleted memory/old.md"]);
+    assert!(!fx.agent("memory/old.md").exists());
+
+    write(&fx.agent("memory/old.md"), "Back.\n");
+    let copy = fx.start();
+    std::fs::remove_file(copy.self_dir().join("memory/old.md")).unwrap();
+    write(&fx.agent("memory/old.md"), "Owner edit.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory not_saved memory/old.md"]
+    );
+    assert_eq!(read(&fx.agent("memory/old.md")), "Owner edit.\n");
+}
+
+#[test]
+fn a_new_skill_keeps_its_scripts_and_is_assigned_unless_the_name_is_taken() {
+    let fx = fixture();
+    let binary = [0u8, 159, 146, 150, 255];
+    let add = |copy: &WorkingCopy| {
+        let dir = copy.self_dir().join("skills/charts");
+        write(&dir.join("SKILL.md"), "Charts\n");
+        write(&dir.join("bin/draw"), binary);
+        std::fs::set_permissions(dir.join("bin/draw"), PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    let (first, second) = (fx.start(), fx.start());
+    add(&first);
+    add(&second);
+    write(&second.self_dir().join("skills/charts/SKILL.md"), "Other\n");
+
+    assert_eq!(lines(&fx.succeed(&first)), ["skill added skills/charts"]);
+    let tool = fx.space.join("skills/charts/bin/draw");
+    assert_eq!(std::fs::read(&tool).unwrap(), binary);
+    assert_eq!(tool.metadata().unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(fx.skills(), ["reports", "charts"]);
+
+    assert_eq!(
+        lines(&fx.succeed(&second)),
+        ["skill not_saved skills/charts -> agents/polvo/drafts/skills/charts"]
+    );
+    assert_eq!(read(&fx.space.join("skills/charts/SKILL.md")), "Charts\n");
+    assert_eq!(read(&fx.agent("drafts/skills/charts/SKILL.md")), "Other\n");
+    assert_eq!(fx.kept_copies(), 0);
+}
+
+#[test]
+fn a_skill_without_skill_md_or_with_a_bad_name_becomes_a_draft() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("skills/empty/notes.txt"), "x");
+    write(&copy.self_dir().join("skills/Bad Name/SKILL.md"), "x");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [
+            "skill not_saved skills/Bad Name -> agents/polvo/drafts/skills/Bad Name",
+            "skill not_saved skills/empty -> agents/polvo/drafts/skills/empty"
+        ]
+    );
+    assert_eq!(fx.skills(), ["reports"]);
+}
+
+#[test]
+fn an_edited_skill_replaces_the_folder_or_becomes_a_draft() {
+    let fx = fixture();
+    let edit = |copy: &WorkingCopy| {
+        let dir = copy.self_dir().join("skills/reports");
+        write(&dir.join("run.py"), "print(2)\n");
+        std::fs::remove_dir_all(dir.join("scripts")).unwrap();
+    };
+    let (first, second) = (fx.start(), fx.start());
+    edit(&first);
+    edit(&second);
+    write(
+        &second.self_dir().join("skills/reports/run.py"),
+        "print(3)\n",
+    );
+
+    assert_eq!(lines(&fx.succeed(&first)), ["skill saved skills/reports"]);
+    let live = fx.space.join("skills/reports");
+    assert_eq!(read(&live.join("run.py")), "print(2)\n");
+    assert!(!live.join("scripts").exists());
+
+    assert_eq!(
+        lines(&fx.succeed(&second)),
+        ["skill not_saved skills/reports -> agents/polvo/drafts/skills/reports"]
+    );
+    assert_eq!(read(&live.join("run.py")), "print(2)\n");
+    assert_eq!(
+        read(&fx.agent("drafts/skills/reports/run.py")),
+        "print(3)\n"
+    );
+}
+
+#[test]
+fn a_deleted_skill_is_unassigned_and_stays_in_the_catalog() {
+    let fx = fixture();
+    let copy = fx.start();
+    std::fs::remove_dir_all(copy.self_dir().join("skills/reports")).unwrap();
+    write(&fx.space.join("skills/reports/SKILL.md"), "Owner edit\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["skill unassigned skills/reports"]
+    );
+    assert!(fx.skills().is_empty());
+    assert_eq!(
+        read(&fx.space.join("skills/reports/SKILL.md")),
+        "Owner edit\n"
+    );
+}
+
+#[test]
+fn identity_edits_become_a_proposal_or_a_draft() {
+    let fx = fixture();
+    let soul = read(&fx.agent("SOUL.md"));
+    let (first, second) = (fx.start(), fx.start());
+    write(&first.self_dir().join("SOUL.md"), "# First\n");
+    write(&second.self_dir().join("SOUL.md"), "# Second\n");
+
+    assert_eq!(lines(&fx.succeed(&first)), ["identity proposed SOUL.md"]);
+    assert_eq!(read(&fx.agent("SOUL.md")), soul);
+    assert_eq!(fx.pending()[0].files[0].proposed_text, "# First\n");
+
+    write(&fx.agent("SOUL.md"), "# Owner\n");
+    assert_eq!(
+        lines(&fx.succeed(&second)),
+        ["identity not_saved SOUL.md -> agents/polvo/drafts/SOUL.md"]
+    );
+    assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
+    assert!(apply_proposal(&fx.storage, &fx.space_id, &fx.space, &fx.pending()[0].id).is_err());
+    assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
+}
+
+#[test]
+fn an_agent_yaml_proposal_keeps_the_new_skill_list() {
+    let fx = fixture();
+    let rename = |copy: &WorkingCopy, name: &str| {
+        let path = copy.self_dir().join("agent.yaml");
+        let mut yaml: AgentYaml = serde_yaml::from_str(&read(&path)).unwrap();
+        yaml.name = name.to_string();
+        write(&path, serde_yaml::to_string(&yaml).unwrap());
+    };
+    // One turn changes the name and adds a skill. A later turn adds another skill while the
+    // proposal still waits. The proposal must stay usable and keep both skills.
+    let copy = fx.start();
+    rename(&copy, "Renamed");
+    write(&copy.self_dir().join("skills/one/SKILL.md"), "One\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["skill added skills/one", "identity proposed agent.yaml"]
+    );
+    let copy = fx.start();
+    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
+    assert_eq!(lines(&fx.succeed(&copy)), ["skill added skills/two"]);
+
+    let pending = fx.pending();
+    assert_eq!(pending.len(), 1);
+    apply_proposal(&fx.storage, &fx.space_id, &fx.space, &pending[0].id).unwrap();
+    let yaml: AgentYaml = serde_yaml::from_str(&read(&fx.agent("agent.yaml"))).unwrap();
+    assert_eq!(yaml.name, "Renamed");
+    assert_eq!(yaml.skills, ["reports", "one", "two"]);
+}
+
+/// Change memory, the identity and a skill, and delete a memory file and a skill.
+fn change_everything(copy: &WorkingCopy) {
+    let mine = copy.self_dir();
+    write(&mine.join("MEMORY.md"), "Learned.\n");
+    write(&mine.join("SOUL.md"), "# New\n");
+    write(&mine.join("skills/half/SKILL.md"), "Half\n");
+    std::fs::remove_file(mine.join("memory/old.md")).unwrap();
+    std::fs::remove_dir_all(mine.join("skills/reports")).unwrap();
+}
+
+fn assert_unfinished_turn_saved(fx: &Fixture, items: &[AgentFileItem]) {
+    assert_eq!(
+        lines(items),
+        [
+            "memory saved MEMORY.md",
+            "skill not_saved skills/half -> agents/polvo/drafts/skills/half",
+            "identity proposed SOUL.md"
+        ]
+    );
+    assert_eq!(read(&fx.agent("MEMORY.md")), "Learned.\n");
+    assert!(fx.agent("memory/old.md").exists());
+    assert!(!fx.space.join("skills/half").exists());
+    assert_eq!(fx.skills(), ["reports"]);
+    assert_eq!(fx.kept_copies(), 0);
+}
+
+#[test]
+fn a_failed_turn_saves_memory_drafts_skills_and_ignores_deletions() {
+    let fx = fixture();
+    let copy = fx.start();
+    change_everything(&copy);
+    let items = fx.end(&copy, TurnEnd::Unfinished);
+    assert_unfinished_turn_saved(&fx, &items);
+}
+
+#[test]
+fn files_left_by_a_crash_are_saved_once_at_the_next_start() {
+    let fx = fixture();
+    change_everything(&fx.start());
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    let syncs = fx.syncs();
+    assert_eq!(syncs.len(), 1);
+    assert_eq!(syncs[0].run_id, "run");
+    assert_unfinished_turn_saved(&fx, &syncs[0].items);
+}
+
+#[test]
+fn a_copy_from_an_older_version_is_left_alone() {
+    let fx = fixture();
+    let old = fx.workcopies().join("run_old");
+    write(&old.join("MEMORY.md"), "Old version.\n");
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert_eq!(read(&old.join("MEMORY.md")), "Old version.\n");
+    assert!(fx.syncs().is_empty());
+}
+
+#[test]
+fn files_wait_for_the_next_start_while_the_sandbox_may_still_write() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("MEMORY.md"), "Late.\n");
+    let items = fx.end(&copy, TurnEnd::SandboxStillRunning);
+    assert_eq!(lines(&items), ["other not_saved self"]);
+    assert_ne!(read(&fx.agent("MEMORY.md")), "Late.\n");
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert_eq!(read(&fx.agent("MEMORY.md")), "Late.\n");
+}
+
+#[test]
+fn links_in_the_working_copy_are_never_followed() {
+    let fx = fixture();
+    let secret = fx.tmp.path().join("secret");
+    write(&secret.join("old.md"), "TOP SECRET\n");
+    write(&secret.join("SKILL.md"), "TOP SECRET\n");
+
+    let copy = fx.start();
+    let mine = copy.self_dir();
+    std::fs::remove_file(mine.join("MEMORY.md")).unwrap();
+    symlink(secret.join("old.md"), mine.join("MEMORY.md")).unwrap();
+    std::fs::remove_dir_all(mine.join("memory")).unwrap();
+    symlink(&secret, mine.join("memory")).unwrap();
+    symlink(&secret, mine.join("skills/stolen")).unwrap();
+    write(&mine.join("skills/mixed/SKILL.md"), "Mixed\n");
+    symlink(secret.join("old.md"), mine.join("skills/mixed/data")).unwrap();
+    write(
+        &mine.join("skills/mixed/.git/config"),
+        "[core]\nfsmonitor = evil\n",
+    );
+    symlink(&secret, mine.join("drafts")).unwrap();
+    let items = fx.succeed(&copy);
+
+    assert!(lines(&items).contains(&"skill added skills/mixed".to_string()));
+    assert_eq!(
+        items.iter().filter(|i| i.action == "not_saved").count(),
+        6,
+        "{items:?}"
+    );
+    assert_eq!(read(&fx.agent("memory/old.md")), "Old fact.\n");
+    assert!(fx.agent("MEMORY.md").is_file());
+    let mixed: Vec<_> = std::fs::read_dir(fx.space.join("skills/mixed"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(mixed, ["SKILL.md"]);
+    let found = std::process::Command::new("grep")
+        .args(["-r", "TOP SECRET"])
+        .arg(&fx.space)
+        .output()
+        .unwrap();
+    assert!(found.stdout.is_empty(), "{found:?}");
+    assert_eq!(std::fs::read_dir(&secret).unwrap().count(), 2);
+
+    // The whole skills folder behind a link is not a deleted skill.
+    let copy = fx.start();
+    std::fs::remove_dir_all(copy.self_dir().join("skills")).unwrap();
+    symlink(&secret, copy.self_dir().join("skills")).unwrap();
+    assert_eq!(lines(&fx.succeed(&copy)), ["other not_saved skills"]);
+    assert_eq!(fx.skills(), ["reports", "mixed"]);
+}
+
+#[test]
+fn nothing_is_written_through_a_link_in_the_space() {
+    let fx = fixture();
+    let outside = fx.tmp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let copy = fx.start();
+    write(&copy.self_dir().join("memory/new.md"), "New\n");
+    std::fs::rename(fx.agent("memory"), fx.tmp.path().join("moved")).unwrap();
+    symlink(&outside, fx.agent("memory")).unwrap();
+    let items = fx.succeed(&copy);
+    assert_eq!(lines(&items), ["memory not_saved memory/new.md"]);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(copy.self_dir().join("memory/new.md").exists());
+}
+
+#[test]
+fn files_over_the_limit_stay_in_the_working_copy_and_the_rest_is_saved() {
+    let fx = fixture();
+    let mib = |n: usize| vec![b'x'; n * 1024 * 1024];
+    let copy = fx.start();
+    write(&copy.self_dir().join("MEMORY.md"), "Small.\n");
+    write(&copy.self_dir().join("skills/big/SKILL.md"), "Big\n");
+    write(&copy.self_dir().join("skills/big/data"), mib(6));
+    for skill in ["p1", "p2"] {
+        write(
+            &copy.self_dir().join(format!("skills/{skill}/SKILL.md")),
+            "P\n",
+        );
+        for part in 0..3 {
+            write(
+                &copy.self_dir().join(format!("skills/{skill}/{part}")),
+                mib(4),
+            );
+        }
+    }
+    let items = fx.succeed(&copy);
+    assert_eq!(
+        lines(&items),
+        [
+            "memory saved MEMORY.md",
+            "skill not_saved skills/big",
+            "skill added skills/p1",
+            "skill not_saved skills/p2"
+        ]
+    );
+    let kept = copy.self_dir().display().to_string();
+    assert!(
+        items[1].reason.as_ref().unwrap().contains(&kept),
+        "{items:?}"
+    );
+    assert!(copy.self_dir().join("skills/big/data").exists());
+    // The kept copy is the owner's now. The next start does not save it a second time.
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert_eq!(fx.syncs().len(), 1);
+}
+
+#[test]
+fn the_copy_is_kept_when_the_agent_was_deleted_meanwhile() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("MEMORY.md"), "Fact.\n");
+    std::fs::remove_dir_all(fx.agent("")).unwrap();
+    let items = fx.succeed(&copy);
+    assert_eq!(lines(&items), ["other not_saved self"]);
+    assert!(!fx.agent("").exists());
+    assert_eq!(read(&copy.self_dir().join("MEMORY.md")), "Fact.\n");
+}
+
+#[test]
+fn drafts_come_back_to_the_agent_which_can_edit_and_delete_them() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("notes/plan.txt"), "Plan\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["other not_saved notes -> agents/polvo/drafts/notes"]
+    );
+
+    let copy = fx.start();
+    let draft = copy.self_dir().join("drafts/notes/plan.txt");
+    assert_eq!(read(&draft), "Plan\n");
+    write(&draft, "Plan 2\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["other saved drafts/notes/plan.txt"]
+    );
+    assert_eq!(read(&fx.agent("drafts/notes/plan.txt")), "Plan 2\n");
+
+    // A second draft with the same name does not replace the first.
+    let copy = fx.start();
+    write(&copy.self_dir().join("notes/plan.txt"), "Other\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["other not_saved notes -> agents/polvo/drafts/2/notes"]
+    );
+
+    let copy = fx.start();
+    std::fs::remove_dir_all(copy.self_dir().join("drafts")).unwrap();
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [
+            "other deleted drafts/2/notes/plan.txt",
+            "other deleted drafts/notes/plan.txt"
+        ]
+    );
+}
+
+#[test]
+fn two_attempts_of_one_run_have_their_own_copies() {
+    let fx = fixture();
+    let first = fx.start();
+    write(&first.self_dir().join("memory/a.md"), "A\n");
+    fx.end(&first, TurnEnd::Unfinished);
+    let second = fx.start();
+    assert_ne!(first.dir, second.dir);
+    assert_eq!(read(&second.self_dir().join("memory/a.md")), "A\n");
+    write(&second.self_dir().join("memory/b.md"), "B\n");
+    fx.succeed(&second);
+    let syncs = fx.syncs();
+    assert_eq!(syncs.len(), 2);
+    assert!(
+        syncs
+            .iter()
+            .all(|s| s.run_id == "run" && s.agent_id == "polvo")
+    );
+}
+
+#[tokio::test]
+async fn a_turn_that_cannot_start_leaves_no_working_copy() {
+    let fx = fixture();
+    let data_dir = fx.tmp.path().join("data");
+    std::fs::create_dir_all(fx.workcopies()).unwrap();
+    let runtime = CrabRuntime::new(CrabRuntimeConfig {
+        data_dir: data_dir.clone(),
+        model: "subq/test".to_string(),
+        template: "base".to_string(),
+        crabd_path: None,
+        templates_dir: None,
+        template_pins_dir: None,
+        api_key: "test".to_string(),
+        allowed_mounts: Vec::new(),
+        allow_unpinned_images: false,
+        network_policy: NetworkPolicy::Disabled,
+    })
+    .unwrap()
+    .with_services(CrabRuntimeServices {
+        storage: fx.storage.clone(),
+        secrets: polvo::broker::SecretStore::open_or_create(&data_dir).unwrap(),
+        broker: None,
+        wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
+        hub: EventHub::new(),
+        workcopies_dir: fx.workcopies(),
+        data_dir,
+        tools_bridge: None,
+    });
+    let (sink, mut events) = tokio::sync::mpsc::channel(64);
+    let request = TurnRequest {
+        space_id: fx.space_id.clone(),
+        agent_id: "polvo".to_string(),
+        thread_id: fx.thread_id.clone(),
+        run_id: "run".to_string(),
+        text: "hello".to_string(),
+        native_session_id: None,
+        project_dir: fx.space.to_string_lossy().to_string(),
+        readonly_dir: String::new(),
+        harness_override: None,
+        model_override: None,
+        account_override: None,
+    };
+    runtime.run_turn(request, sink).await;
+    let mut last = None;
+    while let Some(event) = events.recv().await {
+        last = Some(event);
+    }
+    assert!(
+        matches!(last, Some(RuntimeEvent::RunFinished { .. })),
+        "{last:?}"
+    );
+    assert_eq!(fx.kept_copies(), 0);
+}

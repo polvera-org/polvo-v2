@@ -1,7 +1,7 @@
 pub(crate) mod context;
 pub(super) mod prompt;
 pub(crate) mod sandbox;
-mod session;
+pub(crate) mod session;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -20,10 +20,11 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::broker::{CredentialBroker, SecretStore};
 use crate::events::EventHub;
+use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::Storage;
-use crate::types::{RunError, RunOutcome};
+use crate::types::RunOutcome;
 use crate::wiki::WikiIndexManager;
 
 pub use prompt::compose_space_system_prompt;
@@ -113,6 +114,28 @@ pub fn build_subq_client(api_key: String, model: String) -> Result<Arc<dyn LlmCl
     )));
     let client = OpenAiChatClient::new(cfg).context("failed to initialize SubQ LLM client")?;
     Ok(Arc::new(client))
+}
+
+/// Both runtimes call this once for every prepared turn, after its sandbox has stopped and before
+/// they report the end of the run.
+pub(crate) async fn save_agent_files(
+    svc: Option<&CrabRuntimeServices>,
+    space_root: Option<PathBuf>,
+    working_copy: Option<WorkingCopy>,
+    succeeded: bool,
+    sandbox_stopped: bool,
+) {
+    let (Some(svc), Some(space_root), Some(copy)) = (svc, space_root, working_copy) else {
+        return;
+    };
+    let end = if !sandbox_stopped {
+        TurnEnd::SandboxStillRunning
+    } else if succeeded {
+        TurnEnd::Succeeded
+    } else {
+        TurnEnd::Unfinished
+    };
+    save_after_turn(svc.storage.clone(), &svc.hub, space_root, copy, end).await;
 }
 
 #[derive(Clone)]
@@ -265,12 +288,8 @@ impl CrabRuntime {
     async fn build_turn_agent(
         &self,
         req: &TurnRequest,
-    ) -> Result<(
-        sandcrab_agent::Agent,
-        session::TurnExecutionContext,
-        Option<PathBuf>,
-    )> {
-        let prepared = context::prepare_space_turn(self.services.as_ref(), req, &self.model).await;
+        prepared: context::PreparedSpaceTurn,
+    ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
         let (llm, provider, account_alias) = self
             .resolve_llm(prepared.chosen_alias.as_deref(), &prepared.chosen_model)
             .await?;
@@ -320,50 +339,22 @@ impl CrabRuntime {
             wiki_index: self.services.as_ref().map(|s| s.wiki_index.clone()),
             storage: self.services.as_ref().map(|s| s.storage.clone()),
             hub: self.services.as_ref().map(|s| s.hub.clone()),
-            working_copy: prepared.working_copy,
         };
 
-        Ok((agent, ctx, prepared.git_helper_dir))
+        Ok((agent, ctx))
     }
 
-    async fn cleanup_run_resources(&self, run_id: &str, git_helper_dir: Option<PathBuf>) {
-        if let Some(svc) = &self.services
-            && let Some(broker) = &svc.broker
-        {
-            broker.revoke_run(run_id).await;
-        }
-        if let Some(dir) = git_helper_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
-}
-
-fn cleanup_working_copy(ctx: &session::TurnExecutionContext) {
-    if let Some(copy) = &ctx.working_copy {
-        let _ = std::fs::remove_dir_all(&copy.root);
-    }
-}
-
-#[async_trait]
-impl Runtime for CrabRuntime {
-    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-        let run_id = req.run_id.clone();
-        let _ = sink.send(RuntimeEvent::RunStarted).await;
-
-        let (agent, ctx, git_helper_dir) = match self.build_turn_agent(&req).await {
+    /// Run the turn until its sandbox has stopped.
+    async fn execute_turn(
+        &self,
+        req: &TurnRequest,
+        prepared: context::PreparedSpaceTurn,
+        sink: &mpsc::Sender<RuntimeEvent>,
+    ) -> session::TurnResult {
+        let (agent, ctx) = match self.build_turn_agent(req, prepared).await {
             Ok(v) => v,
             Err(err) => {
-                self.cleanup_run_resources(&run_id, None).await;
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: RunOutcome::Failed,
-                        error: Some(RunError {
-                            code: "sandbox_unavailable".to_string(),
-                            message: err.to_string(),
-                        }),
-                    })
-                    .await;
-                return;
+                return session::TurnResult::not_started("sandbox_unavailable", err);
             }
         };
 
@@ -380,18 +371,7 @@ impl Runtime for CrabRuntime {
         let (handle, mut events) = match open_result {
             Ok(pair) => pair,
             Err(err) => {
-                self.pending_cancels.lock().await.remove(&run_id);
-                self.cleanup_run_resources(&run_id, git_helper_dir).await;
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome: RunOutcome::Failed,
-                        error: Some(RunError {
-                            code: "session_open_failed".to_string(),
-                            message: err.to_string(),
-                        }),
-                    })
-                    .await;
-                return;
+                return session::TurnResult::not_started("session_open_failed", err);
             }
         };
 
@@ -404,58 +384,73 @@ impl Runtime for CrabRuntime {
                 .await;
         }
 
-        if self.pending_cancels.lock().await.remove(&run_id) {
+        let mut result = if self.pending_cancels.lock().await.remove(&req.run_id) {
+            session::TurnResult::new(RunOutcome::Cancelled, None)
+        } else {
+            self.active_handles
+                .lock()
+                .await
+                .insert(req.run_id.clone(), handle.clone());
+            let prompt = crate::runtime::handoff::maybe_handoff_prompt(
+                self.services.as_ref().map(|s| &s.storage),
+                &req.space_id,
+                &req.thread_id,
+                req.native_session_id.as_deref(),
+                &req.text,
+            );
+            match handle.prompt(&prompt) {
+                Ok(_) => session::drain_turn_events(&ctx, &handle, &mut events, sink).await,
+                Err(err) => session::TurnResult::failed(
+                    "engine_stopped",
+                    format!("failed to send prompt to session engine: {err}"),
+                ),
+            }
+        };
+        if !result.sandbox_stopped {
             let _ = handle.close();
-            session::wait_for_closed(&mut events).await;
-            session::reconcile_turn_working_copy(&ctx).await;
-            self.cleanup_run_resources(&run_id, git_helper_dir).await;
-            cleanup_working_copy(&ctx);
-            let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Cancelled,
-                    error: None,
-                })
-                .await;
-            return;
+            result.sandbox_stopped = session::wait_for_closed(&mut events).await;
         }
+        result
+    }
+}
 
-        self.active_handles
-            .lock()
-            .await
-            .insert(run_id.clone(), handle.clone());
+#[async_trait]
+impl Runtime for CrabRuntime {
+    async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
+        let run_id = &req.run_id;
+        let _ = sink.send(RuntimeEvent::RunStarted).await;
 
-        let prompt = crate::runtime::handoff::maybe_handoff_prompt(
-            self.services.as_ref().map(|s| &s.storage),
-            &req.space_id,
-            &req.thread_id,
-            req.native_session_id.as_deref(),
-            &req.text,
-        );
-        if let Err(err) = handle.prompt(&prompt) {
-            self.active_handles.lock().await.remove(&run_id);
-            let _ = handle.close();
-            session::wait_for_closed(&mut events).await;
-            session::reconcile_turn_working_copy(&ctx).await;
-            self.cleanup_run_resources(&run_id, git_helper_dir).await;
-            cleanup_working_copy(&ctx);
-            let _ = sink
-                .send(RuntimeEvent::RunFinished {
-                    outcome: RunOutcome::Failed,
-                    error: Some(RunError {
-                        code: "engine_stopped".to_string(),
-                        message: format!("failed to send prompt to session engine: {err}"),
-                    }),
-                })
-                .await;
-            return;
+        let mut prepared =
+            context::prepare_space_turn(self.services.as_ref(), &req, &self.model).await;
+        let space_root = prepared.space_root.clone();
+        let working_copy = prepared.working_copy.take();
+        let git_helper_dir = prepared.git_helper_dir.take();
+        let result = self.execute_turn(&req, prepared, &sink).await;
+
+        self.active_handles.lock().await.remove(run_id);
+        self.pending_cancels.lock().await.remove(run_id);
+        if let Some(svc) = &self.services
+            && let Some(broker) = &svc.broker
+        {
+            broker.revoke_run(run_id).await;
         }
-
-        session::drain_turn_events(&ctx, &handle, &mut events, &sink).await;
-
-        self.active_handles.lock().await.remove(&run_id);
-        self.pending_cancels.lock().await.remove(&run_id);
-        self.cleanup_run_resources(&run_id, git_helper_dir).await;
-        cleanup_working_copy(&ctx);
+        if let Some(dir) = git_helper_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        save_agent_files(
+            self.services.as_ref(),
+            space_root,
+            working_copy,
+            result.outcome == RunOutcome::Succeeded,
+            result.sandbox_stopped,
+        )
+        .await;
+        let _ = sink
+            .send(RuntimeEvent::RunFinished {
+                outcome: result.outcome,
+                error: result.error,
+            })
+            .await;
     }
 
     async fn cancel(&self, run_id: &str) {
