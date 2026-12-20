@@ -22,9 +22,7 @@ export function useThreadSync(
         const snapshot = await getThreadSnapshot(space, thread)
         if (mine === run) dispatch({ type: 'snapshot.loaded', snapshot })
       } catch (err) {
-        if (mine !== run) return
-        dispatch({ type: 'connection.status', status: 'error' })
-        dispatch({ type: 'error.set', error: mapUnknownError(err) })
+        if (mine === run) dispatch({ type: 'snapshot.failed', error: mapUnknownError(err) })
       }
     }
 

@@ -33,6 +33,7 @@ export interface ThreadState {
 export type ThreadAction =
   | { type: 'loading' }
   | { type: 'snapshot.loaded'; snapshot: ThreadSnapshot }
+  | { type: 'snapshot.failed'; error: MappedApiError }
   | { type: 'event.received'; event: EventEnvelope }
   | { type: 'draft.changed'; draft: string }
   | { type: 'connection.status'; status: ConnectionStatus }
@@ -96,6 +97,12 @@ export function threadReducer(
         error: null,
       }
       return (state.held ?? []).reduce(applyThreadEvent, loaded)
+    }
+
+    // Events then apply to what the chat shows, as they arrive.
+    case 'snapshot.failed': {
+      const failed: ThreadState = { ...state, held: null, status: 'error', error: action.error }
+      return (state.held ?? []).reduce(applyThreadEvent, failed)
     }
 
     case 'event.received':

@@ -7,6 +7,7 @@ import {
   type ThreadState,
 } from './reducer'
 import type { EventEnvelope, ThreadSnapshot } from './types'
+import { mapUnknownError } from './errors'
 
 function makeSnapshot(cursor = 42): ThreadSnapshot {
   return {
@@ -141,6 +142,29 @@ describe('threadReducer', () => {
 
     state = applyThreadEvent(state, delta(53, '!'))
     expect(state.messages[1].text).toBe('World and more!')
+  })
+
+  it('applies events as they arrive when a snapshot fails to load', () => {
+    const delta = (cursor: number, text: string): EventEnvelope => ({
+      v: 1,
+      space_id: 'space_demo',
+      cursor,
+      thread_id: 'thread_demo_main',
+      run_id: 'run_01',
+      kind: 'message.delta',
+      data: { message_id: 'msg_02', text },
+    })
+    let state = threadReducer(loadedState(42), { type: 'loading' })
+    state = applyThreadEvent(state, delta(43, ' and'))
+    const error = mapUnknownError(new Error('Down'))
+    state = threadReducer(state, { type: 'snapshot.failed', error })
+    expect(state.status).toBe('error')
+    expect(state.error).toEqual(error)
+    expect(state.messages[1].text).toBe('World and')
+
+    state = applyThreadEvent(state, delta(44, ' more'))
+    expect(state.held).toBeNull()
+    expect(state.messages[1].text).toBe('World and more')
   })
 
   it('applies a full streaming turn lifecycle sequentially without duplicating messages', () => {
