@@ -322,6 +322,7 @@
 }
 .pv-content .pv-content-markdown {
   max-width: 800px;
+  overflow-x: auto;
   margin-inline: auto;
   padding: 29px clamp(16px, 5cqw, 42px) 44px;
   font-size: 14px;

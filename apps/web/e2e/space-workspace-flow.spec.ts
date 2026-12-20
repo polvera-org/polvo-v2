@@ -97,5 +97,16 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await expect(wikiSearch).toBeVisible()
     await wikiSearch.fill('PhraseMarker7731')
     await expect(page.getByTestId('wiki-search-box')).toContainText('Decisions')
+
+    // A note keeps an 800px reading column in the middle of a wide pane
+    await page.getByTestId('wiki-search-box').getByRole('button', { name: /Decisions/ }).click()
+    const note = page.getByRole('article').filter({ hasText: 'PhraseMarker7731' })
+    await expect(note).toHaveCSS('width', '800px')
+    const margins = await note.evaluate((el) => {
+      const { marginLeft, marginRight } = getComputedStyle(el)
+      return [parseFloat(marginLeft), parseFloat(marginRight)]
+    })
+    expect(margins[0]).toBeGreaterThan(0)
+    expect(margins[1]).toBe(margins[0])
   })
 })
