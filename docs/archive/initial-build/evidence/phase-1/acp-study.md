@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 1 — `polvo-bot` ACP Study & Boundary Documentation
 
 > **Status:** Read-only source study complete (no code changes, no live probes run).

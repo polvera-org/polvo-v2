@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../../README.md).
+
 # Phase 1 Wave 4 — Boundary Probes
 
 **Base revision:** `e43efa6` on `main` (Sandcrab pinned at `d616b4c06034d88e441772438627055faa7573aa`)

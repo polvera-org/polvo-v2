@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 2 Gate Record
 
 **Date:** 2026-12-19  

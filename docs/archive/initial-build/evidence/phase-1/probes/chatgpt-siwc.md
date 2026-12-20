@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../../README.md).
+
 # ChatGPT (`siwc`) Live Rust Probe Report
 
 **Status:** **PARTIAL / AUTH & STREAMING CONFIRMED** (live OAuth login, token retrieval, `OpenAiResponses` streaming call succeeded; completion blocked by account usage limit `subscription_sharing_usage_limit_exceeded`).  

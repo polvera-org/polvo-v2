@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 1 · Prove the foundation
 
 [Plan and decisions](initial-plan.md) · Next: [Spaces](initial-plan-phase-2.md)

@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 5 · Memory and inline self-improvement
 
 [Plan and decisions](initial-plan.md) · Previous: [Crab](initial-plan-phase-4.md) · Next: [Delegation](initial-plan-phase-6.md)

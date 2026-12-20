@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 6 · Polvo builds the team and runs live plans
 
 [Plan](initial-plan.md) · Previous: [Proposals](initial-plan-phase-5.md) · Next: [Vendor harnesses](initial-plan-phase-7.md)

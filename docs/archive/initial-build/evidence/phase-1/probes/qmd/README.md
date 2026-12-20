@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../../../README.md).
+
 # Phase 1 Probe: `qmd` Guest Image (`polvo-probe/qmd:test`)
 
 **Date:** 2026-12-19  
@@ -8,7 +10,7 @@
 
 ## Build Approach
 
-See [Dockerfile](file:///Users/nicolas/workspace/code/polvera-org/polvo-v2/docs/evidence/phase-1/probes/qmd/Dockerfile).
+See [Dockerfile](file:///Users/nicolas/workspace/code/polvera-org/polvo-v2/docs/archive/initial-build/evidence/phase-1/probes/qmd/Dockerfile).
 
 - Uses a multi-stage build with `node:22-bookworm-slim` as `qmd-builder`.
 - First attempt directly inside `sandcrab/base:0.1.0-arm64` (without build tools) failed during `npm install -g @tobilu/qmd@2.9.0` because `tree-sitter-javascript` invokes `node-gyp-build` and requires Python:

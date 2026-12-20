@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../../README.md).
+
 # Antigravity (`agy acp`) Guest Probe Report
 
 **Status:** **PASS** (live, inside disposable Docker guest container; runtime install only — nothing baked into base image).  

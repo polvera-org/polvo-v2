@@ -8,10 +8,4 @@ Start here for current development work:
 - [Sandcrab dependency pin and optional sibling override](dev/sandcrab-override.md)
 - [Codebase quality improvements (architecture, naming, testing plan)](plans/codebase-quality-improvements.md)
 
-Product intent and the original phase contracts remain in:
-
-- [Brief](../BRIEF.md)
-- [Initial plan](plans/initial-plan.md)
-- [Wiki contract](plans/initial-plan-wiki.md)
-
-Phase evidence lives under [evidence/](evidence/). Those notes record what was proved at the time; they are not the current runbook.
+Product intent is in the [brief](../BRIEF.md). The plans, handoff and evidence from the first build are kept in [archive/initial-build/](archive/initial-build/). They are history, not the runbook.

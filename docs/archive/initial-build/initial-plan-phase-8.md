@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 8 · Overview and initial release
 
 [Plan and decisions](initial-plan.md) · Previous: [Vendor harnesses](initial-plan-phase-7.md)

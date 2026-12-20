@@ -1,6 +1,8 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # Polvo v2 · Initial plan
 
-**Implementation starts here.** Read the [orchestrator handoff](implementation-handoff.md) before splitting work. The [brief](../../BRIEF.md) explains intent; the confirmed decisions here and specific phase contracts incorporate later decisions. `apps/web` is the working UX baseline, **not** evidence of production integration. Check off phase tasks only with the evidence in their acceptance gates. Technical defaults are proposals unless explicitly confirmed.
+**Implementation starts here.** Read the [orchestrator handoff](implementation-handoff.md) before splitting work. The [brief](../../../BRIEF.md) explains intent; the confirmed decisions here and specific phase contracts incorporate later decisions. `apps/web` is the working UX baseline, **not** evidence of production integration. Check off phase tasks only with the evidence in their acceptance gates. Technical defaults are proposals unless explicitly confirmed.
 
 ## The experience we are building
 
@@ -45,7 +47,7 @@ The design test: **Can I ignore the machinery while work is going well, and see 
 
 ## Remaining decisions and working defaults
 
-- **Licensing:** `polvo-bot/apps/web/package.json` declares AGPL-3.0-only. The prototype already contains adapted assets and character code (see [provenance](../../README.md)). Confirm v2 licensing, retention/replacement and distribution rights; separately verify vendor redistribution.
+- **Licensing:** `polvo-bot/apps/web/package.json` declares AGPL-3.0-only. The prototype already contains adapted assets and character code (see [provenance](../../../README.md)). Confirm v2 licensing, retention/replacement and distribution rights; separately verify vendor redistribution.
 - **Sync cadence:** automatic local commits are settled. Proposed: agent-directed pushes and explicit sync, not automatic publication of every checkpoint.
 - **Subscription attribution:** use the prototype’s single billing space per account as the working default. Confirm before release whether to support splitting a fee.
 - **New agents:** proposed autonomous creation using inherited defaults within Polvo’s available grants; changes to an existing identity remain proposals. Confirm whether created specialists persist by default.

@@ -1,11 +1,13 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # Implementing Polvo v2
 
-**Ready to start phase 1, not cleared for unattended release.** The runnable product today is a browser simulation. There is no Rust service or checked-in browser regression suite. Build one real chat path before extending the rest of the app. A green frontend build is not a sandbox test.
+**Written before the Rust service existed.** At that time the runnable product was a browser simulation, with no Rust service and no browser regression suite.
 
 ## Reading order and boundaries
 
-1. Read the [hub](initial-plan.md) for product decisions, scope and phase dependencies. The [brief](../../BRIEF.md) is historical intent. Read the active phase and its acceptance gate, not all eight phases for every task.
-2. Run the [prototype](../../README.md). Preserve v2 gestures, layout and visible outcomes unless a confirmed decision supersedes them. A missing screen is not a cancellation of a planned feature: e.g. History, backlinks, proposal cards, run controls and first-use recovery still need implementation. Never infer security, persistence or scheduling policy from the demo.
+1. Read the [hub](initial-plan.md) for product decisions, scope and phase dependencies. The [brief](../../../BRIEF.md) is historical intent. Read the active phase and its acceptance gate, not all eight phases for every task.
+2. Run the [prototype](../../../README.md). Preserve v2 gestures, layout and visible outcomes unless a confirmed decision supersedes them. A missing screen is not a cancellation of a planned feature: e.g. History, backlinks, proposal cards, run controls and first-use recovery still need implementation. Never infer security, persistence or scheduling policy from the demo.
 3. Verify APIs against the exact Sandcrab revision under test. Keep the dependency pin and any overrides separate. Study `../polvo-bot` for specific behavioral questions only; [ACP study](initial-plan-phase-7.md#70-required-study-before-probes-and-implementation) is mandatory before vendor probes. Neither sibling is an edit target. If a reference is missing, report the affected check, not a fabricated result.
 4. The contracts below are **working implementation defaults**, not existing APIs. The orchestrator records changes and updates affected tests and phases together. Escalate conflicts in product intent, permissions or data ownership rather than silently choosing a default.
 

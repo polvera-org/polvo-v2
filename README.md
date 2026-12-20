@@ -47,14 +47,14 @@ The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persis
 - **Dev pair:** `npm run dev:all` starts `polvo serve --dev` on `http://127.0.0.1:4141` alongside the Vite dev server on `http://localhost:3000` (with `/api` proxied). Pass extra server flags after `--`, e.g. `npm run dev:all -- --dev-space demo --project /path/to/proj --readonly /path/to/ro`. Repeat `--dev-space`, `--project`, and `--readonly` (matched by index) to register a second dev space for isolation tests.
 - **Production build:** `npm run build && cargo build --release -p polvo && ./target/release/polvo` builds and embeds `apps/web/dist` directly into the `polvo` binary (no production Node service).
 - **Release package:** `./scripts/package.sh` writes a host tarball under `dist/release/`. CI builds Linux x86_64 and macOS Apple Silicon artifacts; see [docs/release.md](docs/release.md).
-- **Verification:** `./scripts/check.sh` runs the fixture gate (`npm ci`, `npm run build`, `cargo fmt`, `cargo clippy`, `cargo test -p polvo`, `npm run test:unit`, `npm run test:e2e`, plus absence checks for `polvo-bot`, `host-sandbox`, and `sandcrab-guest`).
+- **Verification:** `./scripts/check.sh` runs the checks (`npm ci`, `npm run build`, `cargo fmt`, `cargo clippy`, `cargo test -p polvo`, `npm run test:unit`, `npm run test:e2e`, plus absence checks for `polvo-bot`, `host-sandbox`, and `sandcrab-guest`).
 - **Optional sibling override:** See [docs/dev/sandcrab-override.md](docs/dev/sandcrab-override.md).
 
 ## Implementation handoff
 
-Start with the [install guide](docs/install.md) or [local runbook](docs/dev/local.md), then the [product decisions and phase map](docs/plans/initial-plan.md) and [orchestrator handoff](docs/plans/implementation-handoff.md). Phase plans and evidence stay in `docs/` as history. Sandcrab is the pinned Rust dependency; `polvo-bot` is for study only. Vendor ACP adapters are wired, and real Claude or Antigravity turns still need the pinned guest binaries installed.
+Start with the [install guide](docs/install.md) or [local runbook](docs/dev/local.md), then the [docs index](docs/README.md). The plans and evidence from the first build are in [docs/archive/initial-build](docs/archive/initial-build/) as history. Sandcrab is the pinned Rust dependency; `polvo-bot` is for study only. Vendor ACP adapters are wired, and real Claude or Antigravity turns still need the pinned guest binaries installed.
 
 ## Prototype provenance
 The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.
 
-The repository still has no root `LICENSE` file. Confirm v2 licensing, retention of AGPL-adapted assets, and vendor redistribution terms before public distribution. See [docs/evidence/phase-1/rights.md](docs/evidence/phase-1/rights.md).
+The repository still has no root `LICENSE` file. Confirm v2 licensing, retention of AGPL-adapted assets, and vendor redistribution terms before public distribution. See [docs/archive/initial-build/evidence/phase-1/rights.md](docs/archive/initial-build/evidence/phase-1/rights.md).

@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 1 Rights & Licensing Inventory
 
 **Date:** 2026-12-19  

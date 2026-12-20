@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 1 Gate Record
 
 Each check records the revision, host, dependency versions, exact command, expected vs observed result, and classification: **fixture**, **live**, **blocked**, or **not run**.

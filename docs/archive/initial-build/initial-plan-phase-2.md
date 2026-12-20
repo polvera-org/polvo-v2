@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 2 · Spaces, projects and invisible versioning
 
 [Plan](initial-plan.md) · Previous: [Foundation](initial-plan-phase-1.md) · Next: [Web](initial-plan-phase-3.md) · Companion: [Wiki](initial-plan-wiki.md)

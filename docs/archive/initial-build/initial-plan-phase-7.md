@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 7 · Claude Code and Antigravity via ACP
 
 [Plan and decisions](initial-plan.md) · Previous: [Delegation](initial-plan-phase-6.md) · Next: [Overview](initial-plan-phase-8.md)

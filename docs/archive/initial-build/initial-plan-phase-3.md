@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 3 · Reuse the workspace, not the old product
 
 [Plan and decisions](initial-plan.md) · Previous: [Spaces](initial-plan-phase-2.md) · Next: [Crab](initial-plan-phase-4.md)

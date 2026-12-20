@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 8 gate
 
 Verified on this machine against the built web app, `./scripts/check.sh --skip-install`, and a packaged macOS release binary.
@@ -37,4 +39,4 @@ Verified on this machine against the built web app, `./scripts/check.sh --skip-i
 - macOS Apple Silicon
 - Linux x86_64
 
-See [install.md](../../install.md) and [release.md](../../release.md).
+See [install.md](../../../../install.md) and [release.md](../../../../release.md).

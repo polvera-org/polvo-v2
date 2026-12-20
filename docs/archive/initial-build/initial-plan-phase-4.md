@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # 4 · Daily-use Crab
 
 [Plan and decisions](initial-plan.md) · Previous: [Web](initial-plan-phase-3.md) · Next: [Proposals](initial-plan-phase-5.md)

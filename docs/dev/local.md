@@ -1,6 +1,6 @@
 # Local development and testing
 
-This is the current developer guide for running Polvo v2 on one machine. Phase plans and probe reports under `docs/plans/` and `docs/evidence/` stay as history.
+This is the current developer guide for running Polvo v2 on one machine. The build plans and probe reports under `docs/archive/` are history.
 
 ## What you can run
 

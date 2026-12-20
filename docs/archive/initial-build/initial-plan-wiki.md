@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../README.md).
+
 # Shared wiki · Cross-phase acceptance contract
 
 [Plan](initial-plan.md) · [Foundation](initial-plan-phase-1.md) → [Storage](initial-plan-phase-2.md) → [Web](initial-plan-phase-3.md) → [Runtime](initial-plan-phase-4.md) → [Release](initial-plan-phase-8.md)

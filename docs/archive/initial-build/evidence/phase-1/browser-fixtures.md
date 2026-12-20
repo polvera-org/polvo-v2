@@ -1,3 +1,5 @@
+> Historical build record, not the runbook. For current docs see [docs/README.md](../../../../README.md).
+
 # Phase 1 / Phase 3 Browser & Unit Test Fixtures
 
 Repeatable verification suites for the Polvo v2 web client and its backend integration, grounded in the current repo (`package.json`, `playwright.config.ts`, `scripts/check.sh`).
