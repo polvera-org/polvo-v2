@@ -6,6 +6,7 @@ Start here for current development work:
 - [Release packaging and CI](release.md)
 - [Local development and testing](dev/local.md)
 - [Sandcrab dependency pin and optional sibling override](dev/sandcrab-override.md)
+- [Codebase quality improvements (architecture, naming, testing plan)](plans/codebase-quality-improvements.md)
 
 Product intent and the original phase contracts remain in:
 
