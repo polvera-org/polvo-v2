@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "session": {
+    "id": "oauth_3f2a9c1b7d4e",
+    "provider": "claude",
+    "url": "https://claude.ai/oauth/authorize?code=true&client_id=example",
+    "status": "pending",
+    "needs_code": true,
+    "step": "waiting"
+  }
+}

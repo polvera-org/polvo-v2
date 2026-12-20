@@ -18,6 +18,13 @@ use crate::storage::{SecretStore, Storage};
 
 pub const OAUTH_PROVIDERS: &[&str] = &["chatgpt_siwc", "claude", "antigravity"];
 
+/// How long the install of Claude Code and Antigravity may take, on a slow network too.
+const INSTALL_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// How long a login CLI may take to print its sign-in page.
+const URL_LIMIT: Duration = Duration::from_secs(2 * 60);
+/// How long the owner has to finish signing in on the provider's page.
+pub(crate) const SIGN_IN_LIMIT: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Clone)]
 pub struct OAuthHub {
     inner: Arc<OAuthInner>,
@@ -34,6 +41,7 @@ struct OAuthSession {
     billing_space_id: Option<SpaceId>,
     monthly_fee_cents: i64,
     secret_path: PathBuf,
+    /// Set when the sign-in page exists.
     started_at: std::time::SystemTime,
     ready_at_start: bool,
     cli: Option<cli::CliLogin>,
@@ -48,8 +56,21 @@ pub struct OAuthSessionView {
     pub url: Option<String>,
     pub status: String,
     pub needs_code: bool,
+    pub step: OAuthStep,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// What a sign-in is doing. The last step stays when it ends.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthStep {
+    /// Installing Claude Code and Antigravity, the first time only.
+    Installing,
+    /// Getting the provider's sign-in page.
+    Starting,
+    /// The page is in `url`; the owner signs in there.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,31 +106,82 @@ impl OAuthHub {
             bail!("alias is required");
         }
         let id = format!("oauth_{}", &Uuid::new_v4().simple().to_string()[..12]);
-        let begun = self.begin(&req.provider).await?;
+        let installs =
+            req.provider != "chatgpt_siwc" && !crate::vendor::payload_ready(&self.inner.data_dir);
         let view = OAuthSessionView {
             id: id.clone(),
             provider: req.provider.clone(),
-            url: Some(begun.url),
+            url: None,
             status: "pending".to_string(),
-            needs_code: begun.needs_code,
+            needs_code: true,
+            step: if installs {
+                OAuthStep::Installing
+            } else {
+                OAuthStep::Starting
+            },
             error: None,
         };
-        let started_at = std::time::SystemTime::now();
-        let ready_at_start = login_ready(&req.provider, &begun.secret_path, started_at).await;
         let session = Arc::new(Mutex::new(OAuthSession {
             view: view.clone(),
             alias: req.alias.trim().to_string(),
             billing_space_id: req.billing_space_id,
             monthly_fee_cents: req.monthly_fee_cents,
-            secret_path: begun.secret_path,
-            started_at,
-            ready_at_start,
-            cli: begun.cli,
-            callback: begun.callback,
+            secret_path: self.secret_path(&req.provider),
+            started_at: std::time::SystemTime::now(),
+            ready_at_start: false,
+            cli: None,
+            callback: None,
         }));
         self.inner.sessions.lock().await.insert(id, session.clone());
-        self.spawn_watch(session, storage, secrets);
+        let hub = self.clone();
+        tokio::spawn(async move {
+            if let Err(err) = hub.run(&session, &storage, &secrets).await {
+                let mut guard = session.lock().await;
+                if guard.view.status == "pending" {
+                    guard.view.status = "failed".to_string();
+                    let message = err.to_string();
+                    guard.view.error = Some(if message.trim().is_empty() {
+                        "Sign-in did not finish".to_string()
+                    } else {
+                        message
+                    });
+                }
+            }
+        });
         Ok(view)
+    }
+
+    /// Gets the sign-in page, then waits for the owner to sign in.
+    async fn run(
+        &self,
+        session: &Arc<Mutex<OAuthSession>>,
+        storage: &Storage,
+        secrets: &SecretStore,
+    ) -> Result<()> {
+        let provider = session.lock().await.view.provider.clone();
+        let begun = self.begin(&provider, session).await?;
+        let started_at = std::time::SystemTime::now();
+        let ready_at_start = login_ready(&provider, &begun.secret_path, started_at).await;
+        {
+            let mut guard = session.lock().await;
+            guard.view.url = Some(begun.url);
+            guard.view.step = OAuthStep::Waiting;
+            guard.started_at = started_at;
+            guard.ready_at_start = ready_at_start;
+            guard.cli = begun.cli;
+            guard.callback = begun.callback;
+        }
+        watch_until_done(session, storage, secrets).await
+    }
+
+    fn secret_path(&self, provider: &str) -> PathBuf {
+        let dir = self.inner.data_dir.join("oauth");
+        match provider {
+            "chatgpt_siwc" => dir
+                .join("chatgpt")
+                .join(sandcrab_agent::llm::siwc::FILE_NAME),
+            other => dir.join(other),
+        }
     }
 
     pub async fn status(&self, id: &str) -> Option<OAuthSessionView> {
@@ -145,63 +217,57 @@ impl OAuthHub {
         Ok(guard.view.clone())
     }
 
-    async fn begin(&self, provider: &str) -> Result<BegunLogin> {
+    async fn begin(
+        &self,
+        provider: &str,
+        session: &Arc<Mutex<OAuthSession>>,
+    ) -> Result<BegunLogin> {
+        let secret_path = self.secret_path(provider);
         match provider {
             "chatgpt_siwc" => {
-                let dir = self.inner.data_dir.join("oauth").join("chatgpt");
-                let (url, callback) = chatgpt::start(&dir).await?;
+                let dir = secret_path.parent().context("no ChatGPT folder")?;
+                let (url, callback) = chatgpt::start(dir).await?;
                 Ok(BegunLogin {
                     url,
-                    // Only when the browser cannot reach this machine's loopback.
-                    needs_code: true,
-                    secret_path: dir.join(sandcrab_agent::llm::siwc::FILE_NAME),
+                    secret_path,
                     cli: None,
                     callback: Some(callback),
                 })
             }
-            "claude" | "antigravity" => self.begin_guest_cli(provider).await,
+            "claude" | "antigravity" => {
+                let data_dir = &self.inner.data_dir;
+                if !crate::vendor::payload_ready(data_dir) {
+                    tokio::time::timeout(
+                        INSTALL_LIMIT,
+                        crate::vendor::ensure_guest_payloads(data_dir),
+                    )
+                    .await
+                    .map_err(|_| {
+                        anyhow::anyhow!(
+                            "installing Claude Code and Antigravity took more than 10 minutes; check the network and start again"
+                        )
+                    })??;
+                    session.lock().await.view.step = OAuthStep::Starting;
+                }
+                std::fs::create_dir_all(&secret_path)?;
+                let (bin, args) = guest::docker_login_argv(data_dir, provider)?;
+                let login = cli::spawn_login_owned(&bin, &args, &[]).await?;
+                let url = cli::wait_for_url(&login.output, URL_LIMIT).await?;
+                sandcrab_agent::llm::siwc::open_browser(&url);
+                Ok(BegunLogin {
+                    url,
+                    secret_path,
+                    cli: Some(login),
+                    callback: None,
+                })
+            }
             other => bail!("unsupported oauth provider '{other}'"),
         }
-    }
-
-    async fn begin_guest_cli(&self, provider: &str) -> Result<BegunLogin> {
-        crate::vendor::ensure_guest_payloads(&self.inner.data_dir).await?;
-        let secret_path = self.inner.data_dir.join("oauth").join(provider);
-        std::fs::create_dir_all(&secret_path)?;
-        let (bin, args) = guest::docker_login_argv(&self.inner.data_dir, provider)?;
-        let login = cli::spawn_login_owned(&bin, &args, &[]).await?;
-        let url = cli::wait_for_url(&login.output, Duration::from_secs(45)).await?;
-        sandcrab_agent::llm::siwc::open_browser(&url);
-        Ok(BegunLogin {
-            url,
-            needs_code: true,
-            secret_path,
-            cli: Some(login),
-            callback: None,
-        })
-    }
-
-    fn spawn_watch(
-        &self,
-        session: Arc<Mutex<OAuthSession>>,
-        storage: Storage,
-        secrets: SecretStore,
-    ) {
-        tokio::spawn(async move {
-            if let Err(err) = watch_until_done(&session, &storage, &secrets).await {
-                let mut guard = session.lock().await;
-                if guard.view.status == "pending" {
-                    guard.view.status = "failed".to_string();
-                    guard.view.error = Some(err.to_string());
-                }
-            }
-        });
     }
 }
 
 struct BegunLogin {
     url: String,
-    needs_code: bool,
     secret_path: PathBuf,
     cli: Option<cli::CliLogin>,
     callback: Option<String>,
@@ -212,7 +278,7 @@ async fn watch_until_done(
     storage: &Storage,
     secrets: &SecretStore,
 ) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5 * 60);
+    let deadline = tokio::time::Instant::now() + SIGN_IN_LIMIT;
     loop {
         if tokio::time::Instant::now() > deadline {
             bail!("sign-in timed out");
