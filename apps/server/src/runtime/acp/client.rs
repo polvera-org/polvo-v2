@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sandcrab_agent::engine::TurnOutcome;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
@@ -11,8 +11,7 @@ use tracing::warn;
 
 use super::protocol::{
     RpcMessage, answer, initialize_params, notification, request, session_cancel_params,
-    session_load_params, session_new_params, session_prompt_params, session_set_mode_params,
-    session_set_model_params,
+    session_params, session_prompt_params, session_set_mode_params, session_set_model_params,
 };
 use super::updates::{Updates, report_usage};
 use crate::runtime::RuntimeEvent;
@@ -118,14 +117,15 @@ async fn open_session<'a, W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     agent: &mut Connection<W, R>,
     turn: &AcpTurn<'a>,
 ) -> Result<(String, &'a str)> {
+    let params = session_params(turn.cwd, turn.system_prompt, turn.mcp_servers);
     if let Some(id) = turn.resume_session.filter(|id| !id.trim().is_empty()) {
-        let params = session_load_params(id, turn.cwd, turn.system_prompt, turn.mcp_servers);
-        match agent.call("session/load", params).await {
+        let mut load = params.clone();
+        load["sessionId"] = json!(id);
+        match agent.call("session/load", load).await {
             Ok(_) => return Ok((id.to_string(), turn.text)),
             Err(error) => warn!(%error, "the agent lost its session and gets the history instead"),
         }
     }
-    let params = session_new_params(turn.cwd, turn.system_prompt, turn.mcp_servers);
     let created = agent.call("session/new", params).await?;
     let id = created["sessionId"]
         .as_str()

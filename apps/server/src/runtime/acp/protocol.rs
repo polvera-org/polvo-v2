@@ -51,14 +51,17 @@ pub fn initialize_params() -> Value {
     })
 }
 
-pub fn session_new_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
+/// For `session/new`, and with a `sessionId` for `session/load`. Claude Code reads `systemPrompt`,
+/// Antigravity reads `_meta`.
+pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
     json!({
         "cwd": cwd,
         "mcpServers": mcp_servers,
         "systemPrompt": {
             "mode": "append",
             "content": [{ "type": "text", "text": system_prompt }]
-        }
+        },
+        "_meta": { "antigravity": { "systemPrompt": { "append": system_prompt } } }
     })
 }
 
@@ -66,23 +69,6 @@ pub fn session_prompt_params(session_id: &str, text: &str) -> Value {
     json!({
         "sessionId": session_id,
         "prompt": [{ "type": "text", "text": text }]
-    })
-}
-
-pub fn session_load_params(
-    session_id: &str,
-    cwd: &str,
-    system_prompt: &str,
-    mcp_servers: &Value,
-) -> Value {
-    json!({
-        "sessionId": session_id,
-        "cwd": cwd,
-        "mcpServers": mcp_servers,
-        "systemPrompt": {
-            "mode": "append",
-            "content": [{ "type": "text", "text": system_prompt }]
-        }
     })
 }
 

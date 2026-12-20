@@ -69,6 +69,9 @@ for line in lines:
     msg = json.loads(line)
     method, params = msg["method"], msg["params"]
     result = {}
+    if method in ("session/new", "session/load"):
+        prompt = params["systemPrompt"]["content"][0]["text"]
+        assert prompt and params["_meta"]["antigravity"]["systemPrompt"] == {"append": prompt}, params
     if method == "initialize":
         result = {"protocolVersion": 1, "agentCapabilities": {}}
     elif method == "session/new":
