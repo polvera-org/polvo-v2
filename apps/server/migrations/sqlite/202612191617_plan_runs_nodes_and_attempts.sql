@@ -1,4 +1,4 @@
--- 0005_phase6_plans.sql: Durable plan runs, node attempts, and parent notifications.
+-- Durable plan runs, node attempts, and parent notifications.
 
 CREATE TABLE IF NOT EXISTS plan_runs (
     id TEXT PRIMARY KEY,

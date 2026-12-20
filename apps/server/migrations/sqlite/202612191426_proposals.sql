@@ -1,4 +1,4 @@
--- 0004_phase5_proposals.sql: Identity/config proposals persisted outside Git.
+-- Identity/config proposals persisted outside Git.
 
 CREATE TABLE IF NOT EXISTS proposals (
     id TEXT PRIMARY KEY,

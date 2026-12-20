@@ -1,4 +1,4 @@
--- 0006_phase6_schedule.sql: Multiple attempts per node and fair claim metadata.
+-- Multiple attempts per node and fair claim metadata.
 
 CREATE TABLE plan_attempts_v6 (
     id TEXT PRIMARY KEY,

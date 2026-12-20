@@ -1,4 +1,4 @@
--- 0009_phase6_resume.sql: Track once-only parent resumes after child results.
+-- Track once-only parent resumes after child results.
 
 ALTER TABLE plan_notifications ADD COLUMN resumed_at TEXT;
 

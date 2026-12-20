@@ -1,4 +1,4 @@
--- 0001_init.sql: Polvo v2 Phase 1 schema
+-- Spaces, agents, conversations, runs and the event log.
 
 CREATE TABLE IF NOT EXISTS spaces (
     id TEXT PRIMARY KEY,

@@ -1,4 +1,4 @@
--- 0011_merge_duplicate_agent_rows.sql: One row per agent per space.
+-- One row per agent per space.
 --
 -- Older builds could store one agent twice in the same space: once as `<agent>`
 -- and once as `<space_id>:<agent>`. Keep the plain row, move every reference to

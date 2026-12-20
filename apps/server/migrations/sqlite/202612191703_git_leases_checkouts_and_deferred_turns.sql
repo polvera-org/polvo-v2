@@ -1,4 +1,4 @@
--- 0008_phase6_git.sql: Durable Git writer leases, isolated checkouts, and deferred turns.
+-- Durable Git writer leases, isolated checkouts, and deferred turns.
 
 CREATE TABLE IF NOT EXISTS git_leases (
     id TEXT PRIMARY KEY,

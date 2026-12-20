@@ -1,4 +1,4 @@
--- 0002_phase2_spaces.sql: Polvo v2 Phase 2 spaces, local project bindings, wiki graph & checkpoints
+-- Space registry, local project bindings, wiki graph and checkpoints.
 
 ALTER TABLE spaces ADD COLUMN root_path TEXT NOT NULL DEFAULT '';
 ALTER TABLE spaces ADD COLUMN portable_id TEXT NOT NULL DEFAULT '';

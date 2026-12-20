@@ -1,4 +1,4 @@
--- 0007_phase6_revise.sql: Durable live graph revision log and operation ids.
+-- Durable live graph revision log and operation ids.
 
 CREATE TABLE IF NOT EXISTS plan_revisions (
     id TEXT PRIMARY KEY,

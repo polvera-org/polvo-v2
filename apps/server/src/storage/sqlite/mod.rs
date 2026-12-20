@@ -27,18 +27,29 @@ use crate::types::{
     API_VERSION, AgentInfo, EventEnvelope, RunOutcome, SpaceInfo, SpaceRecord, ThreadInfo,
 };
 
-const MIGRATION_0001: &str = include_str!("../../../migrations/sqlite/0001_init.sql");
-const MIGRATION_0002: &str = include_str!("../../../migrations/sqlite/0002_phase2_spaces.sql");
-const MIGRATION_0003: &str = include_str!("../../../migrations/sqlite/0003_phase4_runtime.sql");
-const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/0004_phase5_proposals.sql");
-const MIGRATION_0005: &str = include_str!("../../../migrations/sqlite/0005_phase6_plans.sql");
-const MIGRATION_0006: &str = include_str!("../../../migrations/sqlite/0006_phase6_schedule.sql");
-const MIGRATION_0007: &str = include_str!("../../../migrations/sqlite/0007_phase6_revise.sql");
-const MIGRATION_0008: &str = include_str!("../../../migrations/sqlite/0008_phase6_git.sql");
-const MIGRATION_0009: &str = include_str!("../../../migrations/sqlite/0009_phase6_resume.sql");
-const MIGRATION_0010: &str = include_str!("../../../migrations/sqlite/0010_phase5_notices.sql");
+const MIGRATION_0001: &str =
+    include_str!("../../../migrations/sqlite/202612191209_conversations_runs_and_event_log.sql");
+const MIGRATION_0002: &str =
+    include_str!("../../../migrations/sqlite/202612191313_space_registry_and_project_bindings.sql");
+const MIGRATION_0003: &str =
+    include_str!("../../../migrations/sqlite/202612191339_credentials_and_usage_records.sql");
+const MIGRATION_0004: &str = include_str!("../../../migrations/sqlite/202612191426_proposals.sql");
+const MIGRATION_0005: &str =
+    include_str!("../../../migrations/sqlite/202612191617_plan_runs_nodes_and_attempts.sql");
+const MIGRATION_0006: &str = include_str!(
+    "../../../migrations/sqlite/202612191639_plan_multi_attempt_and_fair_claiming.sql"
+);
+const MIGRATION_0007: &str =
+    include_str!("../../../migrations/sqlite/202612191651_plan_revisions.sql");
+const MIGRATION_0008: &str = include_str!(
+    "../../../migrations/sqlite/202612191703_git_leases_checkouts_and_deferred_turns.sql"
+);
+const MIGRATION_0009: &str =
+    include_str!("../../../migrations/sqlite/202612191706_plan_notification_resume_tracking.sql");
+const MIGRATION_0010: &str =
+    include_str!("../../../migrations/sqlite/202612191754_proposal_notices.sql");
 const MIGRATION_0011: &str =
-    include_str!("../../../migrations/sqlite/0011_merge_duplicate_agent_rows.sql");
+    include_str!("../../../migrations/sqlite/202612201355_merge_duplicate_agent_rows.sql");
 
 impl From<rusqlite::Error> for StorageError {
     fn from(value: rusqlite::Error) -> Self {
@@ -85,8 +96,9 @@ impl SqliteStore {
 
         if user_version < 1 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0001)
-                .context("failed to apply migration 0001_init.sql")?;
+            tx.execute_batch(MIGRATION_0001).context(
+                "failed to apply migration 202612191209_conversations_runs_and_event_log.sql",
+            )?;
             tx.pragma_update(None, "user_version", 1)
                 .context("failed to update PRAGMA user_version")?;
             tx.commit()?;
@@ -94,8 +106,9 @@ impl SqliteStore {
 
         if user_version < 2 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0002)
-                .context("failed to apply migration 0002_phase2_spaces.sql")?;
+            tx.execute_batch(MIGRATION_0002).context(
+                "failed to apply migration 202612191313_space_registry_and_project_bindings.sql",
+            )?;
             tx.pragma_update(None, "user_version", 2)
                 .context("failed to update PRAGMA user_version to 2")?;
             tx.commit()?;
@@ -103,8 +116,9 @@ impl SqliteStore {
 
         if user_version < 3 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0003)
-                .context("failed to apply migration 0003_phase4_runtime.sql")?;
+            tx.execute_batch(MIGRATION_0003).context(
+                "failed to apply migration 202612191339_credentials_and_usage_records.sql",
+            )?;
             tx.pragma_update(None, "user_version", 3)
                 .context("failed to update PRAGMA user_version to 3")?;
             tx.commit()?;
@@ -113,7 +127,7 @@ impl SqliteStore {
         if user_version < 4 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATION_0004)
-                .context("failed to apply migration 0004_phase5_proposals.sql")?;
+                .context("failed to apply migration 202612191426_proposals.sql")?;
             tx.pragma_update(None, "user_version", 4)
                 .context("failed to update PRAGMA user_version to 4")?;
             tx.commit()?;
@@ -121,8 +135,9 @@ impl SqliteStore {
 
         if user_version < 5 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0005)
-                .context("failed to apply migration 0005_phase6_plans.sql")?;
+            tx.execute_batch(MIGRATION_0005).context(
+                "failed to apply migration 202612191617_plan_runs_nodes_and_attempts.sql",
+            )?;
             tx.pragma_update(None, "user_version", 5)
                 .context("failed to update PRAGMA user_version to 5")?;
             tx.commit()?;
@@ -130,8 +145,9 @@ impl SqliteStore {
 
         if user_version < 6 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0006)
-                .context("failed to apply migration 0006_phase6_schedule.sql")?;
+            tx.execute_batch(MIGRATION_0006).context(
+                "failed to apply migration 202612191639_plan_multi_attempt_and_fair_claiming.sql",
+            )?;
             tx.pragma_update(None, "user_version", 6)
                 .context("failed to update PRAGMA user_version to 6")?;
             tx.commit()?;
@@ -140,7 +156,7 @@ impl SqliteStore {
         if user_version < 7 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATION_0007)
-                .context("failed to apply migration 0007_phase6_revise.sql")?;
+                .context("failed to apply migration 202612191651_plan_revisions.sql")?;
             tx.pragma_update(None, "user_version", 7)
                 .context("failed to update PRAGMA user_version to 7")?;
             tx.commit()?;
@@ -149,7 +165,7 @@ impl SqliteStore {
         if user_version < 8 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATION_0008)
-                .context("failed to apply migration 0008_phase6_git.sql")?;
+                .context("failed to apply migration 202612191703_git_leases_checkouts_and_deferred_turns.sql")?;
             tx.pragma_update(None, "user_version", 8)
                 .context("failed to update PRAGMA user_version to 8")?;
             tx.commit()?;
@@ -157,8 +173,9 @@ impl SqliteStore {
 
         if user_version < 9 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATION_0009)
-                .context("failed to apply migration 0009_phase6_resume.sql")?;
+            tx.execute_batch(MIGRATION_0009).context(
+                "failed to apply migration 202612191706_plan_notification_resume_tracking.sql",
+            )?;
             tx.pragma_update(None, "user_version", 9)
                 .context("failed to update PRAGMA user_version to 9")?;
             tx.commit()?;
@@ -167,7 +184,7 @@ impl SqliteStore {
         if user_version < 10 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATION_0010)
-                .context("failed to apply migration 0010_phase5_notices.sql")?;
+                .context("failed to apply migration 202612191754_proposal_notices.sql")?;
             tx.pragma_update(None, "user_version", 10)
                 .context("failed to update PRAGMA user_version to 10")?;
             tx.commit()?;
@@ -176,7 +193,7 @@ impl SqliteStore {
         if user_version < 11 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATION_0011)
-                .context("failed to apply migration 0011_merge_duplicate_agent_rows.sql")?;
+                .context("failed to apply migration 202612201355_merge_duplicate_agent_rows.sql")?;
             tx.pragma_update(None, "user_version", 11)
                 .context("failed to update PRAGMA user_version to 11")?;
             tx.commit()?;

@@ -1,4 +1,4 @@
--- 0003_phase4_runtime.sql: Encrypted provider accounts, service credentials, space Git auth, and billing-deduped usage records
+-- Encrypted provider accounts, service credentials, space Git auth, and billing-deduped usage records
 
 -- Reusable AI provider accounts on this installation (secrets AES-256-GCM encrypted, never in Git or React).
 CREATE TABLE IF NOT EXISTS provider_accounts (
