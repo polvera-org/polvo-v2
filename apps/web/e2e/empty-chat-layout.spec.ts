@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { signIn, startPolvo, type Polvo } from './polvo'
+import { signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 const SHOT_DIR = process.env.POLVO_E2E_SHOTS
 
@@ -33,8 +33,7 @@ test.describe.serial('Empty chat layout', () => {
     page = await context.newPage()
     await signIn(page, polvo)
     // A space with a folder on disk is what produces the context line.
-    await page.getByRole('textbox', { name: 'Space folder path' }).fill(join(polvo.dataDir, 'space'))
-    await page.getByRole('button', { name: 'Create or open space' }).click()
+    await skipOnboarding(page)
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
   })

@@ -18,6 +18,7 @@ const ERROR_TITLES: Record<string, string> = {
   too_many_attempts: 'Too many tries',
   forbidden_origin: 'Request origin blocked',
   provider_key_missing: 'Provider API key missing',
+  provider_check_failed: 'The model did not answer',
   sandbox_unavailable: 'Sandbox unavailable',
   run_active: 'Run already active',
   request_conflict: 'Duplicate request conflict',

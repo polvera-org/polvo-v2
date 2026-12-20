@@ -79,6 +79,10 @@ export function ChatPane({
         activeRunId={activeRunId ?? null}
         previewPlan={previewPlan}
         scroll={scroll}
+        suggest={(prompt) => {
+          setDraft(prompt)
+          input.current?.focus()
+        }}
       />
       <ChatPaneCompose
         agent={agent}

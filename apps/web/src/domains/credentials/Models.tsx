@@ -27,9 +27,17 @@ export type Account = {
   billingSpace: string
 }
 export type Selection = { account?: string; model: string; useDefault?: boolean }
-export const ModelContext = createContext<{ accounts: Account[]; defaultModel: Selection }>({
+/** `noModel`: nothing can answer yet, so the chat says so and `connect` opens Settings › Credentials. */
+export const ModelContext = createContext<{
+  accounts: Account[]
+  defaultModel: Selection
+  noModel: boolean
+  connect: () => void
+}>({
   accounts: [],
   defaultModel: { model: '' },
+  noModel: false,
+  connect: () => {},
 })
 export function harness(provider?: Provider) {
   switch (provider) {

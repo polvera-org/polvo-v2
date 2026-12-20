@@ -1,0 +1,64 @@
+/* A chosen folder: its path and the button that changes it. */
+.folder-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.folder-field code {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 12.5px;
+  font-weight: 420;
+  overflow-wrap: anywhere;
+}
+
+.folder-picker {
+  display: grid;
+  gap: 12px;
+}
+.folder-picker-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.folder-picker-path code {
+  min-width: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.folder-picker-list {
+  display: grid;
+  align-content: start;
+  height: min(320px, 45dvh);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px;
+}
+.folder-picker-list > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 13px;
+}
+.folder-picker-list > button:hover {
+  background: var(--hover);
+}
+.folder-picker-list > p {
+  padding: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.folder-picker-actions {
+  display: flex;
+  gap: 10px;
+}

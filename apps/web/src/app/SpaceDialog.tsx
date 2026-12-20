@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { FileTextIcon, XIcon } from '@phosphor-icons/react'
-import { createOrOpenSpace } from '../api'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { SpaceForm } from '../domains/onboarding/SpaceForm'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
 import { newFilePath } from './newFilePath'
@@ -26,22 +26,39 @@ export function SpaceDialog(props: DialogProps) {
   const { modal, close } = props
   return (
     <Dialog open={Boolean(modal)} close={close}>
-      {modal && <SpaceDialogForm key={modal} {...props} />}
+      {modal === 'Add space' ? <AddSpace close={close} /> : modal && <SpaceDialogForm key={modal} {...props} />}
     </Dialog>
   )
 }
 
+function AddSpace({ close }: { close: () => void }) {
+  const backend = useContext(BackendContext)
+  return (
+    <SpaceForm
+      done={async (space) => {
+        close()
+        backend.selectSpace(space.id)
+        await backend.refresh()
+      }}
+    >
+      <header>
+        <h3>Add space</h3>
+        <Button aria-label="Close" onClick={close}>
+          <XIcon size={18} />
+        </Button>
+      </header>
+    </SpaceForm>
+  )
+}
+
 const placeholders = {
-  'Add space': 'Space name (optional)',
   'New agent': 'Agent name',
   'New file': 'File name or path, e.g. wiki/Notes.md',
   'Find anything': 'Search agents and files…',
 }
 
 function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, createAgent }: DialogProps) {
-  const backend = useContext(BackendContext)
   const [value, setValue] = useState('')
-  const [folder, setFolder] = useState('')
   const clean = value.trim()
   const file = newFilePath(clean, focus, docs)
   const hits = [
@@ -55,11 +72,6 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
     else if (modal === 'New file' && file.valid) {
       await createFile(file.path)
       open({ kind: 'file', id: file.path }, false, true)
-    } else if (modal === 'Add space' && folder.trim()) {
-      const created = await createOrOpenSpace(folder.trim(), clean || undefined)
-      close()
-      backend.selectSpace(created.id)
-      await backend.refresh()
     }
   }
 
@@ -76,18 +88,9 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
           <XIcon size={18} />
         </Button>
       </header>
-      {modal === 'Add space' && (
+      {modal && modal !== 'Workspace tips' && modal !== 'Add space' && (
         <Input
           autoFocus
-          aria-label="Space folder path"
-          placeholder="/Users/you/spaces/studio"
-          value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-        />
-      )}
-      {modal && modal !== 'Workspace tips' && (
-        <Input
-          autoFocus={modal !== 'Add space'}
           aria-label={modal}
           placeholder={placeholders[modal]}
           value={value}
@@ -105,14 +108,6 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
           ))}
           {!hits.length && <p>No results</p>}
         </div>
-      )}
-      {modal === 'Add space' && (
-        <>
-          <p>Create a new folder or open an existing Polvo space.</p>
-          <Button type="submit" variant="primary" disabled={!folder.trim()}>
-            Create or open
-          </Button>
-        </>
       )}
       {modal === 'New file' && (
         <>

@@ -3,6 +3,7 @@ import { attachProject, detachProject, type ProjectBindingInfo } from '../../api
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+import { FolderField } from '../files/FolderField'
 
 export function SpaceProjects({
   spaceId,
@@ -51,7 +52,7 @@ export function SpaceProjects({
   return (
     <section className="stack pref-group">
       <strong>Projects</strong>
-      <p>Attach a local folder. Detaching removes the binding and leaves the files in place.</p>
+      <p>Attach a folder on this computer. Detaching removes the binding and leaves the files in place.</p>
       {projects.length === 0 ? (
         <p>No projects attached yet.</p>
       ) : (
@@ -69,15 +70,8 @@ export function SpaceProjects({
           ))}
         </ul>
       )}
-      <form onSubmit={(e) => void attach(e)}>
-        <Field label="Local path">
-          <Input
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="/Users/you/projects/app"
-            aria-label="Project local path"
-          />
-        </Field>
+      <form className="stack" onSubmit={(e) => void attach(e)}>
+        <FolderField label="Project folder" value={path} change={setPath} />
         <Field label="Alias (optional)">
           <Input
             value={alias}

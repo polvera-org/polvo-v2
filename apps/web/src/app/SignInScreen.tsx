@@ -1,15 +1,25 @@
-import { useContext, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useState, type FormEvent } from 'react'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { takeLinkCode } from '../domains/onboarding/linkCode'
+import { WelcomeFrame } from '../domains/onboarding/WelcomeFrame'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Field } from '../ui/Field'
 
-/** Signs the owner in. On the first run it asks for the pairing code and a new password. */
+// Read at start, so the code leaves the address even when this screen never shows.
+const linkCode = takeLinkCode()
+
+/** Signs the owner in. On the first run the link carries the pairing code, so it asks only for a new password. */
 export function SignInScreen() {
   const { passwordSet, submitSignIn, isSigningIn, error } = useContext(BackendContext)
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(linkCode)
+  const [askCode, setAskCode] = useState(!linkCode)
   const [password, setPassword] = useState('')
   const firstRun = !passwordSet
+
+  useEffect(() => {
+    if (error?.code === 'wrong_pairing_code') setAskCode(true)
+  }, [error])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -18,25 +28,21 @@ export function SignInScreen() {
   }
 
   return (
-    <main className="overview">
-      <header className="overview-heading">
-        <div>
-          <div className="overview-eyebrow">{firstRun ? 'FIRST USE' : 'POLVO'}</div>
-          <h1>{firstRun ? 'Set a password' : 'Sign in'}</h1>
-          <p>
-            {firstRun
-              ? 'Enter the pairing code printed by the server, then choose the password you will sign in with.'
-              : 'Enter the owner password.'}
-          </p>
-        </div>
-      </header>
-      {error && (
-        <p className="pv-error" role="alert">
-          {error.title}: {error.message}
-        </p>
-      )}
+    <WelcomeFrame
+      title={firstRun ? 'Welcome to Polvo' : 'Sign in'}
+      lead={
+        firstRun
+          ? 'Choose the password you will sign in with. It stays on this computer.'
+          : 'Enter the owner password.'
+      }
+    >
       <form className="stack" onSubmit={(event) => void onSubmit(event)}>
-        {firstRun && (
+        {error && (
+          <p className="pv-error" role="alert">
+            {error.title}: {error.message}
+          </p>
+        )}
+        {firstRun && askCode && (
           <Field label="Pairing code">
             <Input
               type="text"
@@ -47,6 +53,10 @@ export function SignInScreen() {
               spellCheck={false}
               autoFocus
             />
+            <small>
+              Polvo printed it where it started, with a link that fills it in. Until a password is set, it is also in
+              the file <code>pairing-code</code> in Polvo&apos;s data folder.
+            </small>
           </Field>
         )}
         <Field label={firstRun ? 'New password' : 'Password'}>
@@ -55,7 +65,7 @@ export function SignInScreen() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete={firstRun ? 'new-password' : 'current-password'}
-            autoFocus={!firstRun}
+            autoFocus={!firstRun || !askCode}
           />
           {firstRun && <small>At least 8 characters.</small>}
         </Field>
@@ -64,9 +74,9 @@ export function SignInScreen() {
           type="submit"
           disabled={!password || (firstRun && !code.trim()) || isSigningIn}
         >
-          {isSigningIn ? 'Signing in…' : firstRun ? 'Set password and sign in' : 'Sign in'}
+          {isSigningIn ? 'Signing in…' : firstRun ? 'Set password' : 'Sign in'}
         </Button>
       </form>
-    </main>
+    </WelcomeFrame>
   )
 }

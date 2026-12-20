@@ -1,8 +1,9 @@
-import type { FormEvent, KeyboardEvent, RefObject } from 'react'
+import { useContext, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowUpIcon, StopIcon, XIcon } from '@phosphor-icons/react'
 import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
+import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
 import { Textarea } from '../../ui/Input'
 
@@ -39,6 +40,7 @@ export function ChatPaneCompose({
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   input: RefObject<HTMLTextAreaElement | null>
 }) {
+  const { noModel, connect } = useContext(ModelContext)
   return (
     <div className="pv-content-compose-area">
       {error && (
@@ -89,7 +91,18 @@ export function ChatPaneCompose({
         </div>
       </form>
       <div className="pv-content-compose-caption">
-        Enter to send <span>·</span> Shift + Enter for a new line
+        {noModel ? (
+          <>
+            Agents need a model to reply.{' '}
+            <Button variant="link" onClick={connect}>
+              Connect a model
+            </Button>
+          </>
+        ) : (
+          <>
+            Enter to send <span>·</span> Shift + Enter for a new line
+          </>
+        )}
       </div>
     </div>
   )

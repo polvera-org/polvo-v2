@@ -378,6 +378,15 @@ export interface FileEntry {
   full_path: string
 }
 
+/** `GET /api/v1/folders`: the folders in `path`, for the folder picker. */
+export interface FolderListResponse {
+  v: number
+  /** The folder listed: the one asked for, or its nearest existing parent. */
+  path: string
+  parent?: string
+  folders: { name: string; path: string }[]
+}
+
 export interface FileListResponse {
   v: number
   space_id: string

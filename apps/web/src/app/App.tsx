@@ -1,18 +1,21 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useStored, SpacePrefix } from '../shared/model'
 import type { Theme } from '../domains/settings/Settings'
 import { useModelAccounts } from '../domains/credentials/useModelAccounts'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { Onboarding } from '../domains/onboarding/Onboarding'
 import { updateSpace } from '../api'
 import { SpaceApp } from './SpaceApp'
-import { FirstUseProvider } from './FirstUseProvider'
-import { FirstUseSpace } from './FirstUseSpace'
 import { SignInScreen } from './SignInScreen'
 import { BackendUnavailable } from './BackendUnavailable'
 
 export function App() {
   const backend = useContext(BackendContext)
   const [theme, changeTheme] = useStored<Theme>('theme', 'light')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
 
   if (backend.status === 'checking') {
     return (
@@ -37,8 +40,8 @@ function AuthedApp({
 }) {
   const backend = useContext(BackendContext)
   const { accounts, ready: accountsReady } = useModelAccounts()
-  const [skipProvider, setSkipProvider] = useState(false)
-  const [openCredentials, setOpenCredentials] = useState(false)
+  // Decided once: an owner with no space gets the first run, and keeps it until Finish.
+  const [onboarding, setOnboarding] = useState(() => !backend.spaces.length)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))
   const current = backend.space?.id ?? liveSpaces[0]?.id ?? ''
   const switchSpace = (id: string) => backend.selectSpace(id)
@@ -46,13 +49,14 @@ function AuthedApp({
     if (!current) return
     void updateSpace(current, { name }).then(() => backend.refresh())
   }
-  if (!liveSpaces.length) {
+  if (onboarding || !liveSpaces.length) {
     return (
-      <FirstUseSpace
-        onCreated={async (id) => {
-          backend.selectSpace(id)
+      <Onboarding
+        created={async (space) => {
+          backend.selectSpace(space.id)
           await backend.refresh()
         }}
+        done={() => setOnboarding(false)}
       />
     )
   }
@@ -64,21 +68,10 @@ function AuthedApp({
       </main>
     )
   }
-  if (backend.health?.runtime_mode === 'live' && !accounts.length && !skipProvider) {
-    return (
-      <FirstUseProvider
-        onConnect={() => {
-          setSkipProvider(true)
-          setOpenCredentials(true)
-        }}
-        onSkip={() => setSkipProvider(true)}
-      />
-    )
-  }
   return (
     <SpacePrefix.Provider value={current + ':'}>
       <SpaceApp
-        key={`${current}-${openCredentials ? 'creds' : 'home'}`}
+        key={current}
         accounts={accounts}
         spaces={liveSpaces}
         current={current}
@@ -86,8 +79,6 @@ function AuthedApp({
         rename={rename}
         theme={theme}
         changeTheme={changeTheme}
-        initialPage={openCredentials ? 'Settings' : undefined}
-        initialSection={openCredentials ? 'Credentials' : undefined}
       />
     </SpacePrefix.Provider>
   )
