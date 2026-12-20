@@ -2,6 +2,7 @@
 
 Start here for current development work:
 
+- [Architecture: modules, where code goes, how to add things](architecture.md)
 - [Install, restart, and uninstall](install.md)
 - [Release packaging and CI](release.md)
 - [Local development and testing](dev/local.md)

@@ -2,7 +2,7 @@
 
 Polvo is a local agent workspace: one Rust binary serves the React app, Git spaces hold agents and wiki notes, and Crab runs inside Sandcrab. The browser talks to that local server; without it the page asks you to start Polvo.
 
-Install with the curl command in [docs/install.md](docs/install.md). For contributor setup, see [docs/dev/local.md](docs/dev/local.md).
+Install with the curl command in [docs/install.md](docs/install.md). For contributor setup, see [docs/dev/local.md](docs/dev/local.md). To find your way in the code, see [docs/architecture.md](docs/architecture.md).
 
 ## Install
 
