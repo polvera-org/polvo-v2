@@ -12,6 +12,7 @@ use crate::proposals::{
 };
 use crate::spaces::fs::{SpaceFsError, create_file, read_file};
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{AgentYaml, atomic_write, slugify_id};
 use crate::storage::Storage;
 use crate::wiki::WikiIndexManager;
@@ -307,6 +308,7 @@ fn handle_create_skill(
         }
     );
 
+    let _guard = lock_agent_files(space_root);
     let empty_bindings = std::collections::HashMap::new();
     let saved = match create_file(
         space_id,

@@ -8,6 +8,7 @@ use crate::http::{AppState, authenticate, error_response};
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
     AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
     stage_and_publish_agent,
@@ -31,6 +32,7 @@ pub async fn create_agent_handler(
         Err(resp) => return resp,
     };
 
+    let _guard = lock_agent_files(&root);
     let agent = match stage_and_publish_agent(&root, &space_id, &req) {
         Ok(a) => a,
         Err(e) => {
@@ -171,6 +173,7 @@ pub async fn update_agent_handler(
         );
     }
 
+    let guard = lock_agent_files(&root);
     let yaml_bytes = match std::fs::read(&yaml_path) {
         Ok(b) => b,
         Err(e) => return map_fs_error(SpaceFsError::Io(e)),
@@ -219,6 +222,8 @@ pub async fn update_agent_handler(
     if persisted.status() != StatusCode::OK {
         return persisted;
     }
+    // A shared profile writes to other spaces and takes their locks.
+    drop(guard);
     if let Err(resp) = apply_profile_updates(&state, &space_id, &agent_id, space_ids.as_deref()) {
         return resp;
     }
@@ -328,6 +333,7 @@ pub async fn delete_agent_handler(
         Err(resp) => return resp,
     };
 
+    let _guard = lock_agent_files(&root);
     if let Err(err) = delete_agent_dir(&root, &agent_id) {
         return map_fs_error(err);
     }

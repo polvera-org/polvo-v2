@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
     AgentYaml, atomic_write, load_and_validate_space, slugify_id, stage_and_publish_agent,
 };
@@ -81,6 +82,7 @@ pub fn create_specialist_agent(
         bail!("only the main agent can create specialists");
     }
 
+    let _guard = lock_agent_files(root);
     let loaded = load_and_validate_space(root, space_id)?;
     let main_id = loaded.space_yaml.main_agent.clone();
     let stable_id = resolve_stable_id(req)?;
@@ -170,6 +172,7 @@ fn load_existing_agent(root: &Path, space_id: &str, agent_id: &str) -> Option<Ag
 }
 
 /// Append `member_id` to the main agent's delegates. Returns true when yaml changed.
+/// The caller holds `lock_agent_files`.
 pub fn record_main_delegation(root: &Path, main_id: &str, member_id: &str) -> Result<bool> {
     if main_id == member_id {
         return Ok(false);

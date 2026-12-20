@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Barrier;
 
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::create_agent::{create_specialist_agent, inspect_team_capabilities};
@@ -407,4 +408,33 @@ fn delegation_relationship_is_recorded_with_the_new_folder() {
             .unwrap();
     assert!(last_files.contains("agents/ada/"));
     assert!(last_files.contains("agents/polvo/agent.yaml"));
+}
+
+#[test]
+fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
+    const CREATORS: usize = 6;
+    let fx = Fixture::new();
+    let start = Barrier::new(CREATORS);
+
+    std::thread::scope(|scope| {
+        for n in 0..CREATORS {
+            let (fx, start) = (&fx, &start);
+            scope.spawn(move || {
+                let request = CreateAgentRequest {
+                    name: format!("Helper {n}"),
+                    ..Default::default()
+                };
+                start.wait();
+                create_specialist_agent(&fx.space_dir, &fx.space_id, "polvo", &request, None)
+                    .unwrap();
+            });
+        }
+    });
+
+    let yaml = std::fs::read(fx.space_dir.join("agents/polvo/agent.yaml")).unwrap();
+    let main: AgentYaml = serde_yaml::from_slice(&yaml).unwrap();
+    for n in 0..CREATORS {
+        let id = format!("helper-{n}");
+        assert!(main.delegates.contains(&id), "{id} is missing");
+    }
 }

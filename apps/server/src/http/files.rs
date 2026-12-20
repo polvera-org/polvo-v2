@@ -8,6 +8,7 @@ use crate::http::helpers::{load_space_root, map_fs_error, project_binding_map};
 use crate::http::{AppState, authenticate};
 use crate::spaces::fs::{create_file, delete_file, list_files, read_file, save_file};
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::types::{API_VERSION, FileListResponse, FileSaveRequest};
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +88,7 @@ pub async fn save_file_handler(
         Err(resp) => return resp,
     };
     let bindings = project_binding_map(&state, &space_id);
+    let _guard = lock_agent_files(&root);
     let res = match save_file(
         &space_id,
         &root,
@@ -128,6 +130,7 @@ pub async fn create_file_handler(
         Err(resp) => return resp,
     };
     let bindings = project_binding_map(&state, &space_id);
+    let _guard = lock_agent_files(&root);
     let res = match create_file(&space_id, &root, &bindings, &req.root, &req.path, &req.text) {
         Ok(r) => r,
         Err(err) => return map_fs_error(err),
@@ -166,6 +169,7 @@ pub async fn delete_file_handler(
         Err(resp) => return resp,
     };
     let bindings = project_binding_map(&state, &space_id);
+    let _guard = lock_agent_files(&root);
     if let Err(err) = delete_file(&root, &bindings, &query.root, &query.path) {
         return map_fs_error(err);
     }

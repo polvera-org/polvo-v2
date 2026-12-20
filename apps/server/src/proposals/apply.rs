@@ -5,6 +5,7 @@ use anyhow::Result;
 
 use crate::spaces::fs::save_file;
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{AgentYaml, load_and_validate_space, sha256_hex};
 use crate::storage::Storage;
 use crate::types::{EventEnvelope, ProposalRecord, ProposalState};
@@ -35,6 +36,7 @@ pub fn apply_proposal(
     space_root: &Path,
     proposal_id: &str,
 ) -> Result<(ProposalRecord, bool), ApplyError> {
+    let _guard = lock_agent_files(space_root);
     let proposal = load_owned(storage, space_id, proposal_id)?;
     if proposal.state == ProposalState::Applied {
         return Ok((proposal, true));

@@ -1,9 +1,9 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
 
 use crate::spaces::fs::{SpaceFsError, save_file};
 use crate::spaces::git::{checkpoint_space, git_run};
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::sha256_hex;
 
 use super::classify::{
@@ -12,21 +12,6 @@ use super::classify::{
 
 /// How many commits back to look for the text a turn started from.
 const BASE_SEARCH_COMMITS: &str = "200";
-
-static MEMORY_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
-
-/// One lock per space. A memory write reads the file, merges and saves it, so two writes must
-/// not interleave. Lock order is always this lock, then the checkpoint lock of the repository.
-fn memory_lock_for(space_root: &Path) -> Arc<Mutex<()>> {
-    let canon = std::fs::canonicalize(space_root).unwrap_or_else(|_| space_root.to_path_buf());
-    let mut map = MEMORY_LOCKS
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    map.entry(canon)
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone()
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemoryWriteOutcome {
@@ -79,8 +64,7 @@ pub fn write_memory_checked(
         };
     }
 
-    let lock = memory_lock_for(space_root);
-    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = lock_agent_files(space_root);
 
     let current_bytes = std::fs::read(&abs).unwrap_or_default();
     let current_rev = if abs.is_file() {

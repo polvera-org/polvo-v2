@@ -4,6 +4,7 @@ use anyhow::Result;
 
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::git::checkpoint_space;
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
     AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
     stage_and_publish_agent,
@@ -236,6 +237,7 @@ fn share_into_one(
         )));
     }
     let root = PathBuf::from(&rec.root_path);
+    let _guard = lock_agent_files(&root);
     let created = stage_and_publish_agent(
         &root,
         dest_id,
@@ -298,6 +300,7 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
         )));
     }
     let root = PathBuf::from(&rec.root_path);
+    let _guard = lock_agent_files(&root);
     delete_agent_dir(&root, &link.agent_id).map_err(|e| ProfileError::Invalid(e.to_string()))?;
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)
@@ -318,6 +321,12 @@ fn propagate_one(
     source: &AgentDetail,
     next_rev: &str,
 ) -> Result<(), ProfileError> {
+    let rec = storage
+        .get_space(&link.space_id)
+        .map_err(|e| ProfileError::Invalid(e.to_string()))?
+        .ok_or_else(|| ProfileError::Invalid("linked space was not found".into()))?;
+    let root = PathBuf::from(&rec.root_path);
+    let _guard = lock_agent_files(&root);
     let dest = load_agent(storage, &link.space_id, &link.agent_id)?;
     let current = identity_revision(&dest);
     if current == next_rev {
@@ -330,22 +339,18 @@ fn propagate_one(
             dest.space_id
         )));
     }
-    write_identity(storage, &link.space_id, &link.agent_id, source)?;
+    write_identity(storage, &root, &link.space_id, &link.agent_id, source)?;
     let _ = storage.update_link_revision(&link.space_id, &link.agent_id, next_rev);
     Ok(())
 }
 
 fn write_identity(
     storage: &Storage,
+    root: &Path,
     space_id: &str,
     agent_id: &str,
     source: &AgentDetail,
 ) -> Result<(), ProfileError> {
-    let rec = storage
-        .get_space(space_id)
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?
-        .ok_or_else(|| ProfileError::Invalid("linked space was not found".into()))?;
-    let root = PathBuf::from(&rec.root_path);
     let yaml_path = root.join("agents").join(agent_id).join("agent.yaml");
     let soul_path = root.join("agents").join(agent_id).join("SOUL.md");
     let bytes = std::fs::read(&yaml_path).map_err(|e| ProfileError::Invalid(e.to_string()))?;
@@ -363,7 +368,7 @@ fn write_identity(
     let _ = storage.sync_space_agents(space_id, &[(agent_id.to_string(), source.name.clone())]);
     let agent_rel = format!("agents/{agent_id}");
     let _ = checkpoint_space(
-        &root,
+        root,
         "user",
         &format!("Sync shared identity {}", source.name),
         Some(&[agent_rel.as_str()]),
