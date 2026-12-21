@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon } from '@phosphor-icons/react'
 import { SpacePrefix, type Agent, type Doc, type Membership, type Open, type SaveFile } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
@@ -48,6 +48,7 @@ export function Settings(props: SettingsProps) {
   const space = useContext(SpacePrefix)
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const skills = useMemo(() => listSkills(files), [files])
+  const [gitOpen, setGitOpen] = useState(false)
   const saveSkill = (skill: Skill, agentIds?: string[]) => {
     void saveSkillFiles(skill, { ...props, space })
     if (!agentIds) return
@@ -99,6 +100,10 @@ export function Settings(props: SettingsProps) {
               agents={agents}
               update={update}
               setDefaultModel={props.setDefaultModel}
+              openGitAccount={() => {
+                setGitOpen(true)
+                choose('Credentials')
+              }}
             />
           )}
           {section === 'Agents' && (
@@ -123,7 +128,9 @@ export function Settings(props: SettingsProps) {
           {section === 'Skills' && (
             <Skills agents={agents} skills={skills} files={files} saveSkill={saveSkill} open={open} />
           )}
-          {section === 'Credentials' && <CredentialsPanel spaceId={current} agents={agents} />}
+          {section === 'Credentials' && (
+            <CredentialsPanel spaceId={current} agents={agents} gitOpen={gitOpen} setGitOpen={setGitOpen} />
+          )}
           {section === 'Appearance' && (
             <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
           )}
