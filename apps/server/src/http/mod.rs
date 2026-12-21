@@ -107,7 +107,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}",
-            get(threads::get_thread_snapshot_handler),
+            get(threads::get_thread_snapshot_handler).delete(threads::delete_thread_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments",

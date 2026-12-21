@@ -283,6 +283,51 @@ impl Storage {
         })
     }
 
+    /// Deletes a chat with its messages, runs and events. The main chat of an agent and a chat
+    /// with a turn that has not ended stay.
+    pub fn delete_thread(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+    ) -> std::result::Result<(), StorageError> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let title: String = tx
+            .query_row(
+                "SELECT title FROM threads WHERE id = ?1 AND space_id = ?2",
+                params![thread_id, space_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(StorageError::ThreadNotFound)?;
+        if title == "Main" {
+            return Err(StorageError::MainChat);
+        }
+        let active_run: Option<RunId> = tx
+            .query_row(
+                "SELECT id FROM runs
+                 WHERE space_id = ?1 AND thread_id = ?2 AND status IN ('queued', 'starting', 'running')
+                 LIMIT 1",
+                params![space_id, thread_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(run_id) = active_run {
+            return Err(StorageError::RunActive { run_id });
+        }
+        tx.execute(
+            "DELETE FROM events WHERE space_id = ?1 AND thread_id = ?2",
+            params![space_id, thread_id],
+        )?;
+        // Messages and runs go with the thread.
+        tx.execute(
+            "DELETE FROM threads WHERE space_id = ?1 AND id = ?2",
+            params![space_id, thread_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn list_threads(&self, space_id: &SpaceId) -> Result<Vec<ThreadInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(

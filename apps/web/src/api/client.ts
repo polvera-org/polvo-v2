@@ -249,6 +249,13 @@ export async function createThread(
   })
 }
 
+export async function deleteThread(spaceId: string, threadId: string): Promise<void> {
+  await requestJson(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export async function createAgent(
   spaceId: string,
   req: { name: string; role?: string; color?: string; shape?: string; model?: string; soul?: string },

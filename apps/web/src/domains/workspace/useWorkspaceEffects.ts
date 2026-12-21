@@ -34,8 +34,9 @@ export function useWorkspacePersistence(
     if (!focus) {
       last.current = ''
       onFocus(null)
-    } else if (last.current !== focus.id) {
-      last.current = focus.id
+    } else if (last.current !== `${focus.id} ${focus.item.thread ?? ''}`) {
+      // A pane's chat changes when a new chat is saved and when its chat is deleted.
+      last.current = `${focus.id} ${focus.item.thread ?? ''}`
       onFocus(focus.item)
       if (focus.item.kind !== 'pick')
         setRecent((prev) =>

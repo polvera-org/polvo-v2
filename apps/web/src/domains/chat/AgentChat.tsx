@@ -61,8 +61,9 @@ export function AgentChat({
       return
     }
     if (threadId && threadId !== 'main') {
+      // A chat that is gone, deleted for one, leaves its pane on the main chat.
       if (lookedUp.current === threadId) {
-        setError('Conversation not found')
+        threadCreated('main')
         return
       }
       lookedUp.current = threadId

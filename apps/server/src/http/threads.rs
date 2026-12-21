@@ -3,11 +3,13 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
+use tracing::warn;
 
+use crate::chat_folders;
 use crate::http::context::context_summary_for;
 use crate::http::helpers::{blocking, find_space};
 use crate::http::security::{Principal, authenticate};
@@ -41,6 +43,31 @@ pub(super) async fn get_thread_snapshot_handler(
         .map_err(|e| ApiError::storage(e, "Failed to load thread snapshot"))?;
     snapshot.context_summary = context_summary_for(&state, &space_id, &snapshot.thread.agent_id);
     Ok(Json(snapshot))
+}
+
+/// Deletes a chat and its folders on the host. The main chat and a chat with a running turn stay.
+pub(super) async fn delete_thread_handler(
+    State(state): State<AppState>,
+    Path((space_id, thread_id)): Path<(SpaceId, ThreadId)>,
+) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        state
+            .storage
+            .delete_thread(&space_id, &thread_id)
+            .map_err(|e| ApiError::storage(e, "Failed to delete the chat"))?;
+        for folder in [
+            chat_folders::attachments(&state.data_dir, &thread_id),
+            state.data_dir.join("tmp").join(thread_id.as_str()),
+        ] {
+            if let Err(err) = std::fs::remove_dir_all(&folder)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                warn!(%thread_id, error = %err, "a folder of a deleted chat stays");
+            }
+        }
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 
 pub(super) async fn commands_handler(

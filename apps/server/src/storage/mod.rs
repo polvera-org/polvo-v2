@@ -18,6 +18,7 @@ pub enum StorageError {
     RunNotFound,
     RequestConflict,
     RunActive { run_id: RunId },
+    MainChat,
     Other(anyhow::Error),
 }
 

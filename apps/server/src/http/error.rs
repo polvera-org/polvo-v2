@@ -107,6 +107,9 @@ impl ApiError {
                 err.body.run_id = Some(run_id);
                 err
             }
+            StorageError::MainChat => {
+                Self::conflict("main_chat_protected", "The main chat can't be deleted")
+            }
             StorageError::Other(_) => Self::internal(fallback),
         }
     }
