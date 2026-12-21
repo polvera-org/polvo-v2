@@ -114,6 +114,10 @@ pub fn build_router(state: AppState) -> Router {
             post(attachments::attach_file_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments/{name}",
+            get(attachments::read_picture_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/agents",
             post(agents::create_agent_handler),
         )

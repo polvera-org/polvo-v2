@@ -214,6 +214,7 @@
 .pv-content .pv-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 5px;
   margin: 0;
   padding: 0;
@@ -263,6 +264,73 @@
 .pv-content .pv-chips button:hover {
   background: var(--hover);
   color: var(--text);
+}
+.pv-content .pv-chips li.pv-thumb {
+  position: relative;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--polvo-radius-md);
+}
+.pv-content .pv-chips li.pv-thumb > button:first-child {
+  display: block;
+  width: var(--thumb, 64px);
+  height: var(--thumb, 64px);
+  margin: 0;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.pv-content .pv-content-bubble .pv-chips {
+  --thumb: 120px;
+}
+.pv-content .pv-chips li.pv-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pv-content .pv-chips li.pv-thumb > button + button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin: 0;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text);
+}
+.pv-content .pv-chips li.pv-thumb > button + button:hover {
+  background: var(--surface);
+}
+.pv-content .pv-chips li.pv-thumb > button:first-child:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+dialog.pv-picture {
+  width: fit-content;
+  max-width: 92vw;
+  max-height: 90vh;
+  overflow: hidden;
+  white-space: normal;
+}
+dialog.pv-picture img {
+  display: block;
+  max-width: 92vw;
+  max-height: 90vh;
+  object-fit: contain;
+}
+dialog.pv-picture button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--polvo-radius-sm);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text);
+}
+dialog.pv-picture button:hover {
+  background: var(--surface);
 }
 .pv-drop-files {
   position: absolute;

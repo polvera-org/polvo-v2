@@ -96,6 +96,51 @@ async fn a_file_needs_a_name_and_a_chat_of_the_space() {
     assert!(!fx.services.data_dir.join("attachments").exists());
 }
 
+async fn picture(fx: &Fixture, thread: &str, name: &str) -> axum::response::Response {
+    let uri = format!(
+        "/api/v1/spaces/{}/threads/{thread}/attachments/{name}",
+        fx.space_id
+    );
+    let request = Request::get(uri)
+        .header(header::HOST, "127.0.0.1:4141")
+        .header(header::AUTHORIZATION, format!("Bearer {}", fx.bearer))
+        .body(Body::empty())
+        .unwrap();
+    fx.app.clone().oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_chat_shows_attached_pictures_and_nothing_else() {
+    let fx = Fixture::new(0);
+    let thread = fx.thread_id.to_string();
+    attach(&fx, &thread, "shot.PNG", b"png".to_vec()).await;
+    attach(&fx, &thread, "page.html", b"<script>".to_vec()).await;
+    attach(&fx, &thread, "logo.svg", b"<svg/>".to_vec()).await;
+
+    let response = picture(&fx, &thread, "shot.PNG").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+        "nosniff"
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(&bytes[..], b"png");
+
+    for (thread, name) in [
+        (thread.as_str(), "page.html"),
+        (thread.as_str(), "logo.svg"),
+        (thread.as_str(), "gone.png"),
+        (thread.as_str(), "..%2Fother.png"),
+        ("thread_unknown", "shot.PNG"),
+    ] {
+        let response = picture(&fx, thread, name).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{thread} {name}");
+    }
+}
+
 #[tokio::test]
 async fn the_tmp_of_a_chat_stays_until_5_minutes_after_its_last_turn() {
     let fx = Fixture::new(0);

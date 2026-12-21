@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
@@ -33,16 +35,7 @@ pub(super) async fn attach_file_handler(
     Query(query): Query<AttachQuery>,
     body: Body,
 ) -> ApiResult<Attachment> {
-    let threads = state
-        .storage
-        .list_threads(&space_id)
-        .map_err(ApiError::internal)?;
-    if !threads.iter().any(|thread| thread.id == thread_id) {
-        return Err(ApiError::not_found(
-            "thread_not_found",
-            "Thread not found in this space",
-        ));
-    }
+    check_thread(&state, &space_id, &thread_id)?;
     let name = plain_name(&query.name)
         .ok_or_else(|| ApiError::invalid("invalid_name", "The file has no name"))?;
     let failed = |err: std::io::Error| {
@@ -67,6 +60,71 @@ pub(super) async fn attach_file_handler(
         path: format!("{GUEST_ATTACHMENTS}/{name}"),
         name,
     }))
+}
+
+/// The pictures the chat shows. Not SVG: it can run scripts. Other files never reach the browser.
+const PICTURES: [(&str, &str); 5] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+];
+
+/// An attached picture, for the chat to show it.
+pub(super) async fn read_picture_handler(
+    State(state): State<AppState>,
+    UrlPath((space_id, thread_id, name)): UrlPath<(SpaceId, ThreadId, String)>,
+) -> Result<Response, ApiError> {
+    check_thread(&state, &space_id, &thread_id)?;
+    let not_found = || ApiError::not_found("attachment_not_found", "No such picture in this chat");
+    let extension = Path::new(&name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase());
+    let mime = PICTURES
+        .iter()
+        .find(|(known, _)| extension.as_deref() == Some(*known))
+        .map(|(_, mime)| *mime);
+    // Only names that this server gave: nothing that leaves the folder.
+    let (Some(mime), true) = (mime, plain_name(&name).as_deref() == Some(name.as_str())) else {
+        return Err(not_found());
+    };
+    let bytes = match tokio::fs::read(attachments(&state.data_dir, &thread_id).join(&name)).await {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Err(not_found()),
+        Err(err) => return Err(ApiError::internal(err)),
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            // A name is never given to other bytes.
+            (
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable",
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+fn check_thread(
+    state: &AppState,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+) -> Result<(), ApiError> {
+    let threads = state
+        .storage
+        .list_threads(space_id)
+        .map_err(ApiError::internal)?;
+    if !threads.iter().any(|thread| &thread.id == thread_id) {
+        return Err(ApiError::not_found(
+            "thread_not_found",
+            "Thread not found in this space",
+        ));
+    }
+    Ok(())
 }
 
 /// The name without characters that need quotes in a shell or a Markdown link. Screenshots of

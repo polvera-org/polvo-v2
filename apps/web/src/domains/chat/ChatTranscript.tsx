@@ -4,7 +4,8 @@ import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import type { MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
-import { FileChips } from './FileChips'
+import { pictureUrl } from '../../api/client'
+import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
@@ -92,7 +93,14 @@ function Turn({
               <div className="pv-content-user-label">You</div>
               <div className="pv-content-bubble">
                 {text && <p>{text}</p>}
-                {names.length > 0 && <FileChips names={names} />}
+                {names.length > 0 && (
+                  <FileChips
+                    files={names.map((name) => ({
+                      name,
+                      src: isPicture(name) ? pictureUrl(state.spaceId, state.threadId, name) : undefined,
+                    }))}
+                  />
+                )}
               </div>
             </div>
           )

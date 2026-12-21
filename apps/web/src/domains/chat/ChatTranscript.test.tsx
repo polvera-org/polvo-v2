@@ -93,3 +93,18 @@ it('shows what the agent said and did in order, and folds the calls between two 
   expect(places).not.toContain(-1)
   expect(places).toEqual(places.toSorted((a, b) => a - b))
 })
+
+it('shows the attached pictures of the owner, and the other files by name', () => {
+  const sent: MessageRecord = {
+    ...message('r', 'u', 'user'),
+    text: 'Look\n\n[shot.png](/workspace/attachments/shot.png)\n[logo.svg](/workspace/attachments/logo.svg)\n[notes.pdf](/workspace/attachments/notes.pdf)',
+  }
+  const state = { ...createInitialThreadState('s 1', 't1'), messages: [sent], runs: [run('r', 'succeeded')] }
+  const html = renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} />,
+  )
+  expect(html).toContain('<img src="/api/v1/spaces/s%201/threads/t1/attachments/shot.png" alt="shot.png"/>')
+  expect(html.split('<img').length - 1).toBe(1)
+  expect(html).toContain('<span>logo.svg</span>')
+  expect(html).toContain('<span>notes.pdf</span>')
+})

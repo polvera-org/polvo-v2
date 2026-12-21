@@ -159,6 +159,11 @@ export async function attachFile(spaceId: string, threadId: string, file: File):
   })
 }
 
+/** Where the browser reads an attached picture. The server sends pictures only. */
+export function pictureUrl(spaceId: string, threadId: string, name: string): string {
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}/attachments/${encodeURIComponent(name)}`
+}
+
 export async function sendMessage(
   spaceId: string,
   threadId: string,

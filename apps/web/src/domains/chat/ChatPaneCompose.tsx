@@ -4,6 +4,7 @@ import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
 import { FileChips } from './FileChips'
+import { usePictureUrls } from './usePictureUrls'
 import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
 import { Input, Textarea } from '../../ui/Input'
@@ -55,6 +56,7 @@ export function ChatPaneCompose({
   const { noModel, connect } = useContext(ModelContext)
   const picker = useRef<HTMLInputElement>(null)
   const hasMessage = Boolean(draft.trim() || files.length)
+  const pictures = usePictureUrls(files)
   return (
     <div className="pv-content-compose-area">
       {error && (
@@ -72,7 +74,7 @@ export function ChatPaneCompose({
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
         {files.length > 0 && (
           <FileChips
-            names={files.map((file) => file.name)}
+            files={files.map((file) => ({ name: file.name, src: pictures.get(file) }))}
             remove={isSending ? undefined : (index) => removeFiles([files[index]])}
           />
         )}
