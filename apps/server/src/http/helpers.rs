@@ -92,7 +92,7 @@ fn resolve_project_bindings(
             let folder = binding.folder();
             let hint = folder.is_none().then(|| {
                 format!(
-                    "Project '{}' has no folder on this machine, or a link replaced its folder; attach it again in Settings -> Space.",
+                    "Project '{}' has no folder on this machine, or a link replaced its folder; add it again with the same alias.",
                     py.alias
                 )
             });
@@ -110,7 +110,7 @@ fn resolve_project_bindings(
             });
         } else {
             let hint = format!(
-                "Project '{}' is not bound locally; attach its folder in Settings -> Space.",
+                "Project '{}' has no folder on this machine; add its folder with the same alias.",
                 py.alias
             );
             missing_bindings.push(hint.clone());

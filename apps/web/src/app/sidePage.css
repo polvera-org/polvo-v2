@@ -106,3 +106,112 @@
     border-right: 0;
   }
 }
+
+/* The empty state of a page: a drawing, a warm title, one sentence, the first thing to make. */
+.page-empty p {
+  margin: 0;
+  max-width: 40ch;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.page-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.page-empty > .empty-art {
+  width: min(300px, 80%);
+  height: auto;
+  margin-bottom: 6px;
+}
+.empty-art + strong {
+  font-size: 18px;
+  font-weight: 640;
+}
+.empty-art + strong + p {
+  font-size: 14px;
+}
+.empty-art .ea-ground {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.empty-art .ea-paper {
+  fill: var(--surface);
+  stroke: var(--polvo-border-strong);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.empty-art .ea-rule {
+  fill: var(--line);
+}
+.empty-art .ea-ring {
+  fill: none;
+  stroke: var(--polvo-border-strong);
+  stroke-width: 1.6;
+}
+.empty-art .ea-ink {
+  fill: var(--polvo-char-ink);
+}
+.empty-art .ea-ink-rule {
+  fill: var(--polvo-char-ink);
+  opacity: 0.55;
+}
+.empty-art .ea-ink-line {
+  fill: none;
+  stroke: var(--polvo-char-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.empty-art .ea-link {
+  fill: none;
+  stroke: var(--polvo-border-strong);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.empty-art .ea-dot {
+  fill: var(--polvo-sky-text);
+}
+.empty-art .ea-lagoon {
+  fill: var(--polvo-char-sil-lagoon);
+}
+.empty-art .ea-lilac {
+  fill: var(--polvo-char-sil-lilac);
+}
+.empty-art .ea-apricot {
+  fill: var(--polvo-char-sil-apricot);
+}
+.empty-art .ea-sage {
+  fill: var(--polvo-char-sil-sage);
+}
+.empty-art .ea-moss {
+  fill: var(--polvo-char-sil-moss);
+}
+.empty-art .ea-oat {
+  fill: var(--polvo-char-sil-oat);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .empty-art .ea-dot {
+    animation: ea-talk 1.8s ease-in-out infinite;
+  }
+  .empty-art .ea-dot-2 {
+    animation-delay: 0.25s;
+  }
+  .empty-art .ea-dot-3 {
+    animation-delay: 0.5s;
+  }
+}
+@keyframes ea-talk {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { ListIcon, PlusIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { AgentsPage } from '../domains/agents/AgentsPage'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
@@ -16,7 +16,8 @@ import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
 import type { Item, LayoutMode, Space } from '../shared/model'
 import { AppDock, pageLabel, type Page } from './AppDock'
-import type { PageFrame } from './SidePage'
+import { AgentsArt } from './emptyArt'
+import { PageEmpty, type PageFrame } from './SidePage'
 import { SpaceBar } from './SpaceBar'
 import { SpaceDialog, type Modal } from './SpaceDialog'
 import { useAgentActions } from './useAgentActions'
@@ -125,6 +126,11 @@ export function SpaceApp({
     setAgentId('')
   }
   const fresh = (id: string) => open({ kind: 'chat', id }, false, true)
+  // On a phone, Agents starts at the list, not at the agent that was edited last.
+  const goFromDock = (next: Page) => {
+    if (compact && next === 'Agents') setAgentId('')
+    go(next)
+  }
   const createAgent = () => setModal('New agent')
 
   const skills = useMemo(() => listSkills(docs), [docs])
@@ -161,7 +167,7 @@ export function SpaceApp({
         )}
         {(!compact || left) && (
           <div ref={nav} className="nav">
-            <AppDock layout={layout} page={page} go={go} search={() => setModal('Find anything')} />
+            <AppDock layout={layout} page={page} go={goFromDock} search={() => setModal('Find anything')} />
             {left && agents.length > 0 && (compact || page === 'Workspace') && (
               <>
                 <Roster
@@ -293,6 +299,21 @@ export function SpaceApp({
                 />
               )}
             </>
+          ) : friendly && !space.error ? (
+            <PageEmpty
+              icon={<AgentsArt />}
+              title="Your team starts here"
+              actions={
+                <Button variant="primary" onClick={createAgent}>
+                  <PlusIcon />
+                  Create your first agent
+                </Button>
+              }
+            >
+              <p>
+                Agents are the helpers that do the work. Give each one a role, and ask them for what you need.
+              </p>
+            </PageEmpty>
           ) : (
             <main className="overview">
               <p>{space.error ?? 'No agents in this space.'}</p>

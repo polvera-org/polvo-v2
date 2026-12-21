@@ -1,11 +1,29 @@
-import { SparkleIcon } from '@phosphor-icons/react'
+import { useState } from 'react'
+import { ArrowSquareOutIcon, PlusIcon, SparkleIcon, TrashIcon } from '@phosphor-icons/react'
 import { DetailBar, PageEmpty, SidePage, type PageFrame } from '../../app/SidePage'
+import { SkillsArt } from '../../app/emptyArt'
+import { Faces, Sheet } from '../../shared/Preferences'
 import type { Agent, Doc, Open } from '../../shared/model'
+import '../settings/settings.css'
+import { FolderTree } from '../workspace/FolderTree'
+import { RailButton } from '../workspace/sidebarShared'
+import { Button } from '../../ui/Button'
+import { SkillForm } from './SkillEditor'
+import { SkillImportButton } from './SkillImportButton'
 import type { Skill } from './skill'
+
+const isInvalid = (skill: Skill) => 'invalid' in skill
 
 /** The skills of a space, each with its editor. */
 export function SkillsPage({
   frame,
+  agents,
+  skills,
+  files,
+  filesError,
+  saveSkill,
+  deleteSkill,
+  open,
 }: {
   frame: PageFrame
   agents: Agent[]
@@ -16,14 +34,239 @@ export function SkillsPage({
   deleteSkill: (skill: Skill) => Promise<void>
   open: Open
 }) {
+  const [selected, select] = useState<string | null>(null)
+  // undefined: not creating. null: a blank skill. A skill: one that was imported.
+  const [draft, setDraft] = useState<Skill | null>()
+  const [cancelled, cancel] = useState(0)
+  const [importError, failImport] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const creating = draft !== undefined
+  // On a phone nothing is chosen until a row is tapped; on a wide window the first skill is.
+  const chosen = skills.find((s) => s.id === selected) ?? (frame.compact ? undefined : skills[0])
+  const folder = (skill: Skill) => skill.id.slice(0, skill.id.lastIndexOf('/') + 1)
+  const assigned = (skill: Skill) => agents.filter((a) => a.skills?.includes(skill.id))
+  const back = () => {
+    select(null)
+    setDraft(undefined)
+  }
+
+  async function remove(skill: Skill) {
+    setBusy(true)
+    setDeleteError('')
+    try {
+      await deleteSkill(skill)
+      setDeleting(false)
+      select(null)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the skill.')
+    }
+    setBusy(false)
+  }
+
+  const trail = (
+    <>
+      <SkillImportButton
+        compact
+        imported={(skill) => {
+          failImport('')
+          setDraft(skill)
+        }}
+        failed={failImport}
+      />
+      <RailButton title="New skill" label={!frame.compact && 'New'} click={() => setDraft(null)}>
+        <PlusIcon />
+      </RailButton>
+    </>
+  )
+
+  const list = (
+    <>
+      {filesError && (
+        <p className="pv-error" role="alert">
+          Could not reload the files. {filesError}
+        </p>
+      )}
+      {importError && (
+        <p className="pv-error" role="alert">
+          {importError}
+        </p>
+      )}
+      {!files.length && !filesError && <p className="page-note">Loading skills…</p>}
+      {skills.map((s) => (
+        <Button
+          key={s.id}
+          className="side-row"
+          aria-current={!creating && chosen?.id === s.id ? 'true' : undefined}
+          data-tone={isInvalid(s) ? 'warning' : undefined}
+          onClick={() => {
+            setDraft(undefined)
+            select(s.id)
+          }}
+        >
+          <SparkleIcon size={20} weight="duotone" />
+          <span className="copy">
+            <strong>{s.name}</strong>
+            <small>{s.description}</small>
+          </span>
+          {!isInvalid(s) && <Faces agents={assigned(s)} />}
+        </Button>
+      ))}
+    </>
+  )
+
+  const empty = !creating && !skills.length && files.length > 0 && (
+    <PageEmpty
+      icon={<SkillsArt />}
+      title="Teach your agents a skill"
+      actions={
+        <>
+          <Button variant="primary" onClick={() => setDraft(null)}>
+            <PlusIcon />
+            Create your first skill
+          </Button>
+          <SkillImportButton imported={setDraft} failed={failImport} />
+        </>
+      }
+    >
+      <p>
+        A skill is a set of steps your agents can follow, like a recipe. Write it once and any agent can use
+        it.
+      </p>
+    </PageEmpty>
+  )
+
   return (
-    <SidePage frame={frame} label="Skills" list={null} showDetail={false}>
-      <section>
-        <DetailBar>
-          <strong>Skills</strong>
-        </DetailBar>
-        <PageEmpty icon={<SparkleIcon />} title="Skills" />
-      </section>
+    <SidePage
+      frame={frame}
+      label="Skills"
+      trail={trail}
+      list={list}
+      empty={empty}
+      showDetail={creating || !!chosen}
+    >
+      {!empty && (
+        <section>
+          {creating ? (
+            <>
+              <DetailBar back={frame.compact && { label: 'Back to skills', click: back }}>
+                <SparkleIcon size={18} weight="duotone" />
+                <strong>New skill</strong>
+              </DetailBar>
+              <div className="prefs-scroll">
+                <div className="prefs">
+                  <SkillForm
+                    key={`new-${cancelled}`}
+                    initial={draft ?? undefined}
+                    agents={agents}
+                    skills={skills}
+                    files={files}
+                    open={open}
+                    save={(skill, ids) => {
+                      saveSkill(skill, ids)
+                      select(skill.id)
+                    }}
+                    saved={() => setDraft(undefined)}
+                    close={() => setDraft(undefined)}
+                  />
+                </div>
+              </div>
+            </>
+          ) : chosen ? (
+            <>
+              <DetailBar
+                back={frame.compact && { label: 'Back to skills', click: back }}
+                actions={
+                  <>
+                    <RailButton
+                      title="Open file"
+                      label={!frame.compact && 'Open file'}
+                      click={() => open({ kind: 'file', id: chosen.id })}
+                    >
+                      <ArrowSquareOutIcon />
+                    </RailButton>
+                    <RailButton
+                      title="Delete skill"
+                      label={!frame.compact && 'Delete'}
+                      click={() => {
+                        setDeleteError('')
+                        setDeleting(true)
+                      }}
+                    >
+                      <TrashIcon />
+                    </RailButton>
+                  </>
+                }
+              >
+                <SparkleIcon size={18} weight="duotone" />
+                <strong>{chosen.name}</strong>
+              </DetailBar>
+              {isInvalid(chosen) ? (
+                <PageEmpty icon={<SparkleIcon />} title="This skill cannot be read">
+                  <span>Its header is not valid YAML.</span>
+                  <Button variant="quiet" onClick={() => open({ kind: 'file', id: chosen.id })}>
+                    Open SKILL.md to repair
+                  </Button>
+                </PageEmpty>
+              ) : (
+                <div className="prefs-scroll">
+                  <div className="prefs">
+                    <SkillForm
+                      // The agents change after the file does, so the form starts again when they do.
+                      key={`${chosen.id}-${cancelled}-${assigned(chosen).map((a) => a.id)}`}
+                      initial={chosen}
+                      agents={agents}
+                      skills={skills}
+                      files={files}
+                      open={open}
+                      save={saveSkill}
+                      close={() => cancel(cancelled + 1)}
+                      saved={() => {}}
+                      filesSlot={
+                        <div className="stack">
+                          <strong>Files</strong>
+                          <FolderTree prefix={folder(chosen)} docs={files} focus={null} open={open} />
+                        </div>
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <DetailBar>
+              <strong>Skills</strong>
+            </DetailBar>
+          )}
+        </section>
+      )}
+      {deleting && chosen && (
+        <Sheet title={`Delete ${chosen.name}?`} close={() => setDeleting(false)}>
+          <div className="stack">
+            <p>
+              This removes the skill and its files from this space
+              {assigned(chosen).length > 0 &&
+                `, and unassigns it from ${assigned(chosen).length} ${assigned(chosen).length === 1 ? 'agent' : 'agents'}`}
+              . This cannot be undone.
+            </p>
+            {deleteError && (
+              <p className="pv-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            <footer className="pref-actions">
+              <Button variant="quiet" onClick={() => setDeleting(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={busy} onClick={() => void remove(chosen)}>
+                Delete skill
+              </Button>
+            </footer>
+          </div>
+        </Sheet>
+      )}
     </SidePage>
   )
 }

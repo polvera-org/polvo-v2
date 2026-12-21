@@ -4,7 +4,10 @@ import { RailButton } from '../domains/workspace/sidebarShared'
 import './sidePage.css'
 
 /** What SpaceApp gives every page: the header with the space switcher, and whether this is a phone. */
-export type PageFrame = { head: (trail?: ReactNode) => ReactNode; compact: boolean }
+export type PageFrame = {
+  head: (trail?: ReactNode) => ReactNode
+  compact: boolean
+}
 
 /** A page with a list on the left and the chosen thing on the right. */
 export function SidePage({
@@ -13,6 +16,7 @@ export function SidePage({
   trail,
   list,
   foot,
+  empty,
   showDetail,
   children,
 }: {
@@ -23,6 +27,8 @@ export function SidePage({
   trail?: ReactNode
   list: ReactNode
   foot?: ReactNode
+  /** Shown while there is nothing to list: in the detail, or on a phone in the list. */
+  empty?: ReactNode
   /** On a phone, the detail fills the screen instead of the list. */
   showDetail: boolean
   /** The detail: one or more `<section>` columns, each starting with a DetailBar. */
@@ -32,10 +38,21 @@ export function SidePage({
     <div className="side-page">
       <aside className="side side-list" aria-label={label} hidden={frame.compact && showDetail}>
         {frame.head(trail)}
-        <div className="side-scroll">{list}</div>
+        <div className="side-scroll">
+          {list}
+          {frame.compact && empty}
+        </div>
         {foot}
       </aside>
       <div className="side-page-main" hidden={frame.compact && !showDetail}>
+        {empty && (
+          <section>
+            <DetailBar>
+              <strong>{label}</strong>
+            </DetailBar>
+            {empty}
+          </section>
+        )}
         {children}
       </div>
     </div>
@@ -67,12 +84,25 @@ export function DetailBar({
   )
 }
 
-export function PageEmpty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+/** An empty page or a missing thing: an icon or illustration, a title, a line of words, the way forward. */
+export function PageEmpty({
+  icon,
+  title,
+  children,
+  actions,
+}: {
+  icon: ReactNode
+  title: string
+  children?: ReactNode
+  /** One or two buttons, the first thing to make first. */
+  actions?: ReactNode
+}) {
   return (
     <div className="page-empty">
       {icon}
       <strong>{title}</strong>
       {children}
+      {actions && <div className="page-empty-actions">{actions}</div>}
     </div>
   )
 }

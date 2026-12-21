@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
@@ -22,6 +22,7 @@ export function AgentEditor({
   files,
   addSkill,
   spaces,
+  extra,
 }: {
   agents: Agent[]
   agent: Agent
@@ -34,6 +35,8 @@ export function AgentEditor({
   files: Doc[]
   addSkill: (skill: Skill) => void
   spaces: Membership[]
+  /** More sections of the page that hosts the editor, shown above "Delete agent". */
+  extra?: ReactNode
 }) {
   const assigned = () => spaces.filter((s) => s.assigned).map((s) => s.id)
   const [draft, setDraft] = useState(agent)
@@ -89,6 +92,7 @@ export function AgentEditor({
         addSkill={addSkill}
         open={open}
       />
+      {extra}
       <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
       <SaveFooter
         agent={agent}

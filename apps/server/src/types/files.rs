@@ -116,6 +116,21 @@ pub struct WikiLinksResponse {
     pub related: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WikiGraphNote {
+    /// Starts with `wiki/`, like the paths of the links.
+    pub path: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WikiGraphResponse {
+    pub v: u32,
+    pub space_id: SpaceId,
+    pub notes: Vec<WikiGraphNote>,
+    pub links: Vec<WikiLinkItem>,
+}
+
 // ---------------------------------------------------------------------------
 // Types for provider accounts, service credentials, space Git auth, usage
 // ---------------------------------------------------------------------------

@@ -199,16 +199,16 @@
   color: var(--muted);
   padding: 4px 0 10px;
 }
-.pref-sheet .agent-picks {
+:is(.pref-sheet, .side-page) .agent-picks {
   margin: 0;
   gap: 6px;
 }
-.pref-sheet .agent-picks button.chosen {
+:is(.pref-sheet, .side-page) .agent-picks button.chosen {
   background: var(--tint);
   color: var(--accent);
   border-color: var(--sky);
 }
-.pref-sheet .agent-picks button {
+:is(.pref-sheet, .side-page) .agent-picks button {
   padding: 6px 9px;
 }
 .pref-group {
@@ -278,7 +278,7 @@
   justify-content: center;
   color: var(--muted);
 }
-.pref-sheet .agent-picks button:hover {
+:is(.pref-sheet, .side-page) .agent-picks button:hover {
   background: var(--soft);
 }
 .pref-row {

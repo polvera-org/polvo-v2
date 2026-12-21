@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { FolderIcon, PlusIcon } from '@phosphor-icons/react'
-import { detachProject, type ProjectBindingInfo } from '../../api'
+import { removeProject, type ProjectBindingInfo } from '../../api'
 import { Button } from '../../ui/Button'
 import { AddProject } from '../projects/AddProject'
 
@@ -18,14 +18,14 @@ export function SpaceProjects({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function detach(id: string) {
+  async function remove(id: string) {
     setBusy(true)
     setError(null)
     try {
-      await detachProject(spaceId, id)
+      await removeProject(spaceId, id)
       await onChanged()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not detach project')
+      setError(err instanceof Error ? err.message : 'Could not remove the project')
     } finally {
       setBusy(false)
     }
@@ -40,7 +40,7 @@ export function SpaceProjects({
           Add project
         </Button>
       </div>
-      <p>Attach a folder on this computer. Detaching removes the binding and leaves the files in place.</p>
+      <p>Add a folder for your agents to work in. Removing a project leaves its folder and files in place.</p>
       {projects.map((p) => (
         <div key={p.id} className="pref-row">
           <FolderIcon size={20} />
@@ -48,12 +48,12 @@ export function SpaceProjects({
             <strong>{p.alias}</strong>
             <small>{p.missing_hint ?? <code>{p.path}</code>}</small>
           </span>
-          <Button variant="quiet" disabled={busy} onClick={() => void detach(p.id)}>
-            Detach
+          <Button variant="quiet" disabled={busy} onClick={() => void remove(p.id)}>
+            Remove
           </Button>
         </div>
       ))}
-      {!projects.length && <div className="pref-empty">No projects attached yet</div>}
+      {!projects.length && <div className="pref-empty">No projects yet</div>}
       {error && <p role="alert">{error}</p>}
       {adding && (
         <AddProject

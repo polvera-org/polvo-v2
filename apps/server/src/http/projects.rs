@@ -7,14 +7,16 @@ use axum::extract::{Path as AxumPath, State};
 use serde_json::{Value, json};
 
 use crate::http::folders::typed_folder;
-use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
+use crate::http::helpers::{
+    Space, blocking, build_space_detail, find_space, refuse_folder_in_a_project,
+};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::crab::check_project_folder;
 use crate::spaces::git::{
     ProjectRepoKind, checkpoint_space, detect_repo_kind, initialize_ordinary_folder_history,
     read_git_history,
 };
-use crate::spaces::schema::{ProjectYaml, slugify_id, write_project_yaml};
+use crate::spaces::schema::{ProjectYaml, delete_project_yaml, slugify_id, write_project_yaml};
 use crate::types::{
     API_VERSION, AttachProjectRequest, GitHistoryResponse, SpaceDetailResponse, SpaceId,
 };
@@ -115,12 +117,36 @@ pub async fn attach_project_handler(
     .map(Json)
 }
 
-pub async fn detach_project_handler(
+/// Takes a project out of the space. Its folder, files and history stay as they are.
+pub async fn remove_project_handler(
     State(state): State<AppState>,
     AxumPath((space_id, project_id)): AxumPath<(SpaceId, String)>,
-) -> Json<Value> {
-    let _ = state.storage.delete_project_binding(&space_id, &project_id);
-    Json(json!({ "v": API_VERSION, "detached": project_id }))
+) -> ApiResult<Value> {
+    blocking(move || {
+        // Not the `Space` extractor: this must also work while the space is inside the project,
+        // because removing the project is a way out of that.
+        let root = PathBuf::from(find_space(&state, &space_id)?.root_path);
+        let removed = if root.as_os_str().is_empty() {
+            None
+        } else {
+            delete_project_yaml(&root, &project_id)
+                .map_err(|e| ApiError::failed("project_remove_failed", e))?
+        };
+        state
+            .storage
+            .delete_project_binding(&space_id, &project_id)
+            .map_err(ApiError::internal)?;
+        let folder = root.canonicalize().unwrap_or(root.clone());
+        if let Some(path) = removed
+            && refuse_folder_in_a_project(&state, &folder).is_ok()
+        {
+            let message = format!("Remove project {project_id}");
+            let _ = checkpoint_space(&root, "user", &message, Some(&[path.as_str()]));
+        }
+        Ok(json!({ "v": API_VERSION, "detached": project_id }))
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn project_history_handler(

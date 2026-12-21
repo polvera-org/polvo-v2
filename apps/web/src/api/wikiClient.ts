@@ -1,5 +1,12 @@
 import { requestJson } from './client'
-import type { WikiRenameApplyResponse, WikiRenamePreviewResponse, WikiSearchSetup } from './wikiTypes'
+import type { WikiGraphResponse, WikiRenameApplyResponse, WikiRenamePreviewResponse, WikiSearchSetup } from './wikiTypes'
+
+/** Every note of the wiki and every link between them. */
+export async function getWikiGraph(spaceId: string): Promise<WikiGraphResponse> {
+  return requestJson<WikiGraphResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/graph`, {
+    method: 'GET',
+  })
+}
 
 export async function previewWikiRename(
   spaceId: string,

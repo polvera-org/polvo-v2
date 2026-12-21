@@ -314,6 +314,33 @@ pub fn delete_agent_dir(root: &Path, agent_id: &AgentId) -> std::result::Result<
     Ok(())
 }
 
+/// Removes the file in `projects/` that describes a project, and returns its path in the space.
+/// It is found by the ID inside, so the ID never becomes part of a path.
+pub fn delete_project_yaml(root: &Path, project_id: &str) -> Result<Option<String>> {
+    let dir = root.join("projects");
+    // An agent could put a link here that leads to a folder outside the space.
+    if !dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        return Ok(None);
+    }
+    for entry in std::fs::read_dir(&dir)? {
+        let path = entry?.path();
+        let is_yaml = path
+            .extension()
+            .is_some_and(|ext| ext == "yaml" || ext == "yml");
+        let describes_it = is_yaml
+            && std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_yaml::from_str::<ProjectYaml>(&text).ok())
+                .is_some_and(|project| project.id == project_id);
+        if describes_it {
+            std::fs::remove_file(&path)?;
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            return Ok(Some(format!("projects/{name}")));
+        }
+    }
+    Ok(None)
+}
+
 /// Write a portable `projects/<id>.yaml` (never contains local host paths).
 pub fn write_project_yaml(root: &Path, project: &ProjectYaml) -> Result<()> {
     let path = root.join("projects").join(format!("{}.yaml", project.id));

@@ -276,7 +276,7 @@ export async function attachProject(
   })
 }
 
-export async function detachProject(spaceId: string, projectId: string): Promise<void> {
+export async function removeProject(spaceId: string, projectId: string): Promise<void> {
   await requestJson(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
     { method: 'DELETE' },
