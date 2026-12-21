@@ -41,7 +41,6 @@ export function ChatTranscript({
       ))}
       {activeRun && !isBusy(state, activeRun) && (
         <div className="pv-content-thinking">
-          <Avatar agent={agent} size={22} />
           <CircleNotchIcon size={14} />{' '}
           {activeRun.status === 'cancelling' ? `Stopping ${agent.name}…` : `${agent.name} is thinking…`}
         </div>
