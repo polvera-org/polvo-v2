@@ -107,6 +107,31 @@
     flex: 1;
     border-right: 0;
   }
+  /* The last row can scroll clear of the round button. */
+  .side-list .side-scroll:has(+ .fab-spot) {
+    padding-bottom: 88px;
+  }
+}
+/* Takes no height, so the button floats over the end of the list and above a foot. */
+.fab-spot {
+  position: relative;
+  flex: none;
+}
+.fab-spot:last-child {
+  margin-bottom: env(safe-area-inset-bottom);
+}
+.fab {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 24px;
+  box-shadow: 0 4px 16px #0004;
 }
 
 /* The empty state of a page: a drawing, a warm title, one sentence, the first thing to make. */

@@ -161,6 +161,26 @@ test.describe.serial('Agents page in the friendly layout', () => {
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Polvo')
   })
 
+  test('on a phone the menu names its pages, and a round button makes an agent', async () => {
+    await expect(nav(page).getByText('Skills')).toBeHidden()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const back = page.getByRole('button', { name: /^Back/ })
+    if (await back.isVisible()) await back.click()
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await expect(nav(page).getByText('Skills')).toBeVisible()
+    await goTo(page, 'Agents')
+    const add = list(page).getByRole('button', { name: 'New agent' })
+    await expect(add).toHaveCount(1)
+    const box = (await add.boundingBox())!
+    expect(box.y).toBeGreaterThan(700)
+    expect(box.width).toBe(56)
+    await add.click()
+    await expect(page.getByRole('dialog').getByLabel('New agent')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await page.setViewportSize({ width: 1300, height: 900 })
+  })
+
   test('on a phone: list, then an agent, then back', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(list(page)).toBeVisible()

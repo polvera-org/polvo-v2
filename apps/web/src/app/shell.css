@@ -111,6 +111,10 @@ b {
   background: var(--tint);
   color: var(--accent);
 }
+/* Only the drawer of a phone has room for words. */
+.dock span {
+  display: none;
+}
 /* The one header row of a screen. The line is a shadow, so every row is exactly as tall. */
 .bar {
   display: flex;
@@ -345,6 +349,31 @@ dialog header {
     min-height: 44px;
   }
 }
+@media (min-width: 360px) and (max-width: 760px) {
+  .app {
+    --dock-w: 128px;
+  }
+  .dock {
+    align-items: stretch;
+    padding: 0 6px calc(8px + env(safe-area-inset-bottom));
+  }
+  .brand {
+    justify-content: start;
+    padding-left: 7px;
+  }
+  .dock button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: auto;
+    padding: 0 10px;
+    font-size: 14px;
+    font-weight: 520;
+  }
+  .dock span {
+    display: inline;
+  }
+}
 
 /* A change that failed. It shows over any page. */
 .app-failure {
@@ -356,4 +385,10 @@ dialog header {
   width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  /* Above the round button of a list. */
+  .app-failure {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
 }

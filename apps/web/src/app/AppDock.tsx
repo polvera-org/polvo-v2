@@ -35,7 +35,8 @@ const pages: Record<LayoutMode, Entry[]> = {
   ],
 }
 
-export const pageLabel = (layout: LayoutMode, page: Page) => pages[layout].find(([p]) => p === page)?.[1] ?? page
+export const pageLabel = (layout: LayoutMode, page: Page) =>
+  pages[layout].find(([p]) => p === page)?.[1] ?? page
 
 export function AppDock({
   layout,
@@ -55,6 +56,7 @@ export function AppDock({
       </div>
       <Button onClick={search} title="Search (⌘K)" aria-label="Search">
         <MagnifyingGlassIcon size={21} />
+        <span>Search</span>
       </Button>
       {pages[layout].map(([name, label, Icon]) => (
         <Button
@@ -65,6 +67,7 @@ export function AppDock({
           aria-current={page === name ? 'page' : undefined}
         >
           <Icon size={21} weight={page === name ? 'fill' : 'regular'} />
+          <span>{label}</span>
         </Button>
       ))}
     </nav>

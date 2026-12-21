@@ -90,16 +90,16 @@ export function WikiPage({
       label="Notes"
       showDetail={Boolean(note) || graphShown}
       trail={
-        <>
-          {frame.compact && (
-            <RailButton title="Show graph" label="Graph" click={() => setGraphShown(true)}>
-              <GraphIcon />
-            </RailButton>
-          )}
-          <RailButton title="New note" label={!frame.compact && 'New note'} click={() => setCreating(true)}>
-            <PlusIcon />
+        frame.compact && (
+          <RailButton title="Show graph" label="Graph" click={() => setGraphShown(true)}>
+            <GraphIcon />
           </RailButton>
-        </>
+        )
+      }
+      create={
+        frame.compact && empty
+          ? undefined
+          : { title: 'New note', label: 'New note', click: () => setCreating(true) }
       }
       list={
         <>

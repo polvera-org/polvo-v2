@@ -61,11 +61,7 @@ export function AgentsPage({
     <SidePage
       frame={frame}
       label="Agents"
-      trail={
-        <RailButton title="New agent" label={!compact && 'New agent'} click={create}>
-          <PlusIcon />
-        </RailButton>
-      }
+      create={{ title: 'New agent', label: 'New agent', click: create }}
       list={agents.map((a) => (
         <Button
           key={a.id}

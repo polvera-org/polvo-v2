@@ -67,11 +67,9 @@ export function ProjectsPage({
     setBusy(false)
   }
 
-  const trail = backend.gitSpace && (
-    <RailButton title="Add project" label={!frame.compact && 'Add project'} click={() => setAdding(true)}>
-      <PlusIcon />
-    </RailButton>
-  )
+  const create = backend.gitSpace
+    ? { title: 'Add project', label: 'Add project', click: () => setAdding(true) }
+    : undefined
 
   const list = projects.map((p) => (
     <Button
@@ -117,7 +115,7 @@ export function ProjectsPage({
     ))
 
   return (
-    <SidePage frame={frame} label="Projects" trail={trail} list={list} empty={empty} showDetail={!!chosen}>
+    <SidePage frame={frame} label="Projects" create={create} list={list} empty={empty} showDetail={!!chosen}>
       {!empty && (
         <section>
           {chosen ? (

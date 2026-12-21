@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ArrowLeftIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, PlusIcon } from '@phosphor-icons/react'
 import { RailButton } from '../domains/workspace/sidebarShared'
+import { Button } from '../ui/Button'
 import './sidePage.css'
 
 /** What SpaceApp gives every page: the header with the space switcher, and whether this is a phone. */
@@ -14,6 +15,7 @@ export function SidePage({
   frame,
   label,
   trail,
+  create,
   list,
   foot,
   empty,
@@ -25,6 +27,8 @@ export function SidePage({
   label: string
   /** The list's actions, in the header row beside the space switcher. */
   trail?: ReactNode
+  /** Makes a new thing of the list. In the header, or a round button near the thumb on a phone. */
+  create?: { title: string; label: string; click: () => void }
   list: ReactNode
   foot?: ReactNode
   /** Shown while there is nothing to list: in the detail, or on a phone in the list. */
@@ -46,11 +50,28 @@ export function SidePage({
   return (
     <div className="side-page">
       <aside className="side side-list" aria-label={label} hidden={covered}>
-        {frame.head(trail)}
+        {frame.head(
+          <>
+            {trail}
+            {create && !frame.compact && (
+              <RailButton title={create.title} label={create.label} click={create.click}>
+                <PlusIcon />
+              </RailButton>
+            )}
+          </>,
+        )}
         <div className="side-scroll">
           {list}
           {frame.compact && empty}
         </div>
+        {/* An empty page has the same button in the middle. */}
+        {create && frame.compact && !empty && (
+          <div className="fab-spot">
+            <Button variant="primary" className="fab" aria-label={create.title} onClick={create.click}>
+              <PlusIcon />
+            </Button>
+          </div>
+        )}
         {foot}
       </aside>
       <div ref={main} className="side-page-main" hidden={frame.compact && !showDetail}>

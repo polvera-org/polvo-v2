@@ -404,6 +404,6 @@
 }
 @media (max-width: 760px) {
   .roster {
-    width: min(276px, 88vw - var(--dock-w));
+    width: min(276px, 92vw - var(--dock-w));
   }
 }

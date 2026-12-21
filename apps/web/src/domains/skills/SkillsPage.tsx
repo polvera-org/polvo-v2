@@ -70,19 +70,14 @@ export function SkillsPage({
   }
 
   const trail = (
-    <>
-      <SkillImportButton
-        compact
-        imported={(skill) => {
-          failImport('')
-          setDraft(skill)
-        }}
-        failed={failImport}
-      />
-      <RailButton title="New skill" label={!frame.compact && 'New'} click={() => setDraft(null)}>
-        <PlusIcon />
-      </RailButton>
-    </>
+    <SkillImportButton
+      compact
+      imported={(skill) => {
+        failImport('')
+        setDraft(skill)
+      }}
+      failed={failImport}
+    />
   )
 
   const list = (
@@ -146,6 +141,7 @@ export function SkillsPage({
       frame={frame}
       label="Skills"
       trail={trail}
+      create={{ title: 'New skill', label: 'New', click: () => setDraft(null) }}
       list={list}
       empty={empty}
       showDetail={creating || !!chosen}
