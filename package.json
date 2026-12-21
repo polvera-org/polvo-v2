@@ -7,7 +7,9 @@
     "build": "tsc --noEmit && vite build apps/web",
     "preview": "vite preview apps/web --port 3000 --strictPort",
     "dev:all": "node scripts/dev.mjs",
-    "test:unit": "vitest run apps/web/src",
+    "dev:www": "vite apps/www",
+    "build:www": "tsc --noEmit -p apps/www && vite build apps/www",
+    "test:unit": "vitest run apps/web/src apps/www/src",
     "test:e2e": "playwright test"
   },
   "dependencies": {

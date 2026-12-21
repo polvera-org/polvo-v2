@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "resolveJsonModule": true },
+  "include": ["src", "../web/src/character"],
+  "exclude": ["src/**/*.test.ts"]
+}

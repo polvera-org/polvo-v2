@@ -1,0 +1,6 @@
+@import '@fontsource-variable/inter/opsz.css';
+@import './tokens.css';
+@import './base.css';
+@import './scene.css';
+@import './sections.css';
+@import './waitlist.css';
