@@ -76,11 +76,9 @@ async fn measure_full_text_and_qmd() {
     while qmd.qmd().setup().state == WikiSearchState::Installing {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    println!(
-        "qmd install: {:?} in {:?}",
-        qmd.qmd().setup(),
-        start.elapsed()
-    );
+    let setup = qmd.qmd().setup();
+    println!("qmd install: {setup:?} in {:?}", start.elapsed());
+    assert_eq!(setup.state, WikiSearchState::Ready);
     qmd.reindex_space(&space, &wiki).unwrap();
     let start = Instant::now();
     while qmd.search(&space, &wiki, "warm up", 5).unwrap().backend != WikiSearchBackend::Qmd {
