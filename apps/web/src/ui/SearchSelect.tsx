@@ -19,6 +19,8 @@ type Props<T extends string> = {
   change: (value: T) => void
   compact?: boolean
   placeholder?: string
+  /** An extra choice made from what was typed, such as an id that no option lists. */
+  typed?: (query: string) => Choice<T> | undefined
 }
 
 export function SearchSelect<T extends string>({
@@ -28,6 +30,7 @@ export function SearchSelect<T extends string>({
   change,
   compact,
   placeholder,
+  typed,
 }: Props<T>) {
   const id = useId()
   const button = useRef<HTMLButtonElement>(null),
@@ -45,10 +48,12 @@ export function SearchSelect<T extends string>({
         .join(', ')
     : [selected?.label, selected?.group].filter(Boolean).join(' · ')
   const words = query.toLowerCase().trim().split(/\s+/)
-  const visible = options.filter((o) => {
+  const matches = options.filter((o) => {
     const text = [o.label, o.group, o.keywords].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
+  const extra = query.trim() ? typed?.(query.trim()) : undefined
+  const visible = extra ? [...matches, extra] : matches
   const enabled = visible.filter((o) => !o.disabled)
   const active = enabled.find((o) => o.value === highlight) ?? enabled[0]
   const index = visible.indexOf(active)
@@ -86,7 +91,7 @@ export function SearchSelect<T extends string>({
           }
         }}
       >
-        <span>{compact ? selected?.label : summary}</span>
+        <span>{(compact ? selected?.label : summary) || label}</span>
         <CaretDownIcon size={compact ? 11 : 14} />
       </button>
       {open && (
