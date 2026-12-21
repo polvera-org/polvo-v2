@@ -1,15 +1,14 @@
 use std::path::Path;
-use std::process::Stdio;
 
-use anyhow::{Context, Result, bail};
-use tokio::process::Command;
+use anyhow::{Context, Result, anyhow, bail};
+use sandcrab_sdk::MountMode;
 use tokio::sync::Mutex;
 
-use super::Container;
 use super::paths::{
     AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir,
-    guest_image, payload_ready, payload_root, tools_root,
+    payload_ready, payload_root, tools_root,
 };
+use crate::sandbox::{SandboxEnvironment, run_job};
 
 const INSTALL_SCRIPT: &str = r#"
 set -euo pipefail
@@ -86,7 +85,7 @@ pub async fn ensure_gh(data_dir: &Path) -> Result<()> {
     }
     std::fs::create_dir_all(&root)?;
     let script = GH_INSTALL_SCRIPT.replace("${GH_VERSION}", GH_VERSION);
-    run_install(&root, GUEST_TOOLS, &script).await
+    run_install(data_dir, &root, GUEST_TOOLS, &script, |_| {}).await
 }
 
 pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
@@ -103,7 +102,7 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
         .replace("${CLAUDE_ACP_VERSION}", CLAUDE_ACP_VERSION)
         .replace("${CLAUDE_CLI_VERSION}", CLAUDE_CLI_VERSION)
         .replace("${AGY_VERSION}", AGY_VERSION);
-    run_install(&root, "/opt/polvo", &script).await?;
+    run_install(data_dir, &root, "/opt/polvo", &script, |_| {}).await?;
     if !payload_ready(data_dir) {
         bail!(
             "guest vendor install finished without the pinned Claude, adapter, and Antigravity binaries"
@@ -112,56 +111,17 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Run a script in the sandbox image, with one folder of the host to write to.
-async fn run_install(root: &Path, guest_root: &str, script: &str) -> Result<()> {
-    let image = guest_image();
-    let mount = format!("{}:{guest_root}", root.display());
-    // Dropped with this future when the caller's time limit hits.
-    let container = Container::new("install");
-    let output = Command::new("docker")
-        .args([
-            "run",
-            "--rm",
-            "--name",
-            container.name(),
-            "--network=bridge",
-            "-v",
-            &mount,
-            &image,
-            "bash",
-            "-lc",
-            script,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output()
+/// Run a script in a sandbox with one folder of the host to write to.
+pub(crate) async fn run_install(
+    data_dir: &Path,
+    folder: &Path,
+    guest_folder: &str,
+    script: &str,
+    on_output: impl FnMut(&str),
+) -> Result<()> {
+    let mut env = SandboxEnvironment::new(true);
+    env.mount(folder, guest_folder, MountMode::ReadWrite);
+    run_job(data_dir, env, &["bash", "-lc", script], on_output)
         .await
-        .context("failed to start the install container")?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        let clipped: String = err
-            .chars()
-            .rev()
-            .take(400)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect();
-        bail!("install failed: {clipped}");
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::paths::{guest_image, linux_arch};
-
-    #[test]
-    fn guest_image_matches_host_arch() {
-        let image = guest_image();
-        assert!(image.starts_with("sandcrab/general:0.1.0-"));
-        assert!(image.ends_with(linux_arch()));
-    }
+        .map_err(|err| anyhow!("install failed: {err:#}"))
 }

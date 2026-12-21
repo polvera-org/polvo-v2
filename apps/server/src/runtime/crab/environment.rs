@@ -1,15 +1,15 @@
-//! What the sandbox of one turn gets: its folders, variables and network.
+//! What the sandbox of one turn gets: its folders, variables and sign-ins.
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result};
 use sandcrab_sdk::{HostMount, MountMode, MountPolicy, MountRoot};
 use tracing::warn;
 
+use crate::sandbox::{IMAGE_PATH, SandboxEnvironment};
 use crate::types::{ServiceCredentialSecret, SpaceId, variable_name};
 use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
@@ -23,23 +23,10 @@ const GUEST_FOLDERS: [&str; 6] = [
     "/opt/polvo",
     "/auth",
 ];
-const IMAGE_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-
-#[derive(Debug, Clone)]
-pub struct MountEntry {
-    pub host_path: PathBuf,
-    pub guest_path: PathBuf,
-    pub mode: MountMode,
-}
 
 #[derive(Debug, Clone)]
 pub struct TurnEnvironment {
-    pub default_cwd: String,
-    pub mounts: Vec<MountEntry>,
-    pub variables: BTreeMap<String, String>,
-    pub network: bool,
-    /// A port on the host's 127.0.0.1 that the sandbox reaches as its own 127.0.0.1.
-    pub tools_port: Option<u16>,
+    pub sandbox: SandboxEnvironment,
     /// The host that Git is signed in to.
     pub git_host: Option<String>,
     /// How to use each service credential variable, without its secret.
@@ -57,15 +44,8 @@ impl TurnEnvironment {
         if let Err(err) = prepared {
             warn!(%space_id, error = %err, "the home of the space is not complete");
         }
-        let mut env = Self {
-            default_cwd: GUEST_HOME.to_string(),
-            mounts: Vec::new(),
-            variables: BTreeMap::new(),
-            network: true,
-            tools_port: None,
-            git_host: None,
-            credentials: Vec::new(),
-        };
+        let mut env = SandboxEnvironment::new(true);
+        env.default_cwd = GUEST_HOME.to_string();
         env.mount(home, GUEST_HOME, MountMode::ReadWrite);
         env.mount(tools, GUEST_TOOLS, MountMode::ReadOnly);
         env.set("HOME", GUEST_HOME);
@@ -79,26 +59,11 @@ impl TurnEnvironment {
                 gh_dir()
             ),
         );
-        env
-    }
-
-    /// Links on the way to the folder are followed now, and never again when the sandbox starts.
-    pub fn mount(
-        &mut self,
-        host_path: impl Into<PathBuf>,
-        guest_path: impl Into<PathBuf>,
-        mode: MountMode,
-    ) {
-        let host_path = host_path.into();
-        self.mounts.push(MountEntry {
-            host_path: host_path.canonicalize().unwrap_or(host_path),
-            guest_path: guest_path.into(),
-            mode,
-        });
-    }
-
-    pub fn set(&mut self, name: &str, value: impl Into<String>) {
-        self.variables.insert(name.to_string(), value.into());
+        Self {
+            sandbox: env,
+            git_host: None,
+            credentials: Vec::new(),
+        }
     }
 
     /// Signs Git and gh in to one host. The token is only in a variable, never in a file.
@@ -109,9 +74,9 @@ impl TurnEnvironment {
         } else {
             "GH_ENTERPRISE_TOKEN"
         };
-        self.set(token_name, token);
+        self.sandbox.set(token_name, token);
         if host != "github.com" {
-            self.set("GH_HOST", host);
+            self.sandbox.set("GH_HOST", host);
         }
         let https = format!("https://{host}");
         let config = [
@@ -126,10 +91,12 @@ impl TurnEnvironment {
                 format!("ssh://git@{host}/"),
             ),
         ];
-        self.set("GIT_CONFIG_COUNT", config.len().to_string());
+        self.sandbox
+            .set("GIT_CONFIG_COUNT", config.len().to_string());
         for (index, (key, value)) in config.into_iter().enumerate() {
-            self.set(&format!("GIT_CONFIG_KEY_{index}"), key);
-            self.set(&format!("GIT_CONFIG_VALUE_{index}"), value);
+            self.sandbox.set(&format!("GIT_CONFIG_KEY_{index}"), key);
+            self.sandbox
+                .set(&format!("GIT_CONFIG_VALUE_{index}"), value);
         }
         self.git_host = Some(host.to_string());
     }
@@ -137,7 +104,7 @@ impl TurnEnvironment {
     /// Puts a service credential in a variable named after its alias. A name in use keeps its value.
     pub fn add_credential(&mut self, credential: &ServiceCredentialSecret, secret: String) {
         let name = variable_name(&credential.alias);
-        if self.variables.contains_key(&name) {
+        if self.sandbox.variables.contains_key(&name) {
             warn!(alias = %credential.alias, "the service credential is left out: its variable {name} is already in use");
             return;
         }
@@ -153,7 +120,7 @@ impl TurnEnvironment {
             "`{name}` is for {}. Send {usage}.",
             credential.upstream_origin
         ));
-        self.variables.insert(name, secret);
+        self.sandbox.variables.insert(name, secret);
     }
 }
 
@@ -249,17 +216,17 @@ mod tests {
         let data = tempfile::TempDir::new().unwrap();
         let mut env = TurnEnvironment::new(data.path(), &"space".into());
         env.sign_in_to_git("github.com", "x-access-token", "git-secret".to_string());
-        let path = env.variables["PATH"].clone();
+        let path = env.sandbox.variables["PATH"].clone();
 
         env.add_credential(&credential("path", "bearer"), "a".to_string());
         env.add_credential(&credential("gh-token", "bearer"), "b".to_string());
         env.add_credential(&credential("my-api.key", "api_key_header"), "c".to_string());
         env.add_credential(&credential("2fa", "basic"), "d".to_string());
 
-        assert_eq!(env.variables["PATH"], path);
-        assert_eq!(env.variables["GH_TOKEN"], "git-secret");
-        assert_eq!(env.variables["MY_API_KEY"], "c");
-        assert_eq!(env.variables["_2FA"], "d");
+        assert_eq!(env.sandbox.variables["PATH"], path);
+        assert_eq!(env.sandbox.variables["GH_TOKEN"], "git-secret");
+        assert_eq!(env.sandbox.variables["MY_API_KEY"], "c");
+        assert_eq!(env.sandbox.variables["_2FA"], "d");
         assert_eq!(
             env.credentials,
             [
@@ -277,9 +244,9 @@ mod tests {
             env.sign_in_to_git(host, "me", "secret".to_string());
         }
         for harness in ["claude", "antigravity"] {
-            crate::runtime::acp::prepare::add_harness(data.path(), harness, &mut env).unwrap();
+            crate::vendor::add_harness(data.path(), harness, &mut env.sandbox).unwrap();
         }
-        for name in env.variables.keys() {
+        for name in env.sandbox.variables.keys() {
             assert!(is_reserved_variable(name), "{name}");
         }
     }
@@ -289,9 +256,9 @@ mod tests {
         let data = tempfile::TempDir::new().unwrap();
         let mut env = TurnEnvironment::new(data.path(), &"space".into());
         env.sign_in_to_git("git.example.com", "me", "secret".to_string());
-        assert_eq!(env.variables["GH_HOST"], "git.example.com");
-        assert_eq!(env.variables["GH_ENTERPRISE_TOKEN"], "secret");
-        assert!(!env.variables.contains_key("GH_TOKEN"));
+        assert_eq!(env.sandbox.variables["GH_HOST"], "git.example.com");
+        assert_eq!(env.sandbox.variables["GH_ENTERPRISE_TOKEN"], "secret");
+        assert!(!env.sandbox.variables.contains_key("GH_TOKEN"));
     }
 
     #[cfg(unix)]

@@ -1,31 +1,25 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { SIZES, shots, signIn, startPolvo, type Polvo } from './polvo'
 
 test.use({ viewport: SIZES.desktop })
 
-// `docker` here is the fake of the server tests: a three-second install, then a login that prints its page.
-// Its containers run while <data>/running lists them.
-const FAKE_DOCKER = resolve('apps/server/tests/fixtures/fake_docker.sh')
+// The sandbox here is the fake of the server tests: a one-second install, then a login that prints its page.
+const FAKE_SANDBOX = resolve('apps/server/tests/fixtures/fake_sandbox.sh')
 const PAGE = 'https://claude.example/login'
 
 test.describe('connecting Claude Code', () => {
   let polvo: Polvo
-  let bin: string
-  const path = process.env.PATH
 
   test.beforeEach(() => {
-    bin = mkdtempSync(join(tmpdir(), 'polvo-e2e-bin-'))
-    symlinkSync(FAKE_DOCKER, join(bin, 'docker'))
-    process.env.PATH = `${bin}:${path}`
+    process.env.POLVO_SANDBOX_COMMAND = FAKE_SANDBOX
   })
 
   test.afterEach(async () => {
-    process.env.PATH = path
+    delete process.env.POLVO_SANDBOX_COMMAND
     await polvo?.stop()
-    rmSync(bin, { recursive: true, force: true })
   })
 
   test('the main button follows each step to the sign-in link, and Save sends a pasted code', async ({ page, context }) => {
@@ -69,7 +63,7 @@ test.describe('connecting Claude Code', () => {
     await expect(sheet.getByRole('button', { name: 'Saving…' })).toBeDisabled()
     await shots(page, 'connect-06-saving')
     expect(running(polvo)).toHaveLength(1)
-    // Cancel stops the sign-in on the server: its login container goes away.
+    // Cancel stops the sign-in on the server: its login program ends.
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)
     await expect.poll(() => running(polvo)).toEqual([])
@@ -89,7 +83,9 @@ test.describe('connecting Claude Code', () => {
     await expect(fee).toBeDisabled()
     await shots(page, 'connect-07-fee-locked')
     await expect(sheet.getByRole('link', { name: 'Open sign-in link' })).toBeVisible({ timeout: 10_000 })
-    writeFileSync(join(polvo.dataDir, 'signed-in'), '')
+    const login = join(polvo.dataDir, 'oauth/claude')
+    mkdirSync(login, { recursive: true })
+    writeFileSync(join(login, '.credentials.json'), '{"claudeAiOauth":{"accessToken":"a-token"}}')
     await expect(sheet).toHaveCount(0, { timeout: 10_000 })
 
     await page.locator('[data-provider="claude"]').click()
@@ -107,7 +103,15 @@ test.describe('connecting Claude Code', () => {
   })
 })
 
+/**
+ * The programs that run for the sign-ins: the fake names a file after the pid of each.
+ * A stopped program keeps its pid, in state Z, until the server collects it.
+ */
 function running(polvo: Polvo): string[] {
   const dir = join(polvo.dataDir, 'running')
-  return existsSync(dir) ? readdirSync(dir) : []
+  if (!existsSync(dir)) return []
+  return readdirSync(dir).filter((name) => {
+    const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', name.split('-').pop()!], { encoding: 'utf8' })
+    return /^[^Z]/.test(stdout.trim())
+  })
 }

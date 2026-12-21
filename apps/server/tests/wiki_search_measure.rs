@@ -1,14 +1,13 @@
 //! Measures wiki search on `tests/fixtures/wiki_search`: how often the right note comes first
 //! or in the top 3, with full-text search and with qmd, and how long a warm qmd search takes.
-//! Needs Docker and the installed qmd image (Settings › Space › Wiki search):
+//! Needs a sandbox and the network, to install qmd:
 //! `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture`
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use polvo::types::{SpaceId, WikiSearchBackend};
+use polvo::types::{SpaceId, WikiSearchBackend, WikiSearchState};
 use polvo::wiki::WikiIndexManager;
-use polvo::wiki::qmd::QMD_IMAGE;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -49,9 +48,9 @@ fn score(
     (median, max)
 }
 
-#[test]
-#[ignore = "needs Docker and the qmd image"]
-fn measure_full_text_and_qmd() {
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a sandbox and the network"]
+async fn measure_full_text_and_qmd() {
     let questions: Vec<Question> = serde_json::from_str(
         &std::fs::read_to_string(format!("{FIXTURE}/questions.json")).unwrap(),
     )
@@ -70,10 +69,16 @@ fn measure_full_text_and_qmd() {
     println!("full-text:");
     score(&fts, &space, &wiki, &questions);
 
-    let root = tmp.path().join("qmd");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("qmd-image"), QMD_IMAGE).unwrap();
-    let qmd = WikiIndexManager::new(root);
+    let data_dir = tmp.path().canonicalize().unwrap().join("data");
+    let qmd = WikiIndexManager::new(data_dir);
+    let start = Instant::now();
+    qmd.qmd().install();
+    while qmd.qmd().setup().state == WikiSearchState::Installing {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let setup = qmd.qmd().setup();
+    println!("qmd install: {setup:?} in {:?}", start.elapsed());
+    assert_eq!(setup.state, WikiSearchState::Ready);
     qmd.reindex_space(&space, &wiki).unwrap();
     let start = Instant::now();
     while qmd.search(&space, &wiki, "warm up", 5).unwrap().backend != WikiSearchBackend::Qmd {

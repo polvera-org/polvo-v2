@@ -5,10 +5,11 @@ mod support;
 
 use std::env::var;
 
-use polvo::runtime::crab::{DEFAULT_MODEL, detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest,
 };
+use polvo::sandbox::SandcrabInstall;
 use polvo::types::RunOutcome;
 use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::SandboxSpawner;
@@ -34,13 +35,10 @@ async fn open_a_pull_request(harness: &str, api_key: String, claude_login: Optio
     let (status, answer) = fx.http("PUT", &uri, Some(account)).await;
     assert!(status.is_success(), "{answer}");
     ensure_gh(&data_dir).await.unwrap();
-    let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
     let crab = CrabRuntime::new(CrabRuntimeConfig {
         data_dir,
         model: DEFAULT_MODEL.to_string(),
-        crabd_path: Some(detect_crabd_path().expect("crabd")),
-        templates_dir,
-        template_pins_dir,
+        sandcrab: SandcrabInstall::detect(),
         api_key,
     })
     .unwrap()

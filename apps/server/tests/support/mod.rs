@@ -118,9 +118,7 @@ impl Server {
         CrabRuntime::new(CrabRuntimeConfig {
             data_dir: self.services.data_dir.clone(),
             model: "subq/test".to_string(),
-            crabd_path: None,
-            templates_dir: None,
-            template_pins_dir: None,
+            sandcrab: Default::default(),
             api_key: "test".to_string(),
         })
         .unwrap()

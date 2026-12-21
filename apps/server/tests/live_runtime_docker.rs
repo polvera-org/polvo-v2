@@ -93,7 +93,7 @@ fn session_id_from(events: &[RuntimeEvent]) -> Option<String> {
 }
 
 fn print_env_metadata(rt: &CrabRuntime) {
-    let crabd_path = polvo::runtime::crab::detect_crabd_path();
+    let crabd_path = polvo::sandbox::SandcrabInstall::detect().crabd_path;
     let crabd_sha = crabd_path
         .as_ref()
         .and_then(|p| std::fs::read(p).ok())
@@ -114,7 +114,7 @@ fn print_env_metadata(rt: &CrabRuntime) {
         docker_ver,
         std::env::consts::OS,
         std::env::consts::ARCH,
-        polvo::vendor::SANDBOX_TEMPLATE,
+        polvo::sandbox::SANDBOX_TEMPLATE,
         rt.model(),
         crabd_sha,
     );

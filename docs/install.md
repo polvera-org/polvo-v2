@@ -128,6 +128,8 @@ Create spaces in folders of the `polvo` user, such as `/home/polvo/spaces/team`.
 
 **Update.** As `polvo`, run the command of step 5 again, then `systemctl --user restart polvo`. Running turns stop and can be tried again.
 
+Version 0.1.0 wrote some of its files as root. After an update from it, run `chown -R polvo: /home/polvo/.local/share/polvo` as root once, or Claude Code can look signed out.
+
 **Back up** `~/.local/share/polvo` and the folders of your spaces and projects. The data directory holds the database, the encrypted secrets and their key. Stop Polvo first, with `systemctl --user stop polvo`, so the copy of the database is whole.
 
 **Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7.

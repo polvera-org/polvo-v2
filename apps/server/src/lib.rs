@@ -5,6 +5,7 @@ pub mod oauth;
 pub mod plans;
 pub mod proposals;
 pub mod runtime;
+pub mod sandbox;
 pub mod spaces;
 pub mod storage;
 pub mod turns;

@@ -3,8 +3,8 @@ use axum::extract::State;
 
 use crate::http::helpers::blocking;
 use crate::http::{ApiResult, AppState};
+use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
-use crate::vendor::SANDBOX_TEMPLATE;
 
 pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<HealthResponse> {
     let data_dir = if state.data_dir_writable {
@@ -118,7 +118,7 @@ fn probe_runtime_prerequisites(
         }
     };
 
-    let crabd = match crate::runtime::crab::detect_crabd_path() {
+    let crabd = match SandcrabInstall::detect().crabd_path {
         Some(_) => Prerequisite {
             status: PrereqStatus::Ok,
             hint: "crabd binary is installed and readable".to_string(),

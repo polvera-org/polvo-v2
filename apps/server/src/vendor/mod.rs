@@ -1,10 +1,11 @@
-mod container;
+mod harness;
 mod install;
 mod paths;
 
-pub use container::Container;
+pub(crate) use harness::add_harness;
+pub(crate) use install::run_install;
 pub use install::{ensure_gh, ensure_guest_payloads};
 pub use paths::{
-    GUEST_ACP_ADAPTER, GUEST_AGY, GUEST_CLAUDE, GUEST_NODE, GUEST_TOOLS, SANDBOX_TEMPLATE, gh_dir,
-    guest_image, linux_arch, payload_ready, payload_root, tools_root,
+    GUEST_ACP_ADAPTER, GUEST_AGY, GUEST_CLAUDE, GUEST_NODE, GUEST_TOOLS, gh_dir, linux_arch,
+    payload_ready, payload_root, tools_root,
 };

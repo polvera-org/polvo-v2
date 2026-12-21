@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Stands in for docker in the wiki search tests: builds nothing, and runs a qmd that finds
+"""Stands in for the sandbox in the wiki search tests: installs nothing, and runs a qmd that finds
 notes holding any word of the query. A query with the word "crash" makes this qmd exit, and
 a wiki with a `.slow-start` file makes it start in 3 s. It indexes the extensions in the
-`{…}` of the `--mask` that Polvo passes, or `.md`. Containers are files in $HOME/containers
-that say which wiki, index and extensions they use."""
+`{…}` of the `--mask` that Polvo passes, or `.md`. It gets <guest folder>=<host folder>…,
+then -- and what to run."""
 import json, os, re, sys, time
 
-args = sys.argv[1:]
-containers = os.path.join(os.environ["HOME"], "containers")
+split = sys.argv.index("--")
+folders = dict(arg.split("=", 1) for arg in sys.argv[1:split])
+command = sys.argv[-1]
 
 
 def index(wiki, idx, exts):
@@ -39,9 +40,9 @@ def search(idx, query, limit):
     return hits[:limit]
 
 
-def serve(name, wiki, idx, exts):
-    with open(os.path.join(containers, name), "w") as f:
-        json.dump({"wiki": wiki, "idx": idx, "exts": exts}, f)
+def serve(wiki, idx, exts):
+    with open(os.path.join(idx, "exts.json"), "w") as f:
+        json.dump(exts, f)
     if os.path.exists(os.path.join(wiki, ".slow-start")):
         time.sleep(3)
     index(wiki, idx, exts)
@@ -58,27 +59,15 @@ def serve(name, wiki, idx, exts):
         print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
 
 
-os.makedirs(containers, exist_ok=True)
-if args[0] == "build":
-    sys.stdin.read()
-    # BuildKit's order: steps run in parallel and their lines repeat.
-    for step in ["#5 [1/3] FROM node", "#6 [2/3] ADD model", "#5 [1/3] FROM node",
-                 "#7 [2/3] ADD model", "#8 [3/3] RUN npm install"]:
-        print(step, file=sys.stderr, flush=True)
-        time.sleep(0.2)
-elif args[0] == "run":
-    name = args[args.index("--name") + 1]
-    volumes = [args[i + 1] for i, arg in enumerate(args) if arg == "-v"]
-    wiki = next(v.split(":")[0] for v in volumes if v.endswith(":/wiki:ro"))
-    idx = next(v.split(":")[0] for v in volumes if v.endswith(":/index"))
-    mask = re.search(r"--mask '[^']*\{([^}]*)\}'", args[-1])
+if "npm install" in command:
+    for step in re.findall(r'echo "(Step .*)"', command):
+        print(step, flush=True)
+        time.sleep(0.3)
+    os.mkdir(os.path.join(folders["/opt/qmd"], "2.9.0"))
+elif "qmd mcp" in command:
+    mask = re.search(r"--mask '[^']*\{([^}]*)\}'", command)
     exts = mask.group(1).split(",") if mask else ["md"]  # qmd's default mask is **/*.md
-    serve(name, wiki, idx, exts)
-elif args[0] == "exec":
-    with open(os.path.join(containers, args[1])) as f:
-        container = json.load(f)
-    index(container["wiki"], container["idx"], container["exts"])
-elif args[0] == "rm":
-    path = os.path.join(containers, args[-1])
-    if os.path.exists(path):
-        os.remove(path)
+    serve(folders["/wiki"], folders["/index"], exts)
+elif "qmd update" in command:
+    with open(os.path.join(folders["/index"], "exts.json")) as f:
+        index(folders["/wiki"], folders["/index"], json.load(f))

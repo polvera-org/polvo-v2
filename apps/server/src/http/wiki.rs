@@ -74,7 +74,7 @@ pub async fn wiki_search_setup_handler(State(state): State<AppState>) -> Json<Wi
     Json(state.wiki_index.qmd().setup())
 }
 
-/// Start the install of qmd: a Docker image with its search model.
+/// Start the install of qmd with its search model.
 pub async fn wiki_search_install_handler(State(state): State<AppState>) -> Json<WikiSearchSetup> {
     state.wiki_index.qmd().install();
     Json(state.wiki_index.qmd().setup())

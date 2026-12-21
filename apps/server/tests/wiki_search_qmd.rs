@@ -1,40 +1,24 @@
-//! Wiki search with qmd, against a fake docker that runs a fake qmd.
+//! Wiki search with qmd, in a stand-in for the sandbox that runs a fake qmd.
 
 mod support;
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use http::StatusCode;
 use polvo::types::{SpaceId, WikiSearchBackend, WikiSearchResponse, WikiSearchState};
 use polvo::wiki::WikiIndexManager;
-use polvo::wiki::qmd::QMD_IMAGE;
 use serde_json::Value;
 use support::{Server, wait_until};
 use tempfile::TempDir;
 
-fn fake_docker() {
-    static BIN: OnceLock<TempDir> = OnceLock::new();
-    BIN.get_or_init(|| {
-        let bin = tempfile::tempdir().unwrap();
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/fake_qmd_docker.py"
-        );
-        std::os::unix::fs::symlink(fixture, bin.path().join("docker")).unwrap();
-        let path = format!(
-            "{}:{}",
-            bin.path().display(),
-            std::env::var("PATH").unwrap()
-        );
-        // SAFETY: set once, before this process starts any docker.
-        unsafe {
-            std::env::set_var("PATH", path);
-            std::env::set_var("HOME", bin.path());
-        }
-        bin
-    });
+fn fake_sandbox() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake_qmd_sandbox.py"
+    );
+    // SAFETY: every test of this process sets the same value.
+    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
 }
 
 /// A space's wiki with two notes, and a manager whose Polvo has qmd.
@@ -62,13 +46,16 @@ impl Wiki {
     }
 }
 
+fn qmd_folder() -> String {
+    format!("vendors/qmd-linux-{}/2.9.0", polvo::vendor::linux_arch())
+}
+
 fn wiki_with_qmd(tmp: &TempDir, space: &str) -> Wiki {
-    fake_docker();
-    let index_root = tmp.path().join("wiki-index");
+    fake_sandbox();
+    let data_dir = tmp.path().join("data");
     let wiki = tmp.path().join("wiki");
     std::fs::create_dir_all(&wiki).unwrap();
-    std::fs::create_dir_all(&index_root).unwrap();
-    std::fs::write(index_root.join("qmd-image"), QMD_IMAGE).unwrap();
+    std::fs::create_dir_all(data_dir.join(qmd_folder())).unwrap();
     std::fs::write(
         wiki.join("rollback.md"),
         "# Rollback\n\nRun the redeploy script with the last good tag.\n",
@@ -80,13 +67,13 @@ fn wiki_with_qmd(tmp: &TempDir, space: &str) -> Wiki {
     )
     .unwrap();
     Wiki {
-        mgr: WikiIndexManager::new(index_root),
+        mgr: WikiIndexManager::new(data_dir),
         dir: wiki,
         space: space.into(),
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn search_without_qmd_uses_full_text_and_says_so() {
     let server = Server::new(0);
     let (status, setup) = server.http("GET", "/api/v1/wiki-search", None).await;
@@ -103,7 +90,7 @@ async fn search_without_qmd_uses_full_text_and_says_so() {
     )
     .unwrap();
     let wiki = Wiki {
-        mgr: WikiIndexManager::new(tmp.path().join("wiki-index")),
+        mgr: WikiIndexManager::new(tmp.path().join("data")),
         dir: wiki,
         space: "space_plain".into(),
     };
@@ -116,9 +103,9 @@ async fn search_without_qmd_uses_full_text_and_says_so() {
     assert_eq!(res.hits[0].path, "wiki/rollback.md");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn install_shows_its_steps_then_qmd_is_ready() {
-    fake_docker();
+    fake_sandbox();
     let server = Server::new(0);
     let (_, setup) = server
         .http("POST", "/api/v1/wiki-search/install", None)
@@ -141,21 +128,18 @@ async fn install_shows_its_steps_then_qmd_is_ready() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(last["state"], "ready", "{last}");
-    // The steps never go back, although the build repeats the lines of earlier steps.
     steps.retain(|s| s.starts_with("Step"));
     assert_eq!(
         steps,
         [
-            "Step 1 of 3: downloading Node.js",
-            "Step 2 of 3: downloading the search model",
-            "Step 3 of 3: installing qmd",
+            "Step 1 of 2: installing qmd",
+            "Step 2 of 2: downloading the search model",
         ]
     );
-    let marker = server.services.data_dir.join("wiki-index/qmd-image");
-    assert_eq!(std::fs::read_to_string(marker).unwrap(), QMD_IMAGE);
+    assert!(server.services.data_dir.join(qmd_folder()).is_dir());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn qmd_answers_the_first_search_and_finds_a_new_note_after_reindex() {
     let tmp = TempDir::new().unwrap();
     let wiki = wiki_with_qmd(&tmp, "space_new_note");
@@ -181,7 +165,7 @@ async fn qmd_answers_the_first_search_and_finds_a_new_note_after_reindex() {
     wiki.wait_for_qmd("escalation", "wiki/on-call.md").await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn full_text_answers_while_qmd_starts_slowly() {
     let tmp = TempDir::new().unwrap();
     let wiki = wiki_with_qmd(&tmp, "space_slow");
@@ -195,7 +179,7 @@ async fn full_text_answers_while_qmd_starts_slowly() {
     wiki.wait_for_qmd("redeploy", "wiki/rollback.md").await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn qmd_finds_markdown_notes_of_both_extensions() {
     let tmp = TempDir::new().unwrap();
     let wiki = wiki_with_qmd(&tmp, "space_extensions");
@@ -208,7 +192,7 @@ async fn qmd_finds_markdown_notes_of_both_extensions() {
     wiki.wait_for_qmd("shelf", "wiki/long.markdown").await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn full_text_answers_when_qmd_fails() {
     let tmp = TempDir::new().unwrap();
     let wiki = wiki_with_qmd(&tmp, "space_failing");

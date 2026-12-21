@@ -1,9 +1,8 @@
-//! A sign-in answers at once and says which step it is on. `docker` here is
-//! `fixtures/fake_docker.sh`: a two-second install, then a login that prints its page.
+//! A sign-in answers at once and says which step it is on. The sandbox here is
+//! `fixtures/fake_sandbox.sh`: a one-second install, then a login that prints its page.
 
 mod support;
 
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use http::StatusCode;
@@ -11,21 +10,13 @@ use polvo::oauth::{OAuthSessionView, OAuthStep};
 use serde_json::{Value, json};
 use support::Server;
 
-/// Puts the fake `docker` first on PATH, for the whole process.
-fn fake_tools() {
-    static BIN: OnceLock<tempfile::TempDir> = OnceLock::new();
-    BIN.get_or_init(|| {
-        let bin = tempfile::tempdir().unwrap();
-        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_docker.sh");
-        std::os::unix::fs::symlink(fixture, bin.path().join("docker")).unwrap();
-        let path = format!("{}:/usr/bin:/bin", bin.path().display());
-        // SAFETY: set once, before this process starts any sign-in.
-        unsafe {
-            std::env::set_var("PATH", path);
-            std::env::set_var("HOME", bin.path());
-        }
-        bin
-    });
+fn fake_sandbox() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake_sandbox.sh"
+    );
+    // SAFETY: every test of this process sets the same value.
+    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
 }
 
 async fn start(server: &Server) -> Value {
@@ -72,7 +63,7 @@ fn the_contract_example_of_a_sign_in_deserializes() {
 
 #[tokio::test]
 async fn a_sign_in_answers_before_the_install_and_then_shows_its_page() {
-    fake_tools();
+    fake_sandbox();
     let server = Server::new(0);
 
     let asked = Instant::now();
@@ -97,7 +88,7 @@ async fn a_sign_in_answers_before_the_install_and_then_shows_its_page() {
 
 #[tokio::test]
 async fn a_failed_install_ends_the_sign_in_with_its_error() {
-    fake_tools();
+    fake_sandbox();
     let server = Server::new(0);
     let data_dir = server.tmp.path().join("data");
     std::fs::write(data_dir.join("fail-install"), "").unwrap();
@@ -110,7 +101,7 @@ async fn a_failed_install_ends_the_sign_in_with_its_error() {
     assert!(error.contains("could not resolve host"), "{error}");
 }
 
-/// The containers that run for the sign-ins of this server, by `fixtures/fake_docker.sh`.
+/// What runs for the sign-ins of this server, by `fixtures/fake_sandbox.sh`.
 fn running(server: &Server) -> Vec<String> {
     let dir = server.tmp.path().join("data").join("running");
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -118,32 +109,35 @@ fn running(server: &Server) -> Vec<String> {
     };
     entries
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            let pid = name.split('-').next_back().unwrap();
+            let alive = std::process::Command::new("kill")
+                .args(["-0", pid])
+                .output();
+            alive.unwrap().status.success()
+        })
         .collect()
 }
 
-/// Waits, without letting a paused clock move, until the containers of `server` are `count`.
+/// Waits, without letting a paused clock move, until `count` programs run for `server`.
 async fn until_running(server: &Server, count: usize) {
     let deadline = Instant::now() + LIMIT;
     while running(server).len() != count {
-        assert!(
-            Instant::now() < deadline,
-            "running containers: {:?}",
-            running(server)
-        );
+        assert!(Instant::now() < deadline, "running: {:?}", running(server));
         tokio::task::yield_now().await;
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
 #[tokio::test]
-async fn cancelling_a_sign_in_stops_its_login_container() {
-    fake_tools();
+async fn cancelling_a_sign_in_stops_its_login() {
+    fake_sandbox();
     let server = Server::new(0);
     let session = start(&server).await;
     let id = session["id"].as_str().unwrap();
     wait_until(&server, id, |s| s["step"] == "waiting").await;
     until_running(&server, 1).await;
-    assert!(running(&server)[0].starts_with("polvo-login-"));
+    assert!(running(&server)[0].starts_with("login-"));
 
     let (status, body) = server
         .http("DELETE", &format!("/api/v1/credentials/oauth/{id}"), None)
@@ -158,13 +152,34 @@ async fn cancelling_a_sign_in_stops_its_login_container() {
 }
 
 #[tokio::test]
-async fn cancelling_a_sign_in_during_the_install_stops_the_install_container() {
-    fake_tools();
+async fn a_sign_in_that_succeeds_stops_its_login() {
+    fake_sandbox();
+    let server = Server::new(0);
+    let session = start(&server).await;
+    let id = session["id"].as_str().unwrap();
+    wait_until(&server, id, |s| s["step"] == "waiting").await;
+    until_running(&server, 1).await;
+
+    let login = server
+        .tmp
+        .path()
+        .join("data/oauth/claude/.credentials.json");
+    std::fs::write(login, r#"{"claudeAiOauth":{"accessToken":"a-token"}}"#).unwrap();
+    let session = wait_until(&server, id, |s| s["status"] != "pending").await;
+    assert_eq!(session["status"], "succeeded", "{session}");
+    // Well before the login program ends by itself.
+    let ended = tokio::time::timeout(Duration::from_secs(5), until_running(&server, 0));
+    ended.await.expect("the login program still runs");
+}
+
+#[tokio::test]
+async fn cancelling_a_sign_in_during_the_install_stops_the_install() {
+    fake_sandbox();
     let server = Server::new(0);
     std::fs::write(server.tmp.path().join("data").join("slow-install"), "").unwrap();
     let session = start(&server).await;
     until_running(&server, 1).await;
-    assert!(running(&server)[0].starts_with("polvo-install-"));
+    assert!(running(&server)[0].starts_with("install-"));
 
     let id = session["id"].as_str().unwrap();
     server
@@ -174,12 +189,12 @@ async fn cancelling_a_sign_in_during_the_install_stops_the_install_container() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_install_that_hits_its_time_limit_stops_its_container() {
-    fake_tools();
+async fn an_install_that_hits_its_time_limit_stops_it() {
+    fake_sandbox();
     let server = Server::new(0);
     std::fs::write(server.tmp.path().join("data").join("slow-install"), "").unwrap();
     let session = start(&server).await;
-    // The clock stays still until the container runs.
+    // The clock stays still until the install runs.
     until_running(&server, 1).await;
 
     // Nothing else to do: the paused clock jumps the 10 minutes.
@@ -191,8 +206,8 @@ async fn an_install_that_hits_its_time_limit_stops_its_container() {
 }
 
 #[tokio::test]
-async fn a_sign_in_that_hits_its_time_limit_stops_its_login_container() {
-    fake_tools();
+async fn a_sign_in_that_hits_its_time_limit_stops_its_login() {
+    fake_sandbox();
     let server = Server::new(0);
     // Installed already: one install at a time runs in this process, and the others wait.
     let payload = polvo::vendor::payload_root(&server.tmp.path().join("data"));
@@ -207,7 +222,6 @@ async fn a_sign_in_that_hits_its_time_limit_stops_its_login_container() {
     ] {
         std::fs::write(payload.join(file), "").unwrap();
     }
-    // Antigravity: its sign-in checks files, where Claude's starts `docker` each time.
     let start = json!({ "provider": "antigravity", "alias": "Antigravity" });
     let uri = "/api/v1/credentials/oauth/start";
     let (_, body) = server.http("POST", uri, Some(start)).await;

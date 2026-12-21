@@ -1,29 +1,49 @@
-//! qmd, the semantic wiki search. Each space gets one `qmd mcp` in a container with no network,
+//! qmd, the semantic wiki search. Each space gets one `qmd mcp` in a sandbox with no network,
 //! spoken to over its stdin and stdout. Only `WikiIndexManager` uses this.
 
 mod mcp;
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow};
+use sandcrab_sdk::MountMode;
 use serde_json::json;
+use tokio::runtime::Handle;
 
 use self::mcp::Conn;
+use crate::sandbox::{JobSandbox, SandboxEnvironment};
 use crate::types::{API_VERSION, SpaceId, WikiSearchHit, WikiSearchSetup, WikiSearchState};
+use crate::vendor::{linux_arch, run_install};
 
-/// qmd 2.9.0 with its embedding model. The tag changes when `images/qmd/Dockerfile` does.
-pub const QMD_IMAGE: &str = "polvo/qmd:2.9.0-embed";
-const DOCKERFILE: &str = include_str!("../../../../../images/qmd/Dockerfile");
-/// Measured on the built image: what Docker downloads, and what the image takes on disk.
-const DOWNLOAD_BYTES: u64 = 470_000_000;
-const DISK_BYTES: u64 = 1_300_000_000;
+/// Where a sandbox sees the folder of qmd.
+const GUEST_QMD: &str = "/opt/qmd";
+/// The model is pinned by checksum. qmd pins its direct dependencies; npm resolves the rest, as
+/// qmd ships no lockfile. qmd reads code with WebAssembly grammars, so the native builds are
+/// skipped; better-sqlite3 then fetches its prebuilt binary. Sandboxes have no GPU.
+const INSTALL: &str = r#"
+set -euo pipefail
+cd /opt/qmd
+rm -rf new && mkdir new && cd new
+# npm's cache does not fit in /tmp.
+export HOME=$PWD/home
+echo "Step 1 of 2: installing qmd"
+npm install --prefix . --ignore-scripts --no-audit --no-fund @tobilu/qmd@2.9.0 >&2
+npm rebuild better-sqlite3 >&2
+rm -rf node_modules/@node-llama-cpp/*-cuda* node_modules/@node-llama-cpp/*-vulkan
+echo "Step 2 of 2: downloading the search model"
+curl -fsSL -o model.gguf https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/0f741b5a6585bd53aeb15cd1372c56f2a0f65e12/embeddinggemma-300M-Q8_0.gguf
+echo "b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63  model.gguf" | sha256sum -c - >&2
+rm -rf home
+cd .. && mv new 2.9.0
+"#;
+/// Measured on an x64 install: what it downloads, with the GPU parts that npm also gets, and
+/// what it takes on disk. An arm64 install downloads less.
+const DOWNLOAD_BYTES: u64 = 840_000_000;
+const DISK_BYTES: u64 = 610_000_000;
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long the first search in a space waits for its qmd. A warm start takes 0.6 s.
 const FIRST_SEARCH_WAIT: Duration = Duration::from_secs(2);
@@ -31,6 +51,9 @@ const FIRST_SEARCH_WAIT: Duration = Duration::from_secs(2);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Adds new and changed notes to the index, then embeds the notes that have no vectors.
 const UPDATE: &str = "qmd update && qmd embed";
+/// The first start indexes the notes; later ones keep the index and update it.
+/// The mask is qmd's `**/*.md` plus `.markdown`, the notes that full-text search reads.
+const SERVE: &str = "qmd collection add /wiki --name wiki --mask '**/*.{md,markdown}' >/dev/null 2>&1; exec qmd mcp";
 
 #[derive(Clone)]
 pub struct Qmd {
@@ -38,7 +61,7 @@ pub struct Qmd {
 }
 
 struct Inner {
-    index_root: PathBuf,
+    data_dir: PathBuf,
     install: Mutex<Install>,
     spaces: Mutex<HashMap<SpaceId, Slot>>,
 }
@@ -56,31 +79,34 @@ enum Slot {
 }
 
 struct Server {
-    name: String,
+    sandbox: JobSandbox,
+    runtime: Handle,
     conn: Mutex<Conn>,
     /// (an update runs, another one is wanted after it)
     updates: Mutex<(bool, bool)>,
 }
 
 impl Qmd {
-    pub fn new(index_root: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf) -> Self {
         Self {
             inner: Arc::new(Inner {
-                index_root,
+                data_dir,
                 install: Mutex::new(Install::Idle),
                 spaces: Mutex::new(HashMap::new()),
             }),
         }
     }
 
-    /// The file that says this Polvo has qmd. The image alone does not: another Polvo on the
-    /// machine may have built it.
-    fn marker(&self) -> PathBuf {
-        self.inner.index_root.join("qmd-image")
+    /// The folder that holds every installed version of qmd.
+    fn root(&self) -> PathBuf {
+        self.inner
+            .data_dir
+            .join("vendors")
+            .join(format!("qmd-linux-{}", linux_arch()))
     }
 
     fn installed(&self) -> bool {
-        std::fs::read_to_string(self.marker()).is_ok_and(|tag| tag.trim() == QMD_IMAGE)
+        self.root().join("2.9.0").is_dir()
     }
 
     pub fn setup(&self) -> WikiSearchSetup {
@@ -101,7 +127,7 @@ impl Qmd {
         }
     }
 
-    /// Build the image in the background, unless it is built or being built.
+    /// Install qmd in the background, unless it is installed or being installed.
     pub fn install(&self) {
         {
             let mut install = self.inner.install.lock().expect("qmd install poisoned");
@@ -111,8 +137,8 @@ impl Qmd {
             *install = Install::Running("Starting".to_string());
         }
         let this = self.clone();
-        std::thread::spawn(move || {
-            let result = this.build();
+        tokio::spawn(async move {
+            let result = this.run_install().await;
             let mut install = this.inner.install.lock().expect("qmd install poisoned");
             *install = match result {
                 Ok(()) => Install::Idle,
@@ -124,41 +150,16 @@ impl Qmd {
         });
     }
 
-    fn build(&self) -> Result<()> {
-        let mut child = docker()
-            .args(["build", "--progress=plain", "-t", QMD_IMAGE, "-"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("Docker is not available")?;
-        child
-            .stdin
-            .take()
-            .expect("piped stdin")
-            .write_all(DOCKERFILE.as_bytes())?;
-        let mut tail = Vec::new();
-        // BuildKit runs steps in parallel and repeats their lines: show only a later step.
-        let mut shown = 0;
-        for line in BufReader::new(child.stderr.take().expect("piped stderr")).lines() {
-            let line = line?;
-            if let Some((number, step)) = build_step(&line)
-                && number > shown
-            {
-                shown = number;
-                *self.inner.install.lock().expect("qmd install poisoned") = Install::Running(step);
+    async fn run_install(&self) -> Result<()> {
+        let root = self.root();
+        std::fs::create_dir_all(&root)?;
+        run_install(&self.inner.data_dir, &root, GUEST_QMD, INSTALL, |output| {
+            if let Some(step) = output.lines().rfind(|line| line.starts_with("Step ")) {
+                *self.inner.install.lock().expect("qmd install poisoned") =
+                    Install::Running(step.to_string());
             }
-            tail.push(line);
-            if tail.len() > 5 {
-                tail.remove(0);
-            }
-        }
-        if !child.wait()?.success() {
-            bail!("docker build failed: {}", tail.join("\n"));
-        }
-        std::fs::create_dir_all(&self.inner.index_root)?;
-        std::fs::write(self.marker(), QMD_IMAGE)?;
-        Ok(())
+        })
+        .await
     }
 
     /// Search with qmd, or say why it cannot answer now.
@@ -214,9 +215,9 @@ impl Qmd {
         drop(spaces);
         let (started, start_done) = channel();
         let (this, id, wiki_dir) = (self.clone(), space_id.clone(), wiki_dir.to_path_buf());
+        let runtime = Handle::current();
         std::thread::spawn(move || {
-            let index_dir = this.inner.index_root.join(id.as_str()).join("qmd");
-            let slot = match Server::start(&id, &wiki_dir, &index_dir) {
+            let slot = match this.start(&id, &wiki_dir, runtime) {
                 Ok(server) => {
                     let server = Arc::new(server);
                     update(server.clone());
@@ -252,96 +253,55 @@ impl Qmd {
             spaces.insert(space_id.clone(), Slot::Failed(Instant::now()));
         }
         drop(spaces);
-        server.kill();
+        server.clone().stop();
     }
-}
 
-impl Server {
-    fn start(space_id: &SpaceId, wiki_dir: &Path, index_dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(index_dir)?;
-        let wiki_dir = std::fs::canonicalize(wiki_dir)?;
-        let index_dir = std::fs::canonicalize(index_dir)?;
-        // Files qmd writes belong to the user who runs Polvo, also on Linux.
-        let owner = std::fs::metadata(&index_dir)?;
-        // Two Polvos on one machine may have spaces with the same id, never the same index.
-        let mut hasher = std::hash::DefaultHasher::new();
-        std::hash::Hash::hash(&index_dir, &mut hasher);
-        let name = format!(
-            "polvo-qmd-{space_id}-{:08x}",
-            std::hash::Hasher::finish(&hasher) as u32
-        );
-        // A container left by this Polvo, if it was killed, has the same name.
-        let _ = docker().args(["rm", "-f", &name]).output();
-        let mut child = docker()
-            .args([
-                "run",
-                "-i",
-                "--rm",
-                "--pull=never",
-                "--network=none",
-                "--name",
-                &name,
-            ])
-            .arg(format!("--user={}:{}", owner.uid(), owner.gid()))
-            .args(["-e", "HOME=/index", "-e", "INDEX_PATH=/index/index.sqlite"])
-            .args(["-e", "QMD_CONFIG_DIR=/index", "-v"])
-            .arg(format!("{}:/wiki:ro", wiki_dir.display()))
-            .arg("-v")
-            .arg(format!("{}:/index", index_dir.display()))
-            .args([QMD_IMAGE, "sh", "-c"])
-            // The first start indexes the notes; later ones keep the index and update it.
-            // The mask is qmd's `**/*.md` plus `.markdown`, the notes that full-text search reads.
-            .arg(
-                "qmd collection add /wiki --name wiki --mask '**/*.{md,markdown}' >/dev/null 2>&1; \
-                 exec qmd mcp",
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("Docker is not available")?;
-        let stdin = child.stdin.take().expect("piped stdin");
-        let (tx, lines) = channel();
-        let stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        std::thread::spawn(move || {
-            for line in stdout.lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
-        std::thread::spawn(move || {
-            for line in stderr.lines().map_while(Result::ok) {
-                tracing::debug!(target: "qmd", "{line}");
-            }
-        });
-        let mut conn = Conn {
-            child,
-            stdin,
-            lines,
-            next_id: 0,
-        };
+    fn start(&self, space_id: &SpaceId, wiki_dir: &Path, runtime: Handle) -> Result<Server> {
+        let data_dir = &self.inner.data_dir;
+        let index_dir = data_dir
+            .join("wiki-index")
+            .join(space_id.as_str())
+            .join("qmd");
+        std::fs::create_dir_all(&index_dir)?;
+        let mut env = SandboxEnvironment::new(false);
+        env.mount(self.root(), GUEST_QMD, MountMode::ReadOnly);
+        env.mount(wiki_dir, "/wiki", MountMode::ReadOnly);
+        env.mount(index_dir, "/index", MountMode::ReadWrite);
+        let bin = format!("{GUEST_QMD}/2.9.0/node_modules/.bin");
+        let path = format!("{bin}:{}", env.variables["PATH"]);
+        env.set("PATH", path);
+        env.set("HOME", "/index");
+        env.set("INDEX_PATH", "/index/index.sqlite");
+        env.set("QMD_CONFIG_DIR", "/index");
+        env.set("QMD_EMBED_MODEL", format!("{GUEST_QMD}/2.9.0/model.gguf"));
+
+        let sandbox = runtime.block_on(JobSandbox::start(data_dir, env))?;
+        let in_runtime = runtime.enter();
+        let mut conn = Conn::new(sandbox.spawn(&["sh", "-c", SERVE])?);
+        drop(in_runtime);
         let ready = conn.call("status", json!({}), START_TIMEOUT);
-        let server = Self {
-            name,
+        let server = Server {
+            sandbox,
+            runtime,
             conn: Mutex::new(conn),
             updates: Mutex::new((false, false)),
         };
         match ready {
             Ok(_) => Ok(server),
             Err(err) => {
-                server.kill();
+                Arc::new(server).stop();
                 Err(anyhow!(err.message))
             }
         }
     }
+}
 
-    fn kill(&self) {
-        let _ = docker().args(["rm", "-f", &self.name]).output();
-        let mut conn = self.conn.lock().expect("qmd conn poisoned");
-        let _ = conn.child.kill();
-        let _ = conn.child.wait();
+impl Server {
+    /// Stops the sandbox in the background.
+    fn stop(self: Arc<Self>) {
+        self.runtime
+            .clone()
+            .spawn(async move { self.sandbox.stop().await });
     }
 }
 
@@ -355,13 +315,11 @@ fn update(server: Arc<Server>) {
         }
         *updates = (true, false);
     }
-    std::thread::spawn(move || {
+    server.runtime.clone().spawn(async move {
         loop {
-            let out = docker()
-                .args(["exec", &server.name, "sh", "-c", UPDATE])
-                .output();
-            if !out.as_ref().is_ok_and(|out| out.status.success()) {
-                tracing::warn!(container = %server.name, ?out, "qmd update failed");
+            let update = server.sandbox.run(&["sh", "-c", UPDATE], |_| {});
+            if let Err(err) = update.await {
+                tracing::warn!(error = %err, "qmd update failed");
             }
             let mut updates = server.updates.lock().expect("qmd updates poisoned");
             if !updates.1 {
@@ -371,40 +329,4 @@ fn update(server: Arc<Server>) {
             updates.1 = false;
         }
     });
-}
-
-fn docker() -> Command {
-    Command::new("docker")
-}
-
-/// `#8 [3/3] RUN npm install …` becomes step 3, "Step 3 of 3: installing qmd".
-fn build_step(line: &str) -> Option<(u32, String)> {
-    let (_, rest) = line.split_once(" [")?;
-    let (count, instruction) = rest.split_once("] ")?;
-    let (done, total) = count.split_once('/')?;
-    let what = match instruction.split_whitespace().next()? {
-        "FROM" => "downloading Node.js",
-        "RUN" => "installing qmd",
-        "ADD" => "downloading the search model",
-        _ => return None,
-    };
-    Some((
-        done.parse().ok()?,
-        format!("Step {done} of {total}: {what}"),
-    ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn build_steps_name_what_they_do() {
-        let line = "#8 [3/3] RUN npm install -g @tobilu/qmd@2.9.0";
-        assert_eq!(
-            build_step(line),
-            Some((3, "Step 3 of 3: installing qmd".to_string()))
-        );
-        assert_eq!(build_step("#9 exporting to image"), None);
-    }
 }

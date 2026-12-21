@@ -15,7 +15,8 @@ flowchart TD
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
   oauth --> vendor
-  runtime --> vendor
+  runtime --> vendor --> sandbox
+  wiki --> vendor
   spaces --> storage --> types
 ```
 
@@ -29,18 +30,20 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
-| `wiki` | Search of wiki notes (full-text, and qmd in a container), links and renames. |
+| `wiki` | Search of wiki notes (full-text, and qmd in a sandbox), links and renames. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |
-| `vendor`, `events` | The sandbox image, and the install of `gh` and the vendor command-line tools. `EventHub` sends events to the open pages. |
+| `vendor` | The install of `gh` and the vendor command-line tools. |
+| `sandbox` | Starts every sandbox, with Sandcrab on Docker. |
+| `events` | `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 
 ## The dependency rule
 
 A module uses only the modules after it in this list:
 
-`http plans turns runtime oauth proposals wiki spaces storage auth vendor events types`
+`http plans turns runtime oauth proposals wiki spaces storage auth vendor sandbox events types`
 
 `scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `plans::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `plans`.
 

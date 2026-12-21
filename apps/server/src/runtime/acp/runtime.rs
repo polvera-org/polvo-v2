@@ -10,7 +10,7 @@ use super::client::AcpTurn;
 use super::guest::run_sandbox_turn;
 use super::host::run_host_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
-use super::prepare::{add_harness, install_harness};
+use super::prepare::install_harness;
 use crate::runtime::crab::session::{SANDBOX_STOP_LIMIT, map_turn_outcome};
 use crate::runtime::crab::{
     CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
@@ -20,6 +20,7 @@ use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::{atomic_write, normalize_harness};
 use crate::types::{RunError, RunId, RunOutcome};
+use crate::vendor::add_harness;
 use crate::vendor::{GUEST_TOOLS, tools_root};
 
 /// The error of a turn whose harness needs the network, in a space that has it off.
@@ -144,7 +145,7 @@ impl AcpRuntime {
         sink: &mpsc::Sender<RuntimeEvent>,
         sandbox_stopped: &mut bool,
     ) -> Result<TurnOutcome, RunError> {
-        if !prepared.env.network {
+        if !prepared.env.sandbox.network {
             return Err(RunError {
                 code: NETWORK_OFF.to_string(),
                 message: "The network of this space is off, and Claude Code and Antigravity need it to reach their models. Turn it on in the space settings, or choose a Crab model.".to_string(),
@@ -195,7 +196,7 @@ impl AcpRuntime {
         let host_argv = host_override_argv();
         let cwd = match &prepared.space_root {
             Some(root) if host_argv.is_some() => root.to_string_lossy().to_string(),
-            _ => prepared.env.default_cwd.clone(),
+            _ => prepared.env.sandbox.default_cwd.clone(),
         };
         let turn = AcpTurn {
             cwd: &cwd,
@@ -225,8 +226,15 @@ impl AcpRuntime {
             .spawn()
             .await
             .map_err(|err| anyhow::anyhow!("the sandbox of {harness} did not start: {err}"))?;
-        let outcome =
-            run_sandbox_turn(&sandbox, &argv, &env.variables, &turn, cancel, &mut output).await;
+        let outcome = run_sandbox_turn(
+            &sandbox,
+            &argv,
+            &env.sandbox.variables,
+            &turn,
+            cancel,
+            &mut output,
+        )
+        .await;
         *sandbox_stopped = match tokio::time::timeout(SANDBOX_STOP_LIMIT, sandbox.destroy()).await {
             Ok(Ok(_)) => true,
             stopped => {
@@ -249,7 +257,7 @@ impl AcpRuntime {
         // An install always runs to its end, so that two never write to the same folder.
         let (dir, name) = (data_dir.clone(), harness.to_string());
         tokio::spawn(async move { install_harness(&dir, &name).await }).await??;
-        add_harness(data_dir, harness, env)?;
+        add_harness(data_dir, harness, &mut env.sandbox)?;
         self.crab.sandbox_spawner(env).await
     }
 }
@@ -271,7 +279,7 @@ pub async fn attach_run_tools(
     } else {
         host_dir
     };
-    prepared.env.tools_port = Some(bridge.port());
+    prepared.env.sandbox.tools_port = Some(bridge.port());
     let handle = bridge.mint(req, space_root).await;
     Some(serde_json::json!([{
         "name": "polvo",

@@ -24,7 +24,7 @@ Test wiki: `apps/server/tests/fixtures/wiki_search`, 16 notes and 25 questions w
 | qmd with expansion and reranking | 24 | 25 | 10 s more per new query |
 
 - Models: embedding 334 MB, reranker 639 MB, expansion 1.28 GB.
-- Image with the embedding model: 470 MB to download, 1.3 GB on disk.
+- Image with the embedding model: 470 MB to download, 1.3 GB on disk. The install that replaced the image is measured in `wiki/qmd/mod.rs`.
 - One running qmd: 560 MB of memory.
 - First index and embedding of the 16 notes: 2 s.
 
@@ -42,13 +42,13 @@ Through Polvo, with the built image (`cargo test -p polvo --test wiki_search_mea
 
 ## Decisions
 
-1. **qmd runs in a container, from an image Polvo builds on demand.** `images/qmd/Dockerfile` is Node 22, qmd 2.9.0 and the embedding model. The base image and the model are pinned by checksum. qmd pins its direct dependencies, but ships no lockfile, so npm resolves the others at build time. Polvo builds it as `polvo/qmd:2.9.0-embed` with `docker build` and that file as input. Docker is already required for sandboxes, on macOS and on Linux. On the host, qmd would need Node 22 and a compiler that a user may not have. The price is CPU only, which decision 3 makes cheap.
-2. **One qmd per space, over stdio.** At the first search in a space, Polvo starts `docker run -i --rm --network=none … qmd mcp`, keeps the pipe, and waits up to 2 s so that qmd answers that search too. qmd indexes `.md` and `.markdown` notes, like full-text search. The index is in `<data>/wiki-index/<space>/qmd/`, so each space has its own. No port and no network: notes and queries stay on the machine. When Polvo stops, its end of the pipe closes, qmd exits and Docker removes the container.
+1. **qmd runs in a sandbox, from an install Polvo makes on demand.** The install puts qmd 2.9.0 and the embedding model in `<data>/vendors/qmd-linux-<arch>/2.9.0`. The model is pinned by checksum. qmd pins its direct dependencies, but ships no lockfile, so npm resolves the others at install time. On the host, qmd would need Node 22 and a compiler that a user may not have. The price is CPU only, which decision 3 makes cheap.
+2. **One qmd per space, over stdio.** At the first search in a space, Polvo starts a sandbox without a network that runs `qmd mcp`, and waits up to 2 s so that qmd answers that search too. qmd indexes `.md` and `.markdown` notes, like full-text search. The index is in `<data>/wiki-index/<space>/qmd/`, so each space has its own. No port and no network: notes and queries stay on the machine.
 3. **Search is `lex` + `vec`, without expansion or reranking.** On the test set, expansion and reranking add no hit, cost 5 to 15 s per new query on CPU, and need 1.9 GB more models. The issue asked for query expansion; the measurement says no. Revisit if a larger wiki shows misses.
-4. **Index updates use qmd's own update.** `reindex_space`, already called after every change, also runs `qmd update && qmd embed` in the running container, in the background. A qmd that is not running is not started for this: it updates its index when it starts. One update runs at a time per space; changes during an update cause one more. Only changed notes are written and embedded.
-5. **Install is a button.** `POST /api/v1/wiki-search/install` starts the build; `GET /api/v1/wiki-search` says `not_installed`, `installing` with the step, `ready` or `failed` with the error, and the download size. Settings › Space shows it, and the page asks again each second while it installs, like the sign-in does. The step shown never goes back, although BuildKit runs steps in parallel. The file `<data>/wiki-index/qmd-image` records that this Polvo has it. Nothing downloads without the button.
+4. **Index updates use qmd's own update.** `reindex_space`, already called after every change, also runs `qmd update && qmd embed` in the running sandbox, in the background. A qmd that is not running is not started for this: it updates its index when it starts. One update runs at a time per space; changes during an update cause one more. Only changed notes are written and embedded.
+5. **Install is a button.** `POST /api/v1/wiki-search/install` starts it; `GET /api/v1/wiki-search` says `not_installed`, `installing` with the step, `ready` or `failed` with the error, and the download size. Settings › Space shows it, and the page asks again each second while it installs, like the sign-in does. The folder of the version exists once the install is complete. Nothing downloads without the button.
 6. **Full-text search is the fallback, and FTS joins words with OR.** When qmd is not installed, still starting, or fails, the search runs on FTS. The response says which: `backend` is `qmd` or `sqlite_fts`, and `status` is the state of qmd. The agent's tool returns both. OR lifts FTS from 0 to 16 of 25.
-7. **A qmd that stops answering is stopped.** After 10 s without an answer, or if it exits, Polvo removes the container and searches use FTS. It starts again a minute later, at the next search. A query that qmd refuses falls back for that search only.
+7. **A qmd that stops answering is stopped.** After 10 s without an answer, or if it exits, Polvo stops the sandbox and searches use FTS. It starts again a minute later, at the next search. A query that qmd refuses falls back for that search only.
 8. **Delete** `POLVO_WIKI_QMD`, the per-search container, the probe image name and the "semantic" line in `docs/dev/local.md`.
 
 ## Steps
