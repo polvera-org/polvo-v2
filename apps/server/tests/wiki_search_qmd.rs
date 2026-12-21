@@ -141,29 +141,31 @@ async fn install_shows_its_steps_then_qmd_is_ready() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(last["state"], "ready", "{last}");
-    assert!(
-        steps
-            .iter()
-            .any(|s| s == "Step 3 of 3: downloading the search model"),
-        "{steps:?}"
+    // The steps never go back, although the build repeats the lines of earlier steps.
+    steps.retain(|s| s.starts_with("Step"));
+    assert_eq!(
+        steps,
+        [
+            "Step 1 of 3: downloading Node.js",
+            "Step 2 of 3: downloading the search model",
+            "Step 3 of 3: installing qmd",
+        ]
     );
     let marker = server.services.data_dir.join("wiki-index/qmd-image");
     assert_eq!(std::fs::read_to_string(marker).unwrap(), QMD_IMAGE);
 }
 
 #[tokio::test]
-async fn qmd_answers_once_started_and_finds_a_new_note_after_reindex() {
+async fn qmd_answers_the_first_search_and_finds_a_new_note_after_reindex() {
     let tmp = TempDir::new().unwrap();
     let wiki = wiki_with_qmd(&tmp, "space_new_note");
     wiki.reindex();
 
-    // qmd starts in the background; full-text search answers meanwhile.
+    // The first search waits for qmd to start, and qmd answers it.
     let first = wiki.search("redeploy");
-    assert_eq!(first.backend, WikiSearchBackend::SqliteFts);
-    assert_eq!(first.status, WikiSearchState::Starting);
+    assert_eq!(first.backend, WikiSearchBackend::Qmd);
     assert_eq!(first.hits[0].path, "wiki/rollback.md");
 
-    wiki.wait_for_qmd("redeploy", "wiki/rollback.md").await;
     let res = wiki.search("\"redeploy -script");
     assert_eq!(res.status, WikiSearchState::Ready);
     assert_eq!(res.hits[0].title, "Rollback");
@@ -177,6 +179,33 @@ async fn qmd_answers_once_started_and_finds_a_new_note_after_reindex() {
     std::fs::write(wiki.dir.join("on-call.md"), note).unwrap();
     wiki.reindex();
     wiki.wait_for_qmd("escalation", "wiki/on-call.md").await;
+}
+
+#[tokio::test]
+async fn full_text_answers_while_qmd_starts_slowly() {
+    let tmp = TempDir::new().unwrap();
+    let wiki = wiki_with_qmd(&tmp, "space_slow");
+    std::fs::write(wiki.dir.join(".slow-start"), "").unwrap();
+    wiki.reindex();
+
+    let first = wiki.search("redeploy");
+    assert_eq!(first.backend, WikiSearchBackend::SqliteFts);
+    assert_eq!(first.status, WikiSearchState::Starting);
+    assert_eq!(first.hits[0].path, "wiki/rollback.md");
+    wiki.wait_for_qmd("redeploy", "wiki/rollback.md").await;
+}
+
+#[tokio::test]
+async fn qmd_finds_markdown_notes_of_both_extensions() {
+    let tmp = TempDir::new().unwrap();
+    let wiki = wiki_with_qmd(&tmp, "space_extensions");
+    std::fs::write(
+        wiki.dir.join("long.markdown"),
+        "# Long\n\nThe fridge has a second shelf.\n",
+    )
+    .unwrap();
+    wiki.reindex();
+    wiki.wait_for_qmd("shelf", "wiki/long.markdown").await;
 }
 
 #[tokio::test]

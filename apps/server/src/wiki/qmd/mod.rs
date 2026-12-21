@@ -25,6 +25,8 @@ const DOCKERFILE: &str = include_str!("../../../../../images/qmd/Dockerfile");
 const DOWNLOAD_BYTES: u64 = 470_000_000;
 const DISK_BYTES: u64 = 1_300_000_000;
 const START_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long the first search in a space waits for its qmd. A warm start takes 0.6 s.
+const FIRST_SEARCH_WAIT: Duration = Duration::from_secs(2);
 /// How long a qmd that failed waits before the next search starts it again.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Adds new and changed notes to the index, then embeds the notes that have no vectors.
@@ -136,9 +138,14 @@ impl Qmd {
             .expect("piped stdin")
             .write_all(DOCKERFILE.as_bytes())?;
         let mut tail = Vec::new();
+        // BuildKit runs steps in parallel and repeats their lines: show only a later step.
+        let mut shown = 0;
         for line in BufReader::new(child.stderr.take().expect("piped stderr")).lines() {
             let line = line?;
-            if let Some(step) = build_step(&line) {
+            if let Some((number, step)) = build_step(&line)
+                && number > shown
+            {
+                shown = number;
                 *self.inner.install.lock().expect("qmd install poisoned") = Install::Running(step);
             }
             tail.push(line);
@@ -188,7 +195,7 @@ impl Qmd {
         }
     }
 
-    /// The running qmd of a space. Starts it in the background when there is none.
+    /// The running qmd of a space. When there is none, starts it and waits a little for it.
     fn server(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<Arc<Server>, WikiSearchState> {
         match self.setup().state {
             WikiSearchState::Ready => {}
@@ -204,24 +211,39 @@ impl Qmd {
             _ => {}
         }
         spaces.insert(space_id.clone(), Slot::Starting);
-        let (this, space_id, wiki_dir) = (self.clone(), space_id.clone(), wiki_dir.to_path_buf());
+        drop(spaces);
+        let (started, start_done) = channel();
+        let (this, id, wiki_dir) = (self.clone(), space_id.clone(), wiki_dir.to_path_buf());
         std::thread::spawn(move || {
-            let index_dir = this.inner.index_root.join(space_id.as_str()).join("qmd");
-            let slot = match Server::start(&space_id, &wiki_dir, &index_dir) {
+            let index_dir = this.inner.index_root.join(id.as_str()).join("qmd");
+            let slot = match Server::start(&id, &wiki_dir, &index_dir) {
                 Ok(server) => {
                     let server = Arc::new(server);
                     update(server.clone());
                     Slot::Ready(server)
                 }
                 Err(err) => {
-                    tracing::warn!(space_id = %space_id, error = %err, "qmd did not start");
+                    tracing::warn!(space_id = %id, error = %err, "qmd did not start");
                     Slot::Failed(Instant::now())
                 }
             };
             let mut spaces = this.inner.spaces.lock().expect("qmd spaces poisoned");
-            spaces.insert(space_id, slot);
+            spaces.insert(id, slot);
+            let _ = started.send(());
         });
-        Err(WikiSearchState::Starting)
+        // A qmd that starts quickly answers this search too, rather than full-text search.
+        let _ = start_done.recv_timeout(FIRST_SEARCH_WAIT);
+        match self
+            .inner
+            .spaces
+            .lock()
+            .expect("qmd spaces poisoned")
+            .get(space_id)
+        {
+            Some(Slot::Ready(server)) => Ok(server.clone()),
+            Some(Slot::Failed(_)) => Err(WikiSearchState::Failed),
+            _ => Err(WikiSearchState::Starting),
+        }
     }
 
     fn stop(&self, space_id: &SpaceId, server: &Arc<Server>) {
@@ -268,7 +290,11 @@ impl Server {
             .arg(format!("{}:/index", index_dir.display()))
             .args([QMD_IMAGE, "sh", "-c"])
             // The first start indexes the notes; later ones keep the index and update it.
-            .arg("qmd collection add /wiki --name wiki >/dev/null 2>&1; exec qmd mcp")
+            // The mask is qmd's `**/*.md` plus `.markdown`, the notes that full-text search reads.
+            .arg(
+                "qmd collection add /wiki --name wiki --mask '**/*.{md,markdown}' >/dev/null 2>&1; \
+                 exec qmd mcp",
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -351,8 +377,8 @@ fn docker() -> Command {
     Command::new("docker")
 }
 
-/// `#7 [2/3] RUN npm install …` becomes "Step 2 of 3: installing qmd".
-fn build_step(line: &str) -> Option<String> {
+/// `#8 [3/3] RUN npm install …` becomes step 3, "Step 3 of 3: installing qmd".
+fn build_step(line: &str) -> Option<(u32, String)> {
     let (_, rest) = line.split_once(" [")?;
     let (count, instruction) = rest.split_once("] ")?;
     let (done, total) = count.split_once('/')?;
@@ -362,7 +388,10 @@ fn build_step(line: &str) -> Option<String> {
         "ADD" => "downloading the search model",
         _ => return None,
     };
-    Some(format!("Step {done} of {total}: {what}"))
+    Some((
+        done.parse().ok()?,
+        format!("Step {done} of {total}: {what}"),
+    ))
 }
 
 #[cfg(test)]
@@ -371,10 +400,10 @@ mod tests {
 
     #[test]
     fn build_steps_name_what_they_do() {
-        let line = "#7 [2/3] RUN npm install -g @tobilu/qmd@2.9.0";
+        let line = "#8 [3/3] RUN npm install -g @tobilu/qmd@2.9.0";
         assert_eq!(
-            build_step(line).as_deref(),
-            Some("Step 2 of 3: installing qmd")
+            build_step(line),
+            Some((3, "Step 3 of 3: installing qmd".to_string()))
         );
         assert_eq!(build_step("#9 exporting to image"), None);
     }
