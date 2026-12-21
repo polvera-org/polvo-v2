@@ -28,6 +28,8 @@ const INSTALL: &str = r#"
 set -euo pipefail
 cd /opt/qmd
 rm -rf new && mkdir new && cd new
+# npm's cache does not fit in /tmp.
+export HOME=$PWD/home
 echo "Step 1 of 2: installing qmd"
 npm install --prefix . --ignore-scripts --no-audit --no-fund @tobilu/qmd@2.9.0 >&2
 npm rebuild better-sqlite3 >&2
@@ -35,6 +37,7 @@ rm -rf node_modules/@node-llama-cpp/*-cuda* node_modules/@node-llama-cpp/*-vulka
 echo "Step 2 of 2: downloading the search model"
 curl -fsSL -o model.gguf https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/0f741b5a6585bd53aeb15cd1372c56f2a0f65e12/embeddinggemma-300M-Q8_0.gguf
 echo "b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63  model.gguf" | sha256sum -c - >&2
+rm -rf home
 cd .. && mv new 2.9.0
 "#;
 /// Measured on an install: what it downloads, and what it takes on disk.

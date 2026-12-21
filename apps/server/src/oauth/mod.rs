@@ -145,13 +145,14 @@ impl OAuthHub {
         let running = session.clone();
         let task = tokio::spawn(async move {
             let session = running;
-            if let Err(err) = hub.run(&session, &storage, &secrets).await {
-                let mut guard = session.lock().await;
-                // A sign-in that failed or hit its limit stops its login program and listener.
-                guard.cli = None;
-                if let Some(listener) = guard.listener.take() {
-                    listener.abort();
-                }
+            let result = hub.run(&session, &storage, &secrets).await;
+            let mut guard = session.lock().await;
+            // The login program and the listener stop with the sign-in, however it ends.
+            guard.cli = None;
+            if let Some(listener) = guard.listener.take() {
+                listener.abort();
+            }
+            if let Err(err) = result {
                 if guard.view.status == "pending" {
                     guard.view.status = "failed".to_string();
                     let message = err.to_string();

@@ -53,6 +53,8 @@ impl Conn {
                     }
                 }
             }
+            let error = program.end().await.error;
+            tracing::warn!(%error, "qmd stopped");
         });
         Self {
             input,

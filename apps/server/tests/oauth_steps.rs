@@ -152,6 +152,27 @@ async fn cancelling_a_sign_in_stops_its_login() {
 }
 
 #[tokio::test]
+async fn a_sign_in_that_succeeds_stops_its_login() {
+    fake_sandbox();
+    let server = Server::new(0);
+    let session = start(&server).await;
+    let id = session["id"].as_str().unwrap();
+    wait_until(&server, id, |s| s["step"] == "waiting").await;
+    until_running(&server, 1).await;
+
+    let login = server
+        .tmp
+        .path()
+        .join("data/oauth/claude/.credentials.json");
+    std::fs::write(login, r#"{"claudeAiOauth":{"accessToken":"a-token"}}"#).unwrap();
+    let session = wait_until(&server, id, |s| s["status"] != "pending").await;
+    assert_eq!(session["status"], "succeeded", "{session}");
+    // Well before the login program ends by itself.
+    let ended = tokio::time::timeout(Duration::from_secs(5), until_running(&server, 0));
+    ended.await.expect("the login program still runs");
+}
+
+#[tokio::test]
 async fn cancelling_a_sign_in_during_the_install_stops_the_install() {
     fake_sandbox();
     let server = Server::new(0);

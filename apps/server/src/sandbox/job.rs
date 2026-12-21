@@ -89,19 +89,12 @@ impl JobSandbox {
         Ok(Program { input, output, end })
     }
 
-    /// Runs a program to its end and returns its stdout.
-    pub(crate) async fn run(
-        &self,
-        argv: &[&str],
-        mut on_output: impl FnMut(&str),
-    ) -> Result<String> {
+    /// Runs a program to its end, and fails with its last errors if it fails.
+    pub(crate) async fn run(&self, argv: &[&str], mut on_output: impl FnMut(&str)) -> Result<()> {
         let mut program = self.spawn(argv)?;
         program.input = None;
-        let mut text = String::new();
         while let Some(chunk) = program.output.recv().await {
-            let chunk = String::from_utf8_lossy(&chunk);
-            on_output(&chunk);
-            text.push_str(&chunk);
+            on_output(&String::from_utf8_lossy(&chunk));
         }
         let end = program.end().await;
         if !end.success {
@@ -109,7 +102,7 @@ impl JobSandbox {
             let start = error.char_indices().rev().nth(399).map_or(0, |(at, _)| at);
             bail!("{}", &error[start..]);
         }
-        Ok(text)
+        Ok(())
     }
 
     pub(crate) async fn stop(&self) {
@@ -127,7 +120,7 @@ pub(crate) async fn run_job(
     env: SandboxEnvironment,
     argv: &[&str],
     on_output: impl FnMut(&str),
-) -> Result<String> {
+) -> Result<()> {
     let sandbox = JobSandbox::start(data_dir, env).await?;
     let result = sandbox.run(argv, on_output).await;
     sandbox.stop().await;

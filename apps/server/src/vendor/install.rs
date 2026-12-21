@@ -123,6 +123,5 @@ pub(crate) async fn run_install(
     env.mount(folder, guest_folder, MountMode::ReadWrite);
     run_job(data_dir, env, &["bash", "-lc", script], on_output)
         .await
-        .map_err(|err| anyhow!("install failed: {err:#}"))?;
-    Ok(())
+        .map_err(|err| anyhow!("install failed: {err:#}"))
 }
