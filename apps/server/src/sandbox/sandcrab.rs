@@ -8,6 +8,7 @@ use sandcrab_sdk::{
     ResourceOverrides, Sandbox, SandboxConfig, Sandcrab,
 };
 use tokio::net::TcpStream;
+use tokio::sync::Mutex;
 
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
 
@@ -20,11 +21,23 @@ const NO_CRABD: &str =
 pub struct SpaceSandboxSpawner {
     pub(super) sandcrab: Sandcrab,
     pub(super) config: SandboxConfig,
+    /// Held while a sandbox starts.
+    starting: Mutex<()>,
+}
+
+impl SpaceSandboxSpawner {
+    /// Ends every sandbox it started. `Ok` means that they are gone, also one that was still
+    /// starting. Nothing may ask for a new one after this.
+    pub(crate) async fn stop(&self) -> Result<()> {
+        let _started = self.starting.lock().await;
+        Ok(self.sandcrab.shutdown().await?)
+    }
 }
 
 #[async_trait]
 impl SandboxSpawner for SpaceSandboxSpawner {
     async fn spawn(&self) -> Result<Sandbox, String> {
+        let _starting = self.starting.lock().await;
         let sandbox = self
             .sandcrab
             .spawn(self.config.clone())
@@ -140,6 +153,7 @@ impl SandcrabInstall {
         Ok(SpaceSandboxSpawner {
             sandcrab: self.open(data_dir, folders)?,
             config,
+            starting: Mutex::default(),
         })
     }
 

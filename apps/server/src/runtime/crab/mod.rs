@@ -279,7 +279,7 @@ impl CrabRuntime {
 
         let mut builder = AgentBuilder::new(llm)
             .system(prepared.system_prompt)
-            .sandbox(spawner)
+            .sandbox(spawner.clone())
             .session_store(self.store.clone());
 
         for tool in prepared.tools {
@@ -297,6 +297,7 @@ impl CrabRuntime {
             served_model: prepared.chosen_model,
             space_root: prepared.space_root,
             services: self.services.clone(),
+            spawner,
         };
 
         Ok((agent, ctx))
@@ -374,7 +375,7 @@ impl CrabRuntime {
         };
         if !result.sandbox_stopped {
             let _ = handle.close();
-            result.sandbox_stopped = session::wait_for_closed(&mut events).await;
+            result.sandbox_stopped = session::wait_for_stop(&mut events, &ctx.spawner).await;
         }
         result
     }

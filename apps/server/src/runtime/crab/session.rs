@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sandcrab_agent::catalog::unwrap_tool_call;
@@ -10,6 +11,7 @@ use crate::runtime::crab::CrabRuntimeServices;
 use crate::runtime::tools::execute_turn_tool;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{RuntimeEvent, TurnRequest};
+use crate::sandbox::SpaceSandboxSpawner;
 use crate::types::{RunError, RunOutcome};
 
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
@@ -23,6 +25,7 @@ pub struct TurnExecutionContext {
     pub served_model: String,
     pub space_root: Option<PathBuf>,
     pub services: Option<CrabRuntimeServices>,
+    pub spawner: Arc<SpaceSandboxSpawner>,
 }
 
 /// How a turn ended, and whether its sandbox is known to have stopped.
@@ -62,14 +65,11 @@ struct TurnState<'a> {
 }
 
 impl TurnState<'_> {
-    fn stopped_early(&mut self, sandbox_stopped: bool) -> TurnResult {
+    fn stopped_early(&mut self) -> TurnResult {
         let message = self.last_error.take().unwrap_or_else(|| {
             "Session event stream closed before emitting TurnFinished".to_string()
         });
-        TurnResult {
-            sandbox_stopped,
-            ..TurnResult::failed("runtime_stopped", message)
-        }
+        TurnResult::failed("runtime_stopped", message)
     }
 }
 
@@ -92,7 +92,7 @@ pub async fn drain_turn_events(
         result = handle_event(ctx, handle, event.kind, &mut state).await;
     }
     state.output.finish_message().await;
-    result.unwrap_or_else(|| state.stopped_early(false))
+    result.unwrap_or_else(|| state.stopped_early())
 }
 
 async fn handle_event(
@@ -163,9 +163,7 @@ async fn handle_event(
             let (outcome, error) = map_turn_outcome(effective_outcome, state.last_error.take());
             return Some(TurnResult::new(outcome, error));
         }
-        EventKind::Closed { destroy_error, .. } => {
-            return Some(state.stopped_early(destroy_error.is_none()));
-        }
+        EventKind::Closed { .. } => return Some(state.stopped_early()),
         _ => {}
     }
     None
@@ -204,23 +202,24 @@ async fn dispatch_caller_tool(
     turn_output.tool_finished(id, is_error, &output).await;
 }
 
-/// True when the sandbox is known to be gone.
-pub async fn wait_for_closed(events: &mut Events) -> bool {
-    let closed = async {
+/// True when the sandbox is known to be gone. The session gives up on a slow stop after a few
+/// seconds, so this waits for the sandbox itself.
+pub async fn wait_for_stop(events: &mut Events, spawner: &SpaceSandboxSpawner) -> bool {
+    let stop = async {
         while let Some(event) = events.recv().await {
-            if let EventKind::Closed { destroy_error, .. } = event.kind {
-                return destroy_error;
+            if matches!(event.kind, EventKind::Closed { .. }) {
+                break;
             }
         }
-        Some("the session ended without a close event".to_string())
+        spawner.stop().await
     };
-    let problem = tokio::time::timeout(SANDBOX_STOP_LIMIT, closed)
-        .await
-        .unwrap_or_else(|_| Some("the session did not close in time".to_string()));
-    if let Some(error) = &problem {
-        warn!(%error, "the sandbox may still be running");
-    }
-    problem.is_none()
+    let error = match tokio::time::timeout(SANDBOX_STOP_LIMIT, stop).await {
+        Ok(Ok(())) => return true,
+        Ok(Err(error)) => error,
+        Err(late) => late.into(),
+    };
+    warn!(%error, "the sandbox may still be running");
+    false
 }
 
 pub fn map_turn_outcome(
