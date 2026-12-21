@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Storage, now_rfc3339};
 use crate::types::{
     ProviderAccountInfo, ProviderAccountSecret, ServiceCredentialInfo, ServiceCredentialSecret,
-    SpaceGitAuthInfo, SpaceGitAuthSecret, SpaceId, variable_name,
+    SpaceGitAuthInfo, SpaceGitAuthSecret, SpaceId, default_models, variable_name,
 };
 
 impl Storage {
@@ -104,22 +104,10 @@ impl Storage {
             ],
         )?;
         conn.query_row(
-            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at
+            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at, models
              FROM provider_accounts WHERE provider = ?1 AND alias = ?2",
             params![provider, alias],
-            |row| {
-                Ok(ProviderAccountInfo {
-                    id: row.get(0)?,
-                    provider: row.get(1)?,
-                    alias: row.get(2)?,
-                    billing_space_id: row.get(3)?,
-                    monthly_fee_cents: row.get(4)?,
-                    currency: row.get(5)?,
-                    billing_month: row.get(6)?,
-                    created_at: row.get(7)?,
-                    updated_at: row.get(8)?,
-                })
-            },
+            provider_account_info,
         )
         .map_err(Into::into)
     }
@@ -127,30 +115,29 @@ impl Storage {
     pub fn list_provider_accounts(&self) -> Result<Vec<ProviderAccountInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
-            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at
+            "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at, models
              FROM provider_accounts ORDER BY provider ASC, alias ASC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(ProviderAccountInfo {
-                id: row.get(0)?,
-                provider: row.get(1)?,
-                alias: row.get(2)?,
-                billing_space_id: row.get(3)?,
-                monthly_fee_cents: row.get(4)?,
-                currency: row.get(5)?,
-                billing_month: row.get(6)?,
-                created_at: row.get(7)?,
-                updated_at: row.get(8)?,
-            })
-        })?;
+        let rows = stmt.query_map([], provider_account_info)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    pub fn set_provider_account_fee(&self, id: &str, monthly_fee_cents: i64) -> Result<bool> {
+    /// Changes the fee and the models of an account; `None` keeps what it has.
+    pub fn update_provider_account(
+        &self,
+        id: &str,
+        monthly_fee_cents: Option<i64>,
+        models: Option<&[String]>,
+    ) -> Result<bool> {
+        let models = models.map(serde_json::to_string).transpose()?;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let n = conn.execute(
-            "UPDATE provider_accounts SET monthly_fee_cents = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, monthly_fee_cents, now_rfc3339()],
+            "UPDATE provider_accounts
+             SET monthly_fee_cents = COALESCE(?2, monthly_fee_cents),
+                 models = COALESCE(?3, models),
+                 updated_at = ?4
+             WHERE id = ?1",
+            params![id, monthly_fee_cents, models, now_rfc3339()],
         )?;
         Ok(n > 0)
     }
@@ -352,6 +339,32 @@ impl Storage {
         .optional()
         .map_err(Into::into)
     }
+}
+
+fn provider_account_info(row: &Row<'_>) -> rusqlite::Result<ProviderAccountInfo> {
+    let provider: String = row.get(1)?;
+    let stored: Option<String> = row.get(9)?;
+    let models = stored
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .filter(|models| !models.is_empty())
+        .unwrap_or_else(|| {
+            default_models(&provider)
+                .iter()
+                .map(|id| id.to_string())
+                .collect()
+        });
+    Ok(ProviderAccountInfo {
+        id: row.get(0)?,
+        provider,
+        alias: row.get(2)?,
+        billing_space_id: row.get(3)?,
+        monthly_fee_cents: row.get(4)?,
+        currency: row.get(5)?,
+        billing_month: row.get(6)?,
+        models,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
 }
 
 fn service_credential_info(row: &Row<'_>) -> rusqlite::Result<ServiceCredentialInfo> {

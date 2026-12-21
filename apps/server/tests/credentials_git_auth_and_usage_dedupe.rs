@@ -322,3 +322,125 @@ async fn the_monthly_spend_adds_up_each_fee_after_one_changes() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// An account offers its provider's default models until its owner picks others.
+#[tokio::test]
+async fn an_account_keeps_the_models_its_owner_picks() {
+    let server = Server::new(0);
+    let (status, account) = server
+        .http(
+            "POST",
+            "/api/v1/credentials/providers",
+            Some(serde_json::json!({ "provider": "opencode_go", "alias": "go", "secret": "made-up-key" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{account}");
+    assert_eq!(account["models"][0], "glm-5.4");
+    let id = account["id"].as_str().unwrap();
+    let uri = format!("/api/v1/credentials/providers/{id}");
+
+    let (status, body) = server
+        .http(
+            "PATCH",
+            &uri,
+            Some(serde_json::json!({ "models": [" glm-5.4 ", "my-model", "glm-5.4", ""] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed = server.storage.list_provider_accounts().unwrap();
+    assert_eq!(listed[0].models, ["glm-5.4", "my-model"]);
+
+    // Signing in again keeps the pick; a fee change does too.
+    server
+        .storage
+        .upsert_provider_account("opencode_go", "go", "other", None, 0, "USD", None)
+        .unwrap();
+    let (status, _) = server
+        .http(
+            "PATCH",
+            &uri,
+            Some(serde_json::json!({ "monthly_fee_cents": 500 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = server
+        .http("GET", "/api/v1/credentials/providers", None)
+        .await;
+    assert_eq!(
+        list["accounts"][0]["models"],
+        serde_json::json!(["glm-5.4", "my-model"])
+    );
+    assert_eq!(list["accounts"][0]["monthly_fee_cents"], 500);
+
+    let (status, body) = server
+        .http("PATCH", &uri, Some(serde_json::json!({ "models": [" "] })))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "no_models", "{body}");
+
+    let claude = server
+        .storage
+        .upsert_provider_account("claude", "claude", "login", None, 0, "USD", None)
+        .unwrap();
+    assert!(claude.models.is_empty());
+    let (status, _) = server
+        .http(
+            "PATCH",
+            &format!("/api/v1/credentials/providers/{}", claude.id),
+            Some(serde_json::json!({ "models": ["x"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// The live list needs the provider; when it cannot be read the answer says why.
+#[tokio::test]
+async fn the_available_models_say_why_they_cannot_be_read() {
+    let server = Server::new(0);
+    let (status, _) = server
+        .http(
+            "GET",
+            "/api/v1/credentials/providers/acct_nothing/available-models",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, account) = server
+        .http(
+            "POST",
+            "/api/v1/credentials/providers",
+            Some(serde_json::json!({ "provider": "chatgpt_siwc", "alias": "chatgpt", "secret": "/no/such/token.json" })),
+        )
+        .await;
+    let uri = format!(
+        "/api/v1/credentials/providers/{}/available-models",
+        account["id"].as_str().unwrap()
+    );
+    let (status, body) = server.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["error"]["code"], "model_list_failed", "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("sign in again"),
+        "{body}"
+    );
+
+    let claude = server
+        .storage
+        .upsert_provider_account("claude", "claude", "login", None, 0, "USD", None)
+        .unwrap();
+    let (status, _) = server
+        .http(
+            "GET",
+            &format!(
+                "/api/v1/credentials/providers/{}/available-models",
+                claude.id
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
