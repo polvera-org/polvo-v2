@@ -1,8 +1,7 @@
-use std::path::Path;
-
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 
+use crate::http::folders::typed_folder;
 use crate::http::helpers::{
     Space, blocking, build_space_detail, find_space, refuse_folder_in_a_project,
 };
@@ -19,13 +18,10 @@ pub async fn create_or_open_space_handler(
     Json(req): Json<CreateOrOpenSpaceRequest>,
 ) -> ApiResult<SpaceDetailResponse> {
     blocking(move || {
-        let raw_path = Path::new(req.root_path.trim());
-        if raw_path.as_os_str().is_empty() {
-            return Err(ApiError::invalid("invalid_path", "root_path is required"));
-        }
-        std::fs::create_dir_all(raw_path).map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
+        let folder = typed_folder(&req.root_path)?;
+        std::fs::create_dir_all(&folder).map_err(|e| ApiError::fixable("bootstrap_failed", e))?;
         let canon =
-            std::fs::canonicalize(raw_path).map_err(|e| ApiError::invalid("invalid_path", e))?;
+            std::fs::canonicalize(&folder).map_err(|e| ApiError::invalid("invalid_path", e))?;
         refuse_folder_in_a_project(&state, &canon)?;
         if !canon.join("space.yaml").is_file() {
             bootstrap_space(&canon, req.name.as_deref().unwrap_or("New Space"))

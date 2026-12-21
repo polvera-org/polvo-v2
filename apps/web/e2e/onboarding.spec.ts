@@ -131,6 +131,13 @@ test.describe('first run', () => {
     await browser.getByRole('button', { name: 'Use this folder' }).click()
     const folder = join(polvo.home, 'Work', 'Studio')
     await expect(page.getByText(folder)).toBeVisible()
+    // The path can be typed too. A relative one is refused; the last folder does not exist yet.
+    const location = page.getByRole('textbox', { name: 'Location' })
+    await expect(location).toHaveValue(join(polvo.home, 'Work'))
+    await location.fill('Work/new')
+    await page.getByRole('button', { name: 'Create space' }).click()
+    await expect(page.getByRole('alert')).toContainText('Type the whole path')
+    await location.fill('~/Work/new')
     await page.getByRole('button', { name: 'Create space' }).click()
 
     // Main agent: a new name.
@@ -177,6 +184,7 @@ test.describe('first run', () => {
     const spaces = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
     const detail = await (await page.request.get(`${polvo.url}/api/v1/spaces/${spaces.spaces[0].id}`)).json()
     expect(detail.default_model).toBe('openrouter/auto')
+    expect(existsSync(join(polvo.home, 'Work', 'new', 'Studio', 'space.yaml'))).toBe(true)
     expect(detail.agents[0].name).toBe('Octo')
     expect(detail.agents[0].projects).toEqual(['app'])
 

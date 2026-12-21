@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs::canonicalize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use serde_json::{Value, json};
 
+use crate::http::folders::typed_folder;
 use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::crab::check_project_folder;
@@ -24,7 +25,7 @@ pub async fn attach_project_handler(
     Json(req): Json<AttachProjectRequest>,
 ) -> ApiResult<SpaceDetailResponse> {
     blocking(move || {
-        let probe = detect_repo_kind(Path::new(&req.local_path))
+        let probe = detect_repo_kind(&typed_folder(&req.local_path)?)
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
         check_project_folder(&state.data_dir, &probe.canonical_path)
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;

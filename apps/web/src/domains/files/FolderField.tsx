@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { ArrowUpIcon, FolderIcon } from '@phosphor-icons/react'
 import { listFolders, mapUnknownError, type FolderListResponse } from '../../api'
 import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import './folder-field.css'
 
-/** A folder on the computer Polvo runs on, chosen by browsing instead of typing a path. */
+/** A folder on the computer Polvo runs on, typed or chosen by browsing. */
 export function FolderField({
   label,
   value,
@@ -30,7 +31,15 @@ export function FolderField({
         />
       ) : (
         <div className="folder-field">
-          <code>{value || 'No folder chosen'}</code>
+          <Input
+            aria-label={label}
+            value={value}
+            onChange={(event) => change(event.target.value)}
+            placeholder="Type a path, or choose a folder"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
           <Button variant="quiet" aria-label={`Choose ${label.toLowerCase()}`} onClick={() => setBrowsing(true)}>
             Choose…
           </Button>

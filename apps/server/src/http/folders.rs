@@ -14,22 +14,16 @@ pub struct FolderQuery {
     pub path: Option<String>,
 }
 
-/// Lists the folders in `path`, or in the home folder, so the owner can pick one without typing it.
+/// Lists the folders in `path`, or in the home folder, so the owner can pick one.
 /// A path that does not exist yet lists its nearest existing parent.
 pub async fn list_folders_handler(
     Query(query): Query<FolderQuery>,
 ) -> ApiResult<FolderListResponse> {
     blocking(move || {
-        let asked = match query.path.as_deref().map(str::trim) {
-            Some(path) if !path.is_empty() => PathBuf::from(path),
+        let asked = match query.path.as_deref() {
+            Some(path) if !path.trim().is_empty() => typed_folder(path)?,
             _ => home()?,
         };
-        if !asked.is_absolute() {
-            return Err(ApiError::invalid(
-                "invalid_path",
-                "The path must be absolute",
-            ));
-        }
         let folder = nearest_folder(&asked)
             .ok_or_else(|| ApiError::fixable("invalid_path", "No folder of this path exists"))?;
         let mut folders: Vec<FolderEntry> = std::fs::read_dir(&folder)
@@ -56,6 +50,23 @@ pub async fn list_folders_handler(
     })
     .await
     .map(Json)
+}
+
+/// The folder the owner typed. `~` is the home folder.
+pub(super) fn typed_folder(text: &str) -> Result<PathBuf, ApiError> {
+    let text = text.trim();
+    let folder = match text.strip_prefix('~') {
+        Some("") => home()?,
+        Some(rest) if rest.starts_with('/') => home()?.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(text),
+    };
+    if !folder.is_absolute() {
+        return Err(ApiError::invalid(
+            "invalid_path",
+            "Type the whole path of the folder, starting with / or ~/",
+        ));
+    }
+    Ok(folder)
 }
 
 fn home() -> Result<PathBuf, ApiError> {
