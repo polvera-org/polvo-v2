@@ -63,6 +63,7 @@ export async function signIn(page: Page, polvo: Polvo): Promise<void> {
   const password = page.getByLabel('New password')
   await expect(password).toBeVisible({ timeout: 10_000 })
   await password.fill(PASSWORD)
+  await page.getByLabel('Repeat the password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Set password' }).click()
   await expect(password).toHaveCount(0, { timeout: 10_000 })
 }

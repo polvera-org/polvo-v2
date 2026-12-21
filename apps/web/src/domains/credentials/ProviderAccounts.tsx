@@ -29,7 +29,10 @@ export function ProviderAccounts({ spaceId, live }: { spaceId: string; live: Ret
 
   const close = () => setProvider(undefined)
   const remove = async (id: string) => {
-    if (await live.deleteProvider(id)) close()
+    if (!(await live.deleteProvider(id))) return
+    close()
+    // Health says whether any model is left.
+    await refresh()
   }
   const save = async (input: Parameters<typeof live.saveProvider>[0]) => {
     if (await live.saveProvider(input)) close()

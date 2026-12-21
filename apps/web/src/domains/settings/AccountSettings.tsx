@@ -4,12 +4,14 @@ import { BackendContext } from '../backend/BackendProvider'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+import { NewPasswordFields } from '../../ui/NewPasswordFields'
 
 /** The owner's password and sign-out. */
 export function AccountSettings() {
   const backend = useContext(BackendContext)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  const [changes, setChanges] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -21,6 +23,7 @@ export function AccountSettings() {
       await changePassword(current, next)
       setCurrent('')
       setNext('')
+      setChanges((n) => n + 1)
       setMessage('Password changed. Other browsers are signed out.')
     } catch (err) {
       setMessage(mapUnknownError(err).message)
@@ -50,10 +53,11 @@ export function AccountSettings() {
             onChange={(e) => setCurrent(e.target.value)}
           />
         </Field>
-        <Field label="New password">
-          <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-          <small>At least 8 characters. Every other browser is signed out.</small>
-        </Field>
+        <NewPasswordFields
+          key={changes}
+          onChange={setNext}
+          hint="At least 8 characters. Every other browser is signed out."
+        />
         {message && <p role="status">{message}</p>}
         <Button type="submit" variant="primary" disabled={!current || !next || busy}>
           Change password

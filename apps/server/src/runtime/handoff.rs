@@ -19,20 +19,21 @@ pub fn maybe_handoff_prompt(
     let Ok(snapshot) = storage.get_thread_snapshot(space_id, thread_id) else {
         return user_text.to_string();
     };
-    let prior: Vec<_> = snapshot
+    let mut prior: Vec<_> = snapshot
         .messages
         .iter()
         .filter(|m| m.role == "user" || m.role == "assistant")
         .filter(|m| !m.text.trim().is_empty())
         .collect();
-    if prior.len() <= 1 {
+    // The current message comes last in the prompt. An attempt with another model may have replied to it.
+    if let Some(current) = prior.iter().rposition(|m| m.role == "user") {
+        prior.remove(current);
+    }
+    if prior.is_empty() {
         return user_text.to_string();
     }
     let history: Vec<(&str, &str)> = prior
         .iter()
-        .rev()
-        .skip(1)
-        .rev()
         .map(|m| (m.role.as_str(), m.text.trim()))
         .collect();
     let summary = render_history(&history, MAX_HANDOFF_CHARS);
@@ -204,7 +205,7 @@ mod tests {
             .unwrap();
         // Ends the first run, so the thread accepts another message.
         storage.mark_interrupted_on_startup().unwrap();
-        storage
+        let second = storage
             .enqueue_send(
                 &space.id,
                 "test",
@@ -215,18 +216,31 @@ mod tests {
             )
             .unwrap();
 
-        let prompt = maybe_handoff_prompt(
-            Some(&storage),
-            &space.id,
-            &thread_id,
-            None,
-            "pergunta atual",
-        );
+        let prompt = || {
+            maybe_handoff_prompt(
+                Some(&storage),
+                &space.id,
+                &thread_id,
+                None,
+                "pergunta atual",
+            )
+        };
+        let history =
+            format!("{HANDOFF_HEADER}user: primeira pergunta\nassistant: primeira resposta\n");
+        let current = "\nCurrent user message:\npergunta atual";
+        assert_eq!(prompt(), format!("{history}{current}"));
 
-        let body = prompt.strip_prefix(HANDOFF_HEADER).expect("header first");
-        assert_eq!(
-            body,
-            "user: primeira pergunta\nassistant: primeira resposta\n\nCurrent user message:\npergunta atual"
-        );
+        // Another model started to reply before it failed.
+        storage
+            .record_assistant_message_created(
+                &space.id,
+                &thread_id,
+                &second.ack.run_id,
+                "partial",
+                "assistant",
+                "comecei",
+            )
+            .unwrap();
+        assert_eq!(prompt(), format!("{history}assistant: comecei\n{current}"));
     }
 }

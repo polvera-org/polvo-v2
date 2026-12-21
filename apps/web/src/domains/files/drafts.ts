@@ -10,12 +10,17 @@ const watchers = new Set<() => void>()
 
 function subscribe(watcher: () => void) {
   watchers.add(watcher)
-  return () => void watchers.delete(watcher)
+  // Another tab of the same browser changed a draft.
+  window.addEventListener('storage', watcher)
+  return () => {
+    watchers.delete(watcher)
+    window.removeEventListener('storage', watcher)
+  }
 }
 
-const read = (key: string) => sessionStorage.getItem(key)
+const read = (key: string) => localStorage.getItem(key)
 
-/** Drafts live in the session storage, so they survive a reload and every pane shows the same one. */
+/** Drafts live in the local storage, so they survive a closed tab and every pane shows the same one. */
 export function readDraft(space: string, path: string): Draft | null {
   const text = read(space + textKey + path)
   return text === null ? null : { text, revision: read(space + baseKey + path) ?? '' }
@@ -24,11 +29,11 @@ export function readDraft(space: string, path: string): Draft | null {
 /** Keeps a draft, or forgets it with `null`. */
 export function setDraft(space: string, path: string, draft: Draft | null) {
   if (draft) {
-    sessionStorage.setItem(space + baseKey + path, draft.revision)
-    sessionStorage.setItem(space + textKey + path, draft.text)
+    localStorage.setItem(space + baseKey + path, draft.revision)
+    localStorage.setItem(space + textKey + path, draft.text)
   } else {
-    sessionStorage.removeItem(space + textKey + path)
-    sessionStorage.removeItem(space + baseKey + path)
+    localStorage.removeItem(space + textKey + path)
+    localStorage.removeItem(space + baseKey + path)
   }
   watchers.forEach((watcher) => watcher())
 }
@@ -44,7 +49,7 @@ export function useDraft(path: string): Draft | null {
 export function useDraftPaths(): string[] {
   const prefix = useContext(SpacePrefix) + textKey
   const paths = useSyncExternalStore(subscribe, () =>
-    Object.keys(sessionStorage)
+    Object.keys(localStorage)
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length))
       .sort()

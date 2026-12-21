@@ -36,6 +36,7 @@ test.describe('first run', () => {
     expect(page.url()).toBe(`${polvo.url}/`)
     await shots(page, '02-password')
     await page.getByLabel('New password').fill(PASSWORD)
+    await page.getByLabel('Repeat the password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Set password' }).click()
 
     await expect(page.getByRole('heading', { name: 'Where should Polvo work?' })).toBeVisible()
@@ -101,6 +102,7 @@ test.describe('first run', () => {
 
     await page.goto(`${polvo.url}/#code=${polvo.pairingCode}`)
     await page.getByLabel('New password').fill(PASSWORD)
+    await page.getByLabel('Repeat the password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Set password' }).click()
 
     // The two cards line up, and the chosen one keeps its look under the mouse, in both themes.

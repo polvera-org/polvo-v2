@@ -69,68 +69,61 @@ async fn try_model(
         attempt_req.native_session_id = None;
     }
     for attempt in 0..MAX_ERRORS {
-        match run_buffered(inner, attempt_req.clone()).await {
-            Attempt::Succeeded(events) | Attempt::Cancelled(events) => {
-                forward(sink, events).await;
-                return true;
-            }
-            Attempt::Failed(error) => {
-                let repeats = is_limit_error(&error) || error.code == NETWORK_OFF;
-                *last_error = Some(error);
-                if repeats {
-                    return false;
-                }
-                if attempt + 1 < MAX_ERRORS {
-                    tokio::time::sleep(backoff(attempt)).await;
-                }
-            }
+        let Err(error) = run_attempt(inner, attempt_req.clone(), sink).await else {
+            return true;
+        };
+        let repeats = is_limit_error(&error) || error.code == NETWORK_OFF;
+        *last_error = Some(error);
+        if repeats {
+            return false;
+        }
+        if attempt + 1 < MAX_ERRORS {
+            tokio::time::sleep(backoff(attempt)).await;
         }
     }
     false
 }
 
-enum Attempt {
-    Succeeded(Vec<RuntimeEvent>),
-    Cancelled(Vec<RuntimeEvent>),
-    Failed(RunError),
-}
-
-async fn run_buffered(inner: &Arc<dyn Runtime>, req: TurnRequest) -> Attempt {
+/// Runs one attempt and passes its events on as they happen, because the work of a failed attempt is
+/// real too. The end of a failed attempt, and its session, are not those of the turn, so they stay here.
+async fn run_attempt(
+    inner: &Arc<dyn Runtime>,
+    req: TurnRequest,
+    sink: &mpsc::Sender<RuntimeEvent>,
+) -> Result<(), RunError> {
     let (tx, mut rx) = mpsc::channel(64);
     let runtime = inner.clone();
     let handle = tokio::spawn(async move {
         runtime.run_turn(req, tx).await;
     });
-    let mut events = Vec::new();
+    let mut session = None;
     let mut finished = None;
     while let Some(event) = rx.recv().await {
-        if let RuntimeEvent::RunFinished { outcome, error } = &event {
-            finished = Some((*outcome, error.clone()));
-        }
-        if !matches!(event, RuntimeEvent::RunStarted) {
-            events.push(event);
+        match event {
+            RuntimeEvent::RunStarted => {}
+            RuntimeEvent::NativeSessionUpdated { .. } => session = Some(event),
+            RuntimeEvent::RunFinished { outcome, error } => finished = Some((outcome, error)),
+            event => {
+                let _ = sink.send(event).await;
+            }
         }
     }
     let _ = handle.await;
-    match finished {
-        Some((RunOutcome::Succeeded, _)) => Attempt::Succeeded(events),
-        Some((RunOutcome::Cancelled | RunOutcome::Interrupted, _)) => Attempt::Cancelled(events),
-        Some((_, Some(error))) => Attempt::Failed(error),
-        Some((_, None)) => Attempt::Failed(RunError {
-            code: "model_failed".to_string(),
-            message: "The model failed without an error message".to_string(),
-        }),
-        None => Attempt::Failed(RunError {
-            code: "model_failed".to_string(),
-            message: "The model ended without a result".to_string(),
-        }),
+    let failed = |message: &str| RunError {
+        code: "model_failed".to_string(),
+        message: message.to_string(),
+    };
+    let (outcome, error) = finished.ok_or_else(|| failed("The model ended without a result"))?;
+    if outcome == RunOutcome::Failed {
+        return Err(error.unwrap_or_else(|| failed("The model failed without an error message")));
     }
-}
-
-async fn forward(sink: &mpsc::Sender<RuntimeEvent>, events: Vec<RuntimeEvent>) {
-    for event in events {
+    for event in session
+        .into_iter()
+        .chain([RuntimeEvent::RunFinished { outcome, error }])
+    {
         let _ = sink.send(event).await;
     }
+    Ok(())
 }
 
 fn load_chain(storage: &Storage, req: &TurnRequest) -> Vec<ModelFallback> {
