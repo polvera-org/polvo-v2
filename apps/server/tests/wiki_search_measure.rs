@@ -19,7 +19,13 @@ struct Question {
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wiki_search");
 
-fn score(mgr: &WikiIndexManager, space: &SpaceId, wiki: &Path, questions: &[Question]) {
+/// Prints the hits and returns the median and the slowest search.
+fn score(
+    mgr: &WikiIndexManager,
+    space: &SpaceId,
+    wiki: &Path,
+    questions: &[Question],
+) -> (Duration, Duration) {
     let (mut top1, mut top3, mut by_qmd, mut times) = (0, 0, 0, Vec::new());
     for q in questions {
         let start = Instant::now();
@@ -35,12 +41,12 @@ fn score(mgr: &WikiIndexManager, space: &SpaceId, wiki: &Path, questions: &[Ques
         by_qmd += usize::from(res.backend == WikiSearchBackend::Qmd);
     }
     times.sort();
+    let (median, max) = (times[times.len() / 2], times[times.len() - 1]);
     println!(
-        "  top1 {top1}/{n}, top3 {top3}/{n}, by qmd {by_qmd}/{n}, median {:?}, max {:?}",
-        times[times.len() / 2],
-        times[times.len() - 1],
+        "  top1 {top1}/{n}, top3 {top3}/{n}, by qmd {by_qmd}/{n}, median {median:?}, max {max:?}",
         n = questions.len()
     );
+    (median, max)
 }
 
 #[test]
@@ -81,7 +87,10 @@ fn measure_full_text_and_qmd() {
     // The first start embeds the notes in the background; wait until the vectors are there.
     std::thread::sleep(Duration::from_secs(15));
     println!("qmd:");
-    score(&qmd, &space, &wiki, &questions);
+    let (median, max) = score(&qmd, &space, &wiki, &questions);
+    // The target in docs/plans/semantic-wiki-search.md.
+    assert!(median < Duration::from_millis(100), "median {median:?}");
+    assert!(max < Duration::from_secs(2), "max {max:?}");
 
     // An agent's turn ends with a new note: how long until qmd finds it.
     let note = "# Parking\n\nVisitors leave their car in the garage under the building.\n";
