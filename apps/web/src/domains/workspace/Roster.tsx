@@ -51,17 +51,16 @@ export function Roster({
         ))}
       </div>
       <div className="side-foot">
+        {working > 0 && (
+          <span className="side-working">
+            <Status status="working" />
+            {working} working
+          </span>
+        )}
         <Button onClick={manage}>
           <UsersIcon size={16} />
           Manage agents
         </Button>
-        {working > 0 && (
-          <>
-            <span className="spacer" />
-            <Status status="working" />
-            {working} working
-          </>
-        )}
       </div>
     </Sidebar>
   )
