@@ -582,3 +582,91 @@ async fn open_pages_hear_about_every_change_of_a_plan() {
     fx.storage.claim_ready_nodes(&fx.space_id, 4).unwrap();
     assert_eq!(changes(), 0);
 }
+
+/// A teammate whose turns fail before they say anything, as one without a model account does.
+struct FailingRuntime;
+
+#[async_trait::async_trait]
+impl polvo::runtime::Runtime for FailingRuntime {
+    async fn run_turn(
+        &self,
+        _req: polvo::runtime::TurnRequest,
+        sink: tokio::sync::mpsc::Sender<polvo::runtime::RuntimeEvent>,
+    ) {
+        let _ = sink.send(polvo::runtime::RuntimeEvent::RunStarted).await;
+        let _ = sink
+            .send(polvo::runtime::RuntimeEvent::RunFinished {
+                outcome: polvo::types::RunOutcome::Failed,
+                error: Some(polvo::types::RunError {
+                    code: "no_account".to_string(),
+                    message: "No account can run this model".to_string(),
+                }),
+            })
+            .await;
+    }
+
+    async fn cancel(&self, _run_id: &polvo::types::RunId) {}
+}
+
+#[tokio::test]
+async fn a_long_task_is_delegated_and_a_failed_step_says_why() {
+    let fx = Fixture::with_runtime(std::sync::Arc::new(FailingRuntime));
+    fx.add_agent("vero", "Vero");
+    let task = format!(
+        "Review the branch.\n{}The end.",
+        "Check every screen. ".repeat(30)
+    );
+    let outcome = execute_scoped_tool_with(
+        &fx.space_id,
+        &fx.space_dir,
+        &"polvo".into(),
+        &fx.services.wiki_index,
+        "delegate_task",
+        &json!({ "agent": "vero", "task": task, "artifact": "wiki/reviews/x.md" }),
+        ScopedToolExtras {
+            storage: Some(&fx.storage),
+            thread_id: Some(&fx.thread_id),
+            run_id: None,
+            plans: Some(&fx.turns.plan_caller()),
+        },
+    );
+    assert!(!outcome.is_error, "{:?}", outcome.output);
+    assert_eq!(outcome.output["nodes"][0]["title"], "Review the branch.");
+    let plan_run_id = PlanRunId::from(outcome.output["plan_run_id"].as_str().unwrap());
+
+    wait_until(Duration::from_secs(5), || {
+        fx.snapshot(&plan_run_id).status == PlanState::Failed
+    })
+    .await;
+    let child = child_threads(&fx.snapshot(&plan_run_id)).remove(0);
+    let prompt = fx
+        .storage
+        .get_thread_snapshot(&fx.space_id, &child)
+        .unwrap();
+    let texts: Vec<&str> = prompt.messages.iter().map(|m| m.text.as_str()).collect();
+    assert!(texts.iter().any(|t| t.contains("The end.")), "{texts:?}");
+    let notes = fx
+        .storage
+        .list_plan_notifications(&fx.space_id, &plan_run_id)
+        .unwrap();
+    assert_eq!(
+        notes[0].payload["summary"],
+        "Error (no_account): No account can run this model"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_plan_says_what_is_wrong() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let err = fx
+        .dispatch(plan(
+            &fx,
+            "op_long_title",
+            vec![node("solo", "ada", &"t".repeat(300), &[])],
+        ))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("title exceeds 200 bytes"), "{err}");
+    assert!(err.contains("oversized_input"), "{err}");
+}

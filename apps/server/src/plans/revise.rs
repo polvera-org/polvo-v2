@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 
 use crate::plans::dispatch::nodes_from_steps;
 use crate::plans::launch::schedule_ready_work;
+use crate::plans::types::describe_diagnostics;
 use crate::plans::validate::{authorize_dispatch, validate_dispatch_targets};
 use crate::plans::{MAX_STEPS, MIN_STEPS, PlanPhase, PlanStep, is_stable_id};
 use crate::storage::plan_rules::check_can_revise;
@@ -115,8 +116,7 @@ fn steps_from_inline(nodes: &[InlinePlanNode]) -> Result<Vec<PlanStep>> {
     let mut diagnostics = Vec::new();
     super::graph::validate_graph(&steps, &mut diagnostics);
     if !diagnostics.is_empty() {
-        let codes: Vec<&str> = diagnostics.iter().map(|d| d.code.as_str()).collect();
-        bail!("invalid plan graph: {}", codes.join(", "));
+        bail!(describe_diagnostics(&diagnostics));
     }
     Ok(steps)
 }

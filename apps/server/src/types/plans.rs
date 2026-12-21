@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 /// Concurrent child-worker cap for the durable scheduler.
 pub const MAX_CONCURRENT_PLAN_WORKERS: usize = 3;
+/// Maximum UTF-8 bytes of a step's title.
+pub const MAX_TITLE_LEN: usize = 200;
 /// Maximum attempts for one node, including the original claim.
 pub const MAX_PLAN_ATTEMPTS: u32 = 3;
 /// Nested execution is stored but rejected until a later checkpoint.

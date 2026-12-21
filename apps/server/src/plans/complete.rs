@@ -7,7 +7,7 @@ use crate::plans::prompt::compact_result_summary;
 use crate::plans::resume::drain_parent_resumes;
 use crate::storage::Storage;
 use crate::turns::{FinishedTurn, Turns};
-use crate::types::{AttemptState, NewPlanNotification, RunOutcome, SpaceId, ThreadId};
+use crate::types::{AttemptState, NewPlanNotification, RunId, RunOutcome, SpaceId, ThreadId};
 
 pub async fn after_turn(turns: Turns, turn: FinishedTurn) {
     if let Err(err) = finish_child_attempt(&turns, &turn).await {
@@ -32,7 +32,7 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
         RunOutcome::Cancelled => AttemptState::Cancelled,
         _ => AttemptState::Failed,
     };
-    let summary = child_summary(&turns.storage, space_id, &turn.thread_id);
+    let summary = child_summary(&turns.storage, space_id, &turn.thread_id, &turn.run_id);
     let Some(finished) = turns.storage.finish_attempt(&attempt.id, state, &summary)? else {
         return Ok(());
     };
@@ -42,17 +42,31 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
     Ok(())
 }
 
-fn child_summary(storage: &Storage, space_id: &SpaceId, thread_id: &ThreadId) -> String {
+/// What the child said last, after the run's error if it failed: the error says why, and comes
+/// first so the summary's length limit cannot cut it.
+fn child_summary(
+    storage: &Storage,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+) -> String {
     let Ok(snapshot) = storage.get_thread_snapshot(space_id, thread_id) else {
         return String::new();
     };
-    snapshot
+    let error = snapshot
+        .runs
+        .iter()
+        .find(|run| run.id == *run_id)
+        .and_then(|run| run.error.as_ref())
+        .map(|e| format!("Error ({}): {}", e.code, e.message));
+    let reply = snapshot
         .messages
         .iter()
         .rev()
         .find(|m| m.role == "assistant" && !m.text.trim().is_empty())
-        .map(|m| compact_result_summary(&m.text))
-        .unwrap_or_default()
+        .map(|m| m.text.clone());
+    let text: Vec<String> = error.into_iter().chain(reply).collect();
+    compact_result_summary(&text.join("\n"))
 }
 
 fn notify_parent(

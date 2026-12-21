@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out, string_field};
 use crate::types::{
-    AgentId, DispatchPlanRequest, InlinePlanNode, PlanRunId, PlanRunSnapshot, RevisePlanRequest,
-    SpaceId,
+    AgentId, DispatchPlanRequest, InlinePlanNode, MAX_TITLE_LEN, PlanRunId, PlanRunSnapshot,
+    RevisePlanRequest, SpaceId,
 };
 
 /// Carries out a plan change that an agent asks for. Each turn brings its own.
@@ -49,7 +49,7 @@ pub(super) fn submit_plan() -> Tool {
 pub(super) fn delegate_task() -> Tool {
     Tool {
         name: "delegate_task",
-        description: "Dispatch a one-node plan to a teammate. Returns a durable handle immediately. Main agent only.",
+        description: "Dispatch a one-node plan to a teammate. The task's first line is its title; the teammate gets the whole task. Returns a durable handle immediately. Main agent only.",
         main_agent_only: true,
         input_schema: json!({
             "type": "object",
@@ -230,11 +230,28 @@ fn one_node(input: &Value) -> Result<InlinePlanNode, String> {
         id: "delegate".into(),
         phase: "build".to_string(),
         agent: agent.into(),
-        title: task.clone(),
+        title: title_of(&task),
         depends_on: Vec::new(),
         detail: Some(task),
         artifact: string_field(input, "artifact"),
     })
+}
+
+/// The step's title: the task's first line, cut to fit. The detail keeps the whole task.
+fn title_of(task: &str) -> String {
+    let line = task
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or(task);
+    if line.len() <= MAX_TITLE_LEN {
+        return line.to_string();
+    }
+    let mut end = MAX_TITLE_LEN - '…'.len_utf8();
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", line[..end].trim_end())
 }
 
 fn parse_nodes(value: &Value) -> Result<Vec<InlinePlanNode>, String> {

@@ -157,7 +157,14 @@ impl Deref for Fixture {
 
 impl Fixture {
     pub fn new(delay_ms: u64) -> Self {
-        let server = Server::new(delay_ms);
+        Self::on(Server::new(delay_ms))
+    }
+
+    pub fn with_runtime(runtime: Arc<dyn Runtime>) -> Self {
+        Self::on(Server::with_runtime(runtime))
+    }
+
+    fn on(server: Server) -> Self {
         let space_dir = server.tmp.path().join("space");
         bootstrap_space(&space_dir, "Test Space").unwrap();
         let space = load_and_validate_space(&space_dir, &"pending".into())
