@@ -1,0 +1,29 @@
+name: Deploy
+
+# Puts a tag of main live on the maintainer's VPS.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency: deploy
+
+jobs:
+  vps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The key can run only scripts/deploy-vps.sh, which reads the tag as its SSH command.
+      - name: Deploy the tag
+        env:
+          TAG: ${{ github.ref_name }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SSH_KEY" > key
+          printf '%s\n' "$HOST_KEY" > known_hosts
+          ssh -i key -o IdentitiesOnly=yes -o UserKnownHostsFile=known_hosts \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 "$HOST" -- "$TAG"
