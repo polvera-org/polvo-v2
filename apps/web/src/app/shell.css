@@ -377,9 +377,16 @@ dialog header {
     min-height: 44px;
   }
 }
+/* iOS Safari blurs a band under the status bar. A strip in the status bar's colour keeps the bars below it. */
+@media (pointer: coarse) {
+  .app,
+  .nav {
+    border-top: var(--polvo-top-edge) solid var(--surface);
+  }
+}
 @media (min-width: 360px) and (max-width: 760px) {
   .app {
-    --dock-w: 128px;
+    --dock-w: 136px;
   }
   .dock {
     align-items: stretch;
@@ -392,9 +399,9 @@ dialog header {
   .dock button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     width: auto;
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 14px;
     font-weight: 520;
   }
