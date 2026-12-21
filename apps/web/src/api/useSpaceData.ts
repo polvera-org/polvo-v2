@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { listenToSpace } from './stream'
 
 /**
- * Loads one part of a space when the stream opens, and again after each event in `kinds`.
+ * Loads one part of a space at once, and again when the stream opens and after each event in `kinds`.
  * A failed load keeps the last data. `kinds` and `load` must not change between renders.
  */
 export function useSpaceData<T>(
@@ -31,6 +31,8 @@ export function useSpaceData<T>(
       loading = false
     }
 
+    // The stream can take long to open, or never do.
+    void reload(spaceId)
     const unlisten = listenToSpace(spaceId, {
       open: () => void reload(spaceId),
       event: (event) => {

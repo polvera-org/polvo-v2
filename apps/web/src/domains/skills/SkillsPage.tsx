@@ -39,13 +39,16 @@ export function SkillsPage({
   const [draft, setDraft] = useState<Skill | null>()
   const [cancelled, cancel] = useState(0)
   const [importError, failImport] = useState('')
-  const [deleting, setDeleting] = useState(false)
+  // The skill itself, because the chosen one can change while the question is open.
+  const [deleting, setDeleting] = useState<Skill | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const creating = draft !== undefined
   // On a phone nothing is chosen until a row is tapped; on a wide window the first skill is.
   const chosen = skills.find((s) => s.id === selected) ?? (frame.compact ? undefined : skills[0])
+  // Stay on the first skill when one that sorts before it arrives.
+  if (!selected && chosen) select(chosen.id)
   const folder = (skill: Skill) => skill.id.slice(0, skill.id.lastIndexOf('/') + 1)
   const assigned = (skill: Skill) => agents.filter((a) => a.skills?.includes(skill.id))
   const back = () => {
@@ -58,7 +61,7 @@ export function SkillsPage({
     setDeleteError('')
     try {
       await deleteSkill(skill)
-      setDeleting(false)
+      setDeleting(null)
       select(null)
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Could not delete the skill.')
@@ -159,6 +162,7 @@ export function SkillsPage({
                 <div className="prefs">
                   <SkillForm
                     key={`new-${cancelled}`}
+                    keep={draft ? undefined : 'new'}
                     initial={draft ?? undefined}
                     agents={agents}
                     skills={skills}
@@ -192,7 +196,7 @@ export function SkillsPage({
                       label={!frame.compact && 'Delete'}
                       click={() => {
                         setDeleteError('')
-                        setDeleting(true)
+                        setDeleting(chosen)
                       }}
                     >
                       <TrashIcon />
@@ -214,8 +218,8 @@ export function SkillsPage({
                 <div className="prefs-scroll">
                   <div className="prefs">
                     <SkillForm
-                      // The agents change after the file does, so the form starts again when they do.
-                      key={`${chosen.id}-${cancelled}-${assigned(chosen).map((a) => a.id)}`}
+                      key={`${chosen.id}-${cancelled}`}
+                      keep={chosen.id}
                       initial={chosen}
                       agents={agents}
                       skills={skills}
@@ -242,13 +246,13 @@ export function SkillsPage({
           )}
         </section>
       )}
-      {deleting && chosen && (
-        <Sheet title={`Delete ${chosen.name}?`} close={() => setDeleting(false)}>
+      {deleting && (
+        <Sheet title={`Delete ${deleting.name}?`} close={() => setDeleting(null)}>
           <div className="stack">
             <p>
               This removes the skill and its files from this space
-              {assigned(chosen).length > 0 &&
-                `, and unassigns it from ${assigned(chosen).length} ${assigned(chosen).length === 1 ? 'agent' : 'agents'}`}
+              {assigned(deleting).length > 0 &&
+                `, and unassigns it from ${assigned(deleting).length} ${assigned(deleting).length === 1 ? 'agent' : 'agents'}`}
               . This cannot be undone.
             </p>
             {deleteError && (
@@ -257,10 +261,10 @@ export function SkillsPage({
               </p>
             )}
             <footer className="pref-actions">
-              <Button variant="quiet" onClick={() => setDeleting(false)}>
+              <Button variant="quiet" onClick={() => setDeleting(null)}>
                 Cancel
               </Button>
-              <Button variant="danger" disabled={busy} onClick={() => void remove(chosen)}>
+              <Button variant="danger" disabled={busy} onClick={() => void remove(deleting)}>
                 Delete skill
               </Button>
             </footer>

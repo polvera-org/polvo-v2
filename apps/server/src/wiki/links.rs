@@ -180,16 +180,15 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
             let label = &line[i + 1..i + 1 + close_bracket];
             let after = i + 1 + close_bracket + 2;
             if let Some(close_paren) = line[after..].find(')') {
-                let dest = line[after..after + close_paren].trim();
+                let dest = link_destination(&line[after..after + close_paren]);
                 if !dest.is_empty()
-                    && !dest.starts_with("http://")
-                    && !dest.starts_with("https://")
-                    && !dest.starts_with("mailto:")
                     && !dest.starts_with('#')
+                    && !dest.ends_with('/')
+                    && !has_scheme(dest)
                 {
                     let (raw_target, heading) = match dest.split_once('#') {
-                        Some((t, h)) => (t.trim().to_string(), Some(h.trim().to_string())),
-                        None => (dest.to_string(), None),
+                        Some((t, h)) => (decode(t.trim()), Some(decode(h.trim()))),
+                        None => (decode(dest), None),
                     };
                     if !raw_target.is_empty() {
                         out.push(ParsedLink {
@@ -206,6 +205,38 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
         }
         i += 1;
     }
+}
+
+/// The address in the round brackets of a Markdown link, without `<…>` or a title.
+fn link_destination(inner: &str) -> &str {
+    let inner = inner.trim();
+    if let Some((dest, _)) = inner
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once('>'))
+    {
+        return dest.trim();
+    }
+    let end = [" \"", " '"]
+        .iter()
+        .filter_map(|quote| inner.find(quote))
+        .min();
+    inner[..end.unwrap_or(inner.len())].trim()
+}
+
+/// `https:`, `mailto:`, `tel:` and the like: an address, not a file.
+fn has_scheme(dest: &str) -> bool {
+    dest.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
+fn decode(text: &str) -> String {
+    percent_encoding::percent_decode_str(text)
+        .decode_utf8_lossy()
+        .into_owned()
 }
 
 /// Resolve all links across the wiki notes.
@@ -243,6 +274,7 @@ pub fn resolve_links(notes: &[ParsedNote]) -> Vec<WikiLinkItem> {
             let target_clean = link
                 .raw_target
                 .trim_start_matches("./")
+                .trim_start_matches('/')
                 .trim_start_matches("wiki/");
             let target_with_md = if target_clean.ends_with(".md") {
                 target_clean.to_string()

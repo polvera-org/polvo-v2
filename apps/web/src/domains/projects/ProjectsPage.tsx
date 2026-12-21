@@ -37,7 +37,8 @@ export function ProjectsPage({
   const backend = useContext(BackendContext)
   const [selected, select] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState(false)
+  // The project itself, because the chosen one can change while the question is open.
+  const [removing, setRemoving] = useState<ProjectBindingInfo | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -58,7 +59,7 @@ export function ProjectsPage({
     try {
       await removeProject(spaceId, project.id)
       await backend.refresh()
-      setRemoving(false)
+      setRemoving(null)
       select(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove the project.')
@@ -146,7 +147,7 @@ export function ProjectsPage({
                       label={!frame.compact && 'Remove'}
                       click={() => {
                         setError('')
-                        setRemoving(true)
+                        setRemoving(chosen)
                       }}
                     >
                       <TrashIcon />
@@ -170,12 +171,7 @@ export function ProjectsPage({
                       ))}
                   </dl>
                   {chosen.missing_hint ? (
-                    <>
-                      <p className="pref-warning">{chosen.missing_hint}</p>
-                      <p>
-                        To work in a folder again, choose Add project and give it the alias “{chosen.alias}”.
-                      </p>
-                    </>
+                    <p className="pref-warning">{chosen.missing_hint}</p>
                   ) : (
                     <>
                       <h3>Files</h3>
@@ -200,15 +196,15 @@ export function ProjectsPage({
           spaceId={spaceId}
           close={() => setAdding(false)}
           added={async (space) => {
-            const known = new Set(projects.map((p) => p.id))
+            const known = new Set(projects.filter((p) => !p.missing_hint).map((p) => p.id))
             setAdding(false)
             await backend.refresh()
-            select(space.projects.find((p) => !known.has(p.id))?.id ?? null)
+            select(space.projects.find((p) => !p.missing_hint && !known.has(p.id))?.id ?? null)
           }}
         />
       )}
-      {removing && chosen && (
-        <Sheet title={`Remove ${chosen.alias}?`} close={() => setRemoving(false)}>
+      {removing && (
+        <Sheet title={`Remove ${removing.alias}?`} close={() => setRemoving(null)}>
           <div className="stack">
             <p>
               Agents in this space lose access to this folder. The folder and its files stay where they are.
@@ -219,10 +215,10 @@ export function ProjectsPage({
               </p>
             )}
             <footer className="pref-actions">
-              <Button variant="quiet" onClick={() => setRemoving(false)}>
+              <Button variant="quiet" onClick={() => setRemoving(null)}>
                 Cancel
               </Button>
-              <Button variant="danger" disabled={busy} onClick={() => void remove(chosen)}>
+              <Button variant="danger" disabled={busy} onClick={() => void remove(removing)}>
                 Remove project
               </Button>
             </footer>

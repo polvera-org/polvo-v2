@@ -39,7 +39,7 @@ export function AgentsPage({
   select: (id: string) => void
   /** Opens the "New agent" dialog. */
   create: () => void
-  update: (agent: Agent, access?: string[]) => Promise<void>
+  update: (agent: Agent, access?: string[]) => void
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void

@@ -345,3 +345,15 @@ dialog header {
     min-height: 44px;
   }
 }
+
+/* A change that failed. It shows over any page. */
+.app-failure {
+  position: fixed;
+  z-index: 7;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}

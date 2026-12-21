@@ -67,7 +67,20 @@ test.describe.serial('Wiki page', () => {
     await expect(page.locator('.tree-open')).toHaveText(['team', 'Plans.md', 'Pricing.md'])
   })
 
+  test('the tree unfolds to a note that was opened from a link', async () => {
+    await inTree(page, 'wiki/Plans.md').click()
+    await expect(inTree(page, 'wiki/team/People.md')).toHaveCount(0)
+    await note(page)
+      .getByRole('button', { name: /People/ })
+      .first()
+      .click()
+    await expect(note(page)).toContainText('wiki/team/People.md')
+    await expect(inTree(page, 'wiki/team/People.md')).toBeVisible()
+  })
+
   test('a dot opens its note beside the graph', async () => {
+    await note(page).getByRole('button', { name: 'Close note' }).click()
+    await expect(note(page)).toHaveCount(0)
     const canvas = drawn(page).locator('canvas')
     const box = (await canvas.boundingBox())!
     // The dots settle where they like, so look for one around the middle.
@@ -83,17 +96,6 @@ test.describe.serial('Wiki page', () => {
     await expect(note(page)).toBeVisible()
     await expect(drawn(page)).toHaveAttribute('data-current', /./)
     await expect(graph(page)).toBeVisible()
-  })
-
-  test('the tree unfolds to a note that was opened from a link', async () => {
-    await inTree(page, 'wiki/Plans.md').click()
-    await expect(inTree(page, 'wiki/team/People.md')).toHaveCount(0)
-    await note(page)
-      .getByRole('button', { name: /People/ })
-      .first()
-      .click()
-    await expect(note(page)).toContainText('wiki/team/People.md')
-    await expect(inTree(page, 'wiki/team/People.md')).toBeVisible()
   })
 
   test('a note opens from the tree, saves, and its links open in the same place', async () => {

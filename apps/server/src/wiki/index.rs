@@ -330,26 +330,24 @@ fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<ParsedNote>) -> Result
         if name.starts_with('.') {
             continue;
         }
-        let Ok(canon) = std::fs::canonicalize(&path) else {
+        // A link inside the wiki leads to notes that are found anyway, and could lead in a circle.
+        let Ok(kind) = std::fs::symlink_metadata(&path) else {
             continue;
         };
-        if !canon.starts_with(canon_base) {
-            continue;
-        }
-        if canon.is_dir() {
-            walk_wiki(canon_base, &canon, out)?;
-        } else if canon.is_file()
+        if kind.is_dir() {
+            walk_wiki(canon_base, &path, out)?;
+        } else if kind.is_file()
             && matches!(
-                canon.extension().and_then(|e| e.to_str()),
+                path.extension().and_then(|e| e.to_str()),
                 Some("md" | "markdown")
             )
         {
-            let rel = canon
+            let rel = path
                 .strip_prefix(canon_base)
-                .unwrap_or(&canon)
+                .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if let Ok(text) = std::fs::read_to_string(&canon) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
                 out.push(parse_markdown_note(&rel, &text));
             }
         }

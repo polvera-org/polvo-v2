@@ -24,7 +24,11 @@ test.describe.serial('Agents page in the friendly layout', () => {
     })
     expect(created.ok()).toBe(true)
     const space = (await created.json()).id
-    for (const [name, role] of [['Ayan', 'Engineer'], ['Nuva', 'Strategist'], ['Pixel', 'Designer']]) {
+    for (const [name, role] of [
+      ['Ayan', 'Engineer'],
+      ['Nuva', 'Strategist'],
+      ['Pixel', 'Designer'],
+    ]) {
       const agent = await page.request.post(`${polvo.url}/api/v1/spaces/${space}/agents`, {
         headers: { Origin: polvo.url },
         data: { name, role, color: '#8058ef', soul: `You are ${name}.` },
@@ -90,12 +94,16 @@ test.describe.serial('Agents page in the friendly layout', () => {
   })
 
   test('Set as main moves the crown', async () => {
-    await bar(page).getByRole('button', { name: /^Make Ayan Prime the main agent/ }).click()
+    await bar(page)
+      .getByRole('button', { name: /^Make Ayan Prime the main agent/ })
+      .click()
     await expect(row(page, 'Ayan Prime')).toHaveAttribute('aria-description', 'Main agent')
     await expect(row(page, 'Polvo')).not.toHaveAttribute('aria-description', 'Main agent')
     await expect(bar(page).getByRole('button', { name: /^Make .* the main agent/ })).toHaveCount(0)
     await row(page, 'Polvo').click()
-    await bar(page).getByRole('button', { name: /^Make Polvo the main agent/ }).click()
+    await bar(page)
+      .getByRole('button', { name: /^Make Polvo the main agent/ })
+      .click()
     await expect(row(page, 'Polvo')).toHaveAttribute('aria-description', 'Main agent')
   })
 
@@ -109,9 +117,26 @@ test.describe.serial('Agents page in the friendly layout', () => {
     await expect(nav(page).getByRole('button', { name: 'Agents' })).toHaveAttribute('aria-current', 'page')
   })
 
+  test('a change that fails says so, and the agent stays', async () => {
+    await page.route('**/api/v1/**/agents/**', (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 500, body: '{}' }) : route.fallback(),
+    )
+    const name = await page.locator('.detail-title strong').innerText()
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete agent' }).click()
+    await expect(page.locator('.app-failure')).toBeVisible()
+    await expect(page.locator('.detail-title strong')).toHaveText(name)
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(page.locator('.app-failure')).toHaveCount(0)
+    await page.unroute('**/api/v1/**/agents/**')
+  })
+
   test('Delete agent removes it and selects the main agent', async () => {
     await detail(page).getByRole('button', { name: 'Delete agent' }).click()
-    await page.getByRole('dialog', { name: 'Delete Scout?' }).getByRole('button', { name: 'Delete agent' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Scout?' })
+      .getByRole('button', { name: 'Delete agent' })
+      .click()
     await expect(row(page, 'Scout')).toHaveCount(0)
     await expect(row(page, 'Polvo')).toHaveAttribute('aria-current', 'true')
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Polvo')
@@ -129,6 +154,7 @@ test.describe.serial('Agents page in the friendly layout', () => {
       await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
     ).toBe(false)
     await shots(page, 'agents-phone')
+    await expect(page.getByRole('button', { name: 'Back to agents' })).toBeFocused()
     await page.getByRole('button', { name: 'Back to agents' }).click()
     await expect(list(page)).toBeVisible()
     await expect(detail(page)).toBeHidden()

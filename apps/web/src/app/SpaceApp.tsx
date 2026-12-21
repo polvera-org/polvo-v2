@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ListIcon, PlusIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { ListIcon, PlusIcon, SidebarSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { AgentsPage } from '../domains/agents/AgentsPage'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
@@ -7,14 +7,14 @@ import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
 import { ProjectsPage } from '../domains/projects/ProjectsPage'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
-import { listSkills } from '../domains/skills/skill'
+import { listSkills, type Skill } from '../domains/skills/skill'
 import { SkillsPage } from '../domains/skills/SkillsPage'
 import { useSkillActions } from '../domains/skills/useSkillActions'
 import { WikiPage } from '../domains/wiki/WikiPage'
 import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
-import type { Item, LayoutMode, Space } from '../shared/model'
+import type { Agent, Item, LayoutMode, Space } from '../shared/model'
 import { AppDock, pageLabel, type Page } from './AppDock'
 import { AgentsArt } from './emptyArt'
 import { PageEmpty, type PageFrame } from './SidePage'
@@ -51,7 +51,7 @@ export function SpaceApp({
   const backend = useContext(BackendContext)
   const space = useSpace(current)
   const { agents, docs } = space
-  const { addAgent, removeAgent, ...agentActions } = useAgentActions({
+  const { addAgent, removeAgent, update, makeMain, memberships } = useAgentActions({
     spaceId: current,
     agents,
     spaces,
@@ -121,9 +121,17 @@ export function SpaceApp({
     if (friendly) go('Agents')
     else openSettings('Agents')
   }
-  const deleteAgent = (id: string) => {
-    void removeAgent(id)
-    setAgentId('')
+  const [failure, setFailure] = useState('')
+  /** Runs a change that no form waits for, and says so when it fails. */
+  const run = (change: Promise<unknown>) => {
+    setFailure('')
+    change.catch((err) => setFailure(err instanceof Error ? err.message : 'Could not save the change.'))
+  }
+  const agentActions = {
+    memberships,
+    update: (agent: Agent, access?: string[]) => run(update(agent, access)),
+    makeMain: (id: string) => run(makeMain(id)),
+    deleteAgent: (id: string) => run(removeAgent(id).then(() => setAgentId(''))),
   }
   const fresh = (id: string) => open({ kind: 'chat', id }, false, true)
   // On a phone, Agents starts at the list, not at the agent that was edited last.
@@ -134,7 +142,8 @@ export function SpaceApp({
   const createAgent = () => setModal('New agent')
 
   const skills = useMemo(() => listSkills(docs), [docs])
-  const { saveSkill, deleteSkill } = useSkillActions({ ...space, update: agentActions.update, open })
+  const skillActions = useSkillActions({ ...space, update, open })
+  const saveSkill = (skill: Skill, assigned?: string[]) => run(skillActions.saveSkill(skill, assigned))
 
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
   const showLeft = (
@@ -175,7 +184,11 @@ export function SpaceApp({
                     <SpaceBar
                       {...bar}
                       trail={
-                        <RailButton title="Hide agents" label={!compact && 'Agents'} click={() => setLeft(false)}>
+                        <RailButton
+                          title="Hide agents"
+                          label={!compact && 'Agents'}
+                          click={() => setLeft(false)}
+                        >
                           <SidebarSimpleIcon />
                         </RailButton>
                       }
@@ -222,9 +235,7 @@ export function SpaceApp({
                   usage={space.usage}
                   open={open}
                   space={name}
-                  fee={accounts
-                    .filter((a) => a.billingSpace === current)
-                    .reduce((sum, a) => sum + a.fee, 0)}
+                  fee={accounts.filter((a) => a.billingSpace === current).reduce((sum, a) => sum + a.fee, 0)}
                 />
               )}
               {page === 'Agents' && (
@@ -236,7 +247,6 @@ export function SpaceApp({
                   selected={agentId}
                   select={setAgentId}
                   create={createAgent}
-                  deleteAgent={deleteAgent}
                   current={current}
                   files={docs}
                   skills={skills}
@@ -254,7 +264,7 @@ export function SpaceApp({
                   files={docs}
                   filesError={space.filesError}
                   saveSkill={saveSkill}
-                  deleteSkill={deleteSkill}
+                  deleteSkill={skillActions.deleteSkill}
                   open={open}
                 />
               )}
@@ -278,7 +288,6 @@ export function SpaceApp({
                 <Settings
                   {...agentActions}
                   agents={agents}
-                  deleteAgent={deleteAgent}
                   space={name}
                   rename={rename}
                   theme={theme}
@@ -320,6 +329,14 @@ export function SpaceApp({
             </main>
           )}
         </div>
+        {failure && (
+          <div className="pv-error app-failure" role="alert">
+            <span>{failure}</span>
+            <Button aria-label="Dismiss" onClick={() => setFailure('')}>
+              <XIcon />
+            </Button>
+          </div>
+        )}
         <SpaceDialog
           modal={modal}
           spaceId={current}

@@ -1584,6 +1584,7 @@ dependencies = [
  "http",
  "mime_guess",
  "notify",
+ "percent-encoding",
  "rand 0.9.5",
  "reqwest",
  "rusqlite",

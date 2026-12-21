@@ -1,5 +1,13 @@
 import { useState } from 'react'
-import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon } from '@phosphor-icons/react'
+import {
+  CubeIcon,
+  CrownSimpleIcon,
+  UsersIcon,
+  SparkleIcon,
+  KeyIcon,
+  SunIcon,
+  LockIcon,
+} from '@phosphor-icons/react'
 import type { Agent, Doc, LayoutMode, Membership, Open } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
@@ -26,7 +34,7 @@ export type Theme = 'light' | 'dark' | 'system'
 
 export type SettingsProps = {
   agents: Agent[]
-  update: (agent: Agent, access?: string[]) => Promise<void>
+  update: (agent: Agent, access?: string[]) => void
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void

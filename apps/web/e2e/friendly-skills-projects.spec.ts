@@ -144,6 +144,54 @@ test.describe.serial('Skills and projects pages', () => {
     await expect(detail(page).getByRole('textbox', { name: 'Description' })).toHaveValue('Dig further')
   })
 
+  test('unsaved edits are still there after another page, and never replace newer text of an agent', async () => {
+    const description = detail(page).getByRole('textbox', { name: 'Description' })
+    await description.fill('Edited here')
+    await goTo(page, 'Projects')
+    await goTo(page, 'Skills')
+    await expect(description).toHaveValue('Edited here')
+
+    writeFileSync(skillFile('research'), skillText('Research', 'Written by an agent'))
+    await expect(rowOf(page, 'Skills', 'Research')).toContainText('Written by an agent')
+    await expect(description).toHaveValue('Edited here')
+    await detail(page).getByRole('button', { name: 'Save skill' }).click()
+    // The file opens with both versions, and the disk keeps the agent's.
+    await expect(pane(page, 'SKILL.md').getByRole('alert')).toBeVisible()
+    expect(readFileSync(skillFile('research'), 'utf8')).toContain('Written by an agent')
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.includes('file-draft')) localStorage.removeItem(key)
+    })
+    await page.reload()
+
+    // Without edits, the form follows the file.
+    await goTo(page, 'Skills')
+    await expect(description).toHaveValue('Written by an agent')
+    writeFileSync(skillFile('research'), skillText('Research', 'Written again'))
+    await expect(description).toHaveValue('Written again')
+    // Two saves in a row: the second one starts from the revision of the first.
+    for (const text of ['First save', 'Second save']) {
+      await description.fill(text)
+      await detail(page).getByRole('button', { name: 'Save skill' }).click()
+      await expect(rowOf(page, 'Skills', 'Research')).toContainText(text)
+    }
+    expect(readFileSync(skillFile('research'), 'utf8')).toContain('Second save')
+  })
+
+  test('the delete question keeps its skill when another one takes the first place', async () => {
+    await page.reload()
+    await goTo(page, 'Skills')
+    await expect(rowOf(page, 'Skills', 'Research')).toHaveAttribute('aria-current', 'true')
+    await page.getByRole('button', { name: 'Delete skill' }).click()
+    await seed('skills/aaa/SKILL.md', skillText('Aaa', 'Sorts first'))
+    await expect(rowOf(page, 'Skills', 'Aaa')).toHaveCount(1)
+    await expect(page.getByRole('dialog', { name: 'Delete Research?' })).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+    await expect(rowOf(page, 'Skills', 'Research')).toHaveAttribute('aria-current', 'true')
+    rmSync(join(root, 'skills', 'aaa'), { recursive: true })
+    await expect(rowOf(page, 'Skills', 'Aaa')).toHaveCount(0)
+  })
+
   test('Open file opens SKILL.md in a tab on Chats, and the tree lists the skill files', async () => {
     await seed('skills/research/checklist.md', '# Checklist\n')
     await page.reload()

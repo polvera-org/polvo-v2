@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeftIcon } from '@phosphor-icons/react'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import './sidePage.css'
@@ -34,9 +34,18 @@ export function SidePage({
   /** The detail: one or more `<section>` columns, each starting with a DetailBar. */
   children: ReactNode
 }) {
+  const main = useRef<HTMLDivElement>(null)
+  // On a phone the row that was tapped hides, so the focus goes to Back, and to the row again after it.
+  const covered = frame.compact && showDetail
+  useEffect(() => {
+    if (!covered || main.current?.contains(document.activeElement)) return
+    const row = document.activeElement as HTMLElement | null
+    main.current?.querySelector<HTMLButtonElement>('.detail-bar button')?.focus()
+    return () => row?.focus()
+  }, [covered])
   return (
     <div className="side-page">
-      <aside className="side side-list" aria-label={label} hidden={frame.compact && showDetail}>
+      <aside className="side side-list" aria-label={label} hidden={covered}>
         {frame.head(trail)}
         <div className="side-scroll">
           {list}
@@ -44,7 +53,7 @@ export function SidePage({
         </div>
         {foot}
       </aside>
-      <div className="side-page-main" hidden={frame.compact && !showDetail}>
+      <div ref={main} className="side-page-main" hidden={frame.compact && !showDetail}>
         {empty && (
           <section>
             <DetailBar>

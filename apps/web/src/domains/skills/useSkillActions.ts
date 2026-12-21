@@ -24,20 +24,24 @@ export function useSkillActions(deps: {
   const { agents, docs, update, deleteFile } = deps
   const space = useContext(SpacePrefix)
 
-  const saveSkill = (skill: Skill, agentIds?: string[]) => {
-    void saveSkillFiles(skill, { ...deps, space })
+  const saveSkill = async (skill: Skill, agentIds?: string[]) => {
+    await saveSkillFiles(skill, { ...deps, space })
     if (!agentIds) return
     for (const a of agents) {
       const before = a.skills ?? []
       const assigned = agentIds.includes(a.id)
       if (assigned !== before.includes(skill.id))
-        void update({ ...a, skills: assigned ? [...before, skill.id] : before.filter((id) => id !== skill.id) })
+        await update({
+          ...a,
+          skills: assigned ? [...before, skill.id] : before.filter((id) => id !== skill.id),
+        })
     }
   }
 
   const deleteSkill = async (skill: Skill) => {
     for (const a of agents)
-      if (a.skills?.includes(skill.id)) await update({ ...a, skills: a.skills.filter((id) => id !== skill.id) })
+      if (a.skills?.includes(skill.id))
+        await update({ ...a, skills: a.skills.filter((id) => id !== skill.id) })
     for (const path of skillFilePaths(skill, docs)) {
       await deleteFile(path)
       // A draft that stays would keep the file in the list.

@@ -136,7 +136,8 @@ function SpaceAccess({
         change={(id) => setAccess(access.includes(id) ? access.filter((x) => x !== id) : [...access, id])}
       />
       <p>
-        Identity and personality are shared. Chats, models, skills and credentials stay separate in each space.
+        Identity and personality are shared. Chats, models, skills and credentials stay separate in each
+        space.
       </p>
       {!access.includes(current) && (
         <p className="pref-warning">
@@ -186,8 +187,8 @@ function Personality({
       <MarkdownEditor value={draft.soul} label="Personality" change={(soul) => patch({ soul })} />
       {isMain && (
         <p>
-          The main agent coordinates the team. Its built-in workspace operations stay available regardless of its
-          personality.
+          The main agent coordinates the team. Its built-in workspace operations stay available regardless of
+          its personality.
         </p>
       )}
     </section>
@@ -222,14 +223,20 @@ function DeleteAgent({
         <Sheet title={`Delete ${agent.name}?`} close={() => confirm(false)}>
           <div className="stack">
             <p>
-              This removes the agent and its assignments from this space and closes its chats. Shared skills and
-              credentials are kept. This cannot be undone.
+              This removes the agent and its assignments from this space and closes its chats. Shared skills
+              and credentials are kept. This cannot be undone.
             </p>
             <footer className="pref-actions">
               <Button variant="quiet" onClick={() => confirm(false)}>
                 Cancel
               </Button>
-              <Button variant="danger" onClick={() => deleteAgent(agent.id)}>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  confirm(false)
+                  deleteAgent(agent.id)
+                }}
+              >
                 Delete agent
               </Button>
             </footer>

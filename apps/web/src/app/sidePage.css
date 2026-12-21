@@ -30,7 +30,9 @@
   padding-left: 8px;
   font-size: 14px;
 }
-.detail-title strong {
+.detail-title strong,
+.detail-title small {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
