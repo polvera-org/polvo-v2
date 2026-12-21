@@ -1,5 +1,6 @@
 #!/bin/sh
-# Stands in for docker in the sign-in tests: a slow install, then a login that prints its page.
+# Stands in for docker in the sign-in tests: a slow install, then a login (Claude Code or
+# Antigravity) that prints its page.
 # The install fails when the data folder has a file named fail-install, and takes an hour when
 # it has one named slow-install.
 #
@@ -38,7 +39,7 @@ container() {
       mkdir -p "$root/bin" "$dist"
       touch "$root/READY" "$root/bin/claude" "$root/bin/agy" "$dist/index.js"
       ;;
-    *"auth login"*)
+    *"auth login"* | *"acp --login"*)
       sleep 1
       echo "Visit https://claude.example/login to sign in"
       sleep 20

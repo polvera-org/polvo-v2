@@ -187,6 +187,39 @@ async fn an_install_that_hits_its_time_limit_stops_its_container() {
 }
 
 #[tokio::test]
+async fn a_sign_in_that_hits_its_time_limit_stops_its_login_container() {
+    fake_tools();
+    let server = Server::new(0);
+    // Installed already: one install at a time runs in this process, and the others wait.
+    let payload = polvo::vendor::payload_root(&server.tmp.path().join("data"));
+    let adapter = "claude-agent-acp/node_modules/@agentclientprotocol/claude-agent-acp/dist";
+    std::fs::create_dir_all(payload.join(adapter)).unwrap();
+    std::fs::create_dir_all(payload.join("bin")).unwrap();
+    for file in [
+        "READY",
+        "bin/claude",
+        "bin/agy",
+        &format!("{adapter}/index.js"),
+    ] {
+        std::fs::write(payload.join(file), "").unwrap();
+    }
+    // Antigravity: its sign-in checks files, where Claude's starts `docker` each time.
+    let start = json!({ "provider": "antigravity", "alias": "Antigravity" });
+    let uri = "/api/v1/credentials/oauth/start";
+    let (_, body) = server.http("POST", uri, Some(start)).await;
+    let session = body["session"].clone();
+    let id = session["id"].as_str().unwrap();
+    wait_until(&server, id, |s| s["step"] == "waiting").await;
+    until_running(&server, 1).await;
+
+    // The paused clock jumps the 15 minutes.
+    tokio::time::pause();
+    let session = wait_until(&server, id, |s| s["status"] != "pending").await;
+    assert_eq!(session["error"], "sign-in timed out", "{session}");
+    until_running(&server, 0).await;
+}
+
+#[tokio::test]
 async fn cancelling_an_unknown_sign_in_is_not_found() {
     let server = Server::new(0);
     let (status, _) = server

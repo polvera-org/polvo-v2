@@ -146,6 +146,11 @@ impl OAuthHub {
             let session = running;
             if let Err(err) = hub.run(&session, &storage, &secrets).await {
                 let mut guard = session.lock().await;
+                // A sign-in that failed or hit its limit stops its login program and listener.
+                guard.cli = None;
+                if let Some(listener) = guard.listener.take() {
+                    listener.abort();
+                }
                 if guard.view.status == "pending" {
                     guard.view.status = "failed".to_string();
                     let message = err.to_string();
