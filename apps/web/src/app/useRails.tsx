@@ -71,7 +71,7 @@ export function useRails() {
     setLeft: (show: boolean) => {
       if (width <= 760) return setDrawer(show ? 'left' : null)
       showLeft(show)
-      if (!show) focusButton('Show sidebar')
+      if (!show) focusButton('Show agents')
     },
     setRight: (show: boolean) => {
       if (width <= 1020) setDrawer(show ? 'right' : null)

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { ListIcon, MagnifyingGlassIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
@@ -107,7 +107,11 @@ export function SpaceApp({
 
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
   const showLeft = (
-    <RailButton title={compact ? 'Open menu' : 'Show sidebar'} click={() => setLeft(true)}>
+    <RailButton
+      title={compact ? 'Open menu' : 'Show agents'}
+      label={!compact && 'Agents'}
+      click={() => setLeft(true)}
+    >
       {compact ? <ListIcon /> : <SidebarSimpleIcon />}
     </RailButton>
   )
@@ -139,7 +143,7 @@ export function SpaceApp({
                     <SpaceBar
                       {...bar}
                       trail={
-                        <RailButton title="Hide sidebar" click={() => setLeft(false)}>
+                        <RailButton title="Hide agents" label={!compact && 'Agents'} click={() => setLeft(false)}>
                           <SidebarSimpleIcon />
                         </RailButton>
                       }
@@ -159,7 +163,17 @@ export function SpaceApp({
           </div>
         )}
         <div className="app-body" inert={drawer === 'left'}>
-          {(page !== 'Workspace' || !agents.length) && <SpaceBar {...bar} lead={compact && showLeft} />}
+          {(page !== 'Workspace' || !agents.length) && (
+            <SpaceBar
+              {...bar}
+              lead={compact && showLeft}
+              trail={
+                <RailButton title="Find anything" click={() => setModal('Find anything')}>
+                  <MagnifyingGlassIcon />
+                </RailButton>
+              }
+            />
+          )}
           {agents.length ? (
             <>
               <WorkspacePage
@@ -224,6 +238,7 @@ export function SpaceApp({
         </div>
         <SpaceDialog
           modal={modal}
+          spaceId={current}
           close={() => setModal(null)}
           agents={agents}
           docs={docs}

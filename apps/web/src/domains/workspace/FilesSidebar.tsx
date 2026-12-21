@@ -4,10 +4,11 @@ import {
   ClockCounterClockwiseIcon,
   SidebarSimpleIcon,
   FilePlusIcon,
+  MagnifyingGlassIcon,
 } from '@phosphor-icons/react'
 import { useStored, type Doc, type Item, type Open } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
-import { HistoryBody, WikiSearchBox } from '../wiki/WorkspacePanels'
+import { HistoryBody } from '../wiki/WorkspacePanels'
 import { RailButton } from './sidebarShared'
 import { renderFilesTree } from './filesTreeRender'
 import { Button } from '../../ui/Button'
@@ -19,6 +20,7 @@ export function FilesSidebar({
   focus,
   close,
   create,
+  search,
 }: {
   docs: Doc[]
   error: string | null
@@ -26,6 +28,7 @@ export function FilesSidebar({
   focus: Item | null
   close: () => void
   create: () => void
+  search: () => void
 }) {
   const [expanded, setExpanded] = useStored('expanded', ['projects', 'wiki'])
   const [history, setHistory] = useState(false)
@@ -45,7 +48,11 @@ export function FilesSidebar({
           <SidebarSimpleIcon mirrored />
         </RailButton>
       </header>
-      {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
+      <Button className="side-find" onClick={search}>
+        <MagnifyingGlassIcon size={15} />
+        Find anything
+        <kbd>⌘K</kbd>
+      </Button>
       {error && (
         <p className="pv-error" role="alert">
           Could not reload the files. {error}

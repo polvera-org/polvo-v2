@@ -65,12 +65,13 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
   test('the sidebar and the files panel hide, stay hidden after a reload and come back', async () => {
     const hide = (name: string) => page.getByRole('button', { name, exact: true })
     for (const [hidden, shown] of [
-      ['Hide sidebar', 'Show sidebar'],
+      ['Hide agents', 'Show agents'],
       ['Hide files', 'Show files'],
     ]) {
       await hide(hidden).click()
       await expect(hide(hidden)).toHaveCount(0)
       await expect(hide(shown)).toBeFocused()
+      await expect(hide(shown)).toHaveText(shown === 'Show files' ? 'Files' : 'Agents')
       await page.reload()
       await expect(hide(shown)).toBeVisible()
       await expect(hide(hidden)).toHaveCount(0)
@@ -80,11 +81,11 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     }
   })
 
-  test('Overview and Settings keep the space switcher and search', async () => {
+  test('Overview and Settings keep the space switcher and the search', async () => {
     for (const destination of ['Overview', 'Settings']) {
       await nav(page).getByRole('button', { name: destination }).click()
       await expect(page.getByTitle('Switch space')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Search workspace' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Find anything' })).toBeVisible()
     }
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
   })
@@ -105,7 +106,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     await page.getByRole('button', { name: /^Close / }).first().click()
     await expect(page.locator('.pw-fab')).toBeVisible()
     await page.getByRole('button', { name: 'New tab' }).click()
-    await expect(page.getByText('Search agents or files')).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Find anything' })).toBeVisible()
     await page.keyboard.press('Escape')
 
     await page.getByRole('button', { name: 'Open chat with Polvo' }).click()

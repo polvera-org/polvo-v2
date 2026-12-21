@@ -1,10 +1,10 @@
 import { useContext, useState } from 'react'
-import { FileTextIcon, XIcon } from '@phosphor-icons/react'
+import { XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ensureMainAgentHasModel } from '../domains/credentials/pointMainAgent'
 import { SpaceForm } from '../domains/onboarding/SpaceForm'
-import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
+import { FindAnything } from './FindAnything'
 import { newFilePath } from './newFilePath'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -14,6 +14,7 @@ export type Modal = 'Find anything' | 'New agent' | 'New file' | 'Add space' | '
 
 type DialogProps = {
   modal: Modal
+  spaceId: string
   close: () => void
   agents: Agent[]
   docs: Doc[]
@@ -26,8 +27,19 @@ type DialogProps = {
 export function SpaceDialog(props: DialogProps) {
   const { modal, close } = props
   return (
-    <Dialog open={Boolean(modal)} close={close}>
-      {modal === 'Add space' ? <AddSpace close={close} /> : modal && <SpaceDialogForm key={modal} {...props} />}
+    <Dialog
+      open={Boolean(modal)}
+      close={close}
+      className={modal === 'Find anything' ? 'finder-dialog' : undefined}
+      aria-label={modal ?? undefined}
+    >
+      {modal === 'Add space' ? (
+        <AddSpace close={close} />
+      ) : modal === 'Find anything' ? (
+        <FindAnything {...props} />
+      ) : (
+        modal && <SpaceDialogForm key={modal} {...props} />
+      )}
     </Dialog>
   )
 }
@@ -56,21 +68,15 @@ function AddSpace({ close }: { close: () => void }) {
 const placeholders = {
   'New agent': 'Agent name',
   'New file': 'File name or path, e.g. wiki/Notes.md',
-  'Find anything': 'Search agents and files…',
 }
 
-function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, createAgent }: DialogProps) {
+function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAgent }: DialogProps) {
   const [value, setValue] = useState('')
   const clean = value.trim()
   const file = newFilePath(clean, focus, docs)
-  const hits = [
-    ...agents.map((a) => ({ id: a.id, kind: 'chat' as const, label: a.name, agent: a })),
-    ...docs.map((d) => ({ id: d.path, kind: 'file' as const, label: d.path, agent: undefined })),
-  ].filter((x) => x.label.toLowerCase().includes(clean.toLowerCase()))
 
   async function submit() {
-    if (modal === 'Find anything' && hits[0]) open({ kind: hits[0].kind, id: hits[0].id })
-    else if (modal === 'New agent' && clean) await createAgent(clean)
+    if (modal === 'New agent' && clean) await createAgent(clean)
     else if (modal === 'New file' && file.valid) {
       await createFile(file.path)
       open({ kind: 'file', id: file.path }, false, true)
@@ -90,7 +96,7 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
           <XIcon size={18} />
         </Button>
       </header>
-      {modal && modal !== 'Workspace tips' && modal !== 'Add space' && (
+      {(modal === 'New agent' || modal === 'New file') && (
         <Input
           autoFocus
           aria-label={modal}
@@ -100,17 +106,6 @@ function SpaceDialogForm({ modal, close, agents, docs, focus, open, createFile, 
         />
       )}
       {modal === 'Workspace tips' && <WorkspaceTips />}
-      {modal === 'Find anything' && (
-        <div className="hits">
-          {hits.map((h) => (
-            <Button key={h.id} onClick={(e) => open({ kind: h.kind, id: h.id }, e.shiftKey)}>
-              {h.agent ? <Avatar agent={h.agent} size={24} /> : <FileTextIcon size={19} />}
-              {h.label}
-            </Button>
-          ))}
-          {!hits.length && <p>No results</p>}
-        </div>
-      )}
       {modal === 'New file' && (
         <>
           <p>{clean && !file.valid ? 'Choose a unique file path.' : file.path}</p>
@@ -143,7 +138,7 @@ function WorkspaceTips() {
       </p>
       <p>Right-click a tab to rename or group it. Drag tabs to reorder them.</p>
       <p>Single-click to preview an agent or file. Double-click it or its italic tab to keep it open.</p>
-      <p>Press ⌘ K or Ctrl K to find files and agents. Drag sidebar edges to resize.</p>
+      <p>Press ⌘ K or Ctrl K to find agents, files and wiki notes. Drag sidebar edges to resize.</p>
       <p>Chats and files belong to the current Git space. Closing a pane does not stop a run.</p>
     </div>
   )

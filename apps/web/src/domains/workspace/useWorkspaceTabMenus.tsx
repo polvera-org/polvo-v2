@@ -78,7 +78,7 @@ export function useWorkspaceTabMenus({
     choices.push([
       <>
         <MagnifyingGlassIcon size={17} />
-        <span className="pw-search-link">Search agents or files</span>
+        <span className="pw-search-link">Find anything</span>
       </>,
       search,
     ])

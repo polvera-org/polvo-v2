@@ -1,10 +1,10 @@
 import { useId, useRef, type ReactNode } from 'react'
-import { CaretDownIcon, CheckIcon, CubeIcon, MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CheckIcon, CubeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { Space } from '../shared/model'
 import type { Modal } from './SpaceDialog'
 import { Button } from '../ui/Button'
 
-/** A header row with the space switcher and search: the head of the sidebar, and of a page without tabs. */
+/** A header row with the space switcher: the head of the sidebar, and of a page without tabs. */
 export function SpaceBar({
   space,
   spaces,
@@ -69,14 +69,6 @@ export function SpaceBar({
         </Button>
       </div>
       <span className="spacer" />
-      <Button
-        variant="tool"
-        aria-label="Search workspace"
-        title="Search (⌘K)"
-        onClick={() => openDialog('Find anything')}
-      >
-        <MagnifyingGlassIcon />
-      </Button>
       {trail}
     </header>
   )
