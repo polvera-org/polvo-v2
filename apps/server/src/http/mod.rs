@@ -165,7 +165,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/credentials/providers/{id}",
-            delete(credentials::delete_provider_account_handler),
+            delete(credentials::delete_provider_account_handler)
+                .patch(credentials::set_provider_fee_handler),
         )
         .route(
             "/api/v1/credentials/providers/{id}/check",

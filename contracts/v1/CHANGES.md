@@ -48,6 +48,7 @@
 - `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); `provider_host` must be a host without a path. A running turn keeps the token until it ends.
 - `POST /api/v1/credentials/oauth/start` answers at once with a session (`oauth.session.json`); `GET /api/v1/credentials/oauth/{id}` follows it. While `status` is `pending`, `step` says what it does: `installing` (Claude Code and Antigravity, the first time only, up to 10 minutes), `starting` (getting the sign-in page, up to 2 minutes) or `waiting` (the page is in `url`; the owner has 15 minutes to sign in). A failed session has a non-empty `error`.
 - `DELETE /api/v1/credentials/oauth/{id}` stops a pending sign-in: its install or login container, its login program and its ChatGPT listener go away. It answers the session, now `failed` with `error` `Sign-in cancelled`. A session that already ended is answered unchanged. `404 not_found` for an unknown id.
+- `PATCH /api/v1/credentials/providers/{id}` with `{monthly_fee_cents}` changes the fee of an account without its secret or a new sign-in. It answers `{v, updated}`; `400 invalid_fee` for a negative fee, `404 not_found` for an unknown id.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
 
 ## Agent file results

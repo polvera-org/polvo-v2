@@ -275,3 +275,50 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
     assert_eq!(summary.records.len(), usage_records.len());
     assert!(summary.total_input_tokens > 0);
 }
+
+/// A $200 Claude plan and a $20 ChatGPT plan are $220 a month. The fee of an account that signs
+/// in, such as Claude, is changed without signing in again.
+#[tokio::test]
+async fn the_monthly_spend_adds_up_each_fee_after_one_changes() {
+    let server = Server::new(0);
+    let root = server.tmp.path().join("space");
+    let (_, body) = server
+        .http(
+            "POST",
+            "/api/v1/spaces",
+            Some(serde_json::json!({ "root_path": root.to_string_lossy(), "name": "Fees" })),
+        )
+        .await;
+    let space = SpaceId::from(body["id"].as_str().unwrap());
+    let account = |provider: &str| {
+        server
+            .storage
+            .upsert_provider_account(provider, provider, "login", Some(&space), 2000, "USD", None)
+            .unwrap()
+    };
+    let claude = account("claude");
+    account("chatgpt_siwc");
+
+    let (status, body) = server
+        .http(
+            "PATCH",
+            &format!("/api/v1/credentials/providers/{}", claude.id),
+            Some(serde_json::json!({ "monthly_fee_cents": 20000 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, usage) = server
+        .http("GET", &format!("/api/v1/spaces/{space}/usage"), None)
+        .await;
+    assert_eq!(usage["monthly_subscription_cents"], 22000, "{usage}");
+
+    let (status, _) = server
+        .http(
+            "PATCH",
+            "/api/v1/credentials/providers/acct_nothing",
+            Some(serde_json::json!({ "monthly_fee_cents": 100 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

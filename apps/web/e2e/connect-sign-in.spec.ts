@@ -74,6 +74,37 @@ test.describe('connecting Claude Code', () => {
     await expect(sheet).toHaveCount(0)
     await expect.poll(() => running(polvo)).toEqual([])
   })
+
+  test('the fee of a signed-in account changes without signing in again', async ({ page }) => {
+    polvo = await startPolvo(4213, 20)
+    await signIn(page, polvo)
+    await page.getByRole('button', { name: 'Create space' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.locator('[data-provider="claude"]').click()
+    let sheet = page.getByRole('dialog', { name: 'Set up Claude Code' })
+    const fee = sheet.getByRole('textbox', { name: 'Monthly fee (USD, optional)' })
+    await fee.fill('20')
+    await sheet.getByRole('button', { name: 'Sign in', exact: true }).click()
+    // The fee went with the sign-in, so it cannot change until the sign-in ends.
+    await expect(fee).toBeDisabled()
+    await shots(page, 'connect-07-fee-locked')
+    await expect(sheet.getByRole('link', { name: 'Open sign-in link' })).toBeVisible({ timeout: 10_000 })
+    writeFileSync(join(polvo.dataDir, 'signed-in'), '')
+    await expect(sheet).toHaveCount(0, { timeout: 10_000 })
+
+    await page.locator('[data-provider="claude"]').click()
+    sheet = page.getByRole('dialog', { name: 'Manage Claude Code' })
+    const save = sheet.getByRole('button', { name: 'Save' })
+    await expect(save).toBeDisabled()
+    await sheet.getByRole('textbox', { name: 'Monthly fee (USD, optional)' }).fill('200')
+    await expect(save).toBeEnabled()
+    await shots(page, 'connect-08-fee')
+    await save.click()
+    await expect(sheet).toHaveCount(0)
+
+    await page.locator('[data-provider="claude"]').click()
+    await expect(sheet.getByRole('textbox', { name: 'Monthly fee (USD, optional)' })).toHaveValue('200')
+  })
 })
 
 function running(polvo: Polvo): string[] {

@@ -415,6 +415,14 @@ export async function checkProviderAccount(id: string, model?: string): Promise<
   })
 }
 
+/** Changes the monthly fee of an account, without signing in again. */
+export async function setProviderFee(id: string, monthlyFeeCents: number): Promise<void> {
+  await requestJson(`/api/v1/credentials/providers/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ monthly_fee_cents: monthlyFeeCents }),
+  })
+}
+
 export async function deleteProviderAccount(id: string): Promise<void> {
   await requestJson(`/api/v1/credentials/providers/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

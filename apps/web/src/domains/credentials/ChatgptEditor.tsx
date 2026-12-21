@@ -9,7 +9,7 @@ import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 import { SearchSelect } from '../../ui/SearchSelect'
-import { FeeField } from './FeeField'
+import { FeeField, useFeeChange } from './FeeField'
 
 export function ChatgptEditor({
   spaceId,
@@ -34,6 +34,8 @@ export function ChatgptEditor({
   const [fee, setFee] = useState(existing ? String(existing.monthly_fee_cents / 100) : '0')
   const [busy, setBusy] = useState(false)
   const oauth = useOauth('chatgpt_siwc', alias, fee, spaceId)
+  const feeChange = useFeeChange(linked.find((account) => account.provider === 'chatgpt_siwc'), fee)
+  const saveFee = feeChange.changed && !oauth.pending
   useEffect(() => {
     if (oauth.session?.status === 'succeeded') void refresh().then(close)
   }, [oauth.session?.status, refresh, close])
@@ -42,7 +44,12 @@ export function ChatgptEditor({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          if (method !== 'api_key') return void oauth.submit()
+          if (method !== 'api_key') {
+            if (oauth.canSubmit) return void oauth.submit()
+            if (!saveFee || busy) return
+            setBusy(true)
+            return void feeChange.save().then(refresh).then(close, () => setBusy(false))
+          }
           if (!alias.trim() || !secret.trim() || busy) return
           setBusy(true)
           void save({ provider: 'openai', alias, secret, monthlyFee: fee }).finally(() => setBusy(false))
@@ -71,9 +78,12 @@ export function ChatgptEditor({
             hint="Write-only. The key is encrypted on this device and never shown again."
           />
         ) : (
-          <OauthFields {...oauth} connected={existing?.provider === 'chatgpt_siwc'} />
+          <>
+            <FeeField value={fee} change={setFee} disabled={oauth.pending} />
+            <OauthFields {...oauth} connected={existing?.provider === 'chatgpt_siwc'} />
+          </>
         )}
-        <FeeField value={fee} change={setFee} />
+        {method === 'api_key' && <FeeField value={fee} change={setFee} />}
         {existing && (
           <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)
@@ -85,7 +95,11 @@ export function ChatgptEditor({
         {method === 'api_key' ? (
           <Actions label={existing ? 'Save changes' : 'Connect'} disabled={busy} cancel={close} />
         ) : (
-          <Actions label={oauth.confirming ? 'Saving…' : 'Save'} disabled={!oauth.canSubmit} cancel={close} />
+          <Actions
+            label={oauth.confirming ? 'Saving…' : 'Save'}
+            disabled={!(oauth.canSubmit || (saveFee && !busy))}
+            cancel={close}
+          />
         )}
       </form>
     </Sheet>

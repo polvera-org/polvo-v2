@@ -146,6 +146,15 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    pub fn set_provider_account_fee(&self, id: &str, monthly_fee_cents: i64) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let n = conn.execute(
+            "UPDATE provider_accounts SET monthly_fee_cents = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, monthly_fee_cents, now_rfc3339()],
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn delete_provider_account(&self, id: &str) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let n = conn.execute("DELETE FROM provider_accounts WHERE id = ?1", params![id])?;
