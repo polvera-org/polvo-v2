@@ -118,8 +118,10 @@ fn running(server: &Server) -> Vec<String> {
 }
 
 /// Waits, without letting a paused clock move, until the containers of `server` are `count`.
+/// The limit is long because one install at a time runs in this process: a test first waits for
+/// the installs of the others.
 async fn until_running(server: &Server, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while running(server).len() != count {
         assert!(
             Instant::now() < deadline,
