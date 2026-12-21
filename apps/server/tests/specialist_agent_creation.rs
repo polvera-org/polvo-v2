@@ -437,5 +437,8 @@ fn open_pages_hear_of_a_new_agent_once() {
     assert_eq!(kinds, ["agents.changed"]);
 
     assert!(!create().created);
-    assert!(events.try_recv().is_err(), "nothing changed, so nothing is sent");
+    assert!(
+        events.try_recv().is_err(),
+        "nothing changed, so nothing is sent"
+    );
 }
