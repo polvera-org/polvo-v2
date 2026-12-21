@@ -79,7 +79,7 @@ export function BackendProvider({ children }: { children: ReactNode }) {
         lost = false
       },
       event: (event) => {
-        if (event.kind === 'projects.changed') void refresh()
+        if (event.kind === 'projects.changed' || event.kind === 'agents.changed') void refresh()
       },
     })
     const close = openSpaceStream(spaceId)

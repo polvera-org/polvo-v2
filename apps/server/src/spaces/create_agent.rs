@@ -8,7 +8,7 @@ use crate::spaces::schema::{
     AgentYaml, atomic_write, load_and_validate_space, slugify_id, stage_and_publish_agent,
 };
 use crate::storage::Storage;
-use crate::types::{AgentDetail, AgentId, CreateAgentRequest, SpaceId};
+use crate::types::{AgentDetail, AgentId, CreateAgentRequest, EventEnvelope, SpaceId};
 
 #[derive(Debug, Clone)]
 pub struct CreateSpecialistOutcome {
@@ -92,6 +92,12 @@ pub fn create_specialist_agent(
             .map(|a| (a.id.clone(), a.name.clone()))
             .collect();
         let _ = storage.sync_space_agents(space_id, &pairs);
+        // Open pages list the agents again; an agent made by a tool is not in them yet.
+        if created || delegation_changed {
+            storage
+                .hub
+                .publish(EventEnvelope::change(space_id, "agents.changed"));
+        }
     }
 
     let agent = load_existing_agent(root, space_id, &agent.id).unwrap_or(agent);

@@ -414,3 +414,31 @@ fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
         assert!(main.delegates.contains(&id), "{id} is missing");
     }
 }
+
+#[test]
+fn open_pages_hear_of_a_new_agent_once() {
+    let fx = Fixture::new(0);
+    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let create = || {
+        create_specialist_agent(
+            &fx.space_dir,
+            &fx.space_id,
+            &"polvo".into(),
+            &specialist_request(),
+            Some(&fx.storage),
+        )
+        .unwrap()
+    };
+
+    assert!(create().created);
+    let kinds: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(kinds, ["agents.changed"]);
+
+    assert!(!create().created);
+    assert!(
+        events.try_recv().is_err(),
+        "nothing changed, so nothing is sent"
+    );
+}
