@@ -119,9 +119,14 @@ export interface ToolRecord {
   tool_call_id: string
   run_id: string
   name: string
-  status: string
+  /** What the agent asked for: an object for almost every tool. */
+  input: unknown
+  /** What came back, as text to read. */
+  output?: string
   is_error?: boolean
-  summary: string
+  started_at: string
+  /** Absent while it runs, and for a call that never ended because its run stopped. */
+  finished_at?: string
 }
 
 export interface ContextSummary {
@@ -210,13 +215,13 @@ export interface RunStartedData {
 export interface ToolStartedData {
   tool_call_id: string
   name: string
-  summary: string
+  input: unknown
 }
 
 export interface ToolFinishedData {
   tool_call_id: string
   is_error: boolean
-  summary: string
+  output: string
 }
 
 export interface RunUsageData {
@@ -252,6 +257,7 @@ export interface EventEnvelope<T = unknown> {
   thread_id: string
   run_id?: string
   kind: EventKind
+  created_at: string
   data: T
 }
 

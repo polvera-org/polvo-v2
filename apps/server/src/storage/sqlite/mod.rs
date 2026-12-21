@@ -145,6 +145,7 @@ pub(super) fn insert_event_tx(
         thread_id: thread_id.clone(),
         run_id: run_id.cloned(),
         kind: kind.to_string(),
+        created_at: now.to_string(),
         data: data.clone(),
     })
 }

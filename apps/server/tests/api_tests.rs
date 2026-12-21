@@ -279,6 +279,7 @@ async fn stream_ends_when_its_client_falls_behind() {
             thread_id: h.thread1.clone(),
             run_id: None,
             kind: "message.delta".into(),
+            created_at: String::new(),
             data: json!({}),
         });
     }
@@ -309,6 +310,7 @@ async fn stream_ends_when_its_session_ends() {
         thread_id: h.thread1.clone(),
         run_id: None,
         kind: "message.created".into(),
+        created_at: String::new(),
         data: json!({ "text": "private" }),
     };
     h.server.storage.hub.publish(event(1));

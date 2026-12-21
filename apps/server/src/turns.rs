@@ -174,12 +174,12 @@ async fn run_turn(
             RuntimeEvent::ToolStarted {
                 tool_call_id,
                 name,
-                summary,
+                input,
             } => {
                 let data = json!({
                     "tool_call_id": tool_call_id,
                     "name": name,
-                    "summary": summary
+                    "input": input
                 });
                 match storage.record_simple_event(
                     &space_id,
@@ -197,12 +197,12 @@ async fn run_turn(
             RuntimeEvent::ToolFinished {
                 tool_call_id,
                 is_error,
-                summary,
+                output,
             } => {
                 let data = json!({
                     "tool_call_id": tool_call_id,
                     "is_error": is_error,
-                    "summary": summary
+                    "output": output
                 });
                 match storage.record_simple_event(
                     &space_id,

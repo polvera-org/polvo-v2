@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use sandcrab_agent::llm::Usage;
 use serde_json::{Value, json};
 
-use crate::runtime::turn_output::{TurnOutput, summarize_tool_input};
+use crate::runtime::turn_output::TurnOutput;
 
 /// Turns the `session/update` messages of one turn into events.
 #[derive(Default)]
@@ -15,7 +15,7 @@ pub struct Updates {
 #[derive(Default)]
 struct Tool {
     name: String,
-    summary: String,
+    input: Value,
     finished: bool,
 }
 
@@ -57,16 +57,16 @@ impl Updates {
             tool.name = name.unwrap_or("tool").to_string();
         }
         let input = &update["rawInput"];
-        let summary = if input.as_object().is_some_and(|input| !input.is_empty()) {
-            summarize_tool_input(&tool.name, input)
+        let input = if input.as_object().is_some_and(|input| !input.is_empty()) {
+            input.clone()
         } else if is_new {
-            update["title"].as_str().unwrap_or(&tool.name).to_string()
+            json!({ "description": update["title"] })
         } else {
-            tool.summary.clone()
+            tool.input.clone()
         };
-        if is_new || summary != tool.summary {
-            tool.summary = summary.clone();
-            output.tool_started(id, &tool.name, summary).await;
+        if is_new || input != tool.input {
+            output.tool_started(id, &tool.name, &input).await;
+            tool.input = input;
         }
         if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
             tool.finished = true;
@@ -78,12 +78,27 @@ impl Updates {
 }
 
 fn tool_output(update: &Value) -> Value {
+    if let Some(diff) = diff_of(&update["content"]) {
+        return json!({ "diff": diff });
+    }
     let raw = &update["rawOutput"];
     if raw.is_object() {
         return raw.clone();
     }
     let text = text_of(raw).or_else(|| text_of(&update["content"]));
     json!({ "output": text.as_deref().unwrap_or("(no output)") })
+}
+
+/// The changes of an edit: the lines that went, then the lines that came.
+fn diff_of(content: &Value) -> Option<String> {
+    let mut lines = Vec::new();
+    for block in content.as_array()?.iter().filter(|b| b["type"] == "diff") {
+        for (sign, key) in [("-", "oldText"), ("+", "newText")] {
+            let text = block[key].as_str().unwrap_or_default();
+            lines.extend(text.lines().map(|line| format!("{sign}{line}")));
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// The text of a string, or of a list of text blocks.

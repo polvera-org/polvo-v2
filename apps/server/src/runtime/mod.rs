@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
 
@@ -58,12 +59,12 @@ pub enum RuntimeEvent {
     ToolStarted {
         tool_call_id: String,
         name: String,
-        summary: String,
+        input: Value,
     },
     ToolFinished {
         tool_call_id: String,
         is_error: bool,
-        summary: String,
+        output: String,
     },
     RunUsage {
         input_tokens: u64,
@@ -137,7 +138,7 @@ impl ScriptedRuntime {
                 .send(RuntimeEvent::ToolFinished {
                     tool_call_id,
                     is_error: false,
-                    summary: "Cancelled during scripted tool call".to_string(),
+                    output: "Cancelled during scripted tool call".to_string(),
                 })
                 .await;
         }
@@ -211,7 +212,7 @@ impl ScriptedRuntime {
             .send(RuntimeEvent::ToolStarted {
                 tool_call_id: tool_call_id.clone(),
                 name: "inspect_workspace".to_string(),
-                summary: "Scanning workspace metadata (scripted)".to_string(),
+                input: json!({ "description": "Scanning workspace metadata (scripted)" }),
             })
             .await;
         if self.sleep_or_cancel(run_id).await {
@@ -223,7 +224,7 @@ impl ScriptedRuntime {
             .send(RuntimeEvent::ToolFinished {
                 tool_call_id,
                 is_error: false,
-                summary: "Workspace ready (scripted)".to_string(),
+                output: "Workspace ready (scripted)".to_string(),
             })
             .await;
         true

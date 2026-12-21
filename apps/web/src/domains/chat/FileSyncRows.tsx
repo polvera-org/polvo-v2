@@ -1,6 +1,5 @@
-import { FileIcon, WarningIcon, WrenchIcon } from '@phosphor-icons/react'
+import { FileIcon, WarningIcon } from '@phosphor-icons/react'
 import type { FileSyncItem, FileSyncRecord } from '../../api/fileSyncTypes'
-import type { ToolRecord } from '../../api/types'
 
 const LABELS: Record<string, string> = {
   added: 'Added',
@@ -18,23 +17,16 @@ export function fileItemsForRun(syncs: FileSyncRecord[], runId: string): FileSyn
     .filter((item) => item.action !== 'proposed')
 }
 
-/** The tool rows and file result rows of one run: one compact row each. */
-export function RunRows({ tools, files }: { tools: ToolRecord[]; files: FileSyncItem[] }) {
-  if (!tools.length && !files.length) return null
+/** What happened to the agent's own files in one run: one compact row each. */
+export function FileRows({ files }: { files: FileSyncItem[] }) {
+  if (!files.length) return null
   return (
-    <div className="pv-tools">
-      {tools.map((tool) => (
-        <span className="pv-tool" key={tool.tool_call_id}>
-          <WrenchIcon size={12} />
-          <strong>{tool.name}</strong>
-          <span>· {tool.summary}</span>
-        </span>
-      ))}
+    <div className="pv-files">
       {files.map((item, i) => {
         const notSaved = item.action === 'not_saved'
         return (
           <span
-            className="pv-tool pv-file"
+            className="pv-file"
             data-action={item.action}
             role={notSaved ? 'alert' : undefined}
             key={`${i}:${item.path}`}

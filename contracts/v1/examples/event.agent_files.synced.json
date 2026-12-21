@@ -5,12 +5,25 @@
   "thread_id": "thread_demo_main",
   "run_id": "run_01",
   "kind": "agent_files.synced",
+  "created_at": "2026-12-19T12:00:08.000Z",
   "data": {
     "agent_id": "agent_demo_polvo",
     "items": [
-      { "kind": "memory", "action": "saved", "path": "memory/clients.md" },
-      { "kind": "skill", "action": "added", "path": "skills/invoice-check" },
-      { "kind": "identity", "action": "proposed", "path": "SOUL.md" },
+      {
+        "kind": "memory",
+        "action": "saved",
+        "path": "memory/clients.md"
+      },
+      {
+        "kind": "skill",
+        "action": "added",
+        "path": "skills/invoice-check"
+      },
+      {
+        "kind": "identity",
+        "action": "proposed",
+        "path": "SOUL.md"
+      },
       {
         "kind": "skill",
         "action": "not_saved",

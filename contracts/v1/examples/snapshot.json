@@ -56,9 +56,11 @@
       "tool_call_id": "tool_01",
       "run_id": "run_01",
       "name": "inspect_workspace",
-      "status": "finished",
+      "input": { "description": "Scanning workspace metadata (scripted)" },
+      "output": "Workspace ready (scripted)",
       "is_error": false,
-      "summary": "Workspace ready (scripted)"
+      "started_at": "2026-12-19T12:00:02.000Z",
+      "finished_at": "2026-12-19T12:00:03.000Z"
     }
   ],
   "file_syncs": [

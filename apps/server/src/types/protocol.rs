@@ -167,10 +167,17 @@ pub struct ToolRecord {
     pub tool_call_id: String,
     pub run_id: RunId,
     pub name: String,
-    pub status: String,
+    /// What the agent asked for. Long texts are cut.
+    pub input: Value,
+    /// What came back, as text to read. A failed call has the error.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
-    pub summary: String,
+    pub started_at: String,
+    /// Absent while it runs, and for a call that never ended because its run stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
 }
 
 /// What Polvo did with one thing an agent changed in its own files during a turn.
@@ -265,6 +272,7 @@ pub struct EventEnvelope {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,
     pub kind: String,
+    pub created_at: String,
     pub data: Value,
 }
 
@@ -278,6 +286,7 @@ impl EventEnvelope {
             thread_id: ThreadId::default(),
             run_id: None,
             kind: kind.to_string(),
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             data: Value::Null,
         }
     }
