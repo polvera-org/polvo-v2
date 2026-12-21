@@ -135,20 +135,14 @@ export function ChatPaneCompose({
           )}
         </div>
       </form>
-      <div className="pv-content-compose-caption">
-        {noModel ? (
-          <>
-            Agents need a model to reply.{' '}
-            <Button variant="link" onClick={connect}>
-              Connect a model
-            </Button>
-          </>
-        ) : (
-          <>
-            Enter to send <span>·</span> Shift + Enter for a new line
-          </>
-        )}
-      </div>
+      {noModel && (
+        <div className="pv-content-compose-caption">
+          Agents need a model to reply.{' '}
+          <Button variant="link" onClick={connect}>
+            Connect a model
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

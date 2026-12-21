@@ -336,9 +336,6 @@
   font-size: 10px;
   color: var(--muted);
 }
-.pv-content .pv-content-compose-caption span {
-  padding-inline: 3px;
-}
 .pv-file-bar {
   flex: none;
   display: flex;
@@ -560,6 +557,10 @@
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
+  /* Room above the rounded corners at the bottom of a phone's screen. */
+  .pv-content .pv-content-compose-area {
+    padding-bottom: 28px;
+  }
   .pv-content .pv-content-mode button,
   .pv-content .pv-content-edit,
   .pv-content .pv-content-cancel,
