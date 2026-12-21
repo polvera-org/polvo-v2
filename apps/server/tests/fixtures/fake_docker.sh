@@ -30,7 +30,7 @@ container() {
       if [ -e "$root/../../slow-install" ]; then
         sleep 3600
       fi
-      sleep 3
+      sleep 1
       if [ -e "$root/../../fail-install" ]; then
         echo "curl: could not resolve host" >&2
         exit 1

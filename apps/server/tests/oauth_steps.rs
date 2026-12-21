@@ -40,8 +40,12 @@ async fn start(server: &Server) -> Value {
     body["session"].clone()
 }
 
+/// Long, because one install at a time runs in this process: a test first waits for the installs
+/// of the others.
+const LIMIT: Duration = Duration::from_secs(60);
+
 async fn wait_until(server: &Server, id: &str, done: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + LIMIT;
     loop {
         let (_, body) = server
             .http("GET", &format!("/api/v1/credentials/oauth/{id}"), None)
@@ -118,10 +122,8 @@ fn running(server: &Server) -> Vec<String> {
 }
 
 /// Waits, without letting a paused clock move, until the containers of `server` are `count`.
-/// The limit is long because one install at a time runs in this process: a test first waits for
-/// the installs of the others.
 async fn until_running(server: &Server, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + LIMIT;
     while running(server).len() != count {
         assert!(
             Instant::now() < deadline,
