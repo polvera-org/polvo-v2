@@ -1,5 +1,5 @@
 import { requestJson } from './client'
-import type { WikiRenameApplyResponse, WikiRenamePreviewResponse } from './wikiTypes'
+import type { WikiRenameApplyResponse, WikiRenamePreviewResponse, WikiSearchSetup } from './wikiTypes'
 
 export async function previewWikiRename(
   spaceId: string,
@@ -22,4 +22,12 @@ export async function applyWikiRename(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/wiki/rename`,
     { method: 'POST', body: JSON.stringify({ from, to }) },
   )
+}
+
+export async function getWikiSearchSetup(): Promise<WikiSearchSetup> {
+  return requestJson<WikiSearchSetup>('/api/v1/wiki-search', { method: 'GET' })
+}
+
+export async function installWikiSearch(): Promise<WikiSearchSetup> {
+  return requestJson<WikiSearchSetup>('/api/v1/wiki-search/install', { method: 'POST' })
 }

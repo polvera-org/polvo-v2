@@ -334,7 +334,6 @@ export interface GitHistoryResponse {
 }
 
 export interface WikiIndexSummary {
-  backend: string
   status: string
   note_count: number
   last_indexed_at?: string

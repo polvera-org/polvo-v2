@@ -125,7 +125,6 @@ pub struct GitHistoryResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WikiIndexSummary {
-    pub backend: String,
     pub status: String,
     pub note_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -139,7 +139,6 @@ pub(super) fn build_space_detail(
         .wiki_index
         .reindex_space(space_id, &root.join("wiki"))
         .unwrap_or(WikiIndexSummary {
-            backend: "unavailable".to_string(),
             status: "unavailable".to_string(),
             note_count: 0,
             last_indexed_at: None,

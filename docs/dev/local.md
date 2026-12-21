@@ -27,7 +27,7 @@ That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) an
 - Node 22.12+ and a current stable Rust toolchain
 - For live Crab: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
-- Optional wiki semantic search: `POLVO_WIKI_QMD=1` and the `polvo/qmd:2.9.0` image. Full-text search works without qmd.
+- Optional wiki semantic search: install it from Settings › Space › Wiki search. Full-text search works without it.
 
 `crabd` is detected from `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`. Template directories default to `$SANDCRAB_HOME` or `~/.sandcrab`.
 
@@ -81,7 +81,9 @@ An agent can read and send the secrets it has. Give it only accounts that you tr
 
 ## Wiki
 
-Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
+Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace.
+
+Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install builds the image in `images/qmd/Dockerfile`: qmd and its embedding model, about 470 MB to download and 1.3 GB on disk. The first search in a space starts one qmd container for that space, with no network; it stops with Polvo. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
 ## Turns that overlap
 

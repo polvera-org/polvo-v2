@@ -29,7 +29,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
-| `wiki` | Search index, links and renames of wiki notes. |
+| `wiki` | Search of wiki notes (full-text, and qmd in a container), links and renames. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |

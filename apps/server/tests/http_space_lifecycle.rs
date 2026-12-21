@@ -6,7 +6,7 @@ use http::StatusCode;
 use polvo::spaces::git::git_run;
 use polvo::types::{
     FileReadResponse, GitHistoryResponse, RevisionConflictEnvelope, SpaceDetailResponse,
-    WikiLinksResponse, WikiSearchResponse,
+    WikiLinksResponse, WikiSearchResponse, WikiSearchSetup,
 };
 use support::{Fixture, Server};
 use tempfile::TempDir;
@@ -24,6 +24,10 @@ fn space_contract_fixtures_deserialize() {
     let _: WikiSearchResponse =
         serde_json::from_str(&std::fs::read_to_string(root.join("wiki.search.json")).unwrap())
             .unwrap();
+    let _: WikiSearchSetup = serde_json::from_str(
+        &std::fs::read_to_string(root.join("wiki-search.setup.json")).unwrap(),
+    )
+    .unwrap();
 }
 
 #[tokio::test]

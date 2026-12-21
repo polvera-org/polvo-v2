@@ -192,7 +192,7 @@ Two statics stay: the lock per space folder and the lock per git repo. They are 
 
 ### Step 4 · One place that builds the app (F9) — M — done
 
-- [x] One function builds `AppState`, used by `main.rs` and by tests. `main.rs` reads the model settings once. Left out: provider keys, sandbox paths, `POLVO_ACP_COMMAND` and `POLVO_WIKI_QMD` are still read where they are used.
+- [x] One function builds `AppState`, used by `main.rs` and by tests. `main.rs` reads the model settings once. Left out: provider keys, sandbox paths and `POLVO_ACP_COMMAND` are still read where they are used.
 - [x] One shared test fixture in `tests/support/` replaces the hand-built ones.
 
 **Accept:** `AppState` is built in one place, and no test file has its own copy. The migration test and the ignored live tests keep their own setup.

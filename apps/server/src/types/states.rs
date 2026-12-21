@@ -73,6 +73,19 @@ state_types! {
         Cancelled = "cancelled"
         Interrupted = "interrupted"
     }
+    /// Which search answered a wiki search.
+    WikiSearchBackend {
+        Qmd = "qmd"
+        SqliteFts = "sqlite_fts"
+    }
+    /// The state of qmd, the semantic wiki search, for Polvo or for one space.
+    WikiSearchState {
+        NotInstalled = "not_installed"
+        Installing = "installing"
+        Starting = "starting"
+        Ready = "ready"
+        Failed = "failed"
+    }
     ProposalState {
         Pending = "pending"
         Applied = "applied"

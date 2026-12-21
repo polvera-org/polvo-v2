@@ -6,13 +6,29 @@ export interface WikiSearchHit {
   snippet: string
 }
 
+/** Which search answered: qmd finds notes by meaning, full-text search by their words. */
+export type WikiSearchBackend = 'qmd' | 'sqlite_fts'
+
+/** The state of qmd, the semantic wiki search, for this Polvo or for one space. */
+export type WikiSearchState = 'not_installed' | 'installing' | 'starting' | 'ready' | 'failed'
+
 export interface WikiSearchResponse {
   v: number
   space_id: string
   query: string
-  backend: string
-  status: string
+  backend: WikiSearchBackend
+  /** The state of qmd in the space. `ready` with `sqlite_fts` means qmd refused this query. */
+  status: WikiSearchState
   hits: WikiSearchHit[]
+}
+
+export interface WikiSearchSetup {
+  v: number
+  state: WikiSearchState
+  step?: string
+  error?: string
+  download_bytes: number
+  disk_bytes: number
 }
 
 export interface WikiLinkItem {

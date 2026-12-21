@@ -97,6 +97,10 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await expect(wikiSearch).toBeVisible()
     await wikiSearch.fill('PhraseMarker7731')
     await expect(page.getByTestId('wiki-search-box')).toContainText('Decisions')
+    // Without semantic search, the result says it searched by words and how to search by meaning.
+    await expect(page.getByTestId('wiki-search-note')).toHaveText(
+      'Searched by words. Install semantic search in Settings › Space to search by meaning.',
+    )
 
     // A note keeps an 800px reading column in the middle of a wide pane
     await page.getByTestId('wiki-search-box').getByRole('button', { name: /Decisions/ }).click()

@@ -126,7 +126,7 @@ pub(super) fn execute_turn_tool(
 fn wiki_search() -> Tool {
     Tool {
         name: "wiki_search",
-        description: "Search the space's shared Markdown wiki.",
+        description: "Search the space's shared Markdown wiki. `backend` says which search ran: `qmd` finds notes by meaning, `sqlite_fts` by their words; `status` says why qmd did not answer.",
         main_agent_only: false,
         input_schema: json!({
             "type": "object",
@@ -144,7 +144,9 @@ fn wiki_search() -> Tool {
                 .wiki_index
                 .search(call.space_id, &wiki_dir, &query, limit)
             {
-                Ok(res) => ok_out(json!({ "backend": res.backend, "hits": res.hits })),
+                Ok(res) => ok_out(
+                    json!({ "backend": res.backend, "status": res.status, "hits": res.hits }),
+                ),
                 Err(e) => err_out("wiki_search_failed", &e.to_string()),
             }
         },

@@ -5,6 +5,7 @@ import {
   searchWiki,
   type GitHistoryResponse,
   type WikiSearchHit,
+  type WikiSearchResponse,
 } from '../../api'
 import type { Open } from '../../shared/model'
 import { WikiSearchHits, focusFirstWikiHit } from './WikiSearchHits'
@@ -65,19 +66,36 @@ export function HistoryBody({ spaceId }: { spaceId: string }) {
   )
 }
 
+/** Which search ran, and why it was not qmd. */
+function searchNote({ backend, status }: WikiSearchResponse): string {
+  if (backend === 'qmd') return 'Searched by meaning.'
+  switch (status) {
+    case 'not_installed':
+      return 'Searched by words. Install semantic search in Settings › Space to search by meaning.'
+    case 'installing':
+      return 'Searched by words while semantic search installs.'
+    case 'starting':
+      return 'Searched by words while semantic search starts.'
+    case 'failed':
+      return 'Searched by words: semantic search failed and starts again in a minute.'
+    case 'ready':
+      return 'Searched by words: semantic search could not read this query.'
+  }
+}
+
 export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<WikiSearchHit[]>([])
   const [searching, setSearching] = useState(false)
-  const [status, setStatus] = useState<string | null>(null)
-  const [backend, setBackend] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const trimmed = query.trim()
     if (!trimmed) {
       setHits([])
-      setStatus(null)
-      setBackend(null)
+      setNote(null)
+      setFailed(false)
       return
     }
     let active = true
@@ -87,14 +105,14 @@ export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }
         .then((res) => {
           if (!active) return
           setHits(res.hits)
-          setStatus(res.status)
-          setBackend(res.backend)
+          setNote(searchNote(res))
+          setFailed(false)
         })
         .catch(() => {
           if (!active) return
           setHits([])
-          setStatus('unavailable')
-          setBackend(null)
+          setNote(null)
+          setFailed(true)
         })
         .finally(() => {
           if (active) setSearching(false)
@@ -126,17 +144,14 @@ export function WikiSearchBox({ spaceId, open }: { spaceId: string; open: Open }
         />
       </div>
       {searching && <p className="pv-muted">Searching…</p>}
-      {!searching && status === 'unavailable' && (
+      {!searching && failed && (
         <p className="pv-muted">Wiki search is unavailable. You can still open notes from the file tree.</p>
       )}
-      {!searching && status && status !== 'ready' && status !== 'unavailable' && (
-        <p className="pv-muted">Wiki index is {status}. Title and path matches still work.</p>
-      )}
-      {!searching && backend && hits.length > 0 && (
-        <p className="pv-muted">Search via {backend === 'qmd' ? 'qmd' : 'full-text index'}</p>
-      )}
-      {!searching && query.trim() && hits.length === 0 && status !== 'unavailable' && (
-        <p className="pv-muted">No matching wiki notes.</p>
+      {!searching && note && (
+        <p className="pv-muted" data-testid="wiki-search-note">
+          {hits.length === 0 && 'No matching wiki notes. '}
+          {note}
+        </p>
       )}
       <WikiSearchHits hits={hits} open={open} />
     </div>
