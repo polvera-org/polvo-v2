@@ -16,7 +16,7 @@ export function AppDock({ page, go }: { page: Page; go: (page: Page) => void }) 
   return (
     <nav className="dock" aria-label="Main">
       <div className="brand">
-        <Avatar agent={team[0]} size={38} />
+        <Avatar agent={team[0]} size={28} />
       </div>
       {pages.map(([name, Icon]) => (
         <Button

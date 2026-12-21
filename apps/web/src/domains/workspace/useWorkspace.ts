@@ -17,7 +17,7 @@ import {
 } from './useWorkspaceEffects'
 
 export function useWorkspace(props: WorkspaceProps) {
-  const { chats, compact, agents, docs, request, renderItem, search, onFocus } = props
+  const { chats, compact, agents, docs, request, renderItem, search, onFocus, tips } = props
   const items = workspaceItems(agents, docs)
   const prefix = useContext(SpacePrefix)
   const storage = prefix + 'polvo.workspace.v2'
@@ -54,11 +54,13 @@ export function useWorkspace(props: WorkspaceProps) {
     items,
     state,
     set,
+    active,
     tabs,
     folded,
     groups,
     recent,
     search,
+    tips,
     show,
     icon,
     label,
@@ -95,8 +97,8 @@ export function useWorkspace(props: WorkspaceProps) {
   const openItem = (item: Item, mode: Mode) => (s: typeof state) => open(s, item, mode)
   return {
     state, set, agents, active, tabs, focus, menu, show, hintAt, popup, strip,
-    over: dnd.over, dropTab: dnd.dropTab, dragged: dnd.dragged, picker: menus.picker, actions: menus.actions,
-    label, tabView: layout.tabView, stageRef: layout.stageRef, stage: layout.stage, openItem,
+    over: dnd.over, dropTab: dnd.dropTab, dragged: dnd.dragged, picker: menus.picker, more: menus.more,
+    label, icon, tabView: layout.tabView, stageRef: layout.stageRef, stage: layout.stage, openItem,
   }
 }
 

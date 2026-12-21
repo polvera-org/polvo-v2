@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatPaneCompose } from './ChatPaneCompose'
@@ -10,13 +10,11 @@ export function ChatPane({
   agent,
   space,
   thread,
-  header,
   previewPlan,
 }: {
   agent: Agent
   space: SpaceInfo
   thread: ThreadInfo
-  header: (tools?: ReactNode) => ReactNode
   previewPlan: (path: string) => void
 }) {
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
@@ -48,27 +46,16 @@ export function ChatPane({
     }
   }
 
-  const statusLabel =
-    state.status === 'connected'
-      ? 'Live'
-      : state.status === 'reconnecting'
-        ? 'Reconnecting…'
-        : state.status === 'loading'
-          ? 'Connecting…'
-          : state.status === 'error'
-            ? 'Disconnected'
-            : 'Idle'
+  const lost =
+    state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null
 
   return (
-    <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
-      {header(
-        <span
-          className="pv-status"
-          data-status={state.status}
-        >
+    <section className="pv-content" data-status={state.status} aria-label={`Chat with ${agent.name}`}>
+      {lost && (
+        <span className="pv-status" role="status">
           <span className="pv-dot" />
-          {statusLabel}
-        </span>,
+          {lost}
+        </span>
       )}
       <ChatPaneScroll
         agent={agent}

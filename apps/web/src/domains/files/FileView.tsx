@@ -5,14 +5,13 @@ import { BackendContext } from '../backend/BackendProvider'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from '../../app/Content'
 import { useFileViewState } from './useFileViewState'
-import { FileViewHeaderTools } from './FileViewHeaderTools'
+import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { Textarea } from '../../ui/Input'
 
 export function FileView({
   doc,
   save,
-  header,
   agents,
   docs,
   open,
@@ -36,8 +35,9 @@ export function FileView({
         }
       }}
     >
-      {header(
-        <FileViewHeaderTools
+      <div className="pv-file-bar">
+        <span title={doc.path}>{doc.path}</span>
+        <FileViewTools
           dirty={view.dirty}
           canSave={view.dirty && !view.conflict}
           editing={view.editing}
@@ -46,8 +46,8 @@ export function FileView({
           setEditing={view.setEditing}
           cancelEdit={view.discard}
           saveFile={() => void view.saveFile()}
-        />,
-      )}
+        />
+      </div>
       {view.conflict && (
         <FileConflictBanner
           deleted={!doc.revision}

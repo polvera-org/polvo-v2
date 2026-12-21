@@ -2,7 +2,6 @@
   background: var(--hover);
   color: var(--text);
 }
-.side-head,
 .side-foot,
 .side-foot button,
 .tree-row,
@@ -28,20 +27,9 @@
 .explorer {
   width: min(var(--right), 26vw);
 }
-.side-head {
+.explorer > .bar {
+  padding-left: 17px;
   font-size: 14px;
-  height: 44px;
-  flex: none;
-  gap: 3px;
-  padding: 0 10px 0 17px;
-}
-.count {
-  margin-left: 4px;
-  font-size: 11px;
-  color: var(--muted);
-  padding: 1px 5px;
-  background: var(--soft);
-  border-radius: 6px;
 }
 .side-scroll {
   padding: 5px 9px;
@@ -62,6 +50,7 @@
   font-size: 12px;
 }
 .side-foot button {
+  height: 100%;
   gap: 5px;
   color: var(--text);
   font-weight: 520;
@@ -415,16 +404,6 @@
 }
 @media (max-width: 760px) {
   .roster {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 6;
-    width: min(255px, 85%);
-    box-shadow: 8px 0 22px #0001;
-    border-right: 1px solid var(--line);
-  }
-  .side-grip {
-    display: none;
+    width: min(276px, 88vw - 60px);
   }
 }

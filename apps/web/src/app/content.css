@@ -1,4 +1,5 @@
 .pv-content {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -266,6 +267,23 @@
 .pv-content .pv-content-compose-caption span {
   padding-inline: 3px;
 }
+.pv-file-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+}
+.pv-file-bar > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
 .pv-content .pv-content-mode {
   display: flex;
   align-items: center;
@@ -294,10 +312,20 @@
 }
 .pv-content .pv-content-edit,
 .pv-content .pv-content-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
   font-size: 11px;
   padding: 4px 7px;
+  border-radius: 6px;
+  color: var(--muted);
   font-weight: 550;
+}
+.pv-content .pv-content-edit:hover,
+.pv-content .pv-content-cancel:hover {
+  color: var(--text);
+  background: var(--soft);
 }
 .pv-content .pv-content-edit {
   border: 1px solid var(--line);
@@ -468,14 +496,8 @@
     min-height: 40px;
     font-size: 13px;
   }
-  .pv-content .pv-content-mode {
-    margin-right: 3px;
-  }
-  .pv-content .pv-content-edit {
-    padding: 4px;
-  }
-  .pv-content .pv-content-save {
-    padding-inline: 6px;
+  .pv-file-bar {
+    min-height: 48px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

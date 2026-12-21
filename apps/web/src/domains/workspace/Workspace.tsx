@@ -2,8 +2,9 @@ import { DotsThreeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { type Agent, type Doc, type Item, type Chat } from '../../shared/model'
 import './workspace.css'
-import { type Mode } from './tree'
+import { select, type Mode } from './tree'
 import { EmptyWorkspace } from './WorkspaceEmpty'
+import { WorkspaceScreens } from './WorkspaceScreens'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { useWorkspace } from './useWorkspace'
 import { Button } from '../../ui/Button'
@@ -18,12 +19,12 @@ export type WorkspaceProps = {
   request: WorkspaceRequest | null
   search: () => void
   browseFiles: () => void
+  tips: () => void
   leftEdge: ReactNode
   rightEdge: ReactNode
   renderItem: (
     item: Item,
     key: string,
-    header: (tools?: ReactNode) => ReactNode,
     previewPlan: (path: string) => void,
     threadCreated: (thread: string) => void,
   ) => ReactNode
@@ -32,6 +33,7 @@ export type WorkspaceProps = {
 
 export function Workspace(props: WorkspaceProps) {
   const w = useWorkspace(props)
+  const fab = props.compact && !w.active
   return (
     <div
       className="pw-workspace"
@@ -53,28 +55,37 @@ export function Workspace(props: WorkspaceProps) {
         >
           {w.tabs.map(w.tabView)}
         </div>
-        <Button
-          className="pw-add"
-          title="New tab"
-          aria-label="New tab"
-          aria-haspopup="menu"
-          onClick={w.picker}
-        >
-          <PlusIcon size={17} />
-        </Button>
+        {!fab && (
+          <Button
+            className="pw-add"
+            title="New tab"
+            aria-label="New tab"
+            aria-haspopup="menu"
+            onClick={w.picker}
+          >
+            <PlusIcon size={17} />
+          </Button>
+        )}
         <div className="pw-tools">
-          {w.active && (
-            <Button
-              title="Tab actions and groups"
-              aria-label="Tab actions and groups"
-              onClick={(e) => w.actions(e, w.active!)}
-            >
-              <DotsThreeIcon size={19} weight="bold" />
-            </Button>
-          )}
+          <Button
+            title="Tab actions and groups"
+            aria-label="Tab actions and groups"
+            aria-haspopup="menu"
+            onClick={w.more}
+          >
+            <DotsThreeIcon size={19} weight="bold" />
+          </Button>
           {props.rightEdge}
         </div>
       </div>
+      {props.compact && w.active && (
+        <WorkspaceScreens
+          tab={w.active}
+          label={w.label}
+          icon={w.icon}
+          show={(tab) => w.set((s) => select(s, tab))}
+        />
+      )}
       <div
         ref={w.stageRef}
         className="pw-stage"
@@ -95,6 +106,11 @@ export function Workspace(props: WorkspaceProps) {
             browseFiles={props.browseFiles}
             openChat={(id) => w.set(w.openItem({ kind: 'chat', id }, 'keep'))}
           />
+        )}
+        {fab && (
+          <Button className="pw-fab" aria-label="New tab" aria-haspopup="menu" onClick={w.picker}>
+            <PlusIcon size={24} />
+          </Button>
         )}
       </div>
       <WorkspaceContextMenu menu={w.menu} popup={w.popup} show={w.show} />

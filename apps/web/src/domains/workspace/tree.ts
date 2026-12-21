@@ -24,6 +24,9 @@ export const leaf = (item: Item, fresh = false): Leaf => {
 }
 export const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
 export const leaves = (n: Tree): Leaf[] => ('item' in n ? [n] : [...leaves(n.a), ...leaves(n.b)])
+/** A tab's panes as a phone shows them: in reading order, two on a screen. */
+export const screens = (t: Tab): Leaf[][] =>
+  leaves(t.root).flatMap((_, i, all) => (i % 2 ? [] : [all.slice(i, i + 2)]))
 export const focused = (t: Tab) => leaves(t.root).find((p) => p.id === t.focus)!
 export const current = (s: Layout) => s.tabs.find((t) => t.id === s.active)
 export const clamp = (v: number) => Math.min(0.85, Math.max(0.15, v))
@@ -53,13 +56,16 @@ export function select(s: Layout, tab: Tab): Layout {
 }
 export function remove(s: Layout, tab: Tab, pane?: Leaf): Layout {
   const root = pane && replace(tab.root, pane.id, null)
-  if (root)
+  if (root) {
+    const rest = leaves(root)
+    const at = leaves(tab.root).findIndex((p) => p.id === pane.id)
     return select(s, {
       ...tab,
       root,
       title: 'item' in root ? '' : tab.title,
-      focus: pane.id === tab.focus ? leaves(root)[0]!.id : tab.focus,
+      focus: pane.id === tab.focus ? rest[Math.min(at, rest.length - 1)].id : tab.focus,
     })
+  }
   const tabs = s.tabs.filter((t) => t !== tab)
   const next = tabs[Math.min(s.tabs.indexOf(tab), tabs.length - 1)]
   return tab.id !== s.active
@@ -95,6 +101,11 @@ export function split(
     root: replace(tab.root, target.id, branch)!,
     focus: incomingFocus,
   })
+}
+/** Moves a tab's panes beside the focused pane of the tab before it. */
+export function join(s: Layout, tab: Tab): Layout {
+  const previous = s.tabs[s.tabs.indexOf(tab) - 1]
+  return remove(split(s, previous, focused(previous), tab.root, 'right', tab.focus), tab)
 }
 export function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)

@@ -35,7 +35,7 @@ export function FilesSidebar({
   const tree = renderFilesTree({ prefix: '', depth: 0, paths, expanded, setExpanded, focus, open })
   return (
     <aside className="side explorer">
-      <div className="side-head">
+      <header className="bar">
         <strong>Files</strong>
         <span className="spacer" />
         <RailButton title="Create file" click={create}>
@@ -44,7 +44,7 @@ export function FilesSidebar({
         <RailButton title="Hide files" click={close}>
           <SidebarSimpleIcon mirrored />
         </RailButton>
-      </div>
+      </header>
       {liveSpaceId && <WikiSearchBox spaceId={liveSpaceId} open={open} />}
       {error && (
         <p className="pv-error" role="alert">

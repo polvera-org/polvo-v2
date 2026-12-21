@@ -1,17 +1,22 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
+import { Roster } from '../domains/workspace/Roster'
+import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
 import type { Item, Space } from '../shared/model'
 import { AppDock, type Page } from './AppDock'
-import { AppHeader } from './AppHeader'
+import { SpaceBar } from './SpaceBar'
 import { SpaceDialog, type Modal } from './SpaceDialog'
 import { useAgentActions } from './useAgentActions'
+import { useRails } from './useRails'
 import { useSpace } from './useSpace'
 import { WorkspacePage } from './WorkspacePage'
+import { Button } from '../ui/Button'
 
 export function SpaceApp({
   accounts,
@@ -54,10 +59,35 @@ export function SpaceApp({
     document.title = `${page} · ${name} · Polvo`
   }, [page, name])
 
-  const go = useCallback((next: Page) => {
-    setPage(next)
-    setModal(null)
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setModal('Find anything')
+      }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
   }, [])
+
+  const rails = useRails()
+  const { compact, left, setLeft, drawer, setDrawer } = rails
+  const nav = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (drawer !== 'left') return
+    const opener = document.activeElement as HTMLElement | null
+    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
+    return () => opener?.focus()
+  }, [drawer])
+
+  const go = useCallback(
+    (next: Page) => {
+      setPage(next)
+      setModal(null)
+      setDrawer(null)
+    },
+    [setDrawer],
+  )
   const open = useCallback(
     (item: Item, split = false, keep = false, fresh = false) => {
       go('Workspace')
@@ -75,6 +105,13 @@ export function SpaceApp({
     go('Settings')
   }
 
+  const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
+  const showLeft = (
+    <RailButton title={compact ? 'Open menu' : 'Show sidebar'} click={() => setLeft(true)}>
+      {compact ? <ListIcon /> : <SidebarSimpleIcon />}
+    </RailButton>
+  )
+
   return (
     <ModelContext.Provider
       value={{
@@ -88,21 +125,54 @@ export function SpaceApp({
         },
       }}
     >
-      <div className="app">
-        <AppDock page={page} go={go} />
+      <div className="app" style={rails.style}>
+        {drawer && (
+          <Button className="drawer-backdrop" aria-label="Close sidebar" onClick={() => setDrawer(null)} />
+        )}
+        {(!compact || left) && (
+          <div
+            ref={nav}
+            className="nav"
+            onKeyDown={(e) => {
+              // Escape in an open menu closes only that menu.
+              if (e.key === 'Escape' && !e.currentTarget.querySelector(':popover-open')) setDrawer(null)
+            }}
+          >
+            <AppDock page={page} go={go} />
+            {left && agents.length > 0 && (compact || page === 'Workspace') && (
+              <>
+                <Roster
+                  head={
+                    <SpaceBar
+                      {...bar}
+                      trail={
+                        <RailButton title="Hide sidebar" click={() => setLeft(false)}>
+                          <SidebarSimpleIcon />
+                        </RailButton>
+                      }
+                    />
+                  }
+                  agents={agents}
+                  chats={space.chats}
+                  open={open}
+                  focus={focus}
+                  add={() => setModal('New agent')}
+                  fresh={(id) => open({ kind: 'chat', id }, false, false, true)}
+                  edit={editAgent}
+                />
+                {!compact && rails.grip('left')}
+              </>
+            )}
+          </div>
+        )}
         <div className="app-body">
-          <AppHeader
-            space={name}
-            spaces={spaces}
-            current={current}
-            page={page}
-            switchSpace={switchSpace}
-            openDialog={setModal}
-          />
+          {(page !== 'Workspace' || !agents.length) && <SpaceBar {...bar} lead={compact && showLeft} />}
           {agents.length ? (
             <>
               <WorkspacePage
                 hidden={page !== 'Workspace'}
+                rails={rails}
+                leftEdge={(compact || !left) && showLeft}
                 agents={agents}
                 chats={space.chats}
                 docs={docs}
@@ -112,7 +182,6 @@ export function SpaceApp({
                 request={request}
                 open={open}
                 openDialog={setModal}
-                editAgent={editAgent}
                 save={space.save}
                 loadFile={space.loadFile}
                 createFile={space.createFile}

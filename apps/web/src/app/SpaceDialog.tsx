@@ -135,13 +135,13 @@ function WorkspaceTips() {
   return (
     <div className="tips">
       <p>
-        Drag a file or agent to a pane edge to split, or Shift-click it. Drag a pane by its handle to
-        rearrange the layout.
+        Drag a chat, a file or a tab onto a pane to split it. Drag a pane by its header to move it.
       </p>
       <p>
-        Split right or down from the pane header. Right-click a tab to rename or group it. Drag tabs to
-        reorder them.
+        Without dragging: Shift-click a chat or file to open it beside, or use ⋯ in the tab bar: Split right,
+        Split down, Join with previous tab.
       </p>
+      <p>Right-click a tab to rename or group it. Drag tabs to reorder them.</p>
       <p>Single-click to preview an agent or file. Double-click it or its italic tab to keep it open.</p>
       <p>Press ⌘ K or Ctrl K to find files and agents. Drag sidebar edges to resize.</p>
       <p>Chats and files belong to the current Git space. Closing a pane does not stop a run.</p>

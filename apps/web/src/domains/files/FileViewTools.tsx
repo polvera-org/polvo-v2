@@ -1,7 +1,7 @@
 import { CodeIcon, EyeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
 
-export function FileViewHeaderTools({
+export function FileViewTools({
   dirty,
   canSave,
   editing,
