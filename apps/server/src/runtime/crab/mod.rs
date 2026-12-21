@@ -303,7 +303,7 @@ impl CrabRuntime {
                 tracing::warn!(error = %err, "gh is not installed; the next turn tries again");
             }
         });
-        Ok(SpaceSandboxSpawner { sandcrab, config })
+        SpaceSandboxSpawner::new(sandcrab, config)
     }
 
     pub fn session_store(&self) -> &Arc<FileSessionStore> {

@@ -46,7 +46,7 @@ A module uses only the modules after it in this list:
 
 ## The sandbox of a turn
 
-`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host. A project has its real path there.
+`TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host. A project has its real path there. An agent can write the parent of a project that is inside another project, so it could swap the folder for a link while the sandbox starts. Polvo and Sandcrab check each folder before the start. On Linux, Sandcrab also checks after the start that the sandbox has the same folder. Docker Desktop on macOS shows other inode numbers inside, so there Polvo only checks the host again after the start. A swap that stays is caught; a swap undone within those milliseconds is not.
 
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 
