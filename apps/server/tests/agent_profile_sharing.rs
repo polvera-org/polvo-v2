@@ -114,6 +114,49 @@ async fn cannot_unshare_a_main_agent() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
 
+/// A space from an older version can be in a project, whose agents can write its Git config. A
+/// shared agent must not make Polvo commit there.
+#[tokio::test]
+async fn a_shared_agent_does_not_write_a_space_that_is_in_a_project() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("app");
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &app.join("two"), "Two").await;
+    let three = create_space(&h, &app.join("three"), "Three").await;
+    let agent = format!("/api/v1/spaces/{}/agents/polvo", one.id);
+    let share = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let (status, body) = h.http("PATCH", &agent, Some(share)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let head = |root: &std::path::Path| polvo::spaces::git::git_run(root, &["rev-parse", "HEAD"]);
+    let before = head(&app.join("two")).unwrap();
+
+    // Polvo now refuses to attach it, as `a_folder_that_holds_a_space_cannot_be_a_project` shows.
+    let path = app.canonicalize().unwrap();
+    h.storage
+        .upsert_project_binding(&one.id, "app", "app", &path.to_string_lossy(), "git_repo")
+        .unwrap();
+
+    let rename = serde_json::json!({ "name": "Ada" });
+    let (status, body) = h.http("PATCH", &agent, Some(rename)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("inside the project")
+    );
+    assert_eq!(head(&app.join("two")).unwrap(), before);
+
+    let share = serde_json::json!({ "space_ids": [one.id, two.id, three.id] });
+    let (status, body) = h.http("PATCH", &agent, Some(share)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(!app.join("three/agents").read_dir().unwrap().any(|entry| {
+        std::fs::read_to_string(entry.unwrap().path().join("agent.yaml"))
+            .is_ok_and(|yaml| yaml.contains("Ada"))
+    }));
+}
+
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
