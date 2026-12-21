@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
-import "../../app/brand.css";
-import "./onboarding.css";
+import type { ReactNode } from 'react'
+import '../../app/brand.css'
+import './onboarding.css'
 
 /** The page of the sign-in screen and of each first-run step: the octopus, a short question, one line of help, the form. */
 export function WelcomeFrame({
@@ -8,9 +8,9 @@ export function WelcomeFrame({
   lead,
   children,
 }: {
-  title: string;
-  lead?: ReactNode;
-  children?: ReactNode;
+  title: string
+  lead?: ReactNode
+  children?: ReactNode
 }) {
   return (
     <main className="welcome brand-backdrop">
@@ -23,5 +23,5 @@ export function WelcomeFrame({
         {children}
       </div>
     </main>
-  );
+  )
 }

@@ -1,4 +1,4 @@
-import { WelcomeFrame } from "../domains/onboarding/WelcomeFrame";
+import { WelcomeFrame } from '../domains/onboarding/WelcomeFrame'
 
 export function BackendUnavailable() {
   return (
@@ -6,10 +6,9 @@ export function BackendUnavailable() {
       title="Start the Polvo server"
       lead={
         <>
-          This page needs the local Polvo service. Run <code>polvo</code>, then
-          reload.
+          This page needs the local Polvo service. Run <code>polvo</code>, then reload.
         </>
       }
     />
-  );
+  )
 }
