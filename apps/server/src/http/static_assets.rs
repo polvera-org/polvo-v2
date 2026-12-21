@@ -12,66 +12,56 @@ use rust_embed as _;
 #[folder = "../web/dist"]
 struct WebAssets;
 
+#[cfg(not(debug_assertions))]
+fn read_asset(path: &str) -> Option<Vec<u8>> {
+    WebAssets::get(path).map(|file| file.data.into_owned())
+}
+
+#[cfg(debug_assertions)]
+fn read_asset(path: &str) -> Option<Vec<u8>> {
+    if path.contains("..") {
+        return None;
+    }
+    let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/dist");
+    std::fs::read(dist.join(path)).ok()
+}
+
 pub(crate) async fn static_fallback_handler(uri: Uri) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") || path == "/api" {
         return ApiError::not_found("not_found", "API route not found").into_response();
     }
-
-    let trimmed = path.trim_start_matches('/');
-    serve_static_asset(trimmed)
-}
-
-#[cfg(not(debug_assertions))]
-fn serve_static_asset(path: &str) -> Response {
-    let candidate = if path.is_empty() { "index.html" } else { path };
-    let file = WebAssets::get(candidate).or_else(|| WebAssets::get("index.html"));
-    match file {
-        Some(content) => {
-            let resolved_name = if WebAssets::get(candidate).is_some() {
-                candidate
-            } else {
-                "index.html"
-            };
-            let mime = mime_guess::from_path(resolved_name).first_or_octet_stream();
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, mime.as_ref().to_string())],
-                content.data.into_owned(),
-            )
-                .into_response()
-        }
-        None => (StatusCode::NOT_FOUND, "index.html not embedded").into_response(),
-    }
-}
-
-#[cfg(debug_assertions)]
-fn serve_static_asset(path: &str) -> Response {
-    let candidate = if path.is_empty() { "index.html" } else { path };
-    if candidate.contains("..") {
-        return (StatusCode::BAD_REQUEST, "invalid path").into_response();
-    }
-    let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/dist");
-    let full = dist.join(candidate);
-    let target = if full.is_file() {
-        full
-    } else {
-        dist.join("index.html")
+    let path = path.trim_start_matches('/');
+    // The build puts a hash of the content in these names, so a file never changes. The rest is
+    // asked for again each time, so a new version shows on the next launch.
+    let built = path.starts_with("assets/");
+    let (name, bytes) = match read_asset(path) {
+        Some(bytes) => (path, bytes),
+        // An old page asks for a file of its own version: the web page is no answer to that.
+        None if built => return StatusCode::NOT_FOUND.into_response(),
+        None => match read_asset("index.html") {
+            Some(bytes) => ("index.html", bytes),
+            None => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    "Web assets not found. Run `npm run build` or use Vite dev server.",
+                )
+                    .into_response();
+            }
+        },
     };
-    match std::fs::read(&target) {
-        Ok(bytes) => {
-            let mime = mime_guess::from_path(&target).first_or_octet_stream();
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, mime.as_ref().to_string())],
-                bytes,
-            )
-                .into_response()
-        }
-        Err(_) => (
-            StatusCode::NOT_FOUND,
-            "Web assets not found. Run `npm run build` or use Vite dev server.",
-        )
-            .into_response(),
-    }
+    let mime = mime_guess::from_path(name).first_or_octet_stream();
+    let cache = if built {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime.as_ref()),
+            (header::CACHE_CONTROL, cache),
+        ],
+        bytes,
+    )
+        .into_response()
 }
