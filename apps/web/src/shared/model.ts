@@ -11,7 +11,6 @@ export type Agent = {
   harness?: string
   fallbacks?: { model: string; account?: string; harness?: string }[]
   useDefault?: boolean
-  handoff?: number
   id: string
   name: string
   role: string

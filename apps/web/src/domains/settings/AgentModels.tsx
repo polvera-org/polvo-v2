@@ -32,11 +32,7 @@ export function AgentModels({
   const applyPrimary = (next: typeof selection) => {
     const account = accounts.find((item) => item.id === next.account)
     const harness = next.useDefault ? 'crab' : harnessForAccount(account)
-    patch({
-      ...next,
-      harness,
-      handoff: sessionMode(selection, accounts) === sessionMode(next, accounts) ? agent.handoff : Date.now(),
-    })
+    patch({ ...next, harness })
   }
   return (
     <section className="stack pref-group">
@@ -80,7 +76,7 @@ export function AgentModels({
           + add a fallback model
         </Button>
       )}
-      {draft.handoff !== agent.handoff && (
+      {sessionMode(selectionForAgent(agent, defaultModel), accounts) !== sessionMode(selection, accounts) && (
         <p className="pref-warning">
           Saving switches all of {agent.name}’s conversations to a summary. Some context may be lost.
         </p>

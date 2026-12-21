@@ -14,6 +14,7 @@ const manage = async (page: Page) => {
 test.describe.serial('Managing agents', () => {
   let polvo: Polvo
   let page: Page
+  let space: string
 
   test.beforeAll(async ({ browser }) => {
     polvo = await startPolvo(4233, 40)
@@ -24,7 +25,7 @@ test.describe.serial('Managing agents', () => {
       data: { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' },
     })
     expect(created.ok()).toBe(true)
-    const space = (await created.json()).id
+    space = (await created.json()).id
     for (const [name, role] of [
       ['Ayan', 'Engineer'],
       ['Nuva', 'Strategist'],
@@ -63,6 +64,33 @@ test.describe.serial('Managing agents', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(row(page, 'Ayan Prime')).toBeVisible()
+  })
+
+  test('moving an agent off an account that is gone saves, and says so', async () => {
+    const headers = { Origin: polvo.url }
+    const added = await page.request.post(`${polvo.url}/api/v1/credentials/providers`, {
+      headers,
+      data: { provider: 'openrouter', alias: 'router', secret: 'made-up' },
+    })
+    expect(added.ok()).toBe(true)
+    const detail = await (await page.request.get(`${polvo.url}/api/v1/spaces/${space}`)).json()
+    const nuva = detail.agents.find((a: { name: string }) => a.name === 'Nuva').id
+    const moved = await page.request.patch(`${polvo.url}/api/v1/spaces/${space}/agents/${nuva}`, {
+      headers,
+      data: { model: 'gone-model', account_alias: 'gone', use_default_model: false },
+    })
+    expect(moved.ok()).toBe(true)
+    await page.reload()
+    await manage(page)
+    await row(page, 'Nuva').click()
+    await page.getByRole('button', { name: 'Default model' }).click()
+    await page.getByRole('option').filter({ hasText: /auto/i }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /Switch/ }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    await row(page, 'Ayan Prime').click()
   })
 
   test('unsaved edits are still there after another agent and another page, and Cancel drops them', async () => {

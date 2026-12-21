@@ -82,7 +82,7 @@ export function ModelPicker({
   label,
 }: {
   value: Selection
-  change: (v: Selection, switched: boolean) => void
+  change: (v: Selection) => void
   scope: 'agent' | 'space' | 'chat'
   agentName?: string
   allowDefault?: boolean
@@ -122,7 +122,7 @@ export function ModelPicker({
     const next =
       id === 'default' ? { ...defaultModel, useDefault: true } : choices.find((choice) => routeId(choice) === id)!
     if (describe(value) !== describe(next) || missing) setPending(next)
-    else change(next, false)
+    else change(next)
   }
   const owner =
     scope === 'space'
@@ -147,7 +147,7 @@ export function ModelPicker({
           owner={owner}
           cancel={() => setPending(undefined)}
           confirm={() => {
-            change(pending, true)
+            change(pending)
             setPending(undefined)
           }}
         />
