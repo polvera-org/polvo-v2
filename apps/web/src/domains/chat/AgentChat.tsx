@@ -119,6 +119,7 @@ export function AgentChat({
   }
   return (
     <ChatPane
+      key={thread.id}
       agent={agent}
       space={space}
       thread={thread}
