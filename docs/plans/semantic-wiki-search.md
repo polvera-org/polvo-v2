@@ -24,7 +24,7 @@ Test wiki: `apps/server/tests/fixtures/wiki_search`, 16 notes and 25 questions w
 | qmd with expansion and reranking | 24 | 25 | 10 s more per new query |
 
 - Models: embedding 334 MB, reranker 639 MB, expansion 1.28 GB.
-- Image with the embedding model: 470 MB to download, 1.3 GB on disk.
+- Image with the embedding model: 470 MB to download, 1.3 GB on disk. The install that replaced the image is measured in `wiki/qmd/mod.rs`.
 - One running qmd: 560 MB of memory.
 - First index and embedding of the 16 notes: 2 s.
 

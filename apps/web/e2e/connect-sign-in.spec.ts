@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -102,15 +103,15 @@ test.describe('connecting Claude Code', () => {
   })
 })
 
-/** The programs that run for the sign-ins: the fake names a file after the pid of each. */
+/**
+ * The programs that run for the sign-ins: the fake names a file after the pid of each.
+ * A stopped program keeps its pid, in state Z, until the server collects it.
+ */
 function running(polvo: Polvo): string[] {
   const dir = join(polvo.dataDir, 'running')
   if (!existsSync(dir)) return []
   return readdirSync(dir).filter((name) => {
-    try {
-      return process.kill(Number(name.split('-').pop()), 0)
-    } catch {
-      return false
-    }
+    const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', name.split('-').pop()!], { encoding: 'utf8' })
+    return /^[^Z]/.test(stdout.trim())
   })
 }
