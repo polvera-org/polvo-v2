@@ -25,6 +25,8 @@ export type Account = {
   fee: number
   day: number
   billingSpace: string
+  /** The model ids an API account offers; a coding-agent login's come from `catalog`. */
+  models: string[]
 }
 export type Selection = { account?: string; model: string; useDefault?: boolean }
 /** `noModel`: nothing can answer yet, so the chat says so and `connect` opens Settings › Credentials. */
@@ -68,7 +70,7 @@ function modelRoutes(accounts: Account[], agentHarness?: string) {
     .map((account) => ({
       id: account.id,
       title: `${harness(account.provider)} · ${account.provider} · ${account.name}`,
-      models: catalog(account.provider),
+      models: catalog(account),
     }))
 }
 

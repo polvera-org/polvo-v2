@@ -452,8 +452,16 @@ export interface ProviderAccountInfo {
   monthly_fee_cents: number
   currency: string
   billing_month?: string
+  /** The model ids the account offers. Empty for a Claude Code or Antigravity login. */
+  models: string[]
   created_at: string
   updated_at: string
+}
+
+/** A model the provider lists for an account's key. */
+export interface AvailableModel {
+  id: string
+  name: string
 }
 
 export interface ServiceCredentialInfo {

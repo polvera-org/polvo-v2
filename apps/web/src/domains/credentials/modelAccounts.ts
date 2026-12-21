@@ -24,6 +24,7 @@ export function accountsFromProviders(accounts: ProviderAccountInfo[]): Account[
         fee: account.monthly_fee_cents / 100,
         day: 1,
         billingSpace: account.billing_space_id ?? '',
+        models: account.models,
       },
     ]
   })

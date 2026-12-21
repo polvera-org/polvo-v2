@@ -19,10 +19,6 @@ const ANTIGRAVITY_MODELS: ModelOption[] = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
 ]
 
-function named(ids: string[]): ModelOption[] {
-  return ids.map((id) => ({ id, label: id }))
-}
-
 export function normalizeHarness(harness?: string) {
   const value = (harness ?? 'crab').trim().toLowerCase()
   if (value === 'claude' || value === 'claude-code' || value === 'claude_code') return 'claude'
@@ -37,23 +33,11 @@ export function accountMatchesHarness(provider: Provider, harness?: string) {
   return provider !== 'Claude' && provider !== 'Google'
 }
 
-export function catalog(provider: Provider): ModelOption[] {
-  switch (provider) {
-    case 'OpenAI':
-    case 'ChatGPT':
-      return [{ id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }]
-    case 'Claude':
-    case 'Anthropic':
-      return CLAUDE_MODELS
-    case 'Google':
-      return ANTIGRAVITY_MODELS
-    case 'OpenCode Go':
-      return named(['GLM-5', 'Kimi K2.5'])
-    case 'SubQ':
-      return [{ id: 'subq-savant-latest', label: 'SubQ Savant' }]
-    case 'OpenRouter':
-      return named(['openrouter/auto'])
-  }
+/** The models an account offers: a coding-agent login's own, an API account's pick. */
+export function catalog(account: Account): ModelOption[] {
+  if (account.provider === 'Claude') return CLAUDE_MODELS
+  if (account.provider === 'Google') return ANTIGRAVITY_MODELS
+  return account.models.map((id) => ({ id, label: labelForModel(id) }))
 }
 
 export function labelForModel(model: string) {
@@ -61,7 +45,9 @@ export function labelForModel(model: string) {
     ...CLAUDE_MODELS,
     ...ANTIGRAVITY_MODELS,
     { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
     { id: 'subq-savant-latest', label: 'SubQ Savant' },
+    { id: 'subq-snap-latest', label: 'SubQ Snap' },
   ]
   return labelled.find((item) => item.id === model)?.label ?? model
 }
@@ -71,7 +57,7 @@ export function resolveDefaultModel(model: string, accounts: Account[]): Selecti
     accounts.find(
       (account) =>
         accountMatchesHarness(account.provider, 'crab') &&
-        catalog(account.provider).some((item) => item.id === model),
+        catalog(account).some((item) => item.id === model),
     ) ?? accounts.find((account) => accountMatchesHarness(account.provider, 'crab'))
   return { model, account: match?.id }
 }

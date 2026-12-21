@@ -7,7 +7,7 @@ import { useOauth } from './useOauth'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
-import { FeeField, useFeeChange } from './FeeField'
+import { FeeField, useAccountChange } from './FeeField'
 
 export function CodingAgentEditor({
   provider,
@@ -30,7 +30,7 @@ export function CodingAgentEditor({
   const [fee, setFee] = useState(existing ? String(existing.monthly_fee_cents / 100) : '0')
   const [busy, setBusy] = useState(false)
   const oauth = useOauth(provider, alias, fee, spaceId)
-  const feeChange = useFeeChange(existing, fee)
+  const feeChange = useAccountChange(existing, fee)
   const saveFee = feeChange.changed && !oauth.pending
   useEffect(() => {
     if (oauth.session?.status === 'succeeded') void refresh().then(close)

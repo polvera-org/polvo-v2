@@ -11,17 +11,24 @@ import {
 import type { Account } from './Models'
 
 const accounts: Account[] = [
-  { id: 'local-subq', name: 'local-subq', provider: 'SubQ', fee: 0, day: 1, billingSpace: '' },
-  { id: 'claude', name: 'claude', provider: 'Claude', fee: 0, day: 1, billingSpace: '' },
-  { id: 'antigravity', name: 'antigravity', provider: 'Google', fee: 0, day: 1, billingSpace: '' },
+  { id: 'local-subq', name: 'local-subq', provider: 'SubQ', fee: 0, day: 1, billingSpace: '', models: ['subq-savant-latest', 'my-model'] },
+  { id: 'claude', name: 'claude', provider: 'Claude', fee: 0, day: 1, billingSpace: '', models: [] },
+  { id: 'antigravity', name: 'antigravity', provider: 'Google', fee: 0, day: 1, billingSpace: '', models: [] },
 ]
 
 describe('model catalog', () => {
   it('keeps Claude models on the Claude harness', () => {
     expect(accountMatchesHarness('Claude', 'claude')).toBe(true)
     expect(accountMatchesHarness('SubQ', 'claude')).toBe(false)
-    expect(catalog('Claude').map((item) => item.id)).toContain('claude-sonnet-5-5')
+    expect(catalog(accounts[1]).map((item) => item.id)).toContain('claude-sonnet-5-5')
     expect(labelForModel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
+  })
+
+  it("offers an API account's own models", () => {
+    expect(catalog(accounts[0])).toEqual([
+      { id: 'subq-savant-latest', label: 'SubQ Savant' },
+      { id: 'my-model', label: 'my-model' },
+    ])
   })
 
   it('keeps the saved agent model instead of forcing a harness default', () => {
@@ -53,10 +60,11 @@ describe('model catalog', () => {
           alias: 'claude',
           monthly_fee_cents: 0,
           currency: 'USD',
+          models: [],
           created_at: '',
           updated_at: '',
         },
       ]),
-    ).toEqual([{ id: 'claude', name: 'claude', provider: 'Claude', fee: 0, day: 1, billingSpace: '' }])
+    ).toEqual([{ id: 'claude', name: 'claude', provider: 'Claude', fee: 0, day: 1, billingSpace: '', models: [] }])
   })
 })

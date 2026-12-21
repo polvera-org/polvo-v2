@@ -124,7 +124,7 @@ function nextFallback(
     ...fallbacks.map((item) => `${item.account ?? ''}:${item.model}`),
   ])
   for (const account of accounts) {
-    for (const model of catalog(account.provider)) {
+    for (const model of catalog(account)) {
       if (!used.has(`${account.id}:${model.id}`)) {
         return { model: model.id, account: account.id, harness: harnessForAccount(account) }
       }
