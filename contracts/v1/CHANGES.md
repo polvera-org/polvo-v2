@@ -40,6 +40,7 @@
 - `GET /api/v1/wiki-search` returns `{v, state, step?, error?, download_bytes, disk_bytes}`: whether this Polvo has qmd. `state` is `not_installed`, `installing` (with `step`), `ready` or `failed` (with `error`). `POST /api/v1/wiki-search/install` starts the install (a Docker image of about `download_bytes` to download) and answers the same. The wiki search tool of agents also returns `backend` and `status`.
 - `GET /api/v1/spaces/{space_id}/wiki/links?path=...` — outgoing links, backlinks, unresolved links, and related notes.
 - `POST /api/v1/spaces/{space_id}/wiki/reindex` — trigger single-writer wiki index rebuild.
+- `wiki_index` in the space detail and the answer of `…/wiki/reindex` have no `backend` any more. `GET /api/v1/wiki-search` says whether qmd is installed, and each search says which search ran.
 
 ## Provider accounts, service credentials, space Git auth and usage dedupe
 

@@ -90,14 +90,7 @@ impl WikiIndexManager {
         tx.commit()?;
         self.qmd.refresh(space_id);
 
-        let backend = if self.qmd.setup().state == WikiSearchState::Ready {
-            WikiSearchBackend::Qmd
-        } else {
-            WikiSearchBackend::SqliteFts
-        };
-
         Ok(WikiIndexSummary {
-            backend: backend.as_str().to_string(),
             status: "ready".to_string(),
             note_count: notes.len(),
             last_indexed_at: Some(Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
