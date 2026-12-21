@@ -7,7 +7,7 @@
   margin-top: 10px;
 }
 .pv-content .pv-content-chat-markdown p {
-  max-width: 64ch;
+  max-width: var(--pv-measure);
 }
 .pv-content .pv-content-chat-markdown h1,
 .pv-content .pv-content-chat-markdown h2,
@@ -16,7 +16,7 @@
   line-height: 1.28;
   font-weight: 675;
   letter-spacing: -0.02em;
-  max-width: 64ch;
+  max-width: var(--pv-measure);
 }
 .pv-content .pv-content-chat-markdown h1 {
   font-size: 18px;
@@ -34,7 +34,7 @@
 .pv-content .pv-content-chat-markdown ul,
 .pv-content .pv-content-chat-markdown ol {
   padding-left: 20px;
-  max-width: 64ch;
+  max-width: var(--pv-measure);
 }
 .pv-content .pv-content-chat-markdown li + li {
   margin-top: 3px;
@@ -45,7 +45,7 @@
   border-left: 2px solid var(--sky);
   background: var(--bg);
   color: var(--muted);
-  max-width: 64ch;
+  max-width: var(--pv-measure);
 }
 .pv-content .pv-content-chat-markdown code {
   padding: 1px 4px;

@@ -8,6 +8,8 @@
   color: var(--text);
   container-type: inline-size;
   position: relative;
+  /* Prose stays readable while the chat column grows on wide screens. */
+  --pv-measure: clamp(64ch, 45cqw, 76ch);
 }
 .pv-content button:focus-visible,
 .pv-content select:focus-visible,
@@ -57,7 +59,7 @@
 .pv-content .pv-context,
 .pv-content .pv-content-transcript,
 .pv-content .pv-content-compose-area {
-  width: min(100%, 786px);
+  width: min(100%, clamp(786px, 72cqw, 1200px));
   margin-inline: auto;
   padding-inline: clamp(16px, 4cqw, 34px);
 }
@@ -123,7 +125,7 @@
 .pv-content .pv-content-agent-copy > p {
   font-size: 13px;
   line-height: 1.52;
-  max-width: 64ch;
+  max-width: var(--pv-measure);
   overflow-wrap: anywhere;
 }
 .pv-content .pv-content-progress {
