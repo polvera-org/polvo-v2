@@ -291,6 +291,17 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.starts_with(&expected), "{printed}");
 
+    // The image has what the prompt says: a compiler, pip and a browser.
+    let printed = bash(
+        &sandbox,
+        "set -e; cd /tmp; echo 'int main(void) { return 0; }' > a.c; cc a.c -o a; ./a
+         pip install -q --disable-pip-version-check six; python3 -c 'import six; print(six.__file__)'
+         agent-browser open 'data:text/html,<title>a page</title>' > /dev/null; agent-browser get title",
+    )
+    .await;
+    assert!(printed.starts_with("/home/sandcrab/.local/"), "{printed}");
+    assert!(printed.contains("\na page"), "{printed}");
+
     // Git gets the token for its host, and for no other.
     let fill = |host: &str| {
         format!(
