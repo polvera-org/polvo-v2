@@ -35,6 +35,10 @@ test.describe.serial('The chats of an agent in the sidebar', () => {
     const open = rows().filter({ has: page.locator('[aria-current="page"]') })
     await expect(open).toHaveCount(1)
     await open.hover()
+    // The "…" stays inside its row, even beside a title that is cut.
+    const more = open.getByRole('button', { name: 'Actions for New conversation' })
+    const [row, menu] = await Promise.all([open.boundingBox(), more.boundingBox()])
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(row!.x + row!.width + 0.5)
     await open.getByRole('button', { name: 'Actions for New conversation' }).click()
     await page.getByRole('button', { name: 'Delete conversation' }).click()
     const ask = page.getByRole('dialog', { name: 'Delete this conversation?' })

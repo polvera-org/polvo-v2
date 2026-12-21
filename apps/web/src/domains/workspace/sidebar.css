@@ -294,6 +294,8 @@ div.side-foot button {
 .chat-tree button {
   display: flex;
   width: 100%;
+  /* Beside its "…" a row shrinks, and its title is cut, instead of pushing the "…" out. */
+  min-width: 0;
   align-items: center;
   gap: 7px;
   min-height: 31px;
