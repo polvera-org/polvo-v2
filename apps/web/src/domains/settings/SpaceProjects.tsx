@@ -1,11 +1,8 @@
 import { useState } from 'react'
 import { FolderIcon, PlusIcon } from '@phosphor-icons/react'
-import { attachProject, detachProject, type ProjectBindingInfo } from '../../api'
-import { Actions, Sheet } from '../../shared/Preferences'
+import { detachProject, type ProjectBindingInfo } from '../../api'
 import { Button } from '../../ui/Button'
-import { Input } from '../../ui/Input'
-import { Field } from '../../ui/Field'
-import { FolderField } from '../files/FolderField'
+import { AddProject } from '../projects/AddProject'
 
 /** The projects of a space, and the one way to attach one: Add project. */
 export function SpaceProjects({
@@ -69,40 +66,5 @@ export function SpaceProjects({
         />
       )}
     </section>
-  )
-}
-
-function AddProject({ spaceId, close, added }: { spaceId: string; close: () => void; added: () => Promise<void> }) {
-  const [path, setPath] = useState('')
-  const [alias, setAlias] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault()
-    if (!path.trim() || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      await attachProject(spaceId, path, alias.trim() || undefined)
-      await added()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not attach project')
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Sheet title="Add project" close={close}>
-      <form onSubmit={(e) => void add(e)}>
-        <FolderField label="Project folder" value={path} change={setPath} />
-        <p>Polvo creates the folder if it does not exist yet.</p>
-        <Field label="Alias (optional)">
-          <Input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="app" aria-label="Project alias" />
-        </Field>
-        {error && <p role="alert">{error}</p>}
-        <Actions label={busy ? 'Adding…' : 'Add'} disabled={!path.trim() || busy} cancel={close} />
-      </form>
-    </Sheet>
   )
 }

@@ -21,7 +21,8 @@ export function WorkspacePage({
   request,
   open,
   openDialog,
-  ...files
+  files,
+  ...content
 }: {
   hidden: boolean
   rails: ReturnType<typeof useRails>
@@ -35,6 +36,8 @@ export function WorkspacePage({
   request: WorkspaceRequest | null
   open: Open
   openDialog: (modal: Modal) => void
+  /** Shows the files panel. */
+  files: boolean
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const { compact, perScreen, right, setRight, drawer, grip } = rails
   return (
@@ -46,12 +49,16 @@ export function WorkspacePage({
           perScreen={perScreen}
           search={() => openDialog('Find anything')}
           tips={() => openDialog('Workspace tips')}
-          browseFiles={() => {
-            setRight(true)
-            requestAnimationFrame(() =>
-              document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
-            )
-          }}
+          browseFiles={
+            files
+              ? () => {
+                  setRight(true)
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
+                  )
+                }
+              : undefined
+          }
           agents={agents}
           docs={docs}
           request={request}
@@ -59,6 +66,7 @@ export function WorkspacePage({
           leftEdge={leftEdge}
           rightEdge={
             // An open drawer lies over the bar, so the button stays and the tabs do not jump.
+            files &&
             (!right || drawer === 'right') && (
               <RailButton title="Show files" label={!compact && 'Files'} click={() => setRight(true)}>
                 {compact ? <FolderIcon /> : <SidebarSimpleIcon mirrored />}
@@ -67,7 +75,7 @@ export function WorkspacePage({
           }
           renderItem={(item, key, previewPlan, threadCreated) => (
             <Content
-              {...files}
+              {...content}
               previewPlan={previewPlan}
               threadCreated={threadCreated}
               item={item}
@@ -79,7 +87,7 @@ export function WorkspacePage({
           )}
         />
       </div>
-      {right && (
+      {files && right && (
         <>
           {grip('right')}
           <FilesSidebar

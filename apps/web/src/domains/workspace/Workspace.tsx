@@ -20,7 +20,8 @@ export type WorkspaceProps = {
   docs: Doc[]
   request: WorkspaceRequest | null
   search: () => void
-  browseFiles: () => void
+  /** Left out where there is no files panel. */
+  browseFiles?: () => void
   tips: () => void
   leftEdge: ReactNode
   rightEdge: ReactNode

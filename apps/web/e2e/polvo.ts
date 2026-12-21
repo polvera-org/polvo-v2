@@ -76,6 +76,13 @@ export async function skipOnboarding(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Skip and finish' }).click()
 }
 
+/** Turns on the friendly layout, as Settings › Appearance does, and starts again on the chats. */
+export async function useFriendly(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.setItem('pv2.layout', '"friendly"'))
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Chats', exact: true })).toBeVisible({ timeout: 10_000 })
+}
+
 // POLVO_E2E_SHOTS=<folder> keeps a picture of every step in light and dark, at 800x600 and at a phone width.
 const SHOT_DIR = process.env.POLVO_E2E_SHOTS
 export const SIZES = { desktop: { width: 800, height: 600 }, phone: { width: 390, height: 844 } }

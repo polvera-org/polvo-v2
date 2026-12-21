@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { useStored, SpacePrefix } from '../shared/model'
+import { useStored, SpacePrefix, type LayoutMode } from '../shared/model'
 import type { Theme } from '../domains/settings/Settings'
 import { useModelAccounts } from '../domains/credentials/useModelAccounts'
 import { BackendContext } from '../domains/backend/BackendProvider'
@@ -13,6 +13,7 @@ export function App() {
   const backend = useContext(BackendContext)
   // Until the owner picks one, the screens follow the system.
   const [theme, changeTheme] = useStored<Theme>('theme', 'system')
+  const [layout, changeLayout] = useStored<LayoutMode>('layout', 'technical')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -34,15 +35,19 @@ export function App() {
   if (backend.status === 'absent') return <BackendUnavailable />
   if (backend.status === 'unauthed') return <SignInScreen />
 
-  return <AuthedApp theme={theme} changeTheme={changeTheme} />
+  return <AuthedApp theme={theme} changeTheme={changeTheme} layout={layout} changeLayout={changeLayout} />
 }
 
 function AuthedApp({
   theme,
   changeTheme,
+  layout,
+  changeLayout,
 }: {
   theme: Theme
   changeTheme: (theme: Theme) => void
+  layout: LayoutMode
+  changeLayout: (layout: LayoutMode) => void
 }) {
   const backend = useContext(BackendContext)
   const { accounts, ready: accountsReady } = useModelAccounts()
@@ -86,6 +91,8 @@ function AuthedApp({
         rename={rename}
         theme={theme}
         changeTheme={changeTheme}
+        layout={layout}
+        changeLayout={changeLayout}
       />
     </SpacePrefix.Provider>
   )

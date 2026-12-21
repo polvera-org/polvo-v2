@@ -1,15 +1,22 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { AgentsPage } from '../domains/agents/AgentsPage'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
+import { ProjectsPage } from '../domains/projects/ProjectsPage'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
+import { listSkills } from '../domains/skills/skill'
+import { SkillsPage } from '../domains/skills/SkillsPage'
+import { useSkillActions } from '../domains/skills/useSkillActions'
+import { WikiPage } from '../domains/wiki/WikiPage'
 import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
-import type { Item, Space } from '../shared/model'
-import { AppDock, type Page } from './AppDock'
+import type { Item, LayoutMode, Space } from '../shared/model'
+import { AppDock, pageLabel, type Page } from './AppDock'
+import type { PageFrame } from './SidePage'
 import { SpaceBar } from './SpaceBar'
 import { SpaceDialog, type Modal } from './SpaceDialog'
 import { useAgentActions } from './useAgentActions'
@@ -26,6 +33,8 @@ export function SpaceApp({
   rename,
   theme,
   changeTheme,
+  layout,
+  changeLayout,
 }: {
   accounts: Account[]
   spaces: Space[]
@@ -34,7 +43,10 @@ export function SpaceApp({
   rename: (name: string) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
+  layout: LayoutMode
+  changeLayout: (layout: LayoutMode) => void
 }) {
+  const friendly = layout === 'friendly'
   const backend = useContext(BackendContext)
   const space = useSpace(current)
   const { agents, docs } = space
@@ -49,15 +61,15 @@ export function SpaceApp({
 
   const [page, setPage] = useState<Page>('Workspace')
   const [section, setSection] = useState<Section>('Space')
-  // An empty or removed ID selects the main agent.
-  const [settingsAgent, setSettingsAgent] = useState('')
+  // The agent to edit. An empty or removed ID selects the main agent.
+  const [agentId, setAgentId] = useState('')
   const [modal, setModal] = useState<Modal>(null)
   const [focus, setFocus] = useState<Item | null>(null)
   const [request, setRequest] = useState<WorkspaceRequest | null>(null)
 
   useEffect(() => {
-    document.title = `${page} · ${name} · Polvo`
-  }, [page, name])
+    document.title = `${pageLabel(layout, page)} · ${name} · Polvo`
+  }, [layout, page, name])
 
   useEffect(() => {
     function keys(e: KeyboardEvent) {
@@ -99,11 +111,24 @@ export function SpaceApp({
     },
     [go],
   )
-  const editAgent = (id: string) => {
-    setSettingsAgent(id)
-    setSection('Agents')
+  const openSettings = (next: Section) => {
+    setSection(next)
     go('Settings')
   }
+  const editAgent = (id: string) => {
+    setAgentId(id)
+    if (friendly) go('Agents')
+    else openSettings('Agents')
+  }
+  const deleteAgent = (id: string) => {
+    void removeAgent(id)
+    setAgentId('')
+  }
+  const fresh = (id: string) => open({ kind: 'chat', id }, false, true)
+  const createAgent = () => setModal('New agent')
+
+  const skills = useMemo(() => listSkills(docs), [docs])
+  const { saveSkill, deleteSkill } = useSkillActions({ ...space, update: agentActions.update, open })
 
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
   const showLeft = (
@@ -115,6 +140,10 @@ export function SpaceApp({
       {compact ? <ListIcon /> : <SidebarSimpleIcon />}
     </RailButton>
   )
+  const frame: PageFrame = {
+    compact,
+    head: (trail) => <SpaceBar {...bar} lead={compact && showLeft} trail={trail} />,
+  }
 
   return (
     <ModelContext.Provider
@@ -123,10 +152,7 @@ export function SpaceApp({
         defaultModel: resolveDefaultModel(space.defaultModel, accounts),
         // A key in the environment also counts, and health reports it.
         noModel: !accounts.length && backend.health?.prerequisites.provider_key.status !== 'ok',
-        connect: () => {
-          setSection('Credentials')
-          go('Settings')
-        },
+        connect: () => openSettings('Credentials'),
       }}
     >
       <div className="app" style={rails.style}>
@@ -135,7 +161,7 @@ export function SpaceApp({
         )}
         {(!compact || left) && (
           <div ref={nav} className="nav">
-            <AppDock page={page} go={go} search={() => setModal('Find anything')} />
+            <AppDock layout={layout} page={page} go={go} search={() => setModal('Find anything')} />
             {left && agents.length > 0 && (compact || page === 'Workspace') && (
               <>
                 <Roster
@@ -153,8 +179,8 @@ export function SpaceApp({
                   chats={space.chats}
                   open={open}
                   focus={focus}
-                  add={() => setModal('New agent')}
-                  fresh={(id) => open({ kind: 'chat', id }, false, true)}
+                  add={createAgent}
+                  fresh={fresh}
                   edit={editAgent}
                 />
                 {!compact && rails.grip('left')}
@@ -163,9 +189,7 @@ export function SpaceApp({
           </div>
         )}
         <div className="app-body" inert={drawer === 'left'}>
-          {(page !== 'Workspace' || !agents.length) && (
-            <SpaceBar {...bar} lead={compact && showLeft} />
-          )}
+          {(page === 'Overview' || page === 'Settings' || !agents.length) && frame.head()}
           {agents.length ? (
             <>
               <WorkspacePage
@@ -184,6 +208,7 @@ export function SpaceApp({
                 save={space.save}
                 loadFile={space.loadFile}
                 createFile={space.createFile}
+                files={!friendly}
               />
               {page === 'Overview' && (
                 <Overview
@@ -196,27 +221,73 @@ export function SpaceApp({
                     .reduce((sum, a) => sum + a.fee, 0)}
                 />
               )}
+              {page === 'Agents' && (
+                <AgentsPage
+                  {...agentActions}
+                  frame={frame}
+                  agents={agents}
+                  chats={space.chats}
+                  selected={agentId}
+                  select={setAgentId}
+                  create={createAgent}
+                  deleteAgent={deleteAgent}
+                  current={current}
+                  files={docs}
+                  skills={skills}
+                  addSkill={saveSkill}
+                  open={open}
+                  fresh={fresh}
+                  choose={openSettings}
+                />
+              )}
+              {page === 'Skills' && (
+                <SkillsPage
+                  frame={frame}
+                  agents={agents}
+                  skills={skills}
+                  files={docs}
+                  filesError={space.filesError}
+                  saveSkill={saveSkill}
+                  deleteSkill={deleteSkill}
+                  open={open}
+                />
+              )}
+              {page === 'Projects' && (
+                <ProjectsPage frame={frame} spaceId={current} docs={docs} focus={focus} open={open} />
+              )}
+              {page === 'Wiki' && (
+                <WikiPage
+                  frame={frame}
+                  spaceId={current}
+                  agents={agents}
+                  docs={docs}
+                  filesError={space.filesError}
+                  open={open}
+                  save={space.save}
+                  loadFile={space.loadFile}
+                  createFile={space.createFile}
+                />
+              )}
               {page === 'Settings' && (
                 <Settings
                   {...agentActions}
                   agents={agents}
-                  deleteAgent={(id) => {
-                    void removeAgent(id)
-                    setSettingsAgent('')
-                  }}
+                  deleteAgent={deleteAgent}
                   space={name}
                   rename={rename}
                   theme={theme}
                   changeTheme={changeTheme}
+                  layout={layout}
+                  changeLayout={changeLayout}
                   section={section}
                   choose={setSection}
-                  create={() => setModal('New agent')}
-                  selected={settingsAgent}
-                  select={setSettingsAgent}
+                  create={createAgent}
+                  selected={agentId}
+                  select={setAgentId}
                   current={current}
                   files={docs}
-                  save={space.save}
-                  createFile={space.createFile}
+                  skills={skills}
+                  saveSkill={saveSkill}
                   open={open}
                   setDefaultModel={space.setDefaultModel}
                 />
@@ -238,6 +309,7 @@ export function SpaceApp({
           open={open}
           createFile={space.createFile}
           createAgent={async (agentName) => editAgent(await addAgent(agentName))}
+          friendly={friendly}
         />
       </div>
     </ModelContext.Provider>

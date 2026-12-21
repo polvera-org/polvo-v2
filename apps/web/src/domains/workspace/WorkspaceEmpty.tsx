@@ -10,7 +10,7 @@ export function EmptyWorkspace({
 }: {
   agents: Agent[]
   openChat: (id: string) => void
-  browseFiles: () => void
+  browseFiles?: () => void
 }) {
   const [lead, ...team] = agents
   function choice(agent: Agent) {
@@ -33,10 +33,12 @@ export function EmptyWorkspace({
       <h2>Who do you need?</h2>
       {lead && choice(lead)}
       {team.length > 0 && <div className="pw-team">{team.map(choice)}</div>}
-      <Button className="pw-browse" onClick={browseFiles}>
-        <FolderOpenIcon size={18} />
-        Or browse your files
-      </Button>
+      {browseFiles && (
+        <Button className="pw-browse" onClick={browseFiles}>
+          <FolderOpenIcon size={18} />
+          Or browse your files
+        </Button>
+      )}
     </section>
   )
 }

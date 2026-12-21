@@ -31,6 +31,8 @@ export type Membership = Space & { assigned: boolean; main: boolean }
 export type Chat = { agent: string; thread: string; title: string; updated: number }
 export type Item = { kind: 'chat' | 'file'; id: string; thread?: string }
 export type Open = (item: Item, split?: boolean) => void
+/** Technical has a files panel. Friendly has a page for each root folder instead. */
+export type LayoutMode = 'technical' | 'friendly'
 export const colors = ['#48cae4', '#ad9df8', '#ffc247', '#ff8fb0', '#6fcf7f', '#ff8a5c']
 export const team: Agent[] = [
   {

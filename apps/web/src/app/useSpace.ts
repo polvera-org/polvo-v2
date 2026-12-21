@@ -8,6 +8,7 @@ import { useSpaceUsage } from '../domains/overview/useSpaceUsage'
 import { useDraftPaths } from '../domains/files/drafts'
 import {
   createSpaceDoc,
+  deleteSpaceDoc,
   keepLoadedDocs,
   mergeDoc,
   readSpaceDoc,
@@ -128,6 +129,15 @@ export function useSpace(spaceId: string) {
     },
     [spaceId, wrote],
   )
+  const deleteFile = useCallback(
+    async (path: string) => {
+      // A file that is only a draft is not on disk.
+      if (!current.current.some((doc) => doc.path === path)) return
+      await deleteSpaceDoc(spaceId, path)
+      wrote((docs) => docs.filter((doc) => doc.path !== path))
+    },
+    [spaceId, wrote],
+  )
   const setDefaultModel = useCallback(
     async (next: Selection) => {
       await updateSpace(spaceId, { default_model: next.model })
@@ -148,6 +158,7 @@ export function useSpace(spaceId: string) {
     loadFile,
     save,
     createFile,
+    deleteFile,
     refresh,
   }
 }

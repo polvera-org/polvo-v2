@@ -289,6 +289,13 @@ export async function getSpaceHistory(spaceId: string): Promise<GitHistoryRespon
   })
 }
 
+export async function getProjectHistory(spaceId: string, projectId: string): Promise<GitHistoryResponse> {
+  return requestJson<GitHistoryResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/history`,
+    { method: 'GET' },
+  )
+}
+
 export async function listSpaceFiles(spaceId: string, root?: string): Promise<FileListResponse> {
   const qs = root ? `?root=${encodeURIComponent(root)}` : ''
   return requestJson<FileListResponse>(
@@ -362,6 +369,11 @@ export async function createSpaceFile(
     method: 'POST',
     body: JSON.stringify({ root, path, text }),
   })
+}
+
+export async function deleteSpaceFile(spaceId: string, root: string, path: string): Promise<void> {
+  const qs = `?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file${qs}`, { method: 'DELETE' })
 }
 
 export async function searchWiki(

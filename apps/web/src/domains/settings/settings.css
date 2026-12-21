@@ -2,7 +2,7 @@
 .agent-picks button:hover {
   background: var(--hover);
 }
-.settings .chosen {
+:is(.settings, .side-page) .chosen {
   background: var(--tint);
 }
 .settings {
@@ -87,6 +87,27 @@
   justify-content: center;
   text-transform: capitalize;
 }
+.prefs h3 + .theme-grid {
+  margin-top: 0;
+}
+.theme-grid.layouts {
+  align-items: stretch;
+}
+.theme-grid.layouts button {
+  flex-direction: column;
+  height: auto;
+  min-height: 100px;
+  padding: 14px;
+  text-transform: none;
+}
+.theme-grid.layouts .chosen small {
+  color: inherit;
+}
+.theme-grid.layouts span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .identity {
   gap: 24px;
 }
@@ -132,7 +153,7 @@
   min-width: 0;
   scrollbar-gutter: stable;
 }
-.settings .prefs {
+:is(.settings, .side-page) .prefs {
   max-width: 780px;
   padding-bottom: 32px;
 }
@@ -621,13 +642,13 @@ button.pref-row:hover {
   .settings nav button:last-child {
     margin-top: 0;
   }
-  .settings .prefs {
+  :is(.settings, .side-page) .prefs {
     padding-bottom: 12px;
   }
-  .settings .agent-picks {
+  :is(.settings, .side-page) .agent-picks {
     gap: 6px;
   }
-  .settings .agent-picks button {
+  :is(.settings, .side-page) .agent-picks button {
     padding: 6px 8px;
   }
   .pref-heading {

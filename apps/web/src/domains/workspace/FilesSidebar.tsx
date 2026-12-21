@@ -1,16 +1,8 @@
-import { useContext, useState } from 'react'
-import {
-  CaretRightIcon,
-  ClockCounterClockwiseIcon,
-  SidebarSimpleIcon,
-  FilePlusIcon,
-} from '@phosphor-icons/react'
-import { useStored, type Doc, type Item, type Open } from '../../shared/model'
-import { BackendContext } from '../backend/BackendProvider'
-import { HistoryBody } from '../wiki/WorkspacePanels'
+import { SidebarSimpleIcon, FilePlusIcon } from '@phosphor-icons/react'
+import type { Doc, Item, Open } from '../../shared/model'
+import { FolderTree } from './FolderTree'
 import { RailButton } from './sidebarShared'
-import { renderFilesTree } from './filesTreeRender'
-import { Button } from '../../ui/Button'
+import { SpaceHistoryFoot } from './SpaceHistoryFoot'
 
 export function FilesSidebar({
   docs,
@@ -27,12 +19,6 @@ export function FilesSidebar({
   close: () => void
   create: () => void
 }) {
-  const [expanded, setExpanded] = useStored('expanded', ['projects', 'wiki'])
-  const [history, setHistory] = useState(false)
-  const paths = docs.map((d) => d.path)
-  const backend = useContext(BackendContext)
-  const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
-  const tree = renderFilesTree({ prefix: '', depth: 0, paths, expanded, setExpanded, focus, open })
   return (
     <aside className="side explorer">
       <header className="bar">
@@ -50,14 +36,10 @@ export function FilesSidebar({
           Could not reload the files. {error}
         </p>
       )}
-      <div className="side-scroll">{tree}</div>
-      {history && liveSpaceId && <HistoryBody spaceId={liveSpaceId} />}
-      <Button className="side-foot" onClick={() => setHistory(!history)} aria-expanded={history}>
-        <ClockCounterClockwiseIcon size={16} />
-        History
-        <span className="spacer" />
-        <CaretRightIcon className={history ? 'turned' : ''} />
-      </Button>
+      <div className="side-scroll">
+        <FolderTree prefix="" docs={docs} focus={focus} open={open} />
+      </div>
+      <SpaceHistoryFoot />
     </aside>
   )
 }

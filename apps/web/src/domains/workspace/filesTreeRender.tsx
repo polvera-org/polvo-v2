@@ -11,6 +11,7 @@ import type { Item, Open } from '../../shared/model'
 import { draggable } from './sidebarShared'
 import { Button } from '../../ui/Button'
 
+/** The root folders of a space, in plain words. */
 const labels: Record<string, string> = {
   projects: 'Projects',
   wiki: 'Wiki',
@@ -81,7 +82,7 @@ export function renderFilesTree({
               <span style={{ width: 12 }} />
             )}
             <Icon size={17} weight={folder ? 'duotone' : 'regular'} className={folder ? 'folder-icon' : ''} />
-            <span>{name === '.worktrees' ? 'Parallel tasks' : (depth === 0 && labels[name]) || name}</span>
+            <span>{name === '.worktrees' ? 'Parallel tasks' : (prefix === '' && labels[name]) || name}</span>
           </Button>
         </div>
         {folder && opened && renderFilesTree({ prefix: path + '/', depth: depth + 1, paths, expanded, setExpanded, focus, open })}

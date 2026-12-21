@@ -1,10 +1,9 @@
-import { useContext, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon } from '@phosphor-icons/react'
-import { SpacePrefix, type Agent, type Doc, type Membership, type Open, type SaveFile } from '../../shared/model'
+import type { Agent, Doc, LayoutMode, Membership, Open } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
-import { saveSkillFiles } from '../skills/saveSkillFiles'
-import { listSkills, type Skill } from '../skills/skill'
+import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
@@ -14,11 +13,16 @@ import { SpaceSettings } from './SpaceSettings'
 import './settings.css'
 import { Button } from '../../ui/Button'
 
-export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance', 'Account'] as const
-export type Section = (typeof sections)[number]
+const sections = [
+  ['Space', CubeIcon],
+  ['Agents', UsersIcon],
+  ['Skills', SparkleIcon],
+  ['Credentials', KeyIcon],
+  ['Appearance', SunIcon],
+  ['Account', LockIcon],
+] as const
+export type Section = (typeof sections)[number][0]
 export type Theme = 'light' | 'dark' | 'system'
-
-const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon]
 
 export type SettingsProps = {
   agents: Agent[]
@@ -30,6 +34,8 @@ export type SettingsProps = {
   rename: (name: string) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
+  layout: LayoutMode
+  changeLayout: (layout: LayoutMode) => void
   section: Section
   choose: (section: Section) => void
   create: () => void
@@ -37,45 +43,33 @@ export type SettingsProps = {
   select: (id: string) => void
   current: string
   files: Doc[]
-  save: SaveFile
-  createFile: (path: string, text?: string) => Promise<unknown>
+  skills: Skill[]
+  saveSkill: (skill: Skill, assigned?: string[]) => void
   open: Open
   setDefaultModel: (selection: Selection) => void
 }
 
 export function Settings(props: SettingsProps) {
-  const { agents, update, section, choose, current, files, open } = props
-  const space = useContext(SpacePrefix)
+  const { agents, update, section, choose, current, files, open, skills, saveSkill } = props
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
-  const skills = useMemo(() => listSkills(files), [files])
   const [gitOpen, setGitOpen] = useState(false)
-  const saveSkill = (skill: Skill, agentIds?: string[]) => {
-    void saveSkillFiles(skill, { ...props, space })
-    if (!agentIds) return
-    for (const a of agents) {
-      const before = a.skills ?? []
-      const assigned = agentIds.includes(a.id)
-      if (assigned !== before.includes(skill.id))
-        void update({ ...a, skills: assigned ? [...before, skill.id] : before.filter((id) => id !== skill.id) })
-    }
-  }
+  const friendly = props.layout === 'friendly'
+  // In friendly these are pages of their own.
+  const shown = friendly ? sections.filter(([s]) => s !== 'Agents' && s !== 'Skills') : sections
   return (
     <div className="settings">
       <nav aria-label="Settings sections">
-        {sections.map((s, i) => {
-          const Icon = icons[i]
-          return (
-            <Button
-              key={s}
-              className={section === s ? 'chosen' : ''}
-              aria-current={section === s ? 'page' : undefined}
-              onClick={() => choose(s)}
-            >
-              <Icon size={19} />
-              {s}
-            </Button>
-          )
-        })}
+        {shown.map(([s, Icon]) => (
+          <Button
+            key={s}
+            className={section === s ? 'chosen' : ''}
+            aria-current={section === s ? 'page' : undefined}
+            onClick={() => choose(s)}
+          >
+            <Icon size={19} />
+            {s}
+          </Button>
+        ))}
       </nav>
       <div className="prefs-scroll" key={section}>
         <div className="prefs">
@@ -94,6 +88,7 @@ export function Settings(props: SettingsProps) {
           </div>
           {section === 'Space' && (
             <SpaceSettings
+              friendly={friendly}
               spaceId={current}
               space={props.space}
               rename={props.rename}
@@ -132,7 +127,12 @@ export function Settings(props: SettingsProps) {
             <CredentialsPanel spaceId={current} agents={agents} gitOpen={gitOpen} setGitOpen={setGitOpen} />
           )}
           {section === 'Appearance' && (
-            <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
+            <AppearanceSettings
+              theme={props.theme}
+              changeTheme={props.changeTheme}
+              layout={props.layout}
+              changeLayout={props.changeLayout}
+            />
           )}
           {section === 'Account' && <AccountSettings />}
         </div>

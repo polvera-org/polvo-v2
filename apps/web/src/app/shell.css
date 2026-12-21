@@ -79,6 +79,11 @@ b {
   background: var(--surface);
   gap: 4px;
   padding-bottom: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.dock > * {
+  flex: none;
 }
 .brand {
   height: var(--bar-h);

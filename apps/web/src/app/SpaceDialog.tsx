@@ -22,6 +22,7 @@ type DialogProps = {
   open: Open
   createFile: (path: string) => Promise<unknown>
   createAgent: (name: string) => Promise<void>
+  friendly: boolean
 }
 
 export function SpaceDialog(props: DialogProps) {
@@ -70,7 +71,7 @@ const placeholders = {
   'New file': 'File name or path, e.g. wiki/Notes.md',
 }
 
-function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAgent }: DialogProps) {
+function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAgent, friendly }: DialogProps) {
   const [value, setValue] = useState('')
   const clean = value.trim()
   const file = newFilePath(clean, focus, docs)
@@ -116,7 +117,7 @@ function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAg
       )}
       {modal === 'New agent' && (
         <>
-          <p>You can customize this agent in Settings.</p>
+          <p>{friendly ? 'You can customize this agent right after.' : 'You can customize this agent in Settings.'}</p>
           <Button type="submit" variant="primary" disabled={!clean}>
             Create
           </Button>

@@ -11,6 +11,7 @@ import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 
 export function SpaceSettings({
+  friendly,
   spaceId,
   space,
   rename,
@@ -19,6 +20,8 @@ export function SpaceSettings({
   setDefaultModel,
   openGitAccount,
 }: {
+  /** Projects and the history have a page of their own. */
+  friendly: boolean
   spaceId: string
   space: string
   rename: (name: string) => void
@@ -61,14 +64,14 @@ export function SpaceSettings({
       {backend.detail && (
         <SpaceNetwork spaceId={spaceId} network={backend.detail.network} onChanged={backend.refresh} />
       )}
-      {backend.gitSpace && (
+      {!friendly && backend.gitSpace && (
         <SpaceProjects spaceId={spaceId} projects={backend.projects} onChanged={backend.refresh} />
       )}
       <SpaceWikiSearch />
       <h3>Version history</h3>
       <p>
-        Automatic checkpoints keep this space’s files together. Open History in the Files sidebar to see recent
-        commits.
+        Automatic checkpoints keep this space’s files together. Open History{' '}
+        {friendly ? 'on the Wiki page' : 'in the Files sidebar'} to see recent commits.
       </p>
       <h3>Git integration</h3>
       <SpaceGit spaceId={spaceId} openAccount={openGitAccount} />
