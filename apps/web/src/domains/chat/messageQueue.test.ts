@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { RunRecord } from '../../api'
-import { dequeue, enqueue, isQueuePaused, mergeQueued, queuedIn, releasingRun, takeNext } from './messageQueue'
+import {
+  dequeue,
+  enqueue,
+  isQueuePaused,
+  mergeQueued,
+  queuedIn,
+  releasingRun,
+  sentAfterRun,
+  takeNext,
+} from './messageQueue'
 
 function run(id: string, outcome?: RunRecord['outcome']): RunRecord {
   return {
@@ -35,6 +44,14 @@ describe('message queue', () => {
     dequeue('done', queuedIn('done')[0].id)
     expect(releasingRun('done', runs, false)).toBeNull()
     expect(releasingRun('done', [...runs, run('r2', 'succeeded')], false)).toBe('r2')
+  })
+
+  it('lets none go after a run that a message was already sent after', () => {
+    queueIn('direct', 'queued')
+    sentAfterRun('direct', 'r1')
+    // The message sent directly has no run yet: the last run is still the one before it.
+    expect(releasingRun('direct', [run('r1', 'succeeded')], false)).toBeNull()
+    expect(releasingRun('direct', [run('r1', 'succeeded'), run('r2', 'succeeded')], false)).toBe('r2')
   })
 
   it('pauses after a stop or a failure, until the user sends the next one', () => {

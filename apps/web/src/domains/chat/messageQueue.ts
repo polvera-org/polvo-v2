@@ -43,6 +43,11 @@ export function takeNext(threadId: string, run?: string): QueuedMessage | undefi
   return queuedIn(threadId)[0]
 }
 
+/** A message went out after `run` ended, so that run lets no queued message go. */
+export function sentAfterRun(threadId: string, run: string) {
+  sentAfter.set(threadId, run)
+}
+
 /** The messages waiting in a thread. */
 export function queuedIn(threadId: string): QueuedMessage[] {
   return queues.get(threadId) ?? []

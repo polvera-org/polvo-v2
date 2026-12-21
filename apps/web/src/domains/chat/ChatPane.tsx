@@ -12,6 +12,7 @@ import {
   mergeQueued,
   queuedIn,
   releasingRun,
+  sentAfterRun,
   takeNext,
   useMessageQueue,
   type QueuedMessage,
@@ -83,12 +84,19 @@ export function ChatPane({
     if (sendAll && !isBusy) void sendQueuedAll()
   }, [sendAll, isBusy])
 
-  /** Sends a message with its files uploaded first. */
-  function deliver(text: string, attached: File[]) {
-    return send(text, async (body) => {
+  /**
+   * Sends a message with its files uploaded first.
+   * It is the message after the last finished run, so that run lets no queued message go:
+   * its own run is not known yet when the send is acknowledged.
+   */
+  async function deliver(text: string, attached: File[]) {
+    const after = state.runs.at(-1)?.id
+    const sent = await send(text, async (body) => {
       const links = await Promise.all(attached.map((file) => attachFile(space.id, thread.id, file)))
       return withAttachments(body, links)
     })
+    if (sent && after) sentAfterRun(thread.id, after)
+    return sent
   }
 
   /** Sends the next queued message, after `run` ended or because the user asked. */
@@ -131,7 +139,8 @@ export function ChatPane({
   async function onSubmit(event?: FormEvent) {
     event?.preventDefault()
     const text = state.draft.trim()
-    if (!text && !files.length) return
+    // A message is on its way: a second Enter would send or queue it again.
+    if (isSending || (!text && !files.length)) return
     if (isBusy) {
       // The agent is busy: the message waits above the composer.
       queue.add(text, files)

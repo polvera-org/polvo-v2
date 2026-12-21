@@ -93,6 +93,23 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await expect(transcript.getByText('Acknowledged: Tenth')).toBeVisible({ timeout: 20_000 })
     await expect(transcript.getByText('Acknowledged: Ninth')).toHaveCount(0)
     await expect(queue).toHaveCount(0)
+    await expect(stop).toHaveCount(0, { timeout: 20_000 })
+
+    // A second Enter while the message is on its way neither sends nor queues it again.
+    await composer.fill('Eleventh')
+    await composer.evaluate((box) => {
+      const enter = () => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      enter()
+      setTimeout(enter, 0)
+    })
+    // Checked once, not retried: a copy would sit in the queue at least until the reply ends.
+    await page.waitForTimeout(100)
+    expect(await queue.count()).toBe(0)
+    await expect(transcript.getByText('Acknowledged: Eleventh')).toBeVisible({ timeout: 20_000 })
+    await expect(stop).toHaveCount(0, { timeout: 20_000 })
+    const sent = await chat.locator('.pv-content-bubble').allTextContents()
+    expect(sent.filter((text) => text === 'Eleventh')).toHaveLength(1)
+    await expect(chat.getByRole('alert')).toHaveCount(0)
   } finally {
     await polvo.stop()
   }
