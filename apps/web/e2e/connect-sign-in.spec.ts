@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -7,6 +7,7 @@ import { SIZES, shots, signIn, startPolvo, type Polvo } from './polvo'
 test.use({ viewport: SIZES.desktop })
 
 // `docker` here is the fake of the server tests: a three-second install, then a login that prints its page.
+// Its containers run while <data>/running lists them.
 const FAKE_DOCKER = resolve('apps/server/tests/fixtures/fake_docker.sh')
 const PAGE = 'https://claude.example/login'
 
@@ -67,7 +68,15 @@ test.describe('connecting Claude Code', () => {
     await save.click()
     await expect(sheet.getByRole('button', { name: 'Saving…' })).toBeDisabled()
     await shots(page, 'connect-06-saving')
+    expect(running(polvo)).toHaveLength(1)
+    // Cancel stops the sign-in on the server: its login container goes away.
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)
+    await expect.poll(() => running(polvo)).toEqual([])
   })
 })
+
+function running(polvo: Polvo): string[] {
+  const dir = join(polvo.dataDir, 'running')
+  return existsSync(dir) ? readdirSync(dir) : []
+}
