@@ -253,6 +253,7 @@ export type EventKind =
   | 'tool.started'
   | 'tool.finished'
   | 'agent_files.synced'
+  | 'agents.changed'
   | 'files.changed'
   | 'plans.changed'
   | 'projects.changed'

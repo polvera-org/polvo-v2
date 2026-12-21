@@ -22,6 +22,7 @@ const types: Record<string, string> = {
   'error.too_many_attempts.json': 'ApiErrorEnvelope',
   'error.unauthorized.json': 'ApiErrorEnvelope',
   'event.agent_files.synced.json': 'EventEnvelope<AgentFilesSyncedData>',
+  'event.agents.changed.json': 'EventEnvelope<null>',
   'event.files.changed.json': 'EventEnvelope<null>',
   'event.message.completed.json': 'EventEnvelope<MessageCompletedData>',
   'event.message.created.json': 'EventEnvelope<MessageCreatedData>',

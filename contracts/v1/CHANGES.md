@@ -15,6 +15,7 @@
 - Event `plans.changed`: a plan of the space was started, changed or moved on; load `GET …/plans` again. It has no data and belongs to no thread, so its `cursor` is 0 and its `thread_id` is empty.
 - Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
 - Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.
+- Event `agents.changed`: an agent created a new agent with the `create_agent` tool; load `GET …/spaces/{space_id}` again. It looks like `plans.changed`.
 - Saving a file refuses, with the error code `not_text`, when the file on disk is binary or larger than 2 MiB. A file is binary if any byte is 0 or the whole file is not UTF-8.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
