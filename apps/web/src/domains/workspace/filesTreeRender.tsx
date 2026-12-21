@@ -18,6 +18,18 @@ const labels: Record<string, string> = {
   agents: 'Agents',
 }
 
+/** What is directly inside a folder: folders first, then files, each by name. */
+export function treeEntries(paths: string[], prefix: string) {
+  const inside = paths.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split('/'))
+  const folders = new Map(inside.map(([name, ...rest]) => [name, rest.length > 0]))
+  return [...folders]
+    .map(([name, folder]) => ({ name, folder }))
+    .sort(
+      (a, b) =>
+        Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name, undefined, { numeric: true }),
+    )
+}
+
 export function renderFilesTree({
   prefix,
   depth,
@@ -35,12 +47,8 @@ export function renderFilesTree({
   focus: Item | null
   open: Open
 }): ReactNode {
-  const names = [
-    ...new Set(paths.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split('/')[0])),
-  ]
-  return names.map((name) => {
+  return treeEntries(paths, prefix).map(({ name, folder }) => {
     const path = prefix + name
-    const folder = !paths.includes(path)
     const opened = expanded.includes(path)
     const Icon = folder
       ? opened
