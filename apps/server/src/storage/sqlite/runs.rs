@@ -1,4 +1,5 @@
 use anyhow::Context;
+use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
@@ -8,6 +9,24 @@ use crate::storage::{CancelCommandResult, EnqueueSendResult, StorageError};
 use crate::types::{API_VERSION, AgentId, CancelAck, RequestId, RunId, SendAck, SpaceId, ThreadId};
 
 impl Storage {
+    /// Whether a run of the thread is active, or ended after `since`.
+    pub fn has_run_since(
+        &self,
+        thread_id: &ThreadId,
+        since: DateTime<Utc>,
+    ) -> anyhow::Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs
+             WHERE thread_id = ?1 AND (finished_at IS NULL OR finished_at > ?2))",
+            params![
+                thread_id,
+                since.to_rfc3339_opts(SecondsFormat::Millis, true)
+            ],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn enqueue_send(
         &self,
         space_id: &SpaceId,

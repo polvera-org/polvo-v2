@@ -1,25 +1,28 @@
-import { PlusIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { UsersIcon } from '@phosphor-icons/react'
+import { useState, type ReactNode } from 'react'
 import { useStored, type Agent, type Chat, type Item, type Open } from '../../shared/model'
-import { RailButton, Status } from './sidebarShared'
+import { Status } from './sidebarShared'
 import { RosterAgentBranch } from './RosterAgentBranch'
+import { Button } from '../../ui/Button'
+import { Sidebar } from '../../ui/Sidebar'
 
 export function Roster({
+  head,
   agents,
   chats,
   focus,
   open,
-  add,
-  close,
+  manage,
   fresh,
   edit,
 }: {
+  head: ReactNode
   agents: Agent[]
   chats: Chat[]
   focus: Item | null
   open: Open
-  add: () => void
-  close: () => void
+  /** Opens the settings of the agents. */
+  manage: () => void
   fresh: (id: string) => void
   edit: (id: string) => void
 }) {
@@ -27,18 +30,8 @@ export function Roster({
   const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { [agents[0].id]: true })
   const [all, setAll] = useState<string[]>([])
   return (
-    <aside className="side roster">
-      <div className="side-head">
-        <strong>Agents</strong>
-        <span className="count">{agents.length}</span>
-        <span className="spacer" />
-        <RailButton title="Create agent" click={add}>
-          <PlusIcon />
-        </RailButton>
-        <RailButton title="Hide agents" click={close}>
-          <SidebarSimpleIcon />
-        </RailButton>
-      </div>
+    <Sidebar name="agents" width={226} className="side roster">
+      {head}
       <div className="side-scroll">
         {agents.map((a) => (
           <RosterAgentBranch
@@ -58,9 +51,18 @@ export function Roster({
         ))}
       </div>
       <div className="side-foot">
-        {working > 0 && <Status status="working" />}
-        {working} working
+        <Button onClick={manage}>
+          <UsersIcon size={16} />
+          Manage agents
+        </Button>
+        {working > 0 && (
+          <>
+            <span className="spacer" />
+            <Status status="working" />
+            {working} working
+          </>
+        )}
       </div>
-    </aside>
+    </Sidebar>
   )
 }

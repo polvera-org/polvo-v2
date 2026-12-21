@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
@@ -9,6 +9,14 @@ import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
 import { Button } from '../../ui/Button'
+
+/** The changed fields of an agent, and the spaces it should be in when those changed. */
+type Edits = { fields: Partial<Agent>; access?: string[] }
+
+/** Edits that were not saved, by space and agent. They are still there when the editor opens again. */
+const unsaved = new Map<string, Edits>()
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export function AgentEditor({
   agents,
@@ -35,22 +43,38 @@ export function AgentEditor({
   addSkill: (skill: Skill) => void
   spaces: Membership[]
 }) {
-  const assigned = () => spaces.filter((s) => s.assigned).map((s) => s.id)
-  const [draft, setDraft] = useState(agent)
-  const [requested, setAccess] = useState(assigned)
+  const key = `${current}:${agent.id}`
+  const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? { fields: {} })
+  const draft = { ...agent, ...edits.fields }
+  const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
   const access = spaces.filter((s) => s.main || requested.includes(s.id)).map((s) => s.id)
   const changed =
-    JSON.stringify(agent) !== JSON.stringify(draft) ||
+    Object.entries(edits.fields).some(([name, value]) => !same(value, agent[name as keyof Agent])) ||
     spaces.some((s) => s.assigned !== access.includes(s.id))
-  const patch = (p: Partial<Agent>) => setDraft((a) => ({ ...a, ...p }))
+  // The saved agent now has every edit, so it is followed again.
+  if (!changed && (edits.access || Object.keys(edits.fields).length)) setEdits({ fields: {} })
+  const [soul, setSoul] = useState(agent.soul)
+  if (soul !== agent.soul) {
+    setSoul(agent.soul)
+    if (edits.fields.soul === undefined) setReset(reset + 1)
+  }
+  useEffect(() => {
+    if (changed) unsaved.set(key, edits)
+    else unsaved.delete(key)
+  }, [key, changed, edits])
+  const patch = (fields: Partial<Agent>) => setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
+  const cancel = () => {
+    setEdits({ fields: {} })
+    setReset(reset + 1)
+  }
   const save = () => {
     if (!draft.name.trim() || !access.length) return
-    const next = { ...draft, name: draft.name.trim() }
-    update(next, access)
-    setDraft(next)
+    const name = draft.name.trim()
+    if (name !== draft.name) patch({ name })
+    update({ ...draft, name }, access)
   }
   return (
     <div
@@ -63,7 +87,12 @@ export function AgentEditor({
       }}
     >
       <Identity agent={draft} patch={patch} />
-      <SpaceAccess spaces={spaces} current={current} access={access} setAccess={setAccess} />
+      <SpaceAccess
+        spaces={spaces}
+        current={current}
+        access={access}
+        setAccess={(ids) => setEdits((e) => ({ ...e, access: ids }))}
+      />
       <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
       <Personality
         key={reset}
@@ -90,17 +119,7 @@ export function AgentEditor({
         open={open}
       />
       <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
-      <SaveFooter
-        agent={agent}
-        draft={draft}
-        changed={changed}
-        cancel={() => {
-          setDraft(agent)
-          setAccess(assigned)
-          setReset(reset + 1)
-        }}
-        save={save}
-      />
+      <SaveFooter agent={agent} draft={draft} changed={changed} cancel={cancel} save={save} />
     </div>
   )
 }
@@ -132,7 +151,8 @@ function SpaceAccess({
         change={(id) => setAccess(access.includes(id) ? access.filter((x) => x !== id) : [...access, id])}
       />
       <p>
-        Identity and personality are shared. Chats, models, skills and credentials stay separate in each space.
+        Identity and personality are shared. Chats, models, skills and credentials stay separate in each
+        space.
       </p>
       {!access.includes(current) && (
         <p className="pref-warning">
@@ -174,7 +194,7 @@ function Personality({
           variant="link"
           disabled={changed}
           title={changed ? 'Save changes first' : path}
-          onClick={() => open({ kind: 'file', id: path }, false, true)}
+          onClick={() => open({ kind: 'file', id: path })}
         >
           SOUL.md <ArrowUpRightIcon />
         </Button>
@@ -182,8 +202,8 @@ function Personality({
       <MarkdownEditor value={draft.soul} label="Personality" change={(soul) => patch({ soul })} />
       {isMain && (
         <p>
-          The main agent coordinates the team. Its built-in workspace operations stay available regardless of its
-          personality.
+          The main agent coordinates the team. Its built-in workspace operations stay available regardless of
+          its personality.
         </p>
       )}
     </section>
@@ -218,14 +238,20 @@ function DeleteAgent({
         <Sheet title={`Delete ${agent.name}?`} close={() => confirm(false)}>
           <div className="stack">
             <p>
-              This removes the agent and its assignments from this space and closes its chats. Shared skills and
-              credentials are kept. This cannot be undone.
+              This removes the agent and its assignments from this space and closes its chats. Shared skills
+              and credentials are kept. This cannot be undone.
             </p>
             <footer className="pref-actions">
               <Button variant="quiet" onClick={() => confirm(false)}>
                 Cancel
               </Button>
-              <Button variant="danger" onClick={() => deleteAgent(agent.id)}>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  confirm(false)
+                  deleteAgent(agent.id)
+                }}
+              >
                 Delete agent
               </Button>
             </footer>

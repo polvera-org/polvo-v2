@@ -4,6 +4,8 @@ import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import type { MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
+import { FileChips } from './FileChips'
+import { splitAttachments } from './attachmentLinks'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
 
@@ -83,14 +85,18 @@ function Turn({
     <>
       {messages
         .filter((m) => m.role === 'user')
-        .map((message) => (
-          <div className="pv-content-user" key={message.id}>
-            <div className="pv-content-user-label">You</div>
-            <div className="pv-content-bubble">
-              <p>{message.text}</p>
+        .map((message) => {
+          const { text, names } = splitAttachments(message.text)
+          return (
+            <div className="pv-content-user" key={message.id}>
+              <div className="pv-content-user-label">You</div>
+              <div className="pv-content-bubble">
+                {text && <p>{text}</p>}
+                {names.length > 0 && <FileChips names={names} />}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       {(steps.length > 0 || files.length > 0 || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />

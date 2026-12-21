@@ -74,7 +74,7 @@ pub fn build_launch_snapshot(
                 host_path: host_path.clone(),
             }),
             _ => missing_bindings.push(format!(
-                "Project '{proj_ref}' has no folder on this machine, or a link replaced its folder; attach it again in Settings -> Space."
+                "Project '{proj_ref}' has no folder on this machine, or a link replaced its folder; add it again with the same alias, or remove it from agents/{agent_id}/agent.yaml."
             )),
         }
     }

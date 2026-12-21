@@ -8,6 +8,7 @@ export type PaneLayoutHost = {
   state: Layout
   set: (value: Layout | ((prev: Layout) => Layout)) => void
   compact: boolean
+  perScreen: number
   active: Tab | undefined
   tabs: Tab[]
   folded: string[]
@@ -30,7 +31,6 @@ export type PaneLayoutHost = {
   renderItem: (
     item: Item,
     key: string,
-    header: (tools?: ReactNode) => ReactNode,
     previewPlan: (path: string) => void,
     threadCreated: (thread: string) => void,
   ) => ReactNode

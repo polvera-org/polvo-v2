@@ -44,6 +44,7 @@ export function WorkspaceContextMenu({
           key={i}
           onClick={() => {
             show(null)
+            menu.trigger.focus()
             run()
           }}
         >

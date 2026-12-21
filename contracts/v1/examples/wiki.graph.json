@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "notes": [
+    { "path": "wiki/architecture.md", "title": "Architecture" },
+    { "path": "wiki/index.md", "title": "Demo Wiki" }
+  ],
+  "links": [
+    {
+      "source_path": "wiki/index.md",
+      "raw_target": "architecture",
+      "resolved_path": "wiki/architecture.md",
+      "status": "resolved",
+      "display_text": "How it works",
+      "heading": "Sandcrab Runtime"
+    },
+    {
+      "source_path": "wiki/index.md",
+      "raw_target": "roadmap",
+      "status": "unresolved",
+      "display_text": "roadmap"
+    }
+  ]
+}

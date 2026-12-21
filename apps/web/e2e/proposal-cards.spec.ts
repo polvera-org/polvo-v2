@@ -83,7 +83,7 @@ test.describe.serial('Identity proposal cards', () => {
 
     await page.reload()
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
-    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
     const card = chatPane.locator('.pv-proposal-card[data-state="pending"]')
     await expect(card).toBeVisible()
     await expect(card.getByText('Clarify standing instructions')).toBeVisible()

@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import type { Item } from '../../shared/model'
 
-export type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
+export type Mode = 'open' | 'split' | 'new' | 'beside'
 export const maxPanes = 8
 export const minPreviewPaneWidth = 320
 export type Leaf = { id: string; item: Item }
 export type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
 export type Tree = Leaf | Branch
-export type Tab = { id: string; root: Tree; focus: string; group: string; title: string; preview?: boolean }
+export type Tab = { id: string; root: Tree; focus: string; group: string; title: string }
 export type Layout = { tabs: Tab[]; active: string; folded: string[] }
 export type Edge = 'left' | 'right' | 'top' | 'bottom' | 'center'
 export type Choice = [ReactNode, () => void]
@@ -24,6 +24,9 @@ export const leaf = (item: Item, fresh = false): Leaf => {
 }
 export const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
 export const leaves = (n: Tree): Leaf[] => ('item' in n ? [n] : [...leaves(n.a), ...leaves(n.b)])
+/** A tab's panes as a phone shows them: in reading order, `size` on a screen. */
+export const screens = (t: Tab, size: number): Leaf[][] =>
+  leaves(t.root).flatMap((_, i, all) => (i % size ? [] : [all.slice(i, i + size)]))
 export const focused = (t: Tab) => leaves(t.root).find((p) => p.id === t.focus)!
 export const current = (s: Layout) => s.tabs.find((t) => t.id === s.active)
 export const clamp = (v: number) => Math.min(0.85, Math.max(0.15, v))
@@ -53,13 +56,16 @@ export function select(s: Layout, tab: Tab): Layout {
 }
 export function remove(s: Layout, tab: Tab, pane?: Leaf): Layout {
   const root = pane && replace(tab.root, pane.id, null)
-  if (root)
+  if (root) {
+    const rest = leaves(root)
+    const at = leaves(tab.root).findIndex((p) => p.id === pane.id)
     return select(s, {
       ...tab,
       root,
       title: 'item' in root ? '' : tab.title,
-      focus: pane.id === tab.focus ? leaves(root)[0]!.id : tab.focus,
+      focus: pane.id === tab.focus ? rest[Math.min(at, rest.length - 1)].id : tab.focus,
     })
+  }
   const tabs = s.tabs.filter((t) => t !== tab)
   const next = tabs[Math.min(s.tabs.indexOf(tab), tabs.length - 1)]
   return tab.id !== s.active
@@ -91,29 +97,24 @@ export function split(
   }
   return select(s, {
     ...tab,
-    preview: false,
     root: replace(tab.root, target.id, branch)!,
     focus: incomingFocus,
   })
 }
+/** Moves a tab's panes beside the focused pane of the tab before it. */
+export function join(s: Layout, tab: Tab): Layout {
+  const previous = s.tabs[s.tabs.indexOf(tab) - 1]
+  return remove(split(s, previous, focused(previous), tab.root, 'right', tab.focus), tab)
+}
 export function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)
-  if (mode === 'open' || mode === 'keep' || mode === 'beside') {
+  if (mode === 'open' || mode === 'beside') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
       const hit = [focused(tab), ...leaves(tab.root)].find(
         (p) => sameItem(p.item, item) && (p.item.thread ?? 'main') === (item.thread ?? 'main'),
       )
-      if (hit)
-        return select(s, { ...tab, preview: mode === 'open' ? tab.preview : false, focus: hit.id })
-    }
-    if (mode === 'open') {
-      // Reuse a single slot, not the pane's conversation identity.
-      const preview = s.tabs.find((t) => t.preview)
-      const root = { item, id: `peek:${item.kind}:${item.id}:${item.thread ?? 'main'}` }
-      return preview
-        ? select(s, { ...preview, root, focus: root.id })
-        : insert(s, { ...tabFor(root), preview: true })
+      if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
   return (mode === 'split' || mode === 'beside') && active && leaves(active.root).length < maxPanes

@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '../../shared/model'
-import { clamp, focused, leaf, leaves, open, remove, split, tabFor, type Layout } from './tree'
+import {
+  clamp,
+  focused,
+  join,
+  leaf,
+  leaves,
+  open,
+  remove,
+  screens,
+  setThread,
+  split,
+  tabFor,
+  type Layout,
+  type Leaf,
+  type Tab,
+} from './tree'
 
 const empty: Layout = { tabs: [], active: '', folded: [] }
 const chat = (thread: string): Item => ({ kind: 'chat', id: 'polvo', thread })
@@ -20,19 +35,51 @@ describe('workspace layout', () => {
     expect(remove(one, one.tabs[0], right)).toEqual(empty)
   })
 
-  it('reuses the one preview tab until it is kept', () => {
-    const first = open(empty, file('wiki/index.md'), 'open')
-    expect(first.tabs).toMatchObject([{ preview: true }])
+  it('opens each item in its own tab, and goes to the tab of one that is open', () => {
+    const one = open(empty, file('wiki/index.md'), 'open')
+    const two = open(one, file('wiki/architecture.md'), 'open')
+    expect(two.tabs.map((t) => focused(t).item.id)).toEqual(['wiki/index.md', 'wiki/architecture.md'])
+    expect(two.active).toBe(two.tabs[1].id)
 
-    const second = open(first, file('wiki/architecture.md'), 'open')
-    expect(second.tabs).toMatchObject([{ preview: true, root: { item: file('wiki/architecture.md') } }])
+    const again = open(two, file('wiki/index.md'), 'open')
+    expect(again.tabs).toEqual(two.tabs)
+    expect(again.active).toBe(two.tabs[0].id)
+  })
 
-    const kept = open(second, file('wiki/architecture.md'), 'keep')
-    expect(kept.tabs).toMatchObject([{ preview: false }])
-    expect(open(kept, file('wiki/index.md'), 'open').tabs).toMatchObject([
-      { preview: false },
-      { preview: true },
-    ])
+  /** One tab that holds these panes, split to the right one after the other. */
+  const tabOf = (...panes: Leaf[]): Tab =>
+    panes.slice(1).reduce((tab, pane) => {
+      const last = leaves(tab.root).at(-1)!
+      return split({ ...empty, tabs: [tab], active: tab.id }, tab, last, pane, 'right').tabs[0]
+    }, tabFor(panes[0]))
+  const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map((name) => leaf(chat(`thread_${name}`)))
+
+  it('shows the panes of a tab two by two on a phone, in reading order', () => {
+    expect(screens(tabOf(a), 2)).toEqual([[a]])
+    expect(screens(tabOf(a, b), 2)).toEqual([[a, b]])
+    expect(screens(tabOf(a, b, c), 2)).toEqual([[a, b], [c]])
+    expect(screens(tabOf(a, b, c, d, e), 2)).toEqual([[a, b], [c, d], [e]])
+    expect(screens(tabOf(a, b), 1)).toEqual([[a], [b]])
+  })
+
+  it('focuses the pane that takes the place of a closed one', () => {
+    const tab = { ...tabOf(a, b, c, d), focus: d.id }
+    const closed = remove({ ...empty, tabs: [tab], active: tab.id }, tab, d)
+    expect(focused(closed.tabs[0])).toBe(c)
+  })
+
+  it('joins a tab with the one before it and keeps every pane and its thread', () => {
+    const first = tabOf(a, b)
+    const second = tabOf(c, d)
+    const third = { ...tabOf(e), group: 'later' }
+    const before = { tabs: [first, second, third], active: second.id, folded: ['later'] }
+    const joined = join(before, second)
+    expect(joined).toMatchObject({ active: first.id, folded: ['later'] })
+    expect(joined.tabs).toHaveLength(2)
+    expect(leaves(joined.tabs[0].root)).toEqual([a, b, c, d])
+    expect(joined.tabs[0].focus).toBe(second.focus)
+    expect(joined.tabs[1]).toBe(third)
+    expect(leaves(setThread(joined, d.id, 'thread_new').tabs[0].root)[3].item.thread).toBe('thread_new')
   })
 
   it('keeps a resized split inside its bounds', () => {

@@ -4,7 +4,9 @@ use serde::Deserialize;
 
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::types::{WikiIndexSummary, WikiLinksResponse, WikiSearchResponse, WikiSearchSetup};
+use crate::types::{
+    WikiGraphResponse, WikiIndexSummary, WikiLinksResponse, WikiSearchResponse, WikiSearchSetup,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct WikiSearchQuery {
@@ -49,6 +51,21 @@ pub async fn wiki_links_handler(
             .get_links(&space.id, &space.root.join("wiki"), &query.path)
             .map_err(|e| ApiError::failed("wiki_links_failed", e))?;
         Ok(links)
+    })
+    .await
+    .map(Json)
+}
+
+pub async fn wiki_graph_handler(
+    State(state): State<AppState>,
+    space: Space,
+) -> ApiResult<WikiGraphResponse> {
+    blocking(move || {
+        let graph = state
+            .wiki_index
+            .graph(&space.id, &space.root.join("wiki"))
+            .map_err(|e| ApiError::failed("wiki_graph_failed", e))?;
+        Ok(graph)
     })
     .await
     .map(Json)

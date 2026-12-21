@@ -3,6 +3,9 @@ import { cancelRun, generateRequestId, sendMessage } from './client'
 import { mapUnknownError } from './errors'
 import { getActiveRun, type ThreadAction, type ThreadState } from './reducer'
 
+/** Unsent text by thread, kept while its chat is not on screen. */
+export const drafts = new Map<string, string>()
+
 export function useThreadActions({
   spaceId,
   threadId,
@@ -25,26 +28,27 @@ export function useThreadActions({
   setIsCancelling: (v: boolean) => void
 }) {
   const setDraft = useCallback((draft: string) => {
+    if (threadId) drafts.set(threadId, draft)
     dispatch({ type: 'draft.changed', draft })
-  }, [dispatch])
+  }, [dispatch, threadId])
 
   const clearError = useCallback(() => {
     dispatch({ type: 'error.set', error: null })
   }, [dispatch])
 
   const send = useCallback(
-    async (textOverride?: string): Promise<boolean> => {
+    /** Sends what `compose` makes of the draft. If that fails, nothing is sent. */
+    async (compose: (text: string) => Promise<string>): Promise<boolean> => {
       if (!spaceId || !threadId) return false
-      const text = (textOverride ?? draftRef.current).trim()
-      if (!text || isSending || getActiveRun(stateRef.current)) return false
+      if (isSending || getActiveRun(stateRef.current)) return false
 
       setIsSending(true)
       dispatch({ type: 'error.set', error: null })
       const requestId = generateRequestId()
 
       try {
-        await sendMessage(spaceId, threadId, text, requestId)
-        if (textOverride === undefined) dispatch({ type: 'draft.changed', draft: '' })
+        await sendMessage(spaceId, threadId, await compose(draftRef.current.trim()), requestId)
+        setDraft('')
         return true
       } catch (err) {
         dispatch({ type: 'error.set', error: mapUnknownError(err) })
@@ -53,7 +57,7 @@ export function useThreadActions({
         setIsSending(false)
       }
     },
-    [spaceId, threadId, isSending, dispatch, draftRef, stateRef, setIsSending],
+    [spaceId, threadId, isSending, dispatch, setDraft, draftRef, stateRef, setIsSending],
   )
 
   const cancel = useCallback(

@@ -45,7 +45,7 @@ export function RosterChatList({
               {...draggable(chat)}
               aria-current={selected ? 'page' : undefined}
               title={marked ? `${c.title} · pending identity proposal` : c.title}
-              onClick={(e) => open(chat, e.shiftKey, e.detail === 2)}
+              onClick={(e) => open(chat, e.shiftKey)}
             >
               <Mark size={15} weight={selected ? 'fill' : 'regular'} />
               <span>{c.title}</span>

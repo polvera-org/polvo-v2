@@ -1,4 +1,5 @@
 pub mod agents;
+mod attachments;
 mod context;
 pub mod credentials;
 mod error;
@@ -109,6 +110,10 @@ pub fn build_router(state: AppState) -> Router {
             get(threads::get_thread_snapshot_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments",
+            post(attachments::attach_file_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/agents",
             post(agents::create_agent_handler),
         )
@@ -122,7 +127,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/spaces/{space_id}/projects/{project_id}",
-            delete(projects::detach_project_handler),
+            delete(projects::remove_project_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/history",
@@ -150,6 +155,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/wiki/links",
             get(wiki::wiki_links_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/wiki/graph",
+            get(wiki::wiki_graph_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/wiki/reindex",

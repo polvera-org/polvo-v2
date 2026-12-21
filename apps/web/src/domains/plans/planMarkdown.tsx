@@ -3,6 +3,7 @@ import type { Components } from 'react-markdown'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { readFlow, type Flow } from './flow'
 import { flowPercent } from './planProgress'
+import { NoteLink, type NoteLinks } from '../wiki/noteLinks'
 import { WorkPlan } from './WorkPlan'
 
 export type PlanViewValue = {
@@ -10,6 +11,8 @@ export type PlanViewValue = {
   docs: Doc[]
   agents: Agent[]
   open: Open
+  /** For a note of the wiki: where its links lead. */
+  links?: NoteLinks
 }
 
 export const PlanViewContext = createContext<PlanViewValue>({
@@ -50,7 +53,14 @@ function PlanPre({
   children,
   renderMermaid,
 }: {
-  node?: { children: Array<{ type: string; tagName?: string; children?: Array<{ type: string; value?: string }>; properties?: { className?: unknown } }> }
+  node?: {
+    children: Array<{
+      type: string
+      tagName?: string
+      children?: Array<{ type: string; value?: string }>
+      properties?: { className?: unknown }
+    }>
+  }
   children?: ReactNode
   renderMermaid: (source: string) => ReactNode
 }) {
@@ -71,10 +81,19 @@ function PlanPre({
   return <pre>{children}</pre>
 }
 
-export function planMarkdownComponents(
-  renderMermaid: (source: string) => ReactNode,
-): Components {
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const { links, docs, open } = useContext(PlanViewContext)
+  if (!links) return <a href={href}>{children}</a>
+  return (
+    <NoteLink href={href} links={links} docs={docs} open={open}>
+      {children}
+    </NoteLink>
+  )
+}
+
+export function planMarkdownComponents(renderMermaid: (source: string) => ReactNode): Components {
   return {
+    a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
     h1: ({ children }) => <PlanHeading>{children}</PlanHeading>,
     pre: ({ node, children }) => (
       <PlanPre node={node as never} renderMermaid={renderMermaid}>

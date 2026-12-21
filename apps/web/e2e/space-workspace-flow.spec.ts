@@ -18,7 +18,7 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await polvo?.stop()
   })
 
-  test('signs in, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 3 destinations', async ({
+  test('signs in, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 4 destinations', async ({
     page,
   }) => {
     await signIn(page, polvo)
@@ -82,9 +82,9 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     // Reload UI so BackendProvider picks up the new Git space
     await page.reload()
 
-    // Exactly 3 destinations in Main navigation
+    // Search and exactly 4 destinations in Main navigation
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(3)
+    await expect(mainNav.getByRole('button')).toHaveCount(5)
 
     // Open collapsed History panel in Files sidebar and see real Git commit
     const historyBtn = page.getByRole('button', { name: /History/i })
@@ -92,18 +92,24 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await historyBtn.click()
     await expect(page.getByTestId('history')).toContainText('Initial space bootstrap')
 
-    // Wiki search box in Files sidebar finds PhraseMarker7731
-    const wikiSearch = page.getByRole('searchbox', { name: 'Search wiki' })
-    await expect(wikiSearch).toBeVisible()
-    await wikiSearch.fill('PhraseMarker7731')
-    await expect(page.getByTestId('wiki-search-box')).toContainText('Decisions')
+    // One search finds agents and files by name, and notes by their text
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    const finder = page.getByTestId('find-anything')
+    const field = finder.getByRole('combobox', { name: 'Find anything' })
+    await field.fill('polvo')
+    await expect(finder.getByRole('group', { name: 'Agents' }).getByRole('option', { name: 'Polvo' })).toBeVisible()
+    await field.fill('.md')
+    await expect(finder.getByRole('group', { name: 'Files' }).getByRole('option').first()).toBeVisible()
+    await field.fill('PhraseMarker7731')
+    await expect(finder.getByRole('group', { name: 'Wiki' })).toContainText('Decisions')
     // Without semantic search, the result says it searched by words and how to search by meaning.
-    await expect(page.getByTestId('wiki-search-note')).toHaveText(
-      'Searched by words. Install semantic search in Settings › Space to search by meaning.',
+    await expect(finder.getByRole('status')).toHaveText(
+      'Wiki searched by words. Install semantic search in Settings › Space to search by meaning.',
     )
 
     // A note keeps an 800px reading column in the middle of a wide pane
-    await page.getByTestId('wiki-search-box').getByRole('button', { name: /Decisions/ }).click()
+    await field.press('Enter')
+    await expect(finder).toHaveCount(0)
     const note = page.getByRole('article').filter({ hasText: 'PhraseMarker7731' })
     await expect(note).toHaveCSS('width', '800px')
     const margins = await note.evaluate((el) => {

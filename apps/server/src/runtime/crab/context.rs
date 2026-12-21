@@ -42,6 +42,7 @@ pub async fn prepare_space_turn(
             code: "invalid_space".to_string(),
             message: format!("{err:#}"),
         })?;
+    out.env.add_chat_folders(data_dir, &req.thread_id);
     append_computer(&mut out.system_prompt, &out.env);
     Ok(out)
 }

@@ -37,13 +37,7 @@ export function App() {
   return <AuthedApp theme={theme} changeTheme={changeTheme} />
 }
 
-function AuthedApp({
-  theme,
-  changeTheme,
-}: {
-  theme: Theme
-  changeTheme: (theme: Theme) => void
-}) {
+function AuthedApp({ theme, changeTheme }: { theme: Theme; changeTheme: (theme: Theme) => void }) {
   const backend = useContext(BackendContext)
   const { accounts, ready: accountsReady } = useModelAccounts()
   // An owner with no space gets the first run. The space it creates keeps it open until Finish.

@@ -92,7 +92,7 @@ export function useWorkspaceDnD({
     set(
       insert(
         rest,
-        { ...tab, preview: false, group: target?.group || '' },
+        { ...tab, group: target?.group || '' },
         rest.tabs.find((t) => t.id === target?.id),
         after,
       ),

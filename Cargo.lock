@@ -1568,7 +1568,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "polvo"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1584,6 +1584,7 @@ dependencies = [
  "http",
  "mime_guess",
  "notify",
+ "percent-encoding",
  "rand 0.9.5",
  "reqwest",
  "rusqlite",
@@ -2035,7 +2036,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-agent"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2068,7 +2069,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-archive"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "flate2",
  "globset",
@@ -2080,7 +2081,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-backend-docker"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "async-trait",
  "bollard",
@@ -2096,7 +2097,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-backend-libkrun"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "async-trait",
  "libloading",
@@ -2116,7 +2117,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-core"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2136,7 +2137,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-protocol"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "schemars",
  "serde",
@@ -2148,7 +2149,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-rootfs"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "chrono",
  "clap",
@@ -2164,7 +2165,7 @@ dependencies = [
 [[package]]
 name = "sandcrab-sdk"
 version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?rev=d616b4c06034d88e441772438627055faa7573aa#d616b4c06034d88e441772438627055faa7573aa"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2510,7 +2511,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

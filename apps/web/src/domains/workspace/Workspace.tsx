@@ -2,8 +2,9 @@ import { DotsThreeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { type Agent, type Doc, type Item, type Chat } from '../../shared/model'
 import './workspace.css'
-import { type Mode } from './tree'
+import { select, type Mode } from './tree'
 import { EmptyWorkspace } from './WorkspaceEmpty'
+import { WorkspaceScreens } from './WorkspaceScreens'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { useWorkspace } from './useWorkspace'
 import { Button } from '../../ui/Button'
@@ -13,17 +14,19 @@ export type WorkspaceRequest = { item: Item; mode: Mode; seq: number }
 export type WorkspaceProps = {
   chats: Chat[]
   compact: boolean
+  /** How many panes a phone stacks on one screen. */
+  perScreen: number
   agents: Agent[]
   docs: Doc[]
   request: WorkspaceRequest | null
   search: () => void
   browseFiles: () => void
+  tips: () => void
   leftEdge: ReactNode
   rightEdge: ReactNode
   renderItem: (
     item: Item,
     key: string,
-    header: (tools?: ReactNode) => ReactNode,
     previewPlan: (path: string) => void,
     threadCreated: (thread: string) => void,
   ) => ReactNode
@@ -32,6 +35,7 @@ export type WorkspaceProps = {
 
 export function Workspace(props: WorkspaceProps) {
   const w = useWorkspace(props)
+  const fab = props.compact && !w.active
   return (
     <div
       className="pw-workspace"
@@ -53,28 +57,37 @@ export function Workspace(props: WorkspaceProps) {
         >
           {w.tabs.map(w.tabView)}
         </div>
-        <Button
-          className="pw-add"
-          title="New tab"
-          aria-label="New tab"
-          aria-haspopup="menu"
-          onClick={w.picker}
-        >
-          <PlusIcon size={17} />
-        </Button>
+        {!fab && (
+          <Button
+            className="pw-add"
+            title="New tab"
+            aria-label="New tab"
+            aria-haspopup="menu"
+            onClick={w.picker}
+          >
+            <PlusIcon size={17} />
+          </Button>
+        )}
         <div className="pw-tools">
-          {w.active && (
-            <Button
-              title="Tab actions and groups"
-              aria-label="Tab actions and groups"
-              onClick={(e) => w.actions(e, w.active!)}
-            >
-              <DotsThreeIcon size={19} weight="bold" />
-            </Button>
-          )}
+          <Button
+            title="Tab actions and groups"
+            aria-label="Tab actions and groups"
+            aria-haspopup="menu"
+            onClick={w.more}
+          >
+            <DotsThreeIcon size={19} weight="bold" />
+          </Button>
           {props.rightEdge}
         </div>
       </div>
+      {props.compact && w.active && (
+        <WorkspaceScreens
+          tab={w.active}
+          perScreen={props.perScreen}
+          label={w.label}
+          show={(tab) => w.set((s) => select(s, tab))}
+        />
+      )}
       <div
         ref={w.stageRef}
         className="pw-stage"
@@ -83,7 +96,7 @@ export function Workspace(props: WorkspaceProps) {
         onDragOver={(e) => w.over(e)}
         onDrop={(e) => {
           const i = w.dragged(e)
-          if (!w.active && i) w.set(w.openItem(i, 'keep'))
+          if (!w.active && i) w.set(w.openItem(i, 'open'))
           w.hintAt(null)
         }}
       >
@@ -93,8 +106,13 @@ export function Workspace(props: WorkspaceProps) {
           <EmptyWorkspace
             agents={props.agents}
             browseFiles={props.browseFiles}
-            openChat={(id) => w.set(w.openItem({ kind: 'chat', id }, 'keep'))}
+            openChat={(id) => w.set(w.openItem({ kind: 'chat', id }, 'open'))}
           />
+        )}
+        {fab && (
+          <Button className="pw-fab" aria-label="New tab" aria-haspopup="menu" onClick={w.picker}>
+            <PlusIcon size={24} />
+          </Button>
         )}
       </div>
       <WorkspaceContextMenu menu={w.menu} popup={w.popup} show={w.show} />

@@ -1,26 +1,29 @@
-import { useEffect, useRef } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
-import { useThread, type SpaceInfo, type ThreadInfo } from '../../api'
+import { useEffect, useRef, useState } from 'react'
+import type { DragEvent, FormEvent, KeyboardEvent } from 'react'
+import { UploadSimpleIcon } from '@phosphor-icons/react'
+import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
+import { withAttachments } from './attachmentLinks'
+import { useAttachments } from './useAttachments'
 import './chat.css'
 
 export function ChatPane({
   agent,
   space,
   thread,
-  header,
   previewPlan,
 }: {
   agent: Agent
   space: SpaceInfo
   thread: ThreadInfo
-  header: (tools?: ReactNode) => ReactNode
   previewPlan: (path: string) => void
 }) {
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
     useThread(space.id, thread.id)
+  const { files, add, remove } = useAttachments(thread.id)
+  const [dropping, setDropping] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const previousCount = useRef(0)
@@ -36,9 +39,26 @@ export function ChatPane({
 
   async function onSubmit(event?: FormEvent) {
     event?.preventDefault()
-    if (isBusy || !state.draft.trim()) return
-    const ok = await send()
-    if (ok) input.current?.focus()
+    if (isBusy || (!state.draft.trim() && !files.length)) return
+    const ok = await send(async (text) => {
+      const attached = await Promise.all(files.map((file) => attachFile(space.id, thread.id, file)))
+      return withAttachments(text, attached)
+    })
+    if (!ok) return
+    remove(files)
+    input.current?.focus()
+  }
+
+  // Only files from outside: tabs, chats and files of the workspace have their own drag and drop.
+  function onDrag(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.type === 'dragleave' && event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    setDropping(event.type === 'dragenter' || event.type === 'dragover')
+    if (event.type !== 'drop') return
+    add(event.dataTransfer.files)
+    input.current?.focus()
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -48,27 +68,30 @@ export function ChatPane({
     }
   }
 
-  const statusLabel =
-    state.status === 'connected'
-      ? 'Live'
-      : state.status === 'reconnecting'
-        ? 'Reconnecting…'
-        : state.status === 'loading'
-          ? 'Connecting…'
-          : state.status === 'error'
-            ? 'Disconnected'
-            : 'Idle'
+  const lost =
+    state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null
 
   return (
-    <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
-      {header(
-        <span
-          className="pv-status"
-          data-status={state.status}
-        >
+    <section
+      className="pv-content"
+      data-status={state.status}
+      aria-label={`Chat with ${agent.name}`}
+      onDragEnter={onDrag}
+      onDragOver={onDrag}
+      onDragLeave={onDrag}
+      onDrop={onDrag}
+    >
+      {dropping && (
+        <div className="pv-drop-files">
+          <UploadSimpleIcon size={22} />
+          Drop files for {agent.name}
+        </div>
+      )}
+      {lost && (
+        <span className="pv-status" role="status">
           <span className="pv-dot" />
-          {statusLabel}
-        </span>,
+          {lost}
+        </span>
       )}
       <ChatPaneScroll
         agent={agent}
@@ -90,6 +113,10 @@ export function ChatPane({
         agentName={agent.name}
         draft={state.draft}
         setDraft={setDraft}
+        files={files}
+        addFiles={add}
+        removeFiles={remove}
+        isSending={isSending}
         error={state.error}
         clearError={clearError}
         activeRunId={activeRunId}

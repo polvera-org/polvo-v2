@@ -14,9 +14,7 @@
 }
 .settings nav {
   background: var(--bg);
-  width: 218px;
   padding: 16px 10px;
-  border-right: 1px solid var(--line);
 }
 .settings nav button,
 .agent-picks button,
@@ -103,7 +101,7 @@
     flex-direction: column;
   }
   .settings nav {
-    display: flex;
+    flex-direction: row;
     width: auto;
     padding: 6px;
     overflow: auto;
@@ -430,6 +428,14 @@ button.pref-row:hover {
 }
 :root[data-theme='light'] .provider-logo {
   background: #000;
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.skill-row + .skill-row {
+  border-top: 1px solid var(--line);
 }
 .skill-search {
   margin: 22px 0 10px;

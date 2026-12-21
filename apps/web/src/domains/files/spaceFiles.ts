@@ -1,5 +1,6 @@
 import {
   createSpaceFile,
+  deleteSpaceFile,
   listSpaceFiles,
   readSpaceFile,
   saveSpaceFile,
@@ -59,6 +60,12 @@ export async function createSpaceDoc(spaceId: string, uiPath: string, text: stri
   if (!ref) throw new Error('Choose a path under wiki, skills, agents, or projects.')
   const saved = await createSpaceFile(spaceId, ref.root, ref.path, text)
   return { path: uiPath, text, revision: saved.revision, loaded: true }
+}
+
+export async function deleteSpaceDoc(spaceId: string, uiPath: string): Promise<void> {
+  const ref = uiPathToApi(uiPath)
+  if (!ref) throw new Error('Unsupported file path')
+  await deleteSpaceFile(spaceId, ref.root, ref.path)
 }
 
 /** Lists the files, and reads again the open ones and the skills. `previous` gives the known files. */

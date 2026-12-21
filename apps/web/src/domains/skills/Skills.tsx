@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import type { Agent, Doc, Open } from '../../shared/model'
+import { DeleteSkill } from './DeleteSkill'
 import { SkillEditor } from './SkillEditor'
 import type { Skill } from './skill'
 import { importSkillFiles } from './skillsImportFiles'
@@ -13,12 +14,14 @@ export function Skills({
   agents,
   skills,
   saveSkill,
+  deleteSkill,
   open,
   files,
 }: {
   agents: Agent[]
   skills: Skill[]
   saveSkill: (skill: Skill, assigned: string[]) => void
+  deleteSkill: (skill: Skill) => Promise<void>
   files: Doc[]
   open: Open
 }) {
@@ -28,6 +31,7 @@ export function Skills({
   const input = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null)
   const [importing, showImport] = useState(false)
+  const [deleting, setDeleting] = useState<Skill | null>(null)
   const available = skills.filter((s) =>
     `${s.name} ${s.description}`.toLowerCase().includes(query.toLowerCase()),
   )
@@ -93,8 +97,17 @@ export function Skills({
         agents={agents}
         open={open}
         onSelect={set}
+        onDelete={setDeleting}
         emptyMessage={query ? 'No matching skills.' : 'Create a skill or import a SKILL.md file.'}
       />
+      {deleting && (
+        <DeleteSkill
+          skill={deleting}
+          assigned={agents.filter((a) => a.skills?.includes(deleting.id)).length}
+          deleteSkill={deleteSkill}
+          close={() => setDeleting(null)}
+        />
+      )}
       {skill !== undefined && (
         <SkillEditor
           initial={skill ?? undefined}

@@ -9,17 +9,19 @@ use anyhow::{Context, Result};
 use sandcrab_sdk::{HostMount, MountMode, MountPolicy, MountRoot};
 use tracing::warn;
 
-use crate::sandbox::{IMAGE_PATH, SandboxEnvironment};
-use crate::types::{ServiceCredentialSecret, SpaceId, variable_name};
+use crate::chat_folders::{self, GUEST_ATTACHMENTS};
+use crate::sandbox::{IMAGE_PATH, MountEntry, SandboxEnvironment};
+use crate::types::{ServiceCredentialSecret, SpaceId, ThreadId, variable_name};
 use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
 pub(super) const GUEST_HOME: &str = "/home/sandcrab";
 /// The folders that Polvo mounts in a sandbox besides the projects.
-const GUEST_FOLDERS: [&str; 6] = [
+const GUEST_FOLDERS: [&str; 7] = [
     GUEST_HOME,
     GUEST_TOOLS,
     "/workspace/wiki",
     "/workspace/self",
+    GUEST_ATTACHMENTS,
     "/opt/polvo",
     "/auth",
 ];
@@ -63,6 +65,23 @@ impl TurnEnvironment {
             sandbox: env,
             git_host: None,
             credentials: Vec::new(),
+        }
+    }
+
+    /// The `/tmp` of the chat and its attached files. Call it after the projects are mounted: a
+    /// project can be in `/tmp`, and then `/tmp` is new in every turn.
+    pub fn add_chat_folders(&mut self, data_dir: &Path, thread_id: &ThreadId) {
+        let has_project = |m: &MountEntry| m.guest_path.starts_with("/tmp");
+        if !self.sandbox.mounts.iter().any(has_project) {
+            match chat_folders::create_tmp(data_dir, thread_id) {
+                Ok(tmp) => self.sandbox.mount(tmp, "/tmp", MountMode::ReadWrite),
+                Err(err) => warn!(%thread_id, error = %err, "the chat does not keep its /tmp"),
+            }
+        }
+        let attachments = chat_folders::attachments(data_dir, thread_id);
+        if attachments.is_dir() {
+            self.sandbox
+                .mount(attachments, GUEST_ATTACHMENTS, MountMode::ReadOnly);
         }
     }
 

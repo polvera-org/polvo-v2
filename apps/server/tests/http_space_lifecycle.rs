@@ -254,3 +254,37 @@ async fn the_owner_turns_the_network_of_a_space_off() {
         .await;
     assert_eq!(detail["network"], false);
 }
+
+#[tokio::test]
+async fn removing_a_project_takes_it_out_of_the_space_and_leaves_its_folder_alone() {
+    let fx = Fixture::new(0);
+    let space = format!("/api/v1/spaces/{}", fx.space_id);
+    let folder = fx.tmp.path().join("notes");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("keep.md"), "mine").unwrap();
+    let attach = serde_json::json!({ "local_path": folder, "alias": "notes" });
+    let (status, body) = fx
+        .http("POST", &format!("{space}/projects"), Some(attach))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let described = fx.space_dir.join("projects/notes.yaml");
+
+    // An ID is never a path.
+    let odd = format!("{space}/projects/..%2Fprojects%2Fnotes");
+    fx.http("DELETE", &odd, None).await;
+    assert!(described.is_file());
+
+    let (status, body) = fx
+        .http("DELETE", &format!("{space}/projects/notes"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, detail) = fx.http("GET", &space, None).await;
+    assert_eq!(detail["projects"], serde_json::json!([]));
+    assert!(!described.exists());
+    assert_eq!(
+        std::fs::read_to_string(folder.join("keep.md")).unwrap(),
+        "mine"
+    );
+    let (_, history) = fx.http("GET", &format!("{space}/history"), None).await;
+    assert!(history.to_string().contains("Remove project notes"));
+}

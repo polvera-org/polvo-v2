@@ -1,0 +1,149 @@
+.side-page,
+.side-page-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.side-page-main {
+  background: var(--surface);
+}
+.side-page-main > section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.side-list .pv-error {
+  margin: 3px 0 8px;
+}
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 8px;
+  font-size: 14px;
+}
+.detail-title strong,
+.detail-title small {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.detail-title small {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.page-empty {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.page-empty > svg {
+  font-size: 28px;
+}
+.page-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.page-note {
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .side.side-list {
+    width: auto;
+    flex: 1;
+  }
+  /* The last row can scroll clear of the round button. */
+  .side-list .side-scroll:has(+ .fab-spot) {
+    padding-bottom: 88px;
+  }
+}
+/* Takes no height, so the button floats over the end of the list and above a foot. */
+.fab-spot {
+  position: relative;
+  flex: none;
+}
+.fab-spot:last-child {
+  margin-bottom: env(safe-area-inset-bottom);
+}
+.fab {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 24px;
+  box-shadow: 0 4px 16px #0004;
+}
+
+/* The empty state of a page: a drawing, a warm title, one sentence, the first thing to make. */
+.page-empty p {
+  margin: 0;
+  max-width: 40ch;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.page-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.page-empty > .empty-art {
+  width: min(300px, 80%);
+  height: auto;
+  margin-bottom: 6px;
+}
+.empty-art + strong {
+  font-size: 18px;
+  font-weight: 640;
+}
+.empty-art + strong + p {
+  font-size: 14px;
+}
+.empty-art .ea-ground {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.empty-art .ea-paper {
+  fill: var(--surface);
+  stroke: var(--polvo-border-strong);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.empty-art .ea-rule {
+  fill: var(--line);
+}
+.empty-art .ea-ink-rule {
+  fill: var(--polvo-char-ink);
+  opacity: 0.55;
+}
+.empty-art .ea-link {
+  fill: none;
+  stroke: var(--polvo-border-strong);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.empty-art .ea-lagoon {
+  fill: var(--polvo-char-sil-lagoon);
+}

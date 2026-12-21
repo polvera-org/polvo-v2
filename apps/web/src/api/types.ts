@@ -170,6 +170,14 @@ export interface CancelCommand {
 }
 
 
+/** A file that the agent of a chat can read. */
+export interface Attachment {
+  v: number
+  name: string
+  /** Where the agent finds it. */
+  path: string
+}
+
 export interface SendAck {
   v: number
   space_id: string

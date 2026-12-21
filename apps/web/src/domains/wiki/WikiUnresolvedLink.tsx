@@ -13,14 +13,12 @@ export function WikiUnresolvedLink({
   docs,
   createFile,
   open,
-  onCreated,
 }: {
   link: WikiLinkItem
   docPath: string
   docs?: Doc[]
   createFile?: (path: string, text?: string) => Promise<unknown>
   open: Open
-  onCreated: () => void
 }) {
   const uiPath = wikiUiPathFromLinkTarget(link.raw_target, docPath)
   const creatable = createFile && uiPath && isCreatableUnresolvedStatus(link.status)
@@ -42,7 +40,6 @@ export function WikiUnresolvedLink({
                 await createFile(uiPath, wikiStarterMarkdown(uiPath, link.display_text))
               }
               open({ kind: 'file', id: uiPath }, e.shiftKey)
-              onCreated()
             } catch {
               // Keep the unresolved marker if create fails.
             }

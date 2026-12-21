@@ -1,0 +1,144 @@
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { shots, signIn, startPolvo, type Polvo } from './polvo'
+
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const goTo = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click()
+const row = (page: Page, name: string) =>
+  page.locator('.agent-picks').getByRole('button').filter({ hasText: name })
+const manage = async (page: Page) => {
+  await goTo(page, 'Workspace')
+  await page.getByRole('button', { name: 'Manage agents' }).click()
+}
+
+test.describe.serial('Managing agents', () => {
+  let polvo: Polvo
+  let page: Page
+
+  test.beforeAll(async ({ browser }) => {
+    polvo = await startPolvo(4233, 40)
+    page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage()
+    await signIn(page, polvo)
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' },
+    })
+    expect(created.ok()).toBe(true)
+    const space = (await created.json()).id
+    for (const [name, role] of [
+      ['Ayan', 'Engineer'],
+      ['Nuva', 'Strategist'],
+      ['Pixel', 'Designer'],
+    ]) {
+      const agent = await page.request.post(`${polvo.url}/api/v1/spaces/${space}/agents`, {
+        headers: { Origin: polvo.url },
+        data: { name, role, color: '#8058ef', soul: `You are ${name}.` },
+      })
+      expect(agent.ok()).toBe(true)
+    }
+    await page.reload()
+    await expect(page.getByRole('region', { name: 'Chat with Polvo' })).toBeVisible({ timeout: 10_000 })
+    await manage(page)
+  })
+
+  test.afterAll(async () => {
+    await page?.context().close()
+    await polvo?.stop()
+  })
+
+  test('the button under the agents opens their settings, on the main agent', async () => {
+    await expect(nav(page).getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()
+    await expect(row(page, 'Polvo')).toHaveAttribute('aria-description', 'Main agent')
+    await expect(row(page, 'Polvo')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Polvo')
+    await expect(page.getByRole('button', { name: 'Set as main' })).toHaveCount(0)
+    await shots(page, 'manage-agents')
+  })
+
+  test('a rename shows in the list', async () => {
+    await row(page, 'Ayan').click()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ayan')
+    await page.getByLabel('Name', { exact: true }).fill('Ayan Prime')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(row(page, 'Ayan Prime')).toBeVisible()
+  })
+
+  test('unsaved edits are still there after another agent and another page, and Cancel drops them', async () => {
+    const role = page.getByLabel('Role', { exact: true })
+    const before = await role.inputValue()
+    await role.fill('Half written')
+    await row(page, 'Nuva').click()
+    await expect(role).toHaveValue('Strategist')
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+    await goTo(page, 'Wiki')
+    await manage(page)
+    await row(page, 'Ayan Prime').click()
+    await expect(role).toHaveValue('Half written')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(role).toHaveValue(before)
+    await row(page, 'Nuva').click()
+    await row(page, 'Ayan Prime').click()
+    await expect(role).toHaveValue(before)
+  })
+
+  test('Set as main moves the crown', async () => {
+    for (const [name, other] of [
+      ['Ayan Prime', 'Polvo'],
+      ['Polvo', 'Ayan Prime'],
+    ]) {
+      await row(page, name).click()
+      await page.getByRole('button', { name: 'Set as main' }).click()
+      await expect(row(page, name)).toHaveAttribute('aria-description', 'Main agent')
+      await expect(row(page, other)).not.toHaveAttribute('aria-description', 'Main agent')
+      await expect(page.getByRole('button', { name: 'Set as main' })).toHaveCount(0)
+    }
+  })
+
+  test('Add agent creates it and lands on it', async () => {
+    await page.getByRole('button', { name: 'Add agent' }).click()
+    await expect(page.getByText('You can customize this agent right after.')).toBeVisible()
+    await page.getByRole('dialog').getByLabel('New agent').fill('Scout')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await expect(row(page, 'Scout')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Scout')
+  })
+
+  test('a change that fails says so, and the agent stays', async () => {
+    await page.route('**/api/v1/**/agents/**', (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 500, body: '{}' }) : route.fallback(),
+    )
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete agent' }).click()
+    await expect(page.locator('.app-failure')).toBeVisible()
+    await expect(row(page, 'Scout')).toBeVisible()
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(page.locator('.app-failure')).toHaveCount(0)
+    await page.unroute('**/api/v1/**/agents/**')
+  })
+
+  test('Delete agent removes it and selects the main agent', async () => {
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete Scout?' })
+      .getByRole('button', { name: 'Delete agent' })
+      .click()
+    await expect(row(page, 'Scout')).toHaveCount(0)
+    await expect(row(page, 'Polvo')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Polvo')
+  })
+
+  test('on a phone the menu leads there too', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('button', { name: 'Manage agents' }).click()
+    await expect(nav(page)).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+    ).toBe(false)
+    await shots(page, 'manage-agents-phone')
+  })
+})

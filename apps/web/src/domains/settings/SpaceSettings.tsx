@@ -67,8 +67,8 @@ export function SpaceSettings({
       <SpaceWikiSearch />
       <h3>Version history</h3>
       <p>
-        Automatic checkpoints keep this space’s files together. Open History in the Files sidebar to see recent
-        commits.
+        Automatic checkpoints keep this space’s files together. Open History on the Wiki page to see
+        recent commits.
       </p>
       <h3>Git integration</h3>
       <SpaceGit spaceId={spaceId} openAccount={openGitAccount} />

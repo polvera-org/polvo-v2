@@ -1,10 +1,17 @@
-import { useContext, useMemo, useState } from 'react'
-import { CubeIcon, CrownSimpleIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon } from '@phosphor-icons/react'
-import { SpacePrefix, type Agent, type Doc, type Membership, type Open, type SaveFile } from '../../shared/model'
+import { useState } from 'react'
+import {
+  CubeIcon,
+  CrownSimpleIcon,
+  UsersIcon,
+  SparkleIcon,
+  KeyIcon,
+  SunIcon,
+  LockIcon,
+} from '@phosphor-icons/react'
+import type { Agent, Doc, Membership, Open } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
-import { saveSkillFiles } from '../skills/saveSkillFiles'
-import { listSkills, type Skill } from '../skills/skill'
+import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
@@ -13,16 +20,22 @@ import { AppearanceSettings } from './AppearanceSettings'
 import { SpaceSettings } from './SpaceSettings'
 import './settings.css'
 import { Button } from '../../ui/Button'
+import { Sidebar } from '../../ui/Sidebar'
 
-export const sections = ['Space', 'Agents', 'Skills', 'Credentials', 'Appearance', 'Account'] as const
-export type Section = (typeof sections)[number]
+const sections = [
+  ['Space', CubeIcon],
+  ['Agents', UsersIcon],
+  ['Skills', SparkleIcon],
+  ['Credentials', KeyIcon],
+  ['Appearance', SunIcon],
+  ['Account', LockIcon],
+] as const
+export type Section = (typeof sections)[number][0]
 export type Theme = 'light' | 'dark' | 'system'
-
-const icons = [CubeIcon, UsersIcon, SparkleIcon, KeyIcon, SunIcon, LockIcon]
 
 export type SettingsProps = {
   agents: Agent[]
-  update: (agent: Agent, access?: string[]) => Promise<void>
+  update: (agent: Agent, access?: string[]) => void
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void
@@ -37,46 +50,32 @@ export type SettingsProps = {
   select: (id: string) => void
   current: string
   files: Doc[]
-  save: SaveFile
-  createFile: (path: string, text?: string) => Promise<unknown>
+  skills: Skill[]
+  saveSkill: (skill: Skill, assigned?: string[]) => void
+  deleteSkill: (skill: Skill) => Promise<void>
   open: Open
   setDefaultModel: (selection: Selection) => void
 }
 
 export function Settings(props: SettingsProps) {
-  const { agents, update, section, choose, current, files, open } = props
-  const space = useContext(SpacePrefix)
+  const { agents, update, section, choose, current, files, open, skills, saveSkill } = props
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
-  const skills = useMemo(() => listSkills(files), [files])
   const [gitOpen, setGitOpen] = useState(false)
-  const saveSkill = (skill: Skill, agentIds?: string[]) => {
-    void saveSkillFiles(skill, { ...props, space })
-    if (!agentIds) return
-    for (const a of agents) {
-      const before = a.skills ?? []
-      const assigned = agentIds.includes(a.id)
-      if (assigned !== before.includes(skill.id))
-        void update({ ...a, skills: assigned ? [...before, skill.id] : before.filter((id) => id !== skill.id) })
-    }
-  }
   return (
     <div className="settings">
-      <nav aria-label="Settings sections">
-        {sections.map((s, i) => {
-          const Icon = icons[i]
-          return (
-            <Button
-              key={s}
-              className={section === s ? 'chosen' : ''}
-              aria-current={section === s ? 'page' : undefined}
-              onClick={() => choose(s)}
-            >
-              <Icon size={19} />
-              {s}
-            </Button>
-          )
-        })}
-      </nav>
+      <Sidebar as="nav" name="settings" width={218} min={150} max={320} aria-label="Settings sections">
+        {sections.map(([s, Icon]) => (
+          <Button
+            key={s}
+            className={section === s ? 'chosen' : ''}
+            aria-current={section === s ? 'page' : undefined}
+            onClick={() => choose(s)}
+          >
+            <Icon size={19} />
+            {s}
+          </Button>
+        ))}
+      </Sidebar>
       <div className="prefs-scroll" key={section}>
         <div className="prefs">
           <div className="pref-heading settings-title">
@@ -126,7 +125,14 @@ export function Settings(props: SettingsProps) {
             </>
           )}
           {section === 'Skills' && (
-            <Skills agents={agents} skills={skills} files={files} saveSkill={saveSkill} open={open} />
+            <Skills
+              agents={agents}
+              skills={skills}
+              files={files}
+              saveSkill={saveSkill}
+              deleteSkill={props.deleteSkill}
+              open={open}
+            />
           )}
           {section === 'Credentials' && (
             <CredentialsPanel spaceId={current} agents={agents} gitOpen={gitOpen} setGitOpen={setGitOpen} />

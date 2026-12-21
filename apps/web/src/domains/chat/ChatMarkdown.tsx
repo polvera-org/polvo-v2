@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { CodeBlock } from './CodeBlock'
 import './chatMarkdown.css'
 
 const remarkPlugins = [remarkGfm]
@@ -21,7 +22,7 @@ function ChatTable({ children }: { children?: ReactNode }) {
   )
 }
 
-const components = { a: ChatLink, table: ChatTable }
+const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
 
 export function ChatMarkdown({ text }: { text: string }) {
   if (!text) return null

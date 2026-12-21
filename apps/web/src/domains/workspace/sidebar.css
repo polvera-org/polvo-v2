@@ -2,7 +2,6 @@
   background: var(--hover);
   color: var(--text);
 }
-.side-head,
 .side-foot,
 .side-foot button,
 .tree-row,
@@ -14,34 +13,12 @@
   align-items: center;
 }
 .side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   background: var(--bg);
-  flex: none;
   font-size: 13px;
 }
-.roster {
-  width: min(var(--left), 26vw);
-}
-.explorer {
-  width: min(var(--right), 26vw);
-}
-.side-head {
+.explorer > .bar {
+  padding-left: 17px;
   font-size: 14px;
-  height: 44px;
-  flex: none;
-  gap: 3px;
-  padding: 0 10px 0 17px;
-}
-.count {
-  margin-left: 4px;
-  font-size: 11px;
-  color: var(--muted);
-  padding: 1px 5px;
-  background: var(--soft);
-  border-radius: 6px;
 }
 .side-scroll {
   padding: 5px 9px;
@@ -62,31 +39,13 @@
   font-size: 12px;
 }
 .side-foot button {
+  height: 100%;
   gap: 5px;
   color: var(--text);
   font-weight: 520;
 }
 .side-foot button:hover {
   color: var(--accent);
-}
-.side-grip {
-  position: relative;
-  flex: none;
-  width: 1px;
-  background: var(--line);
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 3;
-}
-.side-grip:before {
-  content: '';
-  position: absolute;
-  inset: 0 -3px;
-}
-.side-grip:hover,
-.side-grip:active {
-  background: var(--sky);
-  box-shadow: 0 0 0 1px var(--sky);
 }
 .agent-row {
   border-radius: 10px;
@@ -396,7 +355,7 @@
   gap: 7px;
 }
 @media (max-width: 1020px) {
-  .explorer {
+  .side.explorer {
     position: absolute;
     right: 0;
     top: 0;
@@ -404,27 +363,13 @@
     width: 260px;
     z-index: 6;
     box-shadow: -8px 0 22px #0001;
-    border-left: 1px solid var(--line);
   }
-  .side-grip.right {
+  .explorer > .sidebar-edge {
     display: none;
-  }
-  .roster {
-    width: 204px;
   }
 }
 @media (max-width: 760px) {
-  .roster {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 6;
-    width: min(255px, 85%);
-    box-shadow: 8px 0 22px #0001;
-    border-right: 1px solid var(--line);
-  }
-  .side-grip {
-    display: none;
+  .side.roster {
+    width: min(276px, 92vw - var(--dock-w));
   }
 }

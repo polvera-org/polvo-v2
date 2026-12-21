@@ -155,3 +155,40 @@ fn wiki_rename_rewrites_references_and_moves_the_note() {
     assert!(a.contains("[[b-renamed|Note B]]"));
     assert!(a.contains("(b-renamed.md)"));
 }
+
+#[test]
+fn markdown_link_addresses_are_read_as_paths() {
+    let source = parse_markdown_note(
+        "a.md",
+        "[1](My%20Note.md) [2](<My Note.md>) [3](b.md \"Title\") [4](/wiki/b.md#Top%20part) \
+         [5](product/) [6](tel:123) [7](mailto:a@b.c) [8](https://x.y)",
+    );
+    let notes = [
+        source,
+        parse_markdown_note("My Note.md", "x"),
+        parse_markdown_note("b.md", "x"),
+    ];
+    let found: Vec<_> = resolve_links(&notes)
+        .into_iter()
+        .map(|link| link.resolved_path.unwrap_or_default())
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "wiki/My Note.md",
+            "wiki/My Note.md",
+            "wiki/b.md",
+            "wiki/b.md"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_in_a_circle_does_not_stop_the_wiki() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.md"), "# A").unwrap();
+    std::os::unix::fs::symlink(".", dir.path().join("loop")).unwrap();
+    let map = compact_wiki_map(dir.path(), 10).unwrap();
+    assert_eq!(map.matches("wiki/a.md").count(), 1, "{map}");
+}

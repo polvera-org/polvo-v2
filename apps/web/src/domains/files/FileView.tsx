@@ -1,18 +1,20 @@
-import { useContext, useEffect } from 'react'
+import { useCallback, useContext, useEffect, useMemo } from 'react'
+import { getWikiLinks, useSpaceData } from '../../api'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { BackendContext } from '../backend/BackendProvider'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from '../../app/Content'
 import { useFileViewState } from './useFileViewState'
-import { FileViewHeaderTools } from './FileViewHeaderTools'
+import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { Textarea } from '../../ui/Input'
+
+const changes = ['files.changed']
 
 export function FileView({
   doc,
   save,
-  header,
   agents,
   docs,
   open,
@@ -20,11 +22,21 @@ export function FileView({
   createFile,
 }: Omit<ContentProps, 'item' | 'paneKey' | 'previewPlan'> & { doc: Doc }) {
   const backend = useContext(BackendContext)
-  const liveSpaceId = backend.status === 'authed' ? backend.space?.id ?? null : null
+  const liveSpaceId = backend.status === 'authed' ? (backend.space?.id ?? null) : null
   const view = useFileViewState(doc, save)
   useEffect(() => {
     if (liveSpaceId && doc.loaded === false) void loadFile(doc.path)
   }, [doc.loaded, doc.path, liveSpaceId, loadFile])
+  const isNote = doc.path.startsWith('wiki/')
+  const loadLinks = useCallback(
+    (spaceId: string) => getWikiLinks(spaceId, doc.path.slice('wiki/'.length)),
+    [doc.path],
+  )
+  const [links] = useSpaceData(isNote ? liveSpaceId : null, changes, loadLinks)
+  const noteLinks = useMemo(
+    () => (isNote ? { path: doc.path, list: links && [...links.outgoing, ...links.unresolved] } : undefined),
+    [isNote, doc.path, links],
+  )
   return (
     <section
       className="pv-content"
@@ -36,8 +48,9 @@ export function FileView({
         }
       }}
     >
-      {header(
-        <FileViewHeaderTools
+      <div className="pv-file-bar">
+        <span title={doc.path}>{doc.path}</span>
+        <FileViewTools
           dirty={view.dirty}
           canSave={view.dirty && !view.conflict}
           editing={view.editing}
@@ -46,8 +59,8 @@ export function FileView({
           setEditing={view.setEditing}
           cancelEdit={view.discard}
           saveFile={() => void view.saveFile()}
-        />,
-      )}
+        />
+      </div>
       {view.conflict && (
         <FileConflictBanner
           deleted={!doc.revision}
@@ -83,17 +96,18 @@ export function FileView({
             {!view.text.trim() ? (
               <p className="pv-content-md-empty">This file is empty. Choose Edit to start writing.</p>
             ) : view.mode === 'preview' && /\.(?:md|markdown|plan)$/i.test(doc.path) ? (
-              <MarkdownDocument doc={doc} agents={agents} docs={docs} open={open} />
+              <MarkdownDocument doc={doc} agents={agents} docs={docs} open={open} links={noteLinks} />
             ) : (
               <pre>
                 <code>{view.text}</code>
               </pre>
             )}
           </article>
-          {liveSpaceId && doc.path.startsWith('wiki/') && (
+          {liveSpaceId && isNote && (
             <WikiNotePanels
               spaceId={liveSpaceId}
               docPath={doc.path}
+              links={links}
               open={open}
               docs={docs}
               createFile={createFile}

@@ -7,8 +7,8 @@ use chrono::Utc;
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, SpaceId, WikiIndexSummary, WikiLinksResponse, WikiSearchBackend, WikiSearchHit,
-    WikiSearchResponse, WikiSearchState,
+    API_VERSION, SpaceId, WikiGraphNote, WikiGraphResponse, WikiIndexSummary, WikiLinksResponse,
+    WikiSearchBackend, WikiSearchHit, WikiSearchResponse, WikiSearchState,
 };
 use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
 use crate::wiki::qmd::Qmd;
@@ -286,6 +286,24 @@ impl WikiIndexManager {
             related,
         })
     }
+
+    /// Every note of a wiki and every link between them.
+    pub fn graph(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<WikiGraphResponse> {
+        let notes = collect_wiki_notes(wiki_dir)?;
+        let links = resolve_links(&notes);
+        Ok(WikiGraphResponse {
+            v: API_VERSION,
+            space_id: space_id.clone(),
+            notes: notes
+                .into_iter()
+                .map(|note| WikiGraphNote {
+                    path: format!("wiki/{}", note.path),
+                    title: note.title,
+                })
+                .collect(),
+            links,
+        })
+    }
 }
 
 pub fn collect_wiki_notes(wiki_dir: &Path) -> Result<Vec<ParsedNote>> {
@@ -312,26 +330,24 @@ fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<ParsedNote>) -> Result
         if name.starts_with('.') {
             continue;
         }
-        let Ok(canon) = std::fs::canonicalize(&path) else {
+        // A link inside the wiki leads to notes that are found anyway, and could lead in a circle.
+        let Ok(kind) = std::fs::symlink_metadata(&path) else {
             continue;
         };
-        if !canon.starts_with(canon_base) {
-            continue;
-        }
-        if canon.is_dir() {
-            walk_wiki(canon_base, &canon, out)?;
-        } else if canon.is_file()
+        if kind.is_dir() {
+            walk_wiki(canon_base, &path, out)?;
+        } else if kind.is_file()
             && matches!(
-                canon.extension().and_then(|e| e.to_str()),
+                path.extension().and_then(|e| e.to_str()),
                 Some("md" | "markdown")
             )
         {
-            let rel = canon
+            let rel = path
                 .strip_prefix(canon_base)
-                .unwrap_or(&canon)
+                .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if let Ok(text) = std::fs::read_to_string(&canon) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
                 out.push(parse_markdown_note(&rel, &text));
             }
         }
@@ -410,4 +426,52 @@ fn extract_best_snippet(body: &str, query: &str) -> (Option<String>, String) {
         snippet
     };
     (best_heading, snippet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graph_has_every_note_and_every_link_with_its_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let wiki = dir.path().join("wiki");
+        std::fs::create_dir_all(wiki.join("product")).unwrap();
+        std::fs::write(
+            wiki.join("index.md"),
+            "# Home\n\nSee [[vision]] and [[pricing]].\n",
+        )
+        .unwrap();
+        std::fs::write(wiki.join("product/vision.md"), "# Vision\n").unwrap();
+        std::fs::write(wiki.join("loose.md"), "No title and no links.\n").unwrap();
+
+        let manager = WikiIndexManager::new(dir.path().join("data"));
+        let graph = manager.graph(&SpaceId::from("s1"), &wiki).unwrap();
+
+        let notes: Vec<_> = graph
+            .notes
+            .iter()
+            .map(|note| (note.path.as_str(), note.title.as_str()))
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                ("wiki/index.md", "Home"),
+                ("wiki/loose.md", "loose"),
+                ("wiki/product/vision.md", "Vision"),
+            ]
+        );
+        let links: Vec<_> = graph
+            .links
+            .iter()
+            .map(|link| (link.status.as_str(), link.resolved_path.as_deref()))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("resolved", Some("wiki/product/vision.md")),
+                ("unresolved", None),
+            ]
+        );
+    }
 }

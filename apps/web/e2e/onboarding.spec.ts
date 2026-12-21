@@ -62,7 +62,7 @@ test.describe('first run', () => {
 
     // The empty chat offers a first message; the model picker, the composer and the context line say no model is connected.
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
-    await expect(chat.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
     await expect(chat.getByRole('button', { name: 'No model connected' })).toBeVisible()
     await expect(chat.getByRole('button', { name: 'Connect a model' })).toBeVisible()
     await expect(chat.getByTestId('context-summary')).toContainText('Context for Polvo: no model')
@@ -175,7 +175,7 @@ test.describe('first run', () => {
 
     // The app: the renamed agent, a model in the picker, and a first message about the project.
     const chat = page.getByRole('region', { name: 'Chat with Octo' })
-    await expect(chat.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
     await expect(chat.getByRole('button', { name: 'No model connected' })).toHaveCount(0)
     await expect(chat.getByTestId('context-summary')).toContainText('projects app')
     await expect(chat.locator('.pv-suggestion')).toContainText('Read the app project')

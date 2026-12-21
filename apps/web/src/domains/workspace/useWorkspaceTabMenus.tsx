@@ -1,17 +1,33 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import type { Item } from '../../shared/model'
-import { type Tab, type Choice, type Layout, sameItem, leaves, select, insert, open } from './tree'
+import {
+  type Tab,
+  type Choice,
+  type Layout,
+  focused,
+  insert,
+  join,
+  leaf,
+  leaves,
+  maxPanes,
+  open,
+  sameItem,
+  select,
+  split,
+} from './tree'
 
 export function useWorkspaceTabMenus({
   items,
   state,
   set,
+  active,
   tabs,
   folded,
   groups,
   recent,
   search,
+  tips,
   show,
   icon,
   label,
@@ -20,11 +36,13 @@ export function useWorkspaceTabMenus({
   items: Item[]
   state: Layout
   set: (value: Layout | ((prev: Layout) => Layout)) => void
+  active: Tab | undefined
   tabs: Tab[]
   folded: string[]
   groups: string[]
   recent: Item[]
   search: () => void
+  tips: () => void
   show: (value: {
     x: number
     y: number
@@ -60,7 +78,7 @@ export function useWorkspaceTabMenus({
     choices.push([
       <>
         <MagnifyingGlassIcon size={17} />
-        <span className="pw-search-link">Search agents or files</span>
+        <span className="pw-search-link">Find anything</span>
       </>,
       search,
     ])
@@ -74,7 +92,7 @@ export function useWorkspaceTabMenus({
     set(
       insert(
         { ...state, tabs: rest },
-        { ...t, preview: false, group },
+        { ...t, group },
         group ? rest.filter((x) => x.group === group).pop() : undefined,
         true,
       ),
@@ -90,17 +108,47 @@ export function useWorkspaceTabMenus({
     })
   }
 
-  function actions(e: ReactMouseEvent<HTMLElement>, t: Tab) {
-    present(e, [
+  function splitTab(t: Tab, edge: 'right' | 'bottom') {
+    change(t, (s, tab) => {
+      const pane = focused(tab)
+      return split(s, tab, pane, leaf(pane.item, pane.item.kind === 'chat'), edge)
+    })
+  }
+
+  /** The tab as it is on click: a new chat may have got its thread while the menu was open. */
+  function change(t: Tab, edit: (s: Layout, tab: Tab) => Layout) {
+    set((s) => {
+      const tab = s.tabs.find((x) => x.id === t.id)
+      return tab ? edit(s, tab) : s
+    })
+  }
+
+  function choices(t: Tab): Choice[] {
+    const panes = leaves(t.root).length
+    const previous = tabs[tabs.indexOf(t) - 1]
+    return [
+      ...(panes < maxPanes
+        ? ([
+            ['Split right', () => splitTab(t, 'right')],
+            ['Split down', () => splitTab(t, 'bottom')],
+          ] as Choice[])
+        : []),
+      ...(previous && panes + leaves(previous.root).length <= maxPanes
+        ? [['Join with previous tab', () => change(t, join)] as Choice]
+        : []),
       ['a' in t.root ? 'Rename pane group' : 'Rename tab', () => renameTab(t)],
       ['New group…', () => groupTab(t)],
       ...groups.filter((g) => g !== t.group).map((g): Choice => [`Move to ${g}`, () => groupTab(t, g)]),
       ...(t.group ? [['Remove from group', () => groupTab(t, '')] as Choice] : []),
       ['Close other tabs', () => set(select({ ...state, tabs: [t] }, t))],
-    ])
+    ]
   }
 
-  return { present, picker, groupTab, rename, actions }
+  const actions = (e: ReactMouseEvent<HTMLElement>, t: Tab) => present(e, choices(t))
+  const more = (e: ReactMouseEvent<HTMLElement>) =>
+    present(e, [...(active ? choices(active) : []), ['Workspace tips', tips]])
+
+  return { present, picker, rename, actions, more }
 }
 
 export function makeTabName(label: (i: Item) => string, t: Tab) {
@@ -116,5 +164,5 @@ export function renameWorkspaceTab(
   t: Tab,
 ) {
   const title = window.prompt('a' in t.root ? 'Group name' : 'Tab name', makeTabName(label, t))?.trim()
-  if (title !== undefined) set(select(state, { ...t, title, preview: false }))
+  if (title !== undefined) set(select(state, { ...t, title }))
 }

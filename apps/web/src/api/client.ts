@@ -6,6 +6,7 @@ import {
 } from './errors'
 import {
   API_VERSION,
+  type Attachment,
   type AuthStatus,
   type AgentDetail,
   type BackendProbeResult,
@@ -149,6 +150,15 @@ export async function getThreadSnapshot(
   )
 }
 
+export async function attachFile(spaceId: string, threadId: string, file: File): Promise<Attachment> {
+  const thread = `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`
+  return requestJson<Attachment>(`${thread}/attachments?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  })
+}
+
 export async function sendMessage(
   spaceId: string,
   threadId: string,
@@ -276,7 +286,7 @@ export async function attachProject(
   })
 }
 
-export async function detachProject(spaceId: string, projectId: string): Promise<void> {
+export async function removeProject(spaceId: string, projectId: string): Promise<void> {
   await requestJson(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
     { method: 'DELETE' },
@@ -362,6 +372,11 @@ export async function createSpaceFile(
     method: 'POST',
     body: JSON.stringify({ root, path, text }),
   })
+}
+
+export async function deleteSpaceFile(spaceId: string, root: string, path: string): Promise<void> {
+  const qs = `?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file${qs}`, { method: 'DELETE' })
 }
 
 export async function searchWiki(

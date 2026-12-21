@@ -35,7 +35,7 @@ test.describe.serial('Live scripted backend integration', () => {
     await signIn(page, polvo)
 
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
-    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
   })
 
   test.afterAll(async () => {
@@ -79,8 +79,8 @@ test.describe.serial('Live scripted backend integration', () => {
       const { streams } = window as unknown as { streams: EventSource[] }
       streams.at(-1)!.dispatchEvent(new Event('error'))
     })
-    await expect(chatPane.getByText('Live', { exact: true })).toHaveCount(0)
-    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible()
+    await expect(chatPane).not.toHaveAttribute('data-status', 'connected')
+    await expect(chatPane).toHaveAttribute('data-status', 'connected')
 
     await expect(
       transcript.getByText('Acknowledged: Reconnect turn. Scripted reply complete.'),
@@ -115,7 +115,7 @@ test.describe.serial('Live scripted backend integration', () => {
 
     const reloadedPane = page.getByRole('region', { name: 'Chat with Polvo' })
     const transcript = reloadedPane.getByRole('log', { name: 'Conversation' })
-    await expect(reloadedPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(reloadedPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
     await expect(
       transcript.getByText('Acknowledged: Reload mid-run turn. Scripted reply complete.'),
     ).toBeVisible({ timeout: 10_000 })
@@ -208,9 +208,9 @@ test.describe.serial('Live scripted backend integration', () => {
     await page.unroute('**/api/v1/spaces/*/threads/*')
   })
 
-  test('enumerates three destinations and Settings sections on desktop and a narrow screen', async () => {
+  test('enumerates four destinations and Settings sections on desktop and a narrow screen', async () => {
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(3)
+    await expect(mainNav.getByRole('button')).toHaveCount(5)
     await expect(page.getByText('Live space')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
 
@@ -223,7 +223,12 @@ test.describe.serial('Live scripted backend integration', () => {
     await expect(page.getByRole('button', { name: 'Space access' })).toBeVisible()
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(3)
+    // On a phone the rail lives in the menu.
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(5)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     )
@@ -247,7 +252,8 @@ test.describe.serial('Live scripted backend integration', () => {
     await chatPane.getByRole('button', { name: 'Send message' }).click()
     await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Split right' }).click()
+    await page.getByRole('button', { name: 'Tab actions and groups' }).click()
+    await page.getByRole('menuitem', { name: 'Split right' }).click()
     await expect(chats).toHaveCount(before + 2)
     await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
 

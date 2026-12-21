@@ -56,6 +56,8 @@ b {
   min-height: 0;
 }
 .app {
+  --bar-h: 44px;
+  --dock-w: 46px;
   height: 100dvh;
   overflow: hidden;
 }
@@ -71,23 +73,28 @@ b {
 }
 .dock {
   align-items: center;
-  width: 60px;
+  width: var(--dock-w);
   flex: none;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  gap: 8px;
-  padding-bottom: 12px;
+  gap: 4px;
+  padding-bottom: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.dock > * {
+  flex: none;
 }
 .brand {
-  height: 56px;
+  height: var(--bar-h);
   display: grid;
   place-items: center;
   margin-bottom: 7px;
 }
 .dock button {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -96,7 +103,6 @@ b {
   margin-top: auto;
 }
 .dock button:hover,
-.find:hover,
 .space-name:hover {
   background: var(--hover);
   color: var(--text);
@@ -105,30 +111,76 @@ b {
   background: var(--tint);
   color: var(--accent);
 }
-.app-top,
-.space-name,
-.find {
+/* The names of the icons: beside them in the drawer of a phone, a tooltip on a wide window. */
+.dock button > span {
+  display: none;
+}
+.dock kbd {
+  margin-left: 4px;
+  font: inherit;
+  opacity: 0.65;
+}
+@media (min-width: 761px) and (hover: hover) {
+  .dock button > span {
+    display: block;
+    visibility: hidden;
+    /* Fixed, because the strip scrolls and would cut it off. It stays level with its icon. */
+    position: fixed;
+    left: calc(var(--dock-w) + 6px);
+    z-index: 8;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--solid);
+    color: var(--on-solid);
+    font-size: 12.5px;
+    font-weight: 520;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .dock button:hover > span,
+  .dock button:focus-visible > span {
+    visibility: visible;
+    transition: visibility 0s 0.15s;
+  }
+}
+/* The one header row of a screen. The line is a shadow, so every row is exactly as tall. */
+.bar {
   display: flex;
   align-items: center;
-}
-.app-top {
-  height: 54px;
+  gap: 2px;
   flex: none;
-  padding: 0 14px;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  height: var(--bar-h);
+  padding: 0 8px;
+  background: var(--bg);
+  box-shadow: inset 0 -1px var(--line);
+}
+.bar .tool {
+  width: 29px;
+  height: 29px;
+}
+.bar .tool.labelled,
+.pw-bar .tool.labelled {
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
   font-size: 13px;
+  font-weight: 520;
+}
+.tool.labelled svg {
+  font-size: 17px;
 }
 .space-name {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
   padding: 7px;
-  gap: 9px;
+  gap: 6px;
   border-radius: 7px;
   min-width: 0;
 }
 .space-menu {
   position: fixed;
-  inset: 49px auto auto 73px;
+  inset: auto;
   margin: 0;
   padding: 6px;
   width: min(260px, 80vw);
@@ -172,38 +224,13 @@ b {
   margin-top: 5px;
   border-top: 1px solid var(--line);
 }
-@media (max-width: 760px) {
-  .space-menu {
-    top: 44px;
-    left: 48px;
-  }
-}
 .space-name strong {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.slash {
-  color: var(--polvo-border-strong);
-}
-.page-name {
-  font-weight: 520;
-}
 .spacer {
   flex: 1;
-}
-.find {
-  gap: 9px;
-  color: var(--muted);
-  font-size: 12px;
-  border: 1px solid var(--line);
-  padding: 6px 9px;
-  border-radius: 8px;
-}
-.find kbd {
-  font-size: 11px;
-  font-family: inherit;
-  margin-left: 22px;
 }
 .work-shell {
   position: relative;
@@ -212,8 +239,81 @@ b {
   background: var(--surface);
   overflow: hidden;
 }
-.hits button:hover {
-  background: var(--hover);
+/* Near the top, so the field stays where it is while the results change. */
+.finder-dialog {
+  width: min(600px, 94vw);
+  margin-top: min(14vh, 120px);
+  overflow: hidden;
+}
+.finder-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 18px;
+  color: var(--muted);
+}
+.finder-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 18px;
+}
+.finder-hits {
+  max-height: min(56vh, 460px);
+  overflow: auto;
+  padding: 0 8px;
+}
+.finder-hits [role='group'] {
+  padding-bottom: 8px;
+}
+.finder-hits strong,
+.finder-hits p {
+  display: block;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.finder-hits p {
+  font-weight: 400;
+}
+.finder-hits button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+}
+.finder-hits button > :first-child {
+  flex: none;
+}
+.finder-hits button > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.finder-hits small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  color: var(--muted);
+}
+.finder-hits [aria-selected='true'] {
+  background: var(--tint);
+}
+.finder-note {
+  padding: 9px 18px;
+  border-top: 1px solid var(--line);
 }
 dialog p {
   font-size: 13px;
@@ -235,59 +335,91 @@ dialog header {
   align-items: center;
   justify-content: space-between;
 }
-.hits {
-  max-height: 45vh;
-  overflow: auto;
-}
-.hits button {
-  padding: 9px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  border-radius: 7px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
 .tips p + p {
   margin-top: 12px;
 }
+.nav {
+  display: contents;
+}
 .drawer-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
   background: #14161535;
   z-index: 5;
 }
 @media (max-width: 760px) {
-  .find span,
-  .find kbd,
-  .page-name,
-  .slash {
-    display: none;
+  .nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 6;
+    display: flex;
+    border-right: 1px solid var(--line);
+    box-shadow: 8px 0 22px #0001;
   }
-  .app-top {
-    height: 47px;
-    padding: 0 6px;
-    gap: 4px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .app {
+    --bar-h: 48px;
+    --dock-w: 50px;
   }
-  .find {
-    border: 0;
+  .bar {
+    padding: 0 2px 0 0;
   }
-  .dock {
-    width: 45px;
-  }
+  .bar .tool,
   .dock button {
-    width: 35px;
-    height: 35px;
+    width: 44px;
+    height: 44px;
   }
-  .brand {
-    height: 46px;
+  .bar .tool {
+    font-size: 20px;
   }
   .space-name {
-    max-width: 43vw;
+    min-height: 44px;
   }
-  .space-name > svg:first-child {
+}
+@media (min-width: 360px) and (max-width: 760px) {
+  .app {
+    --dock-w: 128px;
+  }
+  .dock {
+    align-items: stretch;
+    padding: 0 6px calc(8px + env(safe-area-inset-bottom));
+  }
+  .brand {
+    justify-content: start;
+    padding-left: 7px;
+  }
+  .dock button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: auto;
+    padding: 0 10px;
+    font-size: 14px;
+    font-weight: 520;
+  }
+  .dock button > span {
+    display: inline;
+  }
+  .dock kbd {
     display: none;
+  }
+}
+
+/* A change that failed. It shows over any page. */
+.app-failure {
+  position: fixed;
+  z-index: 7;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  /* Above the round button of a list. */
+  .app-failure {
+    bottom: calc(88px + env(safe-area-inset-bottom));
   }
 }

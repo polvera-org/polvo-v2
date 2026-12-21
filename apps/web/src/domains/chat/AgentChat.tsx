@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
@@ -27,13 +26,11 @@ function threadForAgent(
 export function AgentChat({
   agent,
   threadId,
-  header,
   previewPlan,
   threadCreated,
 }: {
   agent: Agent
   threadId?: string
-  header: (tools?: ReactNode) => ReactNode
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
 }) {
@@ -90,7 +87,6 @@ export function AgentChat({
   if (!space) {
     return (
       <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
-        {header()}
         <div className="pv-content-empty">
           <strong>No space selected</strong>
           <span>Create or open a space to start chatting.</span>
@@ -101,7 +97,6 @@ export function AgentChat({
   if (error) {
     return (
       <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
-        {header()}
         <div className="pv-content-empty">
           <strong>Chat unavailable</strong>
           <span>{error}</span>
@@ -112,7 +107,6 @@ export function AgentChat({
   if (!thread) {
     return (
       <section className="pv-content" aria-label={`Chat with ${agent.name}`}>
-        {header()}
         <div className="pv-content-empty">
           <strong>Opening conversation…</strong>
         </div>
@@ -124,7 +118,6 @@ export function AgentChat({
       agent={agent}
       space={space}
       thread={thread}
-      header={header}
       previewPlan={previewPlan}
     />
   )

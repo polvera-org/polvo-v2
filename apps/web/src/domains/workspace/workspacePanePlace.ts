@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react'
-import { focused, type Tab, type Tree } from './tree'
+import { screens, type Tab, type Tree } from './tree'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
 import { pushWorkspacePaneDivider } from './WorkspacePaneDivider'
 import { pushWorkspacePaneLeaf } from './WorkspacePaneLeaf'
@@ -25,7 +25,10 @@ export function createPanePlacer(
 
   function layoutPanes(active: Tab | undefined, compact: boolean) {
     stage.length = 0
-    if (active) place(active, compact ? focused(active) : active.root)
+    if (!active) return
+    if (!compact) return place(active, active.root)
+    const screen = screens(active, ctx.perScreen).find((panes) => panes.some((p) => p.id === active.focus))!
+    screen.forEach((n, i) => place(active, n, 0, (i * 100) / screen.length, 100, 100 / screen.length))
   }
 
   return { layoutPanes }

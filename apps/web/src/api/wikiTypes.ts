@@ -50,6 +50,13 @@ export interface WikiLinksResponse {
   related: string[]
 }
 
+export interface WikiGraphResponse {
+  v: number
+  space_id: string
+  notes: { path: string; title: string }[]
+  links: WikiLinkItem[]
+}
+
 export interface WikiRenamePatch {
   path: string
   expected_revision: string

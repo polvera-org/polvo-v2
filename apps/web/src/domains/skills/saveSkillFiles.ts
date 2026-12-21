@@ -22,7 +22,7 @@ export async function saveSkillFiles(
   const result = await save(skill.id, text, revision)
   if (!result.ok) {
     setDraft(space, skill.id, { text, revision })
-    open({ kind: 'file', id: skill.id }, false, true)
+    open({ kind: 'file', id: skill.id })
     return
   }
   for (const extra of skill.supporting ?? []) await createFile(extra.path, extra.text)
