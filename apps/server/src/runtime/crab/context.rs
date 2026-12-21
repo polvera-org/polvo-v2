@@ -13,8 +13,9 @@ use crate::runtime::crab::prompt::{
     DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_projects,
     append_team, append_wiki_launch_map, compose_space_system_prompt,
 };
-use crate::runtime::crab::{CrabRuntimeServices, MountEntry, TurnEnvironment};
+use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
+use crate::sandbox::MountEntry;
 use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
 use crate::storage::Storage;
 use crate::types::{RunError, ServiceCredentialSecret};
@@ -100,7 +101,7 @@ async fn prepare_space(
     )?;
 
     out.space_root = Some(root.clone());
-    out.env.network = snap.network;
+    out.env.sandbox.network = snap.network;
     out.tools = tool_definitions(snap.is_main_agent);
     if !snap.agent.model.trim().is_empty() {
         out.chosen_model = snap.agent.model.clone();
@@ -198,24 +199,25 @@ fn mount_snapshot_dirs(
         checked.is_ok()
     });
     if let Some(project) = snap.projects.first() {
-        env.default_cwd = project.host_path.to_string_lossy().to_string();
+        env.sandbox.default_cwd = project.host_path.to_string_lossy().to_string();
     }
     for folder in snap.projects.iter().map(|p| &p.host_path) {
         // Two projects can have one folder.
-        if env.mounts.iter().any(|m| m.guest_path == *folder) {
+        if env.sandbox.mounts.iter().any(|m| m.guest_path == *folder) {
             continue;
         }
         // Not `TurnEnvironment::mount`: if a link replaces the folder now, the sandbox must not start.
-        env.mounts.push(MountEntry {
+        env.sandbox.mounts.push(MountEntry {
             host_path: folder.clone(),
             guest_path: folder.clone(),
             mode: MountMode::ReadWrite,
         });
     }
     if snap.wiki_dir.is_dir() {
-        env.mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
-        if env.default_cwd == GUEST_HOME {
-            env.default_cwd = "/workspace/wiki".to_string();
+        env.sandbox
+            .mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
+        if env.sandbox.default_cwd == GUEST_HOME {
+            env.sandbox.default_cwd = "/workspace/wiki".to_string();
         }
     }
 }
@@ -286,6 +288,7 @@ async fn stage_self_working_copy(
     match staged.map_err(anyhow::Error::from).flatten() {
         Ok(copy) => {
             out.env
+                .sandbox
                 .mount(copy.self_dir(), "/workspace/self", MountMode::ReadWrite);
             let unsaved = unsaved_files_prompt(&svc.storage, &copy).unwrap_or_else(|err| {
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
@@ -301,9 +304,11 @@ async fn stage_self_working_copy(
 }
 
 fn add_fallback_mounts(env: &mut TurnEnvironment, req: &TurnRequest) {
-    env.default_cwd = "/workspace/project".to_string();
-    env.mount(&req.project_dir, "/workspace/project", MountMode::ReadWrite);
-    env.mount(&req.readonly_dir, "/workspace/fixture", MountMode::ReadOnly);
+    env.sandbox.default_cwd = "/workspace/project".to_string();
+    env.sandbox
+        .mount(&req.project_dir, "/workspace/project", MountMode::ReadWrite);
+    env.sandbox
+        .mount(&req.readonly_dir, "/workspace/fixture", MountMode::ReadOnly);
 }
 
 fn add_accounts(

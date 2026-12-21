@@ -7,14 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
-use polvo::runtime::crab::{
-    CrabRuntimeServices, TurnEnvironment, detect_crabd_path, detect_sandcrab_template_dirs,
-};
+use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, RuntimeEvent,
     ToolsBridge, TurnRequest,
 };
+use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
 use polvo::types::RunOutcome;
 use polvo::vendor::ensure_gh;
@@ -110,7 +109,7 @@ async fn the_prompt_names_the_accounts_of_the_agent_but_no_secret() {
     for text in [GIT_TOKEN, API_TOKEN, "NOT_ASSIGNED"] {
         assert!(!prompt.contains(text), "{text} is in the prompt");
     }
-    assert!(!turn.env.variables.contains_key("NOT_ASSIGNED"));
+    assert!(!turn.env.sandbox.variables.contains_key("NOT_ASSIGNED"));
 }
 
 #[tokio::test]
@@ -179,10 +178,16 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
 
     let turn = runtime.prepare_turn(&own).await.unwrap();
 
-    let mounted: Vec<_> = turn.env.mounts.iter().map(|m| &m.guest_path).collect();
+    let mounted: Vec<_> = turn
+        .env
+        .sandbox
+        .mounts
+        .iter()
+        .map(|m| &m.guest_path)
+        .collect();
     assert!(mounted.contains(&&app), "{mounted:?}");
     assert!(mounted.contains(&&site), "{mounted:?}");
-    assert_eq!(turn.env.default_cwd, site.to_string_lossy());
+    assert_eq!(turn.env.sandbox.default_cwd, site.to_string_lossy());
     let prompt = &turn.system_prompt;
     for text in [
         format!("- site: {}\n- app: {}\n", site.display(), app.display()),
@@ -237,13 +242,10 @@ async fn bash(sandbox: &Sandbox, command: &str) -> String {
 }
 
 fn docker_runtime(services: CrabRuntimeServices) -> CrabRuntime {
-    let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
     CrabRuntime::new(CrabRuntimeConfig {
         data_dir: services.data_dir.clone(),
         model: "subq/test".to_string(),
-        crabd_path: Some(detect_crabd_path().expect("crabd")),
-        templates_dir,
-        template_pins_dir,
+        sandcrab: SandcrabInstall::detect(),
         api_key: String::new(),
     })
     .unwrap()
@@ -284,7 +286,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     let printed = bash(&sandbox, shown).await;
     assert!(printed.starts_with(&expected), "{printed}");
     let mut spec = ProcessSpec::new(["bash", "-c", shown]);
-    for (name, value) in &turn.env.variables {
+    for (name, value) in &turn.env.sandbox.variables {
         spec = spec.env(name, value);
     }
     let output = sandbox.exec(spec).await.unwrap();
@@ -392,7 +394,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         ("crash", Err("boom: no space left")),
     ] {
         let acp_turn = AcpTurn {
-            cwd: &turn.env.default_cwd,
+            cwd: &turn.env.sandbox.default_cwd,
             system_prompt: "system",
             text,
             text_with_history: text,
@@ -403,7 +405,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         let (sink, _events) = tokio::sync::mpsc::channel(64);
         let mut output = TurnOutput::new(&req, "claude", "test", &sink);
         let (_cancel, mut never) = tokio::sync::watch::channel(false);
-        let variables = &turn.env.variables;
+        let variables = &turn.env.sandbox.variables;
         let ended = run_sandbox_turn(
             &sandbox,
             &agent,

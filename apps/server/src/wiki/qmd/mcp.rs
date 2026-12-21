@@ -1,22 +1,21 @@
-//! qmd's MCP server, spoken to over the stdin and stdout of its container.
+//! qmd's MCP server, spoken to over the stdin and stdout of its sandbox.
 
-use std::io::Write;
-use std::process::{Child, ChildStdin};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedSender;
 
+use crate::sandbox::Program;
 use crate::types::WikiSearchHit;
 
 /// A search that takes longer than this means qmd is stuck.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Conn {
-    pub(super) child: Child,
-    pub(super) stdin: ChildStdin,
-    pub(super) lines: Receiver<String>,
-    pub(super) next_id: u64,
+    input: UnboundedSender<String>,
+    lines: Receiver<String>,
+    next_id: u64,
 }
 
 pub(super) struct CallError {
@@ -35,6 +34,33 @@ impl CallError {
 }
 
 impl Conn {
+    /// Must be called inside a tokio runtime.
+    pub(super) fn new(mut program: Program) -> Self {
+        let input = program.input.take().expect("a new program takes input");
+        let (tx, lines) = channel();
+        // Owns the program, and ends with it.
+        tokio::spawn(async move {
+            let mut rest = Vec::new();
+            while let Some(chunk) = program.output.recv().await {
+                rest.extend(chunk);
+                while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+                    let line: Vec<u8> = rest.drain(..=end).collect();
+                    if tx
+                        .send(String::from_utf8_lossy(&line).into_owned())
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        });
+        Self {
+            input,
+            lines,
+            next_id: 0,
+        }
+    }
+
     pub(super) fn query(
         &mut self,
         query: &str,
@@ -73,8 +99,8 @@ impl Conn {
             "method": "tools/call",
             "params": { "name": tool, "arguments": arguments },
         });
-        writeln!(self.stdin, "{request}")
-            .and_then(|()| self.stdin.flush())
+        self.input
+            .send(format!("{request}\n"))
             .map_err(|err| CallError::stopped(format!("qmd stopped: {err}")))?;
         let deadline = Instant::now() + timeout;
         loop {

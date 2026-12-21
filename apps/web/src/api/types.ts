@@ -25,7 +25,7 @@ export interface Prerequisite {
 }
 
 export interface HealthPrerequisites {
-  docker: Prerequisite
+  sandbox: Prerequisite
   template: Prerequisite
   crabd: Prerequisite
   provider_key: Prerequisite

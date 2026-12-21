@@ -23,10 +23,10 @@ pub struct WikiIndexManager {
 }
 
 impl WikiIndexManager {
-    pub fn new(index_root: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf) -> Self {
         Self {
-            qmd: Qmd::new(index_root.clone()),
-            index_root,
+            index_root: data_dir.join("wiki-index"),
+            qmd: Qmd::new(data_dir),
             locks: Arc::new(Mutex::new(HashMap::new())),
         }
     }

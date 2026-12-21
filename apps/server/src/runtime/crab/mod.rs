@@ -2,7 +2,6 @@ mod cancel;
 pub mod context;
 pub mod environment;
 pub(super) mod prompt;
-pub(crate) mod sandbox;
 pub(crate) mod session;
 
 use std::path::PathBuf;
@@ -15,32 +14,23 @@ use sandcrab_agent::llm::openai_chat::{OpenAiChatClient, OpenAiChatConfig};
 use sandcrab_agent::llm::provider::{SUBQ_BASE_URL, SUBQ_KEY_ENV, Secret, StaticKey};
 use sandcrab_agent::ports::store::FileSessionStore;
 use sandcrab_agent::{AgentBuilder, SessionOptions};
-use sandcrab_sdk::{
-    DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
-    ResourceOverrides, SandboxConfig, Sandcrab,
-};
 use tokio::sync::{mpsc, watch};
 
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
 use crate::storage::{SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome};
-use crate::vendor::{SANDBOX_TEMPLATE, ensure_gh};
+use crate::vendor::ensure_gh;
 use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub(crate) use cancel::{Cancels, cancelled};
-pub use environment::{MountEntry, TurnEnvironment, check_project_folder, is_reserved_variable};
+pub use environment::{TurnEnvironment, check_project_folder, is_reserved_variable};
 pub use prompt::compose_space_system_prompt;
-pub use sandbox::{
-    SpaceSandboxSpawner, detect_crabd_path, detect_sandcrab_template_dirs, path_is_file,
-};
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";
-const MEMORY_MB: u64 = 4096;
-const NO_CRABD: &str =
-    "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
 #[derive(Clone)]
 pub struct CrabRuntimeServices {
@@ -61,7 +51,7 @@ impl CrabRuntimeServices {
         Ok(Self {
             storage: Storage::open(&data_dir.join("polvo.sqlite3"))?,
             secrets: SecretStore::open_or_create(&data_dir)?,
-            wiki_index: WikiIndexManager::new(data_dir.join("wiki-index")),
+            wiki_index: WikiIndexManager::new(data_dir.clone()),
             workcopies_dir,
             data_dir,
             tools_bridge: None,
@@ -73,9 +63,7 @@ impl CrabRuntimeServices {
 pub struct CrabRuntimeConfig {
     pub data_dir: PathBuf,
     pub model: String,
-    pub crabd_path: Option<PathBuf>,
-    pub templates_dir: Option<PathBuf>,
-    pub template_pins_dir: Option<PathBuf>,
+    pub sandcrab: SandcrabInstall,
     pub api_key: String,
 }
 
@@ -104,14 +92,11 @@ impl CrabRuntimeConfig {
             .ok()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_MODEL.to_string());
-        let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
 
         Self {
             data_dir,
             model,
-            crabd_path: detect_crabd_path(),
-            templates_dir,
-            template_pins_dir,
+            sandcrab: SandcrabInstall::detect(),
             api_key,
         }
     }
@@ -192,8 +177,8 @@ impl CrabRuntime {
             .with_context(|| format!("failed to create sessions dir {}", sessions_dir.display()))?;
         let store = Arc::new(FileSessionStore::new(sessions_dir));
 
-        if config.crabd_path.is_none() {
-            tracing::warn!("{NO_CRABD}");
+        if config.sandcrab.crabd_path.is_none() {
+            tracing::warn!("crabd is not installed; agents cannot start their sandbox");
         }
         Ok(Self {
             fallback_llm,
@@ -213,39 +198,10 @@ impl CrabRuntime {
         &self.config.model
     }
 
-    /// A Sandcrab whose sandboxes can see `folders` and nothing else of the host.
-    fn sandcrab(&self, folders: Vec<MountRoot>) -> Result<Sandcrab> {
-        let crabd_path = self.config.crabd_path.clone().context(NO_CRABD)?;
-        let state_dir = self.config.data_dir.join("sandcrab");
-        let run_dir = state_dir.join("run");
-        std::fs::create_dir_all(&run_dir)
-            .with_context(|| format!("failed to create sandcrab run dir {}", run_dir.display()))?;
-        let mut builder = Sandcrab::builder()
-            .state_dir(state_dir)
-            .docker(DockerConfig {
-                crabd_path,
-                state_dir: run_dir,
-                ..Default::default()
-            })
-            .mount_policy(
-                MountPolicy::new(folders, Vec::new())
-                    .context("failed to allow the folders of the sandbox")?,
-            );
-        if let Some(dir) = &self.config.templates_dir {
-            builder = builder.templates_dir(dir);
-        }
-        if let Some(dir) = &self.config.template_pins_dir {
-            builder = builder.template_pins_dir(dir);
-        }
-        builder.build().context("failed to build Sandcrab SDK")
-    }
-
     /// Removes the sandboxes that an earlier process of this data directory left behind.
     pub async fn remove_leftover_sandboxes(&self) -> Result<()> {
-        self.sandcrab(Vec::new())?
-            .reap_orphans(ReapScope::Owned)
-            .await?;
-        Ok(())
+        let config = &self.config;
+        config.sandcrab.remove_leftovers(&config.data_dir).await
     }
 
     /// Fails if the files of the space or of the agent are not valid.
@@ -259,43 +215,10 @@ impl CrabRuntime {
 
     /// Every harness starts its sandbox here.
     pub async fn sandbox_spawner(&self, env: &TurnEnvironment) -> Result<SpaceSandboxSpawner> {
-        let mut config = SandboxConfig::from_template(SANDBOX_TEMPLATE)
-            .ttl(None)
-            .default_cwd(&env.default_cwd)
-            .network(if env.network {
-                NetworkPolicy::Unrestricted
-            } else {
-                NetworkPolicy::Disabled
-            })
-            .resources(ResourceOverrides {
-                memory_mb: Some(MEMORY_MB),
-                ..Default::default()
-            })
-            .tmp_exec(true);
-        config.env = env.variables.clone();
-        if let Some(port) = env.tools_port {
-            config = config.forward(port);
-        }
-        let mut folders = Vec::with_capacity(env.mounts.len());
-        for mount in &env.mounts {
-            let path = std::fs::canonicalize(&mount.host_path)
-                .with_context(|| format!("failed to open folder {}", mount.host_path.display()))?;
-            if path != mount.host_path {
-                bail!("a link replaced the folder {}", mount.host_path.display());
-            }
-            folders.push(MountRoot {
-                path: path.clone(),
-                max_mode: mount.mode,
-            });
-            config.host_mounts.push(HostMount {
-                path,
-                guest_path: Some(mount.guest_path.clone()),
-                mode: mount.mode,
-                delivery: MountDelivery::Live,
-                sync: None,
-            });
-        }
-        let sandcrab = self.sandcrab(folders)?;
+        let spawner = self
+            .config
+            .sandcrab
+            .spawner(&self.config.data_dir, &env.sandbox)?;
         // The turn does not wait for the download. The sandbox sees gh as soon as it is there.
         let data_dir = self.config.data_dir.clone();
         tokio::spawn(async move {
@@ -303,7 +226,7 @@ impl CrabRuntime {
                 tracing::warn!(error = %err, "gh is not installed; the next turn tries again");
             }
         });
-        Ok(SpaceSandboxSpawner { sandcrab, config })
+        Ok(spawner)
     }
 
     pub fn session_store(&self) -> &Arc<FileSessionStore> {

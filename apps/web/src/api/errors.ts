@@ -37,7 +37,7 @@ const ERROR_TITLES: Record<string, string> = {
 const DEFAULT_REPAIR: Record<string, string> = {
   unauthorized: 'Sign in with the owner password.',
   provider_key_missing: 'Set a supported provider API key environment variable and retry.',
-  sandbox_unavailable: 'Start Docker or check the configured sandbox backend.',
+  sandbox_unavailable: 'Check that Docker runs, or the sandboxes that `SANDCRAB_BACKEND` names.',
 }
 
 export function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {

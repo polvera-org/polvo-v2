@@ -9,8 +9,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use polvo::plans::{TURN_HOOKS, dispatch_plan};
-use polvo::runtime::crab::{DEFAULT_MODEL, detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, RoutedRuntime};
+use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
 use polvo::turns::Turns;
 use polvo::types::{DispatchPlanRequest, PlanState, RunState};
@@ -22,13 +23,10 @@ const CODE: &str = "export function one() {\n  return 1;\n}\n";
 /// A space with a project that every agent of the test has, and the live runtime.
 async fn start(agents: &[&str]) -> (Fixture, Turns, PathBuf) {
     let fx = Fixture::new(0);
-    let (templates_dir, template_pins_dir) = detect_sandcrab_template_dirs();
     let crab = CrabRuntime::new(CrabRuntimeConfig {
         data_dir: fx.services.data_dir.clone(),
         model: DEFAULT_MODEL.to_string(),
-        crabd_path: Some(detect_crabd_path().expect("crabd")),
-        templates_dir,
-        template_pins_dir,
+        sandcrab: SandcrabInstall::detect(),
         api_key: std::env::var("SUBQ_API_KEY").expect("set SUBQ_API_KEY; see docs/dev/local.md"),
     })
     .unwrap()

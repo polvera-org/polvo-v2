@@ -1,149 +1,99 @@
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdin, Command};
-use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::parse::login_url_ready;
-use crate::vendor::Container;
+use crate::sandbox::{JobSandbox, Program, SandboxEnvironment};
+use crate::vendor::{GUEST_AGY, GUEST_CLAUDE, add_harness};
 
+/// A login program in its own sandbox, which stops when this is dropped.
 pub struct CliLogin {
-    child: Child,
-    /// Removed with the login, when it ends or is cancelled.
-    _container: Container,
-    pub stdin: ChildStdin,
-    pub output: Arc<Mutex<String>>,
+    program: Program,
+    _sandbox: JobSandbox,
+    output: String,
 }
 
 impl CliLogin {
-    pub fn finished(&mut self) -> Option<std::process::ExitStatus> {
-        self.child.try_wait().ok().flatten()
+    pub async fn start(data_dir: &Path, provider: &str) -> Result<Self> {
+        let login = match provider {
+            "claude" => format!("{GUEST_CLAUDE} auth login --claudeai"),
+            "antigravity" => format!("{GUEST_AGY} acp --login --gemini-dir /auth/antigravity"),
+            other => bail!("unsupported guest login provider {other}"),
+        };
+        let mut env = SandboxEnvironment::new(true);
+        add_harness(data_dir, provider, &mut env)?;
+        let sandbox = JobSandbox::start(data_dir, env).await?;
+        Ok(Self {
+            program: sandbox.spawn(&["sh", "-c", &format!("exec {login} 2>&1")])?,
+            _sandbox: sandbox,
+            output: String::new(),
+        })
     }
 
-    pub async fn output_text(&self) -> String {
-        self.output.lock().await.clone()
-    }
-}
-
-pub fn find_bin(name: &str) -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
+    /// Reads until the program prints its sign-in page.
+    pub async fn wait_for_url(&mut self, wait: Duration) -> Result<String> {
+        let found = timeout(wait, async {
+            while let Some(chunk) = self.program.output.recv().await {
+                self.output.push_str(&String::from_utf8_lossy(&chunk));
+                if let Some(url) = login_url_ready(&self.output) {
+                    return Some(url);
+                }
             }
+            None
+        });
+        match found.await {
+            Ok(Some(url)) => Ok(url),
+            Ok(None) => bail!("{}", self.failure_message()),
+            Err(_) => bail!("login did not print a sign-in URL"),
         }
     }
-    let home = std::env::var_os("HOME")?;
-    let candidate = PathBuf::from(home).join(".local/bin").join(name);
-    candidate.is_file().then_some(candidate)
-}
 
-pub async fn spawn_login_owned(
-    program: &Path,
-    args: &[String],
-    container: Container,
-) -> Result<CliLogin> {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("failed to start {}", program.display()))?;
-    let stdin = child.stdin.take().context("login stdin missing")?;
-    let stdout = child.stdout.take().context("login stdout missing")?;
-    let stderr = child.stderr.take().context("login stderr missing")?;
-    let output = Arc::new(Mutex::new(String::new()));
-    spawn_reader(stdout, output.clone());
-    spawn_reader(stderr, output.clone());
-    Ok(CliLogin {
-        child,
-        _container: container,
-        stdin,
-        output,
-    })
-}
-
-fn spawn_reader(
-    mut stream: impl AsyncReadExt + Unpin + Send + 'static,
-    output: Arc<Mutex<String>>,
-) {
-    tokio::spawn(async move {
-        let mut buf = vec![0u8; 1024];
-        loop {
-            match stream.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => output
-                    .lock()
-                    .await
-                    .push_str(&String::from_utf8_lossy(&buf[..n])),
-            }
+    pub fn write_code(&self, code: &str) -> Result<()> {
+        let code = code.trim();
+        if code.is_empty() {
+            bail!("authorization code is empty");
         }
-    });
-}
+        let input = self.program.input.as_ref().context("login stdin missing")?;
+        input
+            .send(format!("{code}\n"))
+            .context("the sign-in has ended")
+    }
 
-pub async fn wait_for_url(output: &Arc<Mutex<String>>, wait: Duration) -> Result<String> {
-    let found = timeout(wait, async {
-        loop {
-            if let Some(url) = login_url_ready(&output.lock().await) {
-                return url;
-            }
-            tokio::time::sleep(Duration::from_millis(120)).await;
+    /// Whether the program ended well, or `None` while it runs.
+    pub async fn finished(&mut self) -> Option<bool> {
+        if !self.program.finished() {
+            return None;
         }
-    })
-    .await;
-    found.map_err(|_| anyhow::anyhow!("login did not print a sign-in URL"))
-}
-
-pub async fn write_code(stdin: &mut ChildStdin, code: &str) -> Result<()> {
-    let trimmed = code.trim();
-    if trimmed.is_empty() {
-        bail!("authorization code is empty");
+        Some(self.program.end().await.success)
     }
-    stdin.write_all(trimmed.as_bytes()).await?;
-    stdin.write_all(b"\n").await?;
-    stdin.flush().await?;
-    Ok(())
-}
 
-pub async fn claude_logged_in(claude: &Path, config_dir: &Path) -> bool {
-    let output = Command::new(claude)
-        .args(["auth", "status"])
-        .env("CLAUDE_CONFIG_DIR", config_dir)
-        .output()
-        .await;
-    claude_status_logged_in(output.ok().as_ref().map(|o| o.stdout.as_slice()))
-}
-
-pub async fn claude_guest_logged_in(data_dir: &Path) -> bool {
-    if !crate::vendor::payload_ready(data_dir) {
-        return false;
+    pub fn failure_message(&mut self) -> String {
+        while let Ok(chunk) = self.program.output.try_recv() {
+            self.output.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        login_failure_message(&self.output)
     }
-    let args = super::guest::docker_claude_status_argv(data_dir);
-    let output = Command::new("docker").args(&args).output().await;
-    claude_status_logged_in(output.ok().as_ref().map(|o| o.stdout.as_slice()))
 }
 
-fn claude_status_logged_in(stdout: Option<&[u8]>) -> bool {
-    stdout
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-        .and_then(|v| v.get("loggedIn").and_then(|b| b.as_bool()))
-        .unwrap_or(false)
+/// Whether a harness has a login in its folder. Claude Code's own `auth status` reads the same file.
+pub fn signed_in(provider: &str, auth: &Path) -> bool {
+    match provider {
+        "claude" => std::fs::read(auth.join(".credentials.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|login| {
+                login["claudeAiOauth"]["accessToken"]
+                    .as_str()
+                    .is_some_and(|token| !token.is_empty())
+            }),
+        "antigravity" => antigravity_token_path(auth).is_file(),
+        _ => false,
+    }
 }
 
-pub fn antigravity_guest_ready(gemini_dir: &Path) -> bool {
-    antigravity_token_path(gemini_dir).is_file()
-}
-
-pub fn antigravity_token_path(gemini_dir: &Path) -> PathBuf {
+fn antigravity_token_path(gemini_dir: &Path) -> PathBuf {
     gemini_dir
         .join("antigravity-cli")
         .join("antigravity-oauth-token")
@@ -174,7 +124,7 @@ fn log_reports_success(path: &Path, started_at: std::time::SystemTime) -> bool {
         .is_some_and(|text| text.contains("authentication completed successfully"))
 }
 
-pub fn login_failure_message(output: &str) -> String {
+fn login_failure_message(output: &str) -> String {
     let line = output
         .lines()
         .rev()

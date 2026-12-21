@@ -1,7 +1,8 @@
 mod chatgpt;
 mod cli;
-mod guest;
 mod parse;
+
+pub(crate) use cli::signed_in;
 
 use crate::types::SpaceId;
 use std::collections::HashMap;
@@ -166,7 +167,7 @@ impl OAuthHub {
         Ok(view)
     }
 
-    /// Stops a pending sign-in. Its install, login program, container and listener go away.
+    /// Stops a pending sign-in. Its install, login program and listener go away.
     pub async fn cancel(&self, id: &str) -> Option<OAuthSessionView> {
         let session = self.inner.sessions.lock().await.get(id).cloned()?;
         let mut guard = session.lock().await;
@@ -194,7 +195,7 @@ impl OAuthHub {
         let provider = session.lock().await.view.provider.clone();
         let begun = self.begin(&provider, session).await?;
         let started_at = std::time::SystemTime::now();
-        let ready_at_start = login_ready(&provider, &begun.secret_path, started_at).await;
+        let ready_at_start = login_ready(&provider, &begun.secret_path, started_at);
         {
             let mut guard = session.lock().await;
             guard.view.url = Some(begun.url);
@@ -232,7 +233,7 @@ impl OAuthHub {
             .get(id)
             .cloned()
             .context("oauth session not found")?;
-        let mut guard = session.lock().await;
+        let guard = session.lock().await;
         if guard.view.status != "pending" {
             return Ok(guard.view.clone());
         }
@@ -245,9 +246,9 @@ impl OAuthHub {
         }
         let cli = guard
             .cli
-            .as_mut()
+            .as_ref()
             .context("this sign-in does not take a pasted code")?;
-        cli::write_code(&mut cli.stdin, code).await?;
+        cli.write_code(code)?;
         Ok(guard.view.clone())
     }
 
@@ -285,10 +286,8 @@ impl OAuthHub {
                     session.lock().await.view.step = OAuthStep::Starting;
                 }
                 std::fs::create_dir_all(&secret_path)?;
-                let container = crate::vendor::Container::new("login");
-                let (bin, args) = guest::docker_login_argv(data_dir, provider, &container)?;
-                let login = cli::spawn_login_owned(&bin, &args, container).await?;
-                let url = cli::wait_for_url(&login.output, URL_LIMIT).await?;
+                let mut login = cli::CliLogin::start(data_dir, provider).await?;
+                let url = login.wait_for_url(URL_LIMIT).await?;
                 Ok(BegunLogin {
                     url,
                     secret_path,
@@ -330,15 +329,15 @@ async fn watch_until_done(
                 guard.cli.is_some(),
             )
         };
-        let ready = login_ready(&provider, &secret_path, started_at).await;
+        let ready = login_ready(&provider, &secret_path, started_at);
         if ready && !(has_cli && ready_at_start) {
             persist_account(session, storage, secrets).await?;
             return Ok(());
         }
-        if let Some(code) = cli_exit_code(session).await {
+        if let Some(succeeded) = cli_finished(session).await {
             tokio::time::sleep(Duration::from_millis(400)).await;
-            let ready = login_ready(&provider, &secret_path, started_at).await;
-            if code == Some(0) || (ready && !ready_at_start) {
+            let ready = login_ready(&provider, &secret_path, started_at);
+            if succeeded || (ready && !ready_at_start) {
                 persist_account(session, storage, secrets).await?;
                 return Ok(());
             }
@@ -348,42 +347,22 @@ async fn watch_until_done(
     }
 }
 
-async fn cli_exit_code(session: &Arc<Mutex<OAuthSession>>) -> Option<Option<i32>> {
-    let mut guard = session.lock().await;
-    guard.cli.as_mut()?.finished().map(|status| status.code())
+async fn cli_finished(session: &Arc<Mutex<OAuthSession>>) -> Option<bool> {
+    session.lock().await.cli.as_mut()?.finished().await
 }
 
 async fn cli_failure(session: &Arc<Mutex<OAuthSession>>) -> String {
-    let guard = session.lock().await;
-    let Some(cli) = guard.cli.as_ref() else {
-        return "Sign-in did not finish".to_string();
-    };
-    cli::login_failure_message(&cli.output_text().await)
+    match session.lock().await.cli.as_mut() {
+        Some(cli) => cli.failure_message(),
+        None => "Sign-in did not finish".to_string(),
+    }
 }
 
-async fn login_ready(
-    provider: &str,
-    secret_path: &Path,
-    started_at: std::time::SystemTime,
-) -> bool {
+fn login_ready(provider: &str, secret_path: &Path, started_at: std::time::SystemTime) -> bool {
     match provider {
         "chatgpt_siwc" => sandcrab_agent::llm::siwc::signed_in(secret_path),
-        "claude" => {
-            if let Some(data_dir) = secret_path.parent().and_then(|p| p.parent())
-                && cli::claude_guest_logged_in(data_dir).await
-            {
-                return true;
-            }
-            let Some(bin) = cli::find_bin("claude") else {
-                return false;
-            };
-            cli::claude_logged_in(&bin, secret_path).await
-        }
-        "antigravity" => {
-            cli::antigravity_guest_ready(secret_path)
-                || cli::antigravity_logged_in(secret_path, started_at)
-        }
-        _ => false,
+        "antigravity" => cli::antigravity_logged_in(secret_path, started_at),
+        other => signed_in(other, secret_path),
     }
 }
 

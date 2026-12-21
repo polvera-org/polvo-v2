@@ -41,6 +41,7 @@ Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_
 
 pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
     let kept: Vec<_> = env
+        .sandbox
         .mounts
         .iter()
         .filter(|mount| mount.mode == MountMode::ReadWrite)
@@ -58,7 +59,7 @@ PATH, so rustup's usual installer works. Look there before you install. `apt` do
 - Everything else is gone after your turn, such as /tmp and running programs.\n",
         kept.join(", ")
     ));
-    prompt.push_str(if env.network {
+    prompt.push_str(if env.sandbox.network {
         "- The network is on.\n"
     } else {
         "- The network is off. Downloads, API calls, and Git fetch and push do not work. The owner can turn it on in the space settings.\n"

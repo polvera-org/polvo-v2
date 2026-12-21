@@ -29,7 +29,7 @@ That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) an
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 - Optional wiki semantic search: install it from Settings › Space › Wiki search. Full-text search works without it.
 
-`crabd` is detected from `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`. Template directories default to `$SANDCRAB_HOME` or `~/.sandcrab`.
+`crabd` is detected from `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`. Template directories default to `$SANDCRAB_HOME` or `~/.sandcrab`. Every sandbox runs on Docker, or on [libkrun](https://github.com/containers/libkrun) virtual machines with `SANDCRAB_BACKEND=libkrun`; see [install.md](../install.md#virtual-machines-in-place-of-containers).
 
 Data lives outside the Git space, in the platform Polvo data directory unless you pass `--data-dir`. Spaces themselves are ordinary local Git repositories.
 
@@ -83,7 +83,7 @@ An agent can read and send the secrets it has. Give it only accounts that you tr
 
 Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace.
 
-Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install builds the image in `images/qmd/Dockerfile`: qmd and its embedding model, about 470 MB to download and 1.3 GB on disk. The first search in a space starts one qmd container for that space, with no network; it stops with Polvo. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
+Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install puts qmd and its embedding model in `vendors` in the data directory, about 470 MB to download and 650 MB on disk. The first search in a space starts one qmd sandbox for that space, with no network; it stops with Polvo. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
 ## Turns that overlap
 
@@ -130,9 +130,10 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account:
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Add `SANDCRAB_BACKEND=libkrun` to run them on libkrun:
 
 ```sh
+cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
 ```
 
@@ -156,7 +157,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 ## Known limits for this local build
 
-- The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install needs Docker and network access.
+- The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install runs in a sandbox and needs the network.
 - A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
 - Subscription quota cards appear only for ChatGPT, Claude, and Antigravity logins, and remain labeled preview samples. API-key accounts, including Anthropic, do not get quota cards. Token, cache, spend, and activity numbers come from local records.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.

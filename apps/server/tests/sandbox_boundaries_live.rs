@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use polvo::runtime::crab::{detect_crabd_path, detect_sandcrab_template_dirs};
+use polvo::sandbox::SandcrabInstall;
 use sandcrab_agent::llm::provider::{
     ClientOptions, ProviderArg, ProviderRequest, TokenSource, build_client, resolve,
 };
@@ -30,7 +30,8 @@ fn build_docker_sandcrab(tmp: &TempDir, roots: Vec<MountRoot>) -> Sandcrab {
     let run_dir = sandcrab_state.join("run");
     std::fs::create_dir_all(&run_dir).expect("create run dir");
 
-    let crabd = detect_crabd_path().expect("crabd binary not found");
+    let install = SandcrabInstall::detect();
+    let crabd = install.crabd_path.expect("crabd binary not found");
     let docker_cfg = DockerConfig {
         crabd_path: crabd,
         state_dir: run_dir,
@@ -40,7 +41,7 @@ fn build_docker_sandcrab(tmp: &TempDir, roots: Vec<MountRoot>) -> Sandcrab {
 
     let policy = MountPolicy::new(roots, Vec::new()).expect("MountPolicy::new");
 
-    let (templates_dir, pins_dir) = detect_sandcrab_template_dirs();
+    let (templates_dir, pins_dir) = (install.templates_dir, install.template_pins_dir);
     let mut builder = Sandcrab::builder()
         .state_dir(sandcrab_state)
         .docker(docker_cfg)
@@ -115,7 +116,8 @@ async fn probe_backend_capabilities() {
     println!("[probe 1] docker backend_capabilities: {caps:#?}");
 
     let home = sandcrab_home();
-    let crabd = detect_crabd_path().expect("crabd binary not found");
+    let install = SandcrabInstall::detect();
+    let crabd = install.crabd_path.expect("crabd binary not found");
     let krun_cfg = LibkrunConfig::with_home(&home, crabd);
     println!(
         "[probe 1] libkrun helper={} lib_dir={:?} netstack_dir={:?} verify_pins={}",
@@ -131,7 +133,7 @@ async fn probe_backend_capabilities() {
 
     let krun_state = tmp.path().join("sandcrab-krun");
     std::fs::create_dir_all(&krun_state).expect("create krun state");
-    let (templates_dir, pins_dir) = detect_sandcrab_template_dirs();
+    let (templates_dir, pins_dir) = (install.templates_dir, install.template_pins_dir);
     let mut builder = Sandcrab::builder().state_dir(krun_state).libkrun(krun_cfg);
     if let Some(d) = templates_dir {
         builder = builder.templates_dir(d);

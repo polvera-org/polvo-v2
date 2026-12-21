@@ -330,8 +330,22 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
         "{prompt}"
     );
     let app = app.canonicalize().unwrap();
-    assert!(prepared.env.mounts.iter().any(|m| m.host_path == app));
-    assert!(prepared.env.mounts.iter().all(|m| m.host_path != data_dir));
+    assert!(
+        prepared
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .any(|m| m.host_path == app)
+    );
+    assert!(
+        prepared
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .all(|m| m.host_path != data_dir)
+    );
 }
 
 /// Agents can write the `.git/config` of a space in a project.
@@ -387,16 +401,37 @@ async fn a_link_left_in_place_of_a_project_is_not_followed() {
     let (_, read) = fx.http("GET", &files, None).await;
     assert_eq!(read["text"], "two\n", "{read}");
     let real = project.canonicalize().unwrap();
-    assert!(before.env.mounts.iter().any(|m| m.host_path == real));
+    assert!(
+        before
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .any(|m| m.host_path == real)
+    );
 
     std::fs::rename(&project, fx.tmp.path().join("moved")).unwrap();
     std::os::unix::fs::symlink(&secret, &project).unwrap();
 
     let after = crab.prepare_turn(&main_agent_turn(&fx)).await.unwrap();
     let secret = secret.canonicalize().unwrap();
-    assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
-    assert!(after.env.mounts.iter().all(|m| m.guest_path != real));
-    assert_ne!(Path::new(&after.env.default_cwd), real);
+    assert!(
+        after
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .all(|m| m.host_path != secret)
+    );
+    assert!(
+        after
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .all(|m| m.guest_path != real)
+    );
+    assert_ne!(Path::new(&after.env.sandbox.default_cwd), real);
     let missing = "Project 'app' has no folder on this machine, or a link replaced";
     assert!(after.system_prompt.contains(missing));
     let (status, read) = fx.http("GET", &files, None).await;
@@ -440,7 +475,12 @@ async fn nested_projects_from_an_older_version_are_not_mounted() {
     }
     let mounted = |dir: &Path| {
         let dir = dir.canonicalize().unwrap();
-        prepared.env.mounts.iter().any(|m| m.host_path == dir)
+        prepared
+            .env
+            .sandbox
+            .mounts
+            .iter()
+            .any(|m| m.host_path == dir)
     };
     assert!(!mounted(&app) && !mounted(&inner) && mounted(&other));
 }
