@@ -14,7 +14,7 @@ export interface UseThreadResult {
   isSending: boolean
   isCancelling: boolean
   setDraft: (draft: string) => void
-  send: (compose: (text: string) => Promise<string>) => Promise<boolean>
+  send: (text: string, compose: (text: string) => Promise<string>) => Promise<boolean>
   cancel: (runIdOverride?: string) => Promise<boolean>
   clearError: () => void
 }
@@ -27,8 +27,6 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   )
   const [isSending, setIsSending] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
-  const draftRef = useRef(state.draft)
-  draftRef.current = state.draft
   const stateRef = useRef(state)
   stateRef.current = state
 
@@ -39,7 +37,6 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     threadId,
     dispatch,
     stateRef,
-    draftRef,
     isSending,
     setIsSending,
     isCancelling,

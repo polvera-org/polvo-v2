@@ -127,3 +127,69 @@
   color: var(--muted);
   cursor: not-allowed;
 }
+
+/* Messages written while the agent works, waiting just above the composer. */
+.pv-content .pv-queue {
+  margin: 0 6px 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pv-content .pv-queue-caption {
+  padding: 0 4px 3px;
+  font-size: 10px;
+}
+.pv-content .pv-queue-caption > span {
+  padding-inline: 3px;
+}
+.pv-content .pv-queue-caption .link {
+  padding: 0;
+  font-size: inherit;
+  color: var(--accent);
+}
+.pv-content .pv-queue ul {
+  display: grid;
+  gap: 2px;
+  max-height: 98px;
+  scrollbar-width: thin;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.pv-content .pv-queue li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 4px 0 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--soft) 70%, transparent);
+}
+.pv-content .pv-queue li[aria-busy='true'] {
+  opacity: 0.6;
+}
+.pv-content .pv-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.pv-content .pv-queue-files {
+  flex: none;
+  font-size: 11px;
+}
+.pv-content .pv-queue li button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.pv-content .pv-queue li button:enabled:hover {
+  background: var(--hover);
+  color: var(--text);
+}

@@ -1,4 +1,4 @@
-import { useContext, useRef, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useContext, useRef, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowUpIcon, CircleNotchIcon, PaperclipIcon, StopIcon, XIcon } from '@phosphor-icons/react'
 import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
@@ -28,6 +28,7 @@ export function ChatPaneCompose({
   onSubmit,
   onKeyDown,
   input,
+  queued,
 }: {
   agent: Agent
   spaceId: string
@@ -48,9 +49,12 @@ export function ChatPaneCompose({
   onSubmit: (event?: FormEvent) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   input: RefObject<HTMLTextAreaElement | null>
+  /** Messages waiting for the agent, shown above the composer. */
+  queued?: ReactNode
 }) {
   const { noModel, connect } = useContext(ModelContext)
   const picker = useRef<HTMLInputElement>(null)
+  const hasMessage = Boolean(draft.trim() || files.length)
   return (
     <div className="pv-content-compose-area">
       {error && (
@@ -64,6 +68,7 @@ export function ChatPaneCompose({
           </Button>
         </div>
       )}
+      {queued}
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
         {files.length > 0 && (
           <FileChips
@@ -111,7 +116,7 @@ export function ChatPaneCompose({
             <PaperclipIcon />
           </Button>
           <ChatModelPicker agent={agent} spaceId={spaceId} />
-          {activeRunId ? (
+          {activeRunId && (
             <Button
               className="pv-stop"
               aria-label="Stop run"
@@ -121,13 +126,14 @@ export function ChatPaneCompose({
               <StopIcon size={14} weight="fill" />
               {isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}
             </Button>
-          ) : (
+          )}
+          {(!activeRunId || hasMessage) && (
             <Button
               type="submit"
               className="pv-content-send"
-              disabled={isBusy || (!draft.trim() && !files.length)}
-              title="Send message"
-              aria-label="Send message"
+              disabled={isSending || !hasMessage}
+              title={isBusy ? 'Queue message' : 'Send message'}
+              aria-label={isBusy ? 'Queue message' : 'Send message'}
               aria-busy={isSending}
             >
               {isSending ? <CircleNotchIcon size={17} /> : <ArrowUpIcon size={17} weight="bold" />}
