@@ -40,9 +40,10 @@ echo "b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63  model.gg
 rm -rf home
 cd .. && mv new 2.9.0
 "#;
-/// Measured on an install: what it downloads, and what it takes on disk.
-const DOWNLOAD_BYTES: u64 = 470_000_000;
-const DISK_BYTES: u64 = 650_000_000;
+/// Measured on an x64 install: what it downloads, with the GPU parts that npm also gets, and
+/// what it takes on disk. An arm64 install downloads less.
+const DOWNLOAD_BYTES: u64 = 840_000_000;
+const DISK_BYTES: u64 = 610_000_000;
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long the first search in a space waits for its qmd. A warm start takes 0.6 s.
 const FIRST_SEARCH_WAIT: Duration = Duration::from_secs(2);
