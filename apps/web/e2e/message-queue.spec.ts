@@ -29,6 +29,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await composer.fill('Third')
     await chat.getByRole('button', { name: 'Queue message' }).click()
     await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Never mind', 'Third1 file'])
+    await expect(queue).toContainText('is done, with this chat open')
     await expect(chat.locator('form').getByRole('listitem')).toHaveCount(0)
     await shots(page, 'message-queue')
     await queue.getByRole('button', { name: 'Remove queued message: Never mind' }).click()

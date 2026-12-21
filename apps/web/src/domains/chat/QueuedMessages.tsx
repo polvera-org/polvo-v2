@@ -37,7 +37,7 @@ export function QueuedMessages({
             </Button>
           </>
         ) : (
-          `Queued · sends when ${agentName} is done`
+          `Queued · sends when ${agentName} is done, with this chat open`
         )}
       </div>
       <ul>
