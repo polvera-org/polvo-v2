@@ -152,16 +152,16 @@ impl OAuthHub {
             if let Some(listener) = guard.listener.take() {
                 listener.abort();
             }
-            if let Err(err) = result {
-                if guard.view.status == "pending" {
-                    guard.view.status = "failed".to_string();
-                    let message = err.to_string();
-                    guard.view.error = Some(if message.trim().is_empty() {
-                        "Sign-in did not finish".to_string()
-                    } else {
-                        message
-                    });
-                }
+            if let Err(err) = result
+                && guard.view.status == "pending"
+            {
+                guard.view.status = "failed".to_string();
+                let message = err.to_string();
+                guard.view.error = Some(if message.trim().is_empty() {
+                    "Sign-in did not finish".to_string()
+                } else {
+                    message
+                });
             }
         });
         session.lock().await.task = Some(task.abort_handle());
