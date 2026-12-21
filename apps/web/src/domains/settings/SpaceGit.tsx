@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button'
 
 /** Whether the space is in sync with its remote, and a way to its Git account in Credentials. */
 export function SpaceGit({ spaceId, openAccount }: { spaceId: string; openAccount: () => void }) {
-  const { account } = useGitAccount(spaceId)
+  const { account, summary } = useGitAccount(spaceId)
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
   useEffect(() => {
     getSpaceHistory(spaceId).then(setHistory, () => setHistory(null))
@@ -17,12 +17,11 @@ export function SpaceGit({ spaceId, openAccount }: { spaceId: string; openAccoun
         <span className="pref-copy">
           <strong>Git account</strong>
           <small>
-            {account?.connected
-              ? `Connected to ${account.provider_host}`
-              : 'Not connected. Commits and history on this computer work without an account.'}
+            {summary}
+            {account && !account.connected && '. Commits and history on this computer work without an account.'}
           </small>
         </span>
-        <Button variant="link" onClick={openAccount}>
+        <Button variant="link" disabled={!account} onClick={openAccount}>
           {account?.connected ? 'Manage' : 'Connect'}
         </Button>
       </div>

@@ -133,4 +133,14 @@ test('the Git account connects, changes and disconnects in a modal that the Spac
   await expect(row).toContainText('Not connected')
   await page.getByRole('button', { name: 'Space', exact: true }).click()
   await expect(space).toContainText('Not connected')
+
+  // An account that cannot load is not called "Not connected", and its error stays.
+  await page.route('**/git-auth', (route) => route.fulfill({ status: 500 }))
+  await page.getByRole('button', { name: 'Credentials', exact: true }).click()
+  await expect(row).toContainText('Could not load the Git account')
+  await expect(row).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'HTTP 500' })).toBeVisible()
+  await page.getByRole('button', { name: 'Space', exact: true }).click()
+  await expect(space).toContainText('Could not load the Git account')
+  await expect(space).not.toContainText('Not connected')
 })

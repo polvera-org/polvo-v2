@@ -33,8 +33,13 @@ export function useGitAccount(spaceId: string) {
     }
   }
 
+  // Without an account it is still loading, or it could not load: never say "Not connected" then.
+  let summary = status ? 'Could not load the Git account' : 'Loading…'
+  if (account) summary = account.connected ? `Connected to ${account.provider_host}` : 'Not connected'
+
   return {
     account,
+    summary,
     status,
     connect: (input: GitAccountInput) =>
       run(

@@ -1,5 +1,4 @@
 import { KeyIcon, PlusIcon, CaretRightIcon, PlugsConnectedIcon, GitBranchIcon } from '@phosphor-icons/react'
-import type { SpaceGitAuthInfo } from '../../api'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
 import type { Service } from './serviceMap'
@@ -9,13 +8,15 @@ export function CredentialsServices({
   agents,
   services,
   pick,
-  git,
+  gitSummary,
+  gitReady,
   openGit,
 }: {
   agents: Agent[]
   services: Service[]
   pick: (s: Service | null) => void
-  git: SpaceGitAuthInfo | null
+  gitSummary: string
+  gitReady: boolean
   openGit: () => void
 }) {
   return (
@@ -28,11 +29,11 @@ export function CredentialsServices({
         </Button>
       </div>
       <p>The agents you assign get each credential as an environment variable.</p>
-      <Button className="pref-row" onClick={openGit}>
+      <Button className="pref-row" disabled={!gitReady} onClick={openGit}>
         <GitBranchIcon size={20} />
         <span className="pref-copy">
           <strong>Git account</strong>
-          <small>{git?.connected ? `Connected to ${git.provider_host}` : 'Not connected'}</small>
+          <small>{gitSummary}</small>
         </span>
         <span className="pref-faces">Every agent</span>
         <CaretRightIcon />

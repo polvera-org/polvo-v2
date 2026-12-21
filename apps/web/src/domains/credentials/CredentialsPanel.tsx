@@ -26,13 +26,14 @@ export function CredentialsPanel({
   return (
     <div data-testid="credentials-panel">
       {live.status && <p role="status">{live.status}</p>}
-      {!gitOpen && git.status && <p role="status">{git.status}</p>}
+      {!(gitOpen && git.account) && git.status && <p role="status">{git.status}</p>}
       <ProviderAccounts spaceId={spaceId} live={live} />
       <CredentialsServices
         agents={agents}
         services={live.services}
         pick={(next) => setService(next)}
-        git={git.account}
+        gitSummary={git.summary}
+        gitReady={!!git.account}
         openGit={() => setGitOpen(true)}
       />
       {/* It waits for the account, so its fields start from the host that is connected. */}
