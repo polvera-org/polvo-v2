@@ -85,7 +85,10 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     for (const destination of ['Overview', 'Settings']) {
       await nav(page).getByRole('button', { name: destination }).click()
       await expect(page.getByTitle('Switch space')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Find anything' })).toBeVisible()
+      await nav(page).getByRole('button', { name: 'Search' }).click()
+      await expect(page.getByRole('combobox', { name: 'Find anything' })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('find-anything')).toHaveCount(0)
     }
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
   })
@@ -94,7 +97,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(nav(page)).toHaveCount(0)
     await page.getByRole('button', { name: 'Open menu' }).click()
-    await expect(nav(page).getByRole('button')).toHaveCount(3)
+    await expect(nav(page).getByRole('button')).toHaveCount(4)
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(nav(page)).toHaveCount(0)

@@ -82,9 +82,9 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     // Reload UI so BackendProvider picks up the new Git space
     await page.reload()
 
-    // Exactly 3 destinations in Main navigation
+    // Search and exactly 3 destinations in Main navigation
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(3)
+    await expect(mainNav.getByRole('button')).toHaveCount(4)
 
     // Open collapsed History panel in Files sidebar and see real Git commit
     const historyBtn = page.getByRole('button', { name: /History/i })
@@ -93,7 +93,7 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await expect(page.getByTestId('history')).toContainText('Initial space bootstrap')
 
     // One search finds agents and files by name, and notes by their text
-    await page.getByRole('button', { name: 'Find anything' }).click()
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
     const finder = page.getByTestId('find-anything')
     const field = finder.getByRole('combobox', { name: 'Find anything' })
     await field.fill('polvo')

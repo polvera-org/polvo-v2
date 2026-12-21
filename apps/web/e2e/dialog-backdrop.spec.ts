@@ -13,7 +13,7 @@ test.describe('a dialog', () => {
     await signIn(page, polvo)
     await skipOnboarding(page)
 
-    await page.getByRole('button', { name: 'Find anything' }).click()
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
     const dialog = page.locator('dialog[open]')
     const field = dialog.getByRole('combobox', { name: 'Find anything' })
     await field.fill('a few words to select')

@@ -404,37 +404,6 @@
 }
 @media (max-width: 760px) {
   .roster {
-    width: min(276px, 88vw - 60px);
-  }
-}
-
-.side-find {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  margin: 8px 10px;
-  padding: 7px 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 13px;
-}
-.side-find:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-.side-find kbd {
-  margin-left: auto;
-  font: inherit;
-  font-size: 11.5px;
-}
-@media (pointer: coarse) {
-  .side-find {
-    min-height: 44px;
-  }
-  .side-find kbd {
-    display: none;
+    width: min(276px, 88vw - var(--dock-w));
   }
 }

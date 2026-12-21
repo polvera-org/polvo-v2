@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { ListIcon, MagnifyingGlassIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { ListIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
@@ -135,7 +135,7 @@ export function SpaceApp({
         )}
         {(!compact || left) && (
           <div ref={nav} className="nav">
-            <AppDock page={page} go={go} />
+            <AppDock page={page} go={go} search={() => setModal('Find anything')} />
             {left && agents.length > 0 && (compact || page === 'Workspace') && (
               <>
                 <Roster
@@ -164,15 +164,7 @@ export function SpaceApp({
         )}
         <div className="app-body" inert={drawer === 'left'}>
           {(page !== 'Workspace' || !agents.length) && (
-            <SpaceBar
-              {...bar}
-              lead={compact && showLeft}
-              trail={
-                <RailButton title="Find anything" click={() => setModal('Find anything')}>
-                  <MagnifyingGlassIcon />
-                </RailButton>
-              }
-            />
+            <SpaceBar {...bar} lead={compact && showLeft} />
           )}
           {agents.length ? (
             <>

@@ -210,7 +210,7 @@ test.describe.serial('Live scripted backend integration', () => {
 
   test('enumerates three destinations and Settings sections on desktop and a narrow screen', async () => {
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(3)
+    await expect(mainNav.getByRole('button')).toHaveCount(4)
     await expect(page.getByText('Live space')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Atlas Studio/ })).toHaveCount(0)
 
@@ -226,7 +226,7 @@ test.describe.serial('Live scripted backend integration', () => {
     // On a phone the rail lives in the menu.
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Open menu' }).click()
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(3)
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(4)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
     const overflow = await page.evaluate(

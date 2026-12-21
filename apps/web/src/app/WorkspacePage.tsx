@@ -89,7 +89,6 @@ export function WorkspacePage({
             open={open}
             close={() => setRight(false)}
             create={() => openDialog('New file')}
-            search={() => openDialog('Find anything')}
           />
         </>
       )}

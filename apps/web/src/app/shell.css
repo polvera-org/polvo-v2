@@ -57,6 +57,7 @@ b {
 }
 .app {
   --bar-h: 44px;
+  --dock-w: 46px;
   height: 100dvh;
   overflow: hidden;
 }
@@ -72,12 +73,12 @@ b {
 }
 .dock {
   align-items: center;
-  width: 60px;
+  width: var(--dock-w);
   flex: none;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  gap: 8px;
-  padding-bottom: 12px;
+  gap: 4px;
+  padding-bottom: 8px;
 }
 .brand {
   height: var(--bar-h);
@@ -86,9 +87,9 @@ b {
   margin-bottom: 7px;
 }
 .dock button {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -322,6 +323,7 @@ dialog header {
 @media (max-width: 760px), (pointer: coarse) {
   .app {
     --bar-h: 48px;
+    --dock-w: 50px;
   }
   .bar {
     padding: 0 2px 0 0;
