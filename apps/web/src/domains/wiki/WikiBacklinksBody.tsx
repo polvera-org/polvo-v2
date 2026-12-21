@@ -10,14 +10,12 @@ export function WikiBacklinksBody({
   docs,
   createFile,
   open,
-  onLinkCreated,
 }: {
   links: WikiLinksResponse
   docPath: string
   docs?: Doc[]
   createFile?: (path: string, text?: string) => Promise<unknown>
   open: Open
-  onLinkCreated: () => void
 }) {
   const related = links.related ?? []
   const total = links.backlinks.length + links.outgoing.length + links.unresolved.length + related.length
@@ -62,7 +60,9 @@ export function WikiBacklinksBody({
           {related.map((path) => (
             <Button
               key={path}
-              onClick={(e) => open({ kind: 'file', id: path.startsWith('wiki/') ? path : `wiki/${path}` }, e.shiftKey)}
+              onClick={(e) =>
+                open({ kind: 'file', id: path.startsWith('wiki/') ? path : `wiki/${path}` }, e.shiftKey)
+              }
             >
               <ArrowSquareOutIcon size={13} />
               <span>{path}</span>
@@ -81,7 +81,6 @@ export function WikiBacklinksBody({
               docs={docs}
               createFile={createFile}
               open={open}
-              onCreated={onLinkCreated}
             />
           ))}
         </div>

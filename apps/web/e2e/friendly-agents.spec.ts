@@ -69,6 +69,25 @@ test.describe.serial('Agents page in the friendly layout', () => {
     await shots(page, 'agents-renamed')
   })
 
+  test('unsaved edits are still there after another agent and another page, and Cancel drops them', async () => {
+    const role = page.getByLabel('Role', { exact: true })
+    const before = await role.inputValue()
+    await role.fill('Half written')
+    await row(page, 'Nuva').click()
+    await expect(role).toHaveValue('Strategist')
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+    await goTo(page, 'Wiki')
+    await goTo(page, 'Agents')
+    await row(page, 'Ayan Prime').click()
+    await expect(role).toHaveValue('Half written')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(role).toHaveValue(before)
+    await row(page, 'Nuva').click()
+    await row(page, 'Ayan Prime').click()
+    await expect(role).toHaveValue(before)
+  })
+
   test('shows the chats and the files of the agent, and a file opens in a tab', async () => {
     const files = detail(page).locator('.agent-files')
     await expect(detail(page).getByRole('heading', { name: 'Chats' })).toBeVisible()

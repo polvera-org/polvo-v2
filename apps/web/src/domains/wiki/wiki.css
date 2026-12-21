@@ -53,3 +53,17 @@
   color: var(--muted);
   font-size: 12px;
 }
+
+.pv-content .note-link {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  white-space: normal;
+  text-decoration: underline;
+}
+.note-link-missing {
+  color: var(--muted);
+  text-decoration: underline dashed;
+}

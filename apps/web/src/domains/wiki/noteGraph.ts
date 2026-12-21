@@ -9,7 +9,7 @@ export type GraphNode = { id: string; label: string; degree: number; missing?: M
 export type Graph = { nodes: GraphNode[]; edges: Edge[]; missing: number }
 
 /** The path of a relative link, from the root of the space. */
-function targetPath(raw: string, source: string) {
+export function targetPath(raw: string, source: string) {
   const parts = source.split('/').slice(0, -1)
   for (const part of raw.split('/')) {
     if (part === '..') parts.pop()
@@ -41,7 +41,13 @@ export function buildGraph(res: WikiGraphResponse, docs: Doc[]): Graph {
     }
     if (!id) {
       const raw = link.raw_target.trim()
-      id = '?' + raw.toLowerCase().replace(/^\.\//, '').replace(/^wiki\//, '').replace(/\.md$/, '')
+      id =
+        '?' +
+        raw
+          .toLowerCase()
+          .replace(/^\.\//, '')
+          .replace(/^wiki\//, '')
+          .replace(/\.md$/, '')
       if (!index.has(id)) {
         index.set(id, nodes.length)
         nodes.push({ id, label: raw, degree: 0, missing: { raw, status: link.status, sources: [] } })
@@ -67,6 +73,7 @@ export function newNotePath(typed: string, docs: Doc[]) {
   const path = `wiki/${name}${/\.(md|markdown)$/i.test(name) ? '' : '.md'}`
   // A name in other letter case is the same file on a Mac.
   const taken = docs.some((doc) => doc.path.toLowerCase() === path.toLowerCase())
-  const valid = Boolean(name) && !name.split('/').some((part) => !part.trim() || part === '.' || part === '..')
+  const valid =
+    Boolean(name) && !name.split('/').some((part) => !part.trim() || part === '.' || part === '..')
   return { path, valid: valid && !taken }
 }

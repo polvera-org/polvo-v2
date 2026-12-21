@@ -5,9 +5,16 @@ import remarkGfm from 'remark-gfm'
 import type { PlanRunSnapshot } from '../../api/planTypes'
 import { readPlan, type Flow } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
-import { flowFromSnapshot, flowPercent, latestRunForPath, snapshotAgentCount, snapshotPercent } from './planProgress'
+import {
+  flowFromSnapshot,
+  flowPercent,
+  latestRunForPath,
+  snapshotAgentCount,
+  snapshotPercent,
+} from './planProgress'
 import { usePlanRunsContext } from './PlanRunsProvider'
 import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdown'
+import { remarkWikiLinks, type NoteLinks } from '../wiki/noteLinks'
 import { Button } from '../../ui/Button'
 
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
@@ -75,12 +82,7 @@ function Mermaid({ source }: { source: string }) {
   }, [source])
   if (url === undefined) return <p>Rendering diagram…</p>
   return url ? (
-    <img
-      className="plan-diagram"
-      src={url}
-      alt={`Mermaid diagram: ${source}`}
-      onError={() => setUrl('')}
-    />
+    <img className="plan-diagram" src={url} alt={`Mermaid diagram: ${source}`} onError={() => setUrl('')} />
   ) : (
     <pre>
       <code>{source}</code>
@@ -93,14 +95,17 @@ export function MarkdownDocument({
   docs,
   agents,
   open,
+  links,
 }: {
   doc: Doc
   docs: Doc[]
   agents: Agent[]
   open: Open
+  /** For a note of the wiki: where its links lead. */
+  links?: NoteLinks
 }) {
   const plan = usePlanFlow(doc)
-  const view = useMemo(() => ({ plan, docs, agents, open }), [plan, docs, agents, open])
+  const view = useMemo(() => ({ plan, docs, agents, open, links }), [plan, docs, agents, open, links])
   const components = useMemo(
     () => planMarkdownComponents((source) => <Mermaid key={source} source={source} />),
     [],
@@ -112,7 +117,10 @@ export function MarkdownDocument({
           {plan.error} Choose Edit to correct the plan.
         </p>
       )}
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={links ? [remarkGfm, remarkWikiLinks] : [remarkGfm]}
+        components={components}
+      >
         {doc.text}
       </ReactMarkdown>
     </PlanViewContext.Provider>

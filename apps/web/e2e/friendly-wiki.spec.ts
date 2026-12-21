@@ -111,13 +111,30 @@ test.describe.serial('Wiki page', () => {
     await note(page).getByRole('button', { name: 'Save' }).click()
     await expect(graph(page)).toContainText('2 missing')
 
-    await note(page).getByRole('button', { name: 'Pricing', exact: true }).click()
+    await note(page)
+      .getByTestId('wiki-backlinks')
+      .getByRole('button', { name: 'Pricing', exact: true })
+      .click()
     await expect(drawn(page)).toHaveAttribute('data-current', 'wiki/Pricing.md')
     await expect(note(page)).toContainText('wiki/Pricing.md')
 
     await note(page).getByRole('button', { name: 'Open in tab' }).click()
     await expect(page.locator('.pw-tab', { hasText: 'Pricing' })).toBeVisible()
     await goTo(page, 'Wiki')
+  })
+
+  test('a link in the text of a note opens the other note, and a missing one is plain text', async () => {
+    await inTree(page, 'wiki/Plans.md').click()
+    const text = note(page).locator('.pv-content-markdown')
+    await expect(text.locator('.note-link-missing', { hasText: 'Rivals' })).toBeVisible()
+    await shots(page, 'wiki-note-links')
+    await text.getByRole('button', { name: 'Pricing', exact: true }).click()
+    await expect(drawn(page)).toHaveAttribute('data-current', 'wiki/Pricing.md')
+    await inTree(page, 'wiki/Plans.md').click()
+    await write('Rivals.md', '# Rivals\n')
+    await expect(text.getByRole('button', { name: 'Rivals', exact: true })).toBeVisible()
+    rmSync(join(polvo.home, 'Polvo', 'My space', 'wiki', 'Rivals.md'))
+    await expect(text.locator('.note-link-missing', { hasText: 'Rivals' })).toBeVisible()
   })
 
   test('the graph zooms, and a drag moves the view without opening a note', async () => {
