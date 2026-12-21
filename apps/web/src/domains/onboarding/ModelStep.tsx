@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircleIcon, SpinnerIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { checkProviderAccount, mapUnknownError, type SpaceDetailResponse } from '../../api'
-import { pointMainAgentAt, targetFor } from '../credentials/pointMainAgent'
+import { newestAccount, pointMainAgentAt, targetFor } from '../credentials/pointMainAgent'
 import { ProviderAccounts } from '../credentials/ProviderAccounts'
 import { useCredentials } from '../credentials/useCredentials'
 import { Button } from '../../ui/Button'
@@ -13,7 +13,7 @@ type Check = { state: 'checking' } | { state: 'ok' } | { state: 'login' } | { st
 /** Connects one model account, checks that it answers, and points the main agent at it. Skippable. */
 export function ModelStep({ space, next }: { space: SpaceDetailResponse; next: () => void }) {
   const live = useCredentials(space.id)
-  const newest = [...live.accounts].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  const newest = newestAccount(live.accounts)
   const target = newest && targetFor(newest)
   const [check, setCheck] = useState<Check | null>(null)
   const [busy, setBusy] = useState(false)

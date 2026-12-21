@@ -40,7 +40,7 @@ test.describe.serial('Files that change on disk', () => {
     mkdirSync(onDisk('.worktrees/fix-login'), { recursive: true })
     writeFileSync(onDisk('.worktrees/fix-login/login.ts'), 'export {}\n')
     for (let i = 10; i < 60; i++) writeFileSync(onDisk(`file-${i}.txt`), `${i}\n`)
-    page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
     await signIn(page, polvo)
     const headers = { Origin: polvo.url }
     const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
@@ -55,7 +55,7 @@ test.describe.serial('Files that change on disk', () => {
   })
 
   test.afterAll(async () => {
-    await page?.close()
+    await page?.context().close()
     await polvo?.stop()
     rmSync(project, { recursive: true, force: true })
   })
@@ -66,7 +66,6 @@ test.describe.serial('Files that change on disk', () => {
     for (const name of ['one.md', 'two.md']) writeFileSync(onDisk(name), `${name} at first\n`)
     await page.evaluate(() => {
       localStorage.clear()
-      sessionStorage.clear()
     })
     await page.reload()
     await row(page, 'app').click()
@@ -124,6 +123,18 @@ test.describe.serial('Files that change on disk', () => {
     await one.getByRole('button', { name: 'Save mine' }).click()
     await expect(one.getByRole('article')).toContainText('mine')
     expect(readFileSync(onDisk('one.md'), 'utf8')).toBe('mine\n')
+  })
+
+  test('a draft survives a closed tab', async () => {
+    await edit(page, 'one.md', 'mine\n')
+    const other = await page.context().newPage()
+    await other.goto(polvo.url)
+    await other.getByRole('tab', { name: 'one.md' }).click()
+    await expect(editor(other, 'one.md')).toHaveValue('mine\n')
+    // Both tabs show one draft.
+    await editor(other, 'one.md').fill('mine, longer\n')
+    await expect(editor(page, 'one.md')).toHaveValue('mine, longer\n')
+    await other.close()
   })
 
   test('the draft of a deleted file stays visible and can be saved', async ({}, testInfo) => {

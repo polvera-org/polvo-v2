@@ -64,21 +64,25 @@ export function SpaceGitPanel({ spaceId }: { spaceId: string }) {
   }
 
   return (
-    <section className="stack pref-group" data-testid="space-git-panel">
+    <section className="stack" data-testid="space-git-panel">
       {status && <p role="status">{status}</p>}
       <GitSyncStatus history={history} />
       <p>The agents of this space get the token, and can use it with git and gh.</p>
       {info?.connected ? (
-        <p>
-          Connected to <strong>{info.provider_host}</strong> as <code>{info.username}</code>.{' '}
-          <Button onClick={() => void onDisconnect()}>
-            Disconnect
-          </Button>
-        </p>
+        <div className="stack">
+          <p>
+            Connected to <strong>{info.provider_host}</strong> as <code>{info.username}</code>.
+          </p>
+          <div>
+            <Button variant="quiet" onClick={() => void onDisconnect()}>
+              Disconnect
+            </Button>
+          </div>
+        </div>
       ) : (
         <p>Not connected. Commits and history on this computer work without an account.</p>
       )}
-      <form onSubmit={(e) => void onConnect(e)}>
+      <form className="stack" onSubmit={(e) => void onConnect(e)}>
         <Field label="Git host">
           <Input value={host} onChange={(e) => setHost(e.target.value)} required />
         </Field>

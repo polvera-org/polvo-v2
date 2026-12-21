@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react'
 import { FileTextIcon, XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { ensureMainAgentHasModel } from '../domains/credentials/pointMainAgent'
 import { SpaceForm } from '../domains/onboarding/SpaceForm'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item } from '../shared/model'
@@ -36,6 +37,7 @@ function AddSpace({ close }: { close: () => void }) {
   return (
     <SpaceForm
       done={async (space) => {
+        await ensureMainAgentHasModel(space)
         close()
         backend.selectSpace(space.id)
         await backend.refresh()

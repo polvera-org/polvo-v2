@@ -36,8 +36,12 @@ export function OverviewQuota() {
   if (accounts.length === 0) {
     return (
       <article className="overview-panel">
-        <h2>Subscription usage</h2>
-        <p>No subscriptions connected in this space. Connect an account in Settings.</p>
+        <div className="overview-panel-heading">
+          <div>
+            <h2>Subscription usage</h2>
+            <p>No subscriptions connected in this space. Connect an account in Settings.</p>
+          </div>
+        </div>
       </article>
     )
   }

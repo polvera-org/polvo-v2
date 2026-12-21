@@ -5,6 +5,7 @@ import { WelcomeFrame } from '../domains/onboarding/WelcomeFrame'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Field } from '../ui/Field'
+import { NewPasswordFields } from '../ui/NewPasswordFields'
 
 // Read at start, so the code leaves the address even when this screen never shows.
 const linkCode = takeLinkCode()
@@ -71,16 +72,19 @@ export function SignInScreen() {
             </small>
           </Field>
         )}
-        <Field label={firstRun ? 'New password' : 'Password'}>
-          <Input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete={firstRun ? 'new-password' : 'current-password'}
-            autoFocus={!firstRun || !askCode}
-          />
-          {firstRun && <small>At least 8 characters.</small>}
-        </Field>
+        {firstRun ? (
+          <NewPasswordFields onChange={setPassword} hint="At least 8 characters." autoFocus={!askCode} />
+        ) : (
+          <Field label="Password">
+            <Input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              autoFocus
+            />
+          </Field>
+        )}
         <Button
           variant="primary"
           type="submit"

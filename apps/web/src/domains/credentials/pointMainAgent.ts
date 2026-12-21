@@ -1,4 +1,4 @@
-import { getSpaceDetail, updateAgent, updateSpace, type ProviderAccountInfo } from '../../api'
+import { getSpaceDetail, listProviderAccounts, updateAgent, updateSpace, type ProviderAccountInfo, type SpaceDetailResponse } from '../../api'
 import { accountsFromProviders } from './modelAccounts'
 import { ANTIGRAVITY_DEFAULT_MODEL, CLAUDE_DEFAULT_MODEL, catalog, harnessForAccount } from './modelCatalog'
 
@@ -30,4 +30,19 @@ export async function pointMainAgentAt(spaceId: string, account: ProviderAccount
     model: target.model,
     use_default_model: false,
   })
+}
+
+export const newestAccount = (accounts: ProviderAccountInfo[]): ProviderAccountInfo | undefined =>
+  [...accounts].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+
+/** Gives a space the newest account when no account offers the model that its main agent would use. */
+export async function ensureMainAgentHasModel(space: SpaceDetailResponse) {
+  const main = space.agents.find((agent) => agent.id === space.main_agent_id)
+  if (!main?.use_default_model) return
+  const { accounts } = await listProviderAccounts()
+  const offered = accountsFromProviders(accounts).some((account) =>
+    catalog(account.provider).some((model) => model.id === space.default_model),
+  )
+  const newest = newestAccount(accounts)
+  if (newest && !offered) await pointMainAgentAt(space.id, newest)
 }

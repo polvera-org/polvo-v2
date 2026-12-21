@@ -15,7 +15,7 @@ use polvo::runtime::{
 };
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
-use polvo::types::RunOutcome;
+use polvo::types::{RunError, RunId, RunOutcome};
 use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use sandcrab_sdk::{ProcessSpec, Sandbox};
@@ -235,6 +235,93 @@ async fn without_network_a_coding_agent_fails_at_once_and_says_what_to_do() {
 }
 
 /// Runs a command as the agent of Crab does, and returns what it printed.
+/// The first model says something and hits its limit. The second one waits until the test lets it end.
+struct LimitThenWait(Arc<tokio::sync::Notify>);
+
+#[async_trait::async_trait]
+impl Runtime for LimitThenWait {
+    async fn run_turn(&self, req: TurnRequest, sink: tokio::sync::mpsc::Sender<RuntimeEvent>) {
+        let model = req.model_override.unwrap();
+        let first = model == "first-model";
+        for event in [
+            RuntimeEvent::RunStarted,
+            RuntimeEvent::NativeSessionUpdated {
+                native_session_id: format!("session of {model}"),
+            },
+            RuntimeEvent::MessageCompleted {
+                message_id: model.clone(),
+                text: model.clone(),
+            },
+        ] {
+            sink.send(event).await.unwrap();
+        }
+        if !first {
+            self.0.notified().await;
+        }
+        let end = RuntimeEvent::RunFinished {
+            outcome: if first {
+                RunOutcome::Failed
+            } else {
+                RunOutcome::Succeeded
+            },
+            error: first.then(|| RunError {
+                code: "model_failed".into(),
+                message: "usage_limit".into(),
+            }),
+        };
+        sink.send(end).await.unwrap();
+    }
+
+    async fn cancel(&self, _run_id: &RunId) {}
+}
+
+#[tokio::test]
+async fn with_a_fallback_model_the_work_of_every_attempt_shows_as_it_happens() {
+    let fx = Fixture::new(0);
+    send(
+        &fx,
+        "PATCH",
+        "/agents/polvo",
+        json!({
+            "model": "first-model",
+            "use_default_model": false,
+            "fallbacks": [{ "harness": "crab", "model": "second-model" }],
+        }),
+    )
+    .await;
+    let finish = Arc::new(tokio::sync::Notify::new());
+    let runtime = FallbackRuntime::new(Arc::new(LimitThenWait(finish.clone())), fx.storage.clone());
+    let (sink, mut events) = tokio::sync::mpsc::channel(64);
+    let turn = request(&fx, "run");
+    let running = tokio::spawn(async move { runtime.run_turn(turn, sink).await });
+
+    assert!(matches!(
+        events.recv().await,
+        Some(RuntimeEvent::RunStarted)
+    ));
+    for model in ["first-model", "second-model"] {
+        let Some(RuntimeEvent::MessageCompleted { text, .. }) = events.recv().await else {
+            panic!("the reply of {model} did not show");
+        };
+        assert_eq!(text, model);
+    }
+    // Both replies showed while the second model was still at work.
+    finish.notify_one();
+    let Some(RuntimeEvent::NativeSessionUpdated { native_session_id }) = events.recv().await else {
+        panic!("the session of the turn was not reported");
+    };
+    assert_eq!(native_session_id, "session of second-model");
+    assert!(matches!(
+        events.recv().await,
+        Some(RuntimeEvent::RunFinished {
+            outcome: RunOutcome::Succeeded,
+            error: None
+        })
+    ));
+    assert!(events.recv().await.is_none());
+    running.await.unwrap();
+}
+
 async fn bash(sandbox: &Sandbox, command: &str) -> String {
     let result = sandbox.bash(command).await.unwrap();
     assert_eq!(result.exit_code, Some(0), "{command}: {result:?}");

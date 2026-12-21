@@ -116,6 +116,7 @@ test.describe.serial('Live SubQ + Docker vertical slice (POLVO_LIVE=1)', () => {
     const password = page.getByLabel('New password')
     await expect(password).toBeVisible({ timeout: 10_000 })
     await password.fill('correct horse')
+    await page.getByLabel('Repeat the password').fill('correct horse')
     await page.getByRole('button', { name: 'Set password' }).click()
 
     // Live chat composer appears
