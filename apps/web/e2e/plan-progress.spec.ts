@@ -67,7 +67,7 @@ test.describe.serial('Live plan progress', () => {
 
     await page.reload()
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
-    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
 
     const dispatched = await page.evaluate(
       async ({ spaceId, threadId }) => {

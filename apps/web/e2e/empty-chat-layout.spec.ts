@@ -35,7 +35,7 @@ test.describe.serial('Empty chat layout', () => {
     // A space with a folder on disk is what produces the context line.
     await skipOnboarding(page)
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
-    await expect(chatPane.getByText('Live', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
   })
 
   test.afterAll(async () => {
