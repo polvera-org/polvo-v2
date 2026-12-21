@@ -2,7 +2,7 @@ import { useContext, useState } from 'react'
 import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { ModelContext, ModelPicker, type Selection } from '../credentials/Models'
-import { SpaceGitPanel } from '../credentials/SpaceGitPanel'
+import { SpaceGit } from './SpaceGit'
 import { SpaceNetwork } from './SpaceNetwork'
 import { SpaceProjects } from './SpaceProjects'
 import { SpaceWikiSearch } from './SpaceWikiSearch'
@@ -17,6 +17,7 @@ export function SpaceSettings({
   agents,
   update,
   setDefaultModel,
+  openGitAccount,
 }: {
   spaceId: string
   space: string
@@ -24,6 +25,7 @@ export function SpaceSettings({
   agents: Agent[]
   update: (agent: Agent) => void
   setDefaultModel: (selection: Selection) => void
+  openGitAccount: () => void
 }) {
   const [name, setName] = useState(space)
   const { defaultModel } = useContext(ModelContext)
@@ -69,7 +71,7 @@ export function SpaceSettings({
         commits.
       </p>
       <h3>Git integration</h3>
-      <SpaceGitPanel spaceId={spaceId} />
+      <SpaceGit spaceId={spaceId} openAccount={openGitAccount} />
     </>
   )
 }
