@@ -10,9 +10,12 @@ use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::parse::login_url_ready;
+use crate::vendor::Container;
 
 pub struct CliLogin {
     child: Child,
+    /// Removed with the login, when it ends or is cancelled.
+    _container: Container,
     pub stdin: ChildStdin,
     pub output: Arc<Mutex<String>>,
 }
@@ -44,7 +47,7 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
 pub async fn spawn_login_owned(
     program: &Path,
     args: &[String],
-    extra_env: &[(&str, &Path)],
+    container: Container,
 ) -> Result<CliLogin> {
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -52,9 +55,6 @@ pub async fn spawn_login_owned(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for (key, value) in extra_env {
-        cmd.env(key, value);
-    }
     let mut child = cmd
         .spawn()
         .with_context(|| format!("failed to start {}", program.display()))?;
@@ -66,6 +66,7 @@ pub async fn spawn_login_owned(
     spawn_reader(stderr, output.clone());
     Ok(CliLogin {
         child,
+        _container: container,
         stdin,
         output,
     })

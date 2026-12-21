@@ -11,7 +11,7 @@ use crate::spaces::schema::{
 };
 use crate::storage::Storage;
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
-use crate::types::{AgentId, AgentLink, SpaceId};
+use crate::types::{AgentId, AgentLink, SpaceId, SpaceRecord};
 
 #[derive(Debug)]
 pub enum ProfileError {
@@ -224,10 +224,7 @@ fn share_into_one(
     source: &AgentDetail,
     profile_id: &str,
 ) -> Result<(), ProfileError> {
-    let rec = storage
-        .get_space(dest_id)
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?
-        .ok_or_else(|| ProfileError::Invalid(format!("space '{dest_id}' was not found")))?;
+    let rec = space_to_write(storage, dest_id)?;
     if rec.root_path.is_empty() {
         return Err(ProfileError::Invalid(format!(
             "space '{dest_id}' is not a Git space"
@@ -286,10 +283,7 @@ fn revoke_missing_spaces(
 }
 
 fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
-    let rec = storage
-        .get_space(&link.space_id)
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?
-        .ok_or_else(|| ProfileError::Invalid("linked space was not found".into()))?;
+    let rec = space_to_write(storage, &link.space_id)?;
     if rec.main_agent_id == link.agent_id {
         return Err(ProfileError::MainProtected(format!(
             "cannot remove this agent from '{}' while it is the main agent there",
@@ -318,10 +312,7 @@ fn propagate_one(
     source: &AgentDetail,
     next_rev: &str,
 ) -> Result<(), ProfileError> {
-    let rec = storage
-        .get_space(&link.space_id)
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?
-        .ok_or_else(|| ProfileError::Invalid("linked space was not found".into()))?;
+    let rec = space_to_write(storage, &link.space_id)?;
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
     let dest = load_agent(storage, &link.space_id, &link.agent_id)?;
@@ -339,6 +330,30 @@ fn propagate_one(
     write_identity(storage, &root, &link.space_id, &link.agent_id, source)?;
     let _ = storage.update_link_revision(&link.space_id, &link.agent_id, next_rev);
     Ok(())
+}
+
+/// Another space that a shared agent changes. A space from an older version can be in a project,
+/// and agents of that project could then change its Git config, which Polvo runs when it commits.
+fn space_to_write(storage: &Storage, space_id: &SpaceId) -> Result<SpaceRecord, ProfileError> {
+    let invalid = |e: anyhow::Error| ProfileError::Invalid(e.to_string());
+    let rec = storage
+        .get_space(space_id)
+        .map_err(invalid)?
+        .ok_or_else(|| ProfileError::Invalid(format!("space '{space_id}' was not found")))?;
+    let root = PathBuf::from(&rec.root_path);
+    let root = root.canonicalize().unwrap_or(root);
+    if let Some(project) = storage
+        .projects_overlapping(&root)
+        .map_err(invalid)?
+        .first()
+    {
+        return Err(ProfileError::Invalid(format!(
+            "The space {} is inside the project {}, or holds it, so agents of that project could change it. Move the space out of the project, or detach the project.",
+            rec.name,
+            project.display()
+        )));
+    }
+    Ok(rec)
 }
 
 fn write_identity(

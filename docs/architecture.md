@@ -48,9 +48,11 @@ A module uses only the modules after it in this list:
 
 `TurnEnvironment` in `runtime/crab/environment.rs` holds what a turn gets: folders, variables, network and accounts. `prepare_turn` fills it, and `sandbox_spawner` starts the sandbox from it. Crab, Claude Code and Antigravity all use both. A sandbox can mount the folders of its turn and nothing else of the host. A project has its real path there.
 
+Projects never nest. A project is never inside another project or a space, and never holds one; two spaces can attach the same folder. So no agent can write the parent of a folder that a sandbox mounts, or the Git config of a space. Polvo refuses such an attach. A turn leaves out a nested project that an older version attached, and Polvo refuses a space that overlaps a project.
+
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 
-Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. In a project, never use a command that reads the working files, such as `git status`.
+Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. It turns off hooks, the file system monitor and commit signing. Filters still run, so the owner's git-lfs works. So in a project, never run a command that reads the working files, such as `git status`.
 
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 

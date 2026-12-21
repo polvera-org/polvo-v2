@@ -2,6 +2,7 @@ use anyhow::{Context, bail};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::{ApiError, ApiResult, AppState};
@@ -46,6 +47,36 @@ pub async fn upsert_provider_account_handler(
         )
         .map_err(ApiError::internal)?;
     Ok(Json(account))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetProviderFeeRequest {
+    pub monthly_fee_cents: i64,
+}
+
+/// Changes the monthly fee of an account, without signing in again.
+pub async fn set_provider_fee_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<SetProviderFeeRequest>,
+) -> ApiResult<Value> {
+    if req.monthly_fee_cents < 0 {
+        return Err(ApiError::invalid(
+            "invalid_fee",
+            "The monthly fee cannot be negative",
+        ));
+    }
+    let updated = state
+        .storage
+        .set_provider_account_fee(&id, req.monthly_fee_cents)
+        .map_err(ApiError::internal)?;
+    if !updated {
+        return Err(ApiError::not_found(
+            "not_found",
+            "Provider account not found",
+        ));
+    }
+    Ok(Json(json!({ "v": API_VERSION, "updated": id })))
 }
 
 pub async fn delete_provider_account_handler(

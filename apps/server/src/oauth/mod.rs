@@ -12,6 +12,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+use tokio::task::AbortHandle;
 use uuid::Uuid;
 
 use crate::storage::{SecretStore, Storage};
@@ -47,6 +48,10 @@ struct OAuthSession {
     cli: Option<cli::CliLogin>,
     /// The loopback address a ChatGPT sign-in redirects to.
     callback: Option<String>,
+    /// The listener at `callback`.
+    listener: Option<AbortHandle>,
+    /// The task that runs the sign-in.
+    task: Option<AbortHandle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -131,12 +136,21 @@ impl OAuthHub {
             ready_at_start: false,
             cli: None,
             callback: None,
+            listener: None,
+            task: None,
         }));
         self.inner.sessions.lock().await.insert(id, session.clone());
         let hub = self.clone();
-        tokio::spawn(async move {
+        let running = session.clone();
+        let task = tokio::spawn(async move {
+            let session = running;
             if let Err(err) = hub.run(&session, &storage, &secrets).await {
                 let mut guard = session.lock().await;
+                // A sign-in that failed or hit its limit stops its login program and listener.
+                guard.cli = None;
+                if let Some(listener) = guard.listener.take() {
+                    listener.abort();
+                }
                 if guard.view.status == "pending" {
                     guard.view.status = "failed".to_string();
                     let message = err.to_string();
@@ -148,7 +162,26 @@ impl OAuthHub {
                 }
             }
         });
+        session.lock().await.task = Some(task.abort_handle());
         Ok(view)
+    }
+
+    /// Stops a pending sign-in. Its install, login program, container and listener go away.
+    pub async fn cancel(&self, id: &str) -> Option<OAuthSessionView> {
+        let session = self.inner.sessions.lock().await.get(id).cloned()?;
+        let mut guard = session.lock().await;
+        if guard.view.status == "pending" {
+            for handle in [guard.task.take(), guard.listener.take()]
+                .into_iter()
+                .flatten()
+            {
+                handle.abort();
+            }
+            guard.cli = None;
+            guard.view.status = "failed".to_string();
+            guard.view.error = Some("Sign-in cancelled".to_string());
+        }
+        Some(guard.view.clone())
     }
 
     /// Gets the sign-in page, then waits for the owner to sign in.
@@ -170,6 +203,7 @@ impl OAuthHub {
             guard.ready_at_start = ready_at_start;
             guard.cli = begun.cli;
             guard.callback = begun.callback;
+            guard.listener = begun.listener;
         }
         watch_until_done(session, storage, secrets).await
     }
@@ -226,12 +260,13 @@ impl OAuthHub {
         match provider {
             "chatgpt_siwc" => {
                 let dir = secret_path.parent().context("no ChatGPT folder")?;
-                let (url, callback) = chatgpt::start(dir).await?;
+                let (url, callback, listener) = chatgpt::start(dir).await?;
                 Ok(BegunLogin {
                     url,
                     secret_path,
                     cli: None,
                     callback: Some(callback),
+                    listener: Some(listener),
                 })
             }
             "claude" | "antigravity" => {
@@ -250,14 +285,16 @@ impl OAuthHub {
                     session.lock().await.view.step = OAuthStep::Starting;
                 }
                 std::fs::create_dir_all(&secret_path)?;
-                let (bin, args) = guest::docker_login_argv(data_dir, provider)?;
-                let login = cli::spawn_login_owned(&bin, &args, &[]).await?;
+                let container = crate::vendor::Container::new("login");
+                let (bin, args) = guest::docker_login_argv(data_dir, provider, &container)?;
+                let login = cli::spawn_login_owned(&bin, &args, container).await?;
                 let url = cli::wait_for_url(&login.output, URL_LIMIT).await?;
                 Ok(BegunLogin {
                     url,
                     secret_path,
                     cli: Some(login),
                     callback: None,
+                    listener: None,
                 })
             }
             other => bail!("unsupported oauth provider '{other}'"),
@@ -270,6 +307,7 @@ struct BegunLogin {
     secret_path: PathBuf,
     cli: Option<cli::CliLogin>,
     callback: Option<String>,
+    listener: Option<AbortHandle>,
 }
 
 async fn watch_until_done(

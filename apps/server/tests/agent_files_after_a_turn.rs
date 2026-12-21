@@ -468,6 +468,22 @@ fn files_left_by_a_crash_are_saved_once_at_the_next_start() {
     assert_unfinished_turn_saved(&fx, &syncs[0].items);
 }
 
+/// Older versions let a space be made inside a project. Agents of that project could change the
+/// Git config of the space while Polvo commits there.
+#[test]
+fn files_left_by_a_crash_in_a_space_inside_a_project_are_left_alone() {
+    let fx = fixture();
+    change_everything(&fx.start());
+    let around = fx.tmp.path().canonicalize().unwrap();
+    let around = around.to_string_lossy();
+    fx.storage
+        .upsert_project_binding(&fx.space_id, "app", "app", &around, "ordinary_folder")
+        .unwrap();
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert!(fx.syncs().is_empty());
+    assert_eq!(fx.kept_copies(), 1);
+}
+
 #[test]
 fn a_copy_from_an_older_version_is_left_alone() {
     let fx = fixture();

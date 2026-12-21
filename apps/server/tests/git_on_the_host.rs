@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use http::StatusCode;
 use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::git::{git_run, initialize_ordinary_folder_history, read_git_history};
+use polvo::spaces::git::{
+    checkpoint_space, git_run, initialize_ordinary_folder_history, read_git_history,
+};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::types::GitHistoryResponse;
 use polvo::wiki::commit_wiki_changes;
@@ -39,15 +41,24 @@ impl Program {
         assert_eq!(runs, "", "an agent's program ran on the host");
     }
 
-    /// Proves that the repository would run the program: `git status` in it does.
+    /// Proves that the repository would run the program: plain `git status` in it does.
     fn assert_runs_in(&self, repo: &Path) {
-        let _ = git_run(repo, &["status"]);
+        let _ = plain_git(repo, &["status"]);
         std::fs::remove_file(&self.mark).expect("git status runs the program");
     }
 
     fn set(&self, repo: &Path, key: &str) {
         git_run(repo, &["config", key, &self.path.to_string_lossy()]).unwrap();
     }
+}
+
+/// Git without the settings of `git_run`.
+fn plain_git(repo: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn commit_all(repo: &Path, message: &str) {
@@ -129,7 +140,7 @@ async fn a_signed_commit_in_a_project_does_not_run_its_gpg_program() {
     git_run(&project, &["update-ref", "HEAD", sha.trim()]).unwrap();
     git_run(&project, &["config", "log.showSignature", "true"]).unwrap();
     program.set(&project, "gpg.program");
-    let _ = git_run(&project, &["log"]);
+    plain_git(&project, &["log"]);
     std::fs::remove_file(&program.mark).expect("git log runs the program");
 
     attach(&fx, &project).await;
@@ -156,11 +167,7 @@ async fn a_project_without_its_last_commit_does_not_fetch_it() {
         git_run(&project, &["config", key, value]).unwrap();
     }
     program.set(&project, "remote.origin.uploadpack");
-    let fetched = std::process::Command::new("git")
-        .current_dir(&project)
-        .args(["log"])
-        .output();
-    assert!(!fetched.unwrap().status.success());
+    assert!(!plain_git(&project, &["log"]).status.success());
     std::fs::remove_file(&program.mark).expect("git log fetches, which runs the program");
 
     attach(&fx, &project).await;
@@ -299,11 +306,11 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
     }
     assert!(!data_dir.join("homes/.git").exists());
 
-    // Earlier versions accepted it.
+    // Earlier versions accepted it. Not `parent`: it holds the space, which Polvo then refuses.
     let app = fx.tmp.path().join("app");
     repository(&app);
     attach(&fx, &app).await;
-    let old = parent.to_string_lossy();
+    let old = data_dir.to_string_lossy();
     fx.storage
         .upsert_project_binding(&fx.space_id, "old", "old", &old, "git_repo")
         .unwrap();
@@ -324,7 +331,7 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
     );
     let app = app.canonicalize().unwrap();
     assert!(prepared.env.mounts.iter().any(|m| m.host_path == app));
-    assert!(prepared.env.mounts.iter().all(|m| m.host_path != parent));
+    assert!(prepared.env.mounts.iter().all(|m| m.host_path != data_dir));
 }
 
 /// Agents can write the `.git/config` of a space in a project.
@@ -347,62 +354,236 @@ async fn a_space_cannot_be_in_a_project() {
     assert!(!project.join("new/space.yaml").exists());
 }
 
-#[tokio::test]
-async fn a_link_that_an_agent_left_in_place_of_a_project_is_not_followed() {
-    let fx = Fixture::new(0);
-    let (project, inner) = (fx.tmp.path().join("app"), fx.tmp.path().join("app/inner"));
-    let secret = fx.tmp.path().join("secret");
-    for dir in [&project, &inner, &secret] {
-        repository(dir);
-    }
-    attach(&fx, &project).await;
-    attach_as(&fx, &inner, "inner").await;
+async fn assign(fx: &Fixture, projects: &[&str]) {
     let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
-    let assign = async |projects| {
-        let body = json!({ "projects": projects });
-        let (status, body) = fx.http("PATCH", &uri, Some(body)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-    };
-    let turn = TurnRequest {
+    let body = json!({ "projects": projects });
+    let (status, body) = fx.http("PATCH", &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+fn main_agent_turn(fx: &Fixture) -> TurnRequest {
+    TurnRequest {
         space_id: fx.space_id.clone(),
         agent_id: "polvo".into(),
         ..Default::default()
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_link_left_in_place_of_a_project_is_not_followed() {
+    let fx = Fixture::new(0);
+    let (project, secret) = (fx.tmp.path().join("app"), fx.tmp.path().join("secret"));
+    for dir in [&project, &secret] {
+        repository(dir);
+    }
+    attach(&fx, &project).await;
+    assign(&fx, &["app"]).await;
     let crab = fx.live_runtime();
-    assign(vec!["inner"]).await;
-    let before = crab.prepare_turn(&turn).await.unwrap();
+    let before = crab.prepare_turn(&main_agent_turn(&fx)).await.unwrap();
     let files = format!(
-        "/api/v1/spaces/{}/file?root=projects&path=inner/a.txt",
+        "/api/v1/spaces/{}/file?root=projects&path=app/a.txt",
         fx.space_id
     );
     let (_, read) = fx.http("GET", &files, None).await;
     assert_eq!(read["text"], "two\n", "{read}");
-    let inner_real = inner.canonicalize().unwrap();
-    assert!(before.env.mounts.iter().any(|m| m.host_path == inner_real));
+    let real = project.canonicalize().unwrap();
+    assert!(before.env.mounts.iter().any(|m| m.host_path == real));
 
-    std::fs::rename(&inner, project.join("moved")).unwrap();
-    std::os::unix::fs::symlink(&secret, &inner).unwrap();
+    std::fs::rename(&project, fx.tmp.path().join("moved")).unwrap();
+    std::os::unix::fs::symlink(&secret, &project).unwrap();
 
-    // A turn that was prepared before the swap.
-    let error = crab.sandbox_spawner(&before.env).await.err().unwrap();
-    assert!(error.to_string().contains("a link replaced"), "{error:#}");
-    // Later turns, also when the folder is a part of another project.
+    let after = crab.prepare_turn(&main_agent_turn(&fx)).await.unwrap();
     let secret = secret.canonicalize().unwrap();
-    for projects in [vec!["inner"], vec!["inner", "app"]] {
-        assign(projects).await;
-        let after = crab.prepare_turn(&turn).await.unwrap();
-        assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
-        assert!(
-            after
-                .env
-                .mounts
-                .iter()
-                .all(|m| !m.guest_path.ends_with("inner"))
-        );
-        assert!(!after.env.default_cwd.ends_with("inner"));
-        let missing = "Project 'inner' has no folder on this machine, or a link replaced";
-        assert!(after.system_prompt.contains(missing));
-    }
+    assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
+    assert!(after.env.mounts.iter().all(|m| m.guest_path != real));
+    assert_ne!(Path::new(&after.env.default_cwd), real);
+    let missing = "Project 'app' has no folder on this machine, or a link replaced";
+    assert!(after.system_prompt.contains(missing));
     let (status, read) = fx.http("GET", &files, None).await;
     assert_ne!(status, StatusCode::OK, "{read}");
+}
+
+/// Older versions attached a project inside another. An agent of the outer one could swap the
+/// folder of the inner one for a link while the sandbox starts.
+#[tokio::test]
+async fn nested_projects_from_an_older_version_are_not_mounted() {
+    let fx = Fixture::new(0);
+    let (app, other) = (fx.tmp.path().join("app"), fx.tmp.path().join("other"));
+    let inner = app.join("inner");
+    for dir in [&app, &inner, &other] {
+        repository(dir);
+    }
+    attach(&fx, &app).await;
+    attach_as(&fx, &other, "other").await;
+    let inner = inner.canonicalize().unwrap();
+    fx.storage
+        .upsert_project_binding(
+            &fx.space_id,
+            "inner",
+            "inner",
+            &inner.to_string_lossy(),
+            "git_repo",
+        )
+        .unwrap();
+    assign(&fx, &["app", "inner", "other"]).await;
+
+    let prepared = fx
+        .live_runtime()
+        .prepare_turn(&main_agent_turn(&fx))
+        .await
+        .unwrap();
+
+    let prompt = &prepared.system_prompt;
+    for alias in ["app", "inner"] {
+        let missing = format!("Project '{alias}': it is inside the project");
+        assert!(prompt.contains(&missing), "{prompt}");
+    }
+    let mounted = |dir: &Path| {
+        let dir = dir.canonicalize().unwrap();
+        prepared.env.mounts.iter().any(|m| m.host_path == dir)
+    };
+    assert!(!mounted(&app) && !mounted(&inner) && mounted(&other));
+}
+
+/// Polvo commits in a space, which reads the working files. Its Git config is the owner's, so its
+/// filters run, but hooks, the file system monitor and signing stay off in every Git of Polvo.
+#[test]
+fn a_space_whose_git_config_names_programs_runs_none_of_them() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let space = &fx.space_dir;
+    let hooks = fx.tmp.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    for hook in ["pre-commit", "post-commit", "reference-transaction"] {
+        std::os::unix::fs::symlink(&program.path, hooks.join(hook)).unwrap();
+    }
+    git_run(
+        space,
+        &["config", "core.hooksPath", &hooks.to_string_lossy()],
+    )
+    .unwrap();
+    git_run(space, &["config", "commit.gpgSign", "true"]).unwrap();
+    for key in ["core.fsmonitor", "gpg.program"] {
+        program.set(space, key);
+    }
+    std::fs::write(space.join("note.md"), "note\n").unwrap();
+
+    let saved = checkpoint_space(space, "user", "Save", None).unwrap();
+    read_git_history(space, &fx.space_id, None, "space", 5).unwrap();
+
+    program.assert_never_ran();
+    assert!(saved.is_some());
+    assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
+}
+
+/// The Git config of a space is the owner's. Their filters, such as git-lfs, must work.
+#[test]
+fn a_filter_of_the_owner_runs_when_polvo_commits_in_a_space() {
+    let fx = Fixture::new(0);
+    let space = &fx.space_dir;
+    git_run(space, &["config", "filter.upper.clean", "tr a-z A-Z"]).unwrap();
+    std::fs::write(space.join(".gitattributes"), "*.txt filter=upper\n").unwrap();
+    std::fs::write(space.join("note.txt"), "note\n").unwrap();
+
+    checkpoint_space(space, "user", "Save", None).unwrap();
+
+    let saved = git_run(space, &["show", "HEAD:note.txt"]).unwrap();
+    assert_eq!(saved, "NOTE\n");
+}
+
+/// Agents can write everything in a project. Inside another project, its folder could be swapped
+/// for a link, and Polvo would start Git where agents write. Around a space, they could change it.
+#[tokio::test]
+async fn a_project_is_never_inside_another_project_or_a_space_and_never_holds_one() {
+    let fx = Fixture::new(0);
+    let outer = fx.tmp.path().join("outer");
+    let app = outer.join("app");
+    repository(&app);
+    repository(&app.join("repo"));
+    let (status, body) = attach(&fx, &app).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = attach_as(&fx, &app, "again").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let space = &fx.space_dir;
+    let refused = [
+        app.join("repo"),
+        app.join("docs"),
+        outer.clone(),
+        space.join("wiki"),
+        space.join(".git"),
+    ];
+    for dir in refused {
+        let (status, body) = attach_as(&fx, &dir, "nested").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{}: {body}", dir.display());
+        assert_eq!(body["error"]["code"], "project_attach_failed", "{body}");
+    }
+    // An agent of `app` removes its Git. Polvo would then start one in a folder inside it.
+    std::fs::remove_dir_all(app.join(".git")).unwrap();
+    let (status, body) = attach_as(&fx, &app.join("inner"), "inner").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    for dir in [app.join("inner"), outer, space.join(".git")] {
+        assert!(!dir.join(".git").exists(), "{}", dir.display());
+    }
+}
+
+/// Older versions let a space be made inside a project. Polvo neither opens it nor runs its agents.
+#[tokio::test]
+async fn a_space_that_an_older_version_made_in_a_project_is_refused() {
+    let fx = Fixture::new(0);
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    let old = project.join("old");
+    bootstrap_space(&old, "Old").unwrap();
+    let old = old.canonicalize().unwrap();
+    let (rec, _) = fx
+        .storage
+        .register_or_open_space(&old.to_string_lossy(), "old", "Old", &"polvo".into(), "m")
+        .unwrap();
+    let uri = format!("/api/v1/spaces/{}", rec.id);
+    let (status, _) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Polvo now refuses to attach it, as `a_folder_that_holds_a_space_cannot_be_a_project` shows.
+    let path = project.canonicalize().unwrap();
+    fx.storage
+        .upsert_project_binding(
+            &fx.space_id,
+            "app",
+            "app",
+            &path.to_string_lossy(),
+            "git_repo",
+        )
+        .unwrap();
+
+    let (status, body) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "space_in_a_project", "{body}");
+    let (status, _) = fx.http("GET", &format!("{uri}/history"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let turn = TurnRequest {
+        space_id: rec.id.clone(),
+        agent_id: "polvo".into(),
+        ..Default::default()
+    };
+    let error = fx.live_runtime().prepare_turn(&turn).await.err().unwrap();
+    assert_eq!(error.code, "invalid_space");
+    assert!(
+        error.message.contains("inside the project"),
+        "{}",
+        error.message
+    );
+
+    // Older versions also let a project be made inside a space.
+    let uri = format!("/api/v1/spaces/{}", fx.space_id);
+    let (status, _) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let wiki = fx.space_dir.join("wiki").canonicalize().unwrap();
+    let wiki = wiki.to_string_lossy();
+    fx.storage
+        .upsert_project_binding(&fx.space_id, "wiki", "wiki", &wiki, "subfolder")
+        .unwrap();
+    let (status, body) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "space_in_a_project", "{body}");
 }

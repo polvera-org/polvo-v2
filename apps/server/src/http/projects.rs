@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::canonicalize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
@@ -28,14 +28,30 @@ pub async fn attach_project_handler(
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
         check_project_folder(&state.data_dir, &probe.canonical_path)
             .map_err(|e| ApiError::fixable("project_attach_failed", e))?;
-        // Agents can write everything in a project, and Polvo trusts the Git config of a space.
+        // Agents can write everything in a project. Polvo trusts the Git config of a space and of
+        // a project, and mounts each project on its own.
+        let folder = &probe.canonical_path;
+        let projects = state
+            .storage
+            .projects_overlapping(folder)
+            .map_err(ApiError::internal)?;
+        if let Some(project) = projects.iter().find(|project| *project != folder) {
+            return Err(ApiError::fixable(
+                "project_attach_failed",
+                format!(
+                    "This folder is inside the project {}, or holds it. Attach a folder outside every other project.",
+                    project.display()
+                ),
+            ));
+        }
         let spaces = state.storage.list_spaces().map_err(ApiError::internal)?;
         for info in spaces {
             let root = find_space(&state, &info.id)?.root_path;
-            if canonicalize(&root).is_ok_and(|root| root.starts_with(&probe.canonical_path)) {
+            let nested = |root: PathBuf| root.starts_with(folder) || folder.starts_with(root);
+            if canonicalize(&root).is_ok_and(nested) {
                 return Err(ApiError::fixable(
                     "project_attach_failed",
-                    format!("This folder holds the space {root}. Attach a folder without a space."),
+                    format!("This folder is inside the space {root}, or holds it. Attach a folder outside every space."),
                 ));
             }
         }

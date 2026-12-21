@@ -23,10 +23,23 @@ fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
-/// Agents can write the config of a project and put repositories in the wiki, and Git runs programs
-/// that a config names. So in a project, use only commands that do not read its working files.
+/// Keep Git from starting the programs that a config names: hooks, the file system monitor and
+/// the signing program.
+const SAFE_CONFIG: [&str; 4] = [
+    "core.fsmonitor=false",
+    "core.hooksPath=/dev/null",
+    "commit.gpgSign=false",
+    // `git status` otherwise starts Git in each nested repository.
+    "diff.ignoreSubmodules=all",
+];
+
+/// Agents can write the config of a project and put repositories in the wiki. So every Git command
+/// of Polvo on the host runs here, with settings that override what a config names. Filters, such
+/// as git-lfs, still run: never run a command that reads the working files, such as `git status`,
+/// in a project.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
         // Reads such as `git status` must not take the index lock that a commit needs.
@@ -34,9 +47,11 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
         // Paths are file names, so `[a].md` must not match `a.md`.
         .env("GIT_LITERAL_PATHSPECS", "1")
         // A partial clone fetches missing objects with a command from its config.
-        .env("GIT_NO_LAZY_FETCH", "1")
-        // `git status` otherwise starts Git in each nested repository.
-        .args(["-c", "diff.ignoreSubmodules=all"])
+        .env("GIT_NO_LAZY_FETCH", "1");
+    for setting in SAFE_CONFIG {
+        command.args(["-c", setting]);
+    }
+    let output = command
         .args(args)
         .output()
         .with_context(|| format!("failed to spawn git {:?} in {}", args, repo.display()))?;

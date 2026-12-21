@@ -117,16 +117,20 @@ pub fn save_leftover_copies(storage: &Storage, workcopies_dir: &Path) -> Result<
             Some(copy) => storage.get_space(&copy.space_id)?,
             None => None,
         };
-        let (Some(copy), Some(space)) = (copy, space) else {
+        let root = space.map(|space| PathBuf::from(space.root_path));
+        // Older versions let a space be made in a project. Its agents could change the Git config.
+        let in_a_project = match &root {
+            Some(root) => {
+                let root = root.canonicalize().unwrap_or(root.clone());
+                !storage.projects_overlapping(&root)?.is_empty()
+            }
+            None => false,
+        };
+        let (Some(copy), Some(root), false) = (copy, root, in_a_project) else {
             warn!(path = %dir.display(), "found agent files that Polvo cannot save; it leaves them there");
             continue;
         };
-        save_working_copy(
-            storage,
-            Path::new(&space.root_path),
-            &copy,
-            TurnEnd::Unfinished,
-        );
+        save_working_copy(storage, &root, &copy, TurnEnd::Unfinished);
     }
     Ok(())
 }

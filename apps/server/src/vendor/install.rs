@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
+use super::Container;
 use super::paths::{
     AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir,
     guest_image, payload_ready, payload_root, tools_root,
@@ -115,10 +116,14 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
 async fn run_install(root: &Path, guest_root: &str, script: &str) -> Result<()> {
     let image = guest_image();
     let mount = format!("{}:{guest_root}", root.display());
+    // Dropped with this future when the caller's time limit hits.
+    let container = Container::new("install");
     let output = Command::new("docker")
         .args([
             "run",
             "--rm",
+            "--name",
+            container.name(),
             "--network=bridge",
             "-v",
             &mount,
@@ -130,6 +135,7 @@ async fn run_install(root: &Path, guest_root: &str, script: &str) -> Result<()> 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .output()
         .await
         .context("failed to start the install container")?;

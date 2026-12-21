@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { getOAuthSession, startOAuth, submitOAuthCode, type OAuthSession } from '../../api/oauthClient'
+import { useEffect, useRef, useState } from 'react'
+import { cancelOAuth, getOAuthSession, startOAuth, submitOAuthCode, type OAuthSession } from '../../api/oauthClient'
+import { feeCents } from './FeeField'
 
 export function useOauth(provider: string, alias: string, monthlyFee: string, spaceId: string) {
   const [session, setSession] = useState<OAuthSession>()
@@ -9,6 +10,12 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
   const [error, setError] = useState<string>()
   // Whether the owner opened the sign-in link of this session.
   const [opened, setOpened] = useState(false)
+  // A sign-in that the sheet leaves, by Cancel or by closing, stops on the server.
+  const pending = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    pending.current = session?.status === 'pending' ? session.id : undefined
+  }, [session])
+  useEffect(() => () => stop(pending.current), [])
 
   useEffect(() => {
     if (!session || session.status !== 'pending') {
@@ -27,6 +34,7 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
   }, [session, confirming])
 
   const start = async () => {
+    stop(pending.current)
     setOpened(false)
     setBusy(true)
     setConfirming(false)
@@ -36,7 +44,7 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
         provider,
         alias: alias.trim() || provider,
         billing_space_id: spaceId,
-        monthly_fee_cents: Math.round((Number(monthlyFee) || 0) * 100),
+        monthly_fee_cents: feeCents(monthlyFee),
       })
       setSession(res.session)
       setCode('')
@@ -67,5 +75,9 @@ export function useOauth(provider: string, alias: string, monthlyFee: string, sp
     }
   }
 
-  return { session, code, setCode, busy, confirming, error, opened, open: () => setOpened(true), canSubmit, start, submit }
+  return { session, pending: session?.status === 'pending', code, setCode, busy, confirming, error, opened, open: () => setOpened(true), canSubmit, start, submit }
+}
+
+function stop(id: string | undefined) {
+  if (id) void cancelOAuth(id).catch(() => undefined)
 }

@@ -7,7 +7,7 @@ import { useOauth } from './useOauth'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
-import { FeeField } from './FeeField'
+import { FeeField, useFeeChange } from './FeeField'
 
 export function CodingAgentEditor({
   provider,
@@ -30,6 +30,8 @@ export function CodingAgentEditor({
   const [fee, setFee] = useState(existing ? String(existing.monthly_fee_cents / 100) : '0')
   const [busy, setBusy] = useState(false)
   const oauth = useOauth(provider, alias, fee, spaceId)
+  const feeChange = useFeeChange(existing, fee)
+  const saveFee = feeChange.changed && !oauth.pending
   useEffect(() => {
     if (oauth.session?.status === 'succeeded') void refresh().then(close)
   }, [oauth.session?.status, refresh, close])
@@ -38,14 +40,17 @@ export function CodingAgentEditor({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          void oauth.submit()
+          if (oauth.canSubmit) return void oauth.submit()
+          if (!saveFee || busy) return
+          setBusy(true)
+          void feeChange.save().then(refresh).then(close, () => setBusy(false))
         }}
       >
         <Field label="Account name">
           <Input required value={alias} onChange={(event) => setAlias(event.target.value)} />
         </Field>
+        <FeeField value={fee} change={setFee} disabled={oauth.pending} />
         <OauthFields {...oauth} connected={!!existing} />
-        <FeeField value={fee} change={setFee} />
         {existing && (
           <Button variant="danger" disabled={busy} onClick={() => {
             setBusy(true)
@@ -54,7 +59,7 @@ export function CodingAgentEditor({
             Remove account
           </Button>
         )}
-        <Actions label={oauth.confirming ? 'Saving…' : 'Save'} disabled={!oauth.canSubmit} cancel={close} />
+        <Actions label={oauth.confirming ? 'Saving…' : 'Save'} disabled={!(oauth.canSubmit || (saveFee && !busy))} cancel={close} />
       </form>
     </Sheet>
   )

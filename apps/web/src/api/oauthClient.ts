@@ -27,6 +27,11 @@ export async function getOAuthSession(id: string): Promise<{ v: number; session:
   return requestJson(`/api/v1/credentials/oauth/${encodeURIComponent(id)}`, { method: 'GET' })
 }
 
+/** Stops a pending sign-in on the server: its login program and container go away. */
+export async function cancelOAuth(id: string): Promise<{ v: number; session: OAuthSession }> {
+  return requestJson(`/api/v1/credentials/oauth/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export async function submitOAuthCode(
   id: string,
   code: string,
