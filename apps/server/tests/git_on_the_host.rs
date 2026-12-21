@@ -445,8 +445,8 @@ async fn nested_projects_from_an_older_version_are_not_mounted() {
     assert!(!mounted(&app) && !mounted(&inner) && mounted(&other));
 }
 
-/// A space from before the check above can sit in a project, so agents can write its Git config.
-/// Polvo commits there, which reads the working files.
+/// Polvo commits in a space, which reads the working files. Its Git config is the owner's, so its
+/// filters run, but hooks, the file system monitor and signing stay off in every Git of Polvo.
 #[test]
 fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     let fx = Fixture::new(0);
@@ -463,19 +463,10 @@ fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     )
     .unwrap();
     git_run(space, &["config", "commit.gpgSign", "true"]).unwrap();
-    for key in ["core.fsmonitor", "gpg.program", "filter.agent.clean"] {
+    for key in ["core.fsmonitor", "gpg.program"] {
         program.set(space, key);
     }
-    // `=` in the name of a driver must not split it from its value.
-    let odd = "filter.a=b.clean";
-    git_run(space, &["config", odd, &program.path.to_string_lossy()]).unwrap();
-    std::fs::write(
-        space.join(".gitattributes"),
-        "*.md filter=agent\n*.txt filter=a=b\n",
-    )
-    .unwrap();
     std::fs::write(space.join("note.md"), "note\n").unwrap();
-    std::fs::write(space.join("note.txt"), "note\n").unwrap();
 
     let saved = checkpoint_space(space, "user", "Save", None).unwrap();
     read_git_history(space, &fx.space_id, None, "space", 5).unwrap();
@@ -483,6 +474,21 @@ fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     program.assert_never_ran();
     assert!(saved.is_some());
     assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
+}
+
+/// The Git config of a space is the owner's. Their filters, such as git-lfs, must work.
+#[test]
+fn a_filter_of_the_owner_runs_when_polvo_commits_in_a_space() {
+    let fx = Fixture::new(0);
+    let space = &fx.space_dir;
+    git_run(space, &["config", "filter.upper.clean", "tr a-z A-Z"]).unwrap();
+    std::fs::write(space.join(".gitattributes"), "*.txt filter=upper\n").unwrap();
+    std::fs::write(space.join("note.txt"), "note\n").unwrap();
+
+    checkpoint_space(space, "user", "Save", None).unwrap();
+
+    let saved = git_run(space, &["show", "HEAD:note.txt"]).unwrap();
+    assert_eq!(saved, "NOTE\n");
 }
 
 /// Agents can write everything in a project. Inside another project, its folder could be swapped
@@ -519,27 +525,6 @@ async fn a_project_is_never_inside_another_project_or_a_space_and_never_holds_on
     for dir in [app.join("inner"), outer, space.join(".git")] {
         assert!(!dir.join(".git").exists(), "{}", dir.display());
     }
-}
-
-/// The name of a driver can be bytes that are not UTF-8.
-#[test]
-fn a_filter_whose_name_is_not_utf8_does_not_run() {
-    let fx = Fixture::new(0);
-    let program = Program::new(fx.tmp.path());
-    let space = &fx.space_dir;
-    let mut config = std::fs::read(space.join(".git/config")).unwrap();
-    config.extend(b"[filter \"\xff\"]\n\tclean = ");
-    config.extend(program.path.as_os_str().as_encoded_bytes());
-    config.extend(b"\n");
-    std::fs::write(space.join(".git/config"), config).unwrap();
-    std::fs::write(space.join(".gitattributes"), b"* filter=\xff\n").unwrap();
-    std::fs::write(space.join("note.md"), "note\n").unwrap();
-    program.assert_runs_in(space);
-
-    let saved = checkpoint_space(space, "user", "Save", None).unwrap();
-
-    program.assert_never_ran();
-    assert!(saved.is_some());
 }
 
 /// Older versions let a space be made inside a project. Polvo neither opens it nor runs its agents.
