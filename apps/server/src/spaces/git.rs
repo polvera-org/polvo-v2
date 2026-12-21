@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,15 +37,19 @@ const SAFE_CONFIG: [(&str, &str); 4] = [
 
 /// Agents can write the config of a project and put repositories in the wiki, and a space from an
 /// older version can be in a project. So every Git command of Polvo on the host runs here, with
-/// settings that override what a config names. In a project, still use only commands that do not
-/// read its working files.
+/// settings that override what a config names. Filters are found before the command runs, so a
+/// config that a sandbox changes meanwhile can still name one: never run a command that reads the
+/// working files, such as `git status`, in a repository that a sandbox can write.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     let blank_filters = filter_drivers(repo).into_iter().flat_map(|driver| {
-        ["clean", "smudge", "process"].map(|key| (format!("filter.{driver}.{key}"), String::new()))
+        ["clean", "smudge", "process"].map(|key| {
+            let name = [b"filter.", driver.as_slice(), b".", key.as_bytes()].concat();
+            (OsString::from_vec(name), OsString::new())
+        })
     });
-    let config: Vec<(String, String)> = SAFE_CONFIG
+    let config: Vec<(OsString, OsString)> = SAFE_CONFIG
         .iter()
-        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .map(|(key, value)| (key.into(), value.into()))
         .chain(blank_filters)
         .collect();
     // Variables, not `-c`: a driver's name may hold `=`.
@@ -92,16 +98,17 @@ fn git(repo: &Path) -> Command {
 }
 
 /// The names of the filter drivers in the configs of `repo`. `git add` and `git status` run the
-/// program of a driver that `.gitattributes` names, and a name can be anything.
-fn filter_drivers(repo: &Path) -> Vec<String> {
+/// program of a driver that `.gitattributes` names, and a name can be any bytes.
+fn filter_drivers(repo: &Path) -> Vec<Vec<u8>> {
+    // Not `--get-regexp`: under a UTF-8 locale its pattern skips a name that is not UTF-8.
     let listed = git(repo)
-        .args(["config", "--name-only", "-z", "--get-regexp", r"^filter\."])
+        .args(["config", "--list", "--name-only", "-z"])
         .output();
     let names = listed.map(|o| o.stdout).unwrap_or_default();
-    let mut drivers: Vec<String> = String::from_utf8_lossy(&names)
-        .split_terminator('\0')
-        .filter_map(|name| name.strip_prefix("filter.")?.rsplit_once('.'))
-        .map(|(driver, _)| driver.to_string())
+    let mut drivers: Vec<Vec<u8>> = names
+        .split(|byte| *byte == 0)
+        .filter_map(|name| name.strip_prefix(b"filter."))
+        .filter_map(|rest| Some(rest[..rest.iter().rposition(|byte| *byte == b'.')?].to_vec()))
         .collect();
     drivers.sort();
     drivers.dedup();

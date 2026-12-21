@@ -454,6 +454,27 @@ fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
 }
 
+/// The name of a driver can be bytes that are not UTF-8.
+#[test]
+fn a_filter_whose_name_is_not_utf8_does_not_run() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let space = &fx.space_dir;
+    let mut config = std::fs::read(space.join(".git/config")).unwrap();
+    config.extend(b"[filter \"\xff\"]\n\tclean = ");
+    config.extend(program.path.as_os_str().as_encoded_bytes());
+    config.extend(b"\n");
+    std::fs::write(space.join(".git/config"), config).unwrap();
+    std::fs::write(space.join(".gitattributes"), b"* filter=\xff\n").unwrap();
+    std::fs::write(space.join("note.md"), "note\n").unwrap();
+    program.assert_runs_in(space);
+
+    let saved = checkpoint_space(space, "user", "Save", None).unwrap();
+
+    program.assert_never_ran();
+    assert!(saved.is_some());
+}
+
 /// Older versions let a space be made inside a project. Polvo neither opens it nor runs its agents.
 #[tokio::test]
 async fn a_space_that_an_older_version_made_in_a_project_is_refused() {
