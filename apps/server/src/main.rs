@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
-use polvo::auth::{AuthService, parse_public_url, reset_password};
+use polvo::auth::{AuthService, parse_public_url, reset_password, reset_sign_in_wait};
 use polvo::http::{AppState, build_router};
 use polvo::plans;
 use polvo::proposals::save_leftover_copies;
@@ -41,6 +41,12 @@ enum Commands {
     Serve(ServeArgs),
     /// Delete the owner password. The next start signs every browser out and prints a pairing code
     ResetPassword {
+        /// Data directory (defaults to platform ProjectDirs for Polvo)
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
+    /// End the wait after wrong passwords. Polvo keeps running
+    ResetSignInWait {
         /// Data directory (defaults to platform ProjectDirs for Polvo)
         #[arg(long)]
         data_dir: Option<PathBuf>,
@@ -131,6 +137,15 @@ async fn main() -> Result<()> {
             println!(
                 "Restart Polvo. It signs every browser out and prints a pairing code to set a new password."
             );
+            Ok(())
+        }
+        Some(Commands::ResetSignInWait { data_dir }) => {
+            let data_dir = match data_dir {
+                Some(dir) => dir,
+                None => default_data_dir()?,
+            };
+            reset_sign_in_wait(&data_dir)?;
+            println!("Ended the wait after wrong passwords. Sign in now.");
             Ok(())
         }
         None => serve(cli.serve, true).await,
