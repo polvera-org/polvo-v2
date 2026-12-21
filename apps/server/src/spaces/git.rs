@@ -23,20 +23,37 @@ fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
-/// Agents can write the config of a project and put repositories in the wiki, and Git runs programs
-/// that a config names. So in a project, use only commands that do not read its working files.
+/// Keep Git from starting the programs that a config names: hooks, the file system monitor and
+/// the signing program. Filters are the other way; `filter_drivers` finds them.
+const SAFE_CONFIG: [(&str, &str); 4] = [
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", "/dev/null"),
+    ("commit.gpgSign", "false"),
+    // `git status` otherwise starts Git in each nested repository.
+    ("diff.ignoreSubmodules", "all"),
+];
+
+/// Agents can write the config of a project and put repositories in the wiki, and a space from an
+/// older version can be in a project. So every Git command of Polvo on the host runs here, with
+/// settings that override what a config names. In a project, still use only commands that do not
+/// read its working files.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // Reads such as `git status` must not take the index lock that a commit needs.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // Paths are file names, so `[a].md` must not match `a.md`.
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        // A partial clone fetches missing objects with a command from its config.
-        .env("GIT_NO_LAZY_FETCH", "1")
-        // `git status` otherwise starts Git in each nested repository.
-        .args(["-c", "diff.ignoreSubmodules=all"])
+    let blank_filters = filter_drivers(repo).into_iter().flat_map(|driver| {
+        ["clean", "smudge", "process"].map(|key| (format!("filter.{driver}.{key}"), String::new()))
+    });
+    let config: Vec<(String, String)> = SAFE_CONFIG
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .chain(blank_filters)
+        .collect();
+    // Variables, not `-c`: a driver's name may hold `=`.
+    let mut command = git(repo);
+    command.env("GIT_CONFIG_COUNT", config.len().to_string());
+    for (index, (key, value)) in config.iter().enumerate() {
+        command.env(format!("GIT_CONFIG_KEY_{index}"), key);
+        command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
+    }
+    let output = command
         .args(args)
         .output()
         .with_context(|| format!("failed to spawn git {:?} in {}", args, repo.display()))?;
@@ -58,6 +75,37 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn git(repo: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .current_dir(repo)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Reads such as `git status` must not take the index lock that a commit needs.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Paths are file names, so `[a].md` must not match `a.md`.
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        // A partial clone fetches missing objects with a command from its config.
+        .env("GIT_NO_LAZY_FETCH", "1");
+    command
+}
+
+/// The names of the filter drivers in the configs of `repo`. `git add` and `git status` run the
+/// program of a driver that `.gitattributes` names, and a name can be anything.
+fn filter_drivers(repo: &Path) -> Vec<String> {
+    let listed = git(repo)
+        .args(["config", "--name-only", "-z", "--get-regexp", r"^filter\."])
+        .output();
+    let names = listed.map(|o| o.stdout).unwrap_or_default();
+    let mut drivers: Vec<String> = String::from_utf8_lossy(&names)
+        .split_terminator('\0')
+        .filter_map(|name| name.strip_prefix("filter.")?.rsplit_once('.'))
+        .map(|(driver, _)| driver.to_string())
+        .collect();
+    drivers.sort();
+    drivers.dedup();
+    drivers
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

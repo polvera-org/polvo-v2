@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use http::StatusCode;
 use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::git::{git_run, initialize_ordinary_folder_history, read_git_history};
+use polvo::spaces::git::{
+    checkpoint_space, git_run, initialize_ordinary_folder_history, read_git_history,
+};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::types::GitHistoryResponse;
 use polvo::wiki::commit_wiki_changes;
@@ -39,15 +41,24 @@ impl Program {
         assert_eq!(runs, "", "an agent's program ran on the host");
     }
 
-    /// Proves that the repository would run the program: `git status` in it does.
+    /// Proves that the repository would run the program: plain `git status` in it does.
     fn assert_runs_in(&self, repo: &Path) {
-        let _ = git_run(repo, &["status"]);
+        let _ = plain_git(repo, &["status"]);
         std::fs::remove_file(&self.mark).expect("git status runs the program");
     }
 
     fn set(&self, repo: &Path, key: &str) {
         git_run(repo, &["config", key, &self.path.to_string_lossy()]).unwrap();
     }
+}
+
+/// Git without the settings of `git_run`.
+fn plain_git(repo: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn commit_all(repo: &Path, message: &str) {
@@ -129,7 +140,7 @@ async fn a_signed_commit_in_a_project_does_not_run_its_gpg_program() {
     git_run(&project, &["update-ref", "HEAD", sha.trim()]).unwrap();
     git_run(&project, &["config", "log.showSignature", "true"]).unwrap();
     program.set(&project, "gpg.program");
-    let _ = git_run(&project, &["log"]);
+    plain_git(&project, &["log"]);
     std::fs::remove_file(&program.mark).expect("git log runs the program");
 
     attach(&fx, &project).await;
@@ -156,11 +167,7 @@ async fn a_project_without_its_last_commit_does_not_fetch_it() {
         git_run(&project, &["config", key, value]).unwrap();
     }
     program.set(&project, "remote.origin.uploadpack");
-    let fetched = std::process::Command::new("git")
-        .current_dir(&project)
-        .args(["log"])
-        .output();
-    assert!(!fetched.unwrap().status.success());
+    assert!(!plain_git(&project, &["log"]).status.success());
     std::fs::remove_file(&program.mark).expect("git log fetches, which runs the program");
 
     attach(&fx, &project).await;
@@ -405,4 +412,44 @@ async fn a_link_that_an_agent_left_in_place_of_a_project_is_not_followed() {
     }
     let (status, read) = fx.http("GET", &files, None).await;
     assert_ne!(status, StatusCode::OK, "{read}");
+}
+
+/// A space from before the check above can sit in a project, so agents can write its Git config.
+/// Polvo commits there, which reads the working files.
+#[test]
+fn a_space_whose_git_config_names_programs_runs_none_of_them() {
+    let fx = Fixture::new(0);
+    let program = Program::new(fx.tmp.path());
+    let space = &fx.space_dir;
+    let hooks = fx.tmp.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    for hook in ["pre-commit", "post-commit", "reference-transaction"] {
+        std::os::unix::fs::symlink(&program.path, hooks.join(hook)).unwrap();
+    }
+    git_run(
+        space,
+        &["config", "core.hooksPath", &hooks.to_string_lossy()],
+    )
+    .unwrap();
+    git_run(space, &["config", "commit.gpgSign", "true"]).unwrap();
+    for key in ["core.fsmonitor", "gpg.program", "filter.agent.clean"] {
+        program.set(space, key);
+    }
+    // `=` in the name of a driver must not split it from its value.
+    let odd = "filter.a=b.clean";
+    git_run(space, &["config", odd, &program.path.to_string_lossy()]).unwrap();
+    std::fs::write(
+        space.join(".gitattributes"),
+        "*.md filter=agent\n*.txt filter=a=b\n",
+    )
+    .unwrap();
+    std::fs::write(space.join("note.md"), "note\n").unwrap();
+    std::fs::write(space.join("note.txt"), "note\n").unwrap();
+
+    let saved = checkpoint_space(space, "user", "Save", None).unwrap();
+    read_git_history(space, &fx.space_id, None, "space", 5).unwrap();
+
+    program.assert_never_ran();
+    assert!(saved.is_some());
+    assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
 }
