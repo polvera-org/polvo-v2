@@ -112,7 +112,6 @@ export function SpaceApp({
     openSettings('Agents')
   }
   const [failure, setFailure] = useState('')
-  /** Runs a change that no form waits for, and says so when it fails. */
   /** Shows a failure; resolves to whether the change was saved. */
   const run = (change: Promise<unknown>) => {
     setFailure('')
