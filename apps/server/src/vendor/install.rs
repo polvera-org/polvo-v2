@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn guest_image_matches_host_arch() {
         let image = guest_image();
-        assert!(image.starts_with("sandcrab/ts-dev:0.1.0-"));
+        assert!(image.starts_with("sandcrab/general:0.1.0-"));
         assert!(image.ends_with(linux_arch()));
     }
 }

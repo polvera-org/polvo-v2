@@ -257,7 +257,7 @@ async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawne
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0, crabd and the network"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0, crabd and the network"]
 async fn live_sandbox_has_the_environment_of_the_turn() {
     let fx = Fixture::new(0);
     add_accounts(&fx).await;
@@ -412,7 +412,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0 and crabd"]
 async fn live_pages_hear_about_files_an_agent_writes_in_its_sandbox() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "app").await;
@@ -481,7 +481,7 @@ fn worktree_commands(prompt: &str, project: &Path, task: &str) -> [String; 2] {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0 and crabd"]
 async fn live_sandbox_runs_the_worktree_commands_of_the_prompt() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "my app").await;

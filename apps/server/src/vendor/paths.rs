@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-/// The Sandcrab template of every sandbox. It has Node, Python, Git and the usual tools.
-pub const SANDBOX_TEMPLATE: &str = "ts-dev";
+/// The Sandcrab template of every sandbox. `append_computer` tells agents what is in it.
+pub const SANDBOX_TEMPLATE: &str = "general";
 pub const GUEST_NODE: &str = "/usr/local/bin/node";
 pub const GUEST_CLAUDE: &str = "/opt/polvo/bin/claude";
 pub const GUEST_AGY: &str = "/opt/polvo/bin/agy";
