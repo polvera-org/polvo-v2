@@ -2,9 +2,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use sandcrab_agent::llm::siwc::Issuer;
+use tokio::task::AbortHandle;
 
-/// Starts a sign-in and returns its page and the loopback address it redirects to.
-pub async fn start(agent_dir: &Path) -> Result<(String, String)> {
+/// Starts a sign-in and returns its page, the loopback address it redirects to and the
+/// listener there.
+pub async fn start(agent_dir: &Path) -> Result<(String, String, AbortHandle)> {
     std::fs::create_dir_all(agent_dir)?;
     let pending = sandcrab_agent::llm::siwc::start(&Issuer::openai(), agent_dir)
         .await
@@ -13,10 +15,10 @@ pub async fn start(agent_dir: &Path) -> Result<(String, String)> {
     let url = pending.url().to_string();
     let callback = pending.redirect_uri().to_string();
     let file = agent_dir.join(sandcrab_agent::llm::siwc::FILE_NAME);
-    tokio::spawn(async move {
+    let listener = tokio::spawn(async move {
         let _ = pending.finish(&file, super::SIGN_IN_LIMIT).await;
     });
-    Ok((url, callback))
+    Ok((url, callback, listener.abort_handle()))
 }
 
 /// Hands a callback address the browser could not open to the listener on this machine. That

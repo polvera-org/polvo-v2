@@ -2,9 +2,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
-use crate::vendor::{GUEST_AGY, GUEST_CLAUDE, guest_image, payload_root};
+use crate::vendor::{Container, GUEST_AGY, GUEST_CLAUDE, guest_image, payload_root};
 
-pub fn docker_login_argv(data_dir: &Path, provider: &str) -> Result<(PathBuf, Vec<String>)> {
+pub fn docker_login_argv(
+    data_dir: &Path,
+    provider: &str,
+    container: &Container,
+) -> Result<(PathBuf, Vec<String>)> {
     let payload = payload_root(data_dir);
     let auth = data_dir.join("oauth").join(provider);
     std::fs::create_dir_all(&auth)?;
@@ -12,6 +16,8 @@ pub fn docker_login_argv(data_dir: &Path, provider: &str) -> Result<(PathBuf, Ve
     let mut args = vec![
         "run".into(),
         "--rm".into(),
+        "--name".into(),
+        container.name().into(),
         "-i".into(),
         "--network=bridge".into(),
         "-v".into(),

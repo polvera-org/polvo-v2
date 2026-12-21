@@ -36,6 +36,19 @@ pub async fn oauth_status_handler(
     Ok(Json(json!({ "v": API_VERSION, "session": session })))
 }
 
+/// Stops a sign-in: its login program and container go away.
+pub async fn cancel_oauth_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
+    let session = state
+        .oauth
+        .cancel(&id)
+        .await
+        .ok_or_else(|| ApiError::not_found("not_found", "OAuth session not found"))?;
+    Ok(Json(json!({ "v": API_VERSION, "session": session })))
+}
+
 pub async fn submit_oauth_code_handler(
     State(state): State<AppState>,
     Path(id): Path<String>,
