@@ -6,7 +6,15 @@ import type { Agent } from '../../shared/model'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
 import { withAttachments } from './attachmentLinks'
-import { isQueuePaused, releasingRun, takeNext, useMessageQueue, type QueuedMessage } from './messageQueue'
+import {
+  isQueuePaused,
+  mergeQueued,
+  queuedIn,
+  releasingRun,
+  takeNext,
+  useMessageQueue,
+  type QueuedMessage,
+} from './messageQueue'
 import { QueuedMessages } from './QueuedMessages'
 import { useAttachments } from './useAttachments'
 import './chat.css'
@@ -26,8 +34,11 @@ export function ChatPane({
     useThread(space.id, thread.id)
   const { files, add, remove } = useAttachments(thread.id)
   const queue = useMessageQueue(thread.id)
-  const [sendingQueued, setSendingQueued] = useState<number | null>(null)
+  const [sendingQueued, setSendingQueued] = useState<number[]>([])
   const [queueFailed, setQueueFailed] = useState(false)
+  // The user asked to send the whole queue now: it goes once the agent has stopped.
+  const [sendAll, setSendAll] = useState(false)
+  const atBottom = useRef(true)
   const [dropping, setDropping] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -42,10 +53,32 @@ export function ChatPane({
     previousCount.current = sig
   }, [state.messages])
 
-  const releasedBy = releasingRun(thread.id, state.runs, isBusy)
+  // When the composer area grows, as when a message is queued, the newest message stays in view.
+  useEffect(() => {
+    const box = scroll.current
+    if (!box) return
+    const onScroll = () => {
+      atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24
+    }
+    const resized = new ResizeObserver(() => {
+      if (atBottom.current) box.scrollTop = box.scrollHeight
+    })
+    box.addEventListener('scroll', onScroll)
+    resized.observe(box)
+    return () => {
+      box.removeEventListener('scroll', onScroll)
+      resized.disconnect()
+    }
+  }, [])
+
+  const releasedBy = sendAll ? null : releasingRun(thread.id, state.runs, isBusy)
   useEffect(() => {
     if (releasedBy) void sendQueued(releasedBy)
   }, [releasedBy])
+
+  useEffect(() => {
+    if (sendAll && !isBusy) void sendQueuedAll()
+  }, [sendAll, isBusy])
 
   /** Sends a message with its files uploaded first. */
   function deliver(text: string, attached: File[]) {
@@ -59,12 +92,30 @@ export function ChatPane({
   async function sendQueued(run?: string) {
     const next = takeNext(thread.id, run)
     if (!next) return
-    setSendingQueued(next.id)
+    setSendingQueued([next.id])
     const sent = await deliver(next.text, next.files)
     if (sent) queue.remove(next.id)
     // The error shows above; the message stays first until the user sends or edits it.
     setQueueFailed(!sent)
-    setSendingQueued(null)
+    setSendingQueued([])
+  }
+
+  /** Stops the agent if it works, then sends every queued message as one. */
+  function sendAllNow() {
+    setSendAll(true)
+    if (activeRunId) void cancel(activeRunId)
+  }
+
+  async function sendQueuedAll() {
+    setSendAll(false)
+    const items = queuedIn(thread.id)
+    if (!items.length) return
+    const { text, files: attached } = mergeQueued(items)
+    setSendingQueued(items.map((item) => item.id))
+    const sent = await deliver(text, attached)
+    if (sent) for (const item of items) queue.remove(item.id)
+    setQueueFailed(!sent)
+    setSendingQueued([])
   }
 
   function editQueued(item: QueuedMessage) {
@@ -104,10 +155,20 @@ export function ChatPane({
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // On a touch screen Return adds a line, and the send button sends.
     if (matchMedia('(pointer: coarse)').matches) return
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      void onSubmit()
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    // Cmd or Ctrl + Enter: what is written joins the queue, and the whole queue goes now.
+    if ((event.metaKey || event.ctrlKey) && (isBusy || queue.items.length)) {
+      const text = state.draft.trim()
+      if (text || files.length) {
+        queue.add(text, files)
+        setDraft('')
+        remove(files)
+      }
+      sendAllNow()
+      return
     }
+    void onSubmit()
   }
 
   const lost =
@@ -169,6 +230,7 @@ export function ChatPane({
         onSubmit={onSubmit}
         onKeyDown={onKeyDown}
         input={input}
+        queueing={queue.items.length > 0}
         queued={
           <QueuedMessages
             items={queue.items}
@@ -176,6 +238,7 @@ export function ChatPane({
             paused={queueFailed || isQueuePaused(thread.id, state.runs, isBusy)}
             sending={sendingQueued}
             sendNext={() => void sendQueued()}
+            sendAllNow={sendAllNow}
             edit={editQueued}
             remove={(item) => queue.remove(item.id)}
           />

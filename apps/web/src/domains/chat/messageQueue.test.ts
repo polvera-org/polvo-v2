@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunRecord } from '../../api'
-import { dequeue, enqueue, isQueuePaused, queuedIn, releasingRun, takeNext } from './messageQueue'
+import { dequeue, enqueue, isQueuePaused, mergeQueued, queuedIn, releasingRun, takeNext } from './messageQueue'
 
 function run(id: string, outcome?: RunRecord['outcome']): RunRecord {
   return {
@@ -52,5 +52,16 @@ describe('message queue', () => {
     expect(queuedIn('a').map((item) => item.text)).toEqual(['for a'])
     expect(queuedIn('b')).toEqual([])
     expect(releasingRun('b', [run('r1', 'succeeded')], false)).toBeNull()
+  })
+})
+
+describe('sending the whole queue now', () => {
+  it('joins the texts in order, a blank line apart, with all the files', () => {
+    const a = new File(['a'], 'a.txt')
+    const b = new File(['b'], 'b.png')
+    queueIn('all', 'one')
+    enqueue('all', '', [a])
+    enqueue('all', 'three', [b])
+    expect(mergeQueued(queuedIn('all'))).toEqual({ text: 'one\n\nthree', files: [a, b] })
   })
 })

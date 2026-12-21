@@ -9,6 +9,10 @@ import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
 import { Input, Textarea } from '../../ui/Input'
 
+const sendAllKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl +'
+// A touch screen has no keys to name: Return adds a line there.
+const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
 export function ChatPaneCompose({
   agent,
   spaceId,
@@ -29,6 +33,7 @@ export function ChatPaneCompose({
   onSubmit,
   onKeyDown,
   input,
+  queueing,
   queued,
 }: {
   agent: Agent
@@ -50,6 +55,8 @@ export function ChatPaneCompose({
   onSubmit: (event?: FormEvent) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   input: RefObject<HTMLTextAreaElement | null>
+  /** True while messages wait for the agent. */
+  queueing?: boolean
   /** Messages waiting for the agent, shown above the composer. */
   queued?: ReactNode
 }) {
@@ -143,13 +150,19 @@ export function ChatPaneCompose({
           )}
         </div>
       </form>
-      {noModel && (
+      {queueing && !touch ? (
         <div className="pv-content-compose-caption">
-          Agents need a model to reply.{' '}
-          <Button variant="link" onClick={connect}>
-            Connect a model
-          </Button>
+          Enter to {isBusy ? 'queue' : 'send'} <span>·</span> {sendAllKey} Enter to send all now
         </div>
+      ) : (
+        noModel && (
+          <div className="pv-content-compose-caption">
+            Agents need a model to reply.{' '}
+            <Button variant="link" onClick={connect}>
+              Connect a model
+            </Button>
+          </div>
+        )
       )}
     </div>
   )

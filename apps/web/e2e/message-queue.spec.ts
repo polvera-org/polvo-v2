@@ -55,6 +55,44 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await queue.getByRole('button', { name: 'Edit queued message: Fifth' }).click()
     await expect(composer).toHaveValue('Fifth')
     await expect(queue).toHaveCount(0)
+    await composer.fill('')
+
+    // Send now stops the agent and sends the whole queue as one message.
+    await composer.fill('Sixth')
+    await composer.press('Enter')
+    await expect(stop).toBeVisible({ timeout: 5_000 })
+    await composer.fill('Seventh')
+    await composer.press('Enter')
+    const files = page.waitForEvent('filechooser')
+    await chat.getByRole('button', { name: 'Attach files' }).click()
+    await (await files).setFiles([{ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('p') }])
+    await composer.fill('Eighth')
+    await composer.press('Enter')
+    await expect(chat.getByText(/Enter to queue · (⌘|Ctrl \+) Enter to send all now/)).toBeVisible()
+    // The newest message stays in view when the queue appears.
+    const scrolled = chat.locator('.pv-content-scroll')
+    await expect
+      .poll(() => scrolled.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
+      .toBeLessThan(24)
+    await shots(page, 'message-queue-send-now')
+    await queue.getByRole('button', { name: 'Send all queued messages now' }).click()
+    const merged = chat.locator('.pv-content-bubble').filter({ hasText: 'Seventh' })
+    await expect(merged).toContainText('Eighth', { timeout: 10_000 })
+    await expect(merged.getByRole('listitem')).toHaveText('plan.txt')
+    await expect(queue).toHaveCount(0)
+    await expect(transcript.getByText('Acknowledged: Sixth')).toHaveCount(0)
+    await expect(transcript.getByText('Acknowledged: Seventh')).toBeVisible({ timeout: 20_000 })
+    await expect(stop).toHaveCount(0, { timeout: 20_000 })
+
+    // Cmd or Ctrl + Enter does the same with what is written.
+    await composer.fill('Ninth')
+    await composer.press('Enter')
+    await expect(stop).toBeVisible({ timeout: 5_000 })
+    await composer.fill('Tenth')
+    await composer.press('ControlOrMeta+Enter')
+    await expect(transcript.getByText('Acknowledged: Tenth')).toBeVisible({ timeout: 20_000 })
+    await expect(transcript.getByText('Acknowledged: Ninth')).toHaveCount(0)
+    await expect(queue).toHaveCount(0)
   } finally {
     await polvo.stop()
   }

@@ -1,4 +1,4 @@
-import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowBendDownLeftIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
 import type { QueuedMessage } from './messageQueue'
 
@@ -9,15 +9,18 @@ export function QueuedMessages({
   paused,
   sending,
   sendNext,
+  sendAllNow,
   edit,
   remove,
 }: {
   items: QueuedMessage[]
   agentName: string
   paused: boolean
-  /** The message being sent now, which can no longer change. */
-  sending: number | null
+  /** The messages being sent now, which can no longer change. */
+  sending: number[]
   sendNext: () => void
+  /** Stops the agent and sends every queued message as one. */
+  sendAllNow: () => void
   edit: (item: QueuedMessage) => void
   remove: (item: QueuedMessage) => void
 }) {
@@ -38,9 +41,9 @@ export function QueuedMessages({
         )}
       </div>
       <ul>
-        {items.map((item) => {
+        {items.map((item, index) => {
           const files = item.files.length
-          const busy = item.id === sending
+          const busy = sending.includes(item.id)
           return (
             <li key={item.id} aria-busy={busy}>
               <span className="pv-queue-text" title={item.text}>
@@ -50,6 +53,16 @@ export function QueuedMessages({
                 <span className="pv-queue-files">
                   {files} {files === 1 ? 'file' : 'files'}
                 </span>
+              )}
+              {index === items.length - 1 && (
+                <Button
+                  title="Send now"
+                  aria-label="Send all queued messages now"
+                  disabled={sending.length > 0}
+                  onClick={sendAllNow}
+                >
+                  <ArrowBendDownLeftIcon size={12} />
+                </Button>
               )}
               <Button
                 title="Edit"

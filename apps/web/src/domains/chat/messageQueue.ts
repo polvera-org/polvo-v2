@@ -71,3 +71,11 @@ export function useMessageQueue(threadId: string) {
     },
   }
 }
+
+/** All the queued messages as one: their texts in order, a blank line apart, and all their files. */
+export function mergeQueued(items: QueuedMessage[]): { text: string; files: File[] } {
+  return {
+    text: items.map((item) => item.text).filter(Boolean).join('\n\n'),
+    files: items.flatMap((item) => item.files),
+  }
+}
