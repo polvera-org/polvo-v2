@@ -25,7 +25,7 @@ That starts the live server on [http://127.0.0.1:4141](http://127.0.0.1:4141) an
 ## Prerequisites
 
 - Node 22.12+ and a current stable Rust toolchain
-- For live Crab: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
+- For live Crab: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 - Optional wiki semantic search: install it from Settings › Space › Wiki search. Full-text search works without it.
 
@@ -64,13 +64,13 @@ Pinned versions:
 - Claude adapter `@agentclientprotocol/claude-agent-acp` `0.112.0` with CLI `2.1.332`
 - Antigravity CLI `1.6.1` via `agy acp --gemini-dir /auth/antigravity`
 
-The Claude adapter runs on the Node of the `ts-dev` image.
+The Claude adapter runs on the Node of the `general` image.
 
 ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments.
 
 ## The sandbox of an agent
 
-Every harness gets the same sandbox: the `ts-dev` image, 4 GB of memory, the projects, the wiki and the agent's own files.
+Every harness gets the same sandbox: the `general` image, 4 GB of memory, the projects, the wiki and the agent's own files.
 
 - **Home.** `/home/sandcrab` is `homes/<space id>` in the data directory. All agents of a space share it, and it stays between turns. `npm install -g` installs there. `~/.local/bin` and `~/.cargo/bin` are on PATH, so tools that agents install, such as Rust with rustup, are there in later turns. Polvo writes a `.gitconfig` with your global Git name and email if the home has none. Everything else in the sandbox is gone after the turn.
 - **Network.** It is on. Turn it off for a space in Settings → Space, or with `network: false` in `space.yaml`. Claude Code and Antigravity then fail at once, because they cannot reach their model.

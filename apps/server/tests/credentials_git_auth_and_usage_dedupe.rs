@@ -205,7 +205,7 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
 /// Real Sandcrab Docker + SubQ turn against a bootstrapped Git space with RO starter skill & RW project,
 /// verifying real project edit, RO skill denial, billing-deduped usage recording, and zero leaked containers.
 #[tokio::test]
-#[ignore = "requires Docker daemon, sandcrab/ts-dev:0.1.0, crabd, and SUBQ_API_KEY in env"]
+#[ignore = "requires Docker daemon, sandcrab/general:0.1.0, crabd, and SUBQ_API_KEY in env"]
 async fn live_project_edit_usage_dedupe_and_cleanup() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");

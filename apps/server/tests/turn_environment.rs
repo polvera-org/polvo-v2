@@ -257,7 +257,7 @@ async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawne
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0, crabd and the network"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0, crabd and the network"]
 async fn live_sandbox_has_the_environment_of_the_turn() {
     let fx = Fixture::new(0);
     add_accounts(&fx).await;
@@ -290,6 +290,17 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     let output = sandbox.exec(spec).await.unwrap();
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.starts_with(&expected), "{printed}");
+
+    // The image has what the prompt says: a compiler, pip and a browser.
+    let printed = bash(
+        &sandbox,
+        "set -e; cd /tmp; echo 'int main(void) { return 0; }' > a.c; cc a.c -o a; ./a
+         pip install -q --disable-pip-version-check six; python3 -c 'import six; print(six.__file__)'
+         agent-browser open 'data:text/html,<title>a page</title>' > /dev/null; agent-browser get title",
+    )
+    .await;
+    assert!(printed.starts_with("/home/sandcrab/.local/"), "{printed}");
+    assert!(printed.contains("\na page"), "{printed}");
 
     // Git gets the token for its host, and for no other.
     let fill = |host: &str| {
@@ -412,7 +423,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0 and crabd"]
 async fn live_pages_hear_about_files_an_agent_writes_in_its_sandbox() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "app").await;
@@ -481,7 +492,7 @@ fn worktree_commands(prompt: &str, project: &Path, task: &str) -> [String; 2] {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker, sandcrab/ts-dev:0.1.0 and crabd"]
+#[ignore = "requires Docker, sandcrab/general:0.1.0 and crabd"]
 async fn live_sandbox_runs_the_worktree_commands_of_the_prompt() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "my app").await;

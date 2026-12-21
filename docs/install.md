@@ -12,7 +12,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 ## Prerequisites
 
 - macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
-- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/ts-dev:0.1.0` template
+- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 
 The server starts in live mode by default. Sign-in, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
@@ -99,11 +99,11 @@ Polvo stays on 127.0.0.1. Caddy answers on your domain with HTTPS and passes req
    export XDG_RUNTIME_DIR=/run/user/$(id -u)
    ```
 
-4. Install Sandcrab and build the `ts-dev` template. This takes a few minutes:
+4. Install Sandcrab and build the `general` template. This can take 20 minutes:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
-   ~/.sandcrab/dist/current/templates/build.sh base ts-dev
+   ~/.sandcrab/dist/current/templates/build.sh base ts-dev general
    ```
 
 5. Install Polvo with a service and your public address:

@@ -48,9 +48,11 @@ pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
         .collect();
     prompt.push_str(&format!(
         "\n\n## Your computer\n\
-Your tools run in a Linux container with Node, Python, Git and gh. You are not root.\n\
+Your tools run in a Linux container. You are not root. It has Node (npm, pnpm, bun), Python (pip, uv), a C and C++ \
+toolchain, Git, gh, sqlite3, ffmpeg, and Chromium with agent-browser and Playwright. `agent-browser skills get core` \
+explains how to use the browser.\n\
 - These folders stay between turns: {}. Your home, /home/sandcrab, is shared with the other agents of this space. \
-`npm install -g` installs there.\n\
+`npm install -g` and `pip install` install there.\n\
 - If a tool is missing, install it in your home once, and every later turn has it. ~/.local/bin and ~/.cargo/bin are on \
 PATH, so rustup's usual installer works. Look there before you install. `apt` does not work.\n\
 - Everything else is gone after your turn, such as /tmp and running programs.\n",
