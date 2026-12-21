@@ -4,7 +4,7 @@ members = ["apps/server"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.5"
+version = "0.1.6"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
@@ -42,5 +42,5 @@ notify = "9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 
 # Pinned Sandcrab crates (no host-sandbox feature!)
-sandcrab-agent = { git = "https://github.com/polvera-org/sandcrab", rev = "d616b4c06034d88e441772438627055faa7573aa", default-features = false, features = ["docker", "libkrun"] }
-sandcrab-sdk = { git = "https://github.com/polvera-org/sandcrab", rev = "d616b4c06034d88e441772438627055faa7573aa", default-features = false, features = ["docker", "libkrun"] }
+sandcrab-agent = { git = "https://github.com/polvera-org/sandcrab", rev = "72b581be8b07b4720890fe07c2ca0a69101f05af", default-features = false, features = ["docker", "libkrun"] }
+sandcrab-sdk = { git = "https://github.com/polvera-org/sandcrab", rev = "72b581be8b07b4720890fe07c2ca0a69101f05af", default-features = false, features = ["docker", "libkrun"] }
