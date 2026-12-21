@@ -342,10 +342,15 @@ fn space_to_write(storage: &Storage, space_id: &SpaceId) -> Result<SpaceRecord, 
         .ok_or_else(|| ProfileError::Invalid(format!("space '{space_id}' was not found")))?;
     let root = PathBuf::from(&rec.root_path);
     let root = root.canonicalize().unwrap_or(root);
-    if let Some(project) = storage.project_holding(&root).map_err(invalid)? {
+    if let Some(project) = storage
+        .projects_overlapping(&root)
+        .map_err(invalid)?
+        .first()
+    {
         return Err(ProfileError::Invalid(format!(
-            "The space {} is inside the project {project}, so agents of that project could change it. Move the space out of the project.",
-            rec.name
+            "The space {} is inside the project {}, or holds it, so agents of that project could change it. Move the space out of the project, or detach the project.",
+            rec.name,
+            project.display()
         )));
     }
     Ok(rec)

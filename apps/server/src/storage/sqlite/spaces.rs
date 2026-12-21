@@ -289,15 +289,19 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    /// The attached project, of any space, whose folder holds `folder`. Agents of that project can
-    /// write everything in `folder`.
-    pub fn project_holding(&self, folder: &Path) -> Result<Option<String>> {
+    /// The folders of the attached projects, of any space, that hold `folder`, are `folder` or are
+    /// inside it. Agents of such a project can write in `folder`, or in a folder inside it.
+    pub fn projects_overlapping(&self, folder: &Path) -> Result<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare("SELECT local_path FROM space_projects")?;
         let paths = stmt
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(paths.into_iter().find(|path| folder.starts_with(path)))
+        Ok(paths
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|path| folder.starts_with(path) || path.starts_with(folder))
+            .collect())
     }
 
     /// The local folder of each attached project, by alias. Empty if it cannot be read.

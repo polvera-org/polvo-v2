@@ -16,6 +16,7 @@ use crate::runtime::crab::prompt::{
 use crate::runtime::crab::{CrabRuntimeServices, MountEntry, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
 use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
+use crate::storage::Storage;
 use crate::types::{RunError, ServiceCredentialSecret};
 
 pub struct PreparedSpaceTurn {
@@ -75,12 +76,11 @@ async fn prepare_space(
 
     let root = PathBuf::from(&space_rec.root_path);
     // A space from before Polvo refused it can be in a project. Its agents could then rewrite it.
-    if let Some(project) = svc
-        .storage
-        .project_holding(&root.canonicalize().unwrap_or(root.clone()))?
-    {
+    let canonical = root.canonicalize().unwrap_or(root.clone());
+    if let Some(project) = svc.storage.projects_overlapping(&canonical)?.first() {
         bail!(
-            "The space is inside the project {project}, so agents of that project could change it. Move the space out of the project."
+            "The space is inside the project {}, or holds it, so agents of that project could change it. Move the space out of the project, or detach the project.",
+            project.display()
         );
     }
     let bindings = svc.storage.project_folders(&req.space_id);
@@ -126,7 +126,7 @@ async fn prepare_space(
         out.system_prompt.push_str("\n\n");
         out.system_prompt.push_str(&notices);
     }
-    mount_snapshot_dirs(&mut out.env, &mut snap, data_dir);
+    mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
     let others = others_at_work(svc, req, &snap, &bindings);
     append_projects(&mut out.system_prompt, &snap.projects, &others);
     append_missing(&mut out.system_prompt, &snap.missing_bindings);
@@ -172,10 +172,26 @@ fn apply_turn_overrides(out: &mut PreparedSpaceTurn, req: &TurnRequest) {
 
 /// Mounts the projects at their real paths, so that a Git worktree works in the sandbox and on the
 /// host. A project that cannot be mounted becomes a missing one.
-fn mount_snapshot_dirs(env: &mut TurnEnvironment, snap: &mut LaunchSnapshot, data_dir: &Path) {
+fn mount_snapshot_dirs(
+    env: &mut TurnEnvironment,
+    snap: &mut LaunchSnapshot,
+    data_dir: &Path,
+    storage: &Storage,
+) {
     let missing = &mut snap.missing_bindings;
     snap.projects.retain(|project| {
-        let checked = check_project_folder(data_dir, &project.host_path);
+        let folder = &project.host_path;
+        let checked = check_project_folder(data_dir, folder).and_then(|()| {
+            // Older versions attached a project inside another. An agent could swap its folder.
+            let projects = storage.projects_overlapping(folder)?;
+            match projects.iter().find(|other| *other != folder) {
+                Some(other) => bail!(
+                    "it is inside the project {}, or holds it. Detach one of them",
+                    other.display()
+                ),
+                None => Ok(()),
+            }
+        });
         if let Err(err) = &checked {
             missing.push(format!("Project '{}': {err}.", project.alias));
         }
@@ -184,12 +200,9 @@ fn mount_snapshot_dirs(env: &mut TurnEnvironment, snap: &mut LaunchSnapshot, dat
     if let Some(project) = snap.projects.first() {
         env.default_cwd = project.host_path.to_string_lossy().to_string();
     }
-    let mut folders: Vec<_> = snap.projects.iter().map(|p| &p.host_path).collect();
-    // A folder comes before the folders inside it.
-    folders.sort();
-    for folder in folders {
-        // It is already there as a part of another project.
-        if env.mounts.iter().any(|m| folder.starts_with(&m.guest_path)) {
+    for folder in snap.projects.iter().map(|p| &p.host_path) {
+        // Two projects can have one folder.
+        if env.mounts.iter().any(|m| m.guest_path == *folder) {
             continue;
         }
         // Not `TurnEnvironment::mount`: if a link replaces the folder now, the sandbox must not start.
@@ -231,12 +244,7 @@ fn others_at_work(
             .iter()
             .filter_map(|p| folders.get(p))
             .collect();
-        let is_shared = |project: &&ProjectMountSpec| {
-            let mine = &project.host_path;
-            theirs
-                .iter()
-                .any(|f| f.starts_with(mine) || mine.starts_with(f))
-        };
+        let is_shared = |project: &&ProjectMountSpec| theirs.contains(&&project.host_path);
         let shared: Vec<_> = snap
             .projects
             .iter()

@@ -142,7 +142,7 @@ async fn add_project(fx: &Fixture, path: &str) -> PathBuf {
 async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there() {
     let fx = Fixture::new(0);
     let app = add_project(&fx, "app").await;
-    let site = add_project(&fx, "app/site").await;
+    let site = add_project(&fx, "site").await;
     add_project(&fx, "other").await;
     for (agent, projects) in [
         ("polvo", json!(["site", "app"])),
@@ -181,12 +181,12 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
 
     let mounted: Vec<_> = turn.env.mounts.iter().map(|m| &m.guest_path).collect();
     assert!(mounted.contains(&&app), "{mounted:?}");
-    assert!(!mounted.contains(&&site), "{mounted:?}");
+    assert!(mounted.contains(&&site), "{mounted:?}");
     assert_eq!(turn.env.default_cwd, site.to_string_lossy());
     let prompt = &turn.system_prompt;
     for text in [
         format!("- site: {}\n- app: {}\n", site.display(), app.display()),
-        "work there now:\n- ada in site, app: Fix the menu\n\n".to_string(),
+        "work there now:\n- ada in site: Fix the menu\n\n".to_string(),
         "git worktree add".to_string(),
     ] {
         assert!(prompt.contains(&text), "{text} is not in: {prompt}");

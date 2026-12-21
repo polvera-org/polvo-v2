@@ -47,16 +47,20 @@ impl FromRequestParts<AppState> for Space {
 
 /// Agents can write everything in a project, and Polvo trusts the files and Git config of a space.
 pub(super) fn refuse_folder_in_a_project(state: &AppState, folder: &Path) -> Result<(), ApiError> {
-    match state.storage.project_holding(folder) {
-        Ok(None) => Ok(()),
-        Ok(Some(project)) => Err(ApiError::fixable(
+    let projects = state
+        .storage
+        .projects_overlapping(folder)
+        .map_err(ApiError::internal)?;
+    match projects.first() {
+        None => Ok(()),
+        Some(project) => Err(ApiError::fixable(
             "space_in_a_project",
             format!(
-                "The folder {} is inside the project {project}, so agents of that project could change it. Move the space out of the project.",
-                folder.display()
+                "The folder {} is inside the project {}, or holds it, so agents of that project could change it. Move the space out of the project, or detach the project.",
+                folder.display(),
+                project.display()
             ),
         )),
-        Err(err) => Err(ApiError::internal(err)),
     }
 }
 
