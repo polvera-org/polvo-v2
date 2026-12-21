@@ -1,20 +1,13 @@
-/* A chosen folder: its path and the button that changes it. */
+/* A chosen folder: its path and the button that browses for it. */
 .folder-field {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
-.folder-field code {
+.folder-field .input {
   flex: 1;
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  font-size: 12.5px;
-  font-weight: 420;
-  overflow-wrap: anywhere;
 }
 
 .folder-picker {

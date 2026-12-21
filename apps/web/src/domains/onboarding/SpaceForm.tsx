@@ -31,7 +31,7 @@ export function SpaceForm({
   }, [])
 
   const folderName = name.trim().replace(/[\\/]+/g, '-')
-  const folder = mode === 'new' ? (location && folderName ? `${location.replace(/\/$/, '')}/${folderName}` : '') : existing
+  const folder = mode === 'new' ? (location.trim() && folderName ? `${location.trim().replace(/\/$/, '')}/${folderName}` : '') : existing.trim()
 
   async function submit(event: FormEvent) {
     event.preventDefault()

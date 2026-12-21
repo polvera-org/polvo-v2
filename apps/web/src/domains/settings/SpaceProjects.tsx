@@ -80,7 +80,7 @@ function AddProject({ spaceId, close, added }: { spaceId: string; close: () => v
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
-    if (!path || busy) return
+    if (!path.trim() || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -96,11 +96,12 @@ function AddProject({ spaceId, close, added }: { spaceId: string; close: () => v
     <Sheet title="Add project" close={close}>
       <form onSubmit={(e) => void add(e)}>
         <FolderField label="Project folder" value={path} change={setPath} />
+        <p>Polvo creates the folder if it does not exist yet.</p>
         <Field label="Alias (optional)">
           <Input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="app" aria-label="Project alias" />
         </Field>
         {error && <p role="alert">{error}</p>}
-        <Actions label={busy ? 'Adding…' : 'Add'} disabled={!path || busy} cancel={close} />
+        <Actions label={busy ? 'Adding…' : 'Add'} disabled={!path.trim() || busy} cancel={close} />
       </form>
     </Sheet>
   )
