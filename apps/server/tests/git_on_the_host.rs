@@ -454,6 +454,25 @@ fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
 }
 
+/// An agent of the project around a folder could write the config of the Git that Polvo starts
+/// there, while Polvo runs `git add` in it.
+#[tokio::test]
+async fn polvo_starts_no_git_in_a_folder_inside_a_project() {
+    let fx = Fixture::new(0);
+    let app = fx.tmp.path().join("app");
+    std::fs::create_dir_all(app.join("inner")).unwrap();
+    let (status, body) = attach(&fx, &app).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // An agent of `app` removes its Git.
+    std::fs::remove_dir_all(app.join(".git")).unwrap();
+
+    let (status, body) = attach_as(&fx, &app.join("inner"), "inner").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "project_attach_failed", "{body}");
+    assert!(!app.join("inner/.git").exists());
+}
+
 /// The name of a driver can be bytes that are not UTF-8.
 #[test]
 fn a_filter_whose_name_is_not_utf8_does_not_run() {

@@ -43,6 +43,14 @@ pub async fn attach_project_handler(
             ProjectRepoKind::GitRepo { .. } => "git_repo",
             ProjectRepoKind::Subfolder { .. } => "subfolder",
             ProjectRepoKind::OrdinaryFolder => {
+                // Agents of that project could write the new Git config while Polvo commits.
+                let around = state.storage.project_holding(&probe.canonical_path);
+                if let Some(project) = around.map_err(ApiError::internal)? {
+                    return Err(ApiError::fixable(
+                        "project_attach_failed",
+                        format!("This folder is inside the project {project} and has no Git of its own. Attach a folder that has Git, or one outside that project."),
+                    ));
+                }
                 initialize_ordinary_folder_history(&probe.canonical_path)
                     .map_err(|e| ApiError::failed("git_init_failed", e))?;
                 "ordinary_folder"

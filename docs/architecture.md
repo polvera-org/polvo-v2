@@ -50,7 +50,7 @@ A module uses only the modules after it in this list:
 
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 
-Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. It turns off hooks, the file system monitor, commit signing and every filter driver it finds in the config. In a project, still never use a command that reads the working files, such as `git status`.
+Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. It turns off hooks, the file system monitor, commit signing and every filter driver it finds in the config. It looks for drivers before the command runs, so a sandbox that writes the config at that moment can still add one. So never run a command that reads the working files, such as `git status`, in a repository that a sandbox can write: a project, a space inside a project, or a folder inside a project.
 
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 
