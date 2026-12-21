@@ -4,7 +4,7 @@
   background:
     radial-gradient(
       ellipse 680px 380px at 50% -40px,
-      var(--tint),
+      color-mix(in srgb, var(--tint) 25%, transparent),
       transparent 75%
     ),
     var(--bg);
@@ -25,7 +25,7 @@
   justify-content: center;
   gap: 18px;
   background:
-    radial-gradient(circle at 50% 46%, var(--tint), transparent 260px),
+    radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--tint) 25%, transparent), transparent 260px),
     var(--bg);
 }
 .loading-screen .brand-mark {
