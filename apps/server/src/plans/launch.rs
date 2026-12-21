@@ -63,13 +63,15 @@ fn queue_claimed_node(
         "attempt_id": node.attempt_id,
         "text": prompt
     }));
+    // The task comes from the chat that gave it, not from the owner.
     let enqueued = turns
         .storage
-        .enqueue_send(
+        .enqueue_from_teammate(
             space_id,
             &format!("plan:{}", snapshot.plan_run_id),
             &request_id,
             &thread.id,
+            snapshot.parent_thread_id.as_ref(),
             &prompt,
             &hash,
         )

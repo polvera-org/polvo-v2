@@ -89,12 +89,24 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         "attempt_id": note.attempt_id,
         "text": prompt
     }));
-    match turns.storage.enqueue_send(
+    // The chat shows the teammate's reply; the agent gets it inside the prompt that says what to do.
+    let from_thread_id: Option<ThreadId> = note
+        .payload
+        .get("child_thread_id")
+        .and_then(|v| v.as_str())
+        .map(ThreadId::from);
+    let shown = if summary.trim().is_empty() {
+        "Finished without a reply."
+    } else {
+        summary
+    };
+    match turns.storage.enqueue_from_teammate(
         &note.space_id,
         &format!("plan:{}", note.plan_run_id),
         &request_id,
         thread_id,
-        &prompt,
+        from_thread_id.as_ref(),
+        shown,
         &hash,
     ) {
         Ok(enqueued) => {

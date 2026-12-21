@@ -97,7 +97,8 @@ impl Storage {
 
         let messages = {
             let mut stmt = conn.prepare(
-                "SELECT id, space_id, thread_id, run_id, role, text, status, created_at, updated_at
+                "SELECT id, space_id, thread_id, run_id, role, text, status, created_at, updated_at,
+                        from_thread_id
                  FROM messages WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
             )?;
             let rows = stmt.query_map(params![space_id, thread_id], |row| {
@@ -111,6 +112,7 @@ impl Storage {
                     status: row.get(6)?,
                     created_at: row.get(7)?,
                     updated_at: row.get(8)?,
+                    from_thread_id: row.get(9)?,
                 })
             })?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?

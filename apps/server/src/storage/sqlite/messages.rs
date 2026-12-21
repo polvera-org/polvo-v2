@@ -3,7 +3,7 @@ use rusqlite::params;
 use serde_json::json;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
-use crate::types::{EventEnvelope, RunError, RunId, RunOutcome, SpaceId, ThreadId};
+use crate::types::{EventEnvelope, MessageRole, RunError, RunId, RunOutcome, SpaceId, ThreadId};
 
 impl Storage {
     pub fn record_run_started(
@@ -43,9 +43,9 @@ impl Storage {
         thread_id: &ThreadId,
         run_id: &RunId,
         message_id: &str,
-        role: &str,
         text: &str,
     ) -> Result<EventEnvelope> {
+        let role = MessageRole::Assistant;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();

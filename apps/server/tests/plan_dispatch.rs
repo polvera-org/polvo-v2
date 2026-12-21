@@ -8,7 +8,7 @@ use polvo::plans::parse_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::sha256_hex;
 use polvo::types::{
-    DispatchPlanRequest, NodeState, PlanRunId, PlanRunSnapshot, PlanState, ThreadId,
+    DispatchPlanRequest, MessageRole, NodeState, PlanRunId, PlanRunSnapshot, PlanState, ThreadId,
 };
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
@@ -199,7 +199,7 @@ async fn child_thread_is_an_independent_conversation() {
     wait_until(Duration::from_secs(5), || {
         fx.storage
             .get_thread_snapshot(&fx.space_id, &child_id)
-            .map(|s| s.messages.iter().any(|m| m.role == "user"))
+            .map(|s| s.messages.iter().any(|m| m.role == MessageRole::Teammate))
             .unwrap_or(false)
     })
     .await;
@@ -213,6 +213,15 @@ async fn child_thread_is_an_independent_conversation() {
         .unwrap();
     assert!(parent.messages.iter().any(|m| m.text.contains(secret)));
     assert!(!child.messages.iter().any(|m| m.text.contains(secret)));
+    // The task comes from the parent's chat, not from the owner.
+    let task = child
+        .messages
+        .iter()
+        .find(|m| m.role == MessageRole::Teammate);
+    assert_eq!(
+        task.and_then(|m| m.from_thread_id.as_ref()),
+        Some(&fx.thread_id)
+    );
     assert!(
         child
             .messages

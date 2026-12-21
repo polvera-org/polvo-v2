@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{CancelCommandResult, EnqueueSendResult, StorageError};
-use crate::types::{API_VERSION, AgentId, CancelAck, RequestId, RunId, SendAck, SpaceId, ThreadId};
+use crate::types::{
+    API_VERSION, AgentId, CancelAck, MessageRole, RequestId, RunId, SendAck, SpaceId, ThreadId,
+};
 
 impl Storage {
     /// Whether a run of the thread is active, or ended after `since`.
@@ -27,6 +29,7 @@ impl Storage {
         )?)
     }
 
+    /// Queues a run for a message of the owner.
     pub fn enqueue_send(
         &self,
         space_id: &SpaceId,
@@ -34,6 +37,49 @@ impl Storage {
         request_id: &RequestId,
         thread_id: &ThreadId,
         text: &str,
+        payload_hash: &str,
+    ) -> std::result::Result<EnqueueSendResult, StorageError> {
+        let message = (MessageRole::User, None, text);
+        self.enqueue(
+            space_id,
+            caller_id,
+            request_id,
+            thread_id,
+            message,
+            payload_hash,
+        )
+    }
+
+    /// Queues a run for a message from another agent's chat, `from_thread_id`: a task it gives, or
+    /// the result of a step it was given.
+    pub fn enqueue_from_teammate(
+        &self,
+        space_id: &SpaceId,
+        caller_id: &str,
+        request_id: &RequestId,
+        thread_id: &ThreadId,
+        from_thread_id: Option<&ThreadId>,
+        text: &str,
+        payload_hash: &str,
+    ) -> std::result::Result<EnqueueSendResult, StorageError> {
+        let message = (MessageRole::Teammate, from_thread_id, text);
+        self.enqueue(
+            space_id,
+            caller_id,
+            request_id,
+            thread_id,
+            message,
+            payload_hash,
+        )
+    }
+
+    fn enqueue(
+        &self,
+        space_id: &SpaceId,
+        caller_id: &str,
+        request_id: &RequestId,
+        thread_id: &ThreadId,
+        (role, from_thread_id, text): (MessageRole, Option<&ThreadId>, &str),
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -102,9 +148,10 @@ impl Storage {
         let run_id: RunId = format!("run_{}", Uuid::new_v4().simple()).into();
 
         tx.execute(
-            "INSERT INTO messages (id, space_id, thread_id, run_id, role, text, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 'user', ?5, 'completed', ?6, ?6)",
-            params![message_id, space_id, thread_id, run_id, text, now],
+            "INSERT INTO messages
+                 (id, space_id, thread_id, run_id, role, from_thread_id, text, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'completed', ?8, ?8)",
+            params![message_id, space_id, thread_id, run_id, role, from_thread_id, text, now],
         )?;
 
         tx.execute(
@@ -126,7 +173,8 @@ impl Storage {
             "message.created",
             &json!({
                 "message_id": message_id,
-                "role": "user",
+                "role": role,
+                "from_thread_id": from_thread_id,
                 "text": text,
                 "status": "completed"
             }),

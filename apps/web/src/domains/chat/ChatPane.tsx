@@ -5,6 +5,7 @@ import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../ap
 import type { Agent } from '../../shared/model'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
+import type { Team } from './Delegations'
 import { withAttachments } from './attachmentLinks'
 import {
   isQueuePaused,
@@ -24,11 +25,13 @@ export function ChatPane({
   space,
   thread,
   previewPlan,
+  team,
 }: {
   agent: Agent
   space: SpaceInfo
   thread: ThreadInfo
   previewPlan: (path: string) => void
+  team: Team
 }) {
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
     useThread(space.id, thread.id)
@@ -204,6 +207,7 @@ export function ChatPane({
         activeRun={activeRun}
         activeRunId={activeRunId ?? null}
         previewPlan={previewPlan}
+        team={team}
         scroll={scroll}
         suggest={(prompt) => {
           setDraft(prompt)

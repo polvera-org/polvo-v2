@@ -123,7 +123,8 @@ fn text(conn: &Connection, sql: &str, args: &[&str]) -> String {
 fn mark_as_written_before_the_merge(conn: &Connection) {
     conn.execute_batch(
         "DROP TABLE schema_migrations; PRAGMA user_version = 10;
-         ALTER TABLE provider_accounts DROP COLUMN models;",
+         ALTER TABLE provider_accounts DROP COLUMN models;
+         ALTER TABLE messages DROP COLUMN from_thread_id;",
     )
     .unwrap();
 }

@@ -3,11 +3,12 @@ use serde_json::json;
 use tracing::error;
 
 use crate::plans::launch::schedule_ready_work;
-use crate::plans::prompt::compact_result_summary;
 use crate::plans::resume::drain_parent_resumes;
 use crate::storage::Storage;
 use crate::turns::{FinishedTurn, Turns};
-use crate::types::{AttemptState, NewPlanNotification, RunId, RunOutcome, SpaceId, ThreadId};
+use crate::types::{
+    AttemptState, MessageRole, NewPlanNotification, RunId, RunOutcome, SpaceId, ThreadId,
+};
 
 pub async fn after_turn(turns: Turns, turn: FinishedTurn) {
     if let Err(err) = finish_child_attempt(&turns, &turn).await {
@@ -42,8 +43,8 @@ async fn finish_child_attempt(turns: &Turns, turn: &FinishedTurn) -> Result<()> 
     Ok(())
 }
 
-/// What the child said last, after the run's error if it failed: the error says why, and comes
-/// first so the summary's length limit cannot cut it.
+/// What the child said last, after the run's error if it failed: the error says why. The parent
+/// gets it whole up to [`MAX_RESULT_CHARS`]; over that the end stays, where a reply concludes.
 fn child_summary(
     storage: &Storage,
     space_id: &SpaceId,
@@ -63,11 +64,28 @@ fn child_summary(
         .messages
         .iter()
         .rev()
-        .find(|m| m.role == "assistant" && !m.text.trim().is_empty())
-        .map(|m| m.text.clone());
-    let text: Vec<String> = error.into_iter().chain(reply).collect();
-    compact_result_summary(&text.join("\n"))
+        .find(|m| m.role == MessageRole::Assistant && !m.text.trim().is_empty())
+        .map(|m| m.text.trim().to_string())
+        .unwrap_or_default();
+    result_text(error.as_deref(), &reply, MAX_RESULT_CHARS)
 }
+
+/// The error first, then the reply. Over `max` characters the reply loses its start.
+fn result_text(error: Option<&str>, reply: &str, max: usize) -> String {
+    let error = error.map(|e| format!("{e}\n")).unwrap_or_default();
+    let room = max.saturating_sub(error.chars().count());
+    let count = reply.chars().count();
+    if count <= room {
+        return format!("{error}{reply}").trim().to_string();
+    }
+    let keep = room.saturating_sub(START_OMITTED.chars().count());
+    let tail: String = reply.chars().skip(count - keep).collect();
+    format!("{error}{START_OMITTED}{tail}")
+}
+
+/// The longest result a parent gets, as the handoff of a chat allows.
+const MAX_RESULT_CHARS: usize = 12_000;
+const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
 
 fn notify_parent(
     turns: &Turns,
@@ -100,4 +118,34 @@ fn notify_parent(
             node_id: attempt.node_id.clone(),
             payload,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{START_OMITTED, result_text};
+
+    #[test]
+    fn a_result_that_fits_is_whole_with_its_error_first() {
+        assert_eq!(result_text(None, "done", 100), "done");
+        assert_eq!(result_text(Some("Error (x): y"), "", 100), "Error (x): y");
+        assert_eq!(
+            result_text(Some("Error (x): y"), "part", 100),
+            "Error (x): y\npart"
+        );
+    }
+
+    #[test]
+    fn a_long_result_keeps_its_error_and_its_end() {
+        let reply = format!(
+            "{}The conclusion. A question for the owner?",
+            "ação ".repeat(100)
+        );
+        let text = result_text(Some("Error (x): y"), &reply, 120);
+        assert!(
+            text.starts_with(&format!("Error (x): y\n{START_OMITTED}")),
+            "{text}"
+        );
+        assert!(text.ends_with("The conclusion. A question for the owner?"));
+        assert!(text.chars().count() <= 120, "{}", text.chars().count());
+    }
 }

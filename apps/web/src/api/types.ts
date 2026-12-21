@@ -73,7 +73,8 @@ export interface SpacesResponse {
   spaces: SpaceInfo[]
 }
 
-export type MessageRole = 'user' | 'assistant' | string
+/** `teammate`: the result of a step that a teammate did, sent to the agent that gave it. */
+export type MessageRole = 'user' | 'assistant' | 'teammate'
 
 export interface MessageRecord {
   id: string
@@ -81,6 +82,8 @@ export interface MessageRecord {
   thread_id: string
   run_id?: string
   role: MessageRole
+  /** The teammate's chat that a `teammate` message came from. */
+  from_thread_id?: string
   text: string
   status: string
   created_at: string
@@ -197,6 +200,7 @@ export interface CancelAck {
 export interface MessageCreatedData {
   message_id: string
   role: MessageRole
+  from_thread_id?: string | null
   text: string
   status: string
 }

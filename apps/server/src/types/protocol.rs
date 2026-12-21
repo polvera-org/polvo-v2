@@ -1,4 +1,6 @@
-use crate::types::{AgentId, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId};
+use crate::types::{
+    AgentId, MessageRole, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub const API_VERSION: u32 = 1;
@@ -126,7 +128,10 @@ pub struct MessageRecord {
     pub thread_id: ThreadId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,
-    pub role: String,
+    pub role: MessageRole,
+    /// The teammate's chat that a `teammate` message came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_thread_id: Option<ThreadId>,
     pub text: String,
     pub status: String,
     pub created_at: String,

@@ -57,7 +57,6 @@ impl<'a> TurnOutput<'a> {
                 let id = format!("msg_{}", Uuid::new_v4().simple());
                 self.send(RuntimeEvent::MessageCreated {
                     message_id: id.clone(),
-                    role: "assistant".to_string(),
                     text: String::new(),
                 })
                 .await;
