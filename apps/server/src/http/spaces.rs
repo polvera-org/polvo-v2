@@ -3,7 +3,9 @@ use std::path::Path;
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 
-use crate::http::helpers::{Space, blocking, build_space_detail, find_space};
+use crate::http::helpers::{
+    Space, blocking, build_space_detail, find_space, refuse_folder_in_a_project,
+};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::{checkpoint_space, read_git_history};
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
@@ -56,26 +58,6 @@ pub async fn create_or_open_space_handler(
     })
     .await
     .map(Json)
-}
-
-/// Agents can write everything in a project, and Polvo trusts the Git config of a space.
-fn refuse_folder_in_a_project(state: &AppState, folder: &Path) -> Result<(), ApiError> {
-    for space in state.storage.list_spaces().map_err(ApiError::internal)? {
-        let projects = state
-            .storage
-            .list_project_bindings(&space.id)
-            .map_err(ApiError::internal)?;
-        if let Some(project) = projects.iter().find(|p| folder.starts_with(&p.local_path)) {
-            return Err(ApiError::fixable(
-                "invalid_path",
-                format!(
-                    "This folder is inside the project {}. Choose a folder outside it.",
-                    project.local_path
-                ),
-            ));
-        }
-    }
-    Ok(())
 }
 
 pub async fn get_space_detail_handler(

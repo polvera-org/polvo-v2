@@ -34,11 +34,29 @@ impl FromRequestParts<AppState> for Space {
                 "Space is not backed by a Git space directory",
             ));
         }
+        let root = PathBuf::from(rec.root_path);
+        // A space from before this check can be in a project.
+        refuse_folder_in_a_project(state, &root.canonicalize().unwrap_or(root.clone()))?;
         Ok(Self {
             id: rec.id,
-            root: rec.root_path.into(),
+            root,
             is_clone: rec.is_clone,
         })
+    }
+}
+
+/// Agents can write everything in a project, and Polvo trusts the files and Git config of a space.
+pub(super) fn refuse_folder_in_a_project(state: &AppState, folder: &Path) -> Result<(), ApiError> {
+    match state.storage.project_holding(folder) {
+        Ok(None) => Ok(()),
+        Ok(Some(project)) => Err(ApiError::fixable(
+            "space_in_a_project",
+            format!(
+                "The folder {} is inside the project {project}, so agents of that project could change it. Move the space out of the project.",
+                folder.display()
+            ),
+        )),
+        Err(err) => Err(ApiError::internal(err)),
     }
 }
 

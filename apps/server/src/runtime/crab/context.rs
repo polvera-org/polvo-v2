@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use sandcrab_sdk::MountMode;
 use serde_json::Value;
 use tracing::warn;
@@ -74,6 +74,15 @@ async fn prepare_space(
     }
 
     let root = PathBuf::from(&space_rec.root_path);
+    // A space from before Polvo refused it can be in a project. Its agents could then rewrite it.
+    if let Some(project) = svc
+        .storage
+        .project_holding(&root.canonicalize().unwrap_or(root.clone()))?
+    {
+        bail!(
+            "The space is inside the project {project}, so agents of that project could change it. Move the space out of the project."
+        );
+    }
     let bindings = svc.storage.project_folders(&req.space_id);
 
     let all_creds = svc

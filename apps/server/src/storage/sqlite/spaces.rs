@@ -289,6 +289,17 @@ impl Storage {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    /// The attached project, of any space, whose folder holds `folder`. Agents of that project can
+    /// write everything in `folder`.
+    pub fn project_holding(&self, folder: &Path) -> Result<Option<String>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare("SELECT local_path FROM space_projects")?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(paths.into_iter().find(|path| folder.starts_with(path)))
+    }
+
     /// The local folder of each attached project, by alias. Empty if it cannot be read.
     pub fn project_folders(&self, space_id: &SpaceId) -> HashMap<String, PathBuf> {
         self.list_project_bindings(space_id)

@@ -306,11 +306,11 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
     }
     assert!(!data_dir.join("homes/.git").exists());
 
-    // Earlier versions accepted it.
+    // Earlier versions accepted it. Not `parent`: it holds the space, which Polvo then refuses.
     let app = fx.tmp.path().join("app");
     repository(&app);
     attach(&fx, &app).await;
-    let old = parent.to_string_lossy();
+    let old = data_dir.to_string_lossy();
     fx.storage
         .upsert_project_binding(&fx.space_id, "old", "old", &old, "git_repo")
         .unwrap();
@@ -331,7 +331,7 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
     );
     let app = app.canonicalize().unwrap();
     assert!(prepared.env.mounts.iter().any(|m| m.host_path == app));
-    assert!(prepared.env.mounts.iter().all(|m| m.host_path != parent));
+    assert!(prepared.env.mounts.iter().all(|m| m.host_path != data_dir));
 }
 
 /// Agents can write the `.git/config` of a space in a project.
@@ -452,4 +452,52 @@ fn a_space_whose_git_config_names_programs_runs_none_of_them() {
     program.assert_never_ran();
     assert!(saved.is_some());
     assert!(!git_run(space, &["ls-files", "note.md"]).unwrap().is_empty());
+}
+
+/// Older versions let a space be made inside a project. Polvo neither opens it nor runs its agents.
+#[tokio::test]
+async fn a_space_that_an_older_version_made_in_a_project_is_refused() {
+    let fx = Fixture::new(0);
+    let project = fx.tmp.path().join("app");
+    repository(&project);
+    let old = project.join("old");
+    bootstrap_space(&old, "Old").unwrap();
+    let old = old.canonicalize().unwrap();
+    let (rec, _) = fx
+        .storage
+        .register_or_open_space(&old.to_string_lossy(), "old", "Old", &"polvo".into(), "m")
+        .unwrap();
+    let uri = format!("/api/v1/spaces/{}", rec.id);
+    let (status, _) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Polvo now refuses to attach it, as `a_folder_that_holds_a_space_cannot_be_a_project` shows.
+    let path = project.canonicalize().unwrap();
+    fx.storage
+        .upsert_project_binding(
+            &fx.space_id,
+            "app",
+            "app",
+            &path.to_string_lossy(),
+            "git_repo",
+        )
+        .unwrap();
+
+    let (status, body) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "space_in_a_project", "{body}");
+    let (status, _) = fx.http("GET", &format!("{uri}/history"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let turn = TurnRequest {
+        space_id: rec.id.clone(),
+        agent_id: "polvo".into(),
+        ..Default::default()
+    };
+    let error = fx.live_runtime().prepare_turn(&turn).await.err().unwrap();
+    assert_eq!(error.code, "invalid_space");
+    assert!(
+        error.message.contains("inside the project"),
+        "{}",
+        error.message
+    );
 }
