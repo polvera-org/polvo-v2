@@ -62,6 +62,8 @@ export function ChatPane({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // On a touch screen Return adds a line, and the send button sends.
+    if (matchMedia('(pointer: coarse)').matches) return
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       void onSubmit()
