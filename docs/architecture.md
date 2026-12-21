@@ -35,7 +35,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
-| `sandbox` | Starts every sandbox, on Docker or libkrun. |
+| `sandbox` | Starts every sandbox, with Sandcrab on Docker. |
 | `events` | `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 

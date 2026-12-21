@@ -45,7 +45,7 @@ pub struct Prerequisite {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthPrerequisites {
-    pub sandbox: Prerequisite,
+    pub docker: Prerequisite,
     pub template: Prerequisite,
     pub crabd: Prerequisite,
     pub provider_key: Prerequisite,

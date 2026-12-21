@@ -132,25 +132,6 @@ Create spaces in folders of the `polvo` user, such as `/home/polvo/spaces/team`.
 
 **Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7.
 
-### Virtual machines in place of containers
-
-Sandboxes run on Docker. On a server with KVM, or a Mac with Apple Silicon, they can run on [libkrun](https://github.com/containers/libkrun) in place of it: each sandbox is then a small virtual machine, and on our server it starts in about 1 second where a container takes 6. Docker is still needed to build the template and to make the first disk from it, which takes about 2 minutes once.
-
-1. The user that runs Polvo needs access to `/dev/kvm`: as root, `usermod -aG kvm polvo`, then log in again.
-2. Install libkrun for Sandcrab, from its source at the version you installed:
-
-   ```sh
-   git clone --branch v0.5.1 https://github.com/polvera-org/sandcrab && cd sandcrab
-   ~/.sandcrab/dist/current/sandcrab libkrun install
-   ```
-
-3. Set `SANDCRAB_BACKEND=libkrun` in the environment of Polvo and restart it. With the service, that is `systemctl --user edit polvo`, with these lines:
-
-   ```
-   [Service]
-   Environment=SANDCRAB_BACKEND=libkrun
-   ```
-
 ## Uninstall
 
 From an extracted release tarball:

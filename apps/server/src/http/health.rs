@@ -1,11 +1,9 @@
-use std::path::Path;
-
 use axum::Json;
 use axum::extract::State;
 
 use crate::http::helpers::blocking;
 use crate::http::{ApiResult, AppState};
-use crate::sandbox::{Backend, SANDBOX_TEMPLATE, SandcrabInstall};
+use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
 
 pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<HealthResponse> {
@@ -27,22 +25,15 @@ pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<H
         .map(|a| !a.is_empty())
         .unwrap_or(false);
     let runtime_mode = state.runtime_mode.clone();
-    let folder = state.data_dir.clone();
-    let (sandbox, template, crabd, provider_key) = blocking(move || {
-        Ok(probe_runtime_prerequisites(
-            &runtime_mode,
-            has_db_provider,
-            &folder,
-        ))
-    })
-    .await?;
+    let (docker, template, crabd, provider_key) =
+        blocking(move || Ok(probe_runtime_prerequisites(&runtime_mode, has_db_provider))).await?;
 
     Ok(Json(HealthResponse {
         v: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
         runtime_mode: state.runtime_mode.clone(),
         prerequisites: HealthPrerequisites {
-            sandbox,
+            docker,
             template,
             crabd,
             provider_key,
@@ -54,7 +45,6 @@ pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<H
 fn probe_runtime_prerequisites(
     runtime_mode: &str,
     has_db_provider: bool,
-    data_dir: &Path,
 ) -> (Prerequisite, Prerequisite, Prerequisite, Prerequisite) {
     let has_env_key = [
         "SUBQ_API_KEY",
@@ -88,29 +78,28 @@ fn probe_runtime_prerequisites(
         }
     };
 
-    let sandbox_error = match Backend::from_env() {
-        Ok(Backend::Docker) => (!command_succeeds("docker", &["info"]))
-            .then(|| "Docker daemon not reachable; required for sandboxes".to_string()),
-        Ok(Backend::Libkrun) => SandcrabInstall::detect()
-            .open(data_dir, Vec::new())
-            .err()
-            .map(|err| format!("{err:#}")),
-        Err(err) => Some(err.to_string()),
-    };
-    let sandbox = match sandbox_error {
-        None => Prerequisite {
+    let docker_ok = command_succeeds("docker", &["info"]);
+    let docker = if docker_ok {
+        Prerequisite {
             status: PrereqStatus::Ok,
-            hint: "Sandboxes can start".to_string(),
-        },
-        Some(hint) => Prerequisite {
+            hint: "Docker daemon is reachable".to_string(),
+        }
+    } else {
+        Prerequisite {
             status: PrereqStatus::Missing,
-            hint,
-        },
+            hint: "Docker daemon not reachable; required for Docker sandbox backend".to_string(),
+        }
     };
 
-    // Libkrun makes its disk from this image too.
-    let image = format!("sandcrab/{SANDBOX_TEMPLATE}:0.1.0");
-    let template_ok = command_succeeds("docker", &["image", "inspect", &image]);
+    let template_ok = docker_ok
+        && command_succeeds(
+            "docker",
+            &[
+                "image",
+                "inspect",
+                &format!("sandcrab/{}:0.1.0", SANDBOX_TEMPLATE),
+            ],
+        );
     let template = if template_ok {
         Prerequisite {
             status: PrereqStatus::Ok,
@@ -141,7 +130,7 @@ fn probe_runtime_prerequisites(
         },
     };
 
-    (sandbox, template, crabd, provider_key)
+    (docker, template, crabd, provider_key)
 }
 
 fn command_succeeds(program: &str, args: &[&str]) -> bool {

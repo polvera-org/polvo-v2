@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "requires the sandboxes of SANDCRAB_BACKEND and sandcrab/general:0.1.0"]
+    #[ignore = "requires Docker and sandcrab/general:0.1.0"]
     async fn a_dropped_program_and_a_dropped_sandbox_stop() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();

@@ -4,8 +4,8 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{
-    DockerConfig, HostMount, LibkrunConfig, MountDelivery, MountPolicy, MountRoot, NetworkPolicy,
-    ReapScope, ResourceOverrides, Sandbox, SandboxConfig, Sandcrab,
+    DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
+    ResourceOverrides, Sandbox, SandboxConfig, Sandcrab,
 };
 use tokio::net::TcpStream;
 
@@ -76,19 +76,17 @@ impl SandcrabInstall {
         let run_dir = state_dir.join("run");
         std::fs::create_dir_all(&run_dir)
             .with_context(|| format!("failed to create sandcrab run dir {}", run_dir.display()))?;
-        let builder = Sandcrab::builder().state_dir(state_dir);
-        let mut builder = match Backend::from_env()? {
-            Backend::Docker => builder.docker(DockerConfig {
+        let mut builder = Sandcrab::builder()
+            .state_dir(state_dir)
+            .docker(DockerConfig {
                 crabd_path: crabd,
                 state_dir: run_dir,
                 ..Default::default()
-            }),
-            Backend::Libkrun => builder.libkrun(LibkrunConfig::from_env(crabd)?),
-        }
-        .mount_policy(
-            MountPolicy::new(folders, Vec::new())
-                .context("failed to allow the folders of the sandbox")?,
-        );
+            })
+            .mount_policy(
+                MountPolicy::new(folders, Vec::new())
+                    .context("failed to allow the folders of the sandbox")?,
+            );
         if let Some(dir) = &self.templates_dir {
             builder = builder.templates_dir(dir);
         }
@@ -147,28 +145,8 @@ impl SandcrabInstall {
 
     /// Removes the sandboxes that an earlier process of this data directory left behind.
     pub(crate) async fn remove_leftovers(&self, data_dir: &Path) -> Result<()> {
-        // With libkrun, opening removes them.
         let sandcrab = self.open(data_dir, Vec::new())?;
-        if Backend::from_env()? == Backend::Docker {
-            sandcrab.reap_orphans(ReapScope::Owned).await?;
-        }
+        sandcrab.reap_orphans(ReapScope::Owned).await?;
         Ok(())
-    }
-}
-
-/// What runs the sandboxes: Sandcrab's own setting, `SANDCRAB_BACKEND`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Backend {
-    Docker,
-    Libkrun,
-}
-
-impl Backend {
-    pub(crate) fn from_env() -> Result<Self> {
-        match std::env::var("SANDCRAB_BACKEND").unwrap_or_default().trim() {
-            "" | "docker" => Ok(Self::Docker),
-            "libkrun" => Ok(Self::Libkrun),
-            other => bail!("SANDCRAB_BACKEND is {other}, and Polvo runs on docker or libkrun"),
-        }
     }
 }
