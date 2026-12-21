@@ -16,6 +16,11 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+      const scheme = meta.dataset.scheme
+      if (theme === 'system') meta.media = `(prefers-color-scheme: ${scheme})`
+      else meta.media = theme === scheme ? 'all' : 'not all'
+    }
   }, [theme])
 
   if (backend.status === 'checking') {
