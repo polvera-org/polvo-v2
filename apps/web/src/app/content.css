@@ -7,6 +7,7 @@
   background: var(--surface);
   color: var(--text);
   container-type: inline-size;
+  position: relative;
 }
 .pv-content button:focus-visible,
 .pv-content select:focus-visible,
@@ -208,6 +209,75 @@
   color: var(--muted);
   opacity: 1;
 }
+.pv-content .pv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pv-content .pv-content-compose > .pv-chips {
+  max-height: 92px;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-bottom: 6px;
+}
+.pv-content .pv-content-bubble > p + .pv-chips {
+  margin-top: 7px;
+}
+.pv-content .pv-chips li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(100%, 230px);
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 12px;
+}
+.pv-content .pv-chips li > svg {
+  flex: none;
+  color: var(--muted);
+}
+.pv-content .pv-chips li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-content .pv-chips button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: -5px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.pv-content .pv-chips button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.pv-drop-files {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 2px dashed var(--accent);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
 .pv-content .pv-content-compose-tools {
   display: flex;
   gap: 5px;
@@ -232,6 +302,9 @@
   background: var(--soft);
   color: var(--muted);
   cursor: not-allowed;
+}
+.pv-content .pv-content-send[aria-busy='true'] > svg {
+  animation: pv-content-spin 1s linear infinite;
 }
 .pv-content .pv-content-model {
   position: relative;
@@ -497,6 +570,14 @@
   }
   .pv-file-bar {
     min-height: 48px;
+  }
+  .pv-content .pv-chips button,
+  .pv-content .pv-content-compose-tools .tool {
+    width: 32px;
+    height: 32px;
+  }
+  .pv-content .pv-chips li {
+    min-height: 34px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

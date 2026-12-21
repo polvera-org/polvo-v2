@@ -2,6 +2,7 @@ use std::path::Path;
 
 use sandcrab_sdk::MountMode;
 
+use crate::chat_folders::GUEST_ATTACHMENTS;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::types::AgentDetail;
@@ -40,11 +41,12 @@ Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_
 }
 
 pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
-    let kept: Vec<_> = env
-        .sandbox
-        .mounts
+    let mounts = &env.sandbox.mounts;
+    let has = |folder: &str| mounts.iter().any(|m| m.guest_path == Path::new(folder));
+    let kept: Vec<_> = mounts
         .iter()
         .filter(|mount| mount.mode == MountMode::ReadWrite)
+        .filter(|mount| mount.guest_path != Path::new("/tmp"))
         .map(|mount| mount.guest_path.to_string_lossy())
         .collect();
     prompt.push_str(&format!(
@@ -56,9 +58,20 @@ explains how to use the browser.\n\
 `npm install -g` and `pip install` install there.\n\
 - If a tool is missing, install it in your home once, and every later turn has it. ~/.local/bin and ~/.cargo/bin are on \
 PATH, so rustup's usual installer works. Look there before you install. `apt` does not work.\n\
-- Everything else is gone after your turn, such as /tmp and running programs.\n",
-        kept.join(", ")
+- {}\n",
+        kept.join(", "),
+        if has("/tmp") {
+            "/tmp belongs to this chat. It stays between turns and is removed 5 minutes after the last one. \
+Everything else is gone after your turn, such as running programs."
+        } else {
+            "Everything else is gone after your turn, such as /tmp and running programs."
+        }
     ));
+    if has(GUEST_ATTACHMENTS) {
+        prompt.push_str(&format!(
+            "- The files that the owner attached to this chat are in {GUEST_ATTACHMENTS}. You can read them there, not change them.\n"
+        ));
+    }
     prompt.push_str(if env.sandbox.network {
         "- The network is on.\n"
     } else {

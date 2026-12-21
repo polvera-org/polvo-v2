@@ -37,18 +37,18 @@ export function useThreadActions({
   }, [dispatch])
 
   const send = useCallback(
-    async (textOverride?: string): Promise<boolean> => {
+    /** Sends what `compose` makes of the draft. If that fails, nothing is sent. */
+    async (compose: (text: string) => Promise<string>): Promise<boolean> => {
       if (!spaceId || !threadId) return false
-      const text = (textOverride ?? draftRef.current).trim()
-      if (!text || isSending || getActiveRun(stateRef.current)) return false
+      if (isSending || getActiveRun(stateRef.current)) return false
 
       setIsSending(true)
       dispatch({ type: 'error.set', error: null })
       const requestId = generateRequestId()
 
       try {
-        await sendMessage(spaceId, threadId, text, requestId)
-        if (textOverride === undefined) setDraft('')
+        await sendMessage(spaceId, threadId, await compose(draftRef.current.trim()), requestId)
+        setDraft('')
         return true
       } catch (err) {
         dispatch({ type: 'error.set', error: mapUnknownError(err) })

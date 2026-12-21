@@ -6,6 +6,7 @@ import {
 } from './errors'
 import {
   API_VERSION,
+  type Attachment,
   type AuthStatus,
   type AgentDetail,
   type BackendProbeResult,
@@ -147,6 +148,15 @@ export async function getThreadSnapshot(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`,
     { method: 'GET' },
   )
+}
+
+export async function attachFile(spaceId: string, threadId: string, file: File): Promise<Attachment> {
+  const thread = `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`
+  return requestJson<Attachment>(`${thread}/attachments?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  })
 }
 
 export async function sendMessage(

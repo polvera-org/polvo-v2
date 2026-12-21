@@ -14,7 +14,7 @@ export interface UseThreadResult {
   isSending: boolean
   isCancelling: boolean
   setDraft: (draft: string) => void
-  send: (textOverride?: string) => Promise<boolean>
+  send: (compose: (text: string) => Promise<string>) => Promise<boolean>
   cancel: (runIdOverride?: string) => Promise<boolean>
   clearError: () => void
 }

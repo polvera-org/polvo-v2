@@ -36,6 +36,7 @@ serde_yaml.workspace = true
 aes-gcm.workspace = true
 base64.workspace = true
 percent-encoding.workspace = true
+tempfile.workspace = true
 url.workspace = true
 notify.workspace = true
 reqwest.workspace = true
@@ -43,7 +44,6 @@ sandcrab-agent.workspace = true
 sandcrab-sdk.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 # A paused clock, to reach the 10-minute install limit in a test.
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

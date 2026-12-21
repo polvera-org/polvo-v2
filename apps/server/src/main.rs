@@ -2,11 +2,13 @@ use std::io::{self, IsTerminal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
 use polvo::auth::{AuthService, parse_public_url, reset_password, reset_sign_in_wait};
+use polvo::chat_folders::remove_idle_tmp;
 use polvo::http::{AppState, build_router};
 use polvo::plans;
 use polvo::proposals::save_leftover_copies;
@@ -254,6 +256,15 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     plans::schedule_spaces_after_restart(&state.turns)?;
     plans::resume_parents_after_restart(&state.turns)?;
 
+    std::thread::spawn({
+        let (data_dir, storage) = (data_dir.clone(), storage.clone());
+        move || {
+            loop {
+                remove_idle_tmp(&data_dir, &storage);
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
+    });
     let app = build_router(state);
     let url = format!("http://{addr}");
     println!("Polvo server listening on {url}");

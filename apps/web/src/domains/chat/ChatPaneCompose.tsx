@@ -1,11 +1,12 @@
-import { useContext, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
-import { ArrowUpIcon, StopIcon, XIcon } from '@phosphor-icons/react'
+import { useContext, useRef, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
+import { ArrowUpIcon, CircleNotchIcon, PaperclipIcon, StopIcon, XIcon } from '@phosphor-icons/react'
 import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
+import { FileChips } from './FileChips'
 import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
-import { Textarea } from '../../ui/Input'
+import { Input, Textarea } from '../../ui/Input'
 
 export function ChatPaneCompose({
   agent,
@@ -13,6 +14,10 @@ export function ChatPaneCompose({
   agentName,
   draft,
   setDraft,
+  files,
+  addFiles,
+  removeFiles,
+  isSending,
   error,
   clearError,
   activeRunId,
@@ -29,6 +34,10 @@ export function ChatPaneCompose({
   agentName: string
   draft: string
   setDraft: (v: string) => void
+  files: File[]
+  addFiles: (files: Iterable<File>) => void
+  removeFiles: (files: File[]) => void
+  isSending: boolean
   error: MappedApiError | null
   clearError: () => void
   activeRunId: string | null | undefined
@@ -41,6 +50,7 @@ export function ChatPaneCompose({
   input: RefObject<HTMLTextAreaElement | null>
 }) {
   const { noModel, connect } = useContext(ModelContext)
+  const picker = useRef<HTMLInputElement>(null)
   return (
     <div className="pv-content-compose-area">
       {error && (
@@ -55,17 +65,51 @@ export function ChatPaneCompose({
         </div>
       )}
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
+        {files.length > 0 && (
+          <FileChips
+            names={files.map((file) => file.name)}
+            remove={isSending ? undefined : (index) => removeFiles([files[index]])}
+          />
+        )}
         <Textarea
           bare
+          readOnly={isSending}
           ref={input}
           rows={2}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={(event) => {
+            const pasted = event.clipboardData
+            // Text copied from an app such as Word comes with a picture of it.
+            if (!pasted.files.length || pasted.types.includes('text/plain')) return
+            event.preventDefault()
+            addFiles(pasted.files)
+          }}
           placeholder={`Message ${agentName}…`}
           aria-label={`Message ${agentName}`}
         />
         <div className="pv-content-compose-tools">
+          <Input
+            hidden
+            multiple
+            ref={picker}
+            type="file"
+            aria-label="Files to attach"
+            onChange={(event) => {
+              addFiles(event.target.files ?? [])
+              event.target.value = ''
+              input.current?.focus()
+            }}
+          />
+          <Button
+            variant="tool"
+            title="Attach files"
+            aria-label="Attach files"
+            onClick={() => picker.current?.click()}
+          >
+            <PaperclipIcon />
+          </Button>
           <ChatModelPicker agent={agent} spaceId={spaceId} />
           {activeRunId ? (
             <Button
@@ -81,11 +125,12 @@ export function ChatPaneCompose({
             <Button
               type="submit"
               className="pv-content-send"
-              disabled={isBusy || !draft.trim()}
+              disabled={isBusy || (!draft.trim() && !files.length)}
               title="Send message"
               aria-label="Send message"
+              aria-busy={isSending}
             >
-              <ArrowUpIcon size={17} weight="bold" />
+              {isSending ? <CircleNotchIcon size={17} /> : <ArrowUpIcon size={17} weight="bold" />}
             </Button>
           )}
         </div>

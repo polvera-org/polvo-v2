@@ -65,6 +65,11 @@
 - `GET /api/v1/folders?path=` lists the folders in an absolute `path`, or in the home folder of the server without one, for the folder picker. It answers `{v, path, parent?, folders: [{name, path}]}`, sorted by name. Files and folders whose name starts with `.` are left out. A path that does not exist lists its nearest existing parent, and `path` says which folder was listed. A relative path is refused with `400 invalid_path`. It needs the login.
 - `POST /api/v1/credentials/providers/{id}/check` with `{model?}` sends one short request with the account and answers `204` when it works. An API account needs `model`; a Claude Code or Antigravity login passes without a request. It refuses with `400 provider_check_failed` and the provider's error, and `404 not_found` for an unknown id. With `--runtime scripted` it answers `204` without a request.
 
+## Attached files
+
+- `POST /api/v1/spaces/{space_id}/threads/{thread_id}/attachments?name=` saves the raw body as a file for the agent of the chat, of any type and size, and answers `{v, name, path}`. `path` is where the agent finds it, in `/workspace/attachments`. Characters other than letters, digits, `.`, `_` and `-` become `-` in the name, and a name in use gets a number. It refuses with `400 invalid_name`, `404 thread_not_found` and `500 attach_failed`.
+- A message names its files itself: the web app ends its `text` with one line `[name](path)` for each.
+
 ## Tool calls
 
 - Every event has `created_at`, the time of the server.

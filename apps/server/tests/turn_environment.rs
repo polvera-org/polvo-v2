@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use polvo::chat_folders::attachments;
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use polvo::runtime::turn_output::TurnOutput;
@@ -458,7 +459,11 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     .await;
     sandbox.destroy().await.unwrap();
 
-    // A later turn, without network, has the same home and nothing else of the first sandbox.
+    // A later turn of the chat, without network, has the same home and /tmp, and the file that the
+    // owner attached meanwhile.
+    let attached = attachments(&services.data_dir, &fx.thread_id);
+    std::fs::create_dir_all(&attached).unwrap();
+    std::fs::write(attached.join("a.txt"), "attached").unwrap();
     send(&fx, "PATCH", "", json!({ "network": false })).await;
     let turn = crab.prepare_turn(&request(&fx, "two")).await.unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;
@@ -466,7 +471,15 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         bash(&sandbox, "cat ~/note && semver 1.2.3 && cargo").await,
         "kept\n1.2.3\ncargo"
     );
-    bash(&sandbox, "test ! -e /tmp/x && gh --version").await;
+    assert_eq!(
+        bash(&sandbox, "/tmp/x && cat /workspace/attachments/a.txt").await,
+        "ran\nattached"
+    );
+    bash(
+        &sandbox,
+        "! touch /workspace/attachments/b 2> /dev/null && gh --version",
+    )
+    .await;
     let offline = sandbox
         .bash("curl -sS --max-time 5 https://registry.npmjs.org/")
         .await
