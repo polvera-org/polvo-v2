@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  getUserSettings,
   listSpaces,
   mapUnknownError,
   probeBackend,
+  saveUserSettings,
   type HealthResponse,
+  type LayoutMode,
   type MappedApiError,
   type SpaceDetailResponse,
   type SpaceInfo,
@@ -17,6 +20,7 @@ import { useSignIn } from './useSignIn'
 export function useBackendState() {
   const [status, setStatus] = useState<BackendStatus>('checking')
   const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [layout, setLayout] = useState<LayoutMode>('technical')
   const [spaces, setSpaces] = useState<SpaceInfo[]>([])
   const [space, setSpace] = useState<SpaceInfo | null>(null)
   const [thread, setThread] = useState<ThreadInfo | null>(null)
@@ -48,7 +52,8 @@ export function useBackendState() {
     }
     setHealth(probe.health)
     try {
-      const res = await listSpaces()
+      const [res, settings] = await Promise.all([listSpaces(), getUserSettings()])
+      setLayout(settings.layout)
       await applyListedSpaces(res.spaces, readSelectedSpaceId(), {
         spaces: setSpaces,
         space: setSpace,
@@ -89,11 +94,18 @@ export function useBackendState() {
     [spaces],
   )
 
+  const changeLayout = useCallback(async (next: LayoutMode) => {
+    await saveUserSettings({ layout: next })
+    setLayout(next)
+  }, [])
+
   const submitSignIn = useSignIn(isSigningIn, setIsSigningIn, setError, refresh)
 
   return {
     status,
     health,
+    layout,
+    changeLayout,
     spaces,
     space,
     thread,

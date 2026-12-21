@@ -13,19 +13,8 @@
   align-items: center;
 }
 .side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   background: var(--bg);
-  flex: none;
   font-size: 13px;
-}
-.roster {
-  width: min(var(--left), 26vw);
-}
-.explorer {
-  width: min(var(--right), 26vw);
 }
 .explorer > .bar {
   padding-left: 17px;
@@ -57,25 +46,6 @@
 }
 .side-foot button:hover {
   color: var(--accent);
-}
-.side-grip {
-  position: relative;
-  flex: none;
-  width: 1px;
-  background: var(--line);
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 3;
-}
-.side-grip:before {
-  content: '';
-  position: absolute;
-  inset: 0 -3px;
-}
-.side-grip:hover,
-.side-grip:active {
-  background: var(--sky);
-  box-shadow: 0 0 0 1px var(--sky);
 }
 .agent-row {
   border-radius: 10px;
@@ -385,7 +355,7 @@
   gap: 7px;
 }
 @media (max-width: 1020px) {
-  .explorer {
+  .side.explorer {
     position: absolute;
     right: 0;
     top: 0;
@@ -393,17 +363,13 @@
     width: 260px;
     z-index: 6;
     box-shadow: -8px 0 22px #0001;
-    border-left: 1px solid var(--line);
   }
-  .side-grip.right {
+  .explorer > .sidebar-edge {
     display: none;
-  }
-  .roster {
-    width: 204px;
   }
 }
 @media (max-width: 760px) {
-  .roster {
+  .side.roster {
     width: min(276px, 92vw - var(--dock-w));
   }
 }

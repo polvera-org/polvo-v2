@@ -76,10 +76,20 @@ export async function skipOnboarding(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Skip and finish' }).click()
 }
 
-/** Turns on the friendly layout, as Settings › Appearance does, and starts again on the chats. */
-export async function useFriendly(page: Page): Promise<void> {
-  await page.evaluate(() => localStorage.setItem('pv2.layout', '"friendly"'))
+/** Saves the layout, as Settings › Appearance does, and starts again. */
+export async function setLayout(page: Page, layout: 'technical' | 'friendly'): Promise<void> {
+  const { origin } = new URL(page.url())
+  const saved = await page.request.put(`${origin}/api/v1/settings`, {
+    headers: { Origin: origin },
+    data: { layout },
+  })
+  expect(saved.ok()).toBe(true)
   await page.reload()
+}
+
+/** Turns on the friendly layout, and starts again on the chats. */
+export async function useFriendly(page: Page): Promise<void> {
+  await setLayout(page, 'friendly')
   await expect(page.getByRole('button', { name: 'Chats', exact: true })).toBeVisible({ timeout: 10_000 })
 }
 

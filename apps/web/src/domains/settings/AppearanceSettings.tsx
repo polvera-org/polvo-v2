@@ -6,7 +6,7 @@ import {
   SquaresFourIcon,
   SunIcon,
 } from '@phosphor-icons/react'
-import type { LayoutMode } from '../../shared/model'
+import type { LayoutMode } from '../../api'
 import type { Theme } from './Settings'
 import { Button } from '../../ui/Button'
 
@@ -20,7 +20,7 @@ const layouts = [
   {
     mode: 'friendly',
     name: 'Friendly',
-    detail: 'Agents, Skills, Projects and Wiki as pages',
+    detail: 'No files panel, with pages for Skills and Projects',
     icon: <SquaresFourIcon size={26} />,
   },
 ] as const
@@ -38,8 +38,8 @@ export function AppearanceSettings({
 }) {
   return (
     <>
-      <p>Choose how Polvo looks on this device.</p>
       <h3>Theme</h3>
+      <p>For this device.</p>
       <div className="theme-grid">
         {(['light', 'dark', 'system'] as const).map((v, i) => {
           const Icon = [SunIcon, MoonIcon, MonitorIcon][i]
@@ -58,6 +58,7 @@ export function AppearanceSettings({
         })}
       </div>
       <h3>Layout</h3>
+      <p>For all your devices.</p>
       <div className="theme-grid layouts">
         {layouts.map(({ mode, name, detail, icon }) => (
           <Button

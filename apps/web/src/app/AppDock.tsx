@@ -6,15 +6,15 @@ import {
   HouseIcon,
   MagnifyingGlassIcon,
   SparkleIcon,
-  UsersIcon,
   type Icon,
 } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
-import { team, type LayoutMode } from '../shared/model'
+import type { LayoutMode } from '../api'
+import { team } from '../shared/model'
 import { TeamFolderIcon } from './TeamFolderIcon'
 import { Button } from '../ui/Button'
 
-export type Page = 'Overview' | 'Workspace' | 'Agents' | 'Skills' | 'Projects' | 'Wiki' | 'Settings'
+export type Page = 'Overview' | 'Workspace' | 'Skills' | 'Projects' | 'Wiki' | 'Settings'
 
 type Entry = readonly [page: Page, label: string, icon: Icon | typeof TeamFolderIcon]
 
@@ -22,12 +22,12 @@ const pages: Record<LayoutMode, Entry[]> = {
   technical: [
     ['Overview', 'Overview', HouseIcon],
     ['Workspace', 'Workspace', TeamFolderIcon],
+    ['Wiki', 'Wiki', BookOpenIcon],
     ['Settings', 'Settings', GearSixIcon],
   ],
   friendly: [
     ['Overview', 'Overview', HouseIcon],
     ['Workspace', 'Chats', ChatsCircleIcon],
-    ['Agents', 'Agents', UsersIcon],
     ['Skills', 'Skills', SparkleIcon],
     ['Projects', 'Projects', FolderIcon],
     ['Wiki', 'Wiki', BookOpenIcon],
@@ -54,15 +54,16 @@ export function AppDock({
       <div className="brand">
         <Avatar agent={team[0]} size={26} />
       </div>
-      <Button onClick={search} title="Search (⌘K)" aria-label="Search">
+      <Button onClick={search} aria-label="Search">
         <MagnifyingGlassIcon size={21} />
-        <span>Search</span>
+        <span>
+          Search <kbd>⌘K</kbd>
+        </span>
       </Button>
       {pages[layout].map(([name, label, Icon]) => (
         <Button
           key={name}
           onClick={() => go(name)}
-          title={label}
           aria-label={label}
           aria-current={page === name ? 'page' : undefined}
         >

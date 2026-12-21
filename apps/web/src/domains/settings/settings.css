@@ -14,9 +14,7 @@
 }
 .settings nav {
   background: var(--bg);
-  width: 218px;
   padding: 16px 10px;
-  border-right: 1px solid var(--line);
 }
 .settings nav button,
 .agent-picks button,
@@ -124,7 +122,7 @@
     flex-direction: column;
   }
   .settings nav {
-    display: flex;
+    flex-direction: row;
     width: auto;
     padding: 6px;
     overflow: auto;

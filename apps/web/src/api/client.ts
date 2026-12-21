@@ -17,6 +17,7 @@ import {
   type FolderListResponse,
   type GitHistoryResponse,
   type HealthResponse,
+  type LayoutMode,
   type ProviderAccountInfo,
   type SaveFileOutcome,
   type SendAck,
@@ -28,6 +29,7 @@ import {
   type SpacesResponse,
   type ThreadInfo,
   type ThreadSnapshot,
+  type UserSettingsResponse,
   type WikiIndexSummary,
 } from './types'
 import type { WikiLinksResponse, WikiSearchResponse } from './wikiTypes'
@@ -133,6 +135,14 @@ export async function changePassword(currentPassword: string, newPassword: strin
     method: 'POST',
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
   })
+}
+
+export async function getUserSettings(): Promise<UserSettingsResponse> {
+  return requestJson<UserSettingsResponse>('/api/v1/settings', { method: 'GET' })
+}
+
+export async function saveUserSettings(settings: { layout: LayoutMode }): Promise<void> {
+  await requestJson<null>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(settings) })
 }
 
 export async function listSpaces(): Promise<SpacesResponse> {

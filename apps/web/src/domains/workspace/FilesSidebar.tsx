@@ -1,5 +1,6 @@
 import { SidebarSimpleIcon, FilePlusIcon } from '@phosphor-icons/react'
 import type { Doc, Item, Open } from '../../shared/model'
+import { Sidebar } from '../../ui/Sidebar'
 import { FolderTree } from './FolderTree'
 import { RailButton } from './sidebarShared'
 import { SpaceHistoryFoot } from './SpaceHistoryFoot'
@@ -20,7 +21,7 @@ export function FilesSidebar({
   create: () => void
 }) {
   return (
-    <aside className="side explorer">
+    <Sidebar name="files" side="right" width={244} className="side explorer">
       <header className="bar">
         <strong>Files</strong>
         <span className="spacer" />
@@ -40,6 +41,6 @@ export function FilesSidebar({
         <FolderTree prefix="" docs={docs} focus={focus} open={open} />
       </div>
       <SpaceHistoryFoot />
-    </aside>
+    </Sidebar>
   )
 }

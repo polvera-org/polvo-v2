@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { shots, signIn, startPolvo, useFriendly, type Polvo } from './polvo'
+import { setLayout, shots, signIn, startPolvo, useFriendly, type Polvo } from './polvo'
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const goTo = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click()
@@ -345,8 +345,7 @@ test.describe.serial('Skills and projects pages', () => {
   }
 
   test('Settings › Skills in the technical layout still opens the sheet editor', async () => {
-    await page.evaluate(() => localStorage.removeItem('pv2.layout'))
-    await page.reload()
+    await setLayout(page, 'technical')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('button', { name: 'Skills', exact: true }).click()
     await page.locator('.pref-row').filter({ hasText: 'Imported' }).click()

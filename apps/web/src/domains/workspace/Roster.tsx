@@ -1,9 +1,10 @@
-import { PlusIcon } from '@phosphor-icons/react'
+import { UsersIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { useStored, type Agent, type Chat, type Item, type Open } from '../../shared/model'
 import { Status } from './sidebarShared'
 import { RosterAgentBranch } from './RosterAgentBranch'
 import { Button } from '../../ui/Button'
+import { Sidebar } from '../../ui/Sidebar'
 
 export function Roster({
   head,
@@ -11,7 +12,7 @@ export function Roster({
   chats,
   focus,
   open,
-  add,
+  manage,
   fresh,
   edit,
 }: {
@@ -20,7 +21,8 @@ export function Roster({
   chats: Chat[]
   focus: Item | null
   open: Open
-  add: () => void
+  /** Opens the settings of the agents. */
+  manage: () => void
   fresh: (id: string) => void
   edit: (id: string) => void
 }) {
@@ -28,7 +30,7 @@ export function Roster({
   const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { [agents[0].id]: true })
   const [all, setAll] = useState<string[]>([])
   return (
-    <aside className="side roster">
+    <Sidebar name="agents" width={226} className="side roster">
       {head}
       <div className="side-scroll">
         {agents.map((a) => (
@@ -49,9 +51,9 @@ export function Roster({
         ))}
       </div>
       <div className="side-foot">
-        <Button onClick={add}>
-          <PlusIcon size={16} />
-          New agent
+        <Button onClick={manage}>
+          <UsersIcon size={16} />
+          Manage agents
         </Button>
         {working > 0 && (
           <>
@@ -61,6 +63,6 @@ export function Roster({
           </>
         )}
       </div>
-    </aside>
+    </Sidebar>
   )
 }

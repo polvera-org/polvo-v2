@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeftIcon, PlusIcon } from '@phosphor-icons/react'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import { Button } from '../ui/Button'
+import { Sidebar } from '../ui/Sidebar'
 import './sidePage.css'
 
 /** What SpaceApp gives every page: the header with the space switcher, and whether this is a phone. */
@@ -49,7 +50,14 @@ export function SidePage({
   }, [covered])
   return (
     <div className="side-page">
-      <aside className="side side-list" aria-label={label} hidden={covered}>
+      <Sidebar
+        name={label.toLowerCase()}
+        width={300}
+        min={200}
+        className="side side-list"
+        aria-label={label}
+        hidden={covered}
+      >
         {frame.head(
           <>
             {trail}
@@ -73,7 +81,7 @@ export function SidePage({
           </div>
         )}
         {foot}
-      </aside>
+      </Sidebar>
       <div ref={main} className="side-page-main" hidden={frame.compact && !showDetail}>
         {empty && (
           <section>

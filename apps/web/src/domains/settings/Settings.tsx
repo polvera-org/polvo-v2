@@ -8,7 +8,8 @@ import {
   SunIcon,
   LockIcon,
 } from '@phosphor-icons/react'
-import type { Agent, Doc, LayoutMode, Membership, Open } from '../../shared/model'
+import type { LayoutMode } from '../../api'
+import type { Agent, Doc, Membership, Open } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
 import type { Skill } from '../skills/skill'
@@ -20,6 +21,7 @@ import { AppearanceSettings } from './AppearanceSettings'
 import { SpaceSettings } from './SpaceSettings'
 import './settings.css'
 import { Button } from '../../ui/Button'
+import { Sidebar } from '../../ui/Sidebar'
 
 const sections = [
   ['Space', CubeIcon],
@@ -62,11 +64,11 @@ export function Settings(props: SettingsProps) {
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const [gitOpen, setGitOpen] = useState(false)
   const friendly = props.layout === 'friendly'
-  // In friendly these are pages of their own.
-  const shown = friendly ? sections.filter(([s]) => s !== 'Agents' && s !== 'Skills') : sections
+  // In friendly, Skills is a page of its own.
+  const shown = friendly ? sections.filter(([s]) => s !== 'Skills') : sections
   return (
     <div className="settings">
-      <nav aria-label="Settings sections">
+      <Sidebar as="nav" name="settings" width={218} min={150} max={320} aria-label="Settings sections">
         {shown.map(([s, Icon]) => (
           <Button
             key={s}
@@ -78,7 +80,7 @@ export function Settings(props: SettingsProps) {
             {s}
           </Button>
         ))}
-      </nav>
+      </Sidebar>
       <div className="prefs-scroll" key={section}>
         <div className="prefs">
           <div className="pref-heading settings-title">

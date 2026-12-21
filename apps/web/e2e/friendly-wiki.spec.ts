@@ -1,6 +1,6 @@
 import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { shots, signIn, SIZES, skipOnboarding, startPolvo, useFriendly, type Polvo } from './polvo'
 
 const goTo = (page: Page, name: string) =>
@@ -65,6 +65,21 @@ test.describe.serial('Wiki page', () => {
     await expect(graph(page)).toContainText('3 notes · 3 links · 1 missing')
     // The tree holds the wiki and nothing else.
     await expect(page.locator('.tree-open')).toHaveText(['team', 'Plans.md', 'Pricing.md'])
+  })
+
+  test('the open note can be made wider, and the graph gives the room', async () => {
+    await inTree(page, 'wiki/Plans.md').click()
+    const wide = async (part: Locator) => (await part.boundingBox())!.width
+    const [noteWidth, graphWidth] = [await wide(note(page)), await wide(graph(page))]
+    const { x } = (await page.getByRole('separator', { name: 'Resize open note' }).boundingBox())!
+    await page.mouse.move(x + 3, 400)
+    await page.mouse.down()
+    await page.mouse.move(x + 43, 400)
+    await page.mouse.up()
+    expect(await wide(note(page))).toBe(noteWidth - 40)
+    expect(await wide(graph(page))).toBe(graphWidth + 40)
+    await page.getByRole('separator', { name: 'Resize open note' }).dblclick()
+    expect(await wide(note(page))).toBe(noteWidth)
   })
 
   test('the tree unfolds to a note that was opened from a link', async () => {

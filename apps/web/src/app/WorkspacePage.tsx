@@ -39,7 +39,7 @@ export function WorkspacePage({
   /** Shows the files panel. */
   files: boolean
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
-  const { compact, perScreen, right, setRight, drawer, grip } = rails
+  const { compact, perScreen, right, setRight, drawer } = rails
   return (
     <div className="work-shell" hidden={hidden}>
       <div className="stage">
@@ -88,17 +88,14 @@ export function WorkspacePage({
         />
       </div>
       {files && right && (
-        <>
-          {grip('right')}
-          <FilesSidebar
-            docs={docs}
-            error={filesError}
-            focus={focus}
-            open={open}
-            close={() => setRight(false)}
-            create={() => openDialog('New file')}
-          />
-        </>
+        <FilesSidebar
+          docs={docs}
+          error={filesError}
+          focus={focus}
+          open={open}
+          close={() => setRight(false)}
+          create={() => openDialog('New file')}
+        />
       )}
     </div>
   )

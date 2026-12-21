@@ -15,10 +15,6 @@
   min-width: 0;
   min-height: 0;
 }
-.side-list {
-  width: clamp(232px, 24vw, 320px);
-  border-right: 1px solid var(--line);
-}
 .side-list .pv-error {
   margin: 3px 0 8px;
 }
@@ -102,10 +98,9 @@
   font-size: 12px;
 }
 @media (max-width: 760px) {
-  .side-list {
+  .side.side-list {
     width: auto;
     flex: 1;
-    border-right: 0;
   }
   /* The last row can scroll clear of the round button. */
   .side-list .side-scroll:has(+ .fab-spot) {

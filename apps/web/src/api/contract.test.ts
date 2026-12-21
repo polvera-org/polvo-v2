@@ -39,6 +39,7 @@ const types: Record<string, string> = {
   'oauth.session.json': '{ v: number; session: OAuthSession }',
   'send-ack.json': 'SendAck',
   'send.json': 'SendCommand',
+  'settings.json': 'UserSettingsResponse',
   'snapshot.json': 'ThreadSnapshot',
   'usage.summary.json': 'SpaceUsageSummaryResponse',
   'wiki.graph.json': 'WikiGraphResponse',

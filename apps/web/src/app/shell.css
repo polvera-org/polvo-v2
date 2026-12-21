@@ -111,9 +111,37 @@ b {
   background: var(--tint);
   color: var(--accent);
 }
-/* Only the drawer of a phone has room for words. */
-.dock span {
+/* The names of the icons: beside them in the drawer of a phone, a tooltip on a wide window. */
+.dock button > span {
   display: none;
+}
+.dock kbd {
+  margin-left: 4px;
+  font: inherit;
+  opacity: 0.65;
+}
+@media (min-width: 761px) and (hover: hover) {
+  .dock button > span {
+    display: block;
+    visibility: hidden;
+    /* Fixed, because the strip scrolls and would cut it off. It stays level with its icon. */
+    position: fixed;
+    left: calc(var(--dock-w) + 6px);
+    z-index: 8;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--solid);
+    color: var(--on-solid);
+    font-size: 12.5px;
+    font-weight: 520;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .dock button:hover > span,
+  .dock button:focus-visible > span {
+    visibility: visible;
+    transition: visibility 0s 0.15s;
+  }
 }
 /* The one header row of a screen. The line is a shadow, so every row is exactly as tall. */
 .bar {
@@ -370,8 +398,11 @@ dialog header {
     font-size: 14px;
     font-weight: 520;
   }
-  .dock span {
+  .dock button > span {
     display: inline;
+  }
+  .dock kbd {
+    display: none;
   }
 }
 

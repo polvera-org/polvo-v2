@@ -9,6 +9,7 @@ import { useStored, type Agent, type Doc, type Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
+import { Sidebar } from '../../ui/Sidebar'
 import { FolderTree } from '../workspace/FolderTree'
 import { SpaceHistoryFoot } from '../workspace/SpaceHistoryFoot'
 import { RailButton } from '../workspace/sidebarShared'
@@ -142,7 +143,17 @@ export function WikiPage({
         )}
       </section>
       {note && (
-        <section className="wiki-note" aria-label="Note">
+        <Sidebar
+          as="section"
+          name="open note"
+          side="right"
+          width={540}
+          min={320}
+          max={1000}
+          share={0.45}
+          className="wiki-note"
+          aria-label="Note"
+        >
           <DetailBar
             back={
               frame.compact && {
@@ -186,7 +197,7 @@ export function WikiPage({
               threadCreated={() => {}}
             />
           )}
-        </section>
+        </Sidebar>
       )}
       {creating && <NewNote docs={docs} close={() => setCreating(false)} create={create} />}
     </SidePage>
