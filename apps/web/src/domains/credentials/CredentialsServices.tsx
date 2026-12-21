@@ -1,4 +1,4 @@
-import { KeyIcon, PlusIcon, CaretRightIcon, PlugsConnectedIcon, GitBranchIcon } from '@phosphor-icons/react'
+import { KeyIcon, PlusIcon, CaretRightIcon, GitBranchIcon } from '@phosphor-icons/react'
 import { Faces } from '../../shared/Preferences'
 import type { Agent } from '../../shared/model'
 import type { Service } from './serviceMap'
@@ -51,12 +51,6 @@ export function CredentialsServices({
           <CaretRightIcon />
         </Button>
       ))}
-      {!services.length && (
-        <div className="pref-empty">
-          <PlugsConnectedIcon size={22} />
-          No services connected
-        </div>
-      )}
     </section>
   )
 }
