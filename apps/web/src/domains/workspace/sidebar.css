@@ -47,10 +47,11 @@
 .side-foot button:hover {
   color: var(--accent);
 }
-/* The roster's foot: who is working, on its own row above Manage agents. */
+/* The roster's foot: who is working sits beside Manage agents, or on a row above it when both do
+   not fit on one line. */
 div.side-foot {
-  flex-direction: column;
-  align-items: stretch;
+  flex-wrap: wrap-reverse;
+  justify-content: space-between;
   height: auto;
 }
 div.side-foot button {
@@ -60,7 +61,8 @@ div.side-foot button {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding-top: 11px;
+  min-height: 32px;
+  white-space: nowrap;
 }
 .agent-row {
   border-radius: 10px;
