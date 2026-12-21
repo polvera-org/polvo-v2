@@ -37,7 +37,7 @@ export function AgentGrants({
       <Grants
         kind="skill"
         items={skills}
-        inspect={changed ? undefined : (id) => open({ kind: 'file', id }, false, true)}
+        inspect={changed ? undefined : (id) => open({ kind: 'file', id })}
         ids={draft.skills ?? []}
         change={(skills) => patch({ skills })}
         create={() => create('skill')}

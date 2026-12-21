@@ -174,7 +174,7 @@ function Personality({
           variant="link"
           disabled={changed}
           title={changed ? 'Save changes first' : path}
-          onClick={() => open({ kind: 'file', id: path }, false, true)}
+          onClick={() => open({ kind: 'file', id: path })}
         >
           SOUL.md <ArrowUpRightIcon />
         </Button>

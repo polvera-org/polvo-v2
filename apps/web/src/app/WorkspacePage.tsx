@@ -4,7 +4,7 @@ import { Content, type ContentProps } from './Content'
 import { FilesSidebar } from '../domains/workspace/FilesSidebar'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import { Workspace, type WorkspaceRequest } from '../domains/workspace/Workspace'
-import type { Agent, Chat, Doc, Item } from '../shared/model'
+import type { Agent, Chat, Doc, Item, Open } from '../shared/model'
 import type { Modal } from './SpaceDialog'
 import type { useRails } from './useRails'
 
@@ -33,7 +33,7 @@ export function WorkspacePage({
   focus: Item | null
   onFocus: (item: Item | null) => void
   request: WorkspaceRequest | null
-  open: (item: Item, split?: boolean, keep?: boolean) => void
+  open: Open
   openDialog: (modal: Modal) => void
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const { compact, perScreen, right, setRight, drawer, grip } = rails

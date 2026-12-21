@@ -13,7 +13,7 @@ const editor = (page: Page, name: string) => page.getByRole('textbox', { name: `
 const row = (page: Page, name: string) => page.locator('.explorer').getByRole('button', { name, exact: true })
 
 async function edit(page: Page, name: string, text: string) {
-  await row(page, name).dblclick()
+  await row(page, name).click()
   await pane(page, name).getByRole('button', { name: 'Edit', exact: true }).click()
   await editor(page, name).fill(text)
 }
@@ -74,7 +74,7 @@ test.describe.serial('Files that change on disk', () => {
   test('changes from outside show up by themselves, and a draft stays', async ({}, testInfo) => {
     const soon = { timeout: 2000 }
     await edit(page, 'one.md', 'mine\n')
-    await row(page, 'two.md').dblclick()
+    await row(page, 'two.md').click()
     const two = pane(page, 'two.md').getByRole('article')
     await expect(two).toContainText('two.md at first')
 
@@ -205,7 +205,7 @@ test.describe.serial('Files that change on disk', () => {
     await row(page, 'fix-login').click()
     await expect(row(page, 'login.ts')).toBeVisible()
 
-    await row(page, 'two.md').dblclick()
+    await row(page, 'two.md').click()
     await expect(pane(page, 'two.md').getByRole('article')).toContainText('two.md at first')
     await row(page, 'one.md').click({ modifiers: ['Shift'] })
     const one = pane(page, 'one.md')

@@ -43,7 +43,7 @@ export function RosterAgentBranch({
           className="open-agent"
           onClick={(e) => {
             toggleFold(true)
-            open(item, e.shiftKey, e.detail === 2)
+            open(item, e.shiftKey)
           }}
           title={`${agent.name} · ${statusLabels[agent.status]}`}
         >

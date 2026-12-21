@@ -1,5 +1,5 @@
 import { FileTextIcon } from '@phosphor-icons/react'
-import type { Agent, Doc, Item, SaveFile } from '../shared/model'
+import type { Agent, Doc, Item, Open, SaveFile } from '../shared/model'
 import './content.css'
 import '../domains/chat/chatMarkdown.css'
 import { AgentChat } from '../domains/chat/AgentChat'
@@ -11,7 +11,7 @@ export type ContentProps = {
   agents: Agent[]
   docs: Doc[]
   save: SaveFile
-  open: (item: Item, split?: boolean, keep?: boolean) => void
+  open: Open
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   loadFile: (path: string) => Promise<void>

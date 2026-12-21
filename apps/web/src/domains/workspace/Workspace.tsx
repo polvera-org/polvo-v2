@@ -96,7 +96,7 @@ export function Workspace(props: WorkspaceProps) {
         onDragOver={(e) => w.over(e)}
         onDrop={(e) => {
           const i = w.dragged(e)
-          if (!w.active && i) w.set(w.openItem(i, 'keep'))
+          if (!w.active && i) w.set(w.openItem(i, 'open'))
           w.hintAt(null)
         }}
       >
@@ -106,7 +106,7 @@ export function Workspace(props: WorkspaceProps) {
           <EmptyWorkspace
             agents={props.agents}
             browseFiles={props.browseFiles}
-            openChat={(id) => w.set(w.openItem({ kind: 'chat', id }, 'keep'))}
+            openChat={(id) => w.set(w.openItem({ kind: 'chat', id }, 'open'))}
           />
         )}
         {fab && (

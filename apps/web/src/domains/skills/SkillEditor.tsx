@@ -68,7 +68,7 @@ export function SkillEditor({
         {initial?.id && !assignTo && (
           <Button
             variant="link"
-            onClick={() => open({ kind: 'file', id }, false, true)}
+            onClick={() => open({ kind: 'file', id })}
           >
             {id} <ArrowUpRightIcon />
           </Button>

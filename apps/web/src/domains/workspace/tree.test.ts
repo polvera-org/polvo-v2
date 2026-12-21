@@ -35,19 +35,15 @@ describe('workspace layout', () => {
     expect(remove(one, one.tabs[0], right)).toEqual(empty)
   })
 
-  it('reuses the one preview tab until it is kept', () => {
-    const first = open(empty, file('wiki/index.md'), 'open')
-    expect(first.tabs).toMatchObject([{ preview: true }])
+  it('opens each item in its own tab, and goes to the tab of one that is open', () => {
+    const one = open(empty, file('wiki/index.md'), 'open')
+    const two = open(one, file('wiki/architecture.md'), 'open')
+    expect(two.tabs.map((t) => focused(t).item.id)).toEqual(['wiki/index.md', 'wiki/architecture.md'])
+    expect(two.active).toBe(two.tabs[1].id)
 
-    const second = open(first, file('wiki/architecture.md'), 'open')
-    expect(second.tabs).toMatchObject([{ preview: true, root: { item: file('wiki/architecture.md') } }])
-
-    const kept = open(second, file('wiki/architecture.md'), 'keep')
-    expect(kept.tabs).toMatchObject([{ preview: false }])
-    expect(open(kept, file('wiki/index.md'), 'open').tabs).toMatchObject([
-      { preview: false },
-      { preview: true },
-    ])
+    const again = open(two, file('wiki/index.md'), 'open')
+    expect(again.tabs).toEqual(two.tabs)
+    expect(again.active).toBe(two.tabs[0].id)
   })
 
   /** One tab that holds these panes, split to the right one after the other. */

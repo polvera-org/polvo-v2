@@ -89,12 +89,12 @@ export function SpaceApp({
     [setDrawer],
   )
   const open = useCallback(
-    (item: Item, split = false, keep = false, fresh = false) => {
+    (item: Item, split = false, fresh = false) => {
       go('Workspace')
       setRequest((prev) => ({
         item,
         seq: (prev?.seq ?? 0) + 1,
-        mode: fresh ? 'new' : split ? 'split' : keep ? 'keep' : 'open',
+        mode: fresh ? 'new' : split ? 'split' : 'open',
       }))
     },
     [go],
@@ -154,7 +154,7 @@ export function SpaceApp({
                   open={open}
                   focus={focus}
                   add={() => setModal('New agent')}
-                  fresh={(id) => open({ kind: 'chat', id }, false, false, true)}
+                  fresh={(id) => open({ kind: 'chat', id }, false, true)}
                   edit={editAgent}
                 />
                 {!compact && rails.grip('left')}

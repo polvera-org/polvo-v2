@@ -118,7 +118,7 @@ function TaskDetails({
           <Button
             onClick={() => {
               close()
-              open({ kind: 'file', id: artifact.path }, false, true)
+              open({ kind: 'file', id: artifact.path })
             }}
           >
             <FileTextIcon size={14} />
@@ -133,7 +133,6 @@ function TaskDetails({
                 ? { kind: 'chat', id: selected.agent, thread: selected.thread }
                 : { kind: 'chat', id: selected.agent },
               Boolean(selected.thread),
-              true,
             )
           }}
         >

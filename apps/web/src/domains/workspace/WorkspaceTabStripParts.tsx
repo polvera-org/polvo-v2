@@ -78,7 +78,6 @@ export function WorkspaceTabRow({
   return (
     <div
       className="pw-tab"
-      data-preview={!!t.preview}
       data-multipane={grouped}
       data-active={selected}
       data-group={!!t.group}
@@ -162,13 +161,11 @@ function WorkspaceTabButton({
       title={
         grouped
           ? `${name} · Group of ${members.length} panes · Double-click to rename`
-          : t.preview
-            ? `${p.item.kind === 'file' ? p.item.id : name} · Preview — double-click to keep`
-            : p.item.kind === 'file'
-              ? p.item.id
-              : name
+          : p.item.kind === 'file'
+            ? p.item.id
+            : name
       }
-      onDoubleClick={() => (grouped ? renameTab(t) : set(select(state, { ...t, preview: false })))}
+      onDoubleClick={grouped ? () => renameTab(t) : undefined}
       onClick={() => set(select(state, t))}
       onKeyDown={(e) => {
         menuKey(e)

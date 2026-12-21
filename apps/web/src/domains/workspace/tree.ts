@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import type { Item } from '../../shared/model'
 
-export type Mode = 'open' | 'keep' | 'split' | 'new' | 'beside'
+export type Mode = 'open' | 'split' | 'new' | 'beside'
 export const maxPanes = 8
 export const minPreviewPaneWidth = 320
 export type Leaf = { id: string; item: Item }
 export type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
 export type Tree = Leaf | Branch
-export type Tab = { id: string; root: Tree; focus: string; group: string; title: string; preview?: boolean }
+export type Tab = { id: string; root: Tree; focus: string; group: string; title: string }
 export type Layout = { tabs: Tab[]; active: string; folded: string[] }
 export type Edge = 'left' | 'right' | 'top' | 'bottom' | 'center'
 export type Choice = [ReactNode, () => void]
@@ -97,7 +97,6 @@ export function split(
   }
   return select(s, {
     ...tab,
-    preview: false,
     root: replace(tab.root, target.id, branch)!,
     focus: incomingFocus,
   })
@@ -109,22 +108,13 @@ export function join(s: Layout, tab: Tab): Layout {
 }
 export function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)
-  if (mode === 'open' || mode === 'keep' || mode === 'beside') {
+  if (mode === 'open' || mode === 'beside') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
       const hit = [focused(tab), ...leaves(tab.root)].find(
         (p) => sameItem(p.item, item) && (p.item.thread ?? 'main') === (item.thread ?? 'main'),
       )
-      if (hit)
-        return select(s, { ...tab, preview: mode === 'open' ? tab.preview : false, focus: hit.id })
-    }
-    if (mode === 'open') {
-      // Reuse a single slot, not the pane's conversation identity.
-      const preview = s.tabs.find((t) => t.preview)
-      const root = { item, id: `peek:${item.kind}:${item.id}:${item.thread ?? 'main'}` }
-      return preview
-        ? select(s, { ...preview, root, focus: root.id })
-        : insert(s, { ...tabFor(root), preview: true })
+      if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
   return (mode === 'split' || mode === 'beside') && active && leaves(active.root).length < maxPanes

@@ -92,7 +92,7 @@ export function useWorkspaceTabMenus({
     set(
       insert(
         { ...state, tabs: rest },
-        { ...t, preview: false, group },
+        { ...t, group },
         group ? rest.filter((x) => x.group === group).pop() : undefined,
         true,
       ),
@@ -164,5 +164,5 @@ export function renameWorkspaceTab(
   t: Tab,
 ) {
   const title = window.prompt('a' in t.root ? 'Group name' : 'Tab name', makeTabName(label, t))?.trim()
-  if (title !== undefined) set(select(state, { ...t, title, preview: false }))
+  if (title !== undefined) set(select(state, { ...t, title }))
 }

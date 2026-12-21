@@ -64,7 +64,7 @@ export function renderFilesTree({
             onClick={(e) =>
               folder
                 ? setExpanded((old) => (old.includes(path) ? old.filter((x) => x !== path) : [...old, path]))
-                : open(item, e.shiftKey, e.detail === 2)
+                : open(item, e.shiftKey)
             }
           >
             {folder ? (

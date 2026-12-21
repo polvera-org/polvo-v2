@@ -41,7 +41,7 @@ export function pushWorkspacePaneLeaf({
       open(
         select(state, { ...t, focus: n.id }),
         { kind: 'file', id: path },
-        beside ? 'beside' : 'keep',
+        beside ? 'beside' : 'open',
       ),
     )
   }
@@ -55,8 +55,6 @@ export function pushWorkspacePaneLeaf({
       className="pw-pane"
       data-active={selected}
       data-drop={hint?.id === n.id ? hint.edge : undefined}
-      onChange={t.preview ? () => set(select(state, { ...t, preview: false })) : undefined}
-      onSubmit={t.preview ? () => set(select(state, { ...t, preview: false })) : undefined}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
       onDragOver={(e) => paneDragOver(e, t, n, draggingTab, over)}

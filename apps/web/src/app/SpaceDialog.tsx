@@ -3,7 +3,7 @@ import { XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ensureMainAgentHasModel } from '../domains/credentials/pointMainAgent'
 import { SpaceForm } from '../domains/onboarding/SpaceForm'
-import type { Agent, Doc, Item } from '../shared/model'
+import type { Agent, Doc, Item, Open } from '../shared/model'
 import { FindAnything } from './FindAnything'
 import { newFilePath } from './newFilePath'
 import { Button } from '../ui/Button'
@@ -19,7 +19,7 @@ type DialogProps = {
   agents: Agent[]
   docs: Doc[]
   focus: Item | null
-  open: (item: Item, split?: boolean, keep?: boolean) => void
+  open: Open
   createFile: (path: string) => Promise<unknown>
   createAgent: (name: string) => Promise<void>
 }
@@ -79,7 +79,7 @@ function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAg
     if (modal === 'New agent' && clean) await createAgent(clean)
     else if (modal === 'New file' && file.valid) {
       await createFile(file.path)
-      open({ kind: 'file', id: file.path }, false, true)
+      open({ kind: 'file', id: file.path })
     }
   }
 
@@ -137,7 +137,7 @@ function WorkspaceTips() {
         Split down, Join with previous tab.
       </p>
       <p>Right-click a tab to rename or group it. Drag tabs to reorder them.</p>
-      <p>Single-click to preview an agent or file. Double-click it or its italic tab to keep it open.</p>
+      <p>Click an agent or file to open it in a tab. If it is already open, you go to its tab.</p>
       <p>Press ⌘ K or Ctrl K to find agents, files and wiki notes. Drag sidebar edges to resize.</p>
       <p>Chats and files belong to the current Git space. Closing a pane does not stop a run.</p>
     </div>
