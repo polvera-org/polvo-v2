@@ -25,7 +25,27 @@ describe('chatsFromThreads', () => {
       ],
       [{ id: 'polvo' } as never],
     )
-    expect(chats.map((chat) => chat.thread)).toEqual(['thread_scope', 'main'])
-    expect(chats[0].title).toBe('scope · Define scope')
+    expect(chats.map((chat) => chat.thread)).toEqual(['main', 'thread_scope'])
+    expect(chats[1].title).toBe('scope · Define scope')
+  })
+  it('puts the main chat first and the others newest first', () => {
+    const thread = (id: string, title: string, updated: string) => ({
+      id,
+      space_id: 's',
+      agent_id: 'polvo',
+      title,
+      created_at: updated,
+      updated_at: updated,
+    })
+    const chats = chatsFromThreads(
+      's',
+      [
+        thread('old', 'New conversation', '2026-01-01T00:00:00Z'),
+        thread('home', 'Main', '2026-01-02T00:00:00Z'),
+        thread('new', 'New conversation', '2026-01-03T00:00:00Z'),
+      ],
+      [{ id: 'polvo' } as never],
+    )
+    expect(chats.map((chat) => chat.thread)).toEqual(['main', 'new', 'old'])
   })
 })

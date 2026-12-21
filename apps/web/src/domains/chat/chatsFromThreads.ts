@@ -26,5 +26,6 @@ export function chatsFromThreads(
       rows.unshift({ agent: agent.id, thread: 'main', title: 'Main chat', updated: 0 })
     }
   }
-  return rows.sort((a, b) => b.updated - a.updated)
+  // The main chat comes first, the others newest first.
+  return rows.sort((a, b) => Number(b.thread === 'main') - Number(a.thread === 'main') || b.updated - a.updated)
 }
