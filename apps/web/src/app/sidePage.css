@@ -38,42 +38,6 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.side-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 7px 9px;
-  border-radius: 10px;
-  margin-bottom: 2px;
-  text-align: left;
-}
-.side-row > .copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-.side-row strong,
-.side-row small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.side-row small {
-  color: var(--muted);
-  font-size: 12px;
-}
-.side-row[data-tone='warning'] small {
-  color: var(--polvo-warning);
-}
-.side-row[aria-current='true'] {
-  background: var(--tint);
-}
-.side-row:hover:not([aria-current='true']) {
-  background: var(--hover);
-}
 .page-empty {
   flex: 1;
   display: grid;
@@ -170,24 +134,9 @@
 .empty-art .ea-rule {
   fill: var(--line);
 }
-.empty-art .ea-ring {
-  fill: none;
-  stroke: var(--polvo-border-strong);
-  stroke-width: 1.6;
-}
-.empty-art .ea-ink {
-  fill: var(--polvo-char-ink);
-}
 .empty-art .ea-ink-rule {
   fill: var(--polvo-char-ink);
   opacity: 0.55;
-}
-.empty-art .ea-ink-line {
-  fill: none;
-  stroke: var(--polvo-char-ink);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .empty-art .ea-link {
   fill: none;
@@ -195,45 +144,6 @@
   stroke-width: 1.6;
   stroke-linecap: round;
 }
-.empty-art .ea-dot {
-  fill: var(--polvo-sky-text);
-}
 .empty-art .ea-lagoon {
   fill: var(--polvo-char-sil-lagoon);
-}
-.empty-art .ea-lilac {
-  fill: var(--polvo-char-sil-lilac);
-}
-.empty-art .ea-apricot {
-  fill: var(--polvo-char-sil-apricot);
-}
-.empty-art .ea-sage {
-  fill: var(--polvo-char-sil-sage);
-}
-.empty-art .ea-moss {
-  fill: var(--polvo-char-sil-moss);
-}
-.empty-art .ea-oat {
-  fill: var(--polvo-char-sil-oat);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .empty-art .ea-dot {
-    animation: ea-talk 1.8s ease-in-out infinite;
-  }
-  .empty-art .ea-dot-2 {
-    animation-delay: 0.25s;
-  }
-  .empty-art .ea-dot-3 {
-    animation-delay: 0.5s;
-  }
-}
-@keyframes ea-talk {
-  0%,
-  60%,
-  100% {
-    opacity: 0.35;
-  }
-  30% {
-    opacity: 1;
-  }
 }

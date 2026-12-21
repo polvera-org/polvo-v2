@@ -11,7 +11,6 @@ import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 
 export function SpaceSettings({
-  friendly,
   spaceId,
   space,
   rename,
@@ -20,8 +19,6 @@ export function SpaceSettings({
   setDefaultModel,
   openGitAccount,
 }: {
-  /** Projects and the history have a page of their own. */
-  friendly: boolean
   spaceId: string
   space: string
   rename: (name: string) => void
@@ -64,7 +61,7 @@ export function SpaceSettings({
       {backend.detail && (
         <SpaceNetwork spaceId={spaceId} network={backend.detail.network} onChanged={backend.refresh} />
       )}
-      {!friendly && backend.gitSpace && (
+      {backend.gitSpace && (
         <SpaceProjects spaceId={spaceId} projects={backend.projects} onChanged={backend.refresh} />
       )}
       <SpaceWikiSearch />

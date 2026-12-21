@@ -11,7 +11,6 @@ pub mod plans;
 pub mod projects;
 pub mod proposals;
 mod security;
-mod settings;
 pub mod spaces;
 mod static_assets;
 mod threads;
@@ -87,10 +86,6 @@ fn is_dir_writable(dir: &Path) -> bool {
 pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
         .route("/api/v1/health", get(health::health_handler))
-        .route(
-            "/api/v1/settings",
-            get(settings::get_settings_handler).put(settings::save_settings_handler),
-        )
         .route("/api/v1/folders", get(folders::list_folders_handler))
         .route("/api/v1/wiki-search", get(wiki::wiki_search_setup_handler))
         .route(

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { GitBranchIcon } from '@phosphor-icons/react'
-import { getProjectHistory, getSpaceHistory, type GitHistoryResponse } from '../../api'
+import { getSpaceHistory, type GitHistoryResponse } from '../../api'
 import './wiki.css'
 
-/** The last commits of the space, or of one of its projects. */
-export function HistoryBody({ spaceId, projectId }: { spaceId: string; projectId?: string }) {
+/** The last commits of the space. */
+export function HistoryBody({ spaceId }: { spaceId: string }) {
   const [history, setHistory] = useState<GitHistoryResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -12,7 +12,7 @@ export function HistoryBody({ spaceId, projectId }: { spaceId: string; projectId
     let active = true
     setError(null)
     setHistory(null)
-    void (projectId ? getProjectHistory(spaceId, projectId) : getSpaceHistory(spaceId))
+    void getSpaceHistory(spaceId)
       .then((res) => {
         if (active) setHistory(res)
       })
@@ -22,7 +22,7 @@ export function HistoryBody({ spaceId, projectId }: { spaceId: string; projectId
     return () => {
       active = false
     }
-  }, [spaceId, projectId])
+  }, [spaceId])
 
   if (error) {
     return (

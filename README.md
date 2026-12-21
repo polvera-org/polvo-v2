@@ -27,7 +27,7 @@ That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4
 
 ## Workspace
 
-After sign-in, Workspace is home. Overview, Workspace and Settings are the only destinations of the Technical layout.
+After sign-in, Workspace is home. The left strip leads to Overview, Workspace, Wiki and Settings.
 
 - Click an agent or file to open it in a tab, or to go to its tab if it is already open. The + menu offers the five most recent items and global search. Use the space dropdown to switch spaces.
 - Expand an agent with its caret to see up to five recent conversations. **Show more** reveals older threads; **Show less** returns to the latest five. Use the three-dot menu to start a chat or edit the agent.
@@ -36,7 +36,7 @@ After sign-in, Workspace is home. Overview, Workspace and Settings are the only 
 - Use the tab actions menu or right-click a tab to group, rename or split. Drag a divider or the edge of a sidebar to resize; double-click to reset.
 - Search with Cmd/Ctrl+K. Edit Markdown and save with Cmd/Ctrl+S.
 
-Settings → Appearance → **Layout** switches between Technical and Friendly, on all your devices. Friendly has no Files panel. It has pages for Skills and Projects in the left strip, and calls Workspace **Chats**. The Wiki page, in both, shows the notes and a graph of their links; click a dot to open its note beside it.
+The Wiki page shows the notes and a graph of their links. Click a dot to open its note beside it.
 
 - Under Settings → Agents, customize a silhouette or upload an avatar, edit `SOUL.md` visually or as Markdown, and assign skills and services.
 - **Space access** shares an agent’s identity and personality with selected spaces, not chats, models, skills or credentials. Every space has one main agent. Choose **Set as main** on a replacement before removing the current one.

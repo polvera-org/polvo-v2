@@ -45,15 +45,6 @@ export interface AuthStatus {
   password_set: boolean
 }
 
-/** Technical has a files panel. Friendly has pages for skills and projects instead. */
-export type LayoutMode = 'technical' | 'friendly'
-
-/** `GET /api/v1/settings`: what the owner chose for every device. */
-export interface UserSettingsResponse {
-  v: number
-  layout: LayoutMode
-}
-
 export interface AgentInfo {
   id: string
   space_id: string

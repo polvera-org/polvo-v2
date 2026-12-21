@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { PASSWORD, signIn, startPolvo, type Polvo } from './polvo'
@@ -143,4 +143,26 @@ test('the Git account connects, changes and disconnects in a modal that the Spac
   await page.getByRole('button', { name: 'Space', exact: true }).click()
   await expect(space).toContainText('Could not load the Git account')
   await expect(space).not.toContainText('Not connected')
+})
+
+test('removing a project takes it off the list and leaves its folder alone', async ({ page }) => {
+  const folder = join(polvo.home, 'notes')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'todo.md'), '- one\n')
+  await page.goto(polvo.url)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  // Twice: a removed project can be added again.
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Add project' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add project' })
+    await sheet.getByRole('textbox', { name: 'Project folder' }).fill(folder)
+    await sheet.getByRole('textbox', { name: 'Project alias' }).fill('notes')
+    await sheet.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByText('No projects yet')).toBeVisible()
+    expect(existsSync(join(folder, 'todo.md'))).toBe(true)
+  }
 })

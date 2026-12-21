@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import { listenToSpace, openSpaceStream, probeBackend } from '../../api'
 import type {
   HealthResponse,
-  LayoutMode,
   MappedApiError,
   ProjectBindingInfo,
   ProposalRecord,
@@ -19,10 +18,6 @@ export type BackendStatus = 'checking' | 'absent' | 'unauthed' | 'authed'
 export interface BackendContextValue {
   status: BackendStatus
   health: HealthResponse | null
-  /** The same on every device of the owner. */
-  layout: LayoutMode
-  /** Fails when the server could not save it. */
-  changeLayout: (layout: LayoutMode) => Promise<void>
   spaces: SpaceInfo[]
   space: SpaceInfo | null
   thread: ThreadInfo | null
@@ -45,8 +40,6 @@ export interface BackendContextValue {
 const defaultBackendContext: BackendContextValue = {
   status: 'absent',
   health: null,
-  layout: 'technical',
-  changeLayout: async () => {},
   spaces: [],
   space: null,
   thread: null,

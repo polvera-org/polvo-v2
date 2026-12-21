@@ -36,8 +36,8 @@ export async function startPolvo(port: number, delayMs: number, ...args: string[
   const stop = async () => {
     proc.kill('SIGTERM')
     await Promise.race([exited, new Promise((done) => setTimeout(done, 3_000))])
-    rmSync(dataDir, { recursive: true, force: true })
-    rmSync(home, { recursive: true, force: true })
+    // Git may still be writing a checkpoint of a space, so a folder that is not empty is tried again.
+    for (const dir of [dataDir, home]) rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 
   const codeFile = join(dataDir, 'pairing-code')
@@ -74,23 +74,6 @@ export async function skipOnboarding(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Skip for now' }).click()
   await page.getByRole('button', { name: 'Skip and finish' }).click()
-}
-
-/** Saves the layout, as Settings › Appearance does, and starts again. */
-export async function setLayout(page: Page, layout: 'technical' | 'friendly'): Promise<void> {
-  const { origin } = new URL(page.url())
-  const saved = await page.request.put(`${origin}/api/v1/settings`, {
-    headers: { Origin: origin },
-    data: { layout },
-  })
-  expect(saved.ok()).toBe(true)
-  await page.reload()
-}
-
-/** Turns on the friendly layout, and starts again on the chats. */
-export async function useFriendly(page: Page): Promise<void> {
-  await setLayout(page, 'friendly')
-  await expect(page.getByRole('button', { name: 'Chats', exact: true })).toBeVisible({ timeout: 10_000 })
 }
 
 // POLVO_E2E_SHOTS=<folder> keeps a picture of every step in light and dark, at 800x600 and at a phone width.

@@ -68,30 +68,6 @@ pub struct AuthStatus {
     pub password_set: bool,
 }
 
-/// How the web app is arranged: with a files panel, or with a page for each kind of thing.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LayoutMode {
-    #[default]
-    Technical,
-    Friendly,
-}
-
-/// What the owner chose for every device.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct UserSettings {
-    #[serde(default)]
-    pub layout: LayoutMode,
-}
-
-/// Answer of `GET /api/v1/settings`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct UserSettingsResponse {
-    pub v: u32,
-    #[serde(flatten)]
-    pub settings: UserSettings,
-}
-
 /// The first sign-in: the pairing code that the server printed, and a new password.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SetupRequest {

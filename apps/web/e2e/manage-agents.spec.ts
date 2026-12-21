@@ -1,13 +1,13 @@
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { shots, signIn, startPolvo, useFriendly, type Polvo } from './polvo'
+import { shots, signIn, startPolvo, type Polvo } from './polvo'
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const goTo = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click()
 const row = (page: Page, name: string) =>
   page.locator('.agent-picks').getByRole('button').filter({ hasText: name })
 const manage = async (page: Page) => {
-  await goTo(page, 'Chats')
+  await goTo(page, 'Workspace')
   await page.getByRole('button', { name: 'Manage agents' }).click()
 }
 
@@ -38,7 +38,6 @@ test.describe.serial('Managing agents', () => {
     }
     await page.reload()
     await expect(page.getByRole('region', { name: 'Chat with Polvo' })).toBeVisible({ timeout: 10_000 })
-    await useFriendly(page)
     await manage(page)
   })
 

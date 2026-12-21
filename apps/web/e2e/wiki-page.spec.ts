@@ -1,11 +1,11 @@
 import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { shots, signIn, SIZES, skipOnboarding, startPolvo, useFriendly, type Polvo } from './polvo'
+import { shots, signIn, SIZES, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 const goTo = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
-const inTree = (page: Page, path: string) => page.locator(`.tree-open[title="${path}"]`)
+const inTree = (page: Page, path: string) => page.locator(`.side-list .tree-open[title="${path}"]`)
 const graph = (page: Page) => page.getByRole('region', { name: 'Graph' })
 const note = (page: Page) => page.getByRole('region', { name: 'Note' })
 const drawn = (page: Page) => page.locator('.wiki-graph')
@@ -29,7 +29,6 @@ test.describe.serial('Wiki page', () => {
     page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage()
     await signIn(page, polvo)
     await skipOnboarding(page)
-    await useFriendly(page)
     const spaces = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
     spaceId = spaces.spaces[0].id
     await goTo(page, 'Wiki')
@@ -64,7 +63,7 @@ test.describe.serial('Wiki page', () => {
     await expect(drawn(page)).toHaveAttribute('data-links', '3')
     await expect(graph(page)).toContainText('3 notes · 3 links · 1 missing')
     // The tree holds the wiki and nothing else.
-    await expect(page.locator('.tree-open')).toHaveText(['team', 'Plans.md', 'Pricing.md'])
+    await expect(page.locator('.side-list .tree-open')).toHaveText(['team', 'Plans.md', 'Pricing.md'])
   })
 
   test('the open note can be made wider, and the graph gives the room', async () => {

@@ -21,7 +21,6 @@ export function WorkspacePage({
   request,
   open,
   openDialog,
-  files,
   ...content
 }: {
   hidden: boolean
@@ -36,8 +35,6 @@ export function WorkspacePage({
   request: WorkspaceRequest | null
   open: Open
   openDialog: (modal: Modal) => void
-  /** Shows the files panel. */
-  files: boolean
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const { compact, perScreen, right, setRight, drawer } = rails
   return (
@@ -49,16 +46,12 @@ export function WorkspacePage({
           perScreen={perScreen}
           search={() => openDialog('Find anything')}
           tips={() => openDialog('Workspace tips')}
-          browseFiles={
-            files
-              ? () => {
-                  setRight(true)
-                  requestAnimationFrame(() =>
-                    document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
-                  )
-                }
-              : undefined
-          }
+          browseFiles={() => {
+            setRight(true)
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
+            )
+          }}
           agents={agents}
           docs={docs}
           request={request}
@@ -66,7 +59,6 @@ export function WorkspacePage({
           leftEdge={leftEdge}
           rightEdge={
             // An open drawer lies over the bar, so the button stays and the tabs do not jump.
-            files &&
             (!right || drawer === 'right') && (
               <RailButton title="Show files" label={!compact && 'Files'} click={() => setRight(true)}>
                 {compact ? <FolderIcon /> : <SidebarSimpleIcon mirrored />}
@@ -87,7 +79,7 @@ export function WorkspacePage({
           )}
         />
       </div>
-      {files && right && (
+      {right && (
         <FilesSidebar
           docs={docs}
           error={filesError}

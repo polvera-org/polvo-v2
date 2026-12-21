@@ -1,54 +1,18 @@
-import {
-  BookOpenIcon,
-  ChatsCircleIcon,
-  FolderIcon,
-  GearSixIcon,
-  HouseIcon,
-  MagnifyingGlassIcon,
-  SparkleIcon,
-  type Icon,
-} from '@phosphor-icons/react'
+import { BookOpenIcon, GearSixIcon, HouseIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
-import type { LayoutMode } from '../api'
 import { team } from '../shared/model'
 import { TeamFolderIcon } from './TeamFolderIcon'
 import { Button } from '../ui/Button'
 
-export type Page = 'Overview' | 'Workspace' | 'Skills' | 'Projects' | 'Wiki' | 'Settings'
+const pages = [
+  ['Overview', HouseIcon],
+  ['Workspace', TeamFolderIcon],
+  ['Wiki', BookOpenIcon],
+  ['Settings', GearSixIcon],
+] as const
+export type Page = (typeof pages)[number][0]
 
-type Entry = readonly [page: Page, label: string, icon: Icon | typeof TeamFolderIcon]
-
-const pages: Record<LayoutMode, Entry[]> = {
-  technical: [
-    ['Overview', 'Overview', HouseIcon],
-    ['Workspace', 'Workspace', TeamFolderIcon],
-    ['Wiki', 'Wiki', BookOpenIcon],
-    ['Settings', 'Settings', GearSixIcon],
-  ],
-  friendly: [
-    ['Overview', 'Overview', HouseIcon],
-    ['Workspace', 'Chats', ChatsCircleIcon],
-    ['Skills', 'Skills', SparkleIcon],
-    ['Projects', 'Projects', FolderIcon],
-    ['Wiki', 'Wiki', BookOpenIcon],
-    ['Settings', 'Settings', GearSixIcon],
-  ],
-}
-
-export const pageLabel = (layout: LayoutMode, page: Page) =>
-  pages[layout].find(([p]) => p === page)?.[1] ?? page
-
-export function AppDock({
-  layout,
-  page,
-  go,
-  search,
-}: {
-  layout: LayoutMode
-  page: Page
-  go: (page: Page) => void
-  search: () => void
-}) {
+export function AppDock({ page, go, search }: { page: Page; go: (page: Page) => void; search: () => void }) {
   return (
     <nav className="dock" aria-label="Main">
       <div className="brand">
@@ -60,15 +24,15 @@ export function AppDock({
           Search <kbd>⌘K</kbd>
         </span>
       </Button>
-      {pages[layout].map(([name, label, Icon]) => (
+      {pages.map(([name, Icon]) => (
         <Button
           key={name}
           onClick={() => go(name)}
-          aria-label={label}
+          aria-label={name}
           aria-current={page === name ? 'page' : undefined}
         >
           <Icon size={21} weight={page === name ? 'fill' : 'regular'} />
-          <span>{label}</span>
+          <span>{name}</span>
         </Button>
       ))}
     </nav>

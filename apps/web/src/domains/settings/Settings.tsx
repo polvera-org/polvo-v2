@@ -8,7 +8,6 @@ import {
   SunIcon,
   LockIcon,
 } from '@phosphor-icons/react'
-import type { LayoutMode } from '../../api'
 import type { Agent, Doc, Membership, Open } from '../../shared/model'
 import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
@@ -44,8 +43,6 @@ export type SettingsProps = {
   rename: (name: string) => void
   theme: Theme
   changeTheme: (theme: Theme) => void
-  layout: LayoutMode
-  changeLayout: (layout: LayoutMode) => void
   section: Section
   choose: (section: Section) => void
   create: () => void
@@ -55,6 +52,7 @@ export type SettingsProps = {
   files: Doc[]
   skills: Skill[]
   saveSkill: (skill: Skill, assigned?: string[]) => void
+  deleteSkill: (skill: Skill) => Promise<void>
   open: Open
   setDefaultModel: (selection: Selection) => void
 }
@@ -63,13 +61,10 @@ export function Settings(props: SettingsProps) {
   const { agents, update, section, choose, current, files, open, skills, saveSkill } = props
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const [gitOpen, setGitOpen] = useState(false)
-  const friendly = props.layout === 'friendly'
-  // In friendly, Skills is a page of its own.
-  const shown = friendly ? sections.filter(([s]) => s !== 'Skills') : sections
   return (
     <div className="settings">
       <Sidebar as="nav" name="settings" width={218} min={150} max={320} aria-label="Settings sections">
-        {shown.map(([s, Icon]) => (
+        {sections.map(([s, Icon]) => (
           <Button
             key={s}
             className={section === s ? 'chosen' : ''}
@@ -98,7 +93,6 @@ export function Settings(props: SettingsProps) {
           </div>
           {section === 'Space' && (
             <SpaceSettings
-              friendly={friendly}
               spaceId={current}
               space={props.space}
               rename={props.rename}
@@ -131,18 +125,20 @@ export function Settings(props: SettingsProps) {
             </>
           )}
           {section === 'Skills' && (
-            <Skills agents={agents} skills={skills} files={files} saveSkill={saveSkill} open={open} />
+            <Skills
+              agents={agents}
+              skills={skills}
+              files={files}
+              saveSkill={saveSkill}
+              deleteSkill={props.deleteSkill}
+              open={open}
+            />
           )}
           {section === 'Credentials' && (
             <CredentialsPanel spaceId={current} agents={agents} gitOpen={gitOpen} setGitOpen={setGitOpen} />
           )}
           {section === 'Appearance' && (
-            <AppearanceSettings
-              theme={props.theme}
-              changeTheme={props.changeTheme}
-              layout={props.layout}
-              changeLayout={props.changeLayout}
-            />
+            <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
           )}
           {section === 'Account' && <AccountSettings />}
         </div>

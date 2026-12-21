@@ -19,7 +19,6 @@ export function SidePage({
   create,
   list,
   foot,
-  empty,
   showDetail,
   children,
 }: {
@@ -32,8 +31,6 @@ export function SidePage({
   create?: { title: string; label: string; click: () => void }
   list: ReactNode
   foot?: ReactNode
-  /** Shown while there is nothing to list: in the detail, or on a phone in the list. */
-  empty?: ReactNode
   /** On a phone, the detail fills the screen instead of the list. */
   showDetail: boolean
   /** The detail: one or more `<section>` columns, each starting with a DetailBar. */
@@ -68,12 +65,8 @@ export function SidePage({
             )}
           </>,
         )}
-        <div className="side-scroll">
-          {list}
-          {frame.compact && empty}
-        </div>
-        {/* An empty page has the same button in the middle. */}
-        {create && frame.compact && !empty && (
+        <div className="side-scroll">{list}</div>
+        {create && frame.compact && (
           <div className="fab-spot">
             <Button variant="primary" className="fab" aria-label={create.title} onClick={create.click}>
               <PlusIcon />
@@ -83,14 +76,6 @@ export function SidePage({
         {foot}
       </Sidebar>
       <div ref={main} className="side-page-main" hidden={frame.compact && !showDetail}>
-        {empty && (
-          <section>
-            <DetailBar>
-              <strong>{label}</strong>
-            </DetailBar>
-            {empty}
-          </section>
-        )}
         {children}
       </div>
     </div>
