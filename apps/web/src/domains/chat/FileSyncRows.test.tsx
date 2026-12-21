@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { FileSyncRecord } from '../../api/fileSyncTypes'
-import { RunRows, fileItemsForRun } from './FileSyncRows'
+import { FileRows, fileItemsForRun } from './FileSyncRows'
 
 const syncs: FileSyncRecord[] = [
   {
@@ -32,11 +32,11 @@ describe('fileItemsForRun', () => {
   })
 })
 
-describe('RunRows', () => {
-  const html = renderToStaticMarkup(<RunRows tools={[]} files={fileItemsForRun(syncs, 'run_01')} />)
+describe('FileRows', () => {
+  const html = renderToStaticMarkup(<FileRows files={fileItemsForRun(syncs, 'run_01')} />)
 
   it('shows one row per item with its action and path', () => {
-    expect(html.match(/class="pv-tool pv-file"/g)).toHaveLength(2)
+    expect(html.match(/class="pv-file"/g)).toHaveLength(2)
     expect(html).toContain('<strong>Saved</strong>')
     expect(html).toContain('memory/clients.md')
     expect(html).not.toContain('SOUL.md')

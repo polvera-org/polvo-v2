@@ -1,10 +1,11 @@
-import { Fragment } from 'react'
 import { CircleNotchIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
+import type { MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
-import { RunRows, fileItemsForRun } from './FileSyncRows'
+import { FileRows, fileItemsForRun } from './FileSyncRows'
+import { ToolCalls } from './ToolCalls'
 
 export function ChatTranscript({
   agent,
@@ -26,48 +27,19 @@ export function ChatTranscript({
       </div>
     )
   }
-  // A run can have several messages, or none from the agent. Its rows go with the last one.
-  const lastMessages = new Map(state.messages.map((m) => [m.run_id, m.id]))
+  // The messages of a run stay together, also when the owner sent the next one meanwhile.
+  const turns = new Map<string, MessageRecord[]>()
+  for (const message of state.messages) {
+    const key = message.run_id ?? message.id
+    turns.set(key, [...(turns.get(key) ?? []), message])
+  }
   return (
     <div className="pv-content-transcript" role="log" aria-label="Conversation">
       <div className="pv-content-date">Today</div>
-      {state.messages.map((message) => {
-        const runId = lastMessages.get(message.run_id) === message.id ? message.run_id : undefined
-        const tools = runId ? state.tools.filter((t) => t.run_id === runId) : []
-        const files = runId ? fileItemsForRun(state.fileSyncs, runId) : []
-        const outcome = runId && state.runs.find((r) => r.id === runId)?.outcome
-        const failure = outcome !== 'succeeded' && outcome
-        const isUser = message.role === 'user'
-
-        return (
-          <Fragment key={message.id}>
-            {isUser && (
-              <div className="pv-content-user">
-                <div className="pv-content-user-label">You</div>
-                <div className="pv-content-bubble">
-                  <p>{message.text}</p>
-                </div>
-              </div>
-            )}
-            {(!isUser || tools.length > 0 || files.length > 0 || failure) && (
-              <div className="pv-content-agent-message">
-                <Avatar agent={agent} size={28} />
-                <div className="pv-content-agent-copy">
-                  <div className="pv-content-byline">{agent.name}</div>
-                  <RunRows tools={tools} files={files} />
-                  {!isUser && <ChatMarkdown text={message.text} />}
-                  {failure && (
-                    <span className="pv-run-outcome" data-outcome={failure}>
-                      {failure}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </Fragment>
-        )
-      })}
-      {activeRun && !state.messages.some((m) => m.run_id === activeRun.id && m.role === 'assistant') && (
+      {[...turns].map(([runId, messages]) => (
+        <Turn key={runId} agent={agent} state={state} runId={runId} messages={messages} live={runId === activeRun?.id} />
+      ))}
+      {activeRun && !isBusy(state, activeRun) && (
         <div className="pv-content-thinking">
           <Avatar agent={agent} size={22} />
           <CircleNotchIcon size={14} />{' '}
@@ -76,4 +48,89 @@ export function ChatTranscript({
       )}
     </div>
   )
+}
+
+/** Whether the transcript already shows the agent at work: it writes, or a tool runs. */
+function isBusy(state: ThreadState, run: ThreadState['runs'][number]): boolean {
+  if (run.status === 'cancelling') return false
+  return (
+    state.messages.some((m) => m.run_id === run.id && m.role === 'assistant' && m.status === 'streaming') ||
+    state.tools.some((t) => t.run_id === run.id && !t.finished_at)
+  )
+}
+
+/** What the owner said, then what the agent said and did, in the order it happened. */
+function Turn({
+  agent,
+  state,
+  runId,
+  messages,
+  live,
+}: {
+  agent: Agent
+  state: ThreadState
+  runId: string
+  messages: MessageRecord[]
+  live: boolean
+}) {
+  const steps = stepsOf(
+    messages.filter((m) => m.role !== 'user'),
+    state.tools.filter((t) => t.run_id === runId),
+  )
+  const files = fileItemsForRun(state.fileSyncs, runId)
+  const outcome = state.runs.find((r) => r.id === runId)?.outcome
+  const failure = outcome !== 'succeeded' && outcome
+  return (
+    <>
+      {messages
+        .filter((m) => m.role === 'user')
+        .map((message) => (
+          <div className="pv-content-user" key={message.id}>
+            <div className="pv-content-user-label">You</div>
+            <div className="pv-content-bubble">
+              <p>{message.text}</p>
+            </div>
+          </div>
+        ))}
+      {(steps.length > 0 || files.length > 0 || failure) && (
+        <div className="pv-content-agent-message">
+          <Avatar agent={agent} size={28} />
+          <div className="pv-content-agent-copy">
+            <div className="pv-content-byline">{agent.name}</div>
+            {steps.map((step) =>
+              Array.isArray(step) ? (
+                <ToolCalls key={step[0].tool_call_id} tools={step} live={live} />
+              ) : (
+                <ChatMarkdown key={step.id} text={step.text} />
+              ),
+            )}
+            <FileRows files={files} />
+            {failure && (
+              <span className="pv-run-outcome" data-outcome={failure}>
+                {failure}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Messages and tool calls by time. Calls with nothing said between them are one list. */
+function stepsOf(messages: MessageRecord[], tools: ToolRecord[]): (MessageRecord | ToolRecord[])[] {
+  const steps: (MessageRecord | ToolRecord[])[] = []
+  let next = 0
+  const addTools = (before?: string) => {
+    const from = next
+    while (next < tools.length && (!before || tools[next].started_at < before)) next++
+    if (next > from) steps.push(tools.slice(from, next))
+  }
+  for (const message of messages) {
+    if (!message.text) continue
+    addTools(message.created_at)
+    steps.push(message)
+  }
+  addTools()
+  return steps
 }

@@ -22,7 +22,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
     case 'message.created': {
       const data = event.data as MessageCreatedData
       const existing = state.messages.find((m) => m.id === data.message_id)
-      const ts = nowIso()
+      const ts = event.created_at
       const msg: MessageRecord = existing
         ? {
             ...existing,
@@ -47,7 +47,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
     case 'message.delta': {
       const data = event.data as MessageDeltaData
       const existing = state.messages.find((m) => m.id === data.message_id)
-      const ts = nowIso()
+      const ts = event.created_at
       const msg: MessageRecord = existing
         ? { ...existing, text: existing.text + data.text, status: 'streaming', updated_at: ts }
         : {
@@ -66,7 +66,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
     case 'message.completed': {
       const data = event.data as MessageCompletedData
       const existing = state.messages.find((m) => m.id === data.message_id)
-      const ts = nowIso()
+      const ts = event.created_at
       const msg: MessageRecord = existing
         ? { ...existing, text: data.text, status: 'completed', updated_at: ts }
         : {
@@ -85,7 +85,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
     case 'run.queued': {
       const data = event.data as RunQueuedData
       const existing = state.runs.find((r) => r.id === data.run_id)
-      const ts = nowIso()
+      const ts = event.created_at
       const run: RunRecord = existing
         ? { ...existing, status: 'queued', user_message_id: data.user_message_id }
         : {
@@ -104,7 +104,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       const runId = data.run_id ?? event.run_id
       if (!runId) return state
       const existing = state.runs.find((r) => r.id === runId)
-      const ts = nowIso()
+      const ts = event.created_at
       const run: RunRecord = existing
         ? {
             ...existing,
@@ -141,7 +141,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       const data = event.data as RunFinishedData
       if (!event.run_id) return state
       const existing = state.runs.find((r) => r.id === event.run_id)
-      const ts = nowIso()
+      const ts = event.created_at
       const run: RunRecord = existing
         ? {
             ...existing,
@@ -166,28 +166,29 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
     }
     case 'tool.started': {
       const data = event.data as ToolStartedData
-      const tool: ToolRecord = {
-        tool_call_id: data.tool_call_id,
-        run_id: event.run_id ?? '',
-        name: data.name,
-        status: 'running',
-        summary: data.summary,
-      }
+      const existing = state.tools.find((t) => t.tool_call_id === data.tool_call_id)
+      // The rest of an input can arrive after the call started.
+      const tool: ToolRecord = existing
+        ? { ...existing, input: data.input }
+        : {
+            tool_call_id: data.tool_call_id,
+            run_id: event.run_id ?? '',
+            name: data.name,
+            input: data.input,
+            started_at: event.created_at,
+          }
       return { ...state, tools: upsertTool(state.tools, tool) }
     }
     case 'tool.finished': {
       const data = event.data as ToolFinishedData
       const existing = state.tools.find((t) => t.tool_call_id === data.tool_call_id)
-      const tool: ToolRecord = existing
-        ? { ...existing, status: 'finished', is_error: data.is_error, summary: data.summary }
-        : {
-            tool_call_id: data.tool_call_id,
-            run_id: event.run_id ?? '',
-            name: 'tool',
-            status: 'finished',
-            is_error: data.is_error,
-            summary: data.summary,
-          }
+      if (!existing) return state
+      const tool: ToolRecord = {
+        ...existing,
+        output: data.output,
+        is_error: data.is_error,
+        finished_at: event.created_at,
+      }
       return { ...state, tools: upsertTool(state.tools, tool) }
     }
     case 'agent_files.synced': {
@@ -199,8 +200,6 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       return state
   }
 }
-
-const nowIso = () => new Date().toISOString()
 
 function upsert<T>(list: T[], next: T, isSame: (item: T) => boolean): T[] {
   return list.some(isSame) ? list.map((item) => (isSame(item) ? next : item)) : [...list, next]

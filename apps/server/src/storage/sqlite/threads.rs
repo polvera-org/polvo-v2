@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
@@ -146,64 +148,56 @@ impl Storage {
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
 
-        // Reconstruct tool call records from persisted events for this thread.
+        // The tool calls of the thread, in the order they started.
         let tools = {
             let mut stmt = conn.prepare(
-                "SELECT run_id, kind, data_json FROM events
+                "SELECT run_id, kind, data_json, created_at FROM events
                  WHERE space_id = ?1 AND thread_id = ?2 AND kind IN ('tool.started', 'tool.finished')
                  ORDER BY cursor ASC",
             )?;
-            let mut map: std::collections::BTreeMap<String, ToolRecord> =
-                std::collections::BTreeMap::new();
-            let mut order: Vec<String> = Vec::new();
             let rows = stmt.query_map(params![space_id, thread_id], |row| {
                 Ok((
                     row.get::<_, Option<RunId>>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             })?;
+            let mut tools: Vec<ToolRecord> = Vec::new();
+            let mut places: HashMap<String, usize> = HashMap::new();
             for row in rows {
-                let (run_id, kind, data_json) = row?;
-                let val: serde_json::Value = serde_json::from_str(&data_json).unwrap_or_default();
-                let Some(tool_call_id) = val.get("tool_call_id").and_then(|v| v.as_str()) else {
+                let (run_id, kind, data_json, at) = row?;
+                let mut data: serde_json::Value =
+                    serde_json::from_str(&data_json).unwrap_or_default();
+                let Some(id) = data["tool_call_id"].as_str().map(ToOwned::to_owned) else {
                     continue;
                 };
-                if kind == "tool.started" {
-                    let rec = ToolRecord {
-                        tool_call_id: tool_call_id.to_string(),
-                        run_id: run_id.unwrap_or_default(),
-                        name: val
-                            .get("name")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        status: "started".to_string(),
-                        is_error: None,
-                        summary: val
-                            .get("summary")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                    };
-                    if !map.contains_key(tool_call_id) {
-                        order.push(tool_call_id.to_string());
+                let known = places.get(&id).map(|place| &mut tools[*place]);
+                match (kind.as_str(), known) {
+                    // The rest of an input can arrive after the call started.
+                    ("tool.started", Some(tool)) => tool.input = data["input"].take(),
+                    ("tool.started", None) => {
+                        places.insert(id.clone(), tools.len());
+                        tools.push(ToolRecord {
+                            tool_call_id: id,
+                            run_id: run_id.unwrap_or_default(),
+                            name: data["name"].as_str().unwrap_or_default().to_string(),
+                            input: data["input"].take(),
+                            output: None,
+                            is_error: None,
+                            started_at: at,
+                            finished_at: None,
+                        });
                     }
-                    map.insert(tool_call_id.to_string(), rec);
-                } else if kind == "tool.finished"
-                    && let Some(rec) = map.get_mut(tool_call_id)
-                {
-                    rec.status = "finished".to_string();
-                    rec.is_error = val.get("is_error").and_then(|v| v.as_bool());
-                    if let Some(summary) = val.get("summary").and_then(|v| v.as_str()) {
-                        rec.summary = summary.to_string();
+                    (_, Some(tool)) => {
+                        tool.output = data["output"].as_str().map(ToOwned::to_owned);
+                        tool.is_error = data["is_error"].as_bool();
+                        tool.finished_at = Some(at);
                     }
+                    (_, None) => {}
                 }
             }
-            order
-                .into_iter()
-                .filter_map(|id| map.remove(&id))
-                .collect::<Vec<_>>()
+            tools
         };
 
         let file_syncs = {

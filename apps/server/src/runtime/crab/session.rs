@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use sandcrab_agent::catalog::unwrap_tool_call;
 use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
 use tracing::{info, warn};
 
 use crate::runtime::crab::CrabRuntimeServices;
 use crate::runtime::tools::execute_turn_tool;
-use crate::runtime::turn_output::{TurnOutput, summarize_tool_input};
+use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{RuntimeEvent, TurnRequest};
 use crate::types::{RunError, RunOutcome};
 
@@ -120,8 +121,9 @@ async fn handle_event(
             state.output.finish_message().await;
         }
         EventKind::ToolCallStarted { id, name, input } => {
-            let summary = summarize_tool_input(&name, &input);
-            state.output.tool_started(&id, &name, summary).await;
+            // A tool that is not in the model's list is run through `tool_call`.
+            let (name, input) = unwrap_tool_call(&name, &input);
+            state.output.tool_started(&id, &name, &input).await;
         }
         EventKind::ToolCallWaiting { id, name, input } => {
             dispatch_caller_tool(ctx, handle, &id, &name, &input, &mut state.output).await;
@@ -189,8 +191,7 @@ async fn dispatch_caller_tool(
     input: &Value,
     turn_output: &mut TurnOutput<'_>,
 ) {
-    let summary = summarize_tool_input(name, input);
-    turn_output.tool_started(id, name, summary).await;
+    turn_output.tool_started(id, name, input).await;
 
     // A tool may commit to the space repo.
     let (tool_ctx, name, input) = (ctx.clone(), name.to_string(), input.clone());

@@ -1,0 +1,93 @@
+/* Tool calls in the chat: flat, quiet lines. */
+.pv-tools {
+  margin: 3px 0;
+}
+.pv-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 6px;
+  margin-inline: -6px;
+  width: calc(100% + 12px);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+}
+.pv-tool:hover {
+  background: var(--hover);
+}
+.pv-tool-words {
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-tool[aria-expanded='true'] > .pv-tool-words {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pv-tool-failed {
+  color: var(--polvo-danger);
+  font-size: 12px;
+  flex: none;
+}
+.pv-tool-meta {
+  margin-left: auto;
+  flex: none;
+  font: 12px var(--polvo-font-mono);
+}
+.pv-tool-steps:not(:last-child)::after {
+  content: ' · ';
+}
+@container (max-width: 480px) {
+  .pv-tool-steps {
+    display: none;
+  }
+}
+.pv-tool-caret {
+  transition: transform 0.15s;
+}
+.pv-tool[aria-expanded='true'] > .pv-tool-caret {
+  transform: rotate(90deg);
+}
+.pv-tool-spin {
+  animation: pv-content-spin 1s linear infinite;
+}
+.pv-tool-details {
+  margin: 2px 0 8px 26px;
+  padding: 8px 10px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.pv-tool-details pre {
+  margin: 0;
+  font: 12px/1.5 var(--polvo-font-mono);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pv-tool-details .pv-tool-asked {
+  color: var(--text);
+}
+.pv-tool-asked + pre {
+  margin-top: 8px;
+}
+.pv-tool-details [data-change='+'] {
+  color: var(--text);
+}
+.pv-tool-details [data-change='-'] {
+  color: var(--polvo-danger);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv-tool-spin {
+    animation: none;
+  }
+  .pv-tool-caret {
+    transition: none;
+  }
+}

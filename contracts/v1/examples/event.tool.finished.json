@@ -5,9 +5,10 @@
   "thread_id": "thread_demo_main",
   "run_id": "run_01",
   "kind": "tool.finished",
+  "created_at": "2026-12-19T12:00:06.000Z",
   "data": {
     "tool_call_id": "tool_01",
     "is_error": false,
-    "summary": "Workspace ready (scripted)"
+    "output": "Workspace ready (scripted)"
   }
 }

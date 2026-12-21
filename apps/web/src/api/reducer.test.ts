@@ -81,6 +81,7 @@ describe('threadReducer', () => {
       thread_id: 'thread_demo_main',
       run_id: 'run_01',
       kind: 'message.delta',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_02', text: ' DUPLICATE' },
     }
     const after42 = applyThreadEvent(state, replay42)
@@ -95,6 +96,7 @@ describe('threadReducer', () => {
       thread_id: 'thread_demo_main',
       run_id: 'run_01',
       kind: 'message.created',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_old', role: 'assistant', text: 'Stale', status: 'completed' },
     }
     const after41 = applyThreadEvent(after42, replay41)
@@ -110,6 +112,7 @@ describe('threadReducer', () => {
       cursor: 43,
       thread_id: 'thread_demo_main',
       kind: 'message.created',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_x', role: 'user', text: 'Wrong space', status: 'completed' },
     }
     expect(applyThreadEvent(state, otherSpaceEvent)).toBe(state)
@@ -123,6 +126,7 @@ describe('threadReducer', () => {
       thread_id: 'thread_demo_main',
       run_id: 'run_01',
       kind: 'message.delta',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_02', text },
     })
     let state = loadedState(42)
@@ -152,6 +156,7 @@ describe('threadReducer', () => {
       thread_id: 'thread_demo_main',
       run_id: 'run_01',
       kind: 'message.delta',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_02', text },
     })
     let state = threadReducer(loadedState(42), { type: 'loading' })
@@ -178,6 +183,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'message.created',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { message_id: 'msg_03', role: 'user', text: 'Hi', status: 'completed' },
       },
       {
@@ -187,6 +193,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'run.queued',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { run_id: 'run_02', user_message_id: 'msg_03' },
       },
       {
@@ -196,6 +203,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'run.started',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { run_id: 'run_02' },
       },
       {
@@ -205,7 +213,8 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'tool.started',
-        data: { tool_call_id: 'tool_02', name: 'inspect_workspace', summary: 'Scanning' },
+        created_at: '2026-12-19T12:00:09.000Z',
+        data: { tool_call_id: 'tool_02', name: 'inspect_workspace', input: { path: 'a.md' } },
       },
       {
         v: 1,
@@ -214,7 +223,8 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'tool.finished',
-        data: { tool_call_id: 'tool_02', is_error: false, summary: 'Ready' },
+        created_at: '2026-12-19T12:00:09.000Z',
+        data: { tool_call_id: 'tool_02', is_error: false, output: 'Ready' },
       },
       {
         v: 1,
@@ -223,6 +233,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'message.created',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { message_id: 'msg_04', role: 'assistant', text: '', status: 'streaming' },
       },
       {
@@ -232,6 +243,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'message.delta',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { message_id: 'msg_04', text: 'Ack: ' },
       },
       {
@@ -241,6 +253,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'message.delta',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { message_id: 'msg_04', text: 'Hi' },
       },
       {
@@ -250,6 +263,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'message.completed',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { message_id: 'msg_04', text: 'Ack: Hi' },
       },
       {
@@ -259,6 +273,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'run.usage',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { input_tokens: 10, output_tokens: 5 },
       },
       {
@@ -268,6 +283,7 @@ describe('threadReducer', () => {
         thread_id: 'thread_demo_main',
         run_id: 'run_02',
         kind: 'run.finished',
+        created_at: '2026-12-19T12:00:09.000Z',
         data: { outcome: 'cancelled' },
       },
     ]
@@ -280,8 +296,8 @@ describe('threadReducer', () => {
     expect(state.messages[3].text).toBe('Ack: Hi')
     expect(state.messages[3].status).toBe('completed')
     expect(state.tools).toHaveLength(1)
-    expect(state.tools[0].status).toBe('finished')
-    expect(state.tools[0].summary).toBe('Ready')
+    expect(state.tools[0].finished_at).toBe('2026-12-19T12:00:09.000Z')
+    expect(state.tools[0].output).toBe('Ready')
     expect(getActiveRun(state)).toBeUndefined()
     expect(state.runs.at(-1)?.outcome).toBe('cancelled')
     expect(state.runs.at(-1)?.input_tokens).toBe(10)
@@ -296,6 +312,7 @@ describe('threadReducer', () => {
       cursor: 11,
       thread_id: 'thread_other',
       kind: 'message.created',
+      created_at: '2026-12-19T12:00:09.000Z',
       data: { message_id: 'msg_other', role: 'user', text: 'Elsewhere', status: 'completed' },
     }
     expect(applyThreadEvent(state, otherThreadEvent)).toBe(state)

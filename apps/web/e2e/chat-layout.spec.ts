@@ -25,15 +25,16 @@ test.describe.serial('Chat layout', () => {
     await chatPane.getByRole('button', { name: 'Send message' }).click()
     await expect(chatPane.getByText('Acknowledged: Layout turn.')).toBeVisible({ timeout: 10_000 })
 
-    // The scripted runtime's tool summaries are short, so give the reloaded run a long one.
+    // The scripted runtime's tool call is short, so give the reloaded run a long one.
     await page.route('**/api/v1/spaces/*/threads/*', async (route) => {
       const response = await route.fetch()
       const snapshot = await response.json()
-      snapshot.tools = [{ ...snapshot.tools[0], summary: LONG_OUTPUT }]
+      snapshot.tools = [{ ...snapshot.tools[0], input: { path: LONG_OUTPUT }, output: LONG_OUTPUT }]
       await route.fulfill({ response, json: snapshot })
     })
     await page.reload()
-    await expect(page.getByText(LONG_OUTPUT.slice(0, 20))).toBeVisible({ timeout: 10_000 })
+    await chatPane.locator('.pv-tool').click()
+    await expect(chatPane.locator('.pv-tool-details')).toBeVisible({ timeout: 10_000 })
   })
 
   test.afterAll(async () => {
@@ -69,12 +70,12 @@ test.describe.serial('Chat layout', () => {
         expect(Math.abs(transcript.x + transcript.width / 2 - centre)).toBeLessThanOrEqual(1)
 
         const overflowing = await page.evaluate(() =>
-          [document.documentElement, ...document.querySelectorAll('.pv-content-scroll, .pv-tool')]
+          [document.documentElement, ...document.querySelectorAll('.pv-content-scroll, .pv-tool, .pv-tool-details')]
             .filter((el) => el.scrollWidth > el.clientWidth + 1)
             .map((el) => el.className || el.tagName),
         )
         expect(overflowing).toEqual([])
-        for (const tool of await chatPane.locator('.pv-tool').all()) {
+        for (const tool of await chatPane.locator('.pv-tool, .pv-tool-details').all()) {
           const box = await tool.boundingBox()
           expect(box!.x + box!.width).toBeLessThanOrEqual(transcript.x + transcript.width + 1)
         }

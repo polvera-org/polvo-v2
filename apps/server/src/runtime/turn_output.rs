@@ -83,13 +83,13 @@ impl<'a> TurnOutput<'a> {
         }
     }
 
-    /// A second call with the same id replaces the summary.
-    pub async fn tool_started(&mut self, id: &str, name: &str, summary: String) {
+    /// A second call with the same id replaces the input.
+    pub async fn tool_started(&mut self, id: &str, name: &str, input: &Value) {
         self.finish_message().await;
         self.send(RuntimeEvent::ToolStarted {
             tool_call_id: id.to_string(),
             name: name.to_string(),
-            summary,
+            input: cut_texts(input),
         })
         .await;
     }
@@ -98,7 +98,7 @@ impl<'a> TurnOutput<'a> {
         self.send(RuntimeEvent::ToolFinished {
             tool_call_id: id.to_string(),
             is_error,
-            summary: summarize_tool_output(output),
+            output: readable(output),
         })
         .await;
     }
@@ -143,49 +143,112 @@ impl<'a> TurnOutput<'a> {
     }
 }
 
-pub fn summarize_tool_input(name: &str, input: &Value) -> String {
-    if let Some(cmd) = input.get("command").and_then(Value::as_str) {
-        return truncate_str(cmd, 160);
+/// The longest text of a tool call that is kept, in characters.
+const TEXT_LIMIT: usize = 4_000;
+
+/// The same input with its long texts cut.
+fn cut_texts(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(cut(text)),
+        Value::Array(items) => items.iter().map(cut_texts).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| (key.clone(), cut_texts(value)))
+            .collect(),
+        other => other.clone(),
     }
-    let path = input.get("path").or_else(|| input.get("file_path"));
-    if let Some(path) = path.and_then(Value::as_str) {
-        return format!("{name} {}", truncate_str(path, 140));
-    }
-    truncate_str(&input.to_string(), 160)
 }
 
-fn summarize_tool_output(output: &Value) -> String {
-    if let Some(err) = output
-        .get("error")
-        .and_then(|v| v.get("message"))
-        .and_then(Value::as_str)
-    {
-        return truncate_str(err, 200);
+/// What a tool answered, as text that a person can read: never JSON.
+fn readable(output: &Value) -> String {
+    if let Some(text) = output.as_str().or(output["error"]["message"].as_str()) {
+        return cut(text.trim());
     }
-    if let Some(text) = output.get("output").and_then(Value::as_str)
-        && !text.trim().is_empty()
-    {
-        return truncate_str(text.trim(), 200);
+    if output["stdout"].is_string() || output["stderr"].is_string() {
+        let streams = [&output["stdout"], &output["stderr"]];
+        let texts = streams.map(|text| text.as_str().unwrap_or_default().trim_end());
+        return cut(texts.join("\n").trim_matches('\n'));
     }
-    if let Some(stdout) = output.get("stdout").and_then(Value::as_str)
-        && !stdout.trim().is_empty()
-    {
-        return truncate_str(stdout.trim(), 200);
+    for key in ["diff", "content", "output"] {
+        if let Some(text) = output[key].as_str() {
+            return cut(text.trim_end());
+        }
     }
-    if let Some(stderr) = output.get("stderr").and_then(Value::as_str)
-        && !stderr.trim().is_empty()
-    {
-        return truncate_str(stderr.trim(), 200);
+    // Files of a folder, files that match, and lines that match.
+    let lists = ["entries", "paths", "matches"];
+    if let Some(items) = lists.iter().find_map(|key| output[key].as_array()) {
+        return cut(&items.iter().map(list_line).collect::<Vec<_>>().join("\n"));
     }
-    truncate_str(&output.to_string(), 200)
+    cut(serde_yaml::to_string(output).unwrap_or_default().trim_end())
 }
 
-fn truncate_str(s: &str, max_chars: usize) -> String {
-    let mut chars = s.chars();
-    let out: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{out}...")
-    } else {
-        out
+fn list_line(item: &Value) -> String {
+    let path = item.as_str().or(item["path"].as_str()).unwrap_or_default();
+    match (item["line_number"].as_u64(), item["line"].as_str()) {
+        (Some(number), Some(line)) => format!("{path}:{number}: {line}"),
+        _ if item["kind"] == "dir" => format!("{path}/"),
+        _ => path.to_string(),
+    }
+}
+
+fn cut(text: &str) -> String {
+    match text.char_indices().nth(TEXT_LIMIT) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_tool_answer_reads_as_text_and_never_as_json() {
+        for (output, text) in [
+            (
+                json!({ "exit_code": 0, "stdout": "a\n", "stderr": "" }),
+                "a",
+            ),
+            (
+                json!({ "exit_code": 1, "stdout": "", "stderr": "no\n" }),
+                "no",
+            ),
+            (json!({ "exit_code": 0, "stdout": "", "stderr": "" }), ""),
+            (
+                json!({ "error": { "code": "not_found", "message": "x: not found" } }),
+                "x: not found",
+            ),
+            (json!({ "diff": "-a\n+b\n", "replacements": 1 }), "-a\n+b"),
+            (
+                json!({ "entries": [{ "kind": "dir", "mode": 509, "path": "wiki" }, { "kind": "file", "path": "a.md" }] }),
+                "wiki/\na.md",
+            ),
+            (
+                json!({ "paths": ["a.md", "b.md"], "truncated": false }),
+                "a.md\nb.md",
+            ),
+            (
+                json!({ "matches": [{ "path": "a.md", "line_number": 3, "line": "hi" }] }),
+                "a.md:3: hi",
+            ),
+            (
+                json!({ "process_id": "p1", "pid": 7 }),
+                "pid: 7\nprocess_id: p1",
+            ),
+        ] {
+            assert_eq!(readable(&output), text, "{output}");
+        }
+    }
+
+    #[test]
+    fn long_texts_are_cut() {
+        let long = "é".repeat(TEXT_LIMIT + 1);
+        let input = cut_texts(&json!({ "edits": [{ "text": long }], "count": 2 }));
+        let text = input["edits"][0]["text"].as_str().unwrap();
+        assert_eq!(text.chars().count(), TEXT_LIMIT + 1);
+        assert!(text.ends_with('…'));
+        assert_eq!(input["count"], 2);
     }
 }

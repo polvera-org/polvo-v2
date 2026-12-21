@@ -63,3 +63,9 @@
 - The first-run link is `<address>/#code=<pairing code>`. The server prints it, and opens it in the browser when it opens one; the installer prints it too. The code stays after `#`, so the browser never sends it to the server or keeps it in a log. The page reads it, removes it from the address and history, and sends it to `POST /api/v1/auth/setup`. The code also stays in the file `pairing-code` of the data folder until a password is set.
 - `GET /api/v1/folders?path=` lists the folders in an absolute `path`, or in the home folder of the server without one, for the folder picker. It answers `{v, path, parent?, folders: [{name, path}]}`, sorted by name. Files and folders whose name starts with `.` are left out. A path that does not exist lists its nearest existing parent, and `path` says which folder was listed. A relative path is refused with `400 invalid_path`. It needs the login.
 - `POST /api/v1/credentials/providers/{id}/check` with `{model?}` sends one short request with the account and answers `204` when it works. An API account needs `model`; a Claude Code or Antigravity login passes without a request. It refuses with `400 provider_check_failed` and the provider's error, and `404 not_found` for an unknown id. With `--runtime scripted` it answers `204` without a request.
+
+## Tool calls
+
+- Every event has `created_at`, the time of the server.
+- `tool.started` has `{tool_call_id, name, input}`. `input` is what the agent asked for. A second event with the same id replaces it: some agents send the input in parts. `tool.finished` has `{tool_call_id, is_error, output}`. `output` is text to read, never JSON. Texts longer than 4,000 characters are cut. Both had a `summary` before.
+- A tool in a snapshot is `{tool_call_id, run_id, name, input, output?, is_error?, started_at, finished_at?}`. It has no `status` any more: a call without `finished_at` still runs, or its run stopped. Calls saved before this change have no `input` and no `output`.
