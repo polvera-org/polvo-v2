@@ -2,8 +2,6 @@
 .welcome {
   height: 100dvh;
   overflow: auto;
-  background: var(--bg);
-  color: var(--text);
   display: flex;
 }
 .welcome-column {
@@ -13,6 +11,12 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+.welcome-column > header {
+  text-align: center;
+}
+.welcome-column > header .brand-mark {
+  margin-bottom: 18px;
 }
 .welcome-column > header h1 {
   font-size: 30px;
@@ -56,7 +60,13 @@
   .welcome-column {
     padding: 28px 16px;
   }
-  .welcome-column > header h1 {
+  .welcome-column > header {
+  text-align: center;
+}
+.welcome-column > header .brand-mark {
+  margin-bottom: 18px;
+}
+.welcome-column > header h1 {
     font-size: 25px;
   }
 }
