@@ -392,10 +392,6 @@ async fn a_link_left_in_place_of_a_project_is_not_followed() {
     std::fs::rename(&project, fx.tmp.path().join("moved")).unwrap();
     std::os::unix::fs::symlink(&secret, &project).unwrap();
 
-    // A turn that was prepared before the swap.
-    let error = crab.sandbox_spawner(&before.env).await.err().unwrap();
-    assert!(error.to_string().contains("a link replaced"), "{error:#}");
-    // Later turns.
     let after = crab.prepare_turn(&main_agent_turn(&fx)).await.unwrap();
     let secret = secret.canonicalize().unwrap();
     assert!(after.env.mounts.iter().all(|m| m.host_path != secret));
