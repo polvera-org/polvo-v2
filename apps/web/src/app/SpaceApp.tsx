@@ -130,14 +130,7 @@ export function SpaceApp({
           <Button className="drawer-backdrop" aria-label="Close sidebar" onClick={() => setDrawer(null)} />
         )}
         {(!compact || left) && (
-          <div
-            ref={nav}
-            className="nav"
-            onKeyDown={(e) => {
-              // Escape in an open menu closes only that menu.
-              if (e.key === 'Escape' && !e.currentTarget.querySelector(':popover-open')) setDrawer(null)
-            }}
-          >
+          <div ref={nav} className="nav">
             <AppDock page={page} go={go} />
             {left && agents.length > 0 && (compact || page === 'Workspace') && (
               <>
@@ -165,7 +158,7 @@ export function SpaceApp({
             )}
           </div>
         )}
-        <div className="app-body">
+        <div className="app-body" inert={drawer === 'left'}>
           {(page !== 'Workspace' || !agents.length) && <SpaceBar {...bar} lead={compact && showLeft} />}
           {agents.length ? (
             <>

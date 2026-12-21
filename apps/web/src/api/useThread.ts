@@ -5,7 +5,7 @@ import {
   threadReducer,
   type ThreadState,
 } from './reducer'
-import { useThreadActions } from './useThreadActions'
+import { drafts, useThreadActions } from './useThreadActions'
 import { useThreadSync } from './useThreadSync'
 
 export interface UseThreadResult {
@@ -23,7 +23,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   const [state, dispatch] = useReducer(
     threadReducer,
     { spaceId: spaceId ?? '', threadId: threadId ?? '' },
-    ({ spaceId: s, threadId: t }) => createInitialThreadState(s, t),
+    ({ spaceId: s, threadId: t }) => ({ ...createInitialThreadState(s, t), draft: drafts.get(t) ?? '' }),
   )
   const [isSending, setIsSending] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)

@@ -24,9 +24,9 @@ export const leaf = (item: Item, fresh = false): Leaf => {
 }
 export const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
 export const leaves = (n: Tree): Leaf[] => ('item' in n ? [n] : [...leaves(n.a), ...leaves(n.b)])
-/** A tab's panes as a phone shows them: in reading order, two on a screen. */
-export const screens = (t: Tab): Leaf[][] =>
-  leaves(t.root).flatMap((_, i, all) => (i % 2 ? [] : [all.slice(i, i + 2)]))
+/** A tab's panes as a phone shows them: in reading order, `size` on a screen. */
+export const screens = (t: Tab, size: number): Leaf[][] =>
+  leaves(t.root).flatMap((_, i, all) => (i % size ? [] : [all.slice(i, i + size)]))
 export const focused = (t: Tab) => leaves(t.root).find((p) => p.id === t.focus)!
 export const current = (s: Layout) => s.tabs.find((t) => t.id === s.active)
 export const clamp = (v: number) => Math.min(0.85, Math.max(0.15, v))

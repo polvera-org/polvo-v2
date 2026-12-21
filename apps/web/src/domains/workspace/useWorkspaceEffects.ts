@@ -104,8 +104,12 @@ export function useWorkspaceTabScroll(
   strip: RefObject<HTMLDivElement | null>,
 ) {
   useLayoutEffect(() => {
-    strip.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const tab = strip.current?.querySelector('.pw-tab[data-active="true"]')
+    if (!tab) return
+    // Also when its name grows or the window narrows.
+    const observer = new ResizeObserver(() => tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+    observer.observe(strip.current!)
+    observer.observe(tab)
+    return () => observer.disconnect()
   }, [activeId, tabCount, folded, strip])
 }

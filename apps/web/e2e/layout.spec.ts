@@ -70,7 +70,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     ]) {
       await hide(hidden).click()
       await expect(hide(hidden)).toHaveCount(0)
-      await expect(hide(shown)).toBeVisible()
+      await expect(hide(shown)).toBeFocused()
       await page.reload()
       await expect(hide(shown)).toBeVisible()
       await expect(hide(hidden)).toHaveCount(0)
@@ -155,12 +155,57 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     await expect(screens.last()).toHaveAttribute('aria-selected', 'true')
     expect(await overflows(page)).toBe(false)
 
+    // Unsent text waits while its chat is on the other screen.
+    const message = page.getByRole('textbox', { name: 'Message Polvo' })
+    await message.fill('a kept draft')
+    await screens.first().click()
+    await expect(handles).toHaveCount(2)
+    await screens.last().click()
+    await expect(message).toHaveValue('a kept draft')
+    await message.fill('')
+
+    // A low window shows one pane at a time.
+    await page.setViewportSize({ width: 667, height: 375 })
+    await expect(screens).toHaveCount(3)
+    await expect(handles).toHaveCount(1)
+
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect(handles).toHaveCount(3)
     const after = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key)
     expect(after.tabs[0].root).toEqual(saved.tabs[0].root)
     expect(after.tabs.map((t: { group: string }) => t.group)).toEqual(['', 'Later'])
     expect(after.folded).toEqual(['Later'])
+  })
+
+  test('the active tab keeps its close button in view', async () => {
+    const active = page.locator('.pw-tab[data-active="true"]')
+    const reachable = () =>
+      active.getByRole('button', { name: /^Close / }).evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      })
+    for (let i = 0; i < 6; i++) {
+      await page.getByRole('button', { name: 'Actions for Polvo' }).click({ timeout: 3000 })
+      await page.getByRole('button', { name: 'Create new chat' }).click({ timeout: 3000 })
+    }
+    await expect.poll(reachable).toBe(true)
+    await page.getByRole('button', { name: 'Tab actions and groups' }).click()
+    await page.getByRole('menuitem', { name: 'Join with previous tab' }).click()
+    await expect(page.getByRole('button', { name: 'Tab actions and groups' })).toBeFocused()
+    await expect.poll(reachable).toBe(true)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(reachable).toBe(true)
+  })
+
+  test('Escape closes the drawer from anywhere, and focus stays inside it', async () => {
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.locator('aside.roster .side-scroll').click({ position: { x: 20, y: 500 } })
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => !!document.activeElement?.closest('.app-body'))).toBe(false)
+    }
+    await page.keyboard.press('Escape')
+    await expect(nav(page)).toHaveCount(0)
   })
 })
 

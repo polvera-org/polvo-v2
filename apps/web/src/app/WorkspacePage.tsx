@@ -36,13 +36,14 @@ export function WorkspacePage({
   open: (item: Item, split?: boolean, keep?: boolean) => void
   openDialog: (modal: Modal) => void
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
-  const { compact, right, setRight, drawer, grip } = rails
+  const { compact, perScreen, right, setRight, drawer, grip } = rails
   return (
     <div className="work-shell" hidden={hidden}>
       <div className="stage">
         <Workspace
           chats={chats}
           compact={compact}
+          perScreen={perScreen}
           search={() => openDialog('Find anything')}
           tips={() => openDialog('Workspace tips')}
           browseFiles={() => {

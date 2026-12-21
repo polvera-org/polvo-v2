@@ -3,6 +3,9 @@ import { cancelRun, generateRequestId, sendMessage } from './client'
 import { mapUnknownError } from './errors'
 import { getActiveRun, type ThreadAction, type ThreadState } from './reducer'
 
+/** Unsent text by thread, kept while its chat is not on screen. */
+export const drafts = new Map<string, string>()
+
 export function useThreadActions({
   spaceId,
   threadId,
@@ -25,8 +28,9 @@ export function useThreadActions({
   setIsCancelling: (v: boolean) => void
 }) {
   const setDraft = useCallback((draft: string) => {
+    if (threadId) drafts.set(threadId, draft)
     dispatch({ type: 'draft.changed', draft })
-  }, [dispatch])
+  }, [dispatch, threadId])
 
   const clearError = useCallback(() => {
     dispatch({ type: 'error.set', error: null })
@@ -44,7 +48,7 @@ export function useThreadActions({
 
       try {
         await sendMessage(spaceId, threadId, text, requestId)
-        if (textOverride === undefined) dispatch({ type: 'draft.changed', draft: '' })
+        if (textOverride === undefined) setDraft('')
         return true
       } catch (err) {
         dispatch({ type: 'error.set', error: mapUnknownError(err) })
@@ -53,7 +57,7 @@ export function useThreadActions({
         setIsSending(false)
       }
     },
-    [spaceId, threadId, isSending, dispatch, draftRef, stateRef, setIsSending],
+    [spaceId, threadId, isSending, dispatch, setDraft, draftRef, stateRef, setIsSending],
   )
 
   const cancel = useCallback(

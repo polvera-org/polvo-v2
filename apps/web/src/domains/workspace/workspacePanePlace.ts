@@ -27,7 +27,7 @@ export function createPanePlacer(
     stage.length = 0
     if (!active) return
     if (!compact) return place(active, active.root)
-    const screen = screens(active).find((panes) => panes.some((p) => p.id === active.focus))!
+    const screen = screens(active, ctx.perScreen).find((panes) => panes.some((p) => p.id === active.focus))!
     screen.forEach((n, i) => place(active, n, 0, (i * 100) / screen.length, 100, 100 / screen.length))
   }
 

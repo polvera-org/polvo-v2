@@ -59,10 +59,11 @@ describe('workspace layout', () => {
   const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map((name) => leaf(chat(`thread_${name}`)))
 
   it('shows the panes of a tab two by two on a phone, in reading order', () => {
-    expect(screens(tabOf(a))).toEqual([[a]])
-    expect(screens(tabOf(a, b))).toEqual([[a, b]])
-    expect(screens(tabOf(a, b, c))).toEqual([[a, b], [c]])
-    expect(screens(tabOf(a, b, c, d, e))).toEqual([[a, b], [c, d], [e]])
+    expect(screens(tabOf(a), 2)).toEqual([[a]])
+    expect(screens(tabOf(a, b), 2)).toEqual([[a, b]])
+    expect(screens(tabOf(a, b, c), 2)).toEqual([[a, b], [c]])
+    expect(screens(tabOf(a, b, c, d, e), 2)).toEqual([[a, b], [c, d], [e]])
+    expect(screens(tabOf(a, b), 1)).toEqual([[a], [b]])
   })
 
   it('focuses the pane that takes the place of a closed one', () => {

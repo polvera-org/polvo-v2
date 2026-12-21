@@ -14,6 +14,8 @@ export type WorkspaceRequest = { item: Item; mode: Mode; seq: number }
 export type WorkspaceProps = {
   chats: Chat[]
   compact: boolean
+  /** How many panes a phone stacks on one screen. */
+  perScreen: number
   agents: Agent[]
   docs: Doc[]
   request: WorkspaceRequest | null
@@ -81,8 +83,8 @@ export function Workspace(props: WorkspaceProps) {
       {props.compact && w.active && (
         <WorkspaceScreens
           tab={w.active}
+          perScreen={props.perScreen}
           label={w.label}
-          icon={w.icon}
           show={(tab) => w.set((s) => select(s, tab))}
         />
       )}
