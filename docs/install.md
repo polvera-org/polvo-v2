@@ -37,7 +37,7 @@ That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and ope
 
 ## Password
 
-The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Behind the proxy the wait is counted for each client address, so someone guessing slows only themselves. Without a public address every client shares one wait. The first-run setup does not wait.
+The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.
 
 To open Polvo like an app, install it from the browser: the install button in the address bar in Chrome or Edge, "Add to Dock" or "Add to Home Screen" in the share menu in Safari. It still needs the server. It works on localhost and over HTTPS.
 
@@ -132,7 +132,7 @@ Version 0.1.0 wrote some of its files as root. After an update from it, run `cho
 
 **Back up** `~/.local/share/polvo` and the folders of your spaces and projects. The data directory holds the database, the encrypted secrets and their key. Stop Polvo first, with `systemctl --user stop polvo`, so the copy of the database is whole.
 
-**Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7.
+**Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7. **Sign-in keeps waiting:** `polvo reset-sign-in-wait`, then sign in at once.
 
 ## Uninstall
 

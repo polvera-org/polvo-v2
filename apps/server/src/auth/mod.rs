@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +20,8 @@ pub const SESSION_DAYS: i64 = 30;
 pub const MIN_PASSWORD_CHARS: usize = 8;
 const PASSWORD_FILE: &str = "password-hash";
 const PAIRING_FILE: &str = "pairing-code";
+/// Tells a running Polvo to forget the wrong tries. The next try deletes it.
+const RESET_WAIT_FILE: &str = "reset-sign-in-wait";
 const FIRST_WAIT: Duration = Duration::from_millis(250);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
@@ -33,10 +34,19 @@ pub enum Attempt {
     TooSoon(Duration),
 }
 
-/// Wrong tries in a row from one client.
+/// Wrong tries in a row, from anyone.
 struct Failures {
     count: u32,
     retry_at: Instant,
+}
+
+impl Failures {
+    fn none() -> Self {
+        Self {
+            count: 0,
+            retry_at: Instant::now(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -47,8 +57,8 @@ pub struct AuthService {
     port: u16,
     dev_mode: bool,
     public_url: Option<Url>,
-    /// By client, so one client that guesses cannot keep the owner out.
-    failures: Arc<Mutex<HashMap<String, Failures>>>,
+    /// One count for everyone, so a guesser with many addresses gains nothing.
+    failures: Arc<Mutex<Failures>>,
 }
 
 impl AuthService {
@@ -68,7 +78,7 @@ impl AuthService {
             port,
             dev_mode,
             public_url: None,
-            failures: Arc::new(Mutex::new(HashMap::new())),
+            failures: Arc::new(Mutex::new(Failures::none())),
         };
         let pairing_file = data_dir.join(PAIRING_FILE);
         if service.password_set() {
@@ -132,46 +142,31 @@ impl AuthService {
         Ok(())
     }
 
-    /// Runs `check` unless wrong tries from this client came too fast. `check` returns `false`
-    /// for a wrong secret. Tries run one at a time, so parallel requests wait for each other.
+    /// Runs `check` unless wrong tries came too fast, from anyone. `check` returns `false` for a
+    /// wrong secret. Tries run one at a time, so parallel requests wait for each other.
     pub async fn attempt(
         &self,
-        headers: &HeaderMap,
         check: impl FnOnce() -> Result<bool> + Send + 'static,
     ) -> Result<Attempt> {
-        let client = self.client(headers);
-        let mut all = self.failures.lock().await;
+        let mut failures = self.failures.lock().await;
+        let reset = fs::remove_file(self.data_dir.join(RESET_WAIT_FILE)).is_ok();
+        if reset || failures.retry_at.elapsed() >= LONGEST_WAIT {
+            *failures = Failures::none();
+        }
         let now = Instant::now();
-        all.retain(|_, f| now < f.retry_at + LONGEST_WAIT);
-        if let Some(f) = all.get(&client)
-            && now < f.retry_at
-        {
-            return Ok(Attempt::TooSoon(f.retry_at - now));
+        if now < failures.retry_at {
+            return Ok(Attempt::TooSoon(failures.retry_at - now));
         }
         let accepted = tokio::task::spawn_blocking(check)
             .await
             .context("password check stopped")??;
         if accepted {
-            all.remove(&client);
+            *failures = Failures::none();
             return Ok(Attempt::Accepted);
         }
-        let f = all.entry(client).or_insert(Failures {
-            count: 0,
-            retry_at: now,
-        });
-        f.count += 1;
-        f.retry_at = Instant::now() + wait_after(f.count);
+        failures.count += 1;
+        failures.retry_at = Instant::now() + wait_after(failures.count);
         Ok(Attempt::Wrong)
-    }
-
-    /// Who is trying. Behind the proxy of the public address, the proxy names the client as the
-    /// last entry of X-Forwarded-For. Polvo listens only on loopback, so nobody else can set it.
-    fn client(&self, headers: &HeaderMap) -> String {
-        let forwarded = self.public_url.as_ref().and_then(|_| {
-            let value = headers.get("x-forwarded-for")?.to_str().ok()?;
-            Some(value.rsplit(',').next()?.trim().to_string())
-        });
-        forwarded.unwrap_or_else(|| "local".into())
     }
 
     pub fn is_allowed_host(&self, headers: &HeaderMap) -> bool {
@@ -269,6 +264,11 @@ pub fn reset_password(data_dir: &Path) -> Result<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err).context("failed to delete the password file"),
     }
+}
+
+/// Ends the wait after wrong passwords, also in a Polvo that is running.
+pub fn reset_sign_in_wait(data_dir: &Path) -> Result<()> {
+    fs::write(data_dir.join(RESET_WAIT_FILE), "").context("failed to write to the data directory")
 }
 
 /// Checks the value of `--public-url`: http or https, with a host and nothing after it.

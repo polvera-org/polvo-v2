@@ -426,43 +426,46 @@ async fn without_a_public_address_only_loopback_is_accepted() {
 }
 
 #[tokio::test]
-async fn behind_the_proxy_wrong_passwords_slow_only_the_client_that_sent_them() {
+async fn wrong_passwords_from_any_address_share_one_wait_and_a_command_ends_it() {
     let tmp = TempDir::new().unwrap();
     let public = "https://polvo.example.com";
     let app = start(tmp.path(), Some(public));
-    let body = json!({ "code": pairing_code(tmp.path()), "password": PASSWORD });
-    let (status, _, _) = Call::post("/api/v1/auth/setup", body)
-        .at("polvo.example.com", Some(public))
-        .send(&app)
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    set_up(&app, tmp.path()).await;
 
     let try_from = |client: &'static str, password: &'static str| {
         Call::post("/api/v1/auth/sign-in", json!({ "password": password }))
             .at("polvo.example.com", Some(public))
             .from(client)
     };
-    // A forged first entry does not change who the proxy says is asking.
-    let attacker = "10.0.0.1, 203.0.113.9";
     assert_eq!(
-        try_from(attacker, "wrong").send(&app).await.0,
+        try_from("203.0.113.9", "wrong").send(&app).await.0,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        try_from("10.0.0.1, 203.0.113.9", PASSWORD)
-            .send(&app)
-            .await
-            .0,
+        try_from("198.51.100.7", PASSWORD).send(&app).await.0,
         StatusCode::TOO_MANY_REQUESTS
     );
+
+    let reset = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_polvo"))
+            .arg("reset-sign-in-wait")
+            .arg("--data-dir")
+            .arg(tmp.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    reset();
     assert_eq!(
-        try_from("10.0.0.2, 203.0.113.9", PASSWORD)
-            .send(&app)
-            .await
-            .0,
+        try_from("198.51.100.7", "wrong").send(&app).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // One reset ends one wait.
+    assert_eq!(
+        try_from("198.51.100.7", PASSWORD).send(&app).await.0,
         StatusCode::TOO_MANY_REQUESTS
     );
-    // The owner, at another address, signs in at once.
+    reset();
     assert_eq!(
         try_from("198.51.100.7", PASSWORD).send(&app).await.0,
         StatusCode::NO_CONTENT
