@@ -70,10 +70,12 @@ impl TurnEnvironment {
         env.mount(tools, GUEST_TOOLS, MountMode::ReadOnly);
         env.set("HOME", GUEST_HOME);
         env.set("NPM_CONFIG_PREFIX", format!("{GUEST_HOME}/.local"));
+        // Cargo's own Git client does not use the login of the turn for private dependencies.
+        env.set("CARGO_NET_GIT_FETCH_WITH_CLI", "true");
         env.set(
             "PATH",
             format!(
-                "{GUEST_HOME}/.local/bin:{GUEST_TOOLS}/{}:{IMAGE_PATH}",
+                "{GUEST_HOME}/.local/bin:{GUEST_HOME}/.cargo/bin:{GUEST_TOOLS}/{}:{IMAGE_PATH}",
                 gh_dir()
             ),
         );
@@ -187,6 +189,7 @@ pub fn is_reserved_variable(name: &str) -> bool {
         "HOME"
             | "PATH"
             | "NPM_CONFIG_PREFIX"
+            | "CARGO_NET_GIT_FETCH_WITH_CLI"
             | "GH_TOKEN"
             | "GH_ENTERPRISE_TOKEN"
             | "GH_HOST"

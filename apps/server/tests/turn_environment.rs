@@ -352,7 +352,8 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     assert_eq!(memory, (4096_u64 * 1024 * 1024).to_string());
     bash(
         &sandbox,
-        "npm install -g semver@7.7.2 && echo kept > ~/note",
+        "npm install -g semver@7.7.2 && echo kept > ~/note && mkdir -p ~/.cargo/bin \
+         && printf '#!/bin/sh\necho cargo' > ~/.cargo/bin/cargo && chmod +x ~/.cargo/bin/cargo",
     )
     .await;
     sandbox.destroy().await.unwrap();
@@ -362,8 +363,8 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     let turn = crab.prepare_turn(&request(&fx, "two")).await.unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;
     assert_eq!(
-        bash(&sandbox, "cat ~/note && semver 1.2.3").await,
-        "kept\n1.2.3"
+        bash(&sandbox, "cat ~/note && semver 1.2.3 && cargo").await,
+        "kept\n1.2.3\ncargo"
     );
     bash(&sandbox, "test ! -e /tmp/x && gh --version").await;
     let offline = sandbox

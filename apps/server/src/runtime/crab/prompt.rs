@@ -51,6 +51,8 @@ pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
 Your tools run in a Linux container with Node, Python, Git and gh. You are not root.\n\
 - These folders stay between turns: {}. Your home, /home/sandcrab, is shared with the other agents of this space. \
 `npm install -g` installs there.\n\
+- If a tool is missing, install it in your home once, and every later turn has it. ~/.local/bin and ~/.cargo/bin are on \
+PATH, so rustup's usual installer works. Look there before you install. `apt` does not work.\n\
 - Everything else is gone after your turn, such as /tmp and running programs.\n",
         kept.join(", ")
     ));
