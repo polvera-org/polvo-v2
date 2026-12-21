@@ -28,6 +28,8 @@ export type PaneLayoutHost = {
   tabName: (t: Tab) => string
   icon: (i: Item) => ReactNode
   label: (i: Item) => string
+  agents: import('../../shared/model').Agent[]
+  browseFiles: () => void
   renderItem: (
     item: Item,
     key: string,

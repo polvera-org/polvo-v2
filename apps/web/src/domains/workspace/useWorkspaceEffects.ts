@@ -37,12 +37,13 @@ export function useWorkspacePersistence(
     } else if (last.current !== focus.id) {
       last.current = focus.id
       onFocus(focus.item)
-      setRecent((prev) =>
-        [
-          { kind: focus.item.kind, id: focus.item.id },
-          ...prev.filter((i) => !sameItem(i, focus.item)),
-        ].slice(0, 5),
-      )
+      if (focus.item.kind !== 'pick')
+        setRecent((prev) =>
+          [
+            { kind: focus.item.kind, id: focus.item.id },
+            ...prev.filter((i) => !sameItem(i, focus.item)),
+          ].slice(0, 5),
+        )
     }
   }, [state, focus, onFocus, storage, setRecent, last])
 }

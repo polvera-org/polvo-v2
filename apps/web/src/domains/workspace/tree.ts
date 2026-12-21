@@ -18,6 +18,8 @@ export const external = 'application/x-polvo-item',
 export const uid = () => crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
 /** Marks a chat whose thread the server has not created yet. */
 export const unsavedThread = 'new-'
+/** What a new split shows until the user picks an agent or a file for it. */
+export const pick: Item = { kind: 'pick', id: '' }
 export const leaf = (item: Item, fresh = false): Leaf => {
   const id = uid()
   return { id, item: fresh && item.kind === 'chat' ? { ...item, thread: unsavedThread + id } : item }
@@ -37,15 +39,21 @@ export function replace(n: Tree, id: string, value: Tree | null): Tree | null {
     b = replace(n.b, id, value)
   return a && b ? { ...n, a, b } : a || b
 }
-/** Points a pane at the thread the server created for its new chat. */
-export function setThread(s: Layout, paneId: string, thread: string): Layout {
+/** Shows another item in a pane. */
+export function fill(s: Layout, paneId: string, item: Item): Layout {
   return {
     ...s,
-    tabs: s.tabs.map((t) => {
-      const pane = leaves(t.root).find((p) => p.id === paneId)
-      return pane ? { ...t, root: replace(t.root, paneId, { ...pane, item: { ...pane.item, thread } })! } : t
-    }),
+    tabs: s.tabs.map((t) =>
+      leaves(t.root).some((p) => p.id === paneId)
+        ? { ...t, root: replace(t.root, paneId, { id: paneId, item })! }
+        : t,
+    ),
   }
+}
+/** Points a pane at the thread the server created for its new chat. */
+export function setThread(s: Layout, paneId: string, thread: string): Layout {
+  const pane = s.tabs.flatMap((t) => leaves(t.root)).find((p) => p.id === paneId)
+  return pane ? fill(s, paneId, { ...pane.item, thread }) : s
 }
 export function select(s: Layout, tab: Tab): Layout {
   return {
@@ -108,6 +116,8 @@ export function join(s: Layout, tab: Tab): Layout {
 }
 export function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)
+  const target = active && focused(active)
+  if (target?.item.kind === 'pick' && mode !== 'new') return fill(s, target.id, item)
   if (mode === 'open' || mode === 'beside') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue

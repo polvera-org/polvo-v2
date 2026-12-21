@@ -240,7 +240,7 @@ test.describe.serial('Live scripted backend integration', () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Workspace' }).click()
   })
 
-  test('starts a new chat from the agent menu and from a split, and keeps it after a reload', async () => {
+  test('starts a new chat from the agent menu, opens the main one beside it, and keeps both after a reload', async () => {
     const chats = page.getByRole('list', { name: 'Polvo chats' }).getByRole('listitem')
     const before = await chats.count()
     await page.getByRole('button', { name: 'Actions for Polvo' }).click()
@@ -254,13 +254,19 @@ test.describe.serial('Live scripted backend integration', () => {
 
     await page.getByRole('button', { name: 'Tab actions and groups' }).click()
     await page.getByRole('menuitem', { name: 'Split right' }).click()
-    await expect(chats).toHaveCount(before + 2)
+    // A split asks who to open beside, and starts no conversation by itself.
+    const team = page.getByRole('region', { name: 'Your team' })
+    await expect(team).toBeVisible()
+    await expect(chats).toHaveCount(before + 1)
+    await team.getByRole('button', { name: 'Open chat with Polvo' }).click()
+    await expect(team).toHaveCount(0)
     await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
+    await expect(chats).toHaveCount(before + 1)
 
     await page.reload()
     await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toHaveCount(2)
     await expect(chatPane.getByText('Acknowledged: Hello from a new chat.')).toBeVisible()
-    await expect(chats).toHaveCount(before + 2)
+    await expect(chats).toHaveCount(before + 1)
 
     const openStreams = await page.evaluate(
       () =>

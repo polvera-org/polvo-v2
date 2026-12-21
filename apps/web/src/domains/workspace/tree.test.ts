@@ -7,6 +7,7 @@ import {
   leaf,
   leaves,
   open,
+  pick,
   remove,
   screens,
   setThread,
@@ -33,6 +34,19 @@ describe('workspace layout', () => {
     const one = remove(both, both.tabs[0], left)
     expect(one.tabs[0].root).toEqual(right)
     expect(remove(one, one.tabs[0], right)).toEqual(empty)
+  })
+
+  it('fills a new split with what the user picks, in that pane', () => {
+    const left = leaf(chat('main'))
+    const tab = tabFor(left)
+    const both = split({ ...empty, tabs: [tab], active: tab.id }, tab, left, leaf(pick), 'right')
+    const filled = open(both, chat('main'), 'open')
+    expect(filled.tabs).toHaveLength(1)
+    const [first, second] = leaves(filled.tabs[0].root)
+    expect(first).toEqual(left)
+    expect(second.item).toEqual(chat('main'))
+    expect(focused(filled.tabs[0])).toBe(second)
+    expect(open(both, file('wiki/index.md'), 'new').tabs).toHaveLength(2)
   })
 
   it('opens each item in its own tab, and goes to the tab of one that is open', () => {
