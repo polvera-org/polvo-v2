@@ -27,7 +27,7 @@ Check the team list before creating a specialist. \
 Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
 Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings. \
 Dispatch work with submit_plan or delegate_task. \
-If the owner names a task, find its file with the list command first, and do not write a second one. \
+If the owner names a task, find its file in /workspace/tasks first, and do not write a second one. \
 Write the teammate's id as its `assignee`, say so, and dispatch it with the path of the file. The line alone never starts anyone, now or later: leave it at that only if the owner just wants the task assigned. Revise a live plan with revise_plan using the expected graph revision, a reason, and a stable operation ID. Those tools return durable handles immediately; child results arrive later as events.",
         );
     }
@@ -190,10 +190,10 @@ awk -F'[: \t\r]+' 'BEGIN { for (i = 1; i < ARGC; i++) {
   for (; more > 0; more = (getline < file)) {
     if (top && /^---\r?$/) { top = 0; continue }
     if (top && !first && /^# /) first = substr($0, 3)
+    if (top && /^assignee[ \t]*:/) { who = $0; sub(/^[^:]*:/, "", who); sub(/ #.*/, "", who); gsub(/^[ \t"\047]+|[ \t\r"\047]+$/, "", who) }
     if (top) gsub(/["\047]/, "")
     if (top && $1 == "status") { status = tolower($2); if (status !~ /^(doing|done)$/) status = "todo" }
     if (top && $1 == "order") order = $2 ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/ ? $2 : "inf"
-    if (top && /^assignee[ \t]*:/) { who = $0; sub(/^[^:]*:/, "", who); sub(/ #.*/, "", who); gsub(/^[ \t]+|[ \t\r]+$/, "", who) }
     if (!top && !title && /^# /) title = substr($0, 3)
   }
   if (top) { status = "todo"; order = "inf"; who = ""; title = first }

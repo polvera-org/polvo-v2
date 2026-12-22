@@ -149,6 +149,8 @@ fn the_assignee_is_read_as_it_is_written() {
         ("assignee : 'owner' # me\r", "owner"),
         ("assignee: \"Ana Maria\"", "Ana Maria"),
         ("assignee: ada\nassignee: nova", "nova"),
+        ("assignee: O'Brien", "O'Brien"),
+        ("assignee: \"O'Brien\" # them", "O'Brien"),
     ] {
         assert_eq!(who(line).as_deref(), Some(name), "{line}");
     }
@@ -156,6 +158,7 @@ fn the_assignee_is_read_as_it_is_written() {
         "status: todo",
         "assignee:",
         "assignee: # ada",
+        "assignee: ''",
         "assignees: ada",
     ] {
         assert_eq!(who(nobody), None, "{nobody}");
@@ -250,6 +253,10 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
             "nobody",
             "---\nassignee: # ada\norder: 9\n---\n# Nobody\n\nassignee: ada\n",
         ),
+        (
+            "quote",
+            "---\nassignee: 'O'Brien' # them\norder: 9\n---\n# Quote\n",
+        ),
         ("not-closed-too", "---\nassignee: ada\n# Not closed\n"),
         ("finished", "---\nstatus: done\norder: 0\n---\n# Finished\n"),
         ("Two Words", "---\nstatus: todo\norder: 8\n---\n# Two\n"),
@@ -293,7 +300,7 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         })
         .collect();
     assert_eq!(listed, page);
-    assert_eq!(listed.lines().count(), 29);
+    assert_eq!(listed.lines().count(), 30);
     assert!(listed.starts_with("doing\t1\t"), "{listed}");
 }
 

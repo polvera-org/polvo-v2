@@ -39,15 +39,15 @@ pub fn read_task(text: &str) -> Task {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
-        let value = value.replace(['"', '\''], "");
         if key.trim_end() == "assignee" {
             // All of it, because the page shows a name that it does not know as it is written.
-            let name = value.split(" #").next().unwrap_or_default().trim();
+            let name = value.split(" #").next().unwrap_or_default();
+            let name = name.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
             task.assignee = (!name.is_empty()).then(|| name.to_string());
             continue;
         }
         let value = value.split_whitespace().next().unwrap_or_default();
-        let value = value.to_lowercase();
+        let value = value.replace(['"', '\''], "").to_lowercase();
         match key.trim_end() {
             "status" if !value.is_empty() => {
                 let known = TaskStatus::try_from(value.as_str());
