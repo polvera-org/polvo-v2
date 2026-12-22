@@ -233,9 +233,10 @@ export function SpaceApp({
                 <Overview
                   agents={agents}
                   usage={space.usage}
+                  failed={space.usageFailed}
                   open={open}
                   space={name}
-                  fee={accounts.filter((a) => a.billingSpace === current).reduce((sum, a) => sum + a.fee, 0)}
+                  accounts={accounts.filter((account) => account.billingSpace === current)}
                 />
               )}
               {page === 'Tasks' && (

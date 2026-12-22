@@ -3,21 +3,24 @@ use chrono::{Datelike, Local, TimeZone, Utc};
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, AgentId, OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse, UsageRecord,
+    API_VERSION, AgentId, OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse,
+    is_subscription,
 };
 
 pub fn load_space_usage_summary(
     conn: &Connection,
     space_id: &SpaceId,
 ) -> Result<SpaceUsageSummaryResponse> {
-    let records = load_recent_records(conn, space_id)?;
-    let totals = load_token_totals(conn, space_id)?;
-    let (month_start, month_end, timezone) = local_month_bounds();
-    let month_cost = month_reported_cost(conn, space_id, &month_start, &month_end)?;
-    let monthly_subscription_cents: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(monthly_fee_cents), 0) FROM provider_accounts WHERE billing_space_id = ?1",
-        params![space_id],
-        |r| r.get(0),
+    let month_start = local_month_start();
+    // The stored input holds the cache tokens too.
+    let (new_input, cache, output, cost): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT COALESCE(SUM(input_tokens - cache_read_tokens - cache_write_tokens), 0),
+                COALESCE(SUM(cache_read_tokens + cache_write_tokens), 0),
+                COALESCE(SUM(output_tokens), 0),
+                COALESCE(SUM(cost_nanousd), 0)
+         FROM usage_records WHERE space_id = ?1 AND created_at >= ?2",
+        params![space_id, month_start],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     let active_runs: i64 = conn.query_row(
         "SELECT COUNT(*) FROM runs WHERE space_id = ?1 AND status IN ('queued', 'running', 'starting')",
@@ -29,122 +32,45 @@ pub fn load_space_usage_summary(
     Ok(SpaceUsageSummaryResponse {
         v: API_VERSION,
         space_id: space_id.clone(),
-        total_input_tokens: totals.0,
-        total_output_tokens: totals.1,
-        total_cache_read_tokens: totals.2,
-        total_cache_write_tokens: totals.3,
-        total_reported_cost_nanousd: totals.4,
-        monthly_subscription_cents,
-        month_reported_cost_nanousd: month_cost,
-        cost_partial: totals.5,
-        active_runs: active_runs as usize,
-        as_of: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        timezone,
+        month_new_input_tokens: new_input as u64,
+        month_cache_tokens: cache as u64,
+        month_output_tokens: output as u64,
+        month_reported_cost_nanousd: cost,
+        providers_without_cost: load_providers_without_cost(conn, space_id, &month_start)?,
         month_start,
-        month_end,
+        active_runs: active_runs as usize,
         active_agents,
         waiting_agents,
-        records,
     })
 }
 
-fn load_recent_records(conn: &Connection, space_id: &SpaceId) -> Result<Vec<UsageRecord>> {
-    let mut stmt = conn.prepare(
-        "SELECT dedupe_key, space_id, agent_id, thread_id, run_id, provider, account_alias, served_model,
-                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nanousd, cost_provenance, created_at
-         FROM usage_records WHERE space_id = ?1 ORDER BY created_at DESC LIMIT 200",
-    )?;
-    let rows = stmt.query_map(params![space_id], |row| {
-        Ok(UsageRecord {
-            dedupe_key: row.get(0)?,
-            space_id: row.get(1)?,
-            agent_id: row.get(2)?,
-            thread_id: row.get(3)?,
-            run_id: row.get(4)?,
-            provider: row.get(5)?,
-            account_alias: row.get(6)?,
-            served_model: row.get(7)?,
-            input_tokens: row.get::<_, i64>(8)? as u64,
-            output_tokens: row.get::<_, i64>(9)? as u64,
-            cache_read_tokens: row.get::<_, i64>(10)? as u64,
-            cache_write_tokens: row.get::<_, i64>(11)? as u64,
-            cost_nanousd: row.get(12)?,
-            cost_provenance: row.get(13)?,
-            created_at: row.get(14)?,
-        })
-    })?;
-    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
-}
-
-fn load_token_totals(
-    conn: &Connection,
-    space_id: &SpaceId,
-) -> Result<(u64, u64, u64, u64, i64, bool)> {
-    let (input, output, cache_read, cache_write, cost, unknown): (i64, i64, i64, i64, i64, i64) =
-        conn.query_row(
-            "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
-                    COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_write_tokens), 0),
-                    COALESCE(SUM(CASE WHEN cost_provenance = 'reported' THEN COALESCE(cost_nanousd, 0) ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN cost_provenance != 'reported' OR cost_nanousd IS NULL THEN 1 ELSE 0 END), 0)
-             FROM usage_records WHERE space_id = ?1",
-            params![space_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
-        )?;
-    Ok((
-        input as u64,
-        output as u64,
-        cache_read as u64,
-        cache_write as u64,
-        cost,
-        unknown > 0,
-    ))
-}
-
-fn month_reported_cost(
+/// The pay-per-use providers that answered since `month_start` without saying what it cost.
+fn load_providers_without_cost(
     conn: &Connection,
     space_id: &SpaceId,
     month_start: &str,
-    month_end: &str,
-) -> Result<i64> {
-    Ok(conn.query_row(
-        "SELECT COALESCE(SUM(CASE WHEN cost_provenance = 'reported' THEN COALESCE(cost_nanousd, 0) ELSE 0 END), 0)
-         FROM usage_records WHERE space_id = ?1 AND created_at >= ?2 AND created_at < ?3",
-        params![space_id, month_start, month_end],
-        |r| r.get(0),
-    )?)
+) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT provider FROM usage_records
+         WHERE space_id = ?1 AND created_at >= ?2 AND cost_nanousd IS NULL ORDER BY provider",
+    )?;
+    let mut providers = stmt
+        .query_map(params![space_id, month_start], |row| row.get(0))?
+        .collect::<std::result::Result<Vec<String>, _>>()?;
+    providers.retain(|provider| !is_subscription(provider));
+    Ok(providers)
 }
 
-fn local_month_bounds() -> (String, String, String) {
+/// The start of this month where the server runs, in UTC.
+fn local_month_start() -> String {
     let now = Local::now();
-    let start_naive = now
-        .date_naive()
-        .with_day(1)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap();
     let start = Local
-        .from_local_datetime(&start_naive)
-        .single()
+        .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+        .earliest()
         .unwrap_or(now);
-    let next = if start.month() == 12 {
-        Local
-            .with_ymd_and_hms(start.year() + 1, 1, 1, 0, 0, 0)
-            .single()
-            .unwrap_or(start)
-    } else {
-        Local
-            .with_ymd_and_hms(start.year(), start.month() + 1, 1, 0, 0, 0)
-            .single()
-            .unwrap_or(start)
-    };
-    (
-        start
-            .with_timezone(&Utc)
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        next.with_timezone(&Utc)
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        now.offset().to_string(),
-    )
+    start
+        .with_timezone(&Utc)
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// The runs that have not ended, oldest first.

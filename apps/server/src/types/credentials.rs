@@ -26,6 +26,14 @@ pub fn default_models(provider: &str) -> &'static [&'static str] {
     }
 }
 
+/// True when a monthly fee pays for the provider's turns, so a turn has no cost of its own.
+pub fn is_subscription(provider: &str) -> bool {
+    matches!(
+        provider,
+        "claude" | "antigravity" | "chatgpt_siwc" | "opencode_go"
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProviderAccountInfo {
     pub id: String,
@@ -195,30 +203,15 @@ pub struct OverviewAgentActivity {
 pub struct SpaceUsageSummaryResponse {
     pub v: u32,
     pub space_id: SpaceId,
-    pub total_input_tokens: u64,
-    pub total_output_tokens: u64,
-    #[serde(default)]
-    pub total_cache_read_tokens: u64,
-    #[serde(default)]
-    pub total_cache_write_tokens: u64,
-    pub total_reported_cost_nanousd: i64,
-    pub monthly_subscription_cents: i64,
-    #[serde(default)]
-    pub month_reported_cost_nanousd: i64,
-    #[serde(default)]
-    pub cost_partial: bool,
-    pub active_runs: usize,
-    #[serde(default)]
-    pub as_of: String,
-    #[serde(default)]
-    pub timezone: String,
-    #[serde(default)]
     pub month_start: String,
-    #[serde(default)]
-    pub month_end: String,
-    #[serde(default)]
+    /// Input that did not come from the cache or go into it. The three token counts add up.
+    pub month_new_input_tokens: u64,
+    pub month_cache_tokens: u64,
+    pub month_output_tokens: u64,
+    pub month_reported_cost_nanousd: i64,
+    /// Pay-per-use providers with a response this month that came without a cost.
+    pub providers_without_cost: Vec<String>,
+    pub active_runs: usize,
     pub active_agents: Vec<OverviewAgentActivity>,
-    #[serde(default)]
     pub waiting_agents: Vec<OverviewAgentActivity>,
-    pub records: Vec<UsageRecord>,
 }

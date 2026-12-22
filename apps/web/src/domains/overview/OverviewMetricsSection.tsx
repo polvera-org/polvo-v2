@@ -1,54 +1,49 @@
 import { LightningIcon, CoinsIcon } from '@phosphor-icons/react'
+import type { SpaceUsageSummaryResponse } from '../../api'
 import type { Agent } from '../../shared/model'
 import { Avatar } from '../../shared/Avatar'
+import type { Account } from '../credentials/Models'
+import { PROVIDER_NAMES } from '../credentials/modelAccounts'
+import { usd } from './usd'
+
+const listOf = new Intl.ListFormat('en')
 
 export function OverviewMetricsSection({
   agents,
-  active,
-  waiting,
-  liveUsage,
-  inputTokens,
-  outputTokens,
-  cacheTokens,
-  tokens,
-  charges,
-  effectiveFee,
-  costPartial,
+  accounts,
+  usage,
 }: {
   agents: Agent[]
-  active: Agent[]
-  waiting: number
-  liveUsage: import('../../api').SpaceUsageSummaryResponse | null
-  inputTokens: number
-  outputTokens: number
-  cacheTokens: number
-  tokens: number
-  charges: number
-  effectiveFee: number
-  costPartial: boolean
+  accounts: Account[]
+  usage: SpaceUsageSummaryResponse
 }) {
+  const active = agents.filter((agent) => agent.status === 'working')
+  const waiting = agents.filter((agent) => agent.status === 'attention')
+  const { month_new_input_tokens: input, month_cache_tokens: cache, month_output_tokens: output } = usage
+  const charges = usage.month_reported_cost_nanousd / 1_000_000_000
+  const fees = accounts.reduce((sum, account) => sum + account.fee, 0)
+  const withoutCost = usage.providers_without_cost.map((id) => PROVIDER_NAMES[id] ?? id)
   return (
     <section className="overview-metrics" aria-label="Usage summary">
-      <article className="overview-card token-card">
+      <article className="overview-card">
         <div className="overview-card-top">
           <span>Total tokens</span>
           <span className="overview-icon">
             <LightningIcon size={17} weight="duotone" />
           </span>
         </div>
-        <strong>{tokens.toLocaleString()}</strong>
-        <div className="overview-breakdown">
+        <strong>{(input + cache + output).toLocaleString()}</strong>
+        <div className="overview-parts">
           <span>
-            Input <b>{inputTokens.toLocaleString()}</b>
+            New input <b>{input.toLocaleString()}</b>
           </span>
           <span>
-            Output <b>{outputTokens.toLocaleString()}</b>
+            Cache <b>{cache.toLocaleString()}</b>
           </span>
           <span>
-            Cache <b>{liveUsage ? cacheTokens.toLocaleString() : '—'}</b>
+            Output <b>{output.toLocaleString()}</b>
           </span>
         </div>
-        <div className="overview-card-note">All-time recorded usage</div>
       </article>
       <article className="overview-card">
         <div className="overview-card-top">
@@ -57,22 +52,22 @@ export function OverviewMetricsSection({
             <CoinsIcon size={17} weight="duotone" />
           </span>
         </div>
-        <strong>${(effectiveFee + charges).toFixed(2)}</strong>
-        <div className="overview-spend">
+        <strong>{usd(fees + charges)}</strong>
+        <div className="overview-parts">
           <span>
             <i className="spend-dot api-dot" />
-            API charges <b>${charges.toFixed(2)}</b>
+            API charges <b>{usd(charges)}</b>
           </span>
           <span>
             <i className="spend-dot fee-dot" />
-            Subscription fees <b>${effectiveFee.toFixed(2)}</b>
+            Subscription fees <b>{usd(fees)}</b>
           </span>
         </div>
-        <div className="overview-card-note">
-          {costPartial
-            ? 'Partial total · some charges were not reported'
-            : 'Reported charges + configured fees · USD'}
-        </div>
+        {withoutCost.length > 0 && (
+          <div className="overview-card-note">
+            Not included: {listOf.format(withoutCost)} replies that came without a price.
+          </div>
+        )}
       </article>
       <article className="overview-card">
         <div className="overview-card-top">
@@ -92,7 +87,7 @@ export function OverviewMetricsSection({
           {active.length === 0 && <span className="overview-card-note">No agents currently active</span>}
         </div>
         <div className="overview-card-note">
-          {active.length} working · {liveUsage?.active_runs ?? 0} runs · {waiting} waiting on children
+          {active.length} working · {usage.active_runs} {usage.active_runs === 1 ? 'run' : 'runs'} · {waiting.length} waiting on children
         </div>
       </article>
     </section>

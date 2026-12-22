@@ -11,7 +11,8 @@ export function useModelAccounts() {
     const load = () =>
       void listProviderAccounts()
         .then((res) => setAccounts(accountsFromProviders(res.accounts)))
-        .catch(() => setAccounts([]))
+        // A failed reload keeps the accounts.
+        .catch(() => {})
         .finally(() => setReady(true))
     load()
     window.addEventListener(ACCOUNTS_CHANGED, load)

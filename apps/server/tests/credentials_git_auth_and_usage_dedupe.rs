@@ -186,7 +186,7 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
         cache_write_tokens: 0,
         cost_nanousd: Some(5000),
         cost_provenance: "reported".to_string(),
-        created_at: "2026-12-19T12:00:00.000Z".to_string(),
+        created_at: chrono::Utc::now().to_rfc3339(),
     };
     assert!(storage.record_usage_deduped(&rec).unwrap());
     assert!(!storage.record_usage_deduped(&rec).unwrap()); // deduped!
@@ -194,11 +194,10 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let (st, txt) = send_req("GET", &format!("/api/v1/spaces/{space_id}/usage"), None).await;
     assert_eq!(st, StatusCode::OK);
     let summary: SpaceUsageSummaryResponse = serde_json::from_str(&txt).unwrap();
-    assert_eq!(summary.total_input_tokens, 1000);
-    assert_eq!(summary.total_output_tokens, 250);
-    assert_eq!(summary.total_reported_cost_nanousd, 5000);
-    assert_eq!(summary.monthly_subscription_cents, 2000);
-    assert_eq!(summary.records.len(), 1);
+    assert_eq!(summary.month_new_input_tokens, 900);
+    assert_eq!(summary.month_cache_tokens, 100);
+    assert_eq!(summary.month_output_tokens, 250);
+    assert_eq!(summary.month_reported_cost_nanousd, 5000);
 }
 
 /// Live test:
@@ -272,14 +271,13 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
         assert!(!storage.record_usage_deduped(rec).unwrap());
     }
     let summary = storage.get_space_usage_summary(&sp_info.id).unwrap();
-    assert_eq!(summary.records.len(), usage_records.len());
-    assert!(summary.total_input_tokens > 0);
+    let output_tokens: u64 = usage_records.iter().map(|rec| rec.output_tokens).sum();
+    assert_eq!(summary.month_output_tokens, output_tokens);
 }
 
-/// A $200 Claude plan and a $20 ChatGPT plan are $220 a month. The fee of an account that signs
-/// in, such as Claude, is changed without signing in again.
+/// The fee of an account that signs in, such as Claude, is changed without signing in again.
 #[tokio::test]
-async fn the_monthly_spend_adds_up_each_fee_after_one_changes() {
+async fn a_changed_fee_is_kept_and_other_fees_stay() {
     let server = Server::new(0);
     let root = server.tmp.path().join("space");
     let (_, body) = server
@@ -308,10 +306,9 @@ async fn the_monthly_spend_adds_up_each_fee_after_one_changes() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let (_, usage) = server
-        .http("GET", &format!("/api/v1/spaces/{space}/usage"), None)
-        .await;
-    assert_eq!(usage["monthly_subscription_cents"], 22000, "{usage}");
+    let accounts = server.storage.list_provider_accounts().unwrap();
+    let fees: Vec<_> = accounts.iter().map(|a| a.monthly_fee_cents).collect();
+    assert_eq!(fees, [2000, 20000]);
 
     let (status, _) = server
         .http(

@@ -41,7 +41,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
 5. Ask Polvo to plan consequential work. By default it asks for confirmation; `just do it` dispatches immediately.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
-7. Open Overview to see recorded tokens, cache, spend, and active or waiting agents for the selected space.
+7. Open Overview to see this month’s tokens and spend, and the active or waiting agents, of the selected space.
 
 Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.
 

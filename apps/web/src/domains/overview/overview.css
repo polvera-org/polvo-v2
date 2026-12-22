@@ -92,33 +92,22 @@
   color: var(--muted);
   font-weight: 500;
 }
-.overview-breakdown {
-  display: flex;
-  gap: 17px;
-  font-size: 0.6875rem;
-  color: var(--muted);
-}
-.overview-breakdown b {
-  color: var(--text);
-  font-weight: 600;
-  margin-left: 4px;
-}
 .overview-card-note {
   font-size: 0.6875rem;
   color: var(--muted);
   margin-top: 10px;
 }
-.overview-spend {
+.overview-parts {
   display: grid;
   gap: 5px;
   font-size: 0.6875rem;
   color: var(--muted);
 }
-.overview-spend span {
+.overview-parts span {
   display: flex;
   align-items: center;
 }
-.overview-spend b {
+.overview-parts b {
   color: var(--text);
   font-weight: 600;
   margin-left: auto;
@@ -245,6 +234,10 @@
   color: var(--muted);
   font-size: 0.6875rem;
 }
+.overview-panel.overview-empty {
+  max-width: 1180px;
+  margin: auto;
+}
 .overview-empty b {
   color: var(--text);
   font-size: 0.75rem;
@@ -263,75 +256,41 @@
   flex-direction: column;
   gap: 10px;
 }
-.quota-panel {
-  padding-bottom: 13px;
-}
-.overview-preview-label {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--accent);
-  margin: 1px 0 13px;
-}
-.quota-account {
+.overview-subscription {
   padding: 10px 0;
   border-top: 1px solid var(--line);
-}
-.quota-title,
-.quota-numbers {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   font-size: 0.6875rem;
+  color: var(--muted);
 }
-.quota-title > span {
-  font-weight: 600;
+.overview-subscription:last-child {
+  padding-bottom: 0;
+}
+.overview-subscription > div {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
+  min-width: 0;
 }
-.quota-title small,
-.quota-numbers span {
-  color: var(--muted);
-  font-size: 0.6875rem;
+.overview-subscription b {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
 }
-.quota-provider-dot {
-  width: 7px;
-  height: 7px;
-  background: #6c8ed1;
-  border-radius: 50%;
+.overview-subscription b:last-child {
+  margin-left: auto;
 }
-.quota-track {
-  height: 5px;
-  background: var(--soft);
-  border-radius: 8px;
-  margin: 9px 0 6px;
+.overview-subscription span {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.quota-track i {
-  display: block;
-  height: 100%;
-  border-radius: 8px;
-  background: var(--accent);
+.overview-subscription p {
+  margin-top: 4px;
 }
-.quota-numbers b {
-  font-size: 0.6875rem;
-  font-weight: 650;
-}
-.quota-numbers em {
-  font-size: 0.6875rem;
-  color: var(--muted);
-  font-style: normal;
-  font-weight: 450;
-}
-.overview-quota-note {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 0.6875rem;
+.overview-subscription .link {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
 }
 .overview-footnote {
   display: flex;
@@ -357,10 +316,6 @@
   .overview-card {
     padding: 14px;
     min-height: 145px;
-  }
-  .overview-breakdown {
-    gap: 8px;
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 560px) {

@@ -1,26 +1,27 @@
 import type { Agent, Item } from '../../shared/model'
 import type { SpaceUsageSummaryResponse } from '../../api'
-import { useOverviewUsage } from './useOverviewUsage'
+import type { Account } from '../credentials/Models'
 import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
 import './overview.css'
 
+/** `accounts` are the ones billed to this space. */
 export function Overview({
   agents,
+  accounts,
   open,
   space,
-  fee,
-  usage: liveUsage,
+  usage,
+  failed,
 }: {
   agents: Agent[]
+  accounts: Account[]
   open: (item: Item) => void
   space: string
-  fee: number
   usage: SpaceUsageSummaryResponse | null
+  failed: boolean
 }) {
-  const usage = useOverviewUsage(fee, liveUsage)
-  const active = agents.filter((agent) => agent.status === 'working')
-  const waitingAgents = agents.filter((agent) => agent.status === 'attention')
+  const month = usage && monthName(usage.month_start)
   return (
     <main className="overview">
       <header className="overview-heading">
@@ -29,31 +30,41 @@ export function Overview({
           <h1>{space}</h1>
           <p>Your workspace at a glance</p>
         </div>
-        <div className="overview-period">
-          Month to date <span>{usage.month}</span>
-        </div>
+        {month && (
+          <div className="overview-period">
+            Month to date <span>{month}</span>
+          </div>
+        )}
       </header>
-      <OverviewMetricsSection
-        agents={agents}
-        active={active}
-        waiting={waitingAgents.length}
-        liveUsage={usage.liveUsage}
-        inputTokens={usage.inputTokens}
-        outputTokens={usage.outputTokens}
-        cacheTokens={usage.cacheTokens}
-        tokens={usage.tokens}
-        charges={usage.charges}
-        effectiveFee={usage.effectiveFee}
-        costPartial={usage.costPartial}
-      />
-      <OverviewLowerSection
-        active={active}
-        waiting={waitingAgents}
-        open={open}
-        space={space}
-        month={usage.month}
-        liveUsage={usage.liveUsage}
-      />
+      {usage && month ? (
+        <>
+          <OverviewMetricsSection agents={agents} accounts={accounts} usage={usage} />
+          <OverviewLowerSection
+            agents={agents}
+            accounts={accounts}
+            open={open}
+            space={space}
+            month={month}
+            usage={usage}
+          />
+        </>
+      ) : failed ? (
+        <div className="overview-panel overview-empty" role="alert">
+          <b>The numbers did not load</b>
+          <span>Reload the page to try again.</span>
+        </div>
+      ) : (
+        <div className="overview-panel overview-empty" role="status">
+          Loading the numbers…
+        </div>
+      )}
     </main>
   )
+}
+
+/** The month that began at `start` on the server, also where the browser's clock is still in the month before. */
+export function monthName(start: string) {
+  const middle = new Date(start)
+  middle.setDate(middle.getDate() + 14)
+  return middle.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 }
