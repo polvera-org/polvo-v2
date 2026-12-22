@@ -252,7 +252,10 @@ div.side-foot button {
     transform: translateY(-3px);
   }
 }
-/* The same curved elbows and continuous guides as polvo-bot's roster. */.chat-tree {
+/* One line from the agent to its chats. The pieces overlap, so their colour is solid, and each straight piece
+   starts where the bend above it does. */
+.chat-tree {
+  --branch: color-mix(in srgb, var(--muted) 32%, var(--bg));
   --elbow: 11px;
   --gap: 3px;
   display: flex;
@@ -271,13 +274,13 @@ div.side-foot button {
   position: absolute;
   left: calc(-1 * var(--elbow));
   pointer-events: none;
-  border-left: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+  border-left: 1px solid var(--branch);
 }
 .chat-tree li::before {
   top: calc(-1 * var(--gap));
   height: calc(50% + var(--gap));
   width: var(--elbow);
-  border-bottom: 1px solid color-mix(in srgb, var(--muted) 32%, transparent);
+  border-bottom: 1px solid var(--branch);
   border-bottom-left-radius: 5px;
 }
 .chat-tree li:first-child::before {
@@ -285,7 +288,7 @@ div.side-foot button {
   height: calc(50% + 6px);
 }
 .chat-tree li:not(:last-child)::after {
-  top: 50%;
+  top: calc(50% - 6px);
   bottom: calc(-1 * var(--gap));
 }
 .chat-tree button {
