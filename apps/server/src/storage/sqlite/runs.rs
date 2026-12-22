@@ -42,6 +42,7 @@ impl Storage {
         let message = NewMessage {
             role: MessageRole::User,
             from_thread_id: None,
+            step_outcome: None,
             text,
         };
         self.enqueue(
@@ -67,6 +68,7 @@ impl Storage {
         let NewMessage {
             role,
             from_thread_id,
+            step_outcome,
             text,
         } = message;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -136,9 +138,20 @@ impl Storage {
 
         tx.execute(
             "INSERT INTO messages
-                 (id, space_id, thread_id, run_id, role, from_thread_id, text, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'completed', ?8, ?8)",
-            params![message_id, space_id, thread_id, run_id, role, from_thread_id, text, now],
+                 (id, space_id, thread_id, run_id, role, from_thread_id, step_outcome, text, status,
+                  created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9)",
+            params![
+                message_id,
+                space_id,
+                thread_id,
+                run_id,
+                role,
+                from_thread_id,
+                step_outcome,
+                text,
+                now
+            ],
         )?;
 
         tx.execute(
@@ -162,6 +175,7 @@ impl Storage {
                 "message_id": message_id,
                 "role": role,
                 "from_thread_id": from_thread_id,
+                "step_outcome": step_outcome,
                 "text": text,
                 "status": "completed"
             }),

@@ -94,7 +94,7 @@ mod tests {
         HANDOFF_HEADER, OMITTED_MARKER, compact_tail, maybe_handoff_prompt, render_history,
     };
     use crate::storage::{NewMessage, Storage};
-    use crate::types::MessageRole;
+    use crate::types::{AttemptState, MessageRole};
 
     #[test]
     fn compact_tail_keeps_the_end() {
@@ -276,6 +276,7 @@ mod tests {
                 NewMessage {
                     role: MessageRole::Teammate,
                     from_thread_id: None,
+                    step_outcome: Some(AttemptState::Succeeded),
                     text: "resultado",
                 },
                 "h2",

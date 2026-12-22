@@ -74,8 +74,8 @@ function StepRow({ node, team }: { node: PlanNodeSnapshot; team: Team }) {
   )
 }
 
-function OpenChat({ node, open }: { node?: PlanNodeSnapshot; open: Open }) {
-  if (!node?.child_thread_id) return null
+function OpenChat({ node, open }: { node: PlanNodeSnapshot; open: Open }) {
+  if (!node.child_thread_id) return null
   const thread = node.child_thread_id
   return (
     <Button variant="quiet" className="pv-delegation-open" onClick={() => open({ kind: 'chat', id: node.agent_id, thread }, true)}>
@@ -84,28 +84,18 @@ function OpenChat({ node, open }: { node?: PlanNodeSnapshot; open: Open }) {
   )
 }
 
-/** The step of a plan that ran in `threadId`, if one did. */
-function stepIn(runs: PlanRunSnapshot[], threadId?: string) {
-  if (!threadId) return undefined
-  for (const run of runs) {
-    const node = run.nodes.find((n) => n.child_thread_id === threadId)
-    if (node) return node
-  }
-  return undefined
-}
-
 /** A message from another agent's chat: the task it gives this one, or the result of a step it did.
  *  It sits on the agent's side of the chat, as it is not the owner's. */
 export function TeammateMessage({ message, team }: { message: MessageRecord; team: Team }) {
-  const { runs } = usePlanRunsContext()
   const { space } = useContext(BackendContext)
   const [whole, setWhole] = useState(false)
   const from = message.from_thread_id
-  const node = stepIn(runs, from)
-  const owner = node?.agent_id ?? portable(space?.threads.find((t) => t.id === from)?.agent_id, space?.id)
+  const owner = space?.threads.find((t) => t.id === from)?.agent_id
   const agent = team.agents.find((a) => a.id === owner)
-  const failed = node && (node.state === 'failed' || node.state === 'cancelled')
-  const what = node ? (failed ? 'step failed' : 'result') : 'task'
+  // Only a result says how its step ended.
+  const outcome = message.step_outcome
+  const failed = !!outcome && outcome !== 'succeeded'
+  const what = outcome ? (failed ? 'step failed' : 'result') : 'task'
   const long = message.text.length > 700 || message.text.split('\n').length > 8
   return (
     <div className="pv-content-agent-message pv-teammate" data-failed={failed || undefined}>
@@ -123,30 +113,19 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
               {whole ? 'Show less' : 'Show all'}
             </Button>
           )}
-          {node ? (
-            <OpenChat node={node} open={team.open} />
-          ) : (
-            from &&
-            agent && (
-              <Button
-                variant="quiet"
-                className="pv-delegation-open"
-                onClick={() => team.open({ kind: 'chat', id: agent.id, thread: from }, true)}
-              >
-                Open chat
-              </Button>
-            )
+          {from && agent && (
+            <Button
+              variant="quiet"
+              className="pv-delegation-open"
+              onClick={() => team.open({ kind: 'chat', id: agent.id, thread: from }, true)}
+            >
+              Open chat
+            </Button>
           )}
         </div>
       </div>
     </div>
   )
-}
-
-/** An agent id without the prefix of its space, as plans and the team name agents. */
-function portable(agentId: string | undefined, spaceId: string | undefined) {
-  const prefix = `${spaceId}:`
-  return agentId?.startsWith(prefix) ? agentId.slice(prefix.length) : agentId
 }
 
 /** How many teammates work for this chat now, and who. */

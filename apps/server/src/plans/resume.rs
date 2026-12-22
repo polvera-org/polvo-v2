@@ -103,6 +103,7 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
     let message = NewMessage {
         role: MessageRole::Teammate,
         from_thread_id: from_thread_id.as_ref(),
+        step_outcome: Some(outcome),
         text: shown,
     };
     match turns.storage.enqueue(

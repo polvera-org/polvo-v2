@@ -16,7 +16,7 @@
 - Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
 - Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.
 - Event `agents.changed`: an agent created a new agent with the `create_agent` tool; load `GET …/spaces/{space_id}` again. It looks like `plans.changed`.
-- A message has the `role` `user`, `assistant` or `teammate`. A `teammate` message comes from another agent's chat, named by `from_thread_id`: the task a step's chat was given, or, in the chat that gave it, the step's result. `message.created` carries `from_thread_id` too.
+- A message has the `role` `user`, `assistant` or `teammate`. A `teammate` message comes from another agent's chat, named by `from_thread_id`: the task a step's chat was given, or, in the chat that gave it, the step's result. A result also has `step_outcome`, how the step ended (`succeeded`, `failed`, `cancelled` or `interrupted`); a task has none. `message.created` carries both too.
 - Saving a file refuses, with the error code `not_text`, when the file on disk is binary or larger than 2 MiB. A file is binary if any byte is 0 or the whole file is not UTF-8.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.

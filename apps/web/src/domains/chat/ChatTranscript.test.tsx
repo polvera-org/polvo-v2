@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { createInitialThreadState } from '../../api/reducer'
-import type { MessageRecord, RunOutcome, RunRecord, ToolRecord } from '../../api/types'
+import type { MessageRecord, RunOutcome, RunRecord, StepOutcome, ToolRecord } from '../../api/types'
 import type { Agent } from '../../shared/model'
 import type { PlanNodeSnapshot, PlanRunSnapshot } from '../../api/planTypes'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
@@ -152,6 +152,7 @@ it("shows a result as the teammate's message, not as the owner's", () => {
     ...message('back', 'Reviewed: ready.', 'assistant'),
     role: 'teammate',
     from_thread_id: 'child',
+    step_outcome: 'succeeded',
   } as MessageRecord
   const state = {
     ...createInitialThreadState('space', 'thread'),
@@ -159,10 +160,13 @@ it("shows a result as the teammate's message, not as the owner's", () => {
     runs: [run('back', 'succeeded')],
   }
   const runs = [delegated([step('a', 'vero', 'succeeded', 'child')])]
+  const backend = { space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] } } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
-    <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs }}>
-      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
-    </PlanRunsContext.Provider>,
+    <BackendContext.Provider value={backend}>
+      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs }}>
+        <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
+      </PlanRunsContext.Provider>
+    </BackendContext.Provider>,
   )
   expect(html).not.toContain('>You<')
   expect(html).toContain('Vero <span>· result</span>')
@@ -179,7 +183,7 @@ it("shows a task given by another agent as that agent's message", () => {
   } as MessageRecord
   const state = { ...createInitialThreadState('space', 'child'), messages: [task], runs: [run('work', 'succeeded')] }
   const backend = {
-    space: { id: 'space', threads: [{ id: 'parent', agent_id: 'space:ada' }] },
+    space: { id: 'space', threads: [{ id: 'parent', agent_id: 'ada' }] },
   } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
@@ -189,4 +193,43 @@ it("shows a task given by another agent as that agent's message", () => {
   expect(html).not.toContain('>You<')
   expect(html).toContain('Ada <span>· task</span>')
   expect(html).toContain('Open chat')
+})
+
+// The plan list holds only the newest plan runs, so the chat can't rely on it.
+it('tells a result from a task by the message, also when its plan run is not listed', () => {
+  const fromVero = (id: string, step_outcome?: StepOutcome) =>
+    ({ ...message(id, id, 'assistant'), role: 'teammate', from_thread_id: 'child', step_outcome }) as MessageRecord
+  const state = {
+    ...createInitialThreadState('space', 'thread'),
+    messages: [fromVero('Done it.', 'succeeded'), fromVero('Could not.', 'failed')],
+    runs: [run('Done it.', 'succeeded'), run('Could not.', 'succeeded')],
+  }
+  const backend = {
+    space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] },
+  } as unknown as BackendContextValue
+  const html = renderToStaticMarkup(
+    <BackendContext.Provider value={backend}>
+      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs: [] }}>
+        <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
+      </PlanRunsContext.Provider>
+    </BackendContext.Provider>,
+  )
+  expect(html).toContain('Vero <span>· result</span>')
+  expect(html).toContain('Vero <span>· step failed</span>')
+  expect(html).toContain('data-failed="true"')
+  expect(html.split('Open chat').length - 1).toBe(2)
+
+  // A task from a chat that is itself a step's chat, listed in the plan list, stays a task.
+  const task = { ...fromVero('Review it.'), from_thread_id: 'parent' } as MessageRecord
+  const child = { ...createInitialThreadState('space', 'child'), messages: [task], runs: [run('Review it.', 'succeeded')] }
+  const given = renderToStaticMarkup(
+    <BackendContext.Provider
+      value={{ space: { id: 'space', threads: [{ id: 'parent', agent_id: 'ada' }] } } as unknown as BackendContextValue}
+    >
+      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs: [delegated([step('p', 'ada', 'running', 'parent')])] }}>
+        <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={child} activeRun={undefined} activeRunId={null} team={team} />
+      </PlanRunsContext.Provider>
+    </BackendContext.Provider>,
+  )
+  expect(given).toContain('Ada <span>· task</span>')
 })

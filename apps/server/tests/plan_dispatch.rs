@@ -8,7 +8,8 @@ use polvo::plans::parse_plan;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::sha256_hex;
 use polvo::types::{
-    DispatchPlanRequest, MessageRole, NodeState, PlanRunId, PlanRunSnapshot, PlanState, ThreadId,
+    AttemptState, DispatchPlanRequest, MessageRole, NodeState, PlanRunId, PlanRunSnapshot,
+    PlanState, ThreadId,
 };
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
@@ -222,6 +223,7 @@ async fn child_thread_is_an_independent_conversation() {
         task.and_then(|m| m.from_thread_id.as_ref()),
         Some(&fx.thread_id)
     );
+    assert_eq!(task.and_then(|m| m.step_outcome), None);
     assert!(
         child
             .messages
@@ -662,6 +664,17 @@ async fn a_long_task_is_delegated_and_a_failed_step_says_why() {
         notes[0].payload["summary"],
         "Error (no_account): No account can run this model"
     );
+    // The parent's chat shows the result as a failed step, without the plan's run.
+    let result = || {
+        fx.storage
+            .get_thread_snapshot(&fx.space_id, &fx.thread_id)
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|m| m.role == MessageRole::Teammate)
+    };
+    wait_until(Duration::from_secs(5), || result().is_some()).await;
+    assert_eq!(result().unwrap().step_outcome, Some(AttemptState::Failed));
 }
 
 #[tokio::test]

@@ -7,7 +7,9 @@ mod sqlite;
 
 use sha2::{Digest, Sha256};
 
-use crate::types::{AgentId, CancelAck, EventEnvelope, MessageRole, RunId, SendAck, ThreadId};
+use crate::types::{
+    AgentId, AttemptState, CancelAck, EventEnvelope, MessageRole, RunId, SendAck, ThreadId,
+};
 
 pub use secrets::SecretStore;
 pub use sqlite::Storage;
@@ -34,6 +36,8 @@ pub struct NewMessage<'a> {
     pub role: MessageRole,
     /// The chat that a `teammate` message came from.
     pub from_thread_id: Option<&'a ThreadId>,
+    /// How the step ended, when the message brings its result.
+    pub step_outcome: Option<AttemptState>,
     pub text: &'a str,
 }
 

@@ -38,6 +38,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
             run_id: event.run_id,
             role: data.role,
             from_thread_id: data.from_thread_id ?? undefined,
+            step_outcome: data.step_outcome ?? undefined,
             text: data.text,
             status: data.status,
             created_at: ts,
