@@ -183,6 +183,63 @@ fn markdown_link_addresses_are_read_as_paths() {
     );
 }
 
+/// The editor finds out where a link would lead before it writes one: `noteChoices.test.ts` in the web app has the
+/// same lines. Change them together.
+#[test]
+fn the_links_that_the_editor_writes_lead_to_their_notes() {
+    let paths = [
+        "Costs.md",
+        "Plan.md",
+        "Vision v1.2.md",
+        "product/Costs.md",
+        "product/Plan B.md",
+        "product/Rivals.md",
+        "team/Costs.md",
+        "team/People.md",
+        "team/product/Costs.md",
+        "team/product/Rivals.md",
+        "archive/vision V1.2.md",
+        "wiki/Inner.md",
+        "wiki/Plan.md",
+    ];
+    let written = [
+        ("Plan.md", "Costs", "Costs.md"),
+        ("Plan.md", "product/Costs", "product/Costs.md"),
+        ("Plan.md", "Plan B", "product/Plan B.md"),
+        ("Plan.md", "Vision v1.2", "Vision v1.2.md"),
+        ("Plan.md", "archive/vision V1.2", "archive/vision V1.2.md"),
+        ("product/Rivals.md", "Costs", "product/Costs.md"),
+        ("product/Rivals.md", "team/Costs", "team/Costs.md"),
+        (
+            "product/Rivals.md",
+            "team/product/Rivals",
+            "team/product/Rivals.md",
+        ),
+        ("team/People.md", "Plan B", "product/Plan B.md"),
+        (
+            "team/People.md",
+            "team/product/Costs",
+            "team/product/Costs.md",
+        ),
+        ("Plan.md", "Inner", "wiki/Inner.md"),
+    ];
+    for (from, inner, to) in written {
+        let notes = paths.map(|path| {
+            let text = if path == from {
+                format!("[[{inner}]]")
+            } else {
+                String::new()
+            };
+            parse_markdown_note(path, &text)
+        });
+        let found: Vec<_> = resolve_links(&notes)
+            .into_iter()
+            .map(|link| link.resolved_path)
+            .collect();
+        assert_eq!(found, [Some(format!("wiki/{to}"))], "[[{inner}]] in {from}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_in_a_circle_does_not_stop_the_wiki() {
