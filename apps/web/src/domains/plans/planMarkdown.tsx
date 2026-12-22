@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
+import { Code } from '../../shared/Code'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { readFlow, type Flow } from './flow'
 import { flowPercent } from './planProgress'
@@ -69,14 +70,20 @@ function PlanPre({
   if (code?.type === 'element' && code.tagName === 'code' && code.children?.[0]?.type === 'text') {
     const source = code.children[0].value ?? ''
     const classes = code.properties?.className
-    if (Array.isArray(classes)) {
-      if (classes.includes('language-mermaid')) return renderMermaid(source)
-      if (classes.includes('language-polvo:flow')) {
-        const flow = view.plan ?? readFlow(source, 'Execution flow')
-        if ('error' in flow) return view.plan ? null : <p className="flow-error">{flow.error}</p>
-        return <WorkPlan {...flow} docs={view.docs} agents={view.agents} open={view.open} />
-      }
+    const language = Array.isArray(classes)
+      ? classes.find((name) => name.startsWith('language-'))?.slice('language-'.length)
+      : undefined
+    if (language === 'mermaid') return renderMermaid(source)
+    if (language === 'polvo:flow') {
+      const flow = view.plan ?? readFlow(source, 'Execution flow')
+      if ('error' in flow) return view.plan ? null : <p className="flow-error">{flow.error}</p>
+      return <WorkPlan {...flow} docs={view.docs} agents={view.agents} open={view.open} />
     }
+    return (
+      <pre>
+        <Code text={source} language={language} />
+      </pre>
+    )
   }
   return <pre>{children}</pre>
 }
