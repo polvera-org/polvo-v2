@@ -92,7 +92,6 @@ function Steps() {
       <Announced key={w.step} className="wl-card__title">
         {words.stepTitles[w.step] ?? stepTitle(w.step)}
       </Announced>
-      {w.step === FORM.steps[1]?.step && <p className="wl-steps__note">{words.questionsNote}</p>}
       <div className="wl-fields" key={`fields-${w.step}`}>
         {fields.map((field) => (
           <Field key={field.name} field={field} />
@@ -187,6 +186,7 @@ function Field({ field }: { field: FormField }) {
  * and Space or Enter picks one.
  */
 function Choices(p: { field: FormField; label: string; help?: string; options: FormOption[]; labels: Record<string, string>; value: Answer | undefined }) {
+  const { t } = useI18n()
   const w = useWaitlist()
   const id = useId()
   const multi = p.field.type === 'multi'
@@ -196,8 +196,13 @@ function Choices(p: { field: FormField; label: string; help?: string; options: F
     <div className="wl-field" role="group" aria-labelledby={id}>
       <p id={id} className="wl-label">
         {p.label}
-        {p.help ? <span className="wl-optional"> {p.help}</span> : null}
       </p>
+      {/* at the cap the hint takes the help's place, by the question, and a reader hears it */}
+      {(p.help || p.field.max !== undefined) && (
+        <p className="wl-help" aria-live="polite">
+          {full ? t.waitlist.capReached(p.field.max!) : p.help}
+        </p>
+      )}
       <div className="wl-choices">
         {p.options.map((option) => {
           const on = multi ? picked.includes(option.value) : p.value === option.value

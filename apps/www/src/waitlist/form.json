@@ -1,34 +1,27 @@
 {
   "slug": "waitlist",
   "title": "Polvo waitlist",
-  "version": 1,
+  "version": 2,
   "steps": [
-    {
-      "step": 1,
-      "title": "Join the waitlist"
-    },
-    {
-      "step": 2,
-      "title": "About you"
-    },
-    {
-      "step": 3,
-      "title": "What you use today"
-    },
-    {
-      "step": 4,
-      "title": "The job"
-    },
-    {
-      "step": 5,
-      "title": "How you'd run it"
-    },
-    {
-      "step": 6,
-      "title": "Almost done"
-    }
+    { "step": 1, "title": "Join the waitlist" },
+    { "step": 2, "title": "About you" },
+    { "step": 3, "title": "The work" },
+    { "step": 4, "title": "Your computer" },
+    { "step": 5, "title": "Your AI accounts" },
+    { "step": 6, "title": "Almost done" }
   ],
-  "hidden": ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "referrer", "cta_section", "locale", "last_step"],
+  "hidden": [
+    "ref",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "referrer",
+    "cta_section",
+    "locale",
+    "last_step"
+  ],
   "fields": [
     {
       "name": "email",
@@ -43,144 +36,33 @@
       "name": "role",
       "type": "select",
       "label": "Which describes you best?",
-      "options": [
-        {
-          "value": "solo_founder",
-          "label": "Solo founder or indie developer"
-        },
-        {
-          "value": "engineer",
-          "label": "Engineer on a team"
-        },
-        {
-          "value": "eng_lead",
-          "label": "Engineering lead or CTO"
-        },
-        {
-          "value": "agency",
-          "label": "Agency or freelancer with client work"
-        },
-        {
-          "value": "homelab",
-          "label": "I run things for myself (homelab, side projects)"
-        },
-        {
-          "value": "non_dev",
-          "label": "Not a developer"
-        },
-        {
-          "value": "other",
-          "label": "Other"
-        }
-      ],
-      "required": false,
-      "step": 2
-    },
-    {
-      "name": "team_size",
-      "type": "select",
-      "label": "How many people write code with you?",
-      "options": [
-        {
-          "value": "1",
-          "label": "Just me"
-        },
-        {
-          "value": "2_5",
-          "label": "2 to 5"
-        },
-        {
-          "value": "6_20",
-          "label": "6 to 20"
-        },
-        {
-          "value": "21_100",
-          "label": "21 to 100"
-        },
-        {
-          "value": "100_plus",
-          "label": "More than 100"
-        }
-      ],
-      "required": false,
-      "step": 2
-    },
-    {
-      "name": "agents_used",
-      "type": "multi",
-      "label": "Which coding agents do you use now?",
       "shuffle": true,
-      "pinLast": ["none"],
-      "exclusive": ["none"],
+      "pinLast": ["other"],
       "options": [
-        {
-          "value": "claude_code",
-          "label": "Claude Code"
-        },
-        {
-          "value": "codex",
-          "label": "Codex"
-        },
-        {
-          "value": "cursor",
-          "label": "Cursor"
-        },
-        {
-          "value": "copilot",
-          "label": "GitHub Copilot"
-        },
-        {
-          "value": "antigravity",
-          "label": "Antigravity"
-        },
-        {
-          "value": "hosted_agent",
-          "label": "Devin or another hosted agent"
-        },
-        {
-          "value": "oss_agent",
-          "label": "OpenHands or another open-source agent"
-        },
-        {
-          "value": "none",
-          "label": "None yet"
-        }
+        { "value": "solo_founder", "label": "Founder or solo business owner" },
+        { "value": "agency", "label": "Freelancer or agency with client work" },
+        { "value": "creator", "label": "Content creator or marketer" },
+        { "value": "engineer", "label": "Software developer or engineer" },
+        { "value": "team_member", "label": "I work at a company in product, design or operations" },
+        { "value": "research", "label": "Researcher, analyst or student" },
+        { "value": "homelab", "label": "I build for myself (side projects, experiments)" },
+        { "value": "other", "label": "Other" }
       ],
       "required": false,
-      "step": 3
+      "step": 2
     },
     {
-      "name": "ai_spend",
+      "name": "coding",
       "type": "select",
-      "label": "About how much do you spend on AI coding tools each month?",
+      "label": "When a project needs code, what happens?",
       "options": [
-        {
-          "value": "0",
-          "label": "Nothing"
-        },
-        {
-          "value": "lt_20",
-          "label": "Under $20"
-        },
-        {
-          "value": "20_100",
-          "label": "$20 to $100"
-        },
-        {
-          "value": "100_200",
-          "label": "$100 to $200"
-        },
-        {
-          "value": "200_plus",
-          "label": "More than $200"
-        },
-        {
-          "value": "employer",
-          "label": "My employer pays, I don't know"
-        }
+        { "value": "write", "label": "I write it myself" },
+        { "value": "ai_review", "label": "AI writes it and I read or edit it" },
+        { "value": "ai_only", "label": "AI writes it and I don't read the code" },
+        { "value": "none", "label": "My projects don't involve code" }
       ],
       "required": false,
-      "step": 3
+      "step": 2
     },
     {
       "name": "first_jobs",
@@ -192,156 +74,89 @@
       "pinLast": ["unsure"],
       "exclusive": ["unsure"],
       "options": [
-        {
-          "value": "issues_to_prs",
-          "label": "Turn issues from my backlog into pull requests"
-        },
-        {
-          "value": "pr_review",
-          "label": "Review and fix pull requests"
-        },
-        {
-          "value": "chores",
-          "label": "Bug fixes and small chores while I'm away"
-        },
-        {
-          "value": "maintenance",
-          "label": "Tests, refactors and dependency updates"
-        },
-        {
-          "value": "research",
-          "label": "Research with sources"
-        },
-        {
-          "value": "routines",
-          "label": "Scheduled jobs (reports, checks, digests)"
-        },
-        {
-          "value": "pages",
-          "label": "Small websites and internal pages"
-        },
-        {
-          "value": "assistant",
-          "label": "Personal assistant work (email, calendar, notes)"
-        },
-        {
-          "value": "unsure",
-          "label": "Not sure yet"
-        }
+        { "value": "app", "label": "Build or change an app or tool" },
+        { "value": "pages", "label": "Websites and landing pages" },
+        { "value": "content", "label": "Writing and content (posts, newsletters, documents)" },
+        { "value": "research", "label": "Research with sources" },
+        { "value": "files", "label": "Sort out files, notes and spreadsheets" },
+        { "value": "routines", "label": "Recurring jobs (reports, checks, digests)" },
+        { "value": "code_upkeep", "label": "Fix bugs, test and review code" },
+        { "value": "assistant", "label": "Personal assistant work (email, calendar, notes)" },
+        { "value": "unsure", "label": "Not sure yet" }
       ],
       "required": false,
-      "step": 4
-    },
-    {
-      "name": "blocker",
-      "type": "select",
-      "label": "What gets in the way most today?",
-      "shuffle": true,
-      "pinLast": ["curious"],
-      "options": [
-        {
-          "value": "babysitting",
-          "label": "I have to sit and watch the agent"
-        },
-        {
-          "value": "review_burden",
-          "label": "Reviewing what agents produce takes too long"
-        },
-        {
-          "value": "limits",
-          "label": "Usage limits run out with no warning"
-        },
-        {
-          "value": "cost",
-          "label": "Cost is hard to predict"
-        },
-        {
-          "value": "trust",
-          "label": "I don't trust an agent with my repo or my keys"
-        },
-        {
-          "value": "upkeep",
-          "label": "Setup and upkeep take too much time"
-        },
-        {
-          "value": "curious",
-          "label": "Nothing much, I'm just curious"
-        }
-      ],
-      "required": false,
-      "step": 4
+      "step": 3
     },
     {
       "name": "task_this_week",
       "type": "text",
-      "label": "One task you wish you could hand off this week?",
-      "placeholder": "e.g. triage new issues and open a fix PR",
+      "label": "One thing you wish you could hand off this week?",
+      "placeholder": "e.g. turn my interview notes into a blog post",
       "maxLength": 200,
+      "required": false,
+      "step": 3
+    },
+    {
+      "name": "computer",
+      "type": "select",
+      "label": "Which computer would you run Polvo on?",
+      "help": "Pick the one you'd use most.",
+      "options": [
+        { "value": "mac_apple", "label": "Mac with an Apple chip (M1 or newer)" },
+        { "value": "mac_intel", "label": "Mac with an Intel chip" },
+        { "value": "mac_unsure", "label": "Mac, not sure which chip" },
+        { "value": "windows", "label": "Windows PC" },
+        { "value": "linux", "label": "Linux computer or server" },
+        { "value": "other", "label": "Something else (tablet, Chromebook, phone)" }
+      ],
       "required": false,
       "step": 4
     },
     {
-      "name": "hosting",
+      "name": "setup",
       "type": "select",
-      "label": "How would you want to run Polvo?",
+      "label": "Installing Polvo today means pasting one command into a terminal, with Docker running. How does that sound?",
       "options": [
-        {
-          "value": "self_host",
-          "label": "On my own server, I set it up"
-        },
-        {
-          "value": "managed_byok",
-          "label": "Hosted for me, a private instance, with my own model plan or API key"
-        },
-        {
-          "value": "managed_bundled",
-          "label": "Hosted for me, with model usage included"
-        },
-        {
-          "value": "company_infra",
-          "label": "On my company's infrastructure"
-        },
-        {
-          "value": "unsure",
-          "label": "Not sure yet"
-        }
+        { "value": "easy", "label": "Easy, I do that often" },
+        { "value": "guided", "label": "Doable with a step-by-step guide" },
+        { "value": "one_click", "label": "I'd wait for a one-click installer" },
+        { "value": "hosted", "label": "I'd rather you host it for me" },
+        { "value": "unsure", "label": "Not sure what that means" }
+      ],
+      "required": false,
+      "step": 4
+    },
+    {
+      "name": "paid_ai",
+      "type": "multi",
+      "label": "Which of these do you pay for today?",
+      "help": "Pick all that apply. Polvo runs on your own AI account.",
+      "shuffle": true,
+      "pinLast": ["none"],
+      "exclusive": ["none"],
+      "options": [
+        { "value": "chatgpt", "label": "ChatGPT (a paid plan)" },
+        { "value": "claude", "label": "Claude (a paid plan)" },
+        { "value": "gemini", "label": "Google AI (a paid Gemini plan)" },
+        { "value": "coding_tool", "label": "A coding tool (Cursor, Copilot, Windsurf)" },
+        { "value": "app_builder", "label": "An app builder (Lovable, Bolt, Replit, v0)" },
+        { "value": "api", "label": "API credits (OpenAI, OpenRouter or similar)" },
+        { "value": "none", "label": "None, I only use free plans" }
       ],
       "required": false,
       "step": 5
     },
     {
-      "name": "fair_price",
+      "name": "ai_spend",
       "type": "select",
-      "label": "If we hosted it for you (server, updates, backups; you bring your own model plan), what monthly price would feel fair?",
+      "label": "About how much do you spend on AI tools each month?",
       "options": [
-        {
-          "value": "0",
-          "label": "I would not pay, I'd host it myself"
-        },
-        {
-          "value": "lt_10",
-          "label": "Up to $10"
-        },
-        {
-          "value": "10_25",
-          "label": "$10 to $25"
-        },
-        {
-          "value": "25_50",
-          "label": "$25 to $50"
-        },
-        {
-          "value": "50_100",
-          "label": "$50 to $100"
-        },
-        {
-          "value": "100_plus",
-          "label": "More than $100"
-        },
-        {
-          "value": "unsure",
-          "label": "No idea yet"
-        }
+        { "value": "0", "label": "Nothing" },
+        { "value": "lt_20", "label": "Under $20" },
+        { "value": "20_100", "label": "$20 to $100" },
+        { "value": "100_200", "label": "$100 to $200" },
+        { "value": "200_plus", "label": "More than $200" },
+        { "value": "employer", "label": "My employer pays, I don't know" }
       ],
       "required": false,
       "step": 5
@@ -349,36 +164,24 @@
     {
       "name": "call",
       "type": "select",
-      "label": "Open to a quick voice call with Polvo, our AI agent? Join a call to try it out and give us your feedback.",
+      "label": "Open to a quick voice call with Polvo, our AI agent? You try it out and tell us what you think.",
       "options": [
-        {
-          "value": "yes",
-          "label": "Yes"
-        },
-        {
-          "value": "later",
-          "label": "Maybe later"
-        },
-        {
-          "value": "no",
-          "label": "No thanks"
-        }
+        { "value": "yes", "label": "Yes" },
+        { "value": "later", "label": "Maybe later" },
+        { "value": "no", "label": "No thanks" }
       ],
       "required": false,
-      "step": 5
+      "step": 6
     },
     {
       "name": "handle",
       "type": "text",
-      "label": "GitHub handle or site, so we come prepared",
-      "placeholder": "github.com/you or your site",
+      "label": "A link to you or your work, so we come prepared",
+      "placeholder": "your site, LinkedIn, X or GitHub",
       "maxLength": 120,
       "required": false,
-      "showIf": {
-        "field": "call",
-        "equals": "yes"
-      },
-      "step": 5
+      "showIf": { "field": "call", "equals": "yes" },
+      "step": 6
     },
     {
       "name": "terms",
@@ -400,7 +203,7 @@
   "consent": {
     "newsletterField": "newsletter",
     "termsField": "terms",
-    "termsVersion": "2026-12-07"
+    "termsVersion": "2026-12-06"
   },
   "honeypot": "_gotcha",
   "successMessage": "You're on the list. We'll be in touch.",

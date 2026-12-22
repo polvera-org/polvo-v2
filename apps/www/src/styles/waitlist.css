@@ -300,6 +300,14 @@ html:not(.js) .join__row {
   cursor: default;
 }
 
+/* under a question with options: how many to pick, then the calm word when that many are picked */
+.wl-help {
+  margin: -6px 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .wl-tick {
   display: flex;
   align-items: flex-start;
@@ -368,12 +376,6 @@ html:not(.js) .join__row {
 
 .wl-field > .wl-error {
   margin: 6px 0 0 34px;
-}
-
-.wl-steps__note {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 15px;
 }
 
 /* ---- the dialog the questions open in: a card on a wide screen, the whole screen on a phone ---- */

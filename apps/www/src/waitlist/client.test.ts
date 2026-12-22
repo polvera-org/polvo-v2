@@ -36,12 +36,12 @@ describe("forms client", () => {
   it("sends a later step to the token's address with _step, arrays as arrays, skips left out", async () => {
     const fetcher = reply(201, { ok: true, token: "t-2", nextStep: 4 });
     const save = createClient("https://forms.example", fetcher);
-    const step3 = { ...first, step: 3, answers: { agents_used: ["codex", "cursor"], ai_spend: null } };
+    const step3 = { ...first, step: 3, answers: { paid_ai: ["chatgpt", "claude"], ai_spend: null } };
     await expect(save(step3, "t-1")).resolves.toBe("t-2");
     expect(sent(fetcher)).toEqual({
       url: "https://forms.example/f/waitlist/s/t-1",
       method: "POST",
-      body: { _step: 3, agents_used: ["codex", "cursor"] },
+      body: { _step: 3, paid_ai: ["chatgpt", "claude"] },
     });
   });
 

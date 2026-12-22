@@ -49,12 +49,12 @@ describe("links in a label", () => {
 
 describe("option order", () => {
   it("keeps a scale in order", () => {
-    const sizes = field("team_size");
+    const sizes = field("ai_spend");
     expect(orderOptions(sizes, () => 0)).toEqual(sizes.options);
   });
 
   it("shuffles a list and keeps the honest exit last", () => {
-    const agents = field("agents_used");
+    const agents = field("paid_ai");
     const reversed = orderOptions(agents, () => 0);
     const kept = orderOptions(agents, () => 0.9999);
     expect(reversed.at(-1)!.value).toBe("none");
@@ -70,47 +70,51 @@ describe("multi choice", () => {
   const jobs = field("first_jobs");
 
   it("stops at the cap until one is taken off", () => {
-    let picked = toggleMulti(jobs, [], "pr_review");
+    let picked = toggleMulti(jobs, [], "app");
     picked = toggleMulti(jobs, picked, "research");
-    expect(toggleMulti(jobs, picked, "pages")).toEqual(["pr_review", "research"]);
-    expect(toggleMulti(jobs, picked, "research")).toEqual(["pr_review"]);
+    expect(toggleMulti(jobs, picked, "pages")).toEqual(["app", "research"]);
+    expect(toggleMulti(jobs, picked, "research")).toEqual(["app"]);
   });
 
   it("lets the exclusive answer clear the rest, and any other clear it", () => {
-    expect(toggleMulti(jobs, ["pr_review", "research"], "unsure")).toEqual(["unsure"]);
+    expect(toggleMulti(jobs, ["app", "research"], "unsure")).toEqual(["unsure"]);
     expect(toggleMulti(jobs, ["unsure"], "pages")).toEqual(["pages"]);
   });
 });
 
 describe("conditional field", () => {
   it("shows the handle only when the call answer is yes", () => {
-    const names = (call?: string) => visibleFields(5, call ? { call } : {}).map((f) => f.name);
+    const names = (call?: string) => visibleFields(6, call ? { call } : {}).map((f) => f.name);
     expect(names()).not.toContain("handle");
     expect(names("later")).not.toContain("handle");
     expect(names("yes")).toContain("handle");
   });
 
   it("sends a handle left behind by a changed answer as null", () => {
-    expect(stepAnswers(5, { call: "no", handle: "octo" })).toMatchObject({
+    expect(stepAnswers(6, { call: "no", handle: "octo" })).toMatchObject({
       call: "no",
       handle: null,
     });
-    expect(stepAnswers(5, { call: "yes", handle: " octo " })).toMatchObject({ handle: "octo" });
+    expect(stepAnswers(6, { call: "yes", handle: " octo " })).toMatchObject({ handle: "octo" });
   });
 });
 
 describe("what a step sends", () => {
   it("stores the unanswered as null, never a default", () => {
-    expect(stepAnswers(4, { first_jobs: [], task_this_week: "  " })).toEqual({
+    expect(stepAnswers(3, { first_jobs: [], task_this_week: "  " })).toEqual({
       first_jobs: null,
-      blocker: null,
       task_this_week: null,
     });
-    expect(skippedAnswers(2)).toEqual({ role: null, team_size: null });
+    expect(skippedAnswers(2)).toEqual({ role: null, coding: null });
   });
 
   it("sends the newsletter unticked unless ticked", () => {
-    expect(stepAnswers(6, { terms: true })).toEqual({ terms: true, newsletter: false });
+    expect(stepAnswers(6, { terms: true })).toEqual({
+      call: null,
+      handle: null,
+      terms: true,
+      newsletter: false,
+    });
   });
 
   it("requires an email and the Terms, and nothing else", () => {
