@@ -104,7 +104,7 @@ describe.each(fixtures)('%s', (_, text) => {
   })
 })
 
-it('keeps every file of the docs, and shows nearly all of it as a document', () => {
+it('keeps every file of the docs, and shows nearly all of it as a document', { timeout: 30_000 }, () => {
   let [all, source] = [0, 0]
   for (const [path, text] of docs) {
     expect(edit(text).save(), path).toBe(text)

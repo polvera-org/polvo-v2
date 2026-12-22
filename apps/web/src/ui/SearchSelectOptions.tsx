@@ -42,11 +42,14 @@ export function SearchSelectOptions<T extends string>({
             disabled={o.disabled}
             data-highlight={active === o}
             onPointerMove={(e) => {
-              if (!o.disabled && e.pointerType === 'mouse') setHighlight(o.value)
+              // The browser also sends this when the list scrolls below a mouse that rests.
+              const moved = e.movementX || e.movementY
+              if (moved && !o.disabled && e.pointerType === 'mouse') setHighlight(o.value)
             }}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => select(o)}
           >
+            {o.icon}
             <span>{o.label}</span>
             {o.hint && <small style={{ marginLeft: 'auto' }}>{o.hint}</small>}
             {checked(o.value) && <CheckIcon weight="bold" size={15} />}

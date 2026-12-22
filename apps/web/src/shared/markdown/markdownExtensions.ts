@@ -18,6 +18,7 @@ import { ReplaceAroundStep } from '@tiptap/pm/transform'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
 import { codeBlock, codeColours } from './codeBlock'
+import { isWebAddress, linkAddress } from './links'
 import { readNoteLink } from './noteLink'
 import { oneLine, tableExtensions } from './tables'
 
@@ -321,7 +322,18 @@ const TodoItem = TaskItem.extend({
 
 export const markdownExtensions = [
   Document,
-  Starter.configure({ document: false, underline: false, link: { openOnClick: false } }),
+  Starter.configure({
+    document: false,
+    underline: false,
+    link: {
+      openOnClick: false,
+      defaultProtocol: 'https',
+      // An address over selected words is in `paste`.
+      linkOnPaste: false,
+      // `notes.md` is a file, and no website in Moldova.
+      shouldAutoLink: (typed) => isWebAddress(linkAddress(typed) ?? ''),
+    },
+  }),
   TaskList.extend({ addAttributes: listAttributes, renderMarkdown: renderList }),
   TodoItem,
   ...tableExtensions,

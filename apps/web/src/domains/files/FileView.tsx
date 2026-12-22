@@ -6,6 +6,7 @@ import { fileLanguage } from '../../shared/codeText'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { BackendContext } from '../backend/BackendProvider'
+import { noteChoices } from '../wiki/noteChoices'
 import { linkedFile } from '../wiki/noteLinks'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from '../../app/Content'
@@ -43,6 +44,11 @@ export function FileView({
   const noteLinks = useMemo(
     () => (isNote ? { path: doc.path, list: links && [...links.outgoing, ...links.unresolved] } : undefined),
     [isNote, doc.path, links],
+  )
+  // Outside the wiki, Polvo does not follow note links.
+  const notes = useMemo(
+    () => (isNote && view.editing ? noteChoices(docs, doc.path) : undefined),
+    [isNote, view.editing, docs, doc.path],
   )
   const VisualEditor = useVisualEditor(view.editing && view.visual, () => view.setAsMarkdown(true))
   const linkTarget = (href: string) => linkedFile(href, noteLinks ?? { path: doc.path, list: null }, docs)
@@ -136,6 +142,8 @@ export function FileView({
               className="pv-content-markdown"
               autoFocus={view.choseEdit}
               openLink={openLink}
+              notes={notes}
+              isFile={(href) => !!linkTarget(href)}
               // The server has not looked for the note of a link that is new.
               missingNote={(name) =>
                 !!links?.unresolved.some((link) => link.raw_target === name) && !linkTarget(encodeURIComponent(name))

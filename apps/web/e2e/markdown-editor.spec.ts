@@ -1,8 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { shots, signIn, startPolvo, type Polvo } from './polvo'
+import { button, caretAfter, editor, onDisk, openFile, openToEdit, pane, read, startAgain, startProject } from './markdownEditor'
+import { shots, type Polvo } from './polvo'
 
 const NOTE = `---
 title:   Fire drill
@@ -28,76 +27,20 @@ wrapped, with [a link](https://example.com).
 The last words.`
 
 let polvo: Polvo
-let project = ''
 
-const onDisk = (name: string) => join(project, name)
-const read = (name: string) => readFileSync(onDisk(name), 'utf8')
-const pane = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
-const editor = (page: Page, name = 'note.md') => page.getByRole('textbox', { name: `Edit ${name}` })
-const button = (page: Page, name: string, file = 'note.md') =>
-  pane(page, file).getByRole('button', { name, exact: true })
 const unsaved = (page: Page) => pane(page, 'note.md').getByTitle('Unsaved changes')
 const draft = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('polvo:file-draft:')).length)
 
-async function openFile(page: Page, name: string, text?: string) {
-  if (text !== undefined) writeFileSync(onDisk(name), text)
-  await page.locator('.explorer').getByRole('button', { name, exact: true }).click()
-  await expect(pane(page, name)).toBeVisible()
-}
-
-async function openToEdit(page: Page, text: string) {
-  await openFile(page, 'note.md', text)
-  if (text) await button(page, 'Edit').click()
-  await expect(editor(page)).toBeVisible()
-}
-
-/** Puts the caret behind some words. */
-const caretAfter = (page: Page, words: string) =>
-  editor(page).evaluate((root, words) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent!.indexOf(words)
-      if (at < 0) continue
-      ;(root as HTMLElement).focus()
-      return getSelection()!.collapse(node, at + words.length)
-    }
-    throw new Error(`No "${words}" in the editor`)
-  }, words)
-
 test.describe.serial('Markdown is edited as a document', () => {
   let page: Page
 
+  let stop: (() => Promise<void>) | undefined
   test.beforeAll(async ({ browser }) => {
-    polvo = await startPolvo(4284, 40)
-    project = mkdtempSync(join(tmpdir(), 'polvo-e2e-project-'))
-    for (const name of ['note.md', 'other.md']) writeFileSync(onDisk(name), 'At first\n')
-    page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
-    await signIn(page, polvo)
-    const headers = { Origin: polvo.url }
-    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
-      headers,
-      data: { root_path: join(polvo.dataDir, 'space'), name: 'Writing' },
-    })
-    const attached = await page.request.post(
-      `${polvo.url}/api/v1/spaces/${(await created.json()).id}/projects`,
-      { headers, data: { local_path: project, alias: 'app' } },
-    )
-    expect(attached.ok()).toBe(true)
+    ;({ polvo, page, stop } = await startProject(browser, 4284))
   })
-
-  test.afterAll(async () => {
-    await page?.context().close()
-    await polvo?.stop()
-    rmSync(project, { recursive: true, force: true })
-  })
-
-  test.beforeEach(async () => {
-    writeFileSync(onDisk('note.md'), 'At first\n')
-    await page.evaluate(() => localStorage.clear())
-    await page.reload()
-    await page.locator('.explorer').getByRole('button', { name: 'Expand app', exact: true }).click()
-  })
+  test.afterAll(() => stop?.())
+  test.beforeEach(() => startAgain(page))
 
   test('a file that is only opened keeps every byte, and has no draft', async () => {
     await openToEdit(page, NOTE)

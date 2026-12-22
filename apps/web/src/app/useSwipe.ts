@@ -1,9 +1,11 @@
 import { useEffect, type RefObject } from 'react'
+import { menuOpen } from '../ui/menuOpen'
 import { endsOpen, liftSpeed, swipedSide, type Side } from './swipe'
 
 /** Whether a touch that starts on `target` belongs to something other than the drawers. */
 function taken(target: Element, app: Element) {
-  if (document.querySelector(':popover-open, dialog[open], .pw-menu')) return true
+  if (menuOpen() || document.querySelector('dialog[open], .pw-menu')) return true
+  if (target.closest('.md-float')) return true
   // A page that is zoomed in moves with the finger.
   if ((visualViewport?.scale ?? 1) > 1.01) return true
   // The finger places the caret.

@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { useEditorState, type Editor } from '@tiptap/react'
 import { ArrowsOutSimpleIcon, ArrowsInSimpleIcon } from '@phosphor-icons/react'
 import { asSaved, asShown } from './lineEndings'
 import { VisualEditor } from './markdown/VisualEditor'
-import { markdownEditorTools } from './markdownEditorTools'
 import { Button } from '../ui/Button'
 import { Textarea } from '../ui/Input'
+import { menuOpen } from '../ui/menuOpen'
 
 export function MarkdownEditor({
   value,
@@ -19,20 +18,17 @@ export function MarkdownEditor({
   const [saved] = useState(value)
   const [raw, setRaw] = useState(false)
   const [large, expand] = useState(false)
-  const [editor, setEditor] = useState<Editor | null>(null)
   return (
     <div
       className={'pref-editor' + (large ? ' expanded' : '')}
       onKeyDown={(e) => {
-        if (large && e.key === 'Escape') {
+        if (large && e.key === 'Escape' && !menuOpen()) {
           e.preventDefault()
           expand(false)
         }
       }}
     >
-      <div className="pref-tools" role="group" aria-label="Markdown formatting">
-        {editor && <Tools editor={editor} />}
-        <span className="spacer" />
+      <div className="pref-tools">
         <Button variant="quiet" onClick={() => setRaw(!raw)}>
           {raw ? 'Visual' : 'Markdown'}
         </Button>
@@ -53,30 +49,8 @@ export function MarkdownEditor({
           onChange={(e) => change(asSaved(e.target.value, saved))}
         />
       ) : (
-        <VisualEditor label={label} text={value} saved={saved} change={change} className="pref-prose" onEditor={setEditor} />
+        <VisualEditor label={label} text={value} saved={saved} change={change} className="pref-prose" />
       )}
     </div>
   )
-}
-
-function Tools({ editor }: { editor: Editor }) {
-  // Draws the buttons again when the selection moves.
-  useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber })
-  const { from, to } = editor.state.selection
-  let source = false
-  editor.state.doc.nodesBetween(from, to, (node) => void (source ||= node.type.name === 'sourceBlock'))
-  return markdownEditorTools(editor, () => editor.chain().focus()).map(([name, Icon, kind, action]) => (
-    <Button
-      key={name}
-      variant="tool"
-      title={name}
-      aria-label={name}
-      aria-pressed={editor.isActive(kind, kind === 'heading' ? { level: Number(name.at(-1)) } : {})}
-      disabled={source}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={action}
-    >
-      <Icon size={16} />
-    </Button>
-  ))
 }

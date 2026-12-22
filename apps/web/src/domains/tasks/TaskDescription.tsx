@@ -81,12 +81,13 @@ export function TaskDescription({
   }, [waiting, view.text, doc.revision])
   useEffect(() => saveNow, [])
 
+  const linkTarget = (href: string) => {
+    const path = linkedPath(href, doc.path, projects)
+    return docs.some((other) => other.path === path) ? path : linkedFile(href, { path: doc.path, list: null }, docs)
+  }
   const openLink = (href: string) => {
     if (/^(?:https?:|mailto:)/i.test(href)) return void window.open(href, '_blank', 'noopener')
-    const path = linkedPath(href, doc.path, projects)
-    const file = docs.some((other) => other.path === path)
-      ? path
-      : linkedFile(href, { path: doc.path, list: null }, docs)
+    const file = linkTarget(href)
     if (file) open({ kind: 'file', id: file })
   }
 
@@ -168,6 +169,7 @@ export function TaskDescription({
             change={(next) => view.onTextChange(setBody(view.text, next))}
             className="pv-content-markdown"
             openLink={openLink}
+            isFile={(href) => !!linkTarget(href)}
             opensLinks
             onEditor={(next) => (editor.current = next)}
           />

@@ -5,11 +5,29 @@ import type { List, Nodes, RootContent } from 'mdast'
 import { oldLines } from '../lineEndings'
 import { codeText } from './codeBlock'
 import { markdownExtensions, noteLinkSign } from './markdownExtensions'
-import { treeOf } from './markdownTree'
+import { readAddress, treeOf, withAddresses } from './markdownTree'
 
 export const schema = getSchema(markdownExtensions)
 
 const careful = new MarkdownManager({ extensions: markdownExtensions })
+// Its own reading ends an address elsewhere than the preview does.
+const address = /^(?:https?:\/\/|www\.|(?:mailto:|xmpp:)?[\w+.-]+@)[^\s<]*/i
+careful.instance.use({
+  tokenizer: { url: () => undefined },
+  extensions: [
+    {
+      name: 'link',
+      level: 'inline',
+      tokenizer(text, tokens) {
+        const word = !this.lexer.state.inLink && address.exec(text)?.[0]
+        const read = word && readAddress(tokens.at(-1)?.raw.slice(-1) ?? '', word)
+        if (!read || !read.inSource) return
+        const words = read.text.replaceAll('&', '&amp;')
+        return { type: 'link', raw: read.text, href: read.href, text: words, tokens: [{ type: 'text', raw: read.text, text: words }] }
+      },
+    },
+  ],
+})
 /**
  * Writes text as it is, where `careful` puts a backslash before every sign that could be formatting.
  * Only what looks like a tag gets one: text that is a tag is always shown as a source block.
@@ -58,7 +76,7 @@ export function readBlock(text: string, tree: RootContent): JSONContent | null {
       if (list.ordered) lists[i].attrs!.start = list.start
     })
     schema.nodeFromJSON({ type: 'doc', content: [node] }).check()
-    return sameMarkdown(write(careful, node), [tree], text) ? node : null
+    return sameMarkdown(writeSafely(node), [tree], text) ? node : null
   } catch {
     return null
   }
@@ -78,7 +96,7 @@ const listsIn = (node: JSONContent): JSONContent[] => [
  * every word that was not edited as it was in `original`.
  */
 export function writeBlock(node: JSONContent, original?: { node: EditorNode; text: string }): string {
-  const safe = write(careful, node)
+  const safe = writeSafely(node)
   const tree = treeOf(safe).children
   const tried = new Set<string>()
   // The nicest way first. Reading a long block takes time, so each text is read once.
@@ -88,12 +106,15 @@ export function writeBlock(node: JSONContent, original?: { node: EditorNode; tex
     for (const separators of before ? [[lineBreak, spaces], [lineBreak], []] : [[]]) {
       const kept = before ? keepStyle(original!.text, before, text, separators) : text
       if (tried.has(kept)) continue
-      if (sameMarkdown(kept, tree, safe)) return kept
+      if (sameMarkdown(kept, tree, safe) && opensAgain(kept)) return kept
       tried.add(kept)
     }
   }
   return safe
 }
+
+/** A loose `**` before an address can pair up with a sign inside it, but only for tiptap. */
+const opensAgain = (text: string) => !/:\/\/|@|www\./i.test(text) || !!readBlock(text, treeOf(text).children[0])
 
 const lineBreak = /(\n[\s>]*)/
 const spaces = /([ \t]+)/
@@ -126,26 +147,39 @@ function keepStyle(original: string, before: string, after: string, separators: 
 /** What must reach the file letter by letter stands in the text as a number between these. */
 const verbatim = /\uFDD1(\d+)\uFDD1/g
 
-function write(writer: MarkdownManager, node: JSONContent): string {
+/** The way that always means what the editor shows: where an address ends does not depend on what follows it. */
+export const writeSafely = (node: JSONContent) => write(careful, node, false)
+
+/** `bare` writes an address as it is, and not as a link with the address as its words. */
+function write(writer: MarkdownManager, node: JSONContent, bare = true): string {
   const kept: string[] = []
-  const text = writer.serialize({ type: 'doc', content: [toTiptap(node, kept)] })
-  return text.replace(verbatim, (_, i) => kept[Number(i)]).replace(/^\n+|\s+$/g, '')
+  const text = writer.serialize({ type: 'doc', content: toTiptap(node, kept, bare) })
+  // A `!` before a link would make it a picture.
+  const link = /!(?=\uFDD1(\d+)\uFDD1)/g
+  const marked = text.replace(link, (sign, i) => (/^\[(?!\[)/.test(kept[Number(i)]) ? '\\!' : sign))
+  return marked.replace(verbatim, (_, i) => kept[Number(i)]).replace(/^\n+|\s+$/g, '')
 }
 
-/** Soft breaks and note links become text, so tiptap writes the marks around them in one piece. */
-function toTiptap(node: JSONContent, kept: string[], inCell = false): JSONContent {
+/** Soft breaks, note links and addresses become text, so tiptap writes the marks around them in one piece. */
+function toTiptap(node: JSONContent, kept: string[], bare: boolean, inCell = false): JSONContent[] {
   const text = (value: string) => ({ type: 'text', text: value, marks: node.marks })
   const keep = (value: string) => `\uFDD1${kept.push(inCell ? value.replaceAll('|', '\\|') : value) - 1}\uFDD1`
-  if (node.type === 'softBreak') return text('\n')
-  if (node.type === 'noteLink') return text(keep(`[[${node.attrs!.inner}]]`))
+  if (node.type === 'softBreak') return [text('\n')]
+  if (node.type === 'noteLink') return [text(keep(`[[${node.attrs!.inner}]]`))]
   const link = node.marks?.find((mark) => mark.type === 'link')?.attrs
-  if (link && !link.title && link.href === node.text && /^https?:\/\/[^\s<>()*]*[\w/]$/.test(link.href))
-    return { ...text(keep(link.href)), marks: node.marks!.filter((mark) => mark.type !== 'link') }
+  const address = (words: string, href: string) =>
+    text(keep(bare ? words : `[${words.replace(signs, '\\$&')}](${href.replace(signs, '\\$&')})`))
+  if (link && !link.title && [node.text, `http://${node.text}`, `mailto:${node.text}`].includes(link.href) && !isCode(node))
+    return [{ ...address(node.text!, link.href), marks: node.marks!.filter((mark) => mark.type !== 'link') }]
+  if (node.type === 'text' && !link && !isCode(node))
+    return withAddresses(node.text!).map((part) =>
+      part.href ? address(part.text, part.href) : text(bare ? part.text : part.text.replace(almostAddress, `$&${keep('\\')}`)),
+    )
   const cell = inCell || /^table(?:Cell|Header)$/.test(node.type ?? '')
-  if (!node.content) return node
-  if (node.type === 'codeBlock') return { ...node, content: [{ type: 'text', text: codeText(schema.nodeFromJSON(node)) }] }
-  const content = joinText(node.content.map((child) => toTiptap(child, kept, cell)))
-  return { ...node, content: joinText(content.map((child) => (isCode(child) ? codeSpan(child, cell) : child))) }
+  if (!node.content) return [node]
+  if (node.type === 'codeBlock') return [{ ...node, content: [{ type: 'text', text: codeText(schema.nodeFromJSON(node)) }] }]
+  const content = joinText(node.content.flatMap((child) => toTiptap(child, kept, bare, cell)))
+  return [{ ...node, content: joinText(content.map((child) => (isCode(child) ? codeSpan(child, cell) : child))) }]
 
   function codeSpan(child: JSONContent, inCell: boolean): JSONContent {
     const code = child.text!.replace(verbatim, (_, i) => kept[Number(i)])
@@ -157,6 +191,12 @@ function toTiptap(node: JSONContent, kept: string[], inCell = false): JSONConten
     return { ...child, text, marks: child.marks!.filter((mark) => mark.type !== 'code') }
   }
 }
+
+/** What could be formatting inside a link. A cell has its own way for `|`. */
+const signs = /[\\`*_~[\]()<>&]/g
+
+/** `https://my_host.co` is no address, but a backslash before the `_` would make `https://my` one. */
+const almostAddress = /https?(?=:\/\/)|www(?=\.)|[\w+.-](?=@)/gi
 
 const isCode = (node: JSONContent) => node.type === 'text' && !!node.marks?.some((mark) => mark.type === 'code')
 
@@ -170,13 +210,20 @@ const marksOf = (node: JSONContent) => JSON.stringify(node.marks?.length ? node.
 
 const inlineNodes = new RegExp(`(${noteLinkSign}[^${noteLinkSign}]+${noteLinkSign}|[ \\t]*\\n[ \\t]*)`)
 
-/** The other way: line breaks and note links in the text become nodes. */
+/** The other way: line breaks and note links in the text become nodes, and addresses become links. */
 function fromTiptap(node: JSONContent): JSONContent[] {
   if (node.type === 'codeBlock') return [node]
   if (node.type !== 'text') return [{ ...node, content: node.content?.flatMap(fromTiptap) }]
   return node.text!.split(inlineNodes).flatMap((part, i): JSONContent[] => {
     if (!part) return []
-    if (i % 2 === 0) return [{ ...node, text: part }]
+    if (i % 2 === 0) {
+      if (isCode(node) || node.marks?.some(({ type }) => type === 'link')) return [{ ...node, text: part }]
+      return withAddresses(part).map(({ text, href }) => ({
+        ...node,
+        text,
+        marks: href ? [{ type: 'link', attrs: { href } }, ...(node.marks ?? [])] : node.marks,
+      }))
+    }
     return part.startsWith(noteLinkSign)
       ? [{ type: 'noteLink', attrs: { inner: part.slice(1, -1) }, marks: node.marks }]
       : [{ type: 'softBreak', marks: node.marks }]

@@ -1,11 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { EditorContent, useEditor, type Editor } from '@tiptap/react'
+import { EditorContent, posToDOMRect, useEditor, type Editor } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { menuOpen } from '../../ui/menuOpen'
+import type { Choice } from '../../ui/SearchSelect'
 import { asSaved, asShown } from '../lineEndings'
+import { blockChoices, putBlock } from './blockKinds'
+import { copiedText, paste, withoutProperties } from './clipboard'
+import { Float } from './Float'
+import { FormatToolbar } from './FormatToolbar'
+import { LinkField, type LinkedRange } from './LinkField'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
-import { readNoteLink } from './noteLink'
+import { putNoteLink, readNoteLink } from './noteLink'
+import { bestFirst } from './suggest'
+import { SuggestMenu, useSuggestion } from './SuggestMenu'
 import './markdown.css'
 
 type Props = {
@@ -23,7 +32,11 @@ type Props = {
   opensLinks?: boolean
   /** Whether the note of a note link is known to be missing. */
   missingNote?: (name: string) => boolean
-  /** Gets the editor, for a toolbar. */
+  /** Whether an address leads to a file that is there. */
+  isFile?: (href: string) => boolean
+  /** The notes that `[[` offers. The value is what stands between the brackets of the link. */
+  notes?: Choice<string>[]
+  /** Gets the editor. */
   onEditor?: (editor: Editor | null) => void
 }
 
@@ -62,6 +75,11 @@ export function VisualEditor({ text, change, autoFocus, onEditor, ...props }: Pr
   )
 }
 
+const blockRows = blockChoices.map(({ name, icon, keywords }) => ({ value: name, label: name, icon, keywords }))
+
+/** Of the buttons above the keyboard of a phone. */
+const rowHeight = 44
+
 function OpenedEditor({
   label,
   text,
@@ -73,14 +91,29 @@ function OpenedEditor({
   openLink,
   opensLinks,
   missingNote,
+  isFile,
+  notes = [],
   onEditor,
 }: Props & { caret: number | null }) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
   const escaped = useRef(false)
   const wasWriting = useRef(false)
+  /** Whether Shift was held with the last key, which makes a paste plain. */
+  const plain = useRef(false)
+  /** The link that is being changed. */
+  const [linking, setLinking] = useState<LinkedRange | null>(null)
+  const keys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  /** The same for the open menus. Both can be open: `[[team /h1`. */
+  const blockKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  const noteKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  const touch = matchMedia('(pointer: coarse)').matches
+  /** Where files were pasted or dropped, which cannot be added. */
+  const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
   const editor = useEditor({
     extensions: markdownExtensions,
+    // The other rules would take the signs in rich text, as in `__init__`, for Markdown.
+    enablePasteRules: ['noteLink'],
     content: file.content,
     editorProps: {
       attributes: {
@@ -89,17 +122,28 @@ function OpenedEditor({
         'aria-label': label,
         class: `md-doc ${className}`,
       },
-      // The caret stays clear of the lower edge, where the keyboard of a phone is.
-      scrollThreshold: { top: 0, right: 0, bottom: 48, left: 0 },
-      scrollMargin: { top: 5, right: 5, bottom: 48, left: 5 },
+      // The caret stays clear of the lower edge, where a phone has its keyboard and the row of buttons.
+      scrollThreshold: { top: 0, right: 0, bottom: touch ? 48 + rowHeight : 48, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: touch ? 48 + rowHeight : 48, left: 5 },
       handleDOMEvents: {
         // After Escape, Tab leaves a table, a list or a block of code, where it does something else.
-        keydown: (_, { key }) => {
+        keydown: (_, { key, shiftKey }) => {
+          plain.current = shiftKey && key !== 'Insert'
           // The editor would keep Escape from an open menu.
-          if (key === 'Escape' && document.querySelector(':popover-open')) return true
+          if (key === 'Escape' && menuOpen()) return true
           const leaves = key === 'Tab' && escaped.current
           escaped.current = key === 'Escape' || (key === 'Shift' && escaped.current)
           return leaves
+        },
+        keyup: (_, { key }) => {
+          if (key === 'Shift') plain.current = false
+        },
+        // Before the editor asks, which it does only for a drop on a line of text.
+        drop: (view, event) => {
+          if (view.dragging || !event.dataTransfer?.files.length) return false
+          event.preventDefault()
+          setRefusedAt(new DOMRect(event.clientX, event.clientY))
+          return true
         },
         mousedown: (view) => {
           wasWriting.current = view.hasFocus()
@@ -114,14 +158,27 @@ function OpenedEditor({
           return true
         },
       },
+      handleKeyDown: (_, event) => {
+        if (![blockKeys, noteKeys, keys].some((used) => used.current?.(event))) return false
+        event.stopPropagation()
+        escaped.current = false
+        return true
+      },
+      transformPasted: withoutProperties,
+      clipboardTextSerializer: copiedText,
+      handlePaste: (view, event, slice) =>
+        paste(view, event, slice, {
+          plain: plain.current,
+          refuse: () => setRefusedAt(posToDOMRect(view, view.state.selection.head, view.state.selection.head)),
+        }),
       decorations: ({ doc }) => {
-        if (!missingNote) return null
-        const missing: Decoration[] = []
+        const drawn: Decoration[] = []
+        if (linking) drawn.push(Decoration.inline(linking.from, linking.to, { class: 'md-link-range' }))
         doc.descendants((node, pos) => {
-          if (node.type.name === 'noteLink' && missingNote(readNoteLink(node.attrs.inner).name))
-            missing.push(Decoration.node(pos, pos + node.nodeSize, { class: 'note-link-missing' }))
+          if (node.type.name === 'noteLink' && missingNote?.(readNoteLink(node.attrs.inner).name))
+            drawn.push(Decoration.node(pos, pos + node.nodeSize, { class: 'note-link-missing' }))
         })
-        return DecorationSet.create(doc, missing)
+        return DecorationSet.create(doc, drawn)
       },
     },
     onUpdate: ({ editor }) => {
@@ -129,6 +186,8 @@ function OpenedEditor({
       change(next === shown ? text : asSaved(next, saved))
     },
   })
+  const [block, setBlock] = useSuggestion(editor, '/')
+  const [note, setNote] = useSuggestion(editor, '[[')
   const originals = useMemo(() => editor.schema.nodeFromJSON(file.content), [editor, file])
   useLayoutEffect(() => {
     if (autoFocus) focusInSight(editor.view)
@@ -140,7 +199,7 @@ function OpenedEditor({
     // The keyboard of a phone opens over the text. A caret that it covers comes back in sight.
     const keepCaret = () => {
       const before = height
-      height = view!.height
+      height = view!.height - (touch ? rowHeight : 0)
       if (!editor.isFocused || view!.scale !== 1) return
       const { bottom } = editor.view.coordsAtPos(editor.state.selection.head)
       if (bottom > height && bottom <= before) editor.commands.scrollIntoView()
@@ -152,7 +211,69 @@ function OpenedEditor({
     onEditor?.(editor)
     return () => onEditor?.(null)
   }, [editor])
-  return <EditorContent editor={editor} className="md-editor" />
+  useEffect(() => {
+    if (!refusedAt) return
+    const timer = window.setTimeout(() => setRefusedAt(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [refusedAt])
+  return (
+    <>
+      <EditorContent editor={editor} className="md-editor" />
+      {linking ? (
+        <LinkField
+          editor={editor}
+          range={linking}
+          close={() => setLinking(null)}
+          openLink={openLink}
+          isFile={isFile}
+          // Above the text the phone has its own menu.
+          prefer={touch ? 'below' : 'above'}
+        />
+      ) : (
+        // The note about files takes its place beside the text.
+        (touch || !refusedAt) && (
+          <FormatToolbar
+            editor={editor}
+            touch={touch}
+            keys={keys}
+            link={setLinking}
+            addBlock={() => {
+              const { head } = editor.state.selection
+              // It writes no "/" in the text, where it would be saved.
+              setBlock(block ? null : { from: head, to: head, query: '' })
+            }}
+          />
+        )
+      )}
+      {block && (
+        <SuggestMenu
+          editor={editor}
+          label="Add a block"
+          match={block}
+          rows={bestFirst(blockRows, block.query)}
+          choose={(name) => putBlock(editor, blockChoices.find((kind) => kind.name === name)!, block)}
+          close={() => setBlock(null)}
+          keys={blockKeys}
+        />
+      )}
+      {note && (
+        <SuggestMenu
+          editor={editor}
+          label="Link a note"
+          match={note}
+          rows={bestFirst(notes, note.query).slice(0, 8)}
+          choose={(inner) => putNoteLink(editor, inner, note)}
+          close={() => setNote(null)}
+          keys={noteKeys}
+        />
+      )}
+      {refusedAt && (
+        <Float at={() => refusedAt} text={editor.view.dom} role="status">
+          Files cannot be added here yet.
+        </Float>
+      )}
+    </>
+  )
 }
 
 /** Focuses the editor without moving the text: the caret goes to its start, or to the first whole line in sight. */
