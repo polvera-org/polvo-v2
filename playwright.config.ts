@@ -8,5 +8,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4141',
     trace: 'on-first-retry',
+    // A test looks at where things end up. The tests of the motion turn it on for themselves.
+    contextOptions: { reducedMotion: 'reduce' },
   },
 })
