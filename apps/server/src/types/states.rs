@@ -100,6 +100,21 @@ state_types! {
         Steered = "steered"
         Superseded = "superseded"
     }
+    /// A language of the app.
+    Language {
+        EnUs = "en-US"
+        PtBr = "pt-BR"
+    }
+}
+
+impl Language {
+    /// The name that an agent is told.
+    pub fn english_name(self) -> &'static str {
+        match self {
+            Self::EnUs => "English",
+            Self::PtBr => "Brazilian Portuguese",
+        }
+    }
 }
 
 impl AttemptState {

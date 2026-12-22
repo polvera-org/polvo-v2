@@ -48,11 +48,14 @@ export function AgentEditor({
   const draft = { ...agent, ...edits.fields }
   const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
   const [saved, setSaved] = useState(false)
+  const [saves, setSaves] = useState(0)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
   const access = spaces.filter((s) => s.main || requested.includes(s.id)).map((s) => s.id)
+  // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
+    saves > 0 ||
     Object.entries(edits.fields).some(([name, value]) => !same(value, agent[name as keyof Agent])) ||
     spaces.some((s) => s.assigned !== access.includes(s.id))
   // The saved agent now has every edit, so it is followed again.
@@ -79,9 +82,18 @@ export function AgentEditor({
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
-    void update({ ...draft, name }, access).then((ok) => {
+    const sent = { ...draft, name }
+    setSaves((n) => n + 1)
+    void update(sent, access).then((ok) => {
+      setSaves((n) => n - 1)
       if (!ok) return
-      setEdits({ fields: {} })
+      // What changed while it was saving is still to be saved.
+      setEdits((e) => ({
+        fields: Object.fromEntries(
+          Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
+        ),
+        access: e.access === edits.access ? undefined : e.access,
+      }))
       setSaved(true)
     })
   }

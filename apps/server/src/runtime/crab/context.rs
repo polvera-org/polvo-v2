@@ -10,12 +10,13 @@ use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::{GUEST_HOME, check_project_folder};
 use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_projects,
-    append_team, append_wiki_launch_map, compose_space_system_prompt,
+    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_owner,
+    append_projects, append_team, append_wiki_launch_map, compose_space_system_prompt,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
 use crate::sandbox::MountEntry;
+use crate::spaces::owner::read_owner_profile;
 use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
 use crate::storage::Storage;
 use crate::types::{RunError, ServiceCredentialSecret};
@@ -118,6 +119,7 @@ async fn prepare_space(
     let memory_index = crate::proposals::compact_memory_for_launch(&memory_text, &snap.memory_dir);
     out.system_prompt =
         compose_space_system_prompt(&snap.agent.soul, &memory_index, snap.is_main_agent);
+    append_owner(&mut out.system_prompt, &read_owner_profile(data_dir));
     if snap.is_main_agent {
         append_team(&mut out.system_prompt, &snap.team);
     }

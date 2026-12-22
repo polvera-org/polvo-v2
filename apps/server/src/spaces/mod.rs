@@ -3,6 +3,7 @@ pub mod fs;
 pub mod git;
 pub mod leftover_checkouts;
 pub mod lock;
+pub mod owner;
 pub mod profiles;
 pub mod schema;
 pub mod snapshot;

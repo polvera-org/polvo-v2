@@ -169,3 +169,27 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+#[tokio::test]
+async fn null_clears_the_picture_and_the_shape_of_an_agent() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let space = create_space(&h, &tmp.path().join("one"), "One").await;
+    let path = format!("/api/v1/spaces/{}/agents/{}", space.id, space.agents[0].id);
+    let picture = "data:image/png;base64,iVBORw0KGgo=";
+
+    let patch = |body| h.http("PATCH", &path, Some(body));
+    let (status, agent) = patch(serde_json::json!({ "avatar": picture, "shape": "star" })).await;
+    assert_eq!(status, StatusCode::OK, "{agent}");
+    let (_, agent) = patch(serde_json::json!({ "role": "Lead" })).await;
+    assert_eq!(
+        (&agent["avatar"], &agent["shape"]),
+        (&picture.into(), &"star".into())
+    );
+
+    let (_, agent) = patch(serde_json::json!({ "avatar": null, "shape": null })).await;
+    assert_eq!(
+        (agent["avatar"].as_str(), agent["shape"].as_str()),
+        (None, None)
+    );
+}
