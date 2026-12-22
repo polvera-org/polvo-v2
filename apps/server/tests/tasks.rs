@@ -460,3 +460,136 @@ async fn a_new_task_never_joins_a_folder_that_is_there() {
     let (status, body) = create("menu/notes.md").await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+fn files_uri(fx: &Fixture, id: &str) -> String {
+    format!("/api/v1/spaces/{}/tasks/{id}/files", fx.space_id)
+}
+
+#[tokio::test]
+async fn an_uploaded_file_lands_in_the_folder_of_the_task_and_is_committed() {
+    let fx = Fixture::new(0);
+    write_task(&fx, "menu", "# Menu\n");
+    let uri = files_uri(&fx, "menu");
+
+    let (status, first) = fx
+        .upload(&format!("{uri}?name=My%20caf%C3%A9.png"), b"one".to_vec())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["name"], "My-café.png");
+    assert_eq!(first["path"], "/workspace/tasks/menu/files/My-café.png");
+    let (_, second) = fx
+        .upload(&format!("{uri}?name=My%20caf%C3%A9.png"), b"two".to_vec())
+        .await;
+    assert_eq!(second["name"], "My-café-2.png");
+    assert_eq!(read(&fx, "menu/files/My-café.png"), "one");
+    assert_eq!(read(&fx, "menu/files/My-café-2.png"), "two");
+    let log = git_run(
+        &fx.space_dir,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "-2",
+            "--pretty=%s",
+            "--name-status",
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        log,
+        "[user] Add tasks/menu/files/My-café-2.png\n\nA\ttasks/menu/files/My-café-2.png\n\
+         [user] Add tasks/menu/files/My-café.png\n\nA\ttasks/menu/files/My-café.png\n"
+    );
+
+    // A name never leads out of the folder.
+    let (_, moved) = fx
+        .upload(&format!("{uri}?name=..%2F..%2Fspace.yaml"), b"x".to_vec())
+        .await;
+    assert_eq!(moved["path"], "/workspace/tasks/menu/files/space.yaml");
+
+    let (status, _) = call(&fx, "DELETE", "/menu", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!fx.space_dir.join("tasks/menu").exists());
+}
+
+#[tokio::test]
+async fn an_upload_that_is_too_large_or_has_no_task_leaves_nothing() {
+    let fx = Fixture::new(0);
+    write_task(&fx, "menu", "# Menu\n");
+    let uri = files_uri(&fx, "menu");
+    let folder = fx.space_dir.join("tasks/menu/files");
+
+    let largest = vec![0; 25 << 20];
+    let (status, _) = fx.upload(&format!("{uri}?name=a.bin"), largest).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = fx
+        .upload(&format!("{uri}?name=b.bin"), vec![0; (25 << 20) + 1])
+        .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["error"]["message"], "b.bin is larger than 25 MB");
+    let left: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|file| file.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["a.bin"]);
+
+    let (status, _) = fx.upload(&format!("{uri}?name=.."), vec![1]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let gone = files_uri(&fx, "gone");
+    let (status, _) = fx.upload(&format!("{gone}?name=a.txt"), vec![1]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!fx.space_dir.join("tasks/gone").exists());
+
+    // An agent can put a link where the uploads go.
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(fx.space_dir.join("wiki"), &folder).unwrap();
+    let (status, _) = fx.upload(&format!("{uri}?name=a.txt"), vec![1]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_page_gets_the_pictures_of_a_task_and_nothing_else() {
+    let fx = Fixture::new(0);
+    write_task(&fx, "menu", "# Menu\n");
+    write_task(&fx, "other", "# Other\n");
+    for name in [
+        "menu/files/after.PNG",
+        "menu/my chart.png",
+        "menu/files/page.html",
+        "menu/files/logo.svg",
+        "other/secret.png",
+    ] {
+        write(&fx, name, "<script>");
+    }
+    std::os::unix::fs::symlink(
+        fx.space_dir.join("space.yaml"),
+        fx.space_dir.join("tasks/menu/link.png"),
+    )
+    .unwrap();
+    let get = async |path: &str| {
+        let uri = format!("/api/v1/spaces/{}/tasks/menu/pictures/{path}", fx.space_id);
+        fx.send("GET", &uri, "", axum::body::Body::empty()).await
+    };
+
+    for path in ["files/after.PNG", "my%20chart.png"] {
+        let response = get(path).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let headers = response.headers();
+        assert_eq!(headers["content-type"], "image/png");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["content-security-policy"], "sandbox");
+        // An agent can write a better one to the same name.
+        assert_eq!(headers["cache-control"], "private, no-cache");
+    }
+    for (path, status) in [
+        ("files/page.html", StatusCode::NOT_FOUND),
+        ("files/logo.svg", StatusCode::NOT_FOUND),
+        ("menu.md", StatusCode::NOT_FOUND),
+        ("files", StatusCode::NOT_FOUND),
+        ("gone.png", StatusCode::NOT_FOUND),
+        ("link.png", StatusCode::FORBIDDEN),
+        ("..%2Fother%2Fsecret.png", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(get(path).await.status(), status, "{path}");
+    }
+}

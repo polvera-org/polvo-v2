@@ -26,7 +26,7 @@ export function pictureOf(row: HTMLElement, board: Element): HTMLElement {
 
 /**
  * Tasks slide from where they were to where they are now, whenever `rows` change. A task that goes to another
- * area, or was lifted, crosses over the page.
+ * area, or was lifted, crosses over the page. While the list is hidden nothing slides, and its places are forgotten.
  */
 export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: unknown[]) {
   const spots = useRef<Spots>(new Map())
@@ -41,6 +41,7 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
     for (const row of board.current!.querySelectorAll<HTMLElement>('[data-task]')) {
       const id = row.dataset.task!
       const [area, top] = [row.offsetParent, row.offsetTop]
+      if (!area) continue
       const old = before.get(id)
       spots.current.set(id, { area, top })
       const crossing = board.current!.querySelector(`[data-crossing="${CSS.escape(id)}"]`)
@@ -55,7 +56,7 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
       } else if ('lifted' in old) {
         cross(row, old.lifted, timing('--pop-time'))
       } else if (old.area !== area) {
-        const [from, to] = [old.area!.getBoundingClientRect(), area!.getBoundingClientRect()]
+        const [from, to] = [old.area!.getBoundingClientRect(), area.getBoundingClientRect()]
         const { left, width, height } = row.getBoundingClientRect()
         const y = from.top + old.top - old.area!.scrollTop
         cross(row, new DOMRect(from.left + left - to.left, y, width, height), timing('--slide-time'))

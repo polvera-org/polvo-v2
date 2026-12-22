@@ -290,6 +290,38 @@
   background: var(--hover);
   color: var(--text);
 }
+.pv-content .pv-chips li > small {
+  flex: none;
+  color: var(--muted);
+  font-size: inherit;
+}
+/* A file that opens: all of its chip is the button. */
+.pv-content .pv-chips li:has(> .pv-chip) {
+  padding: 0;
+  overflow: hidden;
+}
+.pv-content .pv-chips .pv-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--text);
+}
+.pv-content .pv-chips .pv-chip > svg {
+  flex: none;
+  color: var(--muted);
+}
+.pv-content .pv-chips .pv-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pv-content .pv-chips li.pv-thumb {
   position: relative;
   max-width: none;

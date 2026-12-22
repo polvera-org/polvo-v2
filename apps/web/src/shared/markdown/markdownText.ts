@@ -1,13 +1,11 @@
 import { getSchema, type JSONContent } from '@tiptap/core'
 import { MarkdownManager } from '@tiptap/markdown'
 import type { Node as EditorNode } from '@tiptap/pm/model'
-import type { List, Nodes, Root, RootContent } from 'mdast'
-import { fromMarkdown } from 'mdast-util-from-markdown'
-import { gfmFromMarkdown } from 'mdast-util-gfm'
-import { gfm } from 'micromark-extension-gfm'
+import type { List, Nodes, RootContent } from 'mdast'
 import { oldLines } from '../lineEndings'
 import { codeText } from './codeBlock'
 import { markdownExtensions, noteLinkSign } from './markdownExtensions'
+import { treeOf } from './markdownTree'
 
 export const schema = getSchema(markdownExtensions)
 
@@ -21,10 +19,6 @@ Object.assign(light, {
   encodeTextForMarkdown: (text: string, _: JSONContent, parent?: JSONContent) =>
     parent?.type === 'codeBlock' ? text : text.replace(/<(?=[a-z/!?])/gi, '\\<'),
 })
-
-/** The same reading of a file as the preview. */
-export const treeOf = (text: string): Root =>
-  fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
 
 /** Whether two parts of a file mean the same. How they are written can differ. */
 export const sameTree = (a: Nodes[], b: Nodes[]) => a.length === b.length && plain(a) === plain(b)

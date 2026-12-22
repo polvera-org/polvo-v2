@@ -54,28 +54,22 @@ async function readJsonSafe(response: Response): Promise<unknown> {
   }
 }
 
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { ...init, credentials: 'same-origin' })
+  } catch {
+    // The browser only says "Failed to fetch".
+    throw new PolvoApiError(mapApiErrorCode('network_error', 'Polvo cannot be reached.'))
+  }
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (init?.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      headers,
-      credentials: 'same-origin',
-    })
-  } catch (err) {
-    throw new PolvoApiError(
-      mapApiErrorCode(
-        'network_error',
-        err instanceof Error ? err.message : 'Network request failed',
-      ),
-    )
-  }
-
+  const response = await send(path, { ...init, headers })
   const data = await readJsonSafe(response)
   if (!response.ok) {
     if (isApiErrorEnvelope(data)) {
@@ -165,11 +159,27 @@ export async function getThreadSnapshot(
 
 export async function attachFile(spaceId: string, threadId: string, file: File): Promise<Attachment> {
   const thread = `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`
-  return requestJson<Attachment>(`${thread}/attachments?name=${encodeURIComponent(file.name)}`, {
+  return upload(`${thread}/attachments`, file)
+}
+
+function upload(folder: string, file: File): Promise<Attachment> {
+  // macOS writes an accent as a sign of its own, which the server would replace.
+  return requestJson<Attachment>(`${folder}?name=${encodeURIComponent(file.name.normalize())}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: file,
   })
+}
+
+/** Adds a file to the folder of a task. The server may give it another name. */
+export async function addTaskFile(spaceId: string, taskId: string, file: File): Promise<Attachment> {
+  return upload(`/api/v1/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(taskId)}/files`, file)
+}
+
+/** Where the browser reads a picture in the folder of a task. `path` starts at that folder. */
+export function taskPictureUrl(spaceId: string, taskId: string, path: string): string {
+  const picture = path.split('/').map(encodeURIComponent).join('/')
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(taskId)}/pictures/${picture}`
 }
 
 /** Where the browser reads an attached picture. The server sends pictures only. */
@@ -360,9 +370,8 @@ export async function saveSpaceFile(
   text: string,
   expectedRevision?: string,
 ): Promise<SaveFileOutcome> {
-  const response = await fetch(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file`, {
+  const response = await send(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file`, {
     method: 'PUT',
-    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       root,

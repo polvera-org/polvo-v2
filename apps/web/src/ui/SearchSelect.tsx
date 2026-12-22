@@ -48,10 +48,13 @@ export function SearchSelect<T extends string>({
         .join(', ')
     : [selected?.label, selected?.group].filter(Boolean).join(' · ')
   const words = query.toLowerCase().trim().split(/\s+/)
-  const matches = options.filter((o) => {
-    const text = [o.label, o.group, o.keywords].join(' ').toLowerCase()
-    return words.every((word) => text.includes(word))
-  })
+  const matches = options
+    .filter((o) => {
+      const text = [o.label, o.group, o.keywords].join(' ').toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    // Nobody scrolls through more, and a project can have thousands of files.
+    .slice(0, 500)
   const extra = query.trim() ? typed?.(query.trim()) : undefined
   const visible = extra ? [...matches, extra] : matches
   const enabled = visible.filter((o) => !o.disabled)

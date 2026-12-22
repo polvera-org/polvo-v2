@@ -36,7 +36,13 @@ export type Space = { id: string; name: string }
 export type Membership = Space & { assigned: boolean; main: boolean }
 export type Chat = { agent: string; thread: string; title: string; updated: number }
 /** A `pick` pane asks who or what to open in it; it holds nothing yet. */
-export type Item = { kind: 'chat' | 'file' | 'pick'; id: string; thread?: string }
+export type Item = {
+  kind: 'chat' | 'file' | 'pick'
+  id: string
+  thread?: string
+  /** The text that a new chat starts with. It is not sent. */
+  draft?: string
+}
 export type Open = (item: Item, split?: boolean) => void
 export const colors = ['#48cae4', '#ad9df8', '#ffc247', '#ff8fb0', '#6fcf7f', '#ff8a5c']
 export const team: Agent[] = [

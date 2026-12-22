@@ -8,11 +8,11 @@ import type { Agent, Doc, Item, Open } from '../shared/model'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 
-const maxFiles = 8
-const maxTasks = 8
+/** How many files, and how many tasks. */
+const most = 8
 
 type Hit = { kind: Item['kind'] | 'task'; id: string; title: string; detail?: string; agent?: Agent; task?: TaskSummary }
-type Group = { name: string; hits: Hit[] }
+type Group = { name: string; hits: Hit[]; more?: number }
 
 /** One search over the names of agents, tasks and files, and the text of the wiki. */
 export function FindAnything({
@@ -42,7 +42,8 @@ export function FindAnything({
   }, [spaceId])
   const taskFiles = new Set(tasks.flatMap(({ id }) => [taskPath(id), commentsPath(id)]))
   const files = query ? docs.filter((d) => matches(d.path) && !taskFiles.has(d.path)) : []
-  const shown = files.slice(0, maxFiles)
+  const shown = files.slice(0, most)
+  const foundTasks = query ? tasks.filter((task) => matches(task.title)) : []
   const groups: Group[] = [
     {
       name: 'Agents',
@@ -50,9 +51,8 @@ export function FindAnything({
     },
     {
       name: 'Tasks',
-      hits: (query ? tasks.filter((task) => matches(task.title)) : [])
-        .slice(0, maxTasks)
-        .map((task) => ({ kind: 'task', id: task.id, title: task.title, task })),
+      hits: foundTasks.slice(0, most).map((task) => ({ kind: 'task', id: task.id, title: task.title, task })),
+      more: foundTasks.length - most,
     },
     {
       name: 'Files',
@@ -60,6 +60,7 @@ export function FindAnything({
         const slash = d.path.lastIndexOf('/')
         return { kind: 'file', id: d.path, title: d.path.slice(slash + 1), detail: d.path.slice(0, Math.max(slash, 0)) }
       }),
+      more: files.length - most,
     },
     {
       name: 'Wiki',
@@ -149,9 +150,7 @@ export function FindAnything({
                 </Button>
               )
             })}
-            {group.name === 'Files' && files.length > maxFiles && (
-              <p>{files.length - maxFiles} more. Type more to narrow them down.</p>
-            )}
+            {(group.more ?? 0) > 0 && <p>{group.more} more. Type more to narrow them down.</p>}
           </div>
         ))}
       </div>

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
+import { drafts } from '../../api/useThreadActions'
 import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { unsavedThread } from '../workspace/tree'
@@ -27,12 +28,15 @@ function threadForAgent(
 export function AgentChat({
   agent,
   threadId,
+  draft,
   previewPlan,
   threadCreated,
   team,
 }: {
   agent: Agent
   threadId?: string
+  /** The text that a new chat starts with. */
+  draft?: string
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   team: Team
@@ -57,6 +61,7 @@ export function AgentChat({
       lookedUp.current = threadId
       void createThread(space.id, agent.id)
         .then(async (created) => {
+          if (draft) drafts.set(created.id, draft)
           await live.refresh()
           threadCreated(created.id)
         })

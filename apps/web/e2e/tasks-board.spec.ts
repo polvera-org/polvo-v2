@@ -92,7 +92,9 @@ test('Escape puts a card back', async ({ page }) => {
   const before = files()
   await carry(page, 'Alpha', ...(await middle(page, 'Epsilon')))
   await page.keyboard.press('Escape')
+  await expect(card(page, 'Alpha')).toBeFocused()
   await page.mouse.up()
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('')
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
   await expect(page.locator('.task-picture')).toHaveCount(0)
   await page.waitForTimeout(300)
@@ -128,7 +130,7 @@ test('a drop that cannot be saved goes back, and says so', async ({ page }) => {
   await expect(cards(page, 'doing')).toHaveText(['Delta', 'Beta', 'Epsilon'])
   await expect(page.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
   answer()
-  await expect(alert).toContainText('Not saved.')
+  await expect(alert).toHaveText('Not saved. Polvo cannot be reached.')
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
   await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon'])
   expect(files()).toEqual(before)
@@ -137,16 +139,19 @@ test('a drop that cannot be saved goes back, and says so', async ({ page }) => {
   await add.fill('Buy milk')
   await add.press('Enter')
   await expect(alert.getByRole('listitem')).toHaveText(['Buy milk'])
+  await expect(alert).toHaveCount(2)
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
   await shots(page, 'tasks-board-not-added')
   await page.unroute('**/api/v1/spaces/**')
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma', 'Buy milk'])
-  await expect(alert).toBeHidden()
+  // Another change was saved, and this one still is not.
+  await expect(alert).toHaveText(['Not saved. Polvo cannot be reached.'])
 
   await carry(page, 'Beta', ...(await middle(page, 'Epsilon')))
   await page.mouse.up()
   await expect.poll(() => read('b')).toBe(text('Beta', 'doing', 1500))
+  await expect(alert).toHaveCount(0)
 })
 
 test('a long column scrolls at its edge', async ({ page }) => {
@@ -233,6 +238,13 @@ test('search finds a task by its title, and not its own files', async ({ page })
   const field = finder.getByRole('combobox', { name: 'Find anything' })
   await field.fill('fix-login')
   await expect(finder.getByRole('group', { name: 'Files' }).getByRole('option')).toHaveText(['research.mdtasks/fix-login'])
+  for (let i = 0; i < 9; i++) write(`news-${i}`, `News ${i}`, 'done', null)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+k')
+  await field.fill('news ')
+  const found = finder.getByRole('group', { name: 'Tasks' })
+  await expect(found.getByRole('option')).toHaveCount(8)
+  await expect(found.getByText('1 more. Type more to narrow them down.')).toBeVisible()
   await field.fill('the login')
   await expect(finder.getByRole('group', { name: 'Tasks' }).getByRole('option')).toHaveText(['Fix the login'])
   await shots(page, 'tasks-search')
@@ -244,6 +256,44 @@ test('search finds a task by its title, and not its own files', async ({ page })
 
 test.describe('with motion', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } })
+
+  for (const view of ['Board', 'List'])
+    test(`${view}: an open task that covers the others stays while they change`, async ({ page }) => {
+      const errors: Error[] = []
+      page.on('pageerror', (error) => errors.push(error))
+      await page.setViewportSize({ width: 1440, height: 800 })
+      await seeded(page)
+      await page.getByRole('button', { name: view, exact: true }).click()
+      const names = page.locator('.tasks-col .task-name')
+      await names.filter({ hasText: 'Alpha' }).click()
+      const task = page.getByRole('region', { name: 'Task', exact: true })
+      await expect(task).toBeVisible()
+      await page.setViewportSize({ width: 800, height: 800 })
+      await expect(names.first()).toBeHidden()
+
+      await task.getByRole('textbox', { name: 'Description' }).click()
+      await page.keyboard.type('Typed')
+      await expect.poll(() => read('a')).toContain('Typed')
+      await task.getByRole('button', { name: /^Status of/ }).click()
+      await page.getByRole('button', { name: 'Doing', exact: true }).last().click()
+      await expect.poll(() => read('a')).toContain('status: doing')
+      write('c', 'Gamma', 'doing', 500)
+      const order = view === 'Board' ? ['Beta', 'Gamma', 'Delta', 'Epsilon', 'Alpha'] : ['Gamma', 'Delta', 'Epsilon', 'Alpha', 'Beta']
+      await expect(names).toHaveText(order)
+      await expect(task).toBeVisible()
+
+      // The others are where they belong at once.
+      await task.getByRole('button', { name: 'Close task' }).click()
+      const moving = await page.evaluate(() =>
+        document.getAnimations().filter(({ effect }) => (effect as KeyframeEffect).target?.closest('[data-task], .task-picture')).length,
+      )
+      expect(moving).toBe(0)
+      await expect(names.first()).toBeVisible()
+      write('b', 'Beta', 'doing', 100)
+      await expect(names.first()).toHaveText('Beta')
+      await expect(page.locator('.task-picture')).toHaveCount(0)
+      expect(errors).toEqual([])
+    })
 
   /** Notes where each card is seen, in every frame. */
   const watch = (page: Page) =>

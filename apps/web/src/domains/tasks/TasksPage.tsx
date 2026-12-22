@@ -1,5 +1,5 @@
 import { KanbanIcon, ListBulletsIcon, PlusIcon } from '@phosphor-icons/react'
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { flushSync } from 'react-dom'
 import type { TaskStatus } from '../../api'
 import { TasksArt } from '../../app/emptyArt'
@@ -39,6 +39,13 @@ type NewTask = { key: string; id: string; title: string }
 /** The ones this tab is sending. Any other one was not added. */
 const sending = new Set<string>()
 
+/** A file dropped beside the open task: the browser would leave Polvo to open it. */
+function ignoreFiles(event: DragEvent) {
+  if (!event.dataTransfer.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'none'
+}
+
 /** The tasks of a space as a board or a list, and the open task beside it. */
 export function TasksPage({
   frame,
@@ -48,6 +55,7 @@ export function TasksPage({
   current,
   setCurrent,
   open,
+  startChat,
   save,
   loadFile,
   createFile,
@@ -60,6 +68,8 @@ export function TasksPage({
   current: string | null
   setCurrent: (id: string | null) => void
   open: Open
+  /** Opens a new chat with a text in its field. */
+  startChat: (agent: string, draft: string) => void
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
   const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
@@ -115,7 +125,6 @@ export function TasksPage({
     setNewTasks((tasks) => [...tasks, { key, id, title }])
     void saved.then((ok) => {
       sending.delete(key)
-      if (!ok) dismissError()
       // Also when it failed: the page shows it from now on.
       setNewTasks((tasks) => tasks.filter((task) => !ok || task.key !== key))
     })
@@ -136,7 +145,7 @@ export function TasksPage({
   }
 
   return (
-    <div className="side-page">
+    <div className="side-page" onDragOver={ignoreFiles} onDrop={ignoreFiles}>
       <div className="side-page-main tasks">
         <section className="tasks-col" aria-label="Tasks" inert={frame.compact && Boolean(current)}>
           {frame.head(
@@ -239,6 +248,7 @@ export function TasksPage({
             typedTitle={titles.texts[current] ?? null}
             typeTitle={(title) => titles.set(current, title)}
             open={open}
+            startChat={(agent) => startChat(agent, `Work on the task /workspace/${taskPath(current)}`)}
             save={save}
             loadFile={loadFile}
             setStatus={(status) => setStatus(current, status)}

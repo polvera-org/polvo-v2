@@ -180,6 +180,14 @@ pub fn build_router(state: AppState) -> Router {
             post(tasks::comment_on_task_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/tasks/{task_id}/files",
+            post(tasks::add_task_file_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/tasks/{task_id}/pictures/{*path}",
+            get(tasks::read_task_picture_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/wiki/search",
             get(wiki::wiki_search_handler),
         )

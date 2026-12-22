@@ -34,14 +34,20 @@ function splitText(text: string): Node[] {
   })
 }
 
-/** The file that a link in a note leads to, or `null` when it leads to none. */
-export function linkedFile(href: string, { path, list }: NoteLinks, docs: Doc[]): string | null {
-  let raw = href.split('#')[0]
+/** What a link points to, without its part of the page. */
+export function decodeHref(href: string): string {
+  const target = href.split('#')[0]
   try {
-    raw = decodeURIComponent(raw)
+    return decodeURIComponent(target)
   } catch {
     // A percent sign that is only a percent sign.
+    return target
   }
+}
+
+/** The file that a link in a note leads to, or `null` when it leads to none. */
+export function linkedFile(href: string, { path, list }: NoteLinks, docs: Doc[]): string | null {
+  const raw = decodeHref(href)
   const link = list?.find((item) => item.raw_target === raw)
   if (link?.resolved_path) return link.resolved_path
   const file = targetPath(raw, path)

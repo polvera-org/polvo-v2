@@ -1,23 +1,31 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FileIcon, ImageIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
 import { PictureDialog } from './PictureDialog'
 
-/** A file of a message. A picture has `src` to show it. */
-export type ChipFile = { name: string; src?: string }
+/** A picture has `src` to show it. Another file can have a `note` on it, its own `icon`, and `open` for a click. */
+export type ChipFile = { name: string; src?: string; note?: string; icon?: ReactNode; open?: () => void }
 
 /** Pictures the browser shows on its own, like the server serves them. Not SVG: it can run scripts. */
 export const isPicture = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name)
 
-/** The files of a message: pictures as thumbnails, the rest by name. */
-export function FileChips({ files, remove }: { files: ChipFile[]; remove?: (index: number) => void }) {
+/** The files of a message or a task: pictures as thumbnails, the rest by name. */
+export function FileChips({
+  files,
+  remove,
+  label = 'Attached files',
+}: {
+  files: ChipFile[]
+  remove?: (index: number) => void
+  label?: string
+}) {
   // A picture that does not load, such as a removed file, shows as its name.
   const [broken, setBroken] = useState<string[]>([])
   const [shown, show] = useState<number | null>(null)
   const pictures = files.flatMap(({ name, src }) => (src && !broken.includes(src) ? [{ name, src }] : []))
   return (
     <>
-      <ul className="pv-chips" aria-label="Attached files">
+      <ul className="pv-chips" aria-label={label}>
         {files.map((file, index) => {
           const removeButton = remove && (
             <Button aria-label={`Remove ${file.name}`} onClick={() => remove(index)}>
@@ -39,10 +47,22 @@ export function FileChips({ files, remove }: { files: ChipFile[]; remove?: (inde
             )
           }
           const Icon = /\.(png|jpe?g|gif|webp|svg|heic|avif)$/i.test(file.name) ? ImageIcon : FileIcon
+          const chip = (
+            <>
+              {file.icon ?? <Icon size={14} />}
+              <span>{file.name}</span>
+              {file.note && <small>{file.note}</small>}
+            </>
+          )
           return (
             <li key={index} title={file.name}>
-              <Icon size={14} />
-              <span>{file.name}</span>
+              {file.open ? (
+                <Button className="pv-chip" onClick={file.open}>
+                  {chip}
+                </Button>
+              ) : (
+                chip
+              )}
               {removeButton}
             </li>
           )
