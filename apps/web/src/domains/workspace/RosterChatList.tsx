@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, type Ref } from 'react'
 import { ChatCircleIcon, ChatsIcon, HouseIcon } from '@phosphor-icons/react'
 import type { Chat, Agent, Item, Open } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { ChatMenu } from './DeleteChat'
 
 export function RosterChatList({
+  ref,
   agent,
   item,
   rows,
@@ -17,6 +18,7 @@ export function RosterChatList({
   showAll,
   setShowAll,
 }: {
+  ref?: Ref<HTMLUListElement>
   agent: Agent
   item: Item
   rows: Chat[]
@@ -33,7 +35,7 @@ export function RosterChatList({
   const threads = live.space?.threads ?? []
 
   return (
-    <ul className="chat-tree" aria-label={agent.name + ' chats'}>
+    <ul ref={ref} className="chat-tree" aria-label={agent.name + ' chats'}>
       {(showAll ? rows : rows.slice(0, 5)).map((c) => {
         const chat = { ...item, thread: c.thread }
         const selected =
