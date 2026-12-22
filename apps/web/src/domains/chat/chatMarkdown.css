@@ -116,6 +116,6 @@
 }
 .pv-content .pv-content-chat-markdown tbody tr:nth-child(even) td,
 .pv-content .pv-content-markdown thead + tbody tr:nth-child(even) td,
-.pv-content .pv-content-markdown colgroup + tbody tr:nth-child(odd) td {
+.pv-content .pv-content-markdown tbody:first-child tr:nth-child(odd) td {
   background: color-mix(in srgb, var(--soft) 55%, var(--surface));
 }

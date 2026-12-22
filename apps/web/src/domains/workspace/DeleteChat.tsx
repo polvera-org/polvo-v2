@@ -1,52 +1,24 @@
-import { useContext, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useContext, useState } from 'react'
 import { DotsThreeIcon, TrashIcon } from '@phosphor-icons/react'
 import { deleteThread, PolvoApiError } from '../../api'
 import type { Chat } from '../../shared/model'
 import { Sheet } from '../../shared/Preferences'
 import { Button } from '../../ui/Button'
+import { Menu } from '../../ui/Menu'
 import { BackendContext } from '../backend/BackendProvider'
 
 /** The "…" menu of a chat row in the sidebar. It deletes the chat, after asking. */
 export function ChatMenu({ chat }: { chat: Chat }) {
-  const id = useId()
-  const menu = useRef<HTMLDivElement>(null)
   const [asking, ask] = useState(false)
-  const [shown, show] = useState(false)
   return (
     <>
-      <Button
-        variant="tool"
+      <Menu
         className="chat-more"
-        data-open={shown || undefined}
-        aria-label={`Actions for ${chat.title}`}
-        popoverTarget={id}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          const popup = menu.current!
-          popup.style.left = `${Math.max(6, Math.min(rect.right - 192, innerWidth - 198))}px`
-          popup.style.top = `${rect.bottom + 52 > innerHeight ? rect.top - 48 : rect.bottom + 3}px`
-        }}
+        label={`Actions for ${chat.title}`}
+        items={[{ name: 'Delete conversation', icon: <TrashIcon />, run: () => ask(true) }]}
       >
         <DotsThreeIcon size={16} weight="bold" />
-      </Button>
-      {createPortal(
-        <div ref={menu} id={id} popover="auto" className="agent-menu"
-          aria-label={`${chat.title} actions`}
-          onToggle={(event) => show(event.newState === 'open')}
-        >
-          <Button
-            onClick={() => {
-              menu.current?.hidePopover()
-              ask(true)
-            }}
-          >
-            <TrashIcon />
-            Delete conversation
-          </Button>
-        </div>,
-        document.body,
-      )}
+      </Menu>
       {asking && <DeleteChat chat={chat} close={() => ask(false)} />}
     </>
   )

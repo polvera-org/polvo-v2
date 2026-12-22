@@ -152,39 +152,6 @@ div.side-foot button {
   width: 28px;
   height: 27px;
 }
-.agent-more:has(+ :popover-open) {
-  background: var(--hover);
-  color: var(--text);
-}
-.agent-menu {
-  position: fixed;
-  inset: auto;
-  width: 192px;
-  margin: 0;
-  padding: 5px;
-}
-.agent-menu button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px;
-  font-size: 0.8125rem;
-  border-radius: 9px;
-  text-align: left;
-}
-.agent-menu button:is(:hover, :focus-visible) {
-  background: var(--hover);
-}
-.agent-menu button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.agent-menu svg {
-  font-size: 1rem;
-  color: var(--muted);
-}
 @media (pointer: coarse) {
   .agent-tools .tool {
     width: 36px;

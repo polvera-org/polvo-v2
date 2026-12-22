@@ -221,7 +221,7 @@
   .side,
   .pw-menu button,
   .space-menu button,
-  .agent-menu button,
+  .menu button,
   .settings nav button,
   .option-list [role='option'] {
     font-size: 0.875rem;
@@ -230,7 +230,7 @@
   .tree-open,
   .pw-menu button,
   .space-menu button,
-  .agent-menu button,
+  .menu button,
   .settings nav button {
     min-height: 44px;
   }
