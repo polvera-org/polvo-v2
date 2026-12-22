@@ -155,6 +155,25 @@ test.describe.serial('Markdown is edited as a document', () => {
     }
   })
 
+  test('a window of another height keeps the reading place, and a caret that it covers comes back', async () => {
+    const { width, height } = page.viewportSize()!
+    await openToEdit(page, 'Some words.\n\n'.repeat(120))
+    const scroll = pane(page, 'note.md').locator('.pv-content-scroll')
+    await scroll.evaluate((el) => (el.scrollTop = 1500))
+    await page.setViewportSize({ width, height: height - 300 })
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(200)
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(1500)
+
+    await page.mouse.click(width / 2, height - 80)
+    await page.setViewportSize({ width, height: height - 300 })
+    const caret = () => page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().bottom)
+    await expect.poll(caret).toBeLessThan(height - 300)
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(1500)
+    await page.setViewportSize({ width, height })
+    await button(page, 'Cancel').click()
+  })
+
   test('a save changes only the block that was edited, and both ways of editing share one draft', async () => {
     await openToEdit(page, NOTE)
     await caretAfter(page, 'The last')
@@ -215,6 +234,7 @@ test.describe.serial('Markdown is edited as a document', () => {
     await openToEdit(page, 'Mine.\n')
     writeFileSync(onDisk('note.md'), 'From an agent.\n')
     await expect(editor(page)).toHaveText('From an agent.')
+    await expect(editor(page)).toBeFocused()
 
     await caretAfter(page, 'From an')
     await page.keyboard.type(' old')

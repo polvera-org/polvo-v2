@@ -77,8 +77,8 @@
 .md-doc .selectedCell {
   background: var(--tint);
 }
-/* The box of a to-do item stands where the others have their bullet. */
-.md-doc :is(ul[data-type='taskList'] > li, .task-list-item) {
+/* The box of a to-do item stands where the others have their bullet. With a number, it stands after that. */
+.md-doc :is(ul[data-type='taskList'] > li, ul > .task-list-item) {
   position: relative;
   list-style: none;
 }
@@ -95,6 +95,12 @@
   border-radius: 4px;
   background: var(--surface);
   appearance: none;
+}
+.md-doc :is(ol > .task-list-item > input, ol > .task-list-item > p > input) {
+  position: static;
+  display: inline-grid;
+  margin-right: 0.4em;
+  vertical-align: -0.15em;
 }
 .md-doc input[type='checkbox']:enabled {
   cursor: pointer;
