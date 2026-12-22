@@ -16,12 +16,14 @@ export function draggable(item: Item) {
 export function RailButton({
   title,
   label,
+  disabled,
   click,
   children,
 }: {
   title: string
   /** Words beside the icon, where there is room for them. */
   label?: string | false
+  disabled?: boolean
   click: () => void
   children: ReactNode
 }) {
@@ -31,6 +33,7 @@ export function RailButton({
       className={label ? 'labelled' : undefined}
       aria-label={title}
       title={title}
+      disabled={disabled}
       onClick={click}
     >
       {children}

@@ -11,6 +11,7 @@ const onDisk = (name: string) => join(project, name)
 const pane = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const editor = (page: Page, name: string) => page.getByRole('textbox', { name: `Edit ${name}` })
 const row = (page: Page, name: string) => page.locator('.explorer').getByRole('button', { name, exact: true })
+const expand = (page: Page, name: string) => row(page, `Expand ${name}`).click()
 
 async function edit(page: Page, name: string, text: string) {
   await row(page, name).click()
@@ -68,7 +69,7 @@ test.describe.serial('Files that change on disk', () => {
       localStorage.clear()
     })
     await page.reload()
-    await row(page, 'app').click()
+    await expand(page, 'app')
   })
 
   test('changes from outside show up by themselves, and a draft stays', async ({}, testInfo) => {
@@ -201,8 +202,8 @@ test.describe.serial('Files that change on disk', () => {
   test('a reload shows new text and keeps the place, and a failed one keeps everything', async ({}, testInfo) => {
     const tasks = row(page, 'Parallel tasks')
     await expect(tasks).toHaveAttribute('title', 'projects/app/.worktrees')
-    await tasks.click()
-    await row(page, 'fix-login').click()
+    await expand(page, 'Parallel tasks')
+    await expand(page, 'fix-login')
     await expect(row(page, 'login.ts')).toBeVisible()
 
     await row(page, 'two.md').click()

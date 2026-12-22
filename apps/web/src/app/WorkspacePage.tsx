@@ -49,7 +49,7 @@ export function WorkspacePage({
           browseFiles={() => {
             setRight(true)
             requestAnimationFrame(() =>
-              document.querySelector<HTMLButtonElement>('.explorer .tree-open')?.focus(),
+              document.querySelector<HTMLButtonElement>('.explorer :is(.tree-open, .file-tile)')?.focus(),
             )
           }}
           agents={agents}

@@ -1,6 +1,9 @@
-import { FilePlusIcon, FolderIcon } from '@phosphor-icons/react'
-import type { Doc, Item, Open } from '../../shared/model'
+import { useLayoutEffect, useRef } from 'react'
+import { ArrowUpIcon, FilePlusIcon, FolderIcon, ListBulletsIcon, SquaresFourIcon } from '@phosphor-icons/react'
+import { useStored, type Doc, type Item, type Open } from '../../shared/model'
 import { Sidebar } from '../../ui/Sidebar'
+import { FileGrid } from './FileGrid'
+import { entryName, nearestFolder, parentFolder } from './filesTreeRender'
 import { FolderTree } from './FolderTree'
 import { RailButton } from './sidebarShared'
 import { SpaceHistoryFoot } from './SpaceHistoryFoot'
@@ -20,11 +23,41 @@ export function FilesSidebar({
   close: () => void
   create: () => void
 }) {
+  const [stored, setFolder] = useStored('files-folder', '')
+  const [view, setView] = useStored<'list' | 'grid'>('files-view', 'list')
+  const grid = view === 'grid'
+  const paths = docs.map((d) => d.path)
+  // The stored folder stays as it is: the list is empty while it loads, and a deleted folder can come back.
+  const folder = nearestFolder(paths, stored)
+  const prefix = folder && folder + '/'
+
+  // The pressed button goes away with the old folder, so focus moves to the first entry, or to the folder left.
+  const scroll = useRef<HTMLDivElement>(null)
+  const toFocus = useRef<string | null>(null)
+  const enter = (path: string) => {
+    toFocus.current = ':is(.tree-open, .file-tile)'
+    setFolder(path)
+  }
+  const up = () => {
+    toFocus.current = `:is(.tree-open, .file-tile)[title="${CSS.escape(folder)}"]`
+    setFolder(parentFolder(folder))
+  }
+  useLayoutEffect(() => {
+    if (!toFocus.current) return
+    const entry = scroll.current?.querySelector<HTMLElement>(toFocus.current)
+    toFocus.current = null
+    entry?.focus()
+    entry?.scrollIntoView({ block: 'nearest' })
+  }, [folder])
+
   return (
     <Sidebar name="files" side="right" width={244} className="side explorer">
       <header className="bar">
         <strong>Files</strong>
         <span className="spacer" />
+        <RailButton title={grid ? 'Show as list' : 'Show as grid'} click={() => setView(grid ? 'list' : 'grid')}>
+          {grid ? <ListBulletsIcon /> : <SquaresFourIcon />}
+        </RailButton>
         <RailButton title="Create file" click={create}>
           <FilePlusIcon />
         </RailButton>
@@ -32,13 +65,24 @@ export function FilesSidebar({
           <FolderIcon />
         </RailButton>
       </header>
+      <div className="folder-bar">
+        <RailButton title="Up" disabled={!folder} click={up}>
+          <ArrowUpIcon />
+        </RailButton>
+        <span title={folder || undefined}>{folder ? entryName(folder) : 'All files'}</span>
+      </div>
       {error && (
         <p className="pv-error" role="alert">
           Could not reload the files. {error}
         </p>
       )}
-      <div className="side-scroll">
-        <FolderTree prefix="" docs={docs} focus={focus} open={open} />
+      <div className="side-scroll" ref={scroll}>
+        {!docs.length && !error && <p className="page-note">Loading files…</p>}
+        {grid ? (
+          <FileGrid prefix={prefix} paths={paths} focus={focus} open={open} enter={enter} />
+        ) : (
+          <FolderTree prefix={prefix} docs={docs} focus={focus} open={open} enter={enter} />
+        )}
       </div>
       <SpaceHistoryFoot />
     </Sidebar>

@@ -6,6 +6,7 @@
 .side-foot button,
 .tree-row,
 .tree-open,
+.tree-caret,
 .open-agent,
 .agent-row,
 .history b {
@@ -130,11 +131,13 @@ div.side-foot button {
 }
 .agent-row:hover,
 .chat-tree button:hover,
-.tree-row:hover {
+.tree-row:hover,
+.file-tile:hover {
   background: var(--hover);
 }
 .agent-row.chosen,
-.tree-row.chosen {
+.tree-row.chosen,
+.file-tile.chosen {
   background: var(--tint);
 }
 .agent-tools {
@@ -384,8 +387,96 @@ div.side-foot button {
 .tree-open .folder-icon {
   color: var(--accent);
 }
-.tree-open[aria-expanded] {
+.tree-open[data-folder] {
   font-weight: 530;
+}
+.tree-gap {
+  width: 12px;
+}
+/* As wide as the gap before a file's icon, so the names of folders and files line up. */
+.tree-caret {
+  box-sizing: content-box;
+  flex: none;
+  align-self: stretch;
+  justify-content: center;
+  width: 12px;
+  padding-right: 7px;
+  color: var(--muted);
+}
+.tree-caret:hover {
+  color: var(--text);
+}
+.folder-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 5px 9px 0;
+}
+.folder-bar .tool {
+  width: 29px;
+  height: 29px;
+}
+.folder-bar .tool:disabled {
+  background: none;
+  color: var(--muted);
+}
+.folder-bar span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 530;
+}
+.file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 2px;
+}
+.file-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 0 7px;
+  border-radius: 9px;
+  font-size: 0.75rem;
+}
+.file-tile svg {
+  flex: none;
+  color: var(--muted);
+}
+.file-tile .folder-icon {
+  color: var(--accent);
+}
+.file-tile span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  /* Room for the ellipsis, which can stick out of a centred line. */
+  padding: 0 5px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.25;
+}
+.file-tile[data-folder] {
+  font-weight: 530;
+}
+@media (pointer: coarse) {
+  .tree-open {
+    min-height: 40px;
+  }
+  .tree-caret,
+  .tree-gap {
+    width: 29px;
+  }
+  .folder-bar .tool {
+    width: 44px;
+    height: 44px;
+    font-size: 1.25rem;
+  }
 }
 .turned {
   transform: rotate(90deg);
