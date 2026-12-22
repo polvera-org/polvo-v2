@@ -59,7 +59,9 @@ export function fill(s: Layout, paneId: string, item: Item): Layout {
 /** Points a pane at the thread the server created for its new chat. */
 export function setThread(s: Layout, paneId: string, thread: string): Layout {
   const pane = s.tabs.flatMap((t) => leaves(t.root)).find((p) => p.id === paneId)
-  return pane ? fill(s, paneId, { ...pane.item, thread }) : s
+  if (!pane) return s
+  const { kind, id } = pane.item
+  return fill(s, paneId, { kind, id, thread })
 }
 export function select(s: Layout, tab: Tab): Layout {
   return {

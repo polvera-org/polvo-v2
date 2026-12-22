@@ -247,6 +247,7 @@ export function SpaceApp({
                   current={task}
                   setCurrent={setTask}
                   open={open}
+                  startChat={(id, draft) => open({ kind: 'chat', id, draft }, false, true)}
                   save={space.save}
                   loadFile={space.loadFile}
                   createFile={space.createFile}

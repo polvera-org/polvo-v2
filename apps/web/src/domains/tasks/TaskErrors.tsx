@@ -35,6 +35,38 @@ export function NotAdded({ titles, retry, discard }: { titles: string[]; retry: 
   )
 }
 
+/** Files that did not reach the task. */
+export function NotUploaded({
+  files,
+  retry,
+  dismiss,
+}: {
+  files: { file: File; why: string; retry: boolean }[]
+  retry: (files: File[]) => void
+  dismiss: () => void
+}) {
+  const again = files.filter(({ retry }) => retry).map(({ file }) => file)
+  return (
+    <div className="pv-error task-error" role="alert">
+      <div>
+        {files.map(({ file, why }, i) => (
+          <p key={i}>
+            {file.name} was not added. {why}
+          </p>
+        ))}
+        {again.length > 0 && (
+          <Button variant="link" onClick={() => retry(again)}>
+            Try again
+          </Button>
+        )}
+      </div>
+      <Button aria-label="Dismiss" onClick={dismiss}>
+        <XIcon size={14} />
+      </Button>
+    </div>
+  )
+}
+
 /** Only a slow save shows it. */
 export const Saving = () => (
   <span className="task-saving" role="status">

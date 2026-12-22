@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DragEvent, FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { ArrowDownIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
+import { useFileDrop } from '../../shared/useFileDrop'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
 import type { Team } from './Delegations'
@@ -46,10 +47,20 @@ export function ChatPane({
   const atBottom = useRef(true)
   // Scrolled up by more than half a screen: a button leads back to the newest message.
   const [far, setFar] = useState(false)
-  const [dropping, setDropping] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const previousCount = useRef(0)
+
+  const { dropping, onDrag } = useFileDrop((files) => {
+    add(files)
+    input.current?.focus()
+  })
+  // A chat that was opened with a text only waits for Enter. A touch screen would open its keyboard.
+  useEffect(() => {
+    if (!state.draft || document.activeElement !== document.body || matchMedia('(pointer: coarse)').matches) return
+    input.current?.focus()
+    input.current?.setSelectionRange(state.draft.length, state.draft.length)
+  }, [])
 
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
@@ -169,18 +180,6 @@ export function ChatPane({
     }
     setDraft('')
     remove(files)
-    input.current?.focus()
-  }
-
-  // Only files from outside: tabs, chats and files of the workspace have their own drag and drop.
-  function onDrag(event: DragEvent) {
-    if (!event.dataTransfer.types.includes('Files')) return
-    event.preventDefault()
-    event.stopPropagation()
-    if (event.type === 'dragleave' && event.currentTarget.contains(event.relatedTarget as Node | null)) return
-    setDropping(event.type === 'dragenter' || event.type === 'dragover')
-    if (event.type !== 'drop') return
-    add(event.dataTransfer.files)
     input.current?.focus()
   }
 

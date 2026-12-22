@@ -48,6 +48,7 @@ export function TasksPage({
   current,
   setCurrent,
   open,
+  startChat,
   save,
   loadFile,
   createFile,
@@ -60,6 +61,8 @@ export function TasksPage({
   current: string | null
   setCurrent: (id: string | null) => void
   open: Open
+  /** Opens a new chat with a text in its field. */
+  startChat: (agent: string, draft: string) => void
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
   const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
@@ -115,7 +118,6 @@ export function TasksPage({
     setNewTasks((tasks) => [...tasks, { key, id, title }])
     void saved.then((ok) => {
       sending.delete(key)
-      if (!ok) dismissError()
       // Also when it failed: the page shows it from now on.
       setNewTasks((tasks) => tasks.filter((task) => !ok || task.key !== key))
     })
@@ -239,6 +241,7 @@ export function TasksPage({
             typedTitle={titles.texts[current] ?? null}
             typeTitle={(title) => titles.set(current, title)}
             open={open}
+            startChat={(agent) => startChat(agent, `Work on the task /workspace/${taskPath(current)}`)}
             save={save}
             loadFile={loadFile}
             setStatus={(status) => setStatus(current, status)}

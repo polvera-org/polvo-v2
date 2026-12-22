@@ -10,7 +10,8 @@ import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { asSaved, asShown } from '../lineEndings'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
-import { schema, treeOf } from './markdownText'
+import { schema } from './markdownText'
+import { treeOf } from './markdownTree'
 
 const files = (folder: string) =>
   readdirSync(folder, { recursive: true, encoding: 'utf8' })

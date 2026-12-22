@@ -1,18 +1,23 @@
-import { CaretDownIcon, DotsThreeIcon, FileTextIcon, TrashIcon, XIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CaretDownIcon, DotsThreeIcon, FileTextIcon, TrashIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import type { TaskStatus, TaskSummary } from '../../api'
 import { DetailBar, PageEmpty } from '../../app/SidePage'
 import { Sheet } from '../../shared/Preferences'
 import type { Agent, Doc, Open, SaveFile } from '../../shared/model'
+import { useFileDrop } from '../../shared/useFileDrop'
 import { Button } from '../../ui/Button'
 import { Textarea } from '../../ui/Input'
 import { Menu } from '../../ui/Menu'
 import { Sidebar } from '../../ui/Sidebar'
+import { BackendContext } from '../backend/BackendProvider'
 import { RailButton } from '../workspace/sidebarShared'
+import { StartChat } from './StartChat'
 import { CommentForm, TaskComments } from './TaskComments'
 import { TaskDescription } from './TaskDescription'
+import { TaskFiles } from './TaskFiles'
 import { statusNames, TaskStatusMenu } from './TaskStatusMenu'
+import { useAddFiles, type AddLink } from './useAddFiles'
 import { commentsPath, taskFolder, taskPath } from './useTasks'
 
 /** An open task: its title, its description and what was said about it. */
@@ -32,6 +37,7 @@ export function TaskView({
   typedTitle,
   typeTitle,
   open,
+  startChat,
   save,
   loadFile,
   setStatus,
@@ -57,6 +63,7 @@ export function TaskView({
   typedTitle: string | null
   typeTitle: (title: string | null) => void
   open: Open
+  startChat: (agent: string) => void
   save: SaveFile
   loadFile: (path: string) => Promise<void>
   setStatus: (status: TaskStatus) => void
@@ -72,6 +79,12 @@ export function TaskView({
   useEffect(() => {
     for (const path of unread.split('\n').filter(Boolean)) void loadFile(path)
   }, [unread, loadFile])
+
+  const { projects } = useContext(BackendContext)
+  const placer = useRef<() => AddLink>(null)
+  const placeLinks = () => placer.current?.() ?? (() => {})
+  const upload = useAddFiles({ spaceId, id, loadFile, placeLinks })
+  const { dropping, onDrag } = useFileDrop((files) => task && void upload.add(files))
 
   const page = useRef<HTMLElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -113,11 +126,17 @@ export function TaskView({
       data-leaving={leaving || undefined}
       data-swipe-back={compact || undefined}
       aria-label="Task"
+      // Before the editor, which would take the drop for itself.
+      onDragEnterCapture={onDrag}
+      onDragOverCapture={onDrag}
+      onDragLeaveCapture={onDrag}
+      onDropCapture={onDrag}
     >
       <DetailBar
         back={compact && { label: 'Back to tasks', click: () => void leave() }}
         actions={
           <>
+            {task && <StartChat agents={agents} start={startChat} />}
             {task && (
               <Menu
                 label="Actions for this task"
@@ -161,12 +180,29 @@ export function TaskView({
         />
       ) : (
         <div className="pv-content">
+          {dropping && task && (
+            <div className="pv-drop-files">
+              <UploadSimpleIcon size={22} />
+              Drop to add to this task
+            </div>
+          )}
           <div className="pv-content-scroll">
             <div className="task-page">
               {error}
               <TaskTitle title={title} typed={typedTitle} setTyped={typeTitle} rename={task && rename} />
               {doc && doc.loaded !== false && (
-                <TaskDescription doc={doc} save={save} agents={agents} docs={docs} open={open} />
+                <TaskDescription
+                  doc={doc}
+                  save={save}
+                  agents={agents}
+                  docs={docs}
+                  open={open}
+                  projects={projects}
+                  placer={placer}
+                  addFiles={(files) => void upload.add(files)}
+                >
+                  {(body) => <TaskFiles {...{ spaceId, id, body, docs, projects, open, upload, placeLinks }} />}
+                </TaskDescription>
               )}
               {comments && <TaskComments doc={comments} agents={agents} docs={docs} open={open} />}
               <div ref={end} />
