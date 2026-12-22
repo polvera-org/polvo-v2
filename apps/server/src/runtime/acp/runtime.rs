@@ -16,6 +16,7 @@ use crate::runtime::crab::{
     CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
 };
 use crate::runtime::handoff::maybe_handoff_prompt;
+use crate::runtime::prompt::append_vendor_tools;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::{atomic_write, normalize_harness};
@@ -181,9 +182,7 @@ impl AcpRuntime {
         let tools = attach_run_tools(self.crab.services(), req, prepared).await;
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
-            system_prompt.push_str(
-                "\n\nPolvo workspace tools are available through the MCP server named polvo. Use those tools for wiki search, specialist creation and plan dispatch. Native vendor delegation is not a Polvo plan.",
-            );
+            append_vendor_tools(&mut system_prompt);
         }
         let mcp_servers = tools.unwrap_or_else(|| serde_json::json!([]));
         let text_with_history = maybe_handoff_prompt(
