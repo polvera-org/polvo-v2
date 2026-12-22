@@ -130,7 +130,7 @@ div.side-foot button {
   margin-top: 3px;
 }
 .agent-row:hover,
-.chat-tree button:hover,
+.chat-tree li > button:hover,
 .tree-row:hover,
 .file-tile:hover {
   background: var(--hover);
@@ -151,39 +151,6 @@ div.side-foot button {
 .agent-tools .tool {
   width: 28px;
   height: 27px;
-}
-.agent-more:has(+ :popover-open) {
-  background: var(--hover);
-  color: var(--text);
-}
-.agent-menu {
-  position: fixed;
-  inset: auto;
-  width: 192px;
-  margin: 0;
-  padding: 5px;
-}
-.agent-menu button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px;
-  font-size: 0.8125rem;
-  border-radius: 9px;
-  text-align: left;
-}
-.agent-menu button:is(:hover, :focus-visible) {
-  background: var(--hover);
-}
-.agent-menu button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.agent-menu svg {
-  font-size: 1rem;
-  color: var(--muted);
 }
 @media (pointer: coarse) {
   .agent-tools .tool {
@@ -295,7 +262,7 @@ div.side-foot button {
   top: calc(50% - 6px);
   bottom: calc(-1 * var(--gap));
 }
-.chat-tree button {
+.chat-tree li > button {
   display: flex;
   width: 100%;
   /* Beside its "…" a row shrinks, and its title is cut, instead of pushing the "…" out. */
@@ -309,7 +276,7 @@ div.side-foot button {
   text-align: left;
   color: var(--muted);
 }
-.chat-tree button span {
+.chat-tree li > button span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -320,7 +287,7 @@ div.side-foot button {
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
-.chat-tree button[aria-current] {
+.chat-tree li > button[aria-current] {
   color: var(--accent);
   background: var(--tint);
   font-weight: 560;
@@ -357,7 +324,7 @@ div.side-foot button {
   color: var(--text);
 }
 @media (pointer: coarse) {
-  .chat-tree button {
+  .chat-tree li > button {
     min-height: 40px;
   }
 }

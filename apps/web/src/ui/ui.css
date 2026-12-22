@@ -98,7 +98,7 @@ button[draggable='true']:active {
   border-radius: 999px;
   flex: none;
 }
-.tool:hover {
+.tool:is(:hover, [data-open]) {
   background: var(--hover);
   color: var(--text);
 }
@@ -193,7 +193,7 @@ dialog::backdrop {
 }
 /* Every menu: a sheet of glass over the page. */
 .space-menu,
-.agent-menu,
+.menu,
 .pw-menu,
 .search-panel:popover-open {
   border: 1px solid var(--line);
@@ -204,6 +204,42 @@ dialog::backdrop {
   color: var(--text);
   box-shadow: var(--shadow);
   animation: open-menu var(--pop-time) var(--ease) backwards;
+}
+.menu {
+  position: fixed;
+  inset: auto;
+  width: 192px;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  font-size: 0.8125rem;
+  border-radius: 9px;
+  text-align: left;
+}
+.menu button:enabled:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+.menu button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.menu svg {
+  flex: none;
+  font-size: 1rem;
+  color: var(--muted);
+}
+.menu button[aria-pressed='true'],
+.menu button[aria-pressed='true'] svg {
+  color: var(--accent);
 }
 /* How far a sidebar is shut, from 0 to 1. Moving this and not the margin itself keeps a closed
    sidebar out of sight when its width changes with the window. */

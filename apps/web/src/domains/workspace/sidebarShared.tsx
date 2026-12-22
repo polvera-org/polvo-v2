@@ -1,8 +1,9 @@
-import { useId, useRef, type DragEvent, type ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { PlusIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { type Agent, type Item } from '../../shared/model'
 import './sidebar.css'
 import { Button } from '../../ui/Button'
+import { Menu } from '../../ui/Menu'
 
 export function draggable(item: Item) {
   return {
@@ -73,43 +74,15 @@ export function Status({ status }: { status: Agent['status'] }) {
   )
 }
 export function AgentMenu({ name, create, edit }: { name: string; create: () => void; edit: () => void }) {
-  const id = useId()
-  const menu = useRef<HTMLDivElement>(null)
   return (
-    <>
-      <Button
-        variant="tool" className="agent-more"
-        aria-label={`Actions for ${name}`}
-        popoverTarget={id}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          const popup = menu.current!
-          popup.style.left = `${Math.max(6, Math.min(rect.right - 192, innerWidth - 198))}px`
-          popup.style.top = `${rect.bottom + 98 > innerHeight ? rect.top - 94 : rect.bottom + 3}px`
-        }}
-      >
-        <DotsThreeIcon size={20} weight="bold" />
-      </Button>
-      <div ref={menu} id={id} popover="auto" className="agent-menu" aria-label={`${name} actions`}>
-        <Button
-          onClick={() => {
-            menu.current?.hidePopover()
-            create()
-          }}
-        >
-          <PlusIcon />
-          Create new chat
-        </Button>
-        <Button
-          onClick={() => {
-            menu.current?.hidePopover()
-            edit()
-          }}
-        >
-          <PencilSimpleIcon />
-          <span>Edit {name}</span>
-        </Button>
-      </div>
-    </>
+    <Menu
+      label={`Actions for ${name}`}
+      items={[
+        { name: 'Create new chat', icon: <PlusIcon />, run: create },
+        { name: `Edit ${name}`, icon: <PencilSimpleIcon />, run: edit },
+      ]}
+    >
+      <DotsThreeIcon size={20} weight="bold" />
+    </Menu>
   )
 }

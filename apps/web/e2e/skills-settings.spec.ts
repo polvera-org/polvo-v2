@@ -75,6 +75,13 @@ test.describe.serial('Deleting skills in Settings', () => {
     await expect(page.getByRole('textbox', { name: 'Skill instructions Markdown' })).toHaveValue(body)
     await page.getByRole('button', { name: 'Visual', exact: true }).click()
 
+    // The menu of a table opens over the sheet, and Escape closes only the menu.
+    await editor.getByRole('cell', { name: '1', exact: true }).click()
+    await page.getByRole('button', { name: 'Table actions' }).click()
+    await page.getByRole('button', { name: 'Delete row' }).click({ trial: true })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Delete row' })).toBeHidden()
+
     await editor.getByText('Last words.').click()
     await page.keyboard.press('End')
     await page.keyboard.type(' More.')

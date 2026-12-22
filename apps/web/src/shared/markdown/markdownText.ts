@@ -6,7 +6,8 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { oldLines } from '../lineEndings'
-import { codeText, markdownExtensions, noteLinkSign } from './markdownExtensions'
+import { codeText } from './codeBlock'
+import { markdownExtensions, noteLinkSign } from './markdownExtensions'
 
 export const schema = getSchema(markdownExtensions)
 

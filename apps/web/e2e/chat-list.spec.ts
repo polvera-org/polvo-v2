@@ -5,7 +5,7 @@ test.describe.serial('The chats of an agent in the sidebar', () => {
   let polvo: Polvo
   let page: Page
   const rows = () => page.getByRole('list', { name: 'Polvo chats' }).getByRole('listitem')
-  const titles = () => rows().locator('span').allTextContents()
+  const titles = () => rows().locator('> button > span').allTextContents()
 
   test.beforeAll(async ({ browser }) => {
     polvo = await startPolvo(4240, 40, '--dev-space', 's1')

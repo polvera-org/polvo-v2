@@ -589,9 +589,8 @@
 .pv-content .pv-content-markdown.ProseMirror {
   min-height: 100%;
 }
-/* Over the width that tiptap writes on the table. */
-.pv-content .pv-content-markdown .tableWrapper > table {
-  min-width: min(100%, 28rem) !important;
+.pv-content .pv-content-markdown .md-table {
+  min-width: min(100%, 28rem);
 }
 .pv-content-markdown.ProseMirror > p:only-child:has(> .ProseMirror-trailingBreak:only-child)::before {
   content: 'Start writing…';
@@ -651,9 +650,6 @@
 }
 .pv-content .pv-content-markdown pre code {
   padding: 0;
-}
-.pv-content .pv-content-markdown pre:not([data-source]) {
-  white-space: pre;
 }
 .pv-content .pv-content-markdown pre[data-source] {
   font-size: inherit;
