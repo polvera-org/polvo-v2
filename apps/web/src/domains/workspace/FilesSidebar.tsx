@@ -80,7 +80,12 @@ export function FilesSidebar({
           Could not reload the files. {error}
         </p>
       )}
-      <div className="side-scroll" ref={scroll}>
+      <div
+        className="side-scroll"
+        ref={scroll}
+        // The second click of a double click would land inside the folder that the first one opened.
+        onClickCapture={(e) => e.detail > 1 && !(e.target as Element).closest('.tree-caret') && e.stopPropagation()}
+      >
         {!docs.length && !error && <p className="page-note">Loading files…</p>}
         {grid ? (
           <FileGrid prefix={prefix} paths={paths} focus={focus} open={open} enter={enter} />

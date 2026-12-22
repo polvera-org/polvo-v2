@@ -125,6 +125,11 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
       expect(written.ok(), await written.text()).toBe(true)
     }
 
+    // A double click goes into one folder, not into the next one that takes its place.
+    await entries.first().dblclick()
+    await expect(place).toHaveText('Agents')
+    await button('Up').click()
+
     await button('Wiki').click()
     await expect(place).toHaveText('Wiki')
     await expect(entries.first()).toBeFocused()

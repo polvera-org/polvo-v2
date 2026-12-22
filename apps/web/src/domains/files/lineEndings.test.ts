@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { keepLineEndings } from './lineEndings'
+import { asSaved, asShown } from './lineEndings'
 
-/** Changes the text as a text field shows it, and returns what goes to the draft. */
-function edit(saved: string, change: (shown: string) => string, text = saved) {
-  return keepLineEndings(change(text.replace(/\r\n?/g, '\n')), text, saved)
-}
+/** Changes the text as a text field shows it, and returns what goes to disk. */
+const edit = (saved: string, change: (shown: string) => string) => asSaved(change(asShown(saved)), saved)
 
-describe('keepLineEndings', () => {
+describe('asSaved', () => {
   it('changes only the typed word', () => {
     for (const end of ['\n', '\r\n', '\r']) {
       const saved = ['a: 1', '\tb: 2  ', '', 'c: 3'].join(end)
@@ -28,15 +26,29 @@ describe('keepLineEndings', () => {
     expect(edit(saved, (shown) => shown.replace('c\n', ''))).toBe('a\r\nb\nd\n\r\ne')
   })
 
-  it('gives the file back when the change is undone', () => {
-    const saved = 'a\r\nb\nc\n'
-    const draft = edit(saved, (shown) => shown.replace('\n', ''))
-    expect(draft).toBe('ab\nc\n')
-    expect(edit(saved, () => 'a\nb\nc\n', draft)).toBe(saved)
+  it('gives a line its own ending back, also after another edit', () => {
+    const saved = 'a\nb\r\nc\r\nd\r\ne\nf'
+    expect(edit(saved, (shown) => 'X' + shown)).toBe('X' + saved)
+    expect(edit(saved, (shown) => shown.replace('a', 'A').replace('f', 'F'))).toBe(saved.replace('a', 'A').replace('f', 'F'))
+    expect(edit(saved, (shown) => shown.replace('a', 'a1\na2').replace('e\n', ''))).toBe('a1\r\na2\nb\r\nc\r\nd\r\nf')
+    expect(edit(saved, (shown) => shown.replace('a\nb', 'ab'))).toBe('ab\r\nc\r\nd\r\ne\nf')
+    expect(edit(saved, () => asShown(saved))).toBe(saved)
   })
 
-  it('remembers the ending of the file when everything was deleted', () => {
-    expect(edit('a\r\nb\r\n', () => 'new\ntext\n', '')).toBe('new\r\ntext\r\n')
+  it('keeps every line break in a file that also uses a lone return', () => {
+    const typed = 'p1\n\np2\nq\nr\n'
+    expect(asShown(asSaved(typed, 'p1\rp2\nq\nr\n'))).toBe(typed)
+  })
+
+  it('keeps the byte order mark first, and does not show it', () => {
+    expect(asShown('\uFEFFa\r\nb')).toBe('a\nb')
+    expect(edit('\uFEFFa\nb\n', (shown) => 'X' + shown)).toBe('\uFEFFXa\nb\n')
+    expect(edit('\uFEFFa\r\nb\n', (shown) => 'X' + shown)).toBe('\uFEFFXa\r\nb\n')
+    expect(edit('\uFEFFa\r\nb\r\n', () => 'new')).toBe('\uFEFFnew')
+  })
+
+  it('remembers the ending of the file when everything was replaced', () => {
+    expect(edit('a\r\nb\r\n', () => 'new\ntext\n')).toBe('new\r\ntext\r\n')
   })
 
   it('leaves the end of the file alone', () => {

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Textarea } from '../../ui/Input'
-import { keepLineEndings } from './lineEndings'
+import { asSaved, asShown } from './lineEndings'
 
 /** A text field that fills its pane. `text` changes only where the user typed: `saved` is the file on disk. */
 export function PlainTextEditor({
@@ -30,8 +30,8 @@ export function PlainTextEditor({
       className="pv-content-text pv-content-textarea"
       aria-label={label}
       spellCheck={false}
-      value={text.replace(/\r\n?/g, '\n')}
-      onChange={(event) => change(keepLineEndings(event.target.value, text, saved))}
+      value={asShown(text)}
+      onChange={(event) => change(asSaved(event.target.value, saved || text))}
     />
   )
 }
