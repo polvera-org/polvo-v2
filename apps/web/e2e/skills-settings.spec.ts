@@ -1,4 +1,4 @@
-import { chmodSync, existsSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { shots, signIn, startPolvo, type Polvo } from './polvo'
@@ -50,6 +50,36 @@ test.describe.serial('Deleting skills in Settings', () => {
     if (existsSync(folder('locked'))) chmodSync(folder('locked'), 0o755)
     await page?.context().close()
     await polvo?.stop()
+  })
+
+  test('the editor of a skill changes only what the user edits', async () => {
+    const body = [
+      '# Tidy   ',
+      'See [[Other Note]] and snake_case.\n',
+      '<!-- keep this -->\n',
+      '|a|b|\n|-|-|\n|1|[[Other Note\\|words]]|\n',
+      '* one\n* two\n\n\n- [ ] task\n',
+      'Last words.\n',
+    ].join('\n')
+    const text = `---\nname: tidy\ndescription: Test\n---\n\n${body}`
+    await write('tidy/SKILL.md', text)
+    const bodyOnDisk = () => readFileSync(join(folder('tidy'), 'SKILL.md'), 'utf8').split('\n---\n\n')[1]
+    await openSkills()
+    await page.getByRole('button', { name: /^tidy Test/ }).click()
+    const editor = page.getByRole('textbox', { name: 'Skill instructions' })
+    await expect(editor.locator('pre')).toHaveText('<!-- keep this -->')
+    await shots(page, 'skill-editor')
+
+    // Both ways to edit show the same text, and looking at them changes nothing.
+    await page.getByRole('button', { name: 'Markdown', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Skill instructions Markdown' })).toHaveValue(body)
+    await page.getByRole('button', { name: 'Visual', exact: true }).click()
+
+    await editor.getByText('Last words.').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' More.')
+    await page.getByRole('button', { name: 'Save skill' }).click()
+    await expect.poll(bodyOnDisk).toBe(body.replace('Last words.', 'Last words. More.'))
   })
 
   test('deleting an assigned skill asks first, unassigns it and removes its files', async () => {

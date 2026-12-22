@@ -600,9 +600,7 @@ button.pref-row:hover {
   resize: vertical;
   padding: 14px;
   line-height: 1.6;
-  font:
-    0.8125rem/1.6 ui-monospace,
-    monospace;
+  font: 0.8125rem/1.6 var(--polvo-font-mono);
   color: var(--text);
 }
 .pref-editor .pref-prose {
