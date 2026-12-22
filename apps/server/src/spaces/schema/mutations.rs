@@ -105,9 +105,7 @@ fn allocate_agent_id(
         .clone()
         .unwrap_or_else(|| slugify_id(clean_name));
     if base_slug == "owner" {
-        bail!(
-            "tasks and comments call the owner of the space 'owner', so an agent needs another name"
-        );
+        bail!("In tasks and comments, 'owner' means the owner of the space. Choose another name.");
     }
     if requested_id.is_some() {
         if agents_dir.join(&base_slug).exists() {
