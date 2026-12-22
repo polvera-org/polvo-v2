@@ -94,6 +94,20 @@ test.describe.serial('Sidebars and panes slide', () => {
     await settled(page)
   })
 
+  test('on a phone, the icons of the menu and Files are in the middle of their buttons', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await settled(page)
+    for (const name of ['Open menu', 'Show files']) {
+      const off = await button(page, name).evaluate((el) => {
+        const [outer, icon] = [el, el.querySelector('svg')!].map((e) => e.getBoundingClientRect())
+        return Math.abs(outer.left + outer.width / 2 - icon.left - icon.width / 2)
+      })
+      expect(off).toBeLessThan(1)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await settled(page)
+  })
+
   test('a second click halfway turns a sidebar around from where it is', async () => {
     const places = await page.evaluate(async () => {
       const press = (name: string) =>

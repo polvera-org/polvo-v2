@@ -39,7 +39,7 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
     setEditing,
     text,
     dirty,
-    name: doc.path.split('/').at(-1),
+    name: doc.path.split('/').at(-1)!,
     /** The file is no longer what the draft started from. */
     conflict: dirty && doc.loaded !== false && draft.revision !== doc.revision,
     comparing,
