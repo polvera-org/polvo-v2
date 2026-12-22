@@ -1,0 +1,167 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Editor, Extension } from '@tiptap/core'
+import { undo } from '@tiptap/pm/history'
+import { NodeSelection, type Transaction } from '@tiptap/pm/state'
+import { describe, expect, it } from 'vitest'
+import { addBelow, blockAtCaret, deleteBlock, duplicateBlock, moveBlock, nextTo, placeFor } from './blocks'
+import { openMarkdown, saveMarkdown } from './markdownDocument'
+import { markdownExtensions } from './markdownExtensions'
+
+const noFocus = Extension.create({ name: 'noFocus', priority: 1, addCommands: () => ({ focus: () => () => true }) })
+
+function edit(text: string) {
+  const file = openMarkdown(text)
+  const editor = new Editor({ element: null, content: file.content, extensions: [...markdownExtensions, noFocus] })
+  editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }))
+  const originals = editor.state.doc
+  return {
+    editor,
+    file,
+    /** Where the block with this number starts. */
+    at(index: number) {
+      let pos = 0
+      for (let i = 0; i < index; i++) pos += editor.state.doc.child(i).nodeSize
+      return pos
+    },
+    do: (change: (tr: Transaction) => Transaction) => editor.view.dispatch(change(editor.state.tr)),
+    caret: (words: string) => {
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text!.includes(words)) editor.commands.setTextSelection(pos + node.text!.indexOf(words) + words.length)
+      })
+    },
+    press(key: 'ArrowUp' | 'ArrowDown') {
+      const event = { key, keyCode: 0, shiftKey: true, altKey: true, metaKey: false, ctrlKey: false } as KeyboardEvent
+      return editor.state.plugins.some((plugin) => plugin.props.handleKeyDown?.call(plugin, editor.view, event))
+    },
+    save: () => saveMarkdown(editor.state.doc, file, originals),
+  }
+}
+
+const folder = fileURLToPath(new URL('fixtures', import.meta.url))
+const fixtures = readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8').replace(/\r\n?/g, '\n')])
+
+describe('every block of the fixtures', () => {
+  it.each(fixtures)('%s: moved and moved back gives the file, and a move changes no other block', (_, text) => {
+    const { editor, file, at, do: apply, save } = edit(text)
+    const count = editor.state.doc.childCount
+    for (let i = 0; i < count; i++)
+      for (const step of [-1, 1] as const) {
+        const to = nextTo(editor.state.doc, at(i), step)
+        if (to === null) continue
+        apply((tr) => moveBlock(tr, at(i), to))
+        expect(editor.state.doc.child(i + step).attrs.block).toBe(i)
+        // A list takes in what comes right after it, so there the signs may have to change.
+        if (!file.content.content!.some(({ type }) => /List$/.test(type!))) for (const block of file.blocks) expect(save()).toContain(block)
+        apply((tr) => moveBlock(tr, at(i + step), nextTo(editor.state.doc, at(i + step), -step as -1 | 1)!))
+        expect(save()).toBe(text)
+      }
+  })
+
+  it.each(fixtures)('%s: a copy that is deleted again gives the file', (_, text) => {
+    const { editor, at, do: apply, save } = edit(text)
+    for (let i = 0; i < editor.state.doc.childCount; i++) {
+      if (editor.state.doc.child(i).attrs.label === 'Properties') continue
+      apply((tr) => duplicateBlock(tr, at(i)))
+      expect(editor.state.doc.child(i + 1).eq(editor.state.doc.child(i))).toBe(true)
+      apply((tr) => deleteBlock(tr, at(i + 1)))
+      expect(save()).toBe(text)
+    }
+  })
+})
+
+const text = '---\na: 1\n---\n\nOne __a__\n\n|x|y|\n|-|-:|\n|1|2|\n\n\nTwo\n'
+
+describe('a block', () => {
+  it('goes to any place, in its own text, with one Undo', () => {
+    const { editor, at, do: apply, save } = edit(text)
+    apply((tr) => moveBlock(tr, at(3), placeFor(editor.state.doc, at(3), 1)!))
+    expect(save()).toBe('---\na: 1\n---\n\nTwo\n\nOne __a__\n\n|x|y|\n|-|-:|\n|1|2|\n')
+    undo(editor.state, editor.view.dispatch)
+    expect(save()).toBe(text)
+  })
+
+  it('has no place above the properties, and none where it is', () => {
+    const { editor, at } = edit(text)
+    const { doc } = editor.state
+    expect(placeFor(doc, at(2), 0)).toBe(at(1))
+    expect(placeFor(doc, at(2), 2)).toBe(null)
+    expect(placeFor(doc, at(2), 3)).toBe(null)
+    expect(placeFor(doc, at(1), 0)).toBe(null)
+    expect(nextTo(doc, at(1), -1)).toBe(null)
+    expect(nextTo(doc, at(3), 1)).toBe(null)
+    for (const to of [1, 2, 3, 4]) expect(placeFor(doc, 0, to)).toBe(null)
+  })
+
+  it('does not go below the empty line at the end', () => {
+    const { editor, at } = edit('One\n\nTwo\n')
+    editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph' })
+    expect(nextTo(editor.state.doc, at(1), 1)).toBe(null)
+    expect(placeFor(editor.state.doc, at(0), 3)).toBe(at(2))
+  })
+
+  it('is copied in its own text, and only the last one leaves an empty line', () => {
+    const { editor, at, do: apply, save } = edit(text)
+    apply((tr) => duplicateBlock(tr, at(2)))
+    expect(save()).toBe(text.replace('|1|2|\n', '|1|2|\n\n|x|y|\n|-|-:|\n|1|2|\n'))
+    const one = edit('One\n')
+    one.do((tr) => deleteBlock(tr, 0))
+    expect(one.editor.getJSON().content).toHaveLength(1)
+    expect(one.save()).toBe('')
+    void editor
+  })
+
+  it('gets an empty line below, which writes nothing, or is that line', () => {
+    const { editor, at, do: apply, save } = edit(text)
+    apply((tr) => addBelow(tr, at(1)))
+    expect(editor.state.doc.childCount).toBe(5)
+    expect(editor.state.selection.from).toBe(at(2) + 1)
+    expect(save()).toBe(text)
+    apply((tr) => addBelow(tr, at(2)))
+    expect(editor.state.doc.childCount).toBe(5)
+    expect(editor.state.selection.from).toBe(at(2) + 1)
+  })
+
+  it('moves with Alt, Shift and an arrow, and the caret stays in its words', () => {
+    const { editor, caret, press, save } = edit(text)
+    caret('Tw')
+    expect(press('ArrowUp')).toBe(true)
+    expect(save()).toBe('---\na: 1\n---\n\nOne __a__\n\nTwo\n\n|x|y|\n|-|-:|\n|1|2|\n')
+    expect(editor.state.selection.$from.parent.textContent).toBe('Two')
+    expect(editor.state.selection.$from.parentOffset).toBe(2)
+    for (let i = 0; i < 4; i++) press('ArrowUp')
+    expect(save()).toMatch(/^---\na: 1\n---\n\nTwo\n\nOne/)
+    for (let i = 0; i < 4; i++) press('ArrowDown')
+    expect(save()).toBe(text)
+  })
+
+  it('is the one with the caret, also in a cell, or the one that is selected, and never one of several', () => {
+    const { editor, at, caret } = edit(text)
+    caret('1')
+    expect(blockAtCaret(editor.state)).toBe(at(2))
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at(3))))
+    expect(blockAtCaret(editor.state)).toBe(at(3))
+    editor.commands.setTextSelection({ from: at(1) + 1, to: at(3) + 2 })
+    expect(blockAtCaret(editor.state)).toBe(null)
+    editor.commands.selectAll()
+    expect(blockAtCaret(editor.state)).toBe(null)
+  })
+
+  it('that is selected is not replaced by what is typed after it has moved', () => {
+    const { editor, at, do: apply, save } = edit(text)
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at(3))))
+    apply((tr) => moveBlock(tr, at(3), at(1)))
+    editor.view.dispatch(editor.state.tr.insertText('x'))
+    expect(save()).toContain('\n\nxTwo\n\nOne')
+  })
+})
+
+it('Nothing gets above the properties', () => {
+  const { editor, save } = edit(text)
+  const { doc } = editor.state
+  editor.view.dispatch(editor.state.tr.insert(0, doc.child(3)))
+  expect(editor.state.doc.eq(doc)).toBe(true)
+  editor.view.dispatch(editor.state.tr.delete(0, doc.child(0).nodeSize))
+  expect(save()).toMatch(/^\s*One/)
+})
