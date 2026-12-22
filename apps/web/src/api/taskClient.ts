@@ -2,6 +2,16 @@ import { requestJson } from './client'
 
 export type TaskStatus = 'todo' | 'doing' | 'done'
 
+/** A chat whose agent moved a task to another status. */
+export interface TaskChat {
+  thread_id: string
+  agent_id: string
+  /** Missing once the chat is deleted. */
+  title?: string
+  /** When it last did. */
+  at: string
+}
+
 /** A task of the space, read from `tasks/<id>/<id>.md`. */
 export interface TaskSummary {
   id: string
@@ -14,6 +24,8 @@ export interface TaskSummary {
   /** When the task or its comments last changed. */
   updated_at: string
   comments: number
+  /** The latest first. Missing if no chat is known to have moved it. */
+  chats?: TaskChat[]
 }
 
 export interface TaskListResponse {

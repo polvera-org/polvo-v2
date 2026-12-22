@@ -13,6 +13,7 @@ import { Sidebar } from '../../ui/Sidebar'
 import { BackendContext } from '../backend/BackendProvider'
 import { RailButton } from '../workspace/sidebarShared'
 import { StartChat } from './StartChat'
+import { TaskChats } from './TaskChats'
 import { CommentForm, TaskComments } from './TaskComments'
 import { TaskDescription } from './TaskDescription'
 import { TaskFiles } from './TaskFiles'
@@ -204,6 +205,7 @@ export function TaskView({
                   {(body) => <TaskFiles {...{ spaceId, id, body, docs, projects, open, upload, placeLinks }} />}
                 </TaskDescription>
               )}
+              {task?.chats && <TaskChats chats={task.chats} agents={agents} open={open} />}
               {comments && <TaskComments doc={comments} agents={agents} docs={docs} open={open} />}
               <div ref={end} />
             </div>

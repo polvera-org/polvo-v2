@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,12 +7,14 @@ use anyhow::Result;
 use futures_util::future::BoxFuture;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::chat_folders::keep_tool_image;
 use crate::runtime::plan_tools::{PlanCall, PlanCaller};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{EnqueueSendResult, Storage};
 use crate::types::{
     EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId, ToolImage,
@@ -110,18 +113,22 @@ async fn run_turn(
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
 
-    let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
+    for event in queued_events {
+        hub.publish(event);
+    }
+    // What changed before this run is not its work.
+    let _ = note_changed_tasks(storage, &space_id).await;
 
+    let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
     let runtime = turns.runtime.clone();
     tokio::spawn(async move {
         runtime.run_turn(req, tx).await;
     });
-    for event in queued_events {
-        hub.publish(event);
-    }
 
     let mut finished = None;
     let mut close_deadline = None;
+    // The tool calls that can change a task.
+    let mut task_calls = HashSet::new();
     while let Some(ev) = next_event(&mut rx, close_deadline, &run_id).await {
         match ev {
             RuntimeEvent::RunStarted => {
@@ -180,6 +187,9 @@ async fn run_turn(
                 name,
                 input,
             } => {
+                if input.to_string().contains("tasks") {
+                    task_calls.insert(tool_call_id.clone());
+                }
                 let data = json!({
                     "tool_call_id": tool_call_id,
                     "name": name,
@@ -228,6 +238,10 @@ async fn run_turn(
                         error!(error = %err, run_id = %run_id, "failed to persist tool.finished")
                     }
                 }
+                if task_calls.remove(&tool_call_id) {
+                    // Not awaited: the reply goes on while a slow disk is read.
+                    drop(note_changed_tasks(storage, &space_id));
+                }
             }
             RuntimeEvent::RunUsage {
                 input_tokens,
@@ -275,6 +289,8 @@ async fn run_turn(
         };
         (RunOutcome::Failed, Some(err))
     });
+    // All its tool calls are saved by now, and it still counts as active.
+    let _ = note_changed_tasks(storage, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
         Ok(Some(env)) => hub.publish(env),
         Ok(None) => {}
@@ -291,6 +307,11 @@ async fn run_turn(
         outcome,
     };
     after_turn(turns, finished).await;
+}
+
+fn note_changed_tasks(storage: &Storage, space_id: &SpaceId) -> JoinHandle<()> {
+    let (storage, space_id) = (storage.clone(), space_id.clone());
+    tokio::task::spawn_blocking(move || note_tasks_of_space(&storage, &space_id))
 }
 
 /// The next event, or `None` once the runtime returns or misses its deadline to close.

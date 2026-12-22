@@ -1,13 +1,17 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use axum::Json;
 use axum::extract::{Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::helpers::{Space, blocking};
-use crate::http::{ApiResult, AppState};
-use crate::spaces::fs::{create_file, delete_file, list_files, read_file, save_file};
+use crate::http::{ApiError, ApiResult, AppState};
+use crate::spaces::fs::{SpaceFsError, create_file, delete_file, list_files, read_file, save_file};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
+use crate::spaces::task_changes::note_task_changes;
 use crate::types::{
     API_VERSION, FileListResponse, FileReadResponse, FileSaveRequest, FileSaveResponse,
 };
@@ -59,20 +63,17 @@ pub async fn save_file_handler(
     space: Space,
     Json(req): Json<FileSaveRequest>,
 ) -> ApiResult<FileSaveResponse> {
-    blocking(move || {
-        let bindings = state.storage.project_folders(&space.id);
-        let _guard = lock_agent_files(&space.root);
-        let saved = save_file(
+    let (root, path) = (req.root.clone(), req.path.clone());
+    change_file(state, space, "Edit", root, path, move |space, projects| {
+        save_file(
             &space.id,
             &space.root,
-            &bindings,
+            projects,
             &req.root,
             &req.path,
             &req.text,
             req.expected_revision.as_deref(),
-        )?;
-        record_change(&state, &space, "Edit", &req.root, &req.path);
-        Ok(saved)
+        )
     })
     .await
     .map(Json)
@@ -83,20 +84,24 @@ pub async fn create_file_handler(
     space: Space,
     Json(req): Json<FileSaveRequest>,
 ) -> ApiResult<FileSaveResponse> {
-    blocking(move || {
-        let bindings = state.storage.project_folders(&space.id);
-        let _guard = lock_agent_files(&space.root);
-        let created = create_file(
-            &space.id,
-            &space.root,
-            &bindings,
-            &req.root,
-            &req.path,
-            &req.text,
-        )?;
-        record_change(&state, &space, "Create", &req.root, &req.path);
-        Ok(created)
-    })
+    let (root, path) = (req.root.clone(), req.path.clone());
+    change_file(
+        state,
+        space,
+        "Create",
+        root,
+        path,
+        move |space, projects| {
+            create_file(
+                &space.id,
+                &space.root,
+                projects,
+                &req.root,
+                &req.path,
+                &req.text,
+            )
+        },
+    )
     .await
     .map(Json)
 }
@@ -104,34 +109,54 @@ pub async fn create_file_handler(
 pub async fn delete_file_handler(
     State(state): State<AppState>,
     space: Space,
-    Query(query): Query<FilePathQuery>,
+    Query(FilePathQuery { root, path }): Query<FilePathQuery>,
 ) -> ApiResult<Value> {
-    blocking(move || {
-        let bindings = state.storage.project_folders(&space.id);
-        let _guard = lock_agent_files(&space.root);
-        delete_file(&space.root, &bindings, &query.root, &query.path)?;
-        record_change(&state, &space, "Delete", &query.root, &query.path);
-        Ok(json!({
-            "v": API_VERSION,
-            "deleted": format!("{}/{}", query.root, query.path),
-        }))
-    })
-    .await
-    .map(Json)
+    let deleted = format!("{root}/{path}");
+    let (in_root, file) = (root.clone(), path.clone());
+    change_file(
+        state,
+        space,
+        "Delete",
+        root,
+        path,
+        move |space, projects| delete_file(&space.root, projects, &in_root, &file),
+    )
+    .await?;
+    Ok(Json(json!({ "v": API_VERSION, "deleted": deleted })))
 }
 
-/// Commits a changed space file and keeps the wiki index current. Project files are the user's
-/// to commit.
-fn record_change(state: &AppState, space: &Space, action: &str, root: &str, path: &str) {
-    if !matches!(root, "wiki" | "tasks" | "skills" | "agents") {
-        return;
-    }
-    let rel = format!("{root}/{path}");
-    let message = format!("{action} {rel}");
-    let _ = checkpoint_space(&space.root, "user", &message, Some(&[rel.as_str()]));
-    if root == "wiki" {
-        let _ = state
-            .wiki_index
-            .reindex_space(&space.id, &space.root.join("wiki"));
-    }
+/// Makes a change of the owner to a file. A changed space file is then committed, and the wiki index
+/// and the record of the tasks follow it. Project files are the user's to commit.
+async fn change_file<T: Send + 'static>(
+    state: AppState,
+    space: Space,
+    action: &'static str,
+    root: String,
+    path: String,
+    change: impl FnOnce(&Space, &HashMap<String, PathBuf>) -> Result<T, SpaceFsError> + Send + 'static,
+) -> Result<T, ApiError> {
+    blocking(move || {
+        let projects = state.storage.project_folders(&space.id);
+        let task = path.split('/').next().filter(|_| root == "tasks");
+        let _guard = lock_agent_files(&space.root);
+        if task.is_some() {
+            note_task_changes(&state.storage, &space.id, &space.root, None);
+        }
+        let changed = change(&space, &projects)?;
+        if let Some(task) = task {
+            note_task_changes(&state.storage, &space.id, &space.root, Some(&task.into()));
+        }
+        if matches!(root.as_str(), "wiki" | "tasks" | "skills" | "agents") {
+            let rel = format!("{root}/{path}");
+            let message = format!("{action} {rel}");
+            let _ = checkpoint_space(&space.root, "user", &message, Some(&[rel.as_str()]));
+        }
+        if root == "wiki" {
+            let _ = state
+                .wiki_index
+                .reindex_space(&space.id, &space.root.join("wiki"));
+        }
+        Ok(changed)
+    })
+    .await
 }

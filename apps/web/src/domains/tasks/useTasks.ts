@@ -5,7 +5,7 @@ import { readSpaceDoc } from '../files/spaceFiles'
 import { newTask, setField, setTitle, taskId } from './taskFile'
 import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 
-const changes = ['files.changed']
+const changes = ['files.changed', 'tasks.changed']
 /** Folders with these names are left out of the files of a space. */
 const hiddenNames = ['dist', 'target']
 export const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))

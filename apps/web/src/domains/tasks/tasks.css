@@ -467,6 +467,72 @@ time.task-meta {
   padding: 5px 12px;
 }
 
+.task-chats {
+  margin: 0 var(--text-side);
+  padding: 16px 0 14px;
+  border-top: 1px solid var(--line);
+}
+.task-chats h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 19px;
+}
+.task-chats ul {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.task-chats li > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+@media (hover: hover) {
+  .task-chats li > button:hover {
+    background: var(--soft);
+  }
+}
+.task-chats strong {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-chats li span:not(.agent-avatar, .agent-avatar *) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-chats li > p {
+  color: var(--muted);
+}
+.task-chats li > p strong {
+  font-weight: 560;
+}
+.task-chats svg {
+  flex: none;
+}
+.task-chats time {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
 .task-comments {
   display: grid;
   gap: 18px;
@@ -552,6 +618,10 @@ time.task-meta {
 }
 @media (max-width: 760px), (pointer: coarse) {
   .task-files-tools .search-trigger {
+    font-size: 0.875rem;
+  }
+  .task-chats li > * {
+    min-height: 44px;
     font-size: 0.875rem;
   }
   .task-list li {

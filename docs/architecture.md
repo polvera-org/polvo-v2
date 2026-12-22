@@ -68,7 +68,7 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 - A chat holds events until its snapshot arrives, then applies those with a higher cursor.
 - Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
 
-`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it.
+`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it. `tasks.changed` is like it: `record_task_changes` sends it once the new rows are there.
 
 Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It leaves out what the Files tab leaves out, follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched, and folders such as `node_modules` count.
 

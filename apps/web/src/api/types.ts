@@ -289,6 +289,7 @@ export type EventKind =
   | 'files.changed'
   | 'plans.changed'
   | 'projects.changed'
+  | 'tasks.changed'
   | string
 
 export interface EventEnvelope<T = unknown> {

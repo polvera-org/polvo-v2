@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 static AGENT_FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, &'static Mutex<()>>>> = OnceLock::new();
 
-/// Hold this while reading and then writing anything in `agents/` or `skills/` of a space, so that
-/// two writers cannot drop each other's change. There is one lock per space, and a thread that
+/// Hold this while reading and then writing anything in `agents/`, `skills/` or `tasks/` of a space,
+/// so that two writers cannot drop each other's change. There is one lock per space, and a thread that
 /// holds it must not ask for it again. Lock order is always this lock, then the checkpoint lock of
 /// the repository.
 pub fn lock_agent_files(space_root: &Path) -> MutexGuard<'static, ()> {
