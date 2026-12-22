@@ -1,11 +1,22 @@
-import type { Root } from 'mdast'
+import type { Nodes, Root } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 
 /** The same reading of a file as the preview. */
-export const treeOf = (text: string): Root =>
-  fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+export const treeOf = (text: string): Root => {
+  const root = fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+  if (text.includes('\\|')) readPipes(root, text)
+  return root
+}
+
+/** In a cell `\|` is always a `|`. The parser forgets that in an address that stands there by itself. */
+function readPipes(node: Nodes, text: string, inCell = false) {
+  if (inCell && node.type === 'link' && node.position && text[node.position.start.offset!] !== '[') {
+    node.url = node.url.replaceAll('\\|', '|')
+    for (const child of node.children) if (child.type === 'text') child.value = child.value.replaceAll('\\|', '|')
+  } else if ('children' in node) for (const child of node.children) readPipes(child, text, inCell || node.type === 'tableCell')
+}
 
 export type Part = { text: string; href?: string }
 
