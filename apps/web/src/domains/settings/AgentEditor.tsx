@@ -79,9 +79,16 @@ export function AgentEditor({
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
-    void update({ ...draft, name }, access).then((ok) => {
+    const sent = { ...draft, name }
+    void update(sent, access).then((ok) => {
       if (!ok) return
-      setEdits({ fields: {} })
+      // What changed while it was saving is still to be saved.
+      setEdits((e) => ({
+        fields: Object.fromEntries(
+          Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
+        ),
+        access: e.access === edits.access ? undefined : e.access,
+      }))
       setSaved(true)
     })
   }
