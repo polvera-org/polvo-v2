@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, BodyDataStream};
+use axum::response::Response;
 use futures_util::StreamExt;
 use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
@@ -26,6 +27,16 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::time::error::Elapsed;
 use tower::ServiceExt;
+
+async fn read(response: Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
+    let body =
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| String::from_utf8_lossy(&bytes).into());
+    (status, body)
+}
 
 /// A server without spaces, in a temporary folder.
 pub struct Server {
@@ -65,26 +76,28 @@ impl Server {
 
     /// Sends a request as the owner. A body that is not JSON comes back as a string.
     pub async fn http(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let body = body.map_or(Body::empty(), |json| Body::from(json.to_string()));
+        read(self.send(method, uri, "application/json", body).await).await
+    }
+
+    /// Uploads a file as the owner.
+    pub async fn upload(&self, uri: &str, bytes: Vec<u8>) -> (StatusCode, Value) {
+        let kind = "application/octet-stream";
+        read(self.send("POST", uri, kind, bytes.into()).await).await
+    }
+
+    /// Sends a request as the owner and gives the answer as it is.
+    pub async fn send(&self, method: &str, uri: &str, kind: &str, body: Body) -> Response {
         let request = Request::builder()
             .method(method)
             .uri(uri)
             .header(header::HOST, "127.0.0.1:4141")
             .header(header::ORIGIN, "http://127.0.0.1:4141")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer));
-        let request = match body {
-            Some(json) => request
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json.to_string())),
-            None => request.body(Body::empty()),
-        };
-        let response = self.app.clone().oneshot(request.unwrap()).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024)
-            .await
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.bearer))
+            .header(header::CONTENT_TYPE, kind)
+            .body(body)
             .unwrap();
-        let body = serde_json::from_slice(&bytes)
-            .unwrap_or_else(|_| String::from_utf8_lossy(&bytes).into());
-        (status, body)
+        self.app.clone().oneshot(request).await.unwrap()
     }
 
     /// Opens the event stream of a space, as a script does.

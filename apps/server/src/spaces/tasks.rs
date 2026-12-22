@@ -199,6 +199,24 @@ pub fn delete_task(space_root: &Path, id: &TaskId) -> Result<String, SpaceFsErro
     Ok(format!("tasks/{id}"))
 }
 
+/// Where the uploads of the owner go. It may not be there yet.
+pub fn uploads_folder(space_root: &Path, id: &TaskId) -> Result<PathBuf, SpaceFsError> {
+    task_folder(space_root, id)?;
+    let path = format!("{id}/files");
+    Ok(resolve_confined_path(space_root, &HashMap::new(), "tasks", &path)?.1)
+}
+
+/// A file in the folder of a task. `path` starts at that folder.
+pub fn file_of_task(space_root: &Path, id: &TaskId, path: &str) -> Result<PathBuf, SpaceFsError> {
+    task_folder(space_root, id)?;
+    let path = format!("{id}/{path}");
+    let (_tasks, file) = resolve_confined_path(space_root, &HashMap::new(), "tasks", &path)?;
+    if !file.is_file() {
+        return Err(SpaceFsError::NotFound);
+    }
+    Ok(file)
+}
+
 /// The folder of a task that exists.
 fn task_folder(space_root: &Path, id: &TaskId) -> Result<PathBuf, SpaceFsError> {
     if id.as_str().contains('/') {

@@ -22,18 +22,7 @@ async fn attach(fx: &Fixture, thread: &str, name: &str, body: Vec<u8>) -> (Statu
         "/api/v1/spaces/{}/threads/{thread}/attachments?name={name}",
         fx.space_id
     );
-    let request = Request::post(uri)
-        .header(header::HOST, "127.0.0.1:4141")
-        .header(header::ORIGIN, "http://127.0.0.1:4141")
-        .header(header::AUTHORIZATION, format!("Bearer {}", fx.bearer))
-        .body(Body::from(body))
-        .unwrap();
-    let response = fx.app.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap())
+    fx.upload(&uri, body).await
 }
 
 async fn prepare(fx: &Fixture) -> (String, Vec<(PathBuf, PathBuf)>) {

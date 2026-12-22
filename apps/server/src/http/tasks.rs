@@ -1,13 +1,19 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 
+use crate::http::attachments::{AttachQuery, Attachment, picture, save_upload};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
-use crate::spaces::tasks::{append_comment, delete_task, list_tasks};
+use crate::spaces::tasks::{append_comment, delete_task, file_of_task, list_tasks, uploads_folder};
 use crate::types::{API_VERSION, SpaceId, TaskCommentRequest, TaskId, TaskListResponse};
+
+/// Uploads go to the Git of the space, which keeps them for ever.
+const MAX_UPLOAD: usize = 25 << 20;
 
 pub async fn list_tasks_handler(
     State(_): State<AppState>,
@@ -54,6 +60,36 @@ pub async fn delete_task_handler(
         Ok(StatusCode::NO_CONTENT)
     })
     .await
+}
+
+/// Saves the body as a new file of the task. It never replaces an earlier file.
+pub(super) async fn add_task_file_handler(
+    State(_): State<AppState>,
+    space: Space,
+    Path((_, id)): Path<(SpaceId, TaskId)>,
+    Query(query): Query<AttachQuery>,
+    body: Body,
+) -> ApiResult<Attachment> {
+    let folder = uploads_folder(&space.root, &id)?;
+    let name = save_upload(&folder, &query.name, body, Some(MAX_UPLOAD)).await?;
+    blocking(move || {
+        let _guard = lock_agent_files(&space.root);
+        let path = format!("tasks/{id}/files/{name}");
+        commit(&space, &format!("Add {path}"), &path);
+        let folder = format!("/workspace/tasks/{id}/files");
+        Ok(Json(Attachment::new(&folder, name)))
+    })
+    .await
+}
+
+/// A picture in the folder of a task, for the page to show it.
+pub(super) async fn read_task_picture_handler(
+    State(_): State<AppState>,
+    space: Space,
+    Path((_, id, path)): Path<(SpaceId, TaskId, String)>,
+) -> Result<Response, ApiError> {
+    // An agent can write other bytes to the same name.
+    picture(&file_of_task(&space.root, &id, &path)?, "private, no-cache").await
 }
 
 /// The change is on disk by now, so a failed commit is no error for the owner. The next one that
