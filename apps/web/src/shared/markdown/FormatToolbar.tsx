@@ -8,6 +8,7 @@ import {
   ArrowUUpLeftIcon,
   CaretDownIcon,
   CodeIcon,
+  DotsSixVerticalIcon,
   LinkIcon,
   PlusIcon,
   TextBIcon,
@@ -18,7 +19,9 @@ import { Button } from '../../ui/Button'
 import { Menu } from '../../ui/Menu'
 import { menuOpen } from '../../ui/menuOpen'
 import { keepCaret } from './blockBar'
+import { blockActions } from './BlockHandle'
 import { blockKinds, kindAt } from './blockKinds'
+import { blockAtCaret } from './blocks'
 import { Float } from './Float'
 import type { LinkedRange } from './LinkField'
 
@@ -97,6 +100,7 @@ export function FormatToolbar({ editor, touch, keys, link, addBlock }: Props) {
 
   if (!shown) return null
   const kind = kindAt(selection.$from)
+  const block = blockAtCaret(state)
   const buttons = (
     <>
       {touch && (
@@ -165,6 +169,16 @@ export function FormatToolbar({ editor, touch, keys, link, addBlock }: Props) {
       >
         <LinkIcon />
       </Button>
+      {touch && (
+        <Menu
+          label="Block"
+          disabled={block === null}
+          onMouseDown={keepCaret}
+          items={block === null ? [] : blockActions(editor, block)}
+        >
+          <DotsSixVerticalIcon weight="bold" />
+        </Menu>
+      )}
     </>
   )
   if (touch)

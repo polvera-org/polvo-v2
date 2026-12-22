@@ -7,11 +7,11 @@ import { NodeSelection, Selection, TextSelection, type EditorState, type Transac
 export const isProperties = (node?: EditorNode | null) => node?.attrs.label === 'Properties'
 const isEmptyLine = (node?: EditorNode | null) => node?.type.name === 'paragraph' && !node.childCount
 
-/** The block that holds the whole selection. */
-export function blockAtCaret({ selection }: EditorState): number | null {
+/** The block that holds the whole selection. The properties are none: they stay as they are. */
+export function blockAtCaret({ doc, selection }: EditorState): number | null {
   const { $from, $to } = selection
   if (!$from.depth) return selection instanceof NodeSelection ? $from.pos : null
-  return $from.index(0) === $to.index(0) ? $from.before(1) : null
+  return $from.index(0) === $to.index(0) && !isProperties(doc.child($from.index(0))) ? $from.before(1) : null
 }
 
 /** Where a block has to go to stand before the block with number `index`. Null if that changes nothing. */
