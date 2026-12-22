@@ -235,7 +235,7 @@ function useFocus(editor: Editor) {
   return focused
 }
 
-/** Whether the mouse is still selecting. */
+/** Whether the mouse is still selecting, or drags what is selected. */
 function useMouseDown(editor: Editor) {
   const [down, setDown] = useState(false)
   useEffect(() => {
@@ -244,12 +244,11 @@ function useMouseDown(editor: Editor) {
     const press = ({ pointerType }: PointerEvent) => setDown(pointerType === 'mouse')
     const lift = () => setDown(false)
     text.addEventListener('pointerdown', press)
-    window.addEventListener('pointerup', lift)
-    window.addEventListener('pointercancel', lift)
+    const ends = ['pointerup', 'dragend', 'drop']
+    for (const end of ends) window.addEventListener(end, lift, true)
     return () => {
       text.removeEventListener('pointerdown', press)
-      window.removeEventListener('pointerup', lift)
-      window.removeEventListener('pointercancel', lift)
+      for (const end of ends) window.removeEventListener(end, lift, true)
     }
   }, [editor])
   return down

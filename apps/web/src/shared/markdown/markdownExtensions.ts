@@ -13,7 +13,7 @@ import {
   type RenderContext,
 } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { ReplaceAroundStep } from '@tiptap/pm/transform'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
@@ -229,7 +229,7 @@ const SourceBlock = Node.create({
   },
 })
 
-/** Buttons and shortcuts that turn a block into another kind leave a source block as it is. Nothing gets above the properties. */
+/** Buttons and shortcuts that turn a block into another kind leave a source block as it is. Nothing gets above the properties, and below them there is always a line to write in. */
 const KeepSource = Extension.create({
   name: 'keepSource',
   addProseMirrorPlugins: () => [
@@ -241,6 +241,11 @@ const KeepSource = Extension.create({
           const before = tr.docs[i].nodeAt(step.from)
           return before?.type.name === 'sourceBlock' && step.slice.content.firstChild?.type !== before.type
         }),
+      appendTransaction: (_, before, { doc, tr, schema }) => {
+        if (before.doc.childCount === 1 || doc.childCount > 1 || !isProperties(doc.firstChild)) return null
+        tr.insert(doc.content.size, schema.nodes.paragraph.create())
+        return tr.setSelection(TextSelection.atEnd(tr.doc))
+      },
     }),
   ],
 })

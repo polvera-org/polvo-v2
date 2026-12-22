@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Editor, Extension } from '@tiptap/core'
+import { Editor, Extension, type JSONContent } from '@tiptap/core'
 import { undo } from '@tiptap/pm/history'
 import { NodeSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
@@ -39,12 +39,26 @@ function edit(text: string) {
   }
 }
 
+/** What the blocks are and hold. An empty line writes nothing, and a list can change its sign beside another one. */
+const shape = (nodes: JSONContent[]) => {
+  const plain = (key: string, value: unknown) => (['block', 'marker'].includes(key) ? undefined : value)
+  return JSON.parse(JSON.stringify(nodes.filter((node) => node.type !== 'paragraph' || node.content), plain))
+}
+
+/** The file as it is now has the same blocks as the editor. */
+const opensAgain = (edited: ReturnType<typeof edit>) => {
+  const text = edited.save()
+  const opened = edited.editor.schema.nodeFromJSON(openMarkdown(text).content)
+  expect(shape(opened.toJSON().content), text).toEqual(shape(edited.editor.getJSON().content!))
+}
+
 const folder = fileURLToPath(new URL('fixtures', import.meta.url))
 const fixtures = readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8').replace(/\r\n?/g, '\n')])
 
 describe('every block of the fixtures', () => {
   it.each(fixtures)('%s: moved and moved back gives the file, and a move changes no other block', (_, text) => {
-    const { editor, file, at, do: apply, save } = edit(text)
+    const edited = edit(text)
+    const { editor, file, at, do: apply, save } = edited
     const count = editor.state.doc.childCount
     for (let i = 0; i < count; i++)
       for (const step of [-1, 1] as const) {
@@ -52,6 +66,7 @@ describe('every block of the fixtures', () => {
         if (to === null) continue
         apply((tr) => moveBlock(tr, at(i), to))
         expect(editor.state.doc.child(i + step).attrs.block).toBe(i)
+        opensAgain(edited)
         // A list takes in what comes right after it, so there the signs may have to change.
         if (!file.content.content!.some(({ type }) => /List$/.test(type!))) for (const block of file.blocks) expect(save()).toContain(block)
         apply((tr) => moveBlock(tr, at(i + step), nextTo(editor.state.doc, at(i + step), -step as -1 | 1)!))
@@ -60,11 +75,14 @@ describe('every block of the fixtures', () => {
   })
 
   it.each(fixtures)('%s: a copy that is deleted again gives the file', (_, text) => {
-    const { editor, at, do: apply, save } = edit(text)
+    const edited = edit(text)
+    const { editor, file, at, do: apply, save } = edited
     for (let i = 0; i < editor.state.doc.childCount; i++) {
       if (editor.state.doc.child(i).attrs.label === 'Properties') continue
       apply((tr) => duplicateBlock(tr, at(i)))
       expect(editor.state.doc.child(i + 1).eq(editor.state.doc.child(i))).toBe(true)
+      // Two blocks of indented code are one.
+      if (!/^ {4}/.test(file.blocks[i])) opensAgain(edited)
       apply((tr) => deleteBlock(tr, at(i + 1)))
       expect(save()).toBe(text)
     }
@@ -102,14 +120,13 @@ describe('a block', () => {
   })
 
   it('is copied in its own text, and only the last one leaves an empty line', () => {
-    const { editor, at, do: apply, save } = edit(text)
+    const { at, do: apply, save } = edit(text)
     apply((tr) => duplicateBlock(tr, at(2)))
     expect(save()).toBe(text.replace('|1|2|\n', '|1|2|\n\n|x|y|\n|-|-:|\n|1|2|\n'))
     const one = edit('One\n')
     one.do((tr) => deleteBlock(tr, 0))
     expect(one.editor.getJSON().content).toHaveLength(1)
     expect(one.save()).toBe('')
-    void editor
   })
 
   it('gets an empty line below, which writes nothing, or is that line', () => {
@@ -155,6 +172,78 @@ describe('a block', () => {
     editor.view.dispatch(editor.state.tr.insertText('x'))
     expect(save()).toContain('\n\nxTwo\n\nOne')
   })
+})
+
+describe('lists beside each other', () => {
+  it.each([
+    'Text\n\n- a\n- b\n\n* [ ] one\n* [ ] two\n\nEnd\n',
+    '- a\n\n* c\n\n- b\n',
+    '- a\n\n* b\n\n- [ ] c\n\n* d\n\n+ e\n',
+    '1. a\n\n1) b\n\n1. c\n\n- d\n\n* e\n',
+  ])('stay apart when one is copied, moved or deleted: %j', (text) => {
+    const { childCount } = edit(text).editor.state.doc
+    for (let i = 0; i < childCount; i++) {
+      const copied = edit(text)
+      copied.do((tr) => duplicateBlock(tr, copied.at(i)))
+      opensAgain(copied)
+      const deleted = edit(text)
+      deleted.do((tr) => deleteBlock(tr, deleted.at(i)))
+      opensAgain(deleted)
+      for (let to = 0; to <= childCount; to++) {
+        const moved = edit(text)
+        const place = placeFor(moved.editor.state.doc, moved.at(i), to)
+        if (place === null) continue
+        moved.do((tr) => moveBlock(tr, moved.at(i), place))
+        opensAgain(moved)
+      }
+    }
+  })
+
+  it('stay apart when the text between them is deleted', () => {
+    const edited = edit('- a\n\nText\n\n- b\n\n* c\n')
+    edited.editor.commands.deleteRange({ from: edited.at(1), to: edited.at(2) })
+    opensAgain(edited)
+  })
+})
+
+describe('when all below the properties goes, an empty line with the caret takes its place', () => {
+  it.each([
+    ['by the action', '---\na: 1\n---\n\nOnly\n', ({ editor, at }: ReturnType<typeof edit>) => editor.view.dispatch(deleteBlock(editor.state.tr, at(1)))],
+    ['when it is selected', '---\na: 1\n---\n\n---\n', ({ editor, at }: ReturnType<typeof edit>) => {
+      editor.commands.setNodeSelection(at(1))
+      editor.commands.deleteSelection()
+    }],
+    ['when its words are selected', '---\na: 1\n---\n\nOne\n\nTwo\n', ({ editor, at }: ReturnType<typeof edit>) => {
+      editor.commands.setTextSelection({ from: at(1) + 1, to: at(2) + 4 })
+      editor.commands.deleteSelection()
+    }],
+  ])('%s', (_, text, remove) => {
+    const edited = edit(text)
+    const { editor, save } = edited
+    remove(edited)
+    expect(editor.state.doc.childCount).toBe(2)
+    editor.view.dispatch(editor.state.tr.insertText('n'))
+    expect(save()).toBe('---\na: 1\n---\n\nn\n')
+    undo(editor.state, editor.view.dispatch)
+    while (undo(editor.state, editor.view.dispatch));
+    expect(save()).toBe(text)
+  })
+})
+
+it('A file with only properties stays as it is, also after an undo', () => {
+  const text = '---\na: 1\n---\n'
+  const { editor, save } = edit(text)
+  expect(save()).toBe(text)
+  editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: 'n' }] })
+  expect(save()).toBe('---\na: 1\n---\n\nn\n')
+  undo(editor.state, editor.view.dispatch)
+  expect(save()).toBe(text)
+})
+
+it('The mark that a file can start with stays there, and no letter is lost', () => {
+  const { at, do: apply, save } = edit('\uFEFF# One\n\nTwo.\n\nThree.\n')
+  apply((tr) => moveBlock(tr, at(2), 0))
+  expect(save()).toBe('\uFEFFThree.\n\n# One\n\nTwo.\n')
 })
 
 it('Nothing gets above the properties', () => {

@@ -11,6 +11,7 @@ import {
   pane,
   read,
   save,
+  select,
   startAgain,
   startProject,
   tool,
@@ -172,6 +173,57 @@ test('A click opens the actions, and each is one Undo', async () => {
     await page.keyboard.press('ControlOrMeta+Shift+z')
     expect(await save(page), name).toBe(`${saved}\n`)
   }
+})
+
+test('A copy of a list beside another list stays a list of its own', async () => {
+  await openToEdit(page, 'Text\n\n- a\n- b\n\n* [ ] todo one\n* [ ] todo two\n\nEnd\n')
+  await pointAt(page, 1)
+  await handle(page).click()
+  await action(page, 'Duplicate').click()
+  expect(await save(page)).toBe('Text\n\n- a\n- b\n\n* a\n* b\n\n- [ ] todo one\n- [ ] todo two\n\nEnd\n')
+  await button(page, 'Edit').click()
+  await expect(editor(page).locator(':scope > ul')).toHaveCount(3)
+})
+
+test('When all below the properties goes, what is typed next stands below them', async () => {
+  for (const [text, remove] of [
+    ['Only\n', () => action(page, 'Delete').click()],
+    ['Only\n', () => page.keyboard.press('Backspace')],
+    ['Only\n', () => page.keyboard.press('ControlOrMeta+x')],
+    ['---\n', () => page.keyboard.press('Backspace')],
+  ] as const) {
+    await startAgain(page)
+    await openToEdit(page, `---\na: 1\n---\n\n${text}`)
+    await pointAt(page, 1)
+    await handle(page).click()
+    await expect(action(page, 'Delete')).toBeVisible()
+    await remove()
+    await page.keyboard.type('n')
+    expect(await save(page)).toBe('---\na: 1\n---\n\nn\n')
+  }
+  await startAgain(page)
+  await openToEdit(page, '---\na: 1\n---\n\nOne\n')
+  await caretAfter(page, 'One')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace')
+  await page.keyboard.type('n')
+  expect(await save(page)).toBe('---\na: 1\n---\n\nn\n')
+})
+
+test('The toolbar is not in the way of selected text that is dragged', async () => {
+  await openToEdit(page, 'One\n\nTwo words\n\nThree\n')
+  await select(page, 'words')
+  await expect(toolbar(page)).toBeVisible()
+  const { x, y } = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON())
+  await page.mouse.move(x + 8, y + 8)
+  await page.mouse.down()
+  // Without a short hold, the browser selects anew instead of dragging.
+  await page.waitForTimeout(300)
+  await page.mouse.move(x + 14, y + 2, { steps: 3 })
+  const one = (await block(page, 0).boundingBox())!
+  await page.mouse.move(one.x + 1, one.y + one.height / 2, { steps: 5 })
+  await expect(toolbar(page)).toHaveCount(0)
+  await page.mouse.up()
+  await expect(block(page, 0)).toHaveText('wordsOne')
 })
 
 test('A click selects the block, and what is typed after an action does not take its place', async () => {
