@@ -468,8 +468,7 @@ div.side-foot button {
   .tree-open {
     min-height: 40px;
   }
-  .tree-caret,
-  .tree-gap {
+  .explorer :is(.tree-caret, .tree-gap) {
     width: 29px;
   }
   .folder-bar .tool {
