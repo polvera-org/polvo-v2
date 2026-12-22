@@ -9,7 +9,7 @@ dialog.pv-picture {
 }
 /* It only fades in: while a dialog moves, the fixed buttons would move with it. */
 dialog.pv-picture[open] {
-  animation: fade-in 0.2s;
+  animation: fade-in var(--pop-time);
 }
 .pv-picture img {
   display: block;
