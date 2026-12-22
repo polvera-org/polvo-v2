@@ -1,7 +1,7 @@
 use crate::types::{SpaceId, TaskId, TaskStatus};
 use serde::{Deserialize, Serialize};
 
-/// A task of the space, read from `tasks/<id>.md`.
+/// A task of the space, read from `tasks/<id>/<id>.md`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TaskSummary {
     pub id: TaskId,

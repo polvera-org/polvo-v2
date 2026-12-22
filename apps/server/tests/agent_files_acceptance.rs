@@ -27,7 +27,8 @@ if not os.path.exists(script):
     os.chmod(script, 0o755)
     open("ideas.txt", "w").write("Charts\n")
     open(wiki + "/fridays.md", "w").write("# Fridays\nThe zebra report.\n")
-    open(sys.argv[3] + "/tasks/report.md", "w").write("# Send the report\n")
+    os.makedirs(sys.argv[3] + "/tasks/report")
+    open(sys.argv[3] + "/tasks/report/report.md", "w").write("# Send the report\n")
 else:
     open(script, "w").write("echo two\n")
     subprocess.run(["git", "init", wiki + "/clone"], check=True, stdout=sys.stderr)
@@ -130,7 +131,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             "[polvo] Update the wiki"
         );
         assert_eq!(
-            last_commit("tasks/report.md").unwrap().trim(),
+            last_commit("tasks/report/report.md").unwrap().trim(),
             "[polvo] Update tasks"
         );
         let found = fx

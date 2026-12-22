@@ -90,7 +90,7 @@ Wiki search finds notes by their words with SQLite full-text search, and by mean
 
 ## Tasks
 
-A task is a file, `tasks/<name>.md`, with its `status` and `order` in the frontmatter. Its comments are lines of JSON in `tasks/<name>.comments.jsonl`. Every agent of the space reads and writes the same folder, and its prompt says how. Nothing is stored in the database.
+A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status` and `order` in the frontmatter. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how. Nothing is stored in the database.
 
 Tasks are part of the space repository, so whoever gets that repository, for example through a remote, gets the tasks and comments too. Who wrote a comment is only what the file says.
 

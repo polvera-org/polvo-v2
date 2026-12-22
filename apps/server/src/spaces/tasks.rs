@@ -1,8 +1,9 @@
-//! Tasks are files: `tasks/<id>.md`, with its comments in `<id>.comments.jsonl` beside it.
+//! A task is a folder: `tasks/<id>/<id>.md`, its comments in `comments.jsonl` beside it, and any other
+//! files that belong to it.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, FileType, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -13,7 +14,7 @@ use serde_json::json;
 use crate::spaces::fs::{SpaceFsError, resolve_confined_path};
 use crate::types::{TaskId, TaskStatus, TaskSummary};
 
-const COMMENTS: &str = ".comments.jsonl";
+const COMMENTS: &str = "comments.jsonl";
 
 /// What a task file says. The page and the command in the agents' prompt read it the same way.
 #[derive(Debug, PartialEq)]
@@ -81,33 +82,28 @@ fn split_frontmatter(text: &str) -> (&str, &str) {
 
 /// Doing, then todo, each by priority. Done tasks come last, the latest first.
 pub fn list_tasks(space_root: &Path) -> Result<Vec<TaskSummary>, SpaceFsError> {
-    let children = match std::fs::read_dir(space_root.join("tasks")) {
-        Ok(children) => children,
+    let folders = match children(&space_root.join("tasks"), FileType::is_dir) {
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err.into()),
+        folders => folders?,
     };
-    // A link could lead out of the space, so only real files count.
-    let files: HashMap<String, PathBuf> = children
-        .flatten()
-        .filter(|child| child.file_type().is_ok_and(|kind| kind.is_file()))
-        .filter_map(|child| Some((child.file_name().into_string().ok()?, child.path())))
-        .collect();
-
     let mut tasks = Vec::new();
-    for (name, path) in &files {
-        let Some(id) = name.strip_suffix(".md") else {
+    for (id, folder) in folders {
+        // An agent can delete or replace a folder or a file at any time.
+        let Ok(files) = children(&folder, FileType::is_file) else {
             continue;
         };
-        // An agent can delete or replace a file at any time.
+        let Some(path) = files.get(&format!("{id}.md")) else {
+            continue;
+        };
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
         let task = read_task(&String::from_utf8_lossy(&bytes));
-        let comments = files.get(&format!("{id}{COMMENTS}"));
+        let comments = files.get(COMMENTS);
         let changed = modified(path).max(comments.and_then(|path| modified(path)));
         tasks.push(TaskSummary {
-            id: id.into(),
-            title: task.title.unwrap_or_else(|| id.to_string()),
+            id: id.as_str().into(),
+            title: task.title.unwrap_or(id),
             status: task.status,
             unknown_status: task.unknown_status,
             order: task.order,
@@ -118,6 +114,20 @@ pub fn list_tasks(space_root: &Path) -> Result<Vec<TaskSummary>, SpaceFsError> {
     }
     tasks.sort_by(by_priority);
     Ok(tasks)
+}
+
+/// What is in a folder, by name, without what `*` in the agents' command leaves out too. A link is
+/// neither a folder nor a file here, because it could lead out of the space.
+fn children(
+    folder: &Path,
+    kind: fn(&FileType) -> bool,
+) -> std::io::Result<HashMap<String, PathBuf>> {
+    Ok(std::fs::read_dir(folder)?
+        .flatten()
+        .filter(|child| child.file_type().is_ok_and(|found| kind(&found)))
+        .filter_map(|child| Some((child.file_name().into_string().ok()?, child.path())))
+        .filter(|(name, _)| !name.starts_with('.'))
+        .collect())
 }
 
 fn by_priority(a: &TaskSummary, b: &TaskSummary) -> Ordering {
@@ -131,8 +141,8 @@ fn by_priority(a: &TaskSummary, b: &TaskSummary) -> Ordering {
         TaskStatus::Done => b.updated_at.cmp(&a.updated_at),
         _ => order(a).total_cmp(&order(b)),
     };
-    // By the name of the file, as `sort` in the agents' prompt does.
-    let name = |task: &TaskSummary| format!("{}.md", task.id);
+    // By the path of the file, as `sort` in the agents' prompt does.
+    let name = |task: &TaskSummary| format!("{}/", task.id);
     place(a)
         .cmp(&place(b))
         .then(in_status)
@@ -158,10 +168,9 @@ pub fn append_comment(
     text: &str,
     at: DateTime<Utc>,
 ) -> Result<String, SpaceFsError> {
-    if !task_path(space_root, id, ".md")?.is_file() {
-        return Err(SpaceFsError::NotFound);
-    }
-    let path = task_path(space_root, id, COMMENTS)?;
+    task_folder(space_root, id)?;
+    let path = format!("{id}/{COMMENTS}");
+    let (_tasks, path) = resolve_confined_path(space_root, &HashMap::new(), "tasks", &path)?;
     let mut file = OpenOptions::new()
         .create(true)
         .read(true)
@@ -171,7 +180,7 @@ pub fn append_comment(
     let comment = json!({ "by": "owner", "at": at, "text": text });
     let start = if ends_in_a_line(&mut file)? { "" } else { "\n" };
     file.write_all(format!("{start}{comment}\n").as_bytes())?;
-    Ok(format!("tasks/{id}{COMMENTS}"))
+    Ok(format!("tasks/{id}/{COMMENTS}"))
 }
 
 fn ends_in_a_line(file: &mut File) -> std::io::Result<bool> {
@@ -184,32 +193,21 @@ fn ends_in_a_line(file: &mut File) -> std::io::Result<bool> {
     Ok(last == *b"\n")
 }
 
-/// Deletes the task with all that belongs to it, and returns the deleted paths in the space.
-pub fn delete_task(space_root: &Path, id: &TaskId) -> Result<Vec<String>, SpaceFsError> {
-    if !task_path(space_root, id, ".md")?.is_file() {
-        return Err(SpaceFsError::NotFound);
-    }
-    let mut deleted = Vec::new();
-    // The task goes last: if this fails, the owner still sees it and can try again.
-    for suffix in [".files", COMMENTS, ".md"] {
-        let path = task_path(space_root, id, suffix)?;
-        if path.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        } else if path.exists() {
-            std::fs::remove_file(path)?;
-        } else {
-            continue;
-        }
-        deleted.push(format!("tasks/{id}{suffix}"));
-    }
-    Ok(deleted)
+/// Deletes the folder of the task with all that is in it, and returns its path in the space.
+pub fn delete_task(space_root: &Path, id: &TaskId) -> Result<String, SpaceFsError> {
+    std::fs::remove_dir_all(task_folder(space_root, id)?)?;
+    Ok(format!("tasks/{id}"))
 }
 
-fn task_path(space_root: &Path, id: &TaskId, suffix: &str) -> Result<PathBuf, SpaceFsError> {
-    if id.as_str().is_empty() || id.as_str().contains('/') {
+/// The folder of a task that exists.
+fn task_folder(space_root: &Path, id: &TaskId) -> Result<PathBuf, SpaceFsError> {
+    if id.as_str().contains('/') {
         return Err(SpaceFsError::InvalidPath);
     }
-    let name = format!("{id}{suffix}");
-    let (_tasks, path) = resolve_confined_path(space_root, &HashMap::new(), "tasks", &name)?;
-    Ok(path)
+    let (_tasks, folder) =
+        resolve_confined_path(space_root, &HashMap::new(), "tasks", id.as_str())?;
+    if !folder.join(format!("{id}.md")).is_file() {
+        return Err(SpaceFsError::NotFound);
+    }
+    Ok(folder)
 }

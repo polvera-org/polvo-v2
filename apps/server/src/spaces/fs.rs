@@ -330,7 +330,12 @@ pub fn create_file(
     text: &str,
 ) -> Result<FileSaveResponse, SpaceFsError> {
     let (_base, target) = resolve_confined_path(space_root, project_bindings, root, rel_path)?;
-    if target.exists() {
+    // A new task needs a new folder: one that is there could hold the comments of an older task.
+    let is_task = root == "tasks"
+        && rel_path
+            .split_once('/')
+            .is_some_and(|(name, file)| file == format!("{name}.md"));
+    if target.exists() || is_task && target.parent().is_some_and(Path::exists) {
         return Err(SpaceFsError::AlreadyExists);
     }
     let bytes = text.as_bytes();

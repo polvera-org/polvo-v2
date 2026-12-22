@@ -36,7 +36,7 @@ pub async fn comment_on_task_handler(
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
         let comments = append_comment(&space.root, &id, &text, chrono::Utc::now())?;
-        commit(&space, &format!("Comment on tasks/{id}.md"), &[comments]);
+        commit(&space, &format!("Comment on tasks/{id}"), &comments);
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -50,17 +50,16 @@ pub async fn delete_task_handler(
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
         let deleted = delete_task(&space.root, &id)?;
-        commit(&space, &format!("Delete tasks/{id}.md"), &deleted);
+        commit(&space, &format!("Delete tasks/{id}"), &deleted);
         Ok(StatusCode::NO_CONTENT)
     })
     .await
 }
 
 /// The change is on disk by now, so a failed commit is no error for the owner. The next one that
-/// names these paths takes it along.
-fn commit(space: &Space, message: &str, paths: &[String]) {
-    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
-    if let Err(err) = checkpoint_space(&space.root, "user", message, Some(&paths)) {
+/// names this path takes it along.
+fn commit(space: &Space, message: &str, path: &str) {
+    if let Err(err) = checkpoint_space(&space.root, "user", message, Some(&[path])) {
         tracing::warn!(error = %err, "a change of a task was not committed");
     }
 }

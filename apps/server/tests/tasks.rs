@@ -19,6 +19,11 @@ fn write(fx: &Fixture, name: &str, text: &str) -> PathBuf {
     path
 }
 
+/// Writes `tasks/<id>/<id>.md`.
+fn write_task(fx: &Fixture, id: &str, text: &str) -> PathBuf {
+    write(fx, &format!("{id}/{id}.md"), text)
+}
+
 fn read(fx: &Fixture, name: &str) -> String {
     std::fs::read_to_string(fx.space_dir.join("tasks").join(name)).unwrap()
 }
@@ -141,19 +146,19 @@ fn done_tasks_are_last_with_the_latest_first() {
     let fx = Fixture::new(0);
     assert_eq!(tasks(&fx), []);
     let day = |n: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(n * 86_400);
-    for (name, changed) in [("old.md", 1), ("new.md", 3), ("talked.md", 1)] {
-        let path = write(&fx, name, "---\nstatus: done\norder: 1\n---\n");
+    for (id, changed) in [("old", 1), ("new", 3), ("talked", 1)] {
+        let path = write_task(&fx, id, "---\nstatus: done\norder: 1\n---\n");
         std::fs::File::open(path)
             .unwrap()
             .set_modified(day(changed))
             .unwrap();
     }
-    let comments = write(&fx, "talked.comments.jsonl", "{}\nnot json\n\n");
+    let comments = write(&fx, "talked/comments.jsonl", "{}\nnot json\n\n");
     std::fs::File::open(comments)
         .unwrap()
         .set_modified(day(5))
         .unwrap();
-    write(&fx, "open.md", "");
+    write_task(&fx, "open", "");
 
     let tasks = tasks(&fx);
     assert_eq!(ids(&tasks), ["open", "talked", "new", "old"]);
@@ -166,8 +171,9 @@ fn done_tasks_are_last_with_the_latest_first() {
 async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
     let fx = Fixture::new(0);
     let [list, _] = commands(&fx).await;
-    let empty = run(&fx, &list);
-    assert_eq!((empty.stdout, empty.stderr), (vec![], vec![]));
+    assert!(fx.space_dir.join("tasks").is_dir());
+    assert_eq!(run(&fx, &list).stdout, b"");
+    assert_eq!(tasks(&fx), []);
 
     for (name, text) in [
         ("plain", "# No frontmatter\n\nstatus: done\norder: 1\n"),
@@ -205,9 +211,21 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         ("finished", "---\nstatus: done\norder: 0\n---\n# Finished\n"),
         ("Two Words", "---\nstatus: todo\norder: 8\n---\n# Two\n"),
     ] {
-        write(&fx, &format!("{name}.md"), text);
+        write_task(&fx, name, text);
     }
-    write(&fx, "one.comments.jsonl", "{}\n");
+    write_task(&fx, "one-more", "---\norder: 1\n---\n# After one\n");
+    write_task(&fx, "empty", "");
+    for no_task in [
+        "one/research.md",
+        "no-task/notes.md",
+        "loose.md",
+        "one/two/two.md",
+        ".hidden/.hidden.md",
+        "Case/case.md",
+    ] {
+        write(&fx, no_task, "# No task\n");
+    }
+    write(&fx, "one/comments.jsonl", "{}\n");
 
     let listed = run(&fx, &list);
     assert_eq!(String::from_utf8_lossy(&listed.stderr), "");
@@ -217,11 +235,10 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         .iter()
         .filter(|task| task.status != TaskStatus::Done)
         .map(|task| {
-            let file = folder.join(format!("{}.md", task.id));
-            let title = if task.id.as_str() == "no-title" {
-                ""
-            } else {
-                &task.title
+            let file = folder.join(format!("{0}/{0}.md", task.id));
+            let title = match task.id.as_str() {
+                "no-title" | "empty" => "",
+                _ => &task.title,
             };
             let order = task.order.unwrap_or(f64::INFINITY);
             format!(
@@ -232,7 +249,7 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         })
         .collect();
     assert_eq!(listed, page);
-    assert_eq!(listed.lines().count(), 15);
+    assert_eq!(listed.lines().count(), 17);
     assert!(listed.starts_with("doing\t1\t"), "{listed}");
 }
 
@@ -244,7 +261,7 @@ async fn the_command_of_the_prompt_adds_a_comment_byte_for_byte() {
         eprintln!("skipped: this machine has no jq, which the sandbox has");
         return;
     }
-    write(&fx, "menu.md", "# Menu\n");
+    write_task(&fx, "menu", "# Menu\n");
     let text = "It's \"done\" $(touch ran) `touch ran` $HOME \\n\nEOF\n```js\n{\"by\":\"owner\"}\n```\n---";
     let comment = comment.replace("<name>", "menu").replace("your text", text);
     for _ in 0..2 {
@@ -256,7 +273,7 @@ async fn the_command_of_the_prompt_adds_a_comment_byte_for_byte() {
         );
     }
 
-    let stored = read(&fx, "menu.comments.jsonl");
+    let stored = read(&fx, "menu/comments.jsonl");
     let lines: Vec<Value> = stored
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -284,15 +301,15 @@ async fn an_agent_gets_the_folder_of_the_tasks() {
 #[tokio::test]
 async fn a_comment_is_added_to_what_is_there_and_committed_alone() {
     let fx = Fixture::new(0);
-    write(&fx, "menu.md", "# Menu\n");
-    write(&fx, "menu.comments.jsonl", "cut off by an agent");
+    write_task(&fx, "menu", "# Menu\n");
+    write(&fx, "menu/comments.jsonl", "cut off by an agent");
     let send = |text: &str| Some(json!({ "text": text }));
 
     let (status, body) = call(&fx, "POST", "/menu/comments", send(" Now?\n\"Yes\"\n")).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     call(&fx, "POST", "/menu/comments", send("Two")).await;
 
-    let stored = read(&fx, "menu.comments.jsonl");
+    let stored = read(&fx, "menu/comments.jsonl");
     let lines: Vec<_> = stored.lines().collect();
     assert_eq!(lines.len(), 3, "{stored}");
     assert_eq!(lines[0], "cut off by an agent");
@@ -302,7 +319,7 @@ async fn a_comment_is_added_to_what_is_there_and_committed_alone() {
     assert!(stored.ends_with('\n'));
     assert_eq!(
         last_commit(&fx),
-        "[user] Comment on tasks/menu.md\n\nM\ttasks/menu.comments.jsonl\n"
+        "[user] Comment on tasks/menu\n\nM\ttasks/menu/comments.jsonl\n"
     );
 
     let (_, list) = call(&fx, "GET", "", None).await;
@@ -313,17 +330,18 @@ async fn a_comment_is_added_to_what_is_there_and_committed_alone() {
         let (_, body) = call(&fx, "POST", path, send(text)).await;
         assert_eq!(body["error"]["code"], code);
     }
-    assert!(!fx.space_dir.join("tasks/gone.comments.jsonl").exists());
+    assert!(!fx.space_dir.join("tasks/gone").exists());
 }
 
 #[tokio::test]
 async fn deleting_a_task_takes_what_belongs_to_it_and_nothing_else() {
     let fx = Fixture::new(0);
     for name in [
-        "menu.md",
-        "menu.comments.jsonl",
-        "menu.files/a.txt",
-        "menu-2.md",
+        "menu/menu.md",
+        "menu/comments.jsonl",
+        "menu/files/a.txt",
+        "menu/research.md",
+        "menu-2/menu-2.md",
     ] {
         write(&fx, name, "x\n");
     }
@@ -333,12 +351,18 @@ async fn deleting_a_task_takes_what_belongs_to_it_and_nothing_else() {
     let (status, body) = call(&fx, "DELETE", "/menu", None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(ids(&tasks(&fx)), ["menu-2"]);
+    assert!(!fx.space_dir.join("tasks/menu").exists());
     assert_eq!(
         last_commit(&fx),
-        "[user] Delete tasks/menu.md\n\nD\ttasks/menu.comments.jsonl\nD\ttasks/menu.files/a.txt\nD\ttasks/menu.md\n"
+        "[user] Delete tasks/menu\n\nD\ttasks/menu/comments.jsonl\nD\ttasks/menu/files/a.txt\nD\ttasks/menu/menu.md\nD\ttasks/menu/research.md\n"
     );
+    // A folder without a task is not deleted.
+    write(&fx, "notes/research.md", "x\n");
+    let (status, _) = call(&fx, "DELETE", "/notes", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(read(&fx, "notes/research.md"), "x\n");
     // Never committed, and without comments.
-    write(&fx, "new.md", "x\n");
+    write_task(&fx, "new", "x\n");
     assert_eq!(
         call(&fx, "DELETE", "/new", None).await.0,
         StatusCode::NO_CONTENT
@@ -354,20 +378,31 @@ async fn a_task_cannot_reach_out_of_its_folder() {
     let fx = Fixture::new(0);
     let secret = fx.tmp.path().join("secret");
     std::fs::write(&secret, "# Secret\n").unwrap();
-    write(&fx, "menu.md", "# Menu\n");
-    let link = |name: &str| {
-        std::os::unix::fs::symlink(&secret, fx.space_dir.join("tasks").join(name)).unwrap();
-    };
-    link("leak.md");
-    link("menu.comments.jsonl");
+    write_task(&fx, "menu", "# Menu\n");
+    let outside = fx.tmp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("outside.md"), "# Outside\n").unwrap();
+    std::fs::create_dir(fx.space_dir.join("tasks/leak")).unwrap();
+    for (target, name) in [
+        (&secret, "leak/leak.md"),
+        (&secret, "menu/comments.jsonl"),
+        (&outside, "outside"),
+    ] {
+        std::os::unix::fs::symlink(target, fx.space_dir.join("tasks").join(name)).unwrap();
+    }
     assert_eq!(ids(&tasks(&fx)), ["menu"]);
     assert_eq!(tasks(&fx)[0].comments, 0);
 
     let text = Some(json!({ "text": "Hi" }));
     let (status, _) = call(&fx, "POST", "/menu/comments", text.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _) = call(&fx, "DELETE", "/..%2Fspace", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&fx, "DELETE", "/outside", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(outside.join("outside.md").exists());
+    for path in ["/..%2Fspace", "/menu%2F..", "/%2E%2E"] {
+        let (status, _) = call(&fx, "DELETE", path, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
     assert_eq!(std::fs::read_to_string(&secret).unwrap(), "# Secret\n");
     assert!(Path::new(&fx.space_dir.join("space.yaml")).exists());
 }
@@ -376,12 +411,12 @@ async fn a_task_cannot_reach_out_of_its_folder() {
 async fn the_files_routes_edit_tasks_and_commit_them() {
     let fx = Fixture::new(0);
     let uri = format!("/api/v1/spaces/{}/file", fx.space_id);
-    let file = json!({ "root": "tasks", "path": "menu.md", "text": "# Menu\n" });
+    let file = json!({ "root": "tasks", "path": "menu/menu.md", "text": "# Menu\n" });
     let (status, body) = fx.http("POST", &uri, Some(file)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         last_commit(&fx),
-        "[user] Create tasks/menu.md\n\nA\ttasks/menu.md\n"
+        "[user] Create tasks/menu/menu.md\n\nA\ttasks/menu/menu.md\n"
     );
     let files = format!("/api/v1/spaces/{}/files", fx.space_id);
     let (_, list) = fx.http("GET", &files, None).await;
@@ -389,6 +424,27 @@ async fn the_files_routes_edit_tasks_and_commit_them() {
     assert!(
         listed
             .iter()
-            .any(|file| file["full_path"] == "tasks/menu.md")
+            .any(|file| file["full_path"] == "tasks/menu/menu.md")
     );
+}
+
+#[tokio::test]
+async fn a_new_task_never_joins_a_folder_that_is_there() {
+    let fx = Fixture::new(0);
+    let uri = format!("/api/v1/spaces/{}/file", fx.space_id);
+    let create = |path: &str| {
+        let file = json!({ "root": "tasks", "path": path, "text": "# Menu\n" });
+        fx.http("POST", &uri, Some(file))
+    };
+    write(&fx, "menu/comments.jsonl", "{}\n");
+    std::fs::create_dir(fx.space_dir.join("tasks/empty")).unwrap();
+    for path in ["menu/menu.md", "empty/empty.md"] {
+        let (status, body) = create(path).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(body["error"]["code"], "already_exists");
+        assert!(!fx.space_dir.join("tasks").join(path).exists());
+    }
+    // Another file in the folder of a task is no new task.
+    let (status, body) = create("menu/notes.md").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
