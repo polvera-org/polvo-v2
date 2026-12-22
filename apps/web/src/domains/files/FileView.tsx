@@ -1,3 +1,4 @@
+import { FileXIcon } from '@phosphor-icons/react'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { getWikiLinks, useSpaceData } from '../../api'
 import type { Doc } from '../../shared/model'
@@ -8,7 +9,8 @@ import type { ContentProps } from '../../app/Content'
 import { useFileViewState } from './useFileViewState'
 import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
-import { Textarea } from '../../ui/Input'
+import { PlainTextEditor } from './PlainTextEditor'
+import { hasPreview } from './fileKind'
 
 const changes = ['files.changed']
 
@@ -27,6 +29,7 @@ export function FileView({
   useEffect(() => {
     if (liveSpaceId && doc.loaded === false) void loadFile(doc.path)
   }, [doc.loaded, doc.path, liveSpaceId, loadFile])
+  const canPreview = hasPreview(doc.path) && !doc.binary
   const isNote = doc.path.startsWith('wiki/')
   const loadLinks = useCallback(
     (spaceId: string) => getWikiLinks(spaceId, doc.path.slice('wiki/'.length)),
@@ -51,6 +54,8 @@ export function FileView({
       <div className="pv-file-bar">
         <span title={doc.path}>{doc.path}</span>
         <FileViewTools
+          canPreview={canPreview}
+          canEdit={!doc.binary}
           dirty={view.dirty}
           canSave={view.dirty && !view.conflict}
           editing={view.editing}
@@ -81,28 +86,37 @@ export function FileView({
           <strong>Loading file…</strong>
         </div>
       ) : view.editing ? (
-        <div className="pv-content-editor">
-          <Textarea
-            bare
-            aria-label={`Edit ${view.name}`}
-            spellCheck={false}
-            value={view.text}
-            onChange={(event) => view.onTextChange(event.target.value)}
-          />
+        <PlainTextEditor
+          label={`Edit ${view.name}`}
+          text={view.text}
+          saved={doc.text}
+          change={view.onTextChange}
+          autoFocus={view.choseEdit}
+        />
+      ) : doc.binary ? (
+        <div className="pv-content-empty">
+          <FileXIcon size={24} />
+          <strong>This file can't be shown here</strong>
+          <span>It is not text, or it is larger than 2 MB.</span>
         </div>
       ) : (
         <div className="pv-content-scroll">
-          <article className="pv-content-markdown">
-            {!view.text.trim() ? (
-              <p className="pv-content-md-empty">This file is empty. Choose Edit to start writing.</p>
-            ) : view.mode === 'preview' && /\.(?:md|markdown|plan)$/i.test(doc.path) ? (
+          {!view.text.trim() ? (
+            <div className="pv-content-empty">
+              <strong>This file is empty</strong>
+              <span>Choose Edit to start writing.</span>
+            </div>
+          ) : canPreview && view.mode === 'preview' ? (
+            <article className="pv-content-markdown">
               <MarkdownDocument doc={doc} agents={agents} docs={docs} open={open} links={noteLinks} />
-            ) : (
+            </article>
+          ) : (
+            <article className="pv-content-text">
               <pre>
                 <code>{view.text}</code>
               </pre>
-            )}
-          </article>
+            </article>
+          )}
           {liveSpaceId && isNote && (
             <WikiNotePanels
               spaceId={liveSpaceId}

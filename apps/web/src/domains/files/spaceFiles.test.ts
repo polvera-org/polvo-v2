@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { listSpaceFiles, readSpaceFile } from '../../api'
-import { keepLoadedDocs, reloadSpaceDocs, withDeletedDrafts } from './spaceFiles'
+import { keepLoadedDocs, readSpaceDoc, reloadSpaceDocs, withDeletedDrafts } from './spaceFiles'
 
 vi.mock('../../api', () => ({ listSpaceFiles: vi.fn(), readSpaceFile: vi.fn() }))
 
@@ -43,6 +43,26 @@ describe('reloadSpaceDocs', () => {
     const docs = await reloadSpaceDocs('s', () => [note])
     expect(docs[0]).toBe(note)
     expect(docs[2]).toEqual(unread('skills/a/SKILL.md'))
+  })
+})
+
+it('says when a file is not text', async () => {
+  vi.mocked(readSpaceFile).mockResolvedValue({
+    v: 1,
+    space_id: 's',
+    root: 'wiki',
+    path: 'logo.png',
+    revision: 'abc',
+    text: null,
+    size_bytes: 9,
+    is_binary: true,
+  })
+  expect(await readSpaceDoc('s', 'wiki/logo.png')).toEqual({
+    path: 'wiki/logo.png',
+    text: '',
+    revision: 'abc',
+    loaded: true,
+    binary: true,
   })
 })
 
