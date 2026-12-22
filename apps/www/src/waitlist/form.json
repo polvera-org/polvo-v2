@@ -162,7 +162,7 @@
     {
       "name": "call",
       "type": "select",
-      "label": "Open to a quick voice call with Polvo, our AI agent? You try it out and tell us what you think.",
+      "label": "Open to a quick voice call with Polvo, our AI agent? Join a call to try it out and give us your feedback.",
       "options": [
         { "value": "yes", "label": "Yes" },
         { "value": "later", "label": "Maybe later" },
