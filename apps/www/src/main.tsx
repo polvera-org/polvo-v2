@@ -1,22 +1,28 @@
-/* The landing (index.html) and the waitlist (waitlist.html) are this one app; the path picks the
-   page. Every page sends one anonymous visit count (visit.ts). Fonts are served by this site:
-   nothing comes from another server except the forms server the waitlist saves to. */
+/* The landing and the waitlist page are this one app; the address picks the page and the
+   language (locale.ts). The build has already written the page as HTML (prerender.tsx), so this
+   brings it to life in place. Every page sends one anonymous visit count (visit.ts). Fonts are
+   served by this site: nothing comes from another server except the forms server the waitlist
+   saves to. */
 import './styles/index.css'
 
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { App } from './page/App'
-import { WaitlistPage } from './page/WaitlistPage'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { loadContent } from './content/load'
+import { localeOfPath, pageOfPath } from './locale'
+import { Site } from './page/Site'
 import { sendVisit } from './visit'
-import { isWaitlistPath } from './waitlist/capture'
 import { createClient } from './waitlist/client'
 
 const root = document.getElementById('root')
-if (!root) throw new Error('index.html or waitlist.html has no #root')
+if (!root) throw new Error('the page has no #root')
 
-const save = createClient()
-createRoot(root).render(
-  <StrictMode>{isWaitlistPath(window.location.pathname) ? <WaitlistPage save={save} /> : <App save={save} />}</StrictMode>,
-)
+const page = pageOfPath(window.location.pathname)
+const locale = localeOfPath(window.location.pathname)
+
+void loadContent(locale).then((content) => {
+  const site = <Site page={page} locale={locale} content={content} save={createClient()} />
+  /* the dev server sends an empty page; the build sends the whole page */
+  if (root.firstElementChild) hydrateRoot(root, site)
+  else createRoot(root).render(site)
+})
 
 sendVisit()

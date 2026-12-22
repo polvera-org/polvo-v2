@@ -1,21 +1,29 @@
 /*
  * The app drawn in HTML (scene/ProductScene.tsx). `.window` is its frame and its container: the
  * layout follows the width of the frame, not of the screen, so the same scene is a desktop app in
- * a wide slot and a phone app in a narrow one.
+ * a wide slot and a phone app in a narrow one. Its height is fixed, so nothing below it moves
+ * while it plays.
  */
 .window {
   container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: var(--r-5);
-  background: var(--surface);
+  background: var(--bg);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
 
+/* The built page holds the finished scene, for a visitor without scripts. With scripts it stays
+   out of sight until the script is here to play it from the start. */
+.js .window:not([data-live]) .app {
+  visibility: hidden;
+}
+
 .app {
+  position: relative;
   display: grid;
-  grid-template-columns: 48px 232px minmax(0, 1fr) 236px;
-  height: 580px;
+  grid-template-columns: minmax(0, 1fr) 216px;
+  height: 540px;
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
@@ -23,27 +31,19 @@
   background: var(--bg);
   cursor: default;
   user-select: none;
+  transition: grid-template-columns 0.7s var(--ease);
 }
 
-.app[data-compact] {
-  grid-template-columns: minmax(0, 1fr) 236px;
-  height: 610px;
-}
-
-.app[data-compact] .app__strip,
-.app[data-compact] .app__side {
-  display: none;
-}
-
-.app[data-compact] .app__mates {
-  display: flex;
+/* the opened file takes the place of the Files tab, and a little more room */
+.app[data-opened] {
+  grid-template-columns: minmax(0, 1fr) 256px;
 }
 
 .app b {
   font-weight: 600;
 }
 
-.app svg {
+.app .icon {
   font-size: 16px;
 }
 
@@ -51,219 +51,45 @@
   animation-play-state: paused !important;
 }
 
-.app[data-still] .enter {
-  animation: none;
+.app[data-still],
+.app[data-still] * {
+  animation: none !important;
+  transition: none !important;
 }
 
-.app__only-phone,
-.app__mates,
+.app__only-narrow,
 .app__folder-row {
   display: none;
 }
 
-/* ---- the strip of icons ---- */
-
-.app__strip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  padding: 14px 0;
-  border-right: 1px solid var(--border);
-  color: var(--subtle);
-}
-
-.app__strip svg {
-  font-size: 18px;
-}
-
-.app__strip-on {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: -7px 0;
-  border-radius: var(--r-2);
-  background: var(--sky-tint);
-  color: var(--sky-text);
-}
-
-.app__strip-end {
-  margin-top: auto;
-}
-
-/* ---- the agents ---- */
-
-.app__side,
-.app__files {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--surface);
-}
-
-.app__side {
-  border-right: 1px solid var(--border);
-}
-
-.app__files {
-  border-left: 1px solid var(--border);
-}
-
-.app__bar {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 44px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
-}
-
-.app__bar b {
-  color: var(--text);
-}
-
-.app__caret {
-  font-size: 11px !important;
-}
-
-.roster {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px;
-}
-
-.roster__main,
-.roster__mate {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.roster__main {
-  padding: 10px;
-  border-radius: var(--r-3) var(--r-3) 0 0;
-  background: var(--sky-tint);
-}
-
-.roster__main span,
-.roster__mate span {
-  display: block;
-  font-size: 12px;
-}
-
-.roster__main div,
-.roster__mate div {
-  min-width: 0;
-  flex: 1;
-}
-
-.roster__main span {
-  color: var(--sky-text);
-}
-
-.roster__chat {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: -4px;
-  margin-bottom: 6px;
-  padding: 7px 12px 9px;
-  border-radius: 0 0 var(--r-3) var(--r-3);
-  background: var(--sky-tint);
-  font-size: 12px;
-}
-
-.roster__chat svg {
-  font-size: 13px;
-  color: var(--sky-text);
-}
-
-.roster__chat span {
-  margin-left: auto;
-  color: var(--muted);
-}
-
-.roster__mate {
-  padding: 8px 10px;
-  border-radius: var(--r-3);
-  transition: background-color 0.4s;
-}
-
-.roster__mate[data-state='working'] {
-  background: var(--surface-2);
-}
-
-.roster__doing {
-  overflow: hidden;
-  color: var(--muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  animation: enter 0.4s var(--ease) both;
-}
-
-.roster__mate[data-state='done'] .roster__doing {
-  font-family: var(--mono);
-  font-size: 11px;
-}
-
-/* ---- queued, working, done ---- */
-
-.status {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: 50%;
-}
-
-.status[data-state='working'] {
-  border-style: solid;
-  border-color: var(--border);
-  border-top-color: var(--sky-text);
-  animation: spin 0.9s linear infinite;
-}
-
-.status[data-state='done'] {
-  border: 0;
-  background: var(--lime);
-  color: #2c3608;
-  animation: pop 0.45s var(--ease) both;
-}
-
-.status svg {
-  font-size: 10px !important;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@keyframes pop {
-  from {
-    transform: scale(0.4);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.18);
-  }
-}
-
-/* ---- the chat ---- */
-
 .app__main {
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
+
+.app__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.app__bar .icon {
+  color: var(--subtle);
+}
+
+.app__bar-end {
+  margin-left: auto;
+  font-size: 12px !important;
+}
+
+/* ---- the tabs and the teammates ---- */
 
 .app__tabs {
   display: flex;
@@ -288,7 +114,7 @@
   color: var(--text);
 }
 
-.app__tab svg {
+.app__tab .icon {
   font-size: 11px;
   color: var(--subtle);
 }
@@ -297,39 +123,165 @@
   margin-left: auto;
 }
 
-.chat {
+.app__mates {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 16px;
-  min-height: 0;
-  padding: 16px 22px 14px;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
   overflow: hidden;
 }
 
-.msg__who {
-  display: block;
-  margin-bottom: 4px;
+.mate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 9px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
   font-size: 12px;
+}
+
+.mate__status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.mate__status span {
+  animation: enter 0.4s var(--ease) both;
+}
+
+.mate__status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  transition: background-color 0.3s;
+}
+
+.mate[data-state='working'] .mate__status i {
+  background: var(--sky);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.mate[data-state='ready'] .mate__status i {
+  background: var(--lime-line);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.18);
+  }
+}
+
+/* ---- the chat ---- */
+
+.app__chat {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.chat {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* before the script measures it, the newest lines are the ones in view */
+.window:not([data-live]) .chat {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.chat[data-shifted] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 30px, #000 62px);
+  mask-image: linear-gradient(to bottom, transparent 30px, #000 62px);
+}
+
+.chat__flow {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 22px 14px;
+  transition: transform 0.6s var(--ease);
+}
+
+.chat__hello {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: enter 0.6s var(--ease) both;
+}
+
+/* the first request stays in sight, as one line, once the chat has moved on */
+.chat-pin {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  height: 34px;
+  padding: 0 22px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity 0.4s var(--ease),
+    transform 0.4s var(--ease);
+}
+
+.chat-pin[data-on] {
+  opacity: 1;
+  transform: none;
+}
+
+.chat-pin b {
+  color: var(--subtle);
+  font-weight: 500;
+}
+
+.chat-pin span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .msg--you {
   align-self: flex-end;
-  max-width: 82%;
-  text-align: right;
-}
-
-.msg--you .msg__who {
-  color: var(--subtle);
+  max-width: 84%;
 }
 
 .bubble {
-  padding: 10px 14px;
+  padding: 9px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-4);
   background: var(--surface-2);
-  text-align: left;
 }
 
 .msg--agent {
@@ -341,13 +293,12 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
-.msg__body .msg__who {
+.msg__who {
   margin: 4px 0 -3px;
-  font-size: 13px;
 }
 
 .tool {
@@ -358,15 +309,8 @@
   font-size: 12.5px;
 }
 
-.tool svg {
+.tool .icon {
   font-size: 14px;
-  color: var(--subtle);
-}
-
-.tool i {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-style: normal;
   color: var(--subtle);
 }
 
@@ -376,41 +320,68 @@
   text-overflow: ellipsis;
 }
 
-/* ---- the plan ---- */
+.proposal ol {
+  margin: 6px 0;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.proposal li {
+  padding: 1px 0 1px 2px;
+}
+
+.proposal li::marker {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the plan, as the chat shows it ---- */
 
 .plan {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  padding: 10px 12px 0;
   border: 1px solid var(--border);
   border-radius: var(--r-3);
   background: var(--surface);
   overflow: hidden;
 }
 
-.plan__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-}
-
-.plan__head svg {
+.plan__icon {
   color: var(--sky-text);
+  font-size: 18px !important;
 }
 
-.plan__head b {
+.plan__text b {
+  display: block;
+  overflow: hidden;
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.plan__head span {
-  margin-left: auto;
+.plan__text span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
+.plan__view {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
 .plan__bar {
-  height: 2px;
+  grid-column: 1 / -1;
+  height: 3px;
+  margin: 10px -12px 0;
   background: var(--surface-2);
 }
 
@@ -422,41 +393,12 @@
   transition: transform 0.6s var(--ease);
 }
 
-.plan__step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-}
-
-.plan__title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  transition: color 0.4s;
-}
-
-.plan__step[data-state='queued'] .plan__title {
-  color: var(--muted);
-}
-
-.plan__who {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 /* ---- the box you type in ---- */
 
 .composer {
   flex: none;
   margin: 0 22px 16px;
-  padding: 11px 12px 9px 14px;
+  padding: 10px 12px 8px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-4);
   background: var(--surface);
@@ -511,11 +453,20 @@
   color: #10282e;
 }
 
-.composer__send svg {
+.composer__send .icon {
   font-size: 13px;
 }
 
-/* ---- the files ---- */
+/* ---- the Files tab ---- */
+
+.app__files {
+  grid-area: 1 / 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
 
 .tree {
   flex: 1;
@@ -530,6 +481,8 @@
   padding: 0 8px;
   border-radius: var(--r-1);
   color: var(--muted);
+  white-space: nowrap;
+  transition: background-color 0.3s;
 }
 
 .tree__row b {
@@ -553,25 +506,16 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.tree__row--file svg {
+.tree__row--file .icon {
   color: var(--subtle);
   font-size: 14px;
 }
 
-.tree__row--file i,
-.twin__file i {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--lime-tint);
-  color: var(--lime-text);
-  font-family: var(--font);
-  font-size: 10.5px;
-  font-style: normal;
-  font-weight: 600;
+.tree__row[data-open] {
+  background: var(--surface-2);
 }
 
 .app__files-foot {
@@ -585,104 +529,88 @@
   font-size: 12px;
 }
 
-/* ---- a narrower frame: no strip, a slimmer team ---- */
+/* ---- the file that opens at the end ---- */
 
-@container (max-width: 1000px) {
-  .app:not([data-compact]) {
-    grid-template-columns: 208px minmax(0, 1fr) 210px;
-  }
-  .app__strip {
-    display: none;
+.app__doc {
+  grid-area: 1 / 2;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  animation: doc-in 0.7s var(--ease) both;
+}
+
+.app__doc .app__bar b {
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@keyframes doc-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 
-@container (max-width: 820px) {
-  .app:not([data-compact]) {
-    grid-template-columns: minmax(0, 1fr) 210px;
-  }
-  .app:not([data-compact]) .app__side {
-    display: none;
-  }
-  .app:not([data-compact]) .app__mates {
-    display: flex;
+@keyframes doc-up {
+  from {
+    transform: translateY(100%);
   }
 }
 
-/* ---- a phone-wide frame: the app as it is on a phone ---- */
-
-@container (max-width: 620px) {
-  .app,
-  .app[data-compact],
-  .app:not([data-compact]) {
-    grid-template-columns: minmax(0, 1fr);
-    height: 620px;
-  }
-  .app .app__side,
-  .app__files {
-    display: none;
-  }
-  .app__only-phone {
-    display: block;
-    font-size: 18px !important;
-  }
-  .app__tab-add {
-    display: none;
-  }
-  .app__folder-row {
-    display: flex;
-  }
-  .app .app__mates {
-    display: flex;
-  }
-  .chat {
-    padding: 14px 14px 12px;
-    gap: 14px;
-  }
-  .msg--you {
-    max-width: 92%;
-  }
-  .composer {
-    margin: 0 12px 12px;
-  }
-  .plan__who {
-    font-size: 0;
-    gap: 0;
-  }
-}
-
-.app__mates {
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+.doc-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 18px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
   overflow: hidden;
 }
 
-.mate-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px 4px 5px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 12px;
-  transition: opacity 0.4s;
+.doc-text__h1 {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
-.mate-chip[data-state='queued'] {
-  opacity: 0.55;
+.doc-text__h2 {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.mate-chip .status {
-  width: 13px;
-  height: 13px;
+.doc-text__li {
+  position: relative;
+  padding-left: 14px;
 }
+
+.doc-text__li::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0.62em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--subtle);
+}
+
+/* ---- the folder as one row, in a narrow frame ---- */
 
 .app__folder-row {
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: none;
   height: 38px;
   margin: 0 12px 8px;
@@ -695,12 +623,70 @@
   overflow: hidden;
 }
 
+.app__folder-row div {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+
 .file-chip {
   padding: 2px 7px;
   border-radius: var(--r-1);
   background: var(--lime-tint);
   color: var(--lime-text);
   font-family: var(--mono);
-  font-size: 10.5px;
-  white-space: nowrap;
+  font-size: 11px;
+  transition: box-shadow 0.3s;
+}
+
+.file-chip[data-open] {
+  box-shadow: 0 0 0 1.5px var(--lime-line);
+}
+
+/* ---- a phone-wide frame: the app as it is on a phone ---- */
+
+@container (max-width: 600px) {
+  .app,
+  .app[data-opened] {
+    grid-template-columns: minmax(0, 1fr);
+    height: 560px;
+  }
+  .app__files {
+    display: none;
+  }
+  .app__only-narrow {
+    display: block;
+    font-size: 18px !important;
+  }
+  .app__folder-row {
+    display: flex;
+  }
+  /* three teammates fit as faces, names and a light; the word for the status does not */
+  .mate__status span {
+    display: none;
+  }
+  .chat__flow {
+    padding: 14px 14px 12px;
+  }
+  .chat-pin {
+    padding: 0 14px;
+  }
+  .msg--you {
+    max-width: 92%;
+  }
+  .composer {
+    margin: 0 12px 12px;
+  }
+  /* the file opens as a sheet over the chat */
+  .app__doc {
+    position: absolute;
+    inset: auto 0 0;
+    grid-area: auto;
+    height: 58%;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: var(--r-5) var(--r-5) 0 0;
+    box-shadow: 0 -16px 40px -12px rgb(0 0 0 / 0.28);
+    animation-name: doc-up;
+  }
 }

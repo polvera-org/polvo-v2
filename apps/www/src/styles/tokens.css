@@ -1,7 +1,8 @@
 /*
- * Polvo's colours and sizes, the same values the app uses. The page follows the system theme;
- * `data-theme` on <html> is the visitor's own pick and wins. The dark values are written twice
- * because a media query and an attribute cannot share one rule.
+ * Polvo's colours and sizes, from the app. The page follows the system theme; `data-theme` on
+ * <html> is the visitor's own pick and wins. The dark values are written twice because a media
+ * query and an attribute cannot share one rule; `.band` is a part of the page that is dark in
+ * both themes.
  */
 :root {
   color-scheme: light;
@@ -38,54 +39,68 @@
   --r-4: 14px;
   --r-5: 20px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --page: 1160px;
+  --page: 1240px;
+  --band: #141716;
   --gutter: clamp(20px, 4vw, 40px);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --bg: #101110;
-    --surface: #191b1a;
-    --surface-2: #252726;
-    --raised: #414543;
-    --border: #363937;
-    --border-strong: #8b908d;
+    --bg: #0f1110;
+    --surface: #1e2120;
+    --surface-2: #2a2e2c;
+    --raised: #3d423f;
+    --border: #333735;
+    --border-strong: #868b88;
     --text: #f4f5f3;
-    --muted: #d0d4d1;
-    --subtle: #aeb2b0;
-    --sky-text: #48cae4;
-    --sky-tint: #2b4a50;
+    --muted: #cdd1ce;
+    --subtle: #a4a9a6;
+    --sky-text: #5fd3ea;
+    --sky-tint: #1f3d44;
     --lime-text: #d9ed92;
-    --lime-tint: #3d4230;
+    --lime-tint: #343b22;
     --danger-text: #ff9a70;
     --button: #f4f5f3;
     --button-text: #141615;
-    --shadow: 0 0 0 1px rgb(255 255 255 / 0.03), 0 24px 64px -16px rgb(0 0 0 / 0.6);
-    --shadow-small: 0 6px 16px -6px rgb(0 0 0 / 0.5);
-    --glow: 0.22;
+    --shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 24px 64px -16px rgb(0 0 0 / 0.7), 0 60px 120px -40px rgb(0 0 0 / 0.6);
+    --shadow-small: 0 0 0 1px rgb(255 255 255 / 0.02), 0 8px 20px -8px rgb(0 0 0 / 0.6);
+    --glow: 0.36;
+    --band: #171a19;
   }
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.band {
   color-scheme: dark;
-  --bg: #101110;
-  --surface: #191b1a;
-  --surface-2: #252726;
-  --raised: #414543;
-  --border: #363937;
-  --border-strong: #8b908d;
+  --bg: #0f1110;
+  --surface: #1e2120;
+  --surface-2: #2a2e2c;
+  --raised: #3d423f;
+  --border: #333735;
+  --border-strong: #868b88;
   --text: #f4f5f3;
-  --muted: #d0d4d1;
-  --subtle: #aeb2b0;
-  --sky-text: #48cae4;
-  --sky-tint: #2b4a50;
+  --muted: #cdd1ce;
+  --subtle: #a4a9a6;
+  --sky-text: #5fd3ea;
+  --sky-tint: #1f3d44;
   --lime-text: #d9ed92;
-  --lime-tint: #3d4230;
+  --lime-tint: #343b22;
   --danger-text: #ff9a70;
   --button: #f4f5f3;
   --button-text: #141615;
-  --shadow: 0 0 0 1px rgb(255 255 255 / 0.03), 0 24px 64px -16px rgb(0 0 0 / 0.6);
-  --shadow-small: 0 6px 16px -6px rgb(0 0 0 / 0.5);
-  --glow: 0.22;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 24px 64px -16px rgb(0 0 0 / 0.7), 0 60px 120px -40px rgb(0 0 0 / 0.6);
+  --shadow-small: 0 0 0 1px rgb(255 255 255 / 0.02), 0 8px 20px -8px rgb(0 0 0 / 0.6);
+  --glow: 0.36;
+}
+
+:root[data-theme='dark'] {
+  --band: #171a19;
+}
+
+.band {
+  --bg: var(--band);
+  --surface: #222625;
+  --surface-2: #2c312f;
+  --border: #363b39;
 }

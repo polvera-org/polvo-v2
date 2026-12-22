@@ -2,7 +2,7 @@
 // The waitlist definition and the rules read from it: order, conditions, what a step sends.
 import { describe, expect, it } from "vitest";
 
-import { captureHidden, isWaitlistPath, waitlistHref } from "./capture";
+import { captureHidden } from "./capture";
 import { formsApi } from "./client";
 import {
   FORM,
@@ -142,14 +142,6 @@ describe("hidden capture", () => {
       cta_section: "hero",
       locale: "pt-BR",
     });
-  });
-
-  it("links to the waitlist with the section, and knows its path", () => {
-    expect(waitlistHref("closing")).toBe("/waitlist?from=closing");
-    expect(isWaitlistPath("/waitlist")).toBe(true);
-    expect(isWaitlistPath("/waitlist/")).toBe(true);
-    expect(isWaitlistPath("/")).toBe(false);
-    expect(isWaitlistPath("/waitlisted")).toBe(false);
   });
 });
 

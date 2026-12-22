@@ -44,8 +44,22 @@
   color: var(--subtle);
 }
 
+/* without scripts the form cannot save: it gives way to a line that says so */
+html:not(.js) .join__row {
+  display: none;
+}
+
+.join__needs-script {
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-4);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+}
+
 .join__note {
-  min-height: 42px;
+  min-height: 40px;
   margin-top: 12px;
   color: var(--subtle);
   font-size: 13.5px;
@@ -55,6 +69,8 @@
 
 .join__note a {
   color: var(--muted);
+  /* a taller place to tap than the line of text it sits in */
+  padding: 13px 0;
 }
 
 .wl-error {
@@ -71,7 +87,12 @@
   opacity: 0;
 }
 
-@media (max-width: 480px) {
+/* a narrow form stacks, wherever on the page it is narrow */
+.join {
+  container-type: inline-size;
+}
+
+@container (max-width: 440px) {
   .join__row {
     flex-direction: column;
     gap: 8px;
@@ -299,6 +320,7 @@
 
 .wl-tick__box {
   display: grid;
+  margin-top: 0;
   place-items: center;
   flex: none;
   width: 22px;
@@ -329,13 +351,104 @@
 }
 
 .wl-links {
-  margin: -4px 0 0 34px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin: -6px 0 0 34px;
   color: var(--muted);
   font-size: 14px;
 }
 
+.wl-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .wl-field > .wl-error {
   margin: 6px 0 0 34px;
+}
+
+.wl-steps__note {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ---- the dialog the questions open in: a card on a wide screen, the whole screen on a phone ---- */
+
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+.sheet {
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(760px, calc(100dvh - 48px));
+  margin: auto;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--r-5);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.sheet[open] {
+  display: flex;
+  animation: enter 0.35s var(--ease) both;
+}
+
+.sheet::backdrop {
+  background: rgb(10 12 11 / 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.sheet__box {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 60px;
+  padding: 0 8px 0 24px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.sheet__body {
+  flex: 1;
+  min-height: 0;
+  padding: 22px 24px 24px;
+}
+
+@media (max-width: 600px) {
+  .sheet {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .sheet__head {
+    padding-left: 20px;
+  }
+  .sheet__body {
+    padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+  }
 }
 
 /* ---- /waitlist ---- */
@@ -418,21 +531,4 @@
   background: var(--surface-2);
   font-family: var(--mono);
   font-size: 0.88em;
-}
-
-.noscript {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 72px var(--gutter);
-  text-align: center;
-}
-
-.noscript h1 {
-  font-size: clamp(40px, 7vw, 72px);
-  letter-spacing: -0.045em;
-}
-
-.noscript p {
-  margin-top: 20px;
-  color: var(--muted);
 }

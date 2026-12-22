@@ -81,6 +81,20 @@ svg {
   flex: none;
 }
 
+/* an icon is as big as the text it sits in */
+.icon {
+  width: 1em;
+  height: 1em;
+}
+
+/* a region that scrolls inside the page, with the page's own scrollbar */
+.custom-scrollbar {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
 :focus-visible {
   outline: 2px solid var(--sky-text);
   outline-offset: 3px;
@@ -191,8 +205,8 @@ svg {
 }
 
 .button--small {
-  min-height: 40px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 18px;
   font-size: 14.5px;
 }
 
@@ -277,6 +291,7 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  min-width: 44px;
   min-height: 44px;
   text-decoration: none;
 }
@@ -285,6 +300,7 @@ svg {
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.04em;
+  line-height: 1;
 }
 
 .nav__links {
@@ -294,7 +310,7 @@ svg {
 }
 
 .nav__links a {
-  padding: 10px 12px;
+  padding: 11px 12px;
   border-radius: 999px;
   color: var(--muted);
   font-size: 14.5px;
@@ -320,6 +336,10 @@ svg {
   margin-left: 8px;
 }
 
+.nav__join-short {
+  display: none;
+}
+
 .lang {
   display: inline-flex;
   padding: 3px;
@@ -327,9 +347,10 @@ svg {
   background: var(--surface-2);
 }
 
-.lang button {
-  position: relative;
-  min-width: 40px;
+.lang a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
   height: 38px;
   padding: 0 10px;
   border-radius: 999px;
@@ -337,22 +358,45 @@ svg {
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.03em;
+  text-decoration: none;
+  position: relative;
   transition:
     background-color 0.2s,
     color 0.2s;
 }
 
-/* the pill stays slim; the place to tap is 44px tall */
-.lang button::after {
+.lang a::after {
   content: '';
   position: absolute;
   inset: -3px 0;
 }
 
-.lang button[aria-pressed='true'] {
+.lang a[aria-current] {
   background: var(--raised);
   color: var(--text);
   box-shadow: var(--shadow-small);
+}
+
+/* the toggle shows the theme a press would switch to */
+.theme-toggle__sun {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .theme-toggle__sun {
+    display: block;
+  }
+  :root:not([data-theme='light']) .theme-toggle__moon {
+    display: none;
+  }
+}
+
+:root[data-theme='dark'] .theme-toggle__sun {
+  display: block;
+}
+
+:root[data-theme='dark'] .theme-toggle__moon {
+  display: none;
 }
 
 @media (max-width: 860px) {
@@ -361,22 +405,46 @@ svg {
   }
 }
 
+/* On a phone the bar has no room for the button while the hero's own form is on screen; once
+   that form has scrolled away a short one appears. */
 @media (max-width: 560px) {
   .nav__inner {
     height: 56px;
     gap: 8px;
   }
+  .nav__tools {
+    gap: 2px;
+  }
   .nav__join {
     display: none;
+    margin-left: 4px;
+    padding: 0 16px;
+  }
+  .nav[data-join] .nav__join {
+    display: inline-flex;
+    animation: enter 0.3s var(--ease) both;
+  }
+  .nav__join-long {
+    display: none;
+  }
+  .nav__join-short {
+    display: inline;
   }
   .logo__word {
     font-size: 19px;
   }
 }
 
+@media (max-width: 380px) {
+  .nav[data-join] .logo__word {
+    display: none;
+  }
+}
+
 /* ---- things that appear as the page scrolls ---- */
 
-.reveal {
+/* only when scripts run: without them nothing would ever bring these in */
+.js .reveal {
   opacity: 0;
   transform: translateY(18px);
   transition:
@@ -384,7 +452,7 @@ svg {
     transform 0.7s var(--ease) var(--delay, 0ms);
 }
 
-.reveal[data-seen] {
+.js .reveal[data-seen] {
   opacity: 1;
   transform: none;
 }
@@ -411,7 +479,7 @@ svg {
     animation: none !important;
     transition: none !important;
   }
-  .reveal {
+  .js .reveal {
     opacity: 1;
     transform: none;
   }

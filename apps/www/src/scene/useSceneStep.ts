@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 
 /*
- * The scene's script. Every scenario plays the same beats: the request is typed and sent, the
- * main agent looks something up and makes a plan, three teammates start one after the other and
- * work at the same time, each finishes with a file, and the main agent sums up.
+ * The scene's script. Every job plays the same beats: the request is typed and sent, the main
+ * agent looks something up, proposes a plan and asks, the visitor's stand-in says go, the
+ * teammates work and each finishes with a file, the main agent sums up, and one of the files
+ * opens beside the chat.
  */
 export const BEAT = {
   empty: 0,
@@ -11,27 +12,28 @@ export const BEAT = {
   sent: 2,
   lookup: 3,
   plan: 4,
-  /** Task i starts at firstStart + i and ends at firstEnd + i. */
-  firstStart: 5,
-  firstEnd: 8,
-  summary: 11,
+  go: 5,
+  start: 6,
+  /** Task i is done at firstDone + i. */
+  firstDone: 7,
+  summary: 10,
+  result: 11,
 } as const
 
-export const LAST_BEAT = BEAT.summary
+export const LAST_BEAT = BEAT.result
 
 /** How long each beat lasts before the next, in milliseconds. */
-const HOLD = [500, 1900, 550, 1000, 1000, 380, 380, 1700, 750, 750, 900]
+const HOLD = [400, 1500, 500, 900, 1900, 800, 1400, 700, 700, 700, 1500]
 export const TYPING_MS = HOLD[BEAT.typing] - 300
 
-/** The beat the scene is on. It moves only while `playing`; `still` shows the end at once. */
-export function useSceneStep(playing: boolean, still: boolean): number {
-  const [step, setStep] = useState(still ? LAST_BEAT : 0)
+/** The beat the scene is on, from `first`. It moves only while `playing`. */
+export function useSceneStep(first: number, playing: boolean): number {
+  const [step, setStep] = useState(first)
   useEffect(() => {
-    if (still) return setStep(LAST_BEAT)
     if (!playing || step >= LAST_BEAT) return
     const timer = window.setTimeout(() => setStep(step + 1), HOLD[step])
     return () => window.clearTimeout(timer)
-  }, [playing, still, step])
+  }, [playing, step])
   return step
 }
 

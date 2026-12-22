@@ -8,16 +8,6 @@ import { FORM } from "./form";
 /** The query key the landing's links use to say which section they sit in. */
 export const CTA_PARAM = "from";
 
-/** The link to the waitlist from one place on the landing. */
-export function waitlistHref(section: string): string {
-  return `/waitlist?${CTA_PARAM}=${encodeURIComponent(section)}`;
-}
-
-/** The page is served at /waitlist (and /waitlist/, /waitlist.html where a host adds them). */
-export function isWaitlistPath(pathname: string): boolean {
-  return /^\/waitlist(\/|\.html)?$/.test(pathname);
-}
-
 export function captureHidden(
   search: string,
   referrer: string,

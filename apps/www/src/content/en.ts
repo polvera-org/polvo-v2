@@ -3,20 +3,23 @@ import type { AgentId } from '../cast'
 
 export interface Scenario {
   id: string
-  /** The name on the switcher. */
+  /** The name on the job button. */
   label: string
   /** What the visitor's stand-in asks for. */
   ask: string
-  /** The main agent's first tool line. */
+  /** The main agent's first tool line, in the words the app uses. */
   lookup: string
-  /** The main agent, after it made the plan. */
-  reply: string
-  /** The attached folder the work lands in. */
+  /** The main agent, as it proposes the plan. */
+  plan: string
+  /** The project folder the work lands in. */
   folder: string
   planFile: string
-  tasks: { agent: AgentId; title: string; doing: string; file: string }[]
+  /** A task that `waits` starts when the ones before it are done; the others start together. */
+  tasks: { agent: AgentId; title: string; file: string; waits?: boolean }[]
   /** The main agent, when everything is done. */
   done: string
+  /** The file opened beside the chat at the end: `# ` and `## ` headings, `- ` items, paragraphs. */
+  result: { file: string; lines: string[] }
 }
 
 export interface FieldWords {
@@ -29,7 +32,12 @@ export interface FieldWords {
 export const en = {
   meta: {
     title: 'Polvo: a team of AI agents on your own computer',
+    description:
+      'Ask once. A main agent plans the job, hands the parts to teammates, and the work lands as real files in your folders. Polvo runs on your own computer.',
     waitlistTitle: 'Join the Polvo waitlist',
+    waitlistDescription: 'Polvo is a team of AI agents that works in your real folders, on your own computer. Leave your email for early access.',
+    /** On the picture that link previews show. */
+    cardLine: 'A team of AI agents on your own computer.',
   },
   nav: {
     home: 'Polvo, home',
@@ -40,45 +48,42 @@ export const en = {
       { href: '#faq', label: 'FAQ' },
     ],
     join: 'Join the waitlist',
+    joinShort: 'Join',
     language: 'Language',
-    themeToDark: 'Switch to dark theme',
-    themeToLight: 'Switch to light theme',
+    theme: 'Switch between light and dark',
     skip: 'Skip to content',
   },
   hero: {
-    eyebrow: 'The agent workspace you run yourself',
+    eyebrow: 'A team of AI agents, on your own computer',
     title: ['One request.', 'A whole team on it.'],
-    lede: 'Polvo gives you a team of AI agents on your own computer. Ask once: the main agent plans the job, hands parts to teammates, and the results land as real files in your folders.',
-    sceneCaption: 'A scene drawn from the Polvo app.',
+    lede: 'Ask once. A main agent plans the job, hands the parts to teammates, and the work lands as real files in your folders.',
+    requirements: 'Early access. Mac (Apple Silicon) and Linux. Bring your own AI account.',
+    jobs: 'Pick a job and watch',
+    sceneCaption: 'An illustration of Polvo at work.',
     replay: 'Replay',
   },
   app: {
-    space: 'My space',
-    agents: 'Agents',
     files: 'Files',
-    mainChat: 'Main chat',
-    mainRole: 'Main agent',
     you: 'You',
-    now: 'now',
     composer: 'Message Polvo…',
-    plan: 'Plan',
-    steps: (done: number, total: number) => `${done} of ${total} done`,
-    queued: 'Queued',
-    idle: 'Idle',
-    fresh: 'new',
+    ask: 'Go?',
+    go: 'Go.',
+    planMeta: (tasks: number, agents: number, percent: number) => `${tasks} tasks · ${agents} agents · ${percent}%`,
+    viewPlan: 'View plan',
+    status: { idle: 'Idle', working: 'Working', ready: 'Ready' },
     folders: ['Agents', 'Skills', 'Wiki'],
     history: 'History',
     /** What a screen reader hears in place of the drawn scene. */
     alt: (s: Scenario) =>
-      `Illustration of the Polvo app. You ask: “${s.ask}” The main agent, Polvo, makes a plan with ${s.tasks.length} steps and hands them to teammates: ${s.tasks
+      `Illustration of the Polvo app. You ask: “${s.ask}” The main agent, Polvo, proposes a plan with ${s.tasks.length} tasks and asks before it starts: ${s.tasks
         .map((t) => t.title)
-        .join('; ')}. The files ${s.tasks.map((t) => t.file).join(', ')} appear in the folder ${s.folder}.`,
+        .join('; ')}. You answer “Go.” The teammates work, the files ${s.tasks.map((t) => t.file).join(', ')} appear in the folder ${s.folder}, and ${s.result.file} opens beside the chat.`,
   },
   roles: {
     polvo: 'Main agent',
     mila: 'Researcher',
     pena: 'Writer',
-    pixel: 'Page maker',
+    pixel: 'Web designer',
     vero: 'Reviewer',
     ayan: 'Developer',
   } satisfies Record<AgentId, string>,
@@ -88,83 +93,113 @@ export const en = {
       label: 'Launch a newsletter',
       ask: 'Launch my coffee newsletter: research the readers, write the first issue and build a signup page.',
       lookup: 'Searching the wiki for “newsletter”',
-      reply: 'On it. Three parts, three teammates, all working at once.',
+      plan: 'Here’s the plan. The three parts can run at the same time.',
       folder: 'newsletter',
       planFile: 'launch.plan',
       tasks: [
-        { agent: 'mila', title: 'Research the readers', doing: 'Reading coffee forums', file: 'readers.md' },
-        { agent: 'pena', title: 'Write the first issue', doing: 'Writing issue-01.md', file: 'issue-01.md' },
-        { agent: 'pixel', title: 'Build the signup page', doing: 'Writing signup.html', file: 'signup.html' },
+        { agent: 'mila', title: 'Research the readers', file: 'readers.md' },
+        { agent: 'pena', title: 'Write the first issue', file: 'issue-01.md' },
+        { agent: 'pixel', title: 'Build the signup page', file: 'signup.html' },
       ],
       done: 'Done. The research, the first issue and the signup page are in your newsletter folder.',
+      result: {
+        file: 'issue-01.md',
+        lines: [
+          '# Slow Pour · Issue 1',
+          'Hello, and welcome. Every Friday: one coffee worth buying, one way to brew it, and one thing you can skip.',
+          '## This week',
+          '- An Ethiopian natural that tastes like blueberries',
+          '- French press in four minutes',
+          '- Why “espresso roast” on the bag means little',
+        ],
+      },
     },
     {
       id: 'research',
       label: 'Size up a market',
       ask: 'I want to sell a planner for freelancers. Who else sells one, what do they charge, and where is the gap?',
       lookup: 'Searching the wiki for “planner”',
-      reply: 'Good question. I split it so the facts get checked before you read them.',
+      plan: 'Here’s the plan. Mila goes first, so the facts are checked before you read them.',
       folder: 'planner-research',
       planFile: 'market.plan',
       tasks: [
-        { agent: 'mila', title: 'Find competitors and prices', doing: 'Searching the web', file: 'competitors.md' },
-        { agent: 'vero', title: 'Check every number and link', doing: 'Reading competitors.md', file: 'sources.md' },
-        { agent: 'pena', title: 'Write a one-page summary', doing: 'Writing summary.md', file: 'summary.md' },
+        { agent: 'mila', title: 'Find competitors and prices', file: 'competitors.md' },
+        { agent: 'vero', title: 'Check every number and link', file: 'sources.md', waits: true },
+        { agent: 'pena', title: 'Write a one-page summary', file: 'summary.md', waits: true },
       ],
-      done: 'Done. Start with summary.md: there is a gap at the low end. Every claim links to a source.',
+      done: 'Done. Start with summary.md: there’s a gap at the low end. Every claim links to a source.',
+      result: {
+        file: 'summary.md',
+        lines: [
+          '# Planners for freelancers: where the gap is',
+          'Six products sell today. Five cost $12 to $29 a month and are built for agencies.',
+          '## The gap',
+          '- Nothing under $10 for people who work alone',
+          '- Only one keeps track of unpaid invoices',
+          'Sources are in competitors.md, checked in sources.md.',
+        ],
+      },
     },
     {
       id: 'notes',
       label: 'Tidy my notes',
-      ask: 'My meeting notes are a mess. Turn them into a wiki I can search, with a page for each client.',
+      ask: 'My meeting notes are a mess. Sort them into one clean page per client, and list what I still owe.',
       lookup: 'Looking through the files',
-      reply: 'I found 38 notes. Here is how we will sort them.',
-      folder: 'wiki',
+      plan: 'I found 38 notes. Here’s the plan, one step after the other.',
+      folder: 'client-notes',
       planFile: 'tidy-notes.plan',
       tasks: [
-        { agent: 'mila', title: 'Group the notes by client', doing: 'Reading 38 notes', file: 'clients/index.md' },
-        { agent: 'pena', title: 'Rewrite each one as a clean page', doing: 'Writing acme.md', file: 'clients/acme.md' },
-        { agent: 'vero', title: 'Link the pages and list open tasks', doing: 'Writing open-tasks.md', file: 'open-tasks.md' },
+        { agent: 'mila', title: 'Group the notes by client', file: 'clients/index.md' },
+        { agent: 'pena', title: 'Rewrite each one as a clean page', file: 'clients/acme.md', waits: true },
+        { agent: 'vero', title: 'Link the pages and list open tasks', file: 'open-tasks.md', waits: true },
       ],
-      done: 'Done. Each client has a page, the pages link to each other, and open-tasks.md lists what is still owed.',
+      done: 'Done. Each client has a page, the pages link to each other, and open-tasks.md lists what’s still owed.',
+      result: {
+        file: 'clients/acme.md',
+        lines: [
+          '# Acme',
+          'Monthly retainer since March. Main contact: Dana.',
+          '## Open tasks',
+          '- Send the third-quarter report',
+          '- Confirm the files for the new logo',
+          'See also open-tasks.md and clients/index.md.',
+        ],
+      },
     },
     {
       id: 'bug',
       label: 'Fix a bug in my app',
       ask: 'The checkout button does nothing on phones. Find out why, fix it and make sure it stays fixed.',
       lookup: 'Searching the files for “checkout”',
-      reply: 'I can see where to look. One finds it, one fixes it, one checks the fix.',
+      plan: 'I can see where to look. Here’s the plan: find it, fix it, check the fix.',
       folder: 'shop',
       planFile: 'checkout-fix.plan',
       tasks: [
-        { agent: 'mila', title: 'Reproduce the bug', doing: 'Running the tests', file: 'notes/checkout-bug.md' },
-        { agent: 'ayan', title: 'Fix it and add a test', doing: 'Writing checkout.js', file: 'src/checkout.js' },
-        { agent: 'vero', title: 'Review the change', doing: 'Checking what changed', file: 'notes/review.md' },
+        { agent: 'mila', title: 'Reproduce the bug', file: 'notes/checkout-bug.md' },
+        { agent: 'ayan', title: 'Fix it and add a test', file: 'src/checkout.js', waits: true },
+        { agent: 'vero', title: 'Review the change', file: 'notes/review.md', waits: true },
       ],
       done: 'Fixed. A tap handler was missing on small screens. The tests pass and the review is in notes/.',
+      result: {
+        file: 'notes/review.md',
+        lines: [
+          '# Review: checkout fix',
+          'The button ignored taps because its handler only listened for mouse clicks.',
+          '## What changed',
+          '- src/checkout.js: one handler for taps and clicks',
+          '- A new test covers phones',
+          'All tests pass.',
+        ],
+      },
     },
   ] as Scenario[],
   how: {
-    eyebrow: 'How it works',
-    title: 'Ask once. Watch it get done.',
+    title: 'How it works',
     steps: [
-      {
-        title: 'Say what you need',
-        text: 'Write it the way you would tell a colleague. Attach files or a whole folder if that helps.',
-      },
-      {
-        title: 'The main agent makes a plan',
-        text: 'It breaks the job into steps, picks a teammate for each and runs them side by side. Open the plan and follow every step.',
-      },
-      {
-        title: 'The work lands in your folder',
-        text: 'Drafts, pages, notes and code are saved as ordinary files, where you already keep your work.',
-      },
+      { title: 'Ask in plain words', text: 'Drop in files, or point the team at a folder.' },
+      { title: 'Say go to the plan', text: 'The main agent splits the job and asks before work starts.' },
+      { title: 'Get real files', text: 'Up to three teammates work at once, in your own folders.' },
     ],
-    askSample: 'Plan my product launch and draft the announcement.',
-    planSample: ['Research', 'Draft', 'Review'],
-    filesFolder: 'launch',
-    filesSample: ['plan.md', 'announcement.md', 'checklist.md'],
   },
   team: {
     eyebrow: 'The team',
@@ -180,7 +215,7 @@ export const en = {
       pena: 'I write the way you talk. Short sentences, no filler, your voice.',
       pixel: 'I build small pages that load fast and look right on a phone.',
       vero: 'I check the work before you see it: facts, numbers, broken links.',
-      ayan: 'I fix one thing at a time, and I run the tests before I say it is done.',
+      ayan: 'I fix one thing at a time, and I run the tests before I say it’s done.',
     } satisfies Record<AgentId, string>,
     skillsOf: {
       polvo: ['planning', 'hand-offs'],
@@ -199,52 +234,54 @@ export const en = {
     onDisk: 'On your computer',
     same: 'Same folder. Same files.',
     points: [
-      { title: 'Nothing to import or export', text: 'Attach a folder and the team works right there.' },
-      { title: 'Plain files', text: 'Markdown, HTML, code. Nothing is locked inside Polvo.' },
-      { title: 'History built in', text: 'Every space is a Git folder, so changes to it are recorded.' },
+      { title: 'Nothing to import or export', text: 'Add a folder as a project and the team works right there.' },
+      {
+        title: 'The team keeps its own history',
+        text: 'Its notes, skills and settings are kept in Git, so every change is recorded. Your project folders are left exactly as they are.',
+      },
     ],
     columns: { name: 'Name', modified: 'Modified' },
     justNow: 'Just now',
-    earlier: 'Yesterday',
   },
   safety: {
     eyebrow: 'Safety',
     title: 'Free to work. Inside clear limits.',
-    lede: 'Each agent works inside an isolated container on your machine, called a sandbox. Inside, it uses the tools it needs without asking you about every step. Outside, it cannot touch what you did not hand over.',
+    lede: 'Agents work inside a sandbox: an isolated container on your machine. Inside, they use the tools they need without asking you about every step. Outside, they can’t touch what you didn’t hand over.',
     points: [
-      { title: 'Only the folders you attach', text: 'An agent sees the folders of its job and nothing else on your computer.' },
-      { title: 'No permission pop-ups', text: 'The boundary does the protecting, so you are not asked to approve every command.' },
-      { title: 'Your accounts, your call', text: 'Keys are stored encrypted on your machine. You choose which agent gets which, and you can switch off internet access for a space.' },
-      { title: 'It asks before changing itself', text: 'When an agent wants to rewrite its own personality or settings, you get a proposal to accept or reject.' },
+      { title: 'Only the folders you add', text: 'An agent sees the project folders you gave it and the team’s shared notes. Nothing else on your computer.' },
+      { title: 'Your accounts, your call', text: 'Keys are stored encrypted on your machine, and you can switch off internet access for a whole space.' },
+      { title: 'Nothing about it changes without you', text: 'When an agent wants to rewrite its own personality or settings, you get a proposal to accept or reject.' },
     ],
-    plain: 'In plain words: inside its sandbox an agent can use the internet and the accounts you gave it. Give each one only what its job needs.',
+    plainLabel: 'In plain words',
+    plain: 'Inside its sandbox, an agent can use the internet and the accounts you gave it. Give each one only what its job needs.',
     diagram: {
       computer: 'Your computer',
       sandbox: 'Sandbox',
-      attached: ['newsletter', 'shop'],
+      attached: ['newsletter', 'shop', 'wiki'],
       outside: ['Documents', 'Photos', 'Finances'],
-      alt: 'Diagram: on your computer, the agents work inside a sandbox that holds only the folders you attached (newsletter and shop). Documents, Photos and Finances stay outside, out of reach.',
+      alt: 'Diagram: on your computer, the agents work inside a sandbox that holds only the project folders you added (newsletter and shop) and the team’s wiki. Documents, Photos and Finances stay outside, out of reach.',
     },
   },
-  cases: {
-    eyebrow: 'What people hand off',
-    title: 'What would you hand off first?',
-    lede: 'Pick a job and watch the team take it.',
-    pick: 'Jobs',
+  invite: {
+    title: 'Polvo is in early access.',
+    text: (version: string) => `Version ${version} runs today on Macs with Apple Silicon and on Linux. Join the list and we’ll email you when early access opens for you.`,
   },
   more: {
     eyebrow: 'The workspace',
-    title: 'Everything side by side.',
+    title: 'One workspace for the whole job.',
     cards: {
-      panes: { title: 'Tabs and split panes', text: 'Keep a chat next to the file it is writing and the plan it is following.' },
-      wiki: { title: 'A wiki of linked notes', text: 'What the team learns goes into notes that link to each other. Agents search them before they start.' },
-      plans: { title: 'Plans you can read', text: 'Every big job has a plan: the steps, who does each one, and what waits on what.' },
-      models: { title: 'Bring your own models', text: 'Connect the accounts you already have and give each agent the model that suits its job.' },
+      wiki: { title: 'A wiki of linked notes', text: 'What the team learns goes into notes that link to each other. Agents can search them when a job starts.' },
       skills: { title: 'Skills you teach once', text: 'A skill is a folder of instructions. Write it once, hand it to any agent.' },
-      phone: { title: 'On your phone too', text: 'Polvo opens in the browser. Run it on a server and check on your team from anywhere.' },
+      models: {
+        title: 'Bring your own models',
+        text: 'Sign in with ChatGPT, Claude Code or Antigravity, or add a key from OpenAI, OpenRouter, OpenCode Go or SubQ. Each agent gets the model that suits its job.',
+      },
     },
-    paneLabels: ['Chat', 'issue-01.md', 'launch.plan'],
+    note: { path: 'wiki/readers.md', title: 'Who reads coffee newsletters', text: 'Home brewers who buy beans online. They open on Friday mornings. See [[pricing]] and [[tone-of-voice]].' },
     skillFile: ['# House style', 'Short sentences.', 'No exclamation marks.', 'Say “you”, never “users”.'],
+    signIn: 'Sign in',
+    apiKey: 'API key',
+    phone: 'Set it up on your own server and the same workspace opens on your phone.',
   },
   faq: {
     eyebrow: 'Questions',
@@ -252,19 +289,19 @@ export const en = {
     items: [
       {
         q: 'What is Polvo?',
-        a: 'A workspace for a team of AI agents. It is one program that you run on your own computer or server and open in the browser. You chat with a main agent; it plans the work and hands parts to other agents. What they make is saved as files in your folders.',
+        a: 'A workspace for a team of AI agents. It’s one program that you run on your own computer or server and open in the browser. You chat with a main agent; it plans the work and hands parts to other agents. What they make is saved as files in your folders.',
       },
       {
         q: 'Who is it for?',
-        a: 'People who build things with AI: sites, content, research, small products. You do not have to be a programmer to use it, and agents can write and run code when a job calls for it.',
+        a: 'People who build things with AI: sites, content, research, small products. You don’t have to be a programmer to use it, and agents can write and run code when a job calls for it.',
       },
       {
         q: 'What do I need to run it?',
-        a: 'Today it runs on Macs with Apple Silicon and on Linux (x86_64), and it needs Docker. Setup still takes a few terminal commands. You also need at least one AI model account.',
+        a: 'Today: a Mac with Apple Silicon (macOS 13 or later) or Linux x86_64 (Ubuntu 24.04 or similar), Docker, and a terminal for setup. No Windows or Intel Macs yet. You also need at least one AI account.',
       },
       {
         q: 'Which AI models can it use?',
-        a: 'The ones you connect: sign in with ChatGPT, Claude Code or Antigravity, or add a key from Anthropic, OpenRouter, OpenCode Go or SubQ. You pay your provider directly.',
+        a: 'The ones you connect. Sign in with ChatGPT, Claude Code or Antigravity, or add a key from OpenAI, OpenRouter, OpenCode Go or SubQ. You pay your provider directly.',
       },
       {
         q: 'Where does my data live?',
@@ -272,11 +309,11 @@ export const en = {
       },
       {
         q: 'What does it cost?',
-        a: 'Prices are not set yet. You bring your own model account and pay that provider. On the waitlist we ask what a hosted version should cost; that is a question, not an offer.',
+        a: 'Prices aren’t set yet. You bring your own model account and pay that provider. On the waitlist we ask what a hosted version should cost; that’s a question, not an offer.',
       },
       {
         q: 'When do I get in?',
-        a: 'We send one email when your spot opens. Joining does not guarantee a date. The short optional questions after you sign up help us decide who to invite first.',
+        a: 'We send one email when early access opens for you. Joining doesn’t guarantee a date. The optional questions after you sign up help us decide who to invite first.',
       },
     ],
   },
@@ -293,21 +330,26 @@ export const en = {
   },
   waitlist: {
     pageTitle: 'Join the waitlist.',
-    pageLede: 'Polvo is a team of AI agents that works in your real folders, on your own computer. Leave your email and we will write once, when your spot opens.',
+    pageLede: 'Polvo is a team of AI agents that works in your real folders, on your own computer. Leave your email and we’ll write once, when early access opens for you.',
     back: 'Back to the home page',
     emailLabel: 'Email address',
     emailPlaceholder: 'you@example.com',
     join: 'Join the waitlist',
     joining: 'Joining…',
     /** Under the email. `terms` and `privacy` are the link words. */
-    consent: { before: 'One email when your spot opens. By joining you accept the ', terms: 'Terms', between: ' and the ', privacy: 'Privacy Policy', after: '.' },
-    joinedTitle: 'You are on the list.',
-    joinedText: (email: string) => `We will write to ${email} when your spot opens.`,
-    alreadyTitle: 'You are already on the list.',
-    alreadyText: (email: string) => `${email} joined before. We will write when your spot opens.`,
+    consent: { before: 'We’ll email you once, when early access opens for you. By joining you accept the ', terms: 'Terms', between: ' and the ', privacy: 'Privacy Policy', after: '.' },
+    needsScript: 'Joining the waitlist needs JavaScript. Turn it on and load this page again.',
+    joinedTitle: 'You’re on the list.',
+    joinedText: (email: string) => `We’ll email ${email} when early access opens for you.`,
+    alreadyTitle: 'You’re already on the list.',
+    alreadyText: (email: string) => `${email} joined before, so there’s nothing else to do. We’ll email you when early access opens for you.`,
     offer: 'A few optional questions help us decide who to invite first. It takes about a minute.',
     answer: 'Answer the questions',
+    resume: 'Continue the questions',
     notNow: 'Not now',
+    questionsTitle: 'Optional questions',
+    questionsNote: 'Some of these are for developers. Skip whatever doesn’t apply to you.',
+    close: 'Close',
     progress: (step: number, total: number) => `${step} of ${total}`,
     stepTitles: { 2: 'About you', 3: 'What you use today', 4: 'The job', 5: 'How you would run it', 6: 'Almost done' } as Record<number, string>,
     optional: 'optional',
@@ -316,12 +358,12 @@ export const en = {
     finish: 'Finish',
     saving: 'Saving…',
     doneTitle: 'All set. Thank you.',
-    doneText: 'Your answers are saved. We will be in touch.',
+    doneText: 'Your answers are saved. We’ll be in touch.',
     emailInvalid: 'Enter an email address, like you@example.com.',
-    termsRequired: 'Tick the box to accept the Terms and the Privacy Policy.',
-    failed: 'That did not save. Check your connection and try again.',
+    termsRequired: 'Tick the box to accept the Terms and the Privacy Policy, or skip this step.',
+    failed: 'That didn’t save. Check your connection and try again.',
     tooMany: 'Too many tries from here. Wait a minute and try again.',
-    refused: 'We could not save this. Try again later.',
+    refused: 'We couldn’t save this. Try again later.',
     expired: 'That took a while, so the form started over. Your email is still here: send it again.',
     termsLink: 'Terms of Use',
     privacyLink: 'Privacy Policy',
@@ -340,10 +382,12 @@ export const en = {
       },
       team_size: {
         label: 'How many people write code with you?',
+        help: 'Skip this one if you don’t write code.',
         options: { '1': 'Just me', '2_5': '2 to 5', '6_20': '6 to 20', '21_100': '21 to 100', '100_plus': 'More than 100' },
       },
       agents_used: {
         label: 'Which coding agents do you use now?',
+        help: 'Pick “None yet” if you don’t use any.',
         options: {
           claude_code: 'Claude Code',
           codex: 'Codex',
@@ -428,7 +472,6 @@ export const en = {
       newsletter: { label: 'Send me the occasional Polvo newsletter' },
     } as Record<string, FieldWords>,
   },
-  noscript: 'This page needs JavaScript to show the product and the waitlist form.',
 }
 
 export type Content = typeof en

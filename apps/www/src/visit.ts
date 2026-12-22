@@ -7,7 +7,8 @@
  * nothing.
  */
 import { legalPageOf } from "./legal/pages";
-import { CTA_PARAM, isWaitlistPath } from "./waitlist/capture";
+import { pageOfPath } from "./locale";
+import { CTA_PARAM } from "./waitlist/capture";
 import { FORMS_API } from "./waitlist/client";
 
 export const VISIT_PATH = "/v/hit";
@@ -32,11 +33,11 @@ export interface VisitWindow {
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 const cut = (value: string | null | undefined) => (value ?? "").trim().slice(0, 200);
 
-/** The page, never the path as typed: every path the site does not name opens the landing. */
+/** The page, never the path as typed or its language: every path the site does not name opens the landing. */
 function pageOf(pathname: string): string {
   const legal = legalPageOf(pathname);
   if (legal) return `/${legal}`;
-  return isWaitlistPath(pathname) ? "/waitlist" : "/";
+  return pageOfPath(pathname) === "waitlist" ? "/waitlist" : "/";
 }
 
 /** The linking site's domain only; empty for this site, no referrer, or one that is not a URL. */

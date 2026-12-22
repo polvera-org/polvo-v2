@@ -40,6 +40,8 @@ export interface FormDefinition {
   steps: { step: number; title: string }[];
   hidden: string[];
   fields: FormField[];
+  /** Which checkbox is the Terms tick, so the page can put the links to the texts beside it. */
+  consent?: { termsField?: string };
 }
 
 /** One answer: a choice, several, some text, a tick. `null` is skipped. */

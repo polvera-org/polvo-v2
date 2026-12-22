@@ -46,6 +46,9 @@ describe("visit payload", () => {
     const path = (p: string) => visitPayload(at(`https://polvo.work${p}`), "", "UTC").path;
     expect(path("/")).toBe("/");
     expect(path("/waitlist/")).toBe("/waitlist");
+    /* the Portuguese pages count as the same pages */
+    expect(path("/pt")).toBe("/");
+    expect(path("/pt/waitlist")).toBe("/waitlist");
     expect(path("/terms.html")).toBe("/terms");
     expect(path("/privacy")).toBe("/privacy");
     expect(path("/someone@example.com")).toBe("/");

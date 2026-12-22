@@ -2,7 +2,7 @@
  * The waitlist, as one flow for the whole page. The email is step 1 and is all it takes to be on
  * the list. The other steps are optional questions, offered where the visitor signed up and saved
  * one step at a time, so someone who stops halfway still counts. The last step holds the Terms
- * tick and the newsletter choice.
+ * tick and the newsletter choice; skipping it sends nothing and leaves what is saved as it is.
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
@@ -35,6 +35,8 @@ export interface Waitlist {
   already: boolean
   /** The visitor said "Not now" to the questions. */
   declined: boolean
+  /** The questions are open in front of the visitor. Closing them part way keeps the place. */
+  asking: boolean
   step: number
   answers: Answers
   order: Record<string, FormOption[]>
@@ -47,7 +49,9 @@ export interface Waitlist {
   /** A click on a "Join the waitlist" link that leads to a form, such as the one in the nav. */
   arriveBy: (button: string) => void
   submitEmail: (placement: Placement) => void
-  startQuestions: () => void
+  /** Opens the questions, at the first one or where the visitor left them. */
+  openQuestions: () => void
+  closeQuestions: () => void
   decline: () => void
   sendStep: (skip: boolean) => void
 }
@@ -61,6 +65,7 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
   const [origin, setOrigin] = useState<Placement | null>(null)
   const [already, setAlready] = useState(false)
   const [declined, setDeclined] = useState(false)
+  const [asking, setAsking] = useState(false)
   const [step, setStep] = useState(1)
   const [answers, setAnswers] = useState<Answers>({})
   const [token, setToken] = useState<string | null>(null)
@@ -80,6 +85,11 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
     })
   }, [])
 
+  function finish() {
+    setAsking(false)
+    setPhase('done')
+  }
+
   async function send(at: number, values: Record<string, Answer>, placement: Placement | null) {
     if (busy) return
     setBusy(true)
@@ -88,7 +98,7 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
       if (at === 1) {
         setOrigin(placement)
         setPhase('joined')
-      } else if (at === STEP_COUNT) setPhase('done')
+      } else if (at === STEP_COUNT) finish()
       else setStep(at + 1)
     }
     try {
@@ -114,6 +124,7 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
         if (failure === 'expired') {
           setToken(null)
           setStep(1)
+          setAsking(false)
           setPhase('email')
         }
         setError(failure)
@@ -128,6 +139,7 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
     origin,
     already,
     declined,
+    asking,
     step,
     answers,
     order,
@@ -148,13 +160,19 @@ export function WaitlistProvider({ save, children }: { save: SaveStep; children:
       }
       void send(1, stepAnswers(1, answers), placement)
     },
-    startQuestions: () => {
+    openQuestions: () => {
       setError(null)
-      setStep(2)
-      setPhase('questions')
+      if (phase === 'joined') {
+        setStep(2)
+        setPhase('questions')
+      }
+      setAsking(true)
     },
+    closeQuestions: () => setAsking(false),
     decline: () => setDeclined(true),
     sendStep: (skip) => {
+      /* the last step holds the Terms tick, which the server requires: skipping it sends nothing */
+      if (skip && step === STEP_COUNT) return finish()
       if (skip) return void send(step, skippedAnswers(step), origin)
       const missing = missingRequired(step, answers)
       if (missing.length > 0) {

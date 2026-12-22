@@ -8,9 +8,13 @@ function subscribeReduced(change: () => void) {
   return () => query.removeEventListener('change', change)
 }
 
-/** True when the visitor asked the system for less motion. */
+/** True when the visitor asked the system for less motion. The prerendered page assumes not. */
 export function useReducedMotion(): boolean {
-  return useSyncExternalStore(subscribeReduced, () => window.matchMedia(REDUCED).matches)
+  return useSyncExternalStore(
+    subscribeReduced,
+    () => window.matchMedia(REDUCED).matches,
+    () => false,
+  )
 }
 
 /** Whether the element is on screen now, or with `once` whether it ever was. */
@@ -43,5 +47,6 @@ export function usePageVisible(): boolean {
       return () => document.removeEventListener('visibilitychange', change)
     },
     () => document.visibilityState === 'visible',
+    () => true,
   )
 }
