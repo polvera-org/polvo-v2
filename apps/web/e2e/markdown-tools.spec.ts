@@ -109,6 +109,10 @@ test.describe('Paste', () => {
     ['see https://en.wikipedia.org/wiki/Foo_(bar)_baz.', 'https://en.wikipedia.org/wiki/Foo_(bar)_baz'],
     ['(https://a.b/~c/*d*/e_f_g)', 'https://a.b/~c/*d*/e_f_g'],
     ['ask first_last_name@a.co today', 'mailto:first_last_name@a.co'],
+    ['Look!https://a.b/c_d_e now', 'https://a.b/c_d_e'],
+    ['run http://localhost:3000/a_b_c', 'http://localhost:3000/a_b_c'],
+    ['at https://münchen.de/a_b_c', 'https://münchen.de/a_b_c'],
+    ['詳細はhttps://a.b/c_d_e', 'https://a.b/c_d_e'],
   ])
     test(`and typing keep an address as it is: ${words}`, async () => {
       await openToEdit(page, 'Start\n\nEnd\n')

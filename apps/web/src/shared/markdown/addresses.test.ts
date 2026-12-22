@@ -3,7 +3,8 @@ import type { Nodes } from 'mdast'
 import { describe, expect, it } from 'vitest'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
-import { treeOf } from './markdownTree'
+import { readBlock, writeSafely } from './markdownText'
+import { treeOf, withAddresses } from './markdownTree'
 
 const schema = getSchema(markdownExtensions)
 const words = (text: string, ...marks: string[]): JSONContent => ({ type: 'text', text, marks: marks.map((type) => ({ type })) })
@@ -20,8 +21,28 @@ function save(block: JSONContent) {
 const linksOf = (node: Nodes): string[] =>
   node.type === 'link' ? [node.url] : 'children' in node ? node.children.flatMap(linksOf) : []
 
+/** The words of a block with their marks and addresses. An address has its link, also where the editor has none yet. */
+const look = (block: JSONContent | null) => {
+  const found: string[] = []
+  if (block)
+    schema.nodeFromJSON(block).descendants((node) => {
+      if (!node.isText) return
+      const marks = node.marks.map(({ type, attrs }) => (type.name === 'link' ? attrs.href : type.name)).sort()
+      const parts = marks.some((mark) => /:/.test(mark)) ? [{ text: node.text!, href: undefined }] : withAddresses(node.text!)
+      for (const { text, href } of parts) {
+        const looks = [...marks, ...(href ? [href] : [])].sort().join()
+        const last = found.at(-1)?.split('\0')
+        if (last?.[1] === looks) found[found.length - 1] = `${last[0]}${text}\0${looks}`
+        else found.push(`${text}\0${looks}`)
+      }
+    })
+  return found
+}
+
 /** Saves the block, and opens the file again: the same words, no Markdown source, and the same bytes when saved. */
 function again(block: JSONContent) {
+  const safe = writeSafely(block)
+  expect(look(readBlock(safe, treeOf(safe).children[0])), safe).toEqual(look(block))
   const text = save(block)
   const file = openMarkdown(text)
   const doc = schema.nodeFromJSON(file.content)
@@ -47,6 +68,17 @@ describe('An address in the words', () => {
     ['The __init__ of https://a.b/__init__.py and __main__', ['https://a.b/__init__.py']],
     ['Ask first_last_name@a.co or _x_@b.co.', ['mailto:first_last_name@a.co', 'mailto:_x_@b.co']],
     ['http://a.b/x[1]_y_[2] z', ['http://a.b/x[1]_y_[2']],
+    ['Look!https://a.b/c_d now', ['https://a.b/c_d']],
+    ['Wow!www.a.co/x_y_z', ['http://www.a.co/x_y_z']],
+    ['Hey !me_a@a.co', ['mailto:me_a@a.co']],
+    ['http://localhost:3000/a_b_c', ['http://localhost:3000/a_b_c']],
+    ['http://intranet/My_page_x and http://host:4141/a_b', ['http://intranet/My_page_x', 'http://host:4141/a_b']],
+    ['https://münchen.de/a_b_c', ['https://münchen.de/a_b_c']],
+    ['https://my_host.co/x_y_z', []],
+    ['看https://a.b/c_d_e', ['https://a.b/c_d_e']],
+    ['詳細はhttps://a.b/c_d_e を', ['https://a.b/c_d_e']],
+    ['😀https://a.b/c_d_e', ['https://a.b/c_d_e']],
+    ['4https://a.b/c_d_e', ['https://a.b/c_d_e']],
     ['package.name and System.in_a_b', []],
   ])('is written as it is: %s', (text, links) => {
     const saved = again(paragraph(words(text)))
@@ -88,12 +120,12 @@ describe('An address in the words', () => {
     // The same made-up addresses each time.
     let seed = 7
     const pick = <T>(from: T[]) => from[(seed = (seed * 48271) % 2147483647) % from.length]
-    const starts = ['https://a.b/', 'http://a-b.co/x', 'www.a.b/', 'https://a.b?q=', 'a_b@c.de', 'mailto:a_b@c.de']
+    const starts = ['https://a.b/', 'http://a-b.co/x', 'www.a.b/', 'https://a.b?q=', 'a_b@c.de', 'mailto:a_b@c.de', 'http://localhost', 'http://localhost:3000/', 'https://münchen.de/', 'https://my_host.co/', 'www.my_host.co/']
     const parts = ['a', 'b1', '_', '__', '*', '~', '~~', '(', ')', '[', ']', '&', '&amp;', '&copy', ';', '.', ',', '!', '|', '\\', '`', '=', '%20', '#', '/', "'", '"', ':', '$', '<', '>']
-    const around = ['', ' ', '(', ')', ' _x_ ', '__init__ ', ' **', '. ', '"']
+    const around = ['', ' ', '(', ')', ' _x_ ', '__init__ ', ' **', '. ', '"', '!', '\\', 'z', '4', 'é', '看', '😀', '[', '~', '~~', 'www.', ':']
     for (let i = 0; i < 200; i++) {
       const address = pick(starts) + Array.from({ length: seed % 7 }, () => pick(parts)).join('')
-      again(paragraph(words(`x ${pick(around)}${address}${pick(around)}y`)))
+      again(paragraph(words(`x ${pick(around)}${address}${pick([...around.map((sign) => `${sign}y`), ''])}`)))
     }
   })
 })
