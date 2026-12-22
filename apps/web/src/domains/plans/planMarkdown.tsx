@@ -101,6 +101,12 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
 export function planMarkdownComponents(renderMermaid: (source: string) => ReactNode): Components {
   return {
     a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
+    // As in the editor: a wide table scrolls by itself.
+    table: ({ children }) => (
+      <div className="tableWrapper">
+        <table>{children}</table>
+      </div>
+    ),
     h1: ({ children }) => <PlanHeading>{children}</PlanHeading>,
     pre: ({ node, children }) => (
       <PlanPre node={node as never} renderMermaid={renderMermaid}>

@@ -64,7 +64,7 @@ test.describe.serial('Files that change on disk', () => {
   test.afterEach(() => page.unrouteAll())
 
   test.beforeEach(async () => {
-    for (const name of ['one.md', 'two.md']) writeFileSync(onDisk(name), `${name} at first\n`)
+    for (const name of ['one.txt', 'two.txt']) writeFileSync(onDisk(name), `${name} at first\n`)
     await page.evaluate(() => {
       localStorage.clear()
     })
@@ -74,13 +74,13 @@ test.describe.serial('Files that change on disk', () => {
 
   test('changes from outside show up by themselves, and a draft stays', async ({}, testInfo) => {
     const soon = { timeout: 2000 }
-    await edit(page, 'one.md', 'mine\n')
-    await row(page, 'two.md').click()
-    const two = pane(page, 'two.md').getByRole('article')
-    await expect(two).toContainText('two.md at first')
+    await edit(page, 'one.txt', 'mine\n')
+    await row(page, 'two.txt').click()
+    const two = pane(page, 'two.txt').getByRole('article')
+    await expect(two).toContainText('two.txt at first')
 
-    writeFileSync(onDisk('two.md'), 'two.md from an agent\n')
-    await expect(two).toContainText('two.md from an agent', soon)
+    writeFileSync(onDisk('two.txt'), 'two.txt from an agent\n')
+    await expect(two).toContainText('two.txt from an agent', soon)
     writeFileSync(onDisk('new.md'), 'new\n')
     await expect(row(page, 'new.md')).toBeVisible(soon)
     renameSync(onDisk('new.md'), onDisk('moved.md'))
@@ -89,26 +89,26 @@ test.describe.serial('Files that change on disk', () => {
     rmSync(onDisk('moved.md'))
     await expect(row(page, 'moved.md')).toHaveCount(0, soon)
 
-    writeFileSync(onDisk('one.md'), 'theirs\n')
-    await page.getByRole('tab', { name: 'one.md' }).click()
-    await expect(pane(page, 'one.md').getByRole('alert')).toContainText('This file changed on disk.', soon)
-    await expect(editor(page, 'one.md')).toHaveValue('mine\n')
+    writeFileSync(onDisk('one.txt'), 'theirs\n')
+    await page.getByRole('tab', { name: 'one.txt' }).click()
+    await expect(pane(page, 'one.txt').getByRole('alert')).toContainText('This file changed on disk.', soon)
+    await expect(editor(page, 'one.txt')).toHaveValue('mine\n')
     await screenshots(page, (name) => testInfo.outputPath(name), 'live-conflict')
   })
 
   test('a save is refused after someone else changed the file, and the user chooses', async ({}, testInfo) => {
     await loseEvents(page)
-    await edit(page, 'one.md', 'mine\n')
-    await edit(page, 'two.md', 'mine too\n')
-    writeFileSync(onDisk('one.md'), 'theirs\n')
-    writeFileSync(onDisk('two.md'), 'theirs too\n')
+    await edit(page, 'one.txt', 'mine\n')
+    await edit(page, 'two.txt', 'mine too\n')
+    writeFileSync(onDisk('one.txt'), 'theirs\n')
+    writeFileSync(onDisk('two.txt'), 'theirs too\n')
 
-    // The save of two.md loads the files again. The draft of one.md keeps its own base revision.
-    const two = pane(page, 'two.md')
+    // The save of two.txt loads the files again. The draft of one.txt keeps its own base revision.
+    const two = pane(page, 'two.txt')
     await two.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(two.getByRole('alert')).toContainText('This file changed on disk.')
-    await expect(editor(page, 'two.md')).toHaveValue('mine too\n')
-    expect(readFileSync(onDisk('two.md'), 'utf8')).toBe('theirs too\n')
+    await expect(editor(page, 'two.txt')).toHaveValue('mine too\n')
+    expect(readFileSync(onDisk('two.txt'), 'utf8')).toBe('theirs too\n')
     await two.getByRole('button', { name: 'Show version on disk' }).click()
     await expect(two.getByRole('alert')).toContainText('theirs too')
     await screenshots(page, (name) => testInfo.outputPath(name), 'conflict')
@@ -117,68 +117,68 @@ test.describe.serial('Files that change on disk', () => {
     await expect(two.getByRole('alert')).toHaveCount(0)
 
     await page.reload()
-    await page.getByRole('tab', { name: 'one.md' }).click()
-    const one = pane(page, 'one.md')
-    await expect(editor(page, 'one.md')).toHaveValue('mine\n')
+    await page.getByRole('tab', { name: 'one.txt' }).click()
+    const one = pane(page, 'one.txt')
+    await expect(editor(page, 'one.txt')).toHaveValue('mine\n')
     await expect(one.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await one.getByRole('button', { name: 'Save mine' }).click()
     await expect(one.getByRole('article')).toContainText('mine')
-    expect(readFileSync(onDisk('one.md'), 'utf8')).toBe('mine\n')
+    expect(readFileSync(onDisk('one.txt'), 'utf8')).toBe('mine\n')
   })
 
   test('a draft survives a closed tab', async () => {
-    await edit(page, 'one.md', 'mine\n')
+    await edit(page, 'one.txt', 'mine\n')
     const other = await page.context().newPage()
     await other.goto(polvo.url)
-    await other.getByRole('tab', { name: 'one.md' }).click()
-    await expect(editor(other, 'one.md')).toHaveValue('mine\n')
+    await other.getByRole('tab', { name: 'one.txt' }).click()
+    await expect(editor(other, 'one.txt')).toHaveValue('mine\n')
     // Both tabs show one draft.
-    await editor(other, 'one.md').fill('mine, longer\n')
-    await expect(editor(page, 'one.md')).toHaveValue('mine, longer\n')
+    await editor(other, 'one.txt').fill('mine, longer\n')
+    await expect(editor(page, 'one.txt')).toHaveValue('mine, longer\n')
     await other.close()
   })
 
   test('the draft of a deleted file stays visible and can be saved', async ({}, testInfo) => {
     await loseEvents(page)
-    await edit(page, 'one.md', 'still here\n')
-    rmSync(onDisk('one.md'))
+    await edit(page, 'one.txt', 'still here\n')
+    rmSync(onDisk('one.txt'))
     await page.reload()
 
-    const one = pane(page, 'one.md')
+    const one = pane(page, 'one.txt')
     await expect(one.getByRole('alert')).toContainText('This file was deleted.')
-    await expect(editor(page, 'one.md')).toHaveValue('still here\n')
-    await expect(row(page, 'one.md')).toBeVisible()
+    await expect(editor(page, 'one.txt')).toHaveValue('still here\n')
+    await expect(row(page, 'one.txt')).toBeVisible()
     await screenshots(page, (name) => testInfo.outputPath(name), 'deleted')
     await one.getByRole('button', { name: 'Save mine' }).click()
     await expect(one.getByRole('article')).toContainText('still here')
-    expect(readFileSync(onDisk('one.md'), 'utf8')).toBe('still here\n')
+    expect(readFileSync(onDisk('one.txt'), 'utf8')).toBe('still here\n')
 
     await one.getByRole('button', { name: 'Edit', exact: true }).click()
-    await editor(page, 'one.md').fill('not wanted')
-    rmSync(onDisk('one.md'))
+    await editor(page, 'one.txt').fill('not wanted')
+    rmSync(onDisk('one.txt'))
     await one.getByRole('button', { name: 'Save', exact: true }).click()
     await one.getByRole('button', { name: 'Discard mine' }).click()
-    await expect(row(page, 'one.md')).toHaveCount(0)
-    expect(existsSync(onDisk('one.md'))).toBe(false)
+    await expect(row(page, 'one.txt')).toHaveCount(0)
+    expect(existsSync(onDisk('one.txt'))).toBe(false)
   })
 
   test('text typed during a save stays a draft', async () => {
-    await edit(page, 'one.md', 'first\n')
+    await edit(page, 'one.txt', 'first\n')
     let finish = () => {}
     const held = new Promise<void>((done) => (finish = done))
     await page.route('**/file', async (route) => {
       await held
       await route.continue()
     })
-    const one = pane(page, 'one.md')
+    const one = pane(page, 'one.txt')
     await one.getByRole('button', { name: 'Save', exact: true }).click()
-    await editor(page, 'one.md').fill('first and second\n')
+    await editor(page, 'one.txt').fill('first and second\n')
     finish()
-    await expect.poll(() => readFileSync(onDisk('one.md'), 'utf8')).toBe('first\n')
-    await expect(editor(page, 'one.md')).toHaveValue('first and second\n')
+    await expect.poll(() => readFileSync(onDisk('one.txt'), 'utf8')).toBe('first\n')
+    await expect(editor(page, 'one.txt')).toHaveValue('first and second\n')
     await one.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(one.getByRole('article')).toContainText('first and second')
-    expect(readFileSync(onDisk('one.md'), 'utf8')).toBe('first and second\n')
+    expect(readFileSync(onDisk('one.txt'), 'utf8')).toBe('first and second\n')
   })
 
   test('a save changes only the bytes the user typed', async () => {
@@ -230,8 +230,9 @@ test.describe.serial('Files that change on disk', () => {
       0, 0,
     ])
 
-    await row(page, 'one.md').click()
-    await expect(pane(page, 'one.md').getByRole('group', { name: 'File view' })).toBeVisible()
+    writeFileSync(onDisk('note.md'), 'A note\n')
+    await row(page, 'note.md').click()
+    await expect(pane(page, 'note.md').getByRole('group', { name: 'File view' })).toBeVisible()
   })
 
   test('a file that is not text says so, and cannot be edited', async () => {
@@ -258,6 +259,8 @@ test.describe.serial('Files that change on disk', () => {
 
     const file = pane(page, 'SKILL.md')
     await expect(file.getByRole('alert')).toContainText('This file changed on disk.')
+    await expect(editor(page, 'SKILL.md')).toContainText('My description')
+    await file.getByRole('button', { name: 'Markdown', exact: true }).click()
     await expect(editor(page, 'SKILL.md')).toHaveValue(/My description/)
     expect(readFileSync(skill, 'utf8')).toBe(theirs)
     await file.getByRole('button', { name: 'Save mine' }).click()
@@ -271,26 +274,26 @@ test.describe.serial('Files that change on disk', () => {
     await expand(page, 'fix-login')
     await expect(row(page, 'login.ts')).toBeVisible()
 
-    await row(page, 'two.md').click()
-    await expect(pane(page, 'two.md').getByRole('article')).toContainText('two.md at first')
-    await row(page, 'one.md').click({ modifiers: ['Shift'] })
-    const one = pane(page, 'one.md')
+    await row(page, 'two.txt').click()
+    await expect(pane(page, 'two.txt').getByRole('article')).toContainText('two.txt at first')
+    await row(page, 'one.txt').click({ modifiers: ['Shift'] })
+    const one = pane(page, 'one.txt')
     const save = async (text: string) => {
       await one.getByRole('button', { name: 'Edit', exact: true }).click()
-      await editor(page, 'one.md').fill(text)
+      await editor(page, 'one.txt').fill(text)
       await one.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(one.getByRole('article')).toContainText(text.trim())
     }
     const tree = page.locator('.side-scroll').last()
     await tree.evaluate((el) => (el.scrollTop = 120))
 
-    writeFileSync(onDisk('two.md'), 'two.md from an agent\n')
+    writeFileSync(onDisk('two.txt'), 'two.txt from an agent\n')
     writeFileSync(onDisk('.worktrees/fix-login/new.ts'), 'export {}\n')
     await save('saved\n')
-    await expect(pane(page, 'two.md').getByRole('article')).toContainText('two.md from an agent')
+    await expect(pane(page, 'two.txt').getByRole('article')).toContainText('two.txt from an agent')
     await expect(row(page, 'new.ts')).toHaveCount(1)
     expect(await tree.evaluate((el) => el.scrollTop)).toBe(120)
-    await expect(page.locator('.tree-row.chosen')).toHaveText('one.md')
+    await expect(page.locator('.tree-row.chosen')).toHaveText('one.txt')
     await tree.evaluate((el) => (el.scrollTop = 0))
     await screenshots(page, (name) => testInfo.outputPath(name), 'parallel-tasks')
 
@@ -298,7 +301,7 @@ test.describe.serial('Files that change on disk', () => {
     await save('saved again\n')
     await expect(page.locator('.explorer').getByRole('alert')).toContainText('Could not reload the files.')
     await expect(row(page, 'login.ts')).toBeVisible()
-    await expect(pane(page, 'two.md').getByRole('article')).toContainText('two.md from an agent')
+    await expect(pane(page, 'two.txt').getByRole('article')).toContainText('two.txt from an agent')
     await screenshots(page, (name) => testInfo.outputPath(name), 'failed-reload')
   })
 })

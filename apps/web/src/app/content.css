@@ -527,7 +527,7 @@
   --text-width: 960px;
   --text-side: max(var(--text-gap), (100cqw - var(--text-width)) / 2);
 }
-.pv-content > :has(> .pv-content-markdown) {
+.pv-content > :has(.pv-content-markdown) {
   --text-width: 720px;
 }
 @container (min-width: 800px) {
@@ -539,7 +539,7 @@
   .pv-content > * {
     --text-width: 1120px;
   }
-  .pv-content > :has(> .pv-content-markdown) {
+  .pv-content > :has(.pv-content-markdown) {
     --text-width: 800px;
   }
 }
@@ -584,6 +584,21 @@
   font-size: 0.875rem;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+/* A click under the text is a click in the editor, and the caret goes to the end. */
+.pv-content .pv-content-markdown.ProseMirror {
+  min-height: 100%;
+}
+/* Over the width that tiptap writes on the table. */
+.pv-content .pv-content-markdown .tableWrapper > table {
+  min-width: min(100%, 28rem) !important;
+}
+.pv-content-markdown.ProseMirror > p:only-child:has(> .ProseMirror-trailingBreak:only-child)::before {
+  content: 'Start writing…';
+  float: left;
+  height: 0;
+  color: var(--muted);
+  pointer-events: none;
 }
 .pv-content .pv-content-markdown > * + * {
   margin-top: 12px;
@@ -636,6 +651,13 @@
 }
 .pv-content .pv-content-markdown pre code {
   padding: 0;
+}
+.pv-content .pv-content-markdown pre:not([data-source]) {
+  white-space: pre;
+}
+.pv-content .pv-content-markdown pre[data-source] {
+  font-size: inherit;
+  line-height: inherit;
 }
 .pv-content .pv-content-markdown hr {
   border: 0;

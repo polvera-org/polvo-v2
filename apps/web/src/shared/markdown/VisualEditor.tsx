@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
+import { TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { asSaved, asShown } from '../lineEndings'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
+import { readNoteLink } from './noteLink'
 import './markdown.css'
 
 type Props = {
@@ -12,18 +15,27 @@ type Props = {
   saved: string
   change: (text: string) => void
   className?: string
+  /** Puts the caret at the start of the text in sight. */
+  autoFocus?: boolean
+  /** Cmd or Ctrl and a click on a link. */
+  openLink?: (href: string) => void
+  /** Whether the note of a note link is known to be missing. */
+  missingNote?: (name: string) => boolean
   /** Gets the editor, for a toolbar. */
   onEditor?: (editor: Editor | null) => void
 }
 
 /** Edits Markdown as a document. What the user does not touch is written back as it was. */
-export function VisualEditor({ text, change, ...props }: Props) {
+export function VisualEditor({ text, change, autoFocus, onEditor, ...props }: Props) {
   const [opened, setOpened] = useState({ text, times: 0 })
   const sent = useRef(text)
+  const current = useRef<Editor | null>(null)
+  const caret = useRef<number | null>(null)
   // A text that did not come from this editor is opened anew. Undo cannot go back past it.
   useEffect(() => {
     if (text === sent.current) return
     sent.current = text
+    caret.current = current.current?.isFocused ? current.current.state.selection.head : null
     setOpened(({ times }) => ({ text, times: times + 1 }))
   }, [text])
   const send = (next: string) => {
@@ -31,10 +43,35 @@ export function VisualEditor({ text, change, ...props }: Props) {
     sent.current = next
     change(next)
   }
-  return <OpenedEditor key={opened.times} {...props} text={opened.text} change={send} />
+  return (
+    <OpenedEditor
+      key={opened.times}
+      {...props}
+      text={opened.text}
+      change={send}
+      // A text from elsewhere does not take the focus from where the user is.
+      autoFocus={autoFocus && !opened.times}
+      caret={caret.current}
+      onEditor={(editor) => {
+        current.current = editor
+        onEditor?.(editor)
+      }}
+    />
+  )
 }
 
-function OpenedEditor({ label, text, saved, change, className = '', onEditor }: Props) {
+function OpenedEditor({
+  label,
+  text,
+  saved,
+  change,
+  className = '',
+  autoFocus,
+  caret,
+  openLink,
+  missingNote,
+  onEditor,
+}: Props & { caret: number | null }) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
   const editor = useEditor({
@@ -47,6 +84,28 @@ function OpenedEditor({ label, text, saved, change, className = '', onEditor }: 
         'aria-label': label,
         class: `md-doc ${className}`,
       },
+      // The caret stays clear of the lower edge, where the keyboard of a phone is.
+      scrollThreshold: { top: 0, right: 0, bottom: 48, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: 48, left: 5 },
+      handleDOMEvents: {
+        click: (_, event) => {
+          const link = (event.target as Element).closest('a, .note-link')
+          const href = link?.getAttribute('href') ?? link?.getAttribute('data-href')
+          if (!href || !openLink || !(event.metaKey || event.ctrlKey)) return false
+          event.preventDefault()
+          openLink(href)
+          return true
+        },
+      },
+      decorations: ({ doc }) => {
+        if (!missingNote) return null
+        const missing: Decoration[] = []
+        doc.descendants((node, pos) => {
+          if (node.type.name === 'noteLink' && missingNote(readNoteLink(node.attrs.inner).name))
+            missing.push(Decoration.node(pos, pos + node.nodeSize, { class: 'note-link-missing' }))
+        })
+        return DecorationSet.create(doc, missing)
+      },
     },
     onUpdate: ({ editor }) => {
       const next = saveMarkdown(editor.state.doc, file, originals)
@@ -54,9 +113,47 @@ function OpenedEditor({ label, text, saved, change, className = '', onEditor }: 
     },
   })
   const originals = useMemo(() => editor.schema.nodeFromJSON(file.content), [editor, file])
+  useLayoutEffect(() => {
+    if (autoFocus) focusInSight(editor.view)
+    else if (caret !== null) focusAt(editor.view, caret)
+  }, [editor])
+  useEffect(() => {
+    const view = window.visualViewport
+    let height = view?.height ?? 0
+    // The keyboard of a phone opens over the text. A caret that it covers comes back in sight.
+    const keepCaret = () => {
+      const before = height
+      height = view!.height
+      if (!editor.isFocused || view!.scale !== 1) return
+      const { bottom } = editor.view.coordsAtPos(editor.state.selection.head)
+      if (bottom > height && bottom <= before) editor.commands.scrollIntoView()
+    }
+    view?.addEventListener('resize', keepCaret)
+    return () => view?.removeEventListener('resize', keepCaret)
+  }, [editor])
   useEffect(() => {
     onEditor?.(editor)
     return () => onEditor?.(null)
   }, [editor])
-  return <EditorContent editor={editor} />
+  return <EditorContent editor={editor} className="md-editor" />
+}
+
+/** Focuses the editor without moving the text: the caret goes to its start, or to the first whole line in sight. */
+function focusInSight(view: EditorView) {
+  const { doc } = view.state
+  const pane = view.dom.parentElement!.parentElement!
+  const first = doc.firstChild!
+  // Words typed into the properties by accident would break them.
+  let start = first.attrs.label === 'Properties' ? first.nodeSize : 0
+  if (pane.scrollTop) {
+    const { left } = view.dom.firstElementChild!.getBoundingClientRect()
+    start = view.posAtCoords({ left: left + 1, top: pane.getBoundingClientRect().top + 44 })?.pos ?? start
+  }
+  focusAt(view, start)
+}
+
+function focusAt(view: EditorView, caret: number) {
+  const { doc, tr } = view.state
+  view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(Math.min(caret, doc.content.size)))))
+  view.dom.focus({ preventScroll: true })
 }

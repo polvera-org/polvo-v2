@@ -1,5 +1,7 @@
 import { useContext, useState } from 'react'
 import { SpacePrefix, type Doc, type SaveFile } from '../../shared/model'
+import { largeTextLimit } from '../../shared/codeText'
+import { hasVisualEditor } from './fileKind'
 import { readDraft, setDraft, useDraft } from './drafts'
 
 export function useFileViewState(doc: Doc, save: SaveFile) {
@@ -7,10 +9,14 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
   const draft = useDraft(doc.path)
   const [mode, setMode] = useState<'preview' | 'raw'>('preview')
   const [wantsEdit, setEditing] = useState<boolean | null>(null)
+  const [asMarkdown, setAsMarkdown] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const dirty = draft !== null
   const text = draft?.text ?? doc.text
+  // The file on disk. Its length decides, so the editor never changes while someone types.
+  const saved = doc.text || text
+  const canVisual = hasVisualEditor(doc.path) && saved.length <= largeTextLimit
 
   /** Saves over `revision`. The server refuses if the file is at another one. */
   const saveOver = async (revision: string) => {
@@ -36,8 +42,16 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
     editing: dirty || (!doc.binary && (wantsEdit ?? (doc.loaded !== false && !doc.text))),
     /** The user chose Edit. A draft and an empty file open the editor by themselves. */
     choseEdit: wantsEdit === true,
-    setEditing,
+    startEditing: () => {
+      setAsMarkdown(false)
+      setEditing(true)
+    },
+    canVisual,
+    /** Markdown is edited as a document, until the user chooses its text. */
+    visual: canVisual && !asMarkdown,
+    setAsMarkdown,
     text,
+    saved,
     dirty,
     name: doc.path.split('/').at(-1)!,
     /** The file is no longer what the draft started from. */

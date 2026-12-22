@@ -13,18 +13,20 @@ export function openMarkdown(text: string): OpenedMarkdown {
   const gaps: string[] = []
   const content: JSONContent[] = []
   let end = 0
-  const add = (start: number, stop: number, node: JSONContent | null, label = 'Markdown') => {
+  const add = (start: number, stop: number, node: JSONContent | null, label = 'Markdown', shown?: string) => {
     const block = blocks.length
     const source = text.slice(start, stop)
     gaps.push(text.slice(end, start))
     blocks.push(source)
-    node ??= { type: 'sourceBlock', attrs: { label }, content: source ? [{ type: 'text', text: source }] : [] }
+    shown ??= source
+    node ??= { type: 'sourceBlock', attrs: { label }, content: shown ? [{ type: 'text', text: shown }] : [] }
     content.push({ ...node, attrs: { ...node.attrs, block } })
     end = stop
   }
 
-  const { frontmatter, body } = splitFrontmatter(text)
-  if (frontmatter) add(0, frontmatter.replace(/\n$/, '').length, null, 'Properties')
+  const { frontmatter, yaml, body } = splitFrontmatter(text)
+  // As in the preview, without the lines around them.
+  if (yaml !== undefined) add(0, frontmatter.replace(/\n$/, '').length, null, 'Properties', yaml)
   for (const node of treeOf(body).children) {
     let start = frontmatter.length + node.position!.start.offset!
     const stop = frontmatter.length + node.position!.end.offset!
@@ -93,7 +95,13 @@ export function saveMarkdown(doc: EditorNode, { blocks, gaps }: OpenedMarkdown, 
 const texts = new WeakMap<EditorNode, string>()
 function written(node: EditorNode, original?: { node: EditorNode; text: string }): string {
   let text = texts.get(node)
-  if (node.type.name === 'sourceBlock') return codeText(node)
+  if (node.type.name === 'sourceBlock') {
+    const code = codeText(node)
+    if (node.attrs.label !== 'Properties') return code
+    // An empty line at their start would make them text.
+    const yaml = code.replace(/^\s*\n/, '')
+    return yaml.trim() && `---\n${yaml}\n---`
+  }
   if (text === undefined) texts.set(node, (text = writeBlock(node.toJSON(), original)))
   return text
 }

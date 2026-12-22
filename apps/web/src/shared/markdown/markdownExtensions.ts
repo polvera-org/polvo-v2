@@ -4,6 +4,7 @@ import {
   Node,
   mergeAttributes,
   nodePasteRule,
+  type Editor,
   type JSONContent,
   type MarkdownParseHelpers,
   type MarkdownRendererHelpers,
@@ -98,7 +99,18 @@ const listAttributes = () => ({
 /** What we change in the parts of the starter kit. */
 const changes: Record<string, object> = {
   paragraph: { renderMarkdown: renderParagraph },
-  heading: { renderMarkdown: renderHeading },
+  heading: {
+    renderMarkdown: renderHeading,
+    // Before the rules that join it to the block above.
+    priority: 200,
+    addKeyboardShortcuts(this: { parent?: () => object; editor: Editor }) {
+      const toText = () => {
+        const { empty, $from } = this.editor.state.selection
+        return empty && !$from.parentOffset && $from.parent.type.name === 'heading' && this.editor.commands.setParagraph()
+      }
+      return { ...this.parent?.(), Backspace: toText }
+    },
+  },
   codeBlock: { content: 'inline*', renderMarkdown: renderCode },
   // Code can be bold or a link too.
   code: { excludes: '' },
@@ -135,7 +147,7 @@ const Starter = StarterKit.extend({
 /** A cell holds one line of text, because Markdown cannot hold more. */
 const cell = {
   content: 'paragraph',
-  addKeyboardShortcuts(this: { editor: import('@tiptap/core').Editor }) {
+  addKeyboardShortcuts(this: { editor: Editor }) {
     const inCell = () => this.editor.isActive('table')
     return { Enter: inCell, 'Shift-Enter': inCell, 'Mod-Enter': inCell }
   },
@@ -163,8 +175,8 @@ const NoteLink = Node.create({
   }),
   parseHTML: () => [{ tag: 'span[data-note-link]' }],
   renderHTML: ({ node, HTMLAttributes }) => {
-    const { name, words } = readNoteLink(node.attrs.inner)
-    return ['span', mergeAttributes(HTMLAttributes, { class: 'note-link' }), name ? words : `[[${node.attrs.inner}]]`]
+    const { name, href, words } = readNoteLink(node.attrs.inner)
+    return ['span', mergeAttributes(HTMLAttributes, { class: 'note-link', 'data-href': href }), name ? words : `[[${node.attrs.inner}]]`]
   },
   renderText: ({ node }) => `[[${node.attrs.inner}]]`,
   markdownTokenizer: {
@@ -286,11 +298,27 @@ const BlockNumber = Extension.create({
   ],
 })
 
+/** `[ ] ` starts a to-do list, also after the `- ` that has just started a list of dots. */
+function taskRules(this: { parent?: () => InputRule[] }) {
+  return [
+    ...(this.parent?.() ?? []),
+    new InputRule({
+      find: /^\[([ x])\]\s$/,
+      handler: ({ state, range, match, chain }) => {
+        const { $from } = state.selection
+        const list = $from.depth > 2 && $from.node(-2)
+        if (!list || list.type.name !== 'bulletList' || list.childCount > 1) return null
+        chain().deleteRange(range).toggleTaskList().updateAttributes('taskItem', { checked: match[1] === 'x' }).run()
+      },
+    }),
+  ]
+}
+
 export const markdownExtensions = [
   Document,
   Starter.configure({ document: false, underline: false, link: { openOnClick: false } }),
   TaskList.extend({ addAttributes: listAttributes, renderMarkdown: renderList }),
-  TaskItem.extend({ renderMarkdown: renderTaskItem }).configure({ nested: true }),
+  TaskItem.extend({ renderMarkdown: renderTaskItem, addInputRules: taskRules }).configure({ nested: true }),
   Table.extend({ renderMarkdown: renderTable }),
   TableRow,
   TableHeader.extend(cell),

@@ -1,4 +1,4 @@
-import { CodeIcon, EyeIcon, PencilSimpleIcon } from '@phosphor-icons/react'
+import { CodeIcon, EyeIcon, MarkdownLogoIcon, PencilSimpleIcon, TextAaIcon, type Icon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
 
 export function FileViewTools({
@@ -7,9 +7,12 @@ export function FileViewTools({
   dirty,
   canSave,
   editing,
+  canVisual,
+  visual,
+  setAsMarkdown,
   mode,
   setMode,
-  setEditing,
+  startEditing,
   cancelEdit,
   saveFile,
 }: {
@@ -18,9 +21,12 @@ export function FileViewTools({
   dirty: boolean
   canSave: boolean
   editing: boolean
+  canVisual: boolean
+  visual: boolean
+  setAsMarkdown: (v: boolean) => void
   mode: 'preview' | 'raw'
   setMode: (m: 'preview' | 'raw') => void
-  setEditing: (v: boolean) => void
+  startEditing: () => void
   cancelEdit: () => void
   saveFile: () => void
 }) {
@@ -35,23 +41,12 @@ export function FileViewTools({
         <>
           {canPreview && (
             <div className="pv-content-mode" role="group" aria-label="File view">
-              <Button
-                title="Preview"
-                aria-label="Preview"
-                aria-pressed={mode === 'preview'}
-                onClick={() => setMode('preview')}
-              >
-                <EyeIcon size={14} />
-                <span>Preview</span>
-              </Button>
-              <Button title="Raw" aria-label="Raw" aria-pressed={mode === 'raw'} onClick={() => setMode('raw')}>
-                <CodeIcon size={14} />
-                <span>Raw</span>
-              </Button>
+              <Mode name="Preview" Icon={EyeIcon} on={mode === 'preview'} choose={() => setMode('preview')} />
+              <Mode name="Raw" Icon={CodeIcon} on={mode === 'raw'} choose={() => setMode('raw')} />
             </div>
           )}
           {canEdit && (
-            <Button className="pv-content-edit" title="Edit" aria-label="Edit" onClick={() => setEditing(true)}>
+            <Button className="pv-content-edit" title="Edit" aria-label="Edit" onClick={startEditing}>
               <PencilSimpleIcon size={14} />
               <span>Edit</span>
             </Button>
@@ -59,6 +54,12 @@ export function FileViewTools({
         </>
       ) : (
         <>
+          {canVisual && (
+            <div className="pv-content-mode" role="group" aria-label="Editor">
+              <Mode name="Visual" Icon={TextAaIcon} on={visual} choose={() => setAsMarkdown(false)} />
+              <Mode name="Markdown" Icon={MarkdownLogoIcon} on={!visual} choose={() => setAsMarkdown(true)} />
+            </div>
+          )}
           <Button className="pv-content-cancel" onClick={cancelEdit}>
             Cancel
           </Button>
@@ -68,5 +69,14 @@ export function FileViewTools({
         </>
       )}
     </>
+  )
+}
+
+function Mode({ name, Icon, on, choose }: { name: string; Icon: Icon; on: boolean; choose: () => void }) {
+  return (
+    <Button title={name} aria-label={name} aria-pressed={on} onClick={choose}>
+      <Icon size={14} />
+      <span>{name}</span>
+    </Button>
   )
 }

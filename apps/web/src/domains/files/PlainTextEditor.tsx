@@ -31,7 +31,7 @@ export function PlainTextEditor({
       aria-label={label}
       spellCheck={false}
       value={asShown(text)}
-      onChange={(event) => change(asSaved(event.target.value, saved || text))}
+      onChange={(event) => change(asSaved(event.target.value, saved))}
     />
   )
 }
