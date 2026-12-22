@@ -1,5 +1,5 @@
 import { FileXIcon } from '@phosphor-icons/react'
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { getWikiLinks, useSpaceData } from '../../api'
 import { Code } from '../../shared/Code'
 import { fileLanguage } from '../../shared/codeText'
@@ -14,9 +14,7 @@ import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { PlainTextEditor } from './PlainTextEditor'
 import { hasPreview } from './fileKind'
-
-type VisualEditor = typeof import('../../shared/markdown/VisualEditor').VisualEditor
-let loadedEditor: VisualEditor | undefined
+import { useVisualEditor } from './useVisualEditor'
 
 const changes = ['files.changed']
 
@@ -46,24 +44,7 @@ export function FileView({
     () => (isNote ? { path: doc.path, list: links && [...links.outgoing, ...links.unresolved] } : undefined),
     [isNote, doc.path, links],
   )
-  // Not with `lazy`: React shows such a component later than it makes it, and tiptap has dropped its editor by then.
-  const [VisualEditor, setVisualEditor] = useState(() => loadedEditor)
-  const needsEditor = view.editing && view.visual && !VisualEditor
-  useEffect(() => {
-    if (!needsEditor) return
-    let current = true
-    import('../../shared/markdown/VisualEditor').then(
-      (module) => {
-        loadedEditor = module.VisualEditor
-        if (current) setVisualEditor(() => module.VisualEditor)
-      },
-      // Without it, the file can still be edited as text.
-      () => current && view.setAsMarkdown(true),
-    )
-    return () => {
-      current = false
-    }
-  }, [needsEditor])
+  const VisualEditor = useVisualEditor(view.editing && view.visual, () => view.setAsMarkdown(true))
   const linkTarget = (href: string) => linkedFile(href, noteLinks ?? { path: doc.path, list: null }, docs)
   const openLink = (href: string) => {
     if (/^(?:https?:|mailto:)/i.test(href)) return void window.open(href, '_blank', 'noopener')

@@ -18,10 +18,11 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
   const saved = doc.text || text
   const canVisual = hasVisualEditor(doc.path) && saved.length <= largeTextLimit
 
-  /** Saves over `revision`. The server refuses if the file is at another one. */
-  const saveOver = async (revision: string) => {
-    if (!dirty) return
-    const result = await save(doc.path, text, revision)
+  /** Saves the draft over `revision`, or over what it started from. The server refuses if the file is at another one. */
+  const saveOver = async (revision?: string) => {
+    const current = readDraft(space, doc.path)
+    if (!current) return
+    const result = await save(doc.path, current.text, revision ?? current.revision)
     setSaveError(result.ok || result.conflict ? null : (result.error ?? 'Save failed'))
     if (!result.ok) return
     const latest = readDraft(space, doc.path)
@@ -29,7 +30,7 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
     setDraft(
       space,
       doc.path,
-      latest && latest.text !== text ? { text: latest.text, revision: result.revision } : null,
+      latest && latest.text !== current.text ? { text: latest.text, revision: result.revision } : null,
     )
     setEditing(false)
     setComparing(false)
@@ -59,7 +60,7 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
     comparing,
     setComparing,
     saveError,
-    saveFile: () => saveOver(draft?.revision ?? ''),
+    saveFile: () => saveOver(),
     saveMine: () => saveOver(doc.revision ?? ''),
     discard: () => {
       setDraft(space, doc.path, null)
