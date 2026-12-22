@@ -59,11 +59,11 @@ export function WorkspacePage({
           leftEdge={leftEdge}
           rightEdge={
             // An open drawer lies over the bar, so the button stays and the tabs do not jump.
-            (!right || drawer === 'right') && (
+            <div className="pw-edge" inert={right && drawer !== 'right'}>
               <RailButton title="Show files" label={!compact && 'Files'} click={() => setRight(true)}>
                 <FolderIcon />
               </RailButton>
-            )
+            </div>
           }
           renderItem={(item, key, previewPlan, threadCreated) => (
             <Content
@@ -79,16 +79,15 @@ export function WorkspacePage({
           )}
         />
       </div>
-      {right && (
-        <FilesSidebar
-          docs={docs}
-          error={filesError}
-          focus={focus}
-          open={open}
-          close={() => setRight(false)}
-          create={() => openDialog('New file')}
-        />
-      )}
+      <FilesSidebar
+        docs={docs}
+        error={filesError}
+        focus={focus}
+        open={open}
+        close={() => setRight(false)}
+        create={() => openDialog('New file')}
+        inert={!right}
+      />
     </div>
   )
 }

@@ -186,10 +186,42 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.pw-group svg {
+  transition: transform var(--pop-time) var(--ease);
+}
 .pw-group[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
-.pw-bar > .tool {
+/* The button that brings a hidden sidebar back. It grows and shrinks, so the tabs beside it never jump. */
+.pw-edge {
+  display: grid;
+  grid-template-columns: 1fr;
+  flex: none;
+  overflow: clip;
+  transition:
+    grid-template-columns var(--slide-time) var(--ease),
+    opacity var(--slide-time) var(--ease),
+    visibility 0s;
+}
+.pw-edge[inert] {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-columns var(--slide-time) var(--ease),
+    opacity var(--slide-time) var(--ease),
+    visibility 0s var(--slide-time);
+}
+.pw-edge > .tool {
+  min-width: 0;
+}
+/* With a name beside the icon, the icon stays in view while the button shrinks. */
+@media (min-width: 761px) {
+  .pw-edge > .tool {
+    justify-content: start;
+  }
+}
+.pw-bar > .pw-edge > .tool {
   margin-inline: 7px;
 }
 .pw-add,
@@ -210,16 +242,43 @@
   position: relative;
   min-height: 0;
   overflow: hidden;
+  isolation: isolate;
+}
+/* Panes glide when another one opens or closes. A divider that is dragged moves them directly. */
+.pw-pane,
+.pw-divider {
+  transition:
+    left var(--slide-time) var(--ease),
+    top var(--slide-time) var(--ease),
+    width var(--slide-time) var(--ease),
+    height var(--slide-time) var(--ease);
+}
+.pw-stage[data-resizing] > * {
+  transition: none;
 }
 .pw-pane {
+  /* The line between two panes. It is on the pane, so it moves with its edge. */
+  box-shadow: 0 0 0 1px var(--line);
   position: absolute;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--surface);
 }
+/* Empty while a tab has one pane. It opens with the split, so the chat under it does not jump. */
+.pw-head {
+  --handle-h: 30px;
+  flex: none;
+  height: 0;
+  overflow: clip;
+  background: var(--bg);
+  transition: height var(--slide-time) var(--ease);
+}
+.pw-head:not(:empty) {
+  height: var(--handle-h);
+}
 .pw-handle {
-  flex: 0 0 30px;
+  height: var(--handle-h);
   gap: 5px;
   font-size: 0.75rem;
   font-weight: 500;
@@ -306,7 +365,6 @@
 .pw-divider::after {
   content: '';
   position: absolute;
-  background: var(--line);
 }
 .pw-divider[aria-orientation='vertical']::after {
   inset: 0 3px;
@@ -340,6 +398,8 @@
   border: 2px solid var(--sky);
   border-radius: 9px;
   background: color-mix(in srgb, var(--sky) 11%, transparent);
+  animation: fade-in var(--pop-time);
+  transition: inset var(--pop-time) var(--ease);
 }
 .pw-pane[data-drop='left']::after {
   right: 50%;
@@ -494,7 +554,7 @@
   .pw-tab[data-multipane='true'] [role='tab'] {
     gap: 5px;
   }
-  .pw-bar > .tool,
+  .pw-bar > .pw-edge > .tool,
   .pw-add,
   .pw-tools button {
     width: 44px;
@@ -516,8 +576,10 @@
   .pw-bar button > .pw-glyph {
     width: 26px;
   }
+  .pw-head {
+    --handle-h: 40px;
+  }
   .pw-handle {
-    flex-basis: 40px;
     font-size: 0.8125rem;
     padding: 0 0 0 14px;
   }

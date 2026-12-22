@@ -12,7 +12,10 @@
   --solid: var(--polvo-solid);
   --on-solid: var(--polvo-on-solid);
   --hover: var(--polvo-hover-overlay);
+  /* How everything moves: one curve and two speeds. */
   --ease: var(--polvo-ease-enter);
+  --slide-time: 0.32s; /* What moves across the page: sidebars, panes, dialogs, pages. */
+  --pop-time: 0.2s; /* What appears in place: menus, folded things, a new tab. */
   /* Glass: a tint of the page with what is behind it blurred. */
   --glass: color-mix(in srgb, var(--surface) 80%, transparent);
   --glass-blur: saturate(1.6) blur(16px);
@@ -73,7 +76,8 @@ b {
   --bar-h: 44px;
   --dock-w: 46px;
   height: 100dvh;
-  overflow: hidden;
+  /* Not `hidden`: focus in a sidebar that is still sliding in would scroll the whole app to it. */
+  overflow: clip;
 }
 .app-body,
 .stage,
@@ -86,6 +90,9 @@ b {
   flex-direction: column;
 }
 .dock {
+  /* Over the sidebar that slides out from behind it, and its tooltips over the tabs. */
+  position: relative;
+  z-index: 4;
   align-items: center;
   width: var(--dock-w);
   flex: none;
@@ -362,7 +369,16 @@ dialog header {
   inset: 0;
   background: rgb(10 12 11 / 0.4);
   z-index: 5;
-  animation: fade-in 0.3s;
+  transition:
+    opacity var(--slide-time) var(--ease),
+    visibility 0s;
+}
+.drawer-backdrop[inert] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--slide-time) var(--ease),
+    visibility 0s var(--slide-time);
 }
 @media (max-width: 760px) {
   .nav {
@@ -372,7 +388,16 @@ dialog header {
     display: flex;
     border-right: 1px solid var(--line);
     box-shadow: var(--shadow);
-    animation: from-left 0.36s var(--ease) backwards;
+    transition:
+      transform var(--slide-time) var(--ease),
+      visibility 0s;
+  }
+  .nav[inert] {
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform var(--slide-time) var(--ease),
+      visibility 0s var(--slide-time);
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
@@ -441,6 +466,7 @@ dialog header {
   width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   overflow-wrap: anywhere;
+  animation: enter var(--pop-time) var(--ease);
 }
 @media (max-width: 760px) {
   /* Above the round button of a list. */
@@ -467,23 +493,12 @@ dialog header {
     opacity: 0;
   }
 }
-@keyframes from-left {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes from-right {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-}
 /* A page rises as it opens. Fill mode stays off: a kept transform would hold its fixed bars. */
 .overview,
 .settings .prefs,
 .side-page-main > section > :not(.bar),
 .pw-empty > * {
-  animation: enter 0.45s var(--ease) backwards;
+  animation: enter var(--slide-time) var(--ease) backwards;
 }
 .pw-empty > :nth-child(2) {
   animation-delay: 60ms;
@@ -492,6 +507,10 @@ dialog header {
   animation-delay: 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --slide-time: 0.01ms;
+    --pop-time: 0.01ms;
+  }
   *,
   ::before,
   ::after,
@@ -499,6 +518,6 @@ dialog header {
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }

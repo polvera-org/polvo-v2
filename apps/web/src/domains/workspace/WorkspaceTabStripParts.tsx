@@ -4,6 +4,7 @@ import { focused, leaves, remove, select, tabDrag, type Tab } from './tree'
 import { GroupGlyph } from './WorkspaceGroupGlyph'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
 import { Button } from '../../ui/Button'
+import { fadeIn } from '../../ui/enter'
 
 export function WorkspaceTabGroupHeader({
   ctx,
@@ -77,6 +78,7 @@ export function WorkspaceTabRow({
   } = ctx
   return (
     <div
+      ref={ctx.freshTabs.includes(t.id) ? fadeIn : undefined}
       className="pw-tab"
       data-multipane={grouped}
       data-active={selected}

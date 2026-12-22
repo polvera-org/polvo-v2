@@ -26,6 +26,12 @@ export const leaf = (item: Item, fresh = false): Leaf => {
 }
 export const tabFor = (root: Leaf): Tab => ({ id: uid(), root, focus: root.id, group: '', title: '' })
 export const leaves = (n: Tree): Leaf[] => ('item' in n ? [n] : [...leaves(n.a), ...leaves(n.b)])
+export type Seen = { place: string | undefined; ids: string[]; fresh: string[] }
+/** The ids that appeared while the same place stayed open, oldest first: only these move in. */
+export const freshIds = (before: Seen | null, place: string | undefined, ids: string[]): string[] =>
+  before && before.place === place
+    ? [...before.fresh.filter((id) => ids.includes(id)), ...ids.filter((id) => !before.ids.includes(id))]
+    : []
 /** A tab's panes as a phone shows them: in reading order, `size` on a screen. */
 export const screens = (t: Tab, size: number): Leaf[][] =>
   leaves(t.root).flatMap((_, i, all) => (i % size ? [] : [all.slice(i, i + size)]))

@@ -177,13 +177,13 @@ dialog {
   box-shadow: var(--shadow);
 }
 dialog[open] {
-  animation: open-dialog 0.36s var(--ease) backwards;
+  animation: open-dialog var(--slide-time) var(--ease) backwards;
 }
 dialog::backdrop {
   background: rgb(10 12 11 / 0.5);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  animation: fade-in 0.3s;
+  animation: fade-in var(--slide-time);
 }
 @keyframes open-dialog {
   from {
@@ -203,7 +203,14 @@ dialog::backdrop {
   backdrop-filter: var(--glass-blur);
   color: var(--text);
   box-shadow: var(--shadow);
-  animation: open-menu 0.24s var(--ease) backwards;
+  animation: open-menu var(--pop-time) var(--ease) backwards;
+}
+/* How far a sidebar is shut, from 0 to 1. Moving this and not the margin itself keeps a closed
+   sidebar out of sight when its width changes with the window. */
+@property --shut {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
 }
 .sidebar {
   position: relative;
@@ -213,6 +220,27 @@ dialog::backdrop {
   width: var(--sidebar);
   min-width: 0;
   min-height: 0;
+  transition:
+    --shut var(--slide-time) var(--ease),
+    visibility 0s;
+}
+/* Closed: beyond the edge it belongs to, at its full width, so its text never wraps on the way. */
+.sidebar[inert] {
+  --shut: 1;
+  visibility: hidden;
+  transition:
+    --shut var(--slide-time) var(--ease),
+    visibility 0s var(--slide-time);
+}
+@media (min-width: 761px) {
+  .sidebar.left {
+    margin-left: calc(var(--shut) * -1 * var(--sidebar));
+  }
+}
+@media (min-width: 1021px) {
+  .sidebar.right {
+    margin-right: calc(var(--shut) * -1 * var(--sidebar));
+  }
 }
 .sidebar.left {
   border-right: 1px solid var(--line);

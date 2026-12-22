@@ -50,10 +50,12 @@ export function pushWorkspacePaneLeaf({
   const activate = () => {
     if (!selected) set(select(state, { ...t, focus: n.id }))
   }
+  // A new pane lies under the ones before it: the pane that makes room uncovers it.
+  const age = ctx.freshPanes.indexOf(n.id)
   stage.push(
     <div
       key={n.id}
-      style={style}
+      style={{ ...style, zIndex: -1 - age }}
       className="pw-pane"
       data-active={selected}
       data-drop={hint?.id === n.id ? hint.edge : undefined}
@@ -62,7 +64,7 @@ export function pushWorkspacePaneLeaf({
       onDragOver={(e) => paneDragOver(e, t, n, draggingTab, over)}
       onDrop={(e) => dropPane(e, t, n)}
     >
-      {'a' in t.root && <PaneHandle ctx={ctx} t={t} n={n} />}
+      <div className="pw-head">{'a' in t.root && <PaneHandle ctx={ctx} t={t} n={n} />}</div>
       {n.item.kind === 'pick' ? (
         <EmptyWorkspace
           agents={agents}

@@ -48,7 +48,13 @@ test('the pictures an agent looks at show in the chat, open large, and stay afte
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(gallery.getByRole('button', { name: 'Open shot-2.png' })).toBeFocused()
 
+    // Pictures that failed to load while the network was away come back with it.
+    await page.route('**/tool-images/**', (route) => route.abort())
     await page.reload()
+    await expect(page.locator('.pv-tool', { hasText: 'read 5 files' })).toBeVisible()
+    await expect(pictures).toHaveCount(0)
+    await page.unroute('**/tool-images/**')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect(pictures).toHaveCount(5)
     await expect(pictures.first()).toHaveJSProperty('naturalWidth', 48)
 

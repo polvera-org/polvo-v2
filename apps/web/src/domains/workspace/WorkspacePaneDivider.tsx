@@ -52,7 +52,9 @@ export function pushWorkspacePaneDivider({
       onPointerDown={(e) => {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
+        e.currentTarget.parentElement!.dataset.resizing = ''
       }}
+      onLostPointerCapture={(e) => delete e.currentTarget.parentElement!.dataset.resizing}
       onPointerMove={(e) => {
         if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
         const r = e.currentTarget.parentElement!.getBoundingClientRect()
