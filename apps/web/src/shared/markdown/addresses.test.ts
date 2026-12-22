@@ -10,6 +10,13 @@ const schema = getSchema(markdownExtensions)
 const words = (text: string, ...marks: string[]): JSONContent => ({ type: 'text', text, marks: marks.map((type) => ({ type })) })
 const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content })
 const cell = (type: string, text: string) => ({ type, content: [paragraph(words(text))] })
+const table = (address: string) => ({
+  type: 'table',
+  content: [
+    { type: 'tableRow', content: [cell('tableHeader', 'a'), cell('tableHeader', 'b')] },
+    { type: 'tableRow', content: [cell('tableCell', address), cell('tableCell', 'x')] },
+  ],
+})
 
 /** What is saved when an editor holds this block, which came from no file. */
 function save(block: JSONContent) {
@@ -93,15 +100,31 @@ describe('An address in the words', () => {
       text: `- ${text}`,
       links: [text],
     })
-    const table = (address: string) => ({
-      type: 'table',
-      content: [
-        { type: 'tableRow', content: [cell('tableHeader', 'a'), cell('tableHeader', 'b')] },
-        { type: 'tableRow', content: [cell('tableCell', address), cell('tableCell', 'x')] },
-      ],
-    })
     expect(again(table(text)).text).toContain(`| ${text} |`)
     expect(again(table('https://a.b/c|d_e_f')).links).toEqual(['https://a.b/c|d_e_f'])
+  })
+
+  it.each([
+    ['https://a.b/c\\|def', 'https://a.b/c|def'],
+    ['www.a.b/x\\|y', 'http://www.a.b/x|y'],
+    ['a\\|https://a.b/c_d_e\\|b x', 'https://a.b/c_d_e|b'],
+    ['<https://a.b/c\\|def>', 'https://a.b/c|def'],
+    ['[words](https://a.b/c\\|def)', 'https://a.b/c|def'],
+    ['**https://a.b/c\\|d** and me@a.b\\|c', 'https://a.b/c|d'],
+  ])('in a cell can have a `|`, and stays as it is when another cell is edited: %s', (address, link) => {
+    const text = `| a | b |\n| --- | --- |\n| ${address} | z |\n`
+    const file = openMarkdown(text)
+    const doc = schema.nodeFromJSON(file.content)
+    expect(doc.firstChild!.type.name).toBe('table')
+    expect(linksOf(treeOf(text))[0]).toBe(link)
+    expect(saveMarkdown(doc, file, doc)).toBe(text)
+    const edited = schema.nodeFromJSON(JSON.parse(JSON.stringify(file.content).replace('"text":"z"', '"text":"new"')))
+    const saved = saveMarkdown(edited, file, doc)
+    expect(saved).toBe(text.replace('| z |', '| new |'))
+    const next = openMarkdown(saved)
+    const opened = schema.nodeFromJSON(next.content)
+    expect(opened.eq(edited)).toBe(true)
+    expect(saveMarkdown(opened, next, opened)).toBe(saved)
   })
 
   it('keeps its words and its end when letters or signs follow that Markdown would take in', () => {
@@ -122,10 +145,12 @@ describe('An address in the words', () => {
     const pick = <T>(from: T[]) => from[(seed = (seed * 48271) % 2147483647) % from.length]
     const starts = ['https://a.b/', 'http://a-b.co/x', 'www.a.b/', 'https://a.b?q=', 'a_b@c.de', 'mailto:a_b@c.de', 'http://localhost', 'http://localhost:3000/', 'https://münchen.de/', 'https://my_host.co/', 'www.my_host.co/']
     const parts = ['a', 'b1', '_', '__', '*', '~', '~~', '(', ')', '[', ']', '&', '&amp;', '&copy', ';', '.', ',', '!', '|', '\\', '`', '=', '%20', '#', '/', "'", '"', ':', '$', '<', '>']
-    const around = ['', ' ', '(', ')', ' _x_ ', '__init__ ', ' **', '. ', '"', '!', '\\', 'z', '4', 'é', '看', '😀', '[', '~', '~~', 'www.', ':']
+    const around = ['', ' ', '(', ')', ' _x_ ', '__init__ ', ' **', '. ', '"', '!', '\\', 'z', '4', 'é', '看', '😀', '[', '~', '~~', 'www.', ':', '|']
     for (let i = 0; i < 200; i++) {
       const address = pick(starts) + Array.from({ length: seed % 7 }, () => pick(parts)).join('')
-      again(paragraph(words(`x ${pick(around)}${address}${pick([...around.map((sign) => `${sign}y`), ''])}`)))
+      const text = `x ${pick(around)}${address}${pick([...around.map((sign) => `${sign}y`), ''])}`
+      again(paragraph(words(text)))
+      again(table(text))
     }
   })
 })
