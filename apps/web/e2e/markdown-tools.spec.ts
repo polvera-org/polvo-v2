@@ -78,6 +78,38 @@ test.describe('Paste', () => {
     )
   })
 
+  for (const words of [
+    'The __init__ and __main__ methods',
+    'keep _private and _id_ here',
+    '2 * 3 * 4 and *args, **kwargs, *x*',
+    '~~a~~ and `b` and ==c==',
+    'Set package.name or System.in to v1.2.io and more',
+  ])
+    test(`of rich text leaves the signs in its words: ${words}`, async () => {
+      await openToEdit(page, 'Start\n\nEnd\n')
+      await caretAfter(page, 'Start')
+      await page.keyboard.press('Enter')
+      await paste(page, { 'text/html': `<p>${words} </p><p>${words}</p>`, 'text/plain': `${words}\n\n${words}` })
+      const same = async () => {
+        await expect(editor(page).locator('p').nth(1)).toHaveText(words)
+        await expect(editor(page).locator('p').nth(2)).toHaveText(words)
+        await expect(editor(page).locator('strong, em, s, code, a')).toHaveCount(0)
+      }
+      await same()
+      await save(page)
+      await button(page, 'Edit').click()
+      await same()
+    })
+
+  test('of rich text makes a link of the name of a note', async () => {
+    await openToEdit(page, 'See \n')
+    await caretAfter(page, 'See')
+    await page.keyboard.type(' ')
+    await paste(page, { 'text/html': '<p>the <b>big</b> [[Note]] here</p>', 'text/plain': 'the big [[Note]] here' })
+    await expect(editor(page).locator('.note-link')).toHaveText('Note')
+    expect(await save(page)).toBe('See the **big** [[Note]] here\n')
+  })
+
   test('with Shift is plain text, unchanged', async () => {
     await openToEdit(page, 'Text\n')
     await caretAfter(page, 'Text')
@@ -97,7 +129,9 @@ test.describe('Paste', () => {
     await paste(page, { 'text/plain': 'https://example.com/a' })
     await select(page, 'the rest')
     await paste(page, { 'text/plain': 'javascript:alert(1)' })
-    expect(await save(page)).toBe('See [the docs](https://example.com/a) and javascript:alert(1).\n')
+    await select(page, 'See')
+    await paste(page, { 'text/plain': 'package.name' })
+    expect(await save(page)).toBe('package.name [the docs](https://example.com/a) and javascript:alert(1).\n')
   })
 
   test('of all of a note with properties brings them as text', async () => {
@@ -213,6 +247,11 @@ test.describe('The toolbar', () => {
     await expect(toolbar(page).getByRole('button', { name: 'Kind of text: Heading 2' })).toBeVisible()
     await select(page, 'Last')
     await toolbar(page).getByRole('button', { name: /^Kind of text/ }).click()
+    await expect(toolbar(page).getByRole('button', { name: /^Kind of text/ })).toHaveAttribute('data-open', 'true')
+    await page.keyboard.press('ArrowUp')
+    await expect(toolbar(page).getByRole('button', { name: 'Code block' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(toolbar(page).getByRole('button', { name: 'Text', exact: true })).toBeFocused()
     await toolbar(page).getByRole('button', { name: 'To-do list' }).click()
     expect(await save(page)).toBe('## Title\n\n*  odd   item\n\n- [ ] Last\n')
   })
@@ -440,6 +479,11 @@ test.describe('On a phone', () => {
     await comment.fill('Half a comment')
     await phone.getByRole('textbox', { name: 'Description' }).tap()
     await expect(toolbar(phone)).toBeVisible()
+    await expect(comment).toBeHidden()
+    await tool(phone, 'Link').tap()
+    await expect(address(phone)).toBeFocused()
+    await expect(comment).toBeHidden()
+    await phone.keyboard.press('Escape')
     await expect(comment).toBeHidden()
     await phone.getByRole('textbox', { name: 'Description' }).evaluate((el) => (el as HTMLElement).blur())
     await expect(comment).toHaveValue('Half a comment')

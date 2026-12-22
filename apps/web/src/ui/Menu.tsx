@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from './Button'
 
 export type MenuItem = {
@@ -15,6 +15,21 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
   const menu = useRef<HTMLDivElement>(null)
   const byKey = useRef(false)
   const [open, setOpen] = useState(false)
+  // After a click with the mouse the focus can still be elsewhere, such as in a text.
+  useEffect(() => {
+    if (!open) return
+    const move = (event: KeyboardEvent) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+      if (!step) return
+      event.preventDefault()
+      event.stopPropagation()
+      const items = [...menu.current!.querySelectorAll<HTMLElement>('button:enabled')]
+      const at = Math.max(items.indexOf(document.activeElement as HTMLElement), step < 0 ? 0 : -1)
+      items.at((at + step) % items.length)?.focus()
+    }
+    document.addEventListener('keydown', move, true)
+    return () => document.removeEventListener('keydown', move, true)
+  }, [open])
   return (
     <>
       <Button
@@ -50,14 +65,6 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
           setOpen(event.newState === 'open')
           if (event.newState !== 'open' || !byKey.current) return
           event.currentTarget.querySelector<HTMLElement>('button:enabled')?.focus()
-        }}
-        onKeyDown={(event) => {
-          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
-          if (!step) return
-          event.preventDefault()
-          const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button:enabled')]
-          const at = items.indexOf(document.activeElement as HTMLElement)
-          items.at((at + step) % items.length)?.focus()
         }}
       >
         {items.map(({ name, icon, run, disabled, pressed }) => (
