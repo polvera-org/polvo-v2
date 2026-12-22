@@ -96,6 +96,33 @@ test.describe.serial('Managing agents', () => {
     await expect(editor).toHaveText('You are Ayan. First. Second. Third.')
   })
 
+  test('a change that is undone while it is being saved is still to be saved', async () => {
+    const role = page.getByLabel('Role', { exact: true })
+    let answer = () => {}
+    const undone = new Promise<void>((done) => (answer = done))
+    await page.route('**/agents/*', async (route) => {
+      if (route.request().method() === 'PATCH') await undone
+      await route.continue()
+    })
+    await role.fill('Pilot')
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await role.fill('Engineer')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    answer()
+    await saved
+    await page.unroute('**/agents/*')
+    await page.waitForTimeout(500)
+    await expect(role).toHaveValue('Engineer')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await page.reload()
+    await manage(page)
+    await row(page, 'Ayan Prime').click()
+    await expect(role).toHaveValue('Engineer')
+  })
+
   test('moving an agent off an account that is gone saves, and says so', async () => {
     const headers = { Origin: polvo.url }
     const added = await page.request.post(`${polvo.url}/api/v1/credentials/providers`, {
