@@ -339,6 +339,29 @@ test('comments typed in two tabs are both kept', async ({ page, context }) => {
   await expect(comment(page)).toHaveValue('On Beta')
 })
 
+test('a new task that is still being saved shows when the owner comes back', async ({ page }) => {
+  write('a/a.md', task('Alpha', 1000))
+  await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/v1/spaces/**', async (route) => {
+    if (route.request().method() !== 'GET') await held
+    await route.continue()
+  })
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  await add.fill('Buy milk')
+  await add.press('Enter')
+  await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+  await expect(add).toBeHidden()
+  await openTasks(page)
+  const saving = page.getByRole('status').filter({ hasText: 'Saving…' })
+  await expect(saving).toBeVisible()
+  answer()
+  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk'])
+  await expect(saving).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('old done tasks wait behind a button', async ({ page }) => {
   for (let i = 0; i < 12; i++) write(`d${i}/d${i}.md`, task(`Old ${i}`, null, 'done'))
   await expect(titles(page, 'Done')).toHaveCount(10)

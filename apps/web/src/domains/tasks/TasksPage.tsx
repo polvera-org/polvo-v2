@@ -173,7 +173,8 @@ export function TasksPage({
                 autoComplete="off"
                 enterKeyHint="done"
               />
-              {saving && <Saving />}
+              {/* A new task can still be on its way from before the page was left. */}
+              {(saving || newTasks.some(({ key }) => sending.has(key))) && <Saving />}
             </form>
             {notAdded.length > 0 && (
               <NotAdded
