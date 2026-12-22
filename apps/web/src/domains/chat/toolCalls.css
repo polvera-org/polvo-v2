@@ -12,7 +12,7 @@
   width: calc(100% + 12px);
   border-radius: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   text-align: left;
 }
 .pv-tool:hover {
@@ -31,13 +31,13 @@
 }
 .pv-tool-failed {
   color: var(--polvo-danger);
-  font-size: 12px;
+  font-size: 0.75rem;
   flex: none;
 }
 .pv-tool-meta {
   margin-left: auto;
   flex: none;
-  font: 12px var(--polvo-font-mono);
+  font: 0.75rem var(--polvo-font-mono);
 }
 .pv-tool-steps:not(:last-child)::after {
   content: ' · ';
@@ -66,7 +66,7 @@
 }
 .pv-tool-details pre {
   margin: 0;
-  font: 12px/1.5 var(--polvo-font-mono);
+  font: 0.75rem/1.5 var(--polvo-font-mono);
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

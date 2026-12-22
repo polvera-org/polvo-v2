@@ -44,7 +44,7 @@ test.describe('Polvo as an installed app', () => {
       )
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.goto(polvo.url)
-    await expect.poll(barColour).toBe('#191b1a')
+    await expect.poll(barColour).toBe('#1a1d1c')
     await page.evaluate(() => localStorage.setItem('pv2.theme', JSON.stringify('light')))
     await page.reload()
     await expect.poll(barColour).toBe('#ffffff')

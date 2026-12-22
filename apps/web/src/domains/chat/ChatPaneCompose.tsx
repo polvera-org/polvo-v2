@@ -78,7 +78,12 @@ export function ChatPaneCompose({
         </div>
       )}
       {queued}
-      <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
+      <form
+        className="pv-content-compose"
+        // On a phone an empty one is a single row until it is tapped.
+        data-filled={hasMessage || undefined}
+        onSubmit={(e) => void onSubmit(e)}
+      >
         {files.length > 0 && (
           <FileChips
             files={files.map((file) => ({ name: file.name, src: pictures.get(file) }))}
@@ -103,7 +108,14 @@ export function ChatPaneCompose({
           placeholder={`Message ${agentName}…`}
           aria-label={`Message ${agentName}`}
         />
-        <div className="pv-content-compose-tools">
+        <div
+          className="pv-content-compose-tools"
+          // A press on a button keeps the keyboard open, so the buttons do not move from under the finger.
+          onMouseDown={(event) => {
+            if (document.activeElement === input.current && (event.target as Element).closest('button'))
+              event.preventDefault()
+          }}
+        >
           <Input
             hidden
             multiple
@@ -133,7 +145,7 @@ export function ChatPaneCompose({
               onClick={() => void cancel(activeRunId)}
             >
               <StopIcon size={14} weight="fill" />
-              {isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}
+              <span>{isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}</span>
             </Button>
           )}
           {(!activeRunId || hasMessage) && (

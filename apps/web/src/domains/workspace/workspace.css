@@ -24,6 +24,8 @@
   user-select: none;
 }
 .pw-strip {
+  gap: 4px;
+  padding-inline: 7px;
   height: 100%;
   min-width: 0;
   overflow-x: auto;
@@ -42,16 +44,17 @@
   justify-content: center;
   flex: none;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: 999px;
   transition:
-    color 0.12s,
-    background-color 0.12s;
+    color 0.15s,
+    background-color 0.15s,
+    transform 0.2s var(--ease);
 }
 .pw-bar button:hover,
 .pw-handle button:hover,
 .pw-menu button:is(:hover, :focus-visible) {
   color: var(--text);
-  background: var(--soft);
+  background: var(--hover);
 }
 .pw-bar button:focus-visible,
 .pw-handle button:focus-visible,
@@ -64,18 +67,23 @@
 }
 .pw-tab {
   position: relative;
-  height: 100%;
+  height: 30px;
   flex: none;
-  border-right: 1px solid var(--line);
-  padding-right: 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding-right: 5px;
   color: var(--muted);
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    border-color 0.15s;
 }
 .pw-tab:hover {
   color: var(--text);
-  background: color-mix(in srgb, var(--surface) 65%, transparent);
+  background: var(--hover);
 }
 .pw-tab[data-group='true'] {
-  box-shadow: inset 0 -2px var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .pw-menu button:has(.pw-search-link) {
   border-top: 1px solid var(--line);
@@ -85,19 +93,22 @@
 .pw-tab[data-active='true'] {
   background: var(--surface);
   color: var(--text);
-  box-shadow: inset 0 2px var(--sky);
+  border-color: var(--line);
+  box-shadow: var(--shadow-small);
+}
+.pw-tab[data-active='true'][data-group='true'] {
+  border-color: var(--accent);
 }
 .pw-tab [role='tab'],
 .pw-tab [role='tab']:hover {
   height: 100%;
   background: transparent;
   color: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: -0.015em;
   gap: 8px;
-  padding: 0 12px 0 15px;
-  border-radius: 0;
+  padding: 0 6px 0 11px;
   white-space: nowrap;
 }
 .pw-tab [role='tab'] > span:not(.agent-avatar),
@@ -121,8 +132,8 @@
 .pw-tab small {
   background: var(--tint);
   color: var(--accent);
-  border-radius: 5px;
-  padding: 1px 5px;
+  border-radius: 999px;
+  padding: 1px 6px;
 }
 .pw-tab img,
 .pw-menu img {
@@ -139,10 +150,9 @@
 .pw-bar .pw-group {
   color: var(--accent);
   background: var(--tint);
-  margin: 0 6px;
-  padding: 5px 8px;
+  padding: 5px 10px;
   gap: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -158,7 +168,7 @@
   width: 29px;
 }
 .pw-add {
-  margin: 0 6px;
+  margin-right: 6px;
 }
 .pw-tools {
   flex: none;
@@ -181,7 +191,7 @@
 .pw-handle {
   flex: 0 0 30px;
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   padding: 0 7px;
   color: var(--muted);
@@ -218,9 +228,9 @@
   height: 32px;
   margin: 4px 0;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 999px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .pw-screen > span {
   overflow: hidden;
@@ -245,10 +255,10 @@
   place-items: center;
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: 50%;
   color: var(--on-solid);
   background: var(--solid);
-  box-shadow: 0 6px 18px #101b2433;
+  box-shadow: var(--shadow);
 }
 .pw-divider {
   position: absolute;
@@ -277,11 +287,19 @@
 .pw-divider:is(:hover, :active)::after {
   background: var(--sky);
 }
-.pw-tab[data-drop='left'] {
-  box-shadow: inset 3px 0 var(--sky);
+/* Where a dragged tab lands: a mark in the gap beside this one. */
+.pw-tab[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset-block: 3px;
+  left: -5px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--sky);
 }
-.pw-tab[data-drop='right'] {
-  box-shadow: inset -3px 0 var(--sky);
+.pw-tab[data-drop='right']::before {
+  left: auto;
+  right: -5px;
 }
 .pw-pane[data-drop]::after {
   content: '';
@@ -312,22 +330,17 @@
   max-height: min(410px, calc(100vh - 12px));
   overflow: auto;
   padding: 5px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow:
-    0 10px 32px #101b2417,
-    0 2px 6px #101b240d;
 }
 .pw-menu button {
   justify-content: flex-start;
   text-align: left;
   width: 100%;
   color: var(--text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   min-height: 33px;
   padding: 6px 10px;
   gap: 9px;
+  border-radius: 9px;
   overflow-wrap: anywhere;
 }
 .pw-menu button:focus-visible {
@@ -350,9 +363,9 @@
 }
 .pw-empty h2 {
   margin-top: auto;
-  font-size: 22px;
-  font-weight: 630;
-  letter-spacing: -0.7px;
+  font-size: 1.75rem;
+  font-weight: 760;
+  letter-spacing: -0.028em;
 }
 .pw-team {
   display: flex;
@@ -368,37 +381,48 @@
   gap: 4px;
   width: 138px;
   padding: 12px 6px;
-  border-radius: 18px;
+  border-radius: 20px;
   overflow-wrap: anywhere;
+  transition:
+    background-color 0.2s,
+    transform 0.3s var(--ease);
+}
+@media (hover: hover) {
+  .pw-person:hover {
+    transform: translateY(-3px);
+  }
+}
+.pw-person:active {
+  transform: scale(0.97);
 }
 .pw-person strong {
-  font-size: 15px;
+  font-size: 0.9375rem;
   margin-top: 5px;
   letter-spacing: -0.3px;
   max-width: 100%;
 }
 .pw-person small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   max-width: 100%;
 }
 .pw-lead {
   width: 190px;
 }
 .pw-lead strong {
-  font-size: 20px;
+  font-size: 1.25rem;
   letter-spacing: -0.6px;
 }
 .pw-browse {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 520;
   color: var(--accent);
   margin-bottom: auto;
-  padding: 11px 15px;
-  border-radius: 10px;
+  padding: 11px 17px;
+  border-radius: 999px;
 }
 .pw-empty button:hover {
   background: var(--hover);
@@ -413,7 +437,7 @@
     padding: 8px 2px;
   }
   .pw-person small {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
@@ -435,23 +459,24 @@
   }
   .pw-tab .pw-close {
     width: 36px;
+    height: 36px;
   }
   .pw-tab[data-multipane='true'] [role='tab'] {
     gap: 5px;
   }
   .pw-bar > .tool,
   .pw-add,
-  .pw-tools button,
-  .pw-close {
+  .pw-tools button {
     width: 44px;
     height: 44px;
     margin: 0;
   }
   .pw-tab {
+    height: 38px;
     padding-right: 0;
   }
   .pw-tab [role='tab'] {
-    font-size: 14px;
+    font-size: 0.875rem;
     padding-inline: 10px 4px;
   }
   .pw-bar button > svg,
@@ -464,7 +489,7 @@
   }
   .pw-handle {
     flex-basis: 40px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     padding: 0 0 0 14px;
   }
   .pw-handle > button {

@@ -1,5 +1,5 @@
 .pv-content .pv-content-chat-markdown {
-  font-size: 13px;
+  font-size: 0.875rem;
   line-height: 1.52;
   overflow-wrap: anywhere;
 }
@@ -19,14 +19,14 @@
   max-width: var(--pv-measure);
 }
 .pv-content .pv-content-chat-markdown h1 {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 .pv-content .pv-content-chat-markdown h2 {
-  font-size: 16px;
+  font-size: 1rem;
 }
 .pv-content .pv-content-chat-markdown h3,
 .pv-content .pv-content-chat-markdown h4 {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .pv-content .pv-content-chat-markdown a {
   color: var(--accent);
@@ -57,7 +57,7 @@
   display: flex;
   align-items: flex-start;
   background: var(--soft);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 .pv-content .pv-code-block pre {
   flex: 1;
@@ -92,7 +92,7 @@
   width: max-content;
   min-width: min(100%, 28rem);
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 .pv-content .pv-content-chat-markdown th,

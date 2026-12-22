@@ -9,7 +9,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 550;
   white-space: nowrap;
 }
@@ -32,7 +32,7 @@
   border-radius: 8px;
   background: color-mix(in srgb, #dc2626 8%, var(--surface));
   color: var(--text);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
   margin-bottom: 6px;
 }
@@ -67,7 +67,7 @@
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   width: fit-content;
   max-width: 100%;
   flex-wrap: wrap;
@@ -100,18 +100,18 @@
   border: 1px solid var(--line);
   background: var(--soft);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   text-transform: lowercase;
 }
 .pv-stop {
   height: 29px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 0 12px;
+  border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -131,12 +131,12 @@
 /* Messages written while the agent works, waiting just above the composer. */
 .pv-content .pv-queue {
   margin: 0 6px 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .pv-content .pv-queue-caption {
   padding: 0 4px 3px;
-  font-size: 10px;
+  font-size: 0.6875rem;
 }
 .pv-content .pv-queue-caption > span {
   padding-inline: 3px;
@@ -178,7 +178,7 @@
 }
 .pv-content .pv-queue-files {
   flex: none;
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .pv-content .pv-queue li button {
   display: grid;
@@ -199,14 +199,14 @@
   margin-top: 8px;
   max-width: var(--pv-measure);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--surface);
 }
 .pv-delegation-head {
   display: grid;
   gap: 6px;
   padding: 9px 12px 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .pv-delegation-step {
@@ -214,7 +214,7 @@
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .pv-delegation-step + .pv-delegation-step {
   border-top: 1px solid var(--line);
@@ -245,7 +245,7 @@
   align-items: center;
   gap: 5px;
   flex: none;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .pv-delegation-step[data-state='Failed'] .pv-delegation-state {
@@ -254,7 +254,7 @@
 .pv-delegation-open {
   flex: none;
   padding: 4px 9px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 @container (max-width: 430px) {
   .pv-delegation-step {
@@ -266,7 +266,7 @@
   .pv-delegation-state {
     margin-left: 34px;
   }
-  .pv-delegation-open {
+  .pv-delegation-step .pv-delegation-open {
     margin-left: auto;
   }
 }
@@ -301,11 +301,38 @@
   gap: 6px;
   margin-top: 10px;
   padding-left: 37px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 @container (max-width: 320px) {
   .pv-teammates-working {
     padding-left: 0;
   }
+}
+
+/* Takes no height, so the button floats over the end of the chat. */
+.pv-to-newest {
+  position: relative;
+  z-index: 2;
+  height: 0;
+}
+.pv-to-newest button {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-small);
+  animation: enter 0.3s var(--ease) backwards;
+}
+.pv-to-newest button:hover {
+  background: var(--soft);
 }

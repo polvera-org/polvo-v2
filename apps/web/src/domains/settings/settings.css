@@ -22,9 +22,10 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 11px 12px;
-  border-radius: 8px;
-  font-size: 13px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  transition: background-color 0.15s;
+  font-size: 0.8125rem;
   font-weight: 530;
 }
 .settings nav button {
@@ -41,18 +42,19 @@
   margin: auto;
 }
 .prefs h1 {
-  font-size: 26px;
-  letter-spacing: -0.8px;
+  font-size: 1.625rem;
+  font-weight: 760;
+  letter-spacing: -0.028em;
   margin-bottom: 6px;
 }
 .prefs p {
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--muted);
 }
 .prefs h3 {
   margin: 30px 0 9px;
-  font-size: 16px;
+  font-size: 1rem;
 }
 .prefs form {
   display: flex;
@@ -109,7 +111,7 @@
   }
   .settings nav button {
     margin: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     padding: 8px;
     width: auto;
   }
@@ -136,12 +138,12 @@
 }
 .prefs,
 .pref-sheet {
-  font-size: 13px;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 .prefs small,
 .pref-sheet small {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   line-height: 1.45;
   font-weight: 430;
@@ -164,7 +166,7 @@
   margin-bottom: 16px;
 }
 .pref-sheet h2 {
-  font-size: 18px;
+  font-size: 1.125rem;
   letter-spacing: -0.4px;
 }
 .pref-sheet form {
@@ -222,7 +224,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--accent);
   background: var(--tint);
   padding: 3px 7px;
@@ -230,7 +232,7 @@
   font-weight: 620;
 }
 .main-badge svg {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .agent-picks .chosen .main-badge {
   background: var(--surface);
@@ -267,7 +269,7 @@
   padding: 11px 13px;
   border-radius: 9px;
   background: color-mix(in srgb, #f3ba20 12%, var(--surface));
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   margin-bottom: 6px;
 }
@@ -288,7 +290,7 @@
   gap: 13px;
   padding: 12px 6px;
   text-align: left;
-  font-size: 13px;
+  font-size: 0.8125rem;
   min-width: 0;
 }
 button.pref-row:hover {
@@ -320,7 +322,7 @@ button.pref-row:hover {
   display: flex;
   align-items: center;
   padding-left: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 .pref-faces .agent-avatar {
@@ -334,7 +336,7 @@ button.pref-row:hover {
   margin-bottom: 4px;
 }
 .connection-ok {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
@@ -348,7 +350,7 @@ button.pref-row:hover {
   background: #22b56b;
 }
 .connection-off {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
@@ -373,9 +375,17 @@ button.pref-row:hover {
   min-height: 128px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--bg);
   text-align: left;
+  transition:
+    background-color 0.2s,
+    transform 0.3s var(--ease);
+}
+@media (hover: hover) {
+  .provider-card:hover {
+    transform: translateY(-2px);
+  }
 }
 .provider-card:hover {
   background: var(--soft);
@@ -384,7 +394,7 @@ button.pref-row:hover {
   border-color: color-mix(in srgb, #22b56b 35%, var(--line));
 }
 .provider-card strong {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .provider-logo {
   display: block;
@@ -574,7 +584,7 @@ button.pref-row:hover {
   background: none;
   border: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   padding: 6px;
 }
 .pref-tools .quiet:hover,
@@ -591,7 +601,7 @@ button.pref-row:hover {
   padding: 14px;
   line-height: 1.6;
   font:
-    13px/1.6 ui-monospace,
+    0.8125rem/1.6 ui-monospace,
     monospace;
   color: var(--text);
 }
@@ -601,7 +611,7 @@ button.pref-row:hover {
   min-height: 126px;
   max-height: 320px;
   overflow: auto;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.6;
 }
 .pref-editor.expanded > :last-child,
@@ -675,14 +685,14 @@ button.pref-row:hover {
     padding-inline: 2px;
   }
   .pref-row .quiet {
-    font-size: 12px;
+    font-size: 0.75rem;
     padding: 8px;
   }
   .agent-save {
     gap: 6px;
   }
   .agent-save small {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .agent-save button {
     padding: 9px;
@@ -712,6 +722,6 @@ button.pref-row:hover {
     padding: 8px;
   }
   .pref-heading h3 {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 }

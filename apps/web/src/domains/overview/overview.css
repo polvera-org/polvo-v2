@@ -6,7 +6,6 @@
   background: var(--bg);
   padding: 34px clamp(24px, 4vw, 56px) 40px;
   color: var(--text);
-  font-family: Inter, sans-serif;
 }
 .overview-heading {
   display: flex;
@@ -16,25 +15,25 @@
   max-width: 1180px;
 }
 .overview-eyebrow {
-  font-size: 10px;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--muted);
   margin-bottom: 7px;
 }
 .overview-heading h1 {
-  font-size: 26px;
-  letter-spacing: -0.04em;
-  font-weight: 650;
+  font-size: 1.625rem;
+  letter-spacing: -0.028em;
+  font-weight: 760;
   line-height: 1.2;
 }
 .overview-heading p {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   margin-top: 6px;
 }
 .overview-period {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   text-align: right;
 }
@@ -55,7 +54,8 @@
 .overview-panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
+  box-shadow: var(--shadow-small);
 }
 .overview-card {
   padding: 17px 19px 14px;
@@ -66,7 +66,7 @@
   justify-content: space-between;
   align-items: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 550;
 }
 .overview-icon {
@@ -80,14 +80,14 @@
 }
 .overview-card > strong {
   display: block;
-  font-size: 27px;
+  font-size: 1.6875rem;
   letter-spacing: -0.045em;
   line-height: 1.2;
   margin: 8px 0 11px;
   font-weight: 650;
 }
 .overview-card > strong small {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: 0;
   color: var(--muted);
   font-weight: 500;
@@ -95,7 +95,7 @@
 .overview-breakdown {
   display: flex;
   gap: 17px;
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 .overview-breakdown b {
@@ -104,14 +104,14 @@
   margin-left: 4px;
 }
 .overview-card-note {
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
   margin-top: 10px;
 }
 .overview-spend {
   display: grid;
   gap: 5px;
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 .overview-spend span {
@@ -140,7 +140,7 @@
   align-items: center;
   gap: 6px;
   color: var(--accent);
-  font-size: 10px;
+  font-size: 0.6875rem;
 }
 .overview-live i {
   width: 6px;
@@ -177,17 +177,17 @@
   margin-bottom: 14px;
 }
 .overview-panel-heading h2 {
-  font-size: 13px;
+  font-size: 0.8125rem;
   letter-spacing: -0.015em;
   font-weight: 650;
 }
 .overview-panel-heading p {
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
   margin-top: 4px;
 }
 .overview-count {
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--accent);
   background: var(--tint);
   padding: 5px 8px;
@@ -213,16 +213,16 @@
   min-width: 0;
 }
 .overview-agent-info b {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
 }
 .overview-agent-info small {
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 .overview-agent-model {
   margin-left: auto;
-  font-size: 9px;
+  font-size: 0.6875rem;
   color: var(--muted);
   background: var(--soft);
   padding: 5px 7px;
@@ -243,11 +243,11 @@
   flex-direction: column;
   gap: 7px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .overview-empty b {
   color: var(--text);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .overview-empty-mark {
   display: grid;
@@ -267,7 +267,7 @@
   padding-bottom: 13px;
 }
 .overview-preview-label {
-  font-size: 8px;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--accent);
@@ -282,7 +282,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 10px;
+  font-size: 0.6875rem;
 }
 .quota-title > span {
   font-weight: 600;
@@ -293,7 +293,7 @@
 .quota-title small,
 .quota-numbers span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 0.6875rem;
 }
 .quota-provider-dot {
   width: 7px;
@@ -315,11 +315,11 @@
   background: var(--accent);
 }
 .quota-numbers b {
-  font-size: 10px;
+  font-size: 0.6875rem;
   font-weight: 650;
 }
 .quota-numbers em {
-  font-size: 8px;
+  font-size: 0.6875rem;
   color: var(--muted);
   font-style: normal;
   font-weight: 450;
@@ -331,14 +331,14 @@
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 0.6875rem;
 }
 .overview-footnote {
   display: flex;
   justify-content: space-between;
   padding: 0 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 0.6875rem;
 }
 .overview-footnote b {
   color: var(--text);
@@ -368,7 +368,7 @@
     align-items: flex-start;
   }
   .overview-period {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .overview-metrics {
     grid-template-columns: 1fr;
@@ -377,7 +377,7 @@
     min-height: 0;
   }
   .overview-card > strong {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   .overview-lower {
     grid-template-columns: minmax(0, 1fr);

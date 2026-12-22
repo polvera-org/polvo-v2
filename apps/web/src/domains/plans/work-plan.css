@@ -10,7 +10,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .plan-heading strong {
-  font-size: 18px;
+  font-size: 1.125rem;
   letter-spacing: -0.03em;
   color: var(--accent);
 }
@@ -19,7 +19,7 @@
   max-width: 465px;
   margin-top: 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   padding: 12px;
   overflow-wrap: anywhere;
 }
@@ -27,16 +27,16 @@
 .plan-attachment button {
   background: var(--tint);
   color: var(--accent);
-  border-radius: 8px;
+  border-radius: 11px;
   padding: 7px;
 }
 .plan-caption {
   display: grid;
   gap: 4px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .plan-caption small {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--muted);
 }
 .plan-attachment button {
@@ -45,7 +45,7 @@
   justify-content: center;
   gap: 5px;
   padding: 9px 11px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .plan-attachment button:hover {
@@ -73,7 +73,7 @@
     min-height: 38px;
   }
   .pv-content .plan-heading h1 {
-    font-size: 22px;
+    font-size: 1.375rem;
   }
 }
 .flow-scroll {
@@ -122,7 +122,7 @@
   position: absolute;
   left: 6px;
   top: 3px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 28px;
   font-weight: 680;
   letter-spacing: 0.055em;
@@ -146,7 +146,7 @@ button.flow-phase:hover {
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .flow-summary:hover {
   color: var(--accent);
@@ -163,7 +163,7 @@ button.flow-phase:hover {
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 570;
   line-height: 1.2;
 }
@@ -212,11 +212,11 @@ button.flow-phase:hover {
   border: none;
 }
 .flow-detail {
-  font-size: 13px;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 .flow-detail header {
-  font-size: 16px;
+  font-size: 1rem;
 }
 .flow-detail p {
   line-height: 1.55;
@@ -236,7 +236,7 @@ button.flow-phase:hover {
 }
 .flow-deps {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .flow-detail button:not(.tool) {
   padding: 7px 9px;
@@ -261,12 +261,12 @@ button.flow-phase:hover {
   border-radius: 10px;
   background: var(--tint);
   color: var(--accent);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .plan-updated span,
 .plan-revisions {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .plan-revisions {
   margin: 4px 0 0;
@@ -275,7 +275,7 @@ button.flow-phase:hover {
 .flow-error {
   padding: 15px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
   background: var(--soft);
   border-radius: 9px;
@@ -285,13 +285,13 @@ button.flow-phase:hover {
     padding-inline: 0;
   }
   .flow-node {
-    font-size: 11px;
+    font-size: 0.6875rem;
     gap: 4px;
     padding: 0 5px;
     width: min(158px, 100% - 8px);
   }
   .flow-phase {
-    font-size: 10px;
+    font-size: 0.6875rem;
     left: 0;
   }
 }
