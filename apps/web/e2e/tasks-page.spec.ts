@@ -205,6 +205,7 @@ test('a file with an unknown status is marked, and a task is deleted with its co
   await page.getByRole('dialog').getByRole('button', { name: 'Delete task' }).click()
   await expect(open(page)).toBeHidden()
   await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+  await expect(row(page, 'Alpha')).toBeFocused()
   expect(readdirSync(folder)).toEqual(['a'])
 
   await row(page, 'Alpha').click()
@@ -254,6 +255,35 @@ test('files of an agent are linked from the folder of the task, and deleted with
   expect(readdirSync(folder)).toEqual(['b'])
 })
 
+test('a comment that is sent slowly leaves newer text alone', async ({ page }) => {
+  write('a/a.md', task('Alpha', 1000))
+  write('b/b.md', task('Beta', 2000))
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/comments', async (route) => {
+    await held
+    await route.continue()
+  })
+  await row(page, 'Alpha').click()
+  await comment(page).fill('One\nTwo')
+  await comment(page).press('ControlOrMeta+Enter')
+  await row(page, 'Beta').click()
+  await row(page, 'Alpha').click()
+  await comment(page).fill('Newer')
+  answer()
+  const said = open(page).getByRole('region', { name: 'Comments' }).getByRole('article')
+  await expect(said).toHaveCount(1)
+  await expect(said.locator('p')).toHaveText('One\nTwo', { useInnerText: true })
+  await expect(comment(page)).toHaveValue('Newer')
+  // Another page is open when the answer comes.
+  await comment(page).press('ControlOrMeta+Enter')
+  await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+  await expect.poll(() => read('a/comments.jsonl')).toContain('Newer')
+  await openTasks(page)
+  await expect(said).toHaveCount(2)
+  await expect(comment(page)).toHaveValue('')
+})
+
 test('old done tasks wait behind a button', async ({ page }) => {
   for (let i = 0; i < 12; i++) write(`d${i}/d${i}.md`, task(`Old ${i}`, null, 'done'))
   await expect(titles(page, 'Done')).toHaveCount(10)
@@ -293,5 +323,53 @@ test.describe('on a phone', () => {
     // On the list a swipe still opens the menu.
     await swipe(330)
     await expect(page.locator('.nav')).not.toHaveAttribute('inert')
+  })
+
+  test('nothing that was typed is lost without a connection', async ({ page }) => {
+    write('a/a.md', task('Alpha', 1000, 'todo', 'Text'))
+    await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+    const offline = () => page.route('**/api/v1/spaces/**', (route) => route.abort())
+    const online = () => page.unroute('**/api/v1/spaces/**')
+    const add = page.getByRole('textbox', { name: 'Add a task' })
+    const alert = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('alert')
+
+    await offline()
+    for (const title of ['Buy milk', 'Call Ana']) {
+      await add.fill(title)
+      await add.press('Enter')
+    }
+    await expect(alert.getByRole('listitem')).toHaveText(['Buy milk', 'Call Ana'])
+    await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+    await shots(page, 'tasks-not-added')
+    await online()
+    await page.reload()
+    await openTasks(page)
+    await alert.getByRole('button', { name: 'Try again' }).tap()
+    await expect.poll(() => existsSync(file('call-ana/call-ana.md')) && existsSync(file('buy-milk/buy-milk.md'))).toBe(true)
+    await expect(alert).toBeHidden()
+    await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk', 'Call Ana'])
+
+    await row(page, 'Alpha').tap()
+    const title = open(page).getByRole('textbox', { name: 'Title' })
+    await expect(description(page)).toContainText('Text')
+    await offline()
+    await title.fill('Better name')
+    await title.press('Enter')
+    await expect(open(page).getByRole('alert')).toContainText('Not saved.')
+    await expect(title).toHaveValue('Better name')
+    await shots(page, 'tasks-not-saved')
+    await open(page).getByRole('button', { name: /^Status of/ }).tap()
+    await page.getByRole('button', { name: 'Doing', exact: true }).tap()
+    await expect(open(page).getByRole('alert')).toContainText('Not saved.')
+    await expect(open(page).getByRole('button', { name: /^Status of/ })).toHaveText('To do')
+    await page.getByRole('button', { name: 'Back to tasks' }).tap()
+    await expect(alert).toContainText('Not saved.')
+    await expect(row(page, 'Alpha')).toBeFocused()
+
+    await online()
+    await row(page, 'Alpha').tap()
+    await expect.poll(() => read('a/a.md')).toBe(task('Better name', 1000, 'todo', 'Text'))
+    await expect(open(page).getByRole('alert')).toBeHidden()
+    await expect(title).toHaveValue('Better name')
   })
 })

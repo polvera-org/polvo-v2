@@ -8,12 +8,18 @@ import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 const changes = ['files.changed']
 /** Folders with these names are left out of the files of a space. */
 const hiddenNames = ['dist', 'target']
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
+const messageOf = (err: unknown) => {
+  if (err instanceof PolvoApiError && err.mapped.code === 'network_error') return 'Polvo cannot be reached.'
+  return err instanceof Error ? err.message : String(err)
+}
 export const taskFolder = (id: string) => `tasks/${id}/`
 export const taskPath = (id: string) => `${taskFolder(id)}${id}.md`
 export const commentsPath = (id: string) => `${taskFolder(id)}comments.jsonl`
 
-/** The tasks of a space, and the ways to change them. A change shows at once, and is then saved. */
+/**
+ * The tasks of a space, and the ways to change them. A change shows at once, and is then saved. If that fails,
+ * the list goes back to what is saved.
+ */
 export function useTasks(
   spaceId: string,
   docs: Doc[],
@@ -23,6 +29,10 @@ export function useTasks(
   const [error, setError] = useState<string | null>(null)
   // Changes that are not saved yet. A list loaded meanwhile would undo them on screen.
   const unsaved = useRef(0)
+  const [saving, setSaving] = useState(false)
+  // The last list that is saved, and whether the one on screen has a change that failed.
+  const saved = useRef<TaskSummary[]>([])
+  const failed = useRef(false)
   const changed = useRef(0)
   const load = useCallback(async (id: string) => {
     const before = changed.current
@@ -32,6 +42,8 @@ export function useTasks(
     })
     setLoadError(null)
     if (unsaved.current || changed.current !== before) throw new Error('The list is out of date')
+    saved.current = next
+    failed.current = false
     return next
   }, [])
   const [tasks, setTasks] = useSpaceData(spaceId, changes, load)
@@ -40,20 +52,33 @@ export function useTasks(
 
   // One change at a time, so the last one wins.
   const queue = useRef(Promise.resolve())
-  function change(next: TaskSummary[], work: () => Promise<void>): Promise<void> {
+  function change(next: TaskSummary[], work: () => Promise<void>): Promise<boolean> {
     unsaved.current++
     changed.current++
+    setSaving(true)
     setError(null)
     shown.current = next
     setTasks(next)
-    queue.current = queue.current
-      .then(work)
-      .catch((err) => setError(messageOf(err)))
-      .then(() => {
-        unsaved.current--
-        if (!unsaved.current) void load(spaceId).then(setTasks, () => {})
+    const done = queue.current.then(work).then(
+      () => {
+        if (!failed.current) saved.current = next
+        return true
+      },
+      (err) => {
+        failed.current = true
+        setError(messageOf(err))
+        return false
+      },
+    )
+    queue.current = done.then(() => {
+      unsaved.current--
+      if (unsaved.current) return
+      setSaving(false)
+      void load(spaceId).then(setTasks, () => {
+        if (failed.current && !unsaved.current) setTasks(saved.current)
       })
-    return queue.current
+    })
+    return done
   }
 
   /** Changes one part of the newest text of a task, and tries again if someone else was faster. */
@@ -87,8 +112,11 @@ export function useTasks(
     tasks,
     loadError,
     error,
+    /** Whether a change is on its way. */
+    saving,
     dismissError: () => setError(null),
-    add(title: string): string {
+    /** `saved` says whether the file is there. */
+    add(title: string): { id: string; saved: Promise<boolean> } {
       const taken = new Set(hiddenNames)
       for (const { id } of shown.current) taken.add(id.toLowerCase())
       for (const { path } of docs) {
@@ -98,7 +126,7 @@ export function useTasks(
       let id = taskId(title, taken)
       const order = lastOrder(shown.current, 'todo')
       const task: TaskSummary = { id, title, status: 'todo', order, updated_at: new Date().toISOString(), comments: 0 }
-      void change(placeTask(shown.current, task), async () => {
+      const saved = change(placeTask(shown.current, task), async () => {
         for (;;) {
           try {
             await createFile(taskPath(id), newTask(title, order))
@@ -110,7 +138,7 @@ export function useTasks(
           }
         }
       })
-      return id
+      return { id, saved }
     },
     /** Puts a task in a status, right under the last of the tasks `above` that is still there. */
     place(id: string, status: TaskStatus, above: string[]) {
@@ -141,15 +169,19 @@ export function useTasks(
       })
     },
     setStatus,
-    rename(id: string, title: string) {
+    /** Says whether the new title is saved. */
+    async rename(id: string, title: string): Promise<boolean> {
+      if (!shown.current.some((task) => task.id === id)) return false
       const next = shown.current.map((task) => (task.id === id ? { ...task, title } : task))
-      void change(next, () => edit(id, (text) => setTitle(text, title)))
+      return change(next, () => edit(id, (text) => setTitle(text, title)))
     },
     /** Resolves once the task is gone, and fails if it is not. */
     async remove(id: string) {
       await queue.current
       await deleteTask(spaceId, id)
-      setTasks(shown.current.filter((task) => task.id !== id))
+      shown.current = shown.current.filter((task) => task.id !== id)
+      saved.current = saved.current.filter((task) => task.id !== id)
+      setTasks(shown.current)
     },
   }
 }

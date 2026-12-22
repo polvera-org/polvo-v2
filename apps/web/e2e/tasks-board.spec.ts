@@ -113,6 +113,42 @@ test('what an agent changes during a drag shows after it', async ({ page }) => {
   await expect.poll(() => read('c')).toBe(text('Gamma', 'todo', 1500))
 })
 
+test('a drop that cannot be saved goes back, and says so', async ({ page }) => {
+  await seeded(page)
+  const before = files()
+  const alert = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('alert')
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/v1/spaces/**', async (route) => {
+    await held
+    await route.abort()
+  })
+  await carry(page, 'Beta', ...(await middle(page, 'Epsilon')))
+  await page.mouse.up()
+  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Beta', 'Epsilon'])
+  await expect(page.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
+  answer()
+  await expect(alert).toContainText('Not saved.')
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon'])
+  expect(files()).toEqual(before)
+
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  await add.fill('Buy milk')
+  await add.press('Enter')
+  await expect(alert.getByRole('listitem')).toHaveText(['Buy milk'])
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  await shots(page, 'tasks-board-not-added')
+  await page.unroute('**/api/v1/spaces/**')
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma', 'Buy milk'])
+  await expect(alert).toBeHidden()
+
+  await carry(page, 'Beta', ...(await middle(page, 'Epsilon')))
+  await page.mouse.up()
+  await expect.poll(() => read('b')).toBe(text('Beta', 'doing', 1500))
+})
+
 test('a long column scrolls at its edge', async ({ page }) => {
   for (let i = 0; i < 25; i++) write(`t${i}`, `Task ${i}`, 'todo', 1000 * (i + 1))
   await expect(cards(page, 'todo')).toHaveCount(25)

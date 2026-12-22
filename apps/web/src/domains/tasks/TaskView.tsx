@@ -24,8 +24,13 @@ export function TaskView({
   compact,
   agents,
   docs,
+  error,
+  saving,
   comment,
   setComment,
+  commentSaved,
+  typedTitle,
+  typeTitle,
   open,
   save,
   loadFile,
@@ -43,13 +48,20 @@ export function TaskView({
   compact: boolean
   agents: Agent[]
   docs: Doc[]
+  error: ReactNode
+  saving: ReactNode
   comment: string
   setComment: (text: string) => void
+  commentSaved: (text: string) => void
+  /** A title that is not saved yet. */
+  typedTitle: string | null
+  typeTitle: (title: string | null) => void
   open: Open
   save: SaveFile
   loadFile: (path: string) => Promise<void>
   setStatus: (status: TaskStatus) => void
-  rename: (title: string) => void
+  /** Keeps `typed`, which `title` was made of, if it cannot be saved. */
+  rename: (title: string, typed: string) => Promise<void>
   remove: () => Promise<void>
   close: () => void
 }) {
@@ -135,6 +147,7 @@ export function TaskView({
             <CaretDownIcon className="task-status-caret" />
           </TaskStatusMenu>
         )}
+        {saving}
       </DetailBar>
       {gone && !doc ? (
         <PageEmpty
@@ -150,7 +163,8 @@ export function TaskView({
         <div className="pv-content">
           <div className="pv-content-scroll">
             <div className="task-page">
-              <TaskTitle title={title} rename={task && rename} />
+              {error}
+              <TaskTitle title={title} typed={typedTitle} setTyped={typeTitle} rename={task && rename} />
               {doc && doc.loaded !== false && (
                 <TaskDescription doc={doc} save={save} agents={agents} docs={docs} open={open} />
               )}
@@ -164,6 +178,7 @@ export function TaskView({
               task={id}
               text={comment}
               setText={setComment}
+              saved={commentSaved}
               sent={async () => {
                 await loadFile(commentsPath(id))
                 requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }))
@@ -180,16 +195,31 @@ export function TaskView({
 }
 
 /** The title is plain text until it is clicked. Enter or a click elsewhere saves it, Escape does not. */
-function TaskTitle({ title, rename }: { title: string; rename?: (title: string) => void }) {
-  const [typed, setTyped] = useState<string | null>(null)
+function TaskTitle({
+  title,
+  typed,
+  setTyped,
+  rename,
+}: {
+  title: string
+  typed: string | null
+  setTyped: (typed: string | null) => void
+  rename?: (title: string, typed: string) => Promise<void>
+}) {
   const commit = () => {
-    const next = typed?.trim().replace(/\s+/g, ' ')
-    setTyped(null)
-    if (next && next !== title) rename?.(next)
+    if (typed === null || !rename) return
+    const next = typed.trim().replace(/\s+/g, ' ')
+    if (next && next !== title) void rename(next, typed)
+    else setTyped(null)
   }
   const leave = useRef(commit)
   leave.current = commit
-  useEffect(() => () => leave.current(), [])
+  // A title that was not saved the last time is tried again.
+  const ready = Boolean(rename)
+  useEffect(() => {
+    leave.current()
+    return () => leave.current()
+  }, [ready])
   return (
     <Textarea
       bare

@@ -207,6 +207,13 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
             "bad-order",
             "---\nstatus: todo\norder: soon\n---\n# Bad order\n",
         ),
+        ("letters", "---\norder: 12abc\n---\n# Letters\n"),
+        ("comma", "---\norder: 1,5\n---\n# Comma\n"),
+        ("hex", "---\norder: 0x10\n---\n# Hex\n"),
+        ("power", "---\norder: 1e999x\n---\n# Power\n"),
+        ("not-closed", "---\nstatus: doing\norder: 1\n# Not closed\n"),
+        ("spaces", "---\nstatus: doing\norder: 1\n--- \n# Spaces\n"),
+        ("blank", "---\n\nstatus: doing\n---\n# Blank\n"),
         ("no-title", "---\nstatus: todo\norder: 7\n---\nOnly text\n"),
         ("finished", "---\nstatus: done\norder: 0\n---\n# Finished\n"),
         ("Two Words", "---\nstatus: todo\norder: 8\n---\n# Two\n"),
@@ -249,7 +256,7 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         })
         .collect();
     assert_eq!(listed, page);
-    assert_eq!(listed.lines().count(), 17);
+    assert_eq!(listed.lines().count(), 24);
     assert!(listed.starts_with("doing\t1\t"), "{listed}");
 }
 

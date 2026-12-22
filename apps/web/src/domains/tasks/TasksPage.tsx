@@ -1,5 +1,6 @@
-import { KanbanIcon, ListBulletsIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { KanbanIcon, ListBulletsIcon, PlusIcon } from '@phosphor-icons/react'
 import { useContext, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { TaskStatus } from '../../api'
 import { TasksArt } from '../../app/emptyArt'
 import { PageEmpty, type PageFrame } from '../../app/SidePage'
@@ -10,11 +11,28 @@ import { Input } from '../../ui/Input'
 import { Segments } from '../../ui/Segments'
 import { setDraft } from '../files/drafts'
 import { TaskBoard } from './TaskBoard'
+import { NotAdded, NotSaved, Saving } from './TaskErrors'
 import { taskButton } from './TaskItem'
 import { TaskList } from './TaskList'
 import { TaskView } from './TaskView'
 import { taskPath, useTasks } from './useTasks'
 import './tasks.css'
+
+/** Text that was typed and is not saved yet, by task. */
+function useTyped(name: string) {
+  const [texts, setTexts] = useStored<Record<string, string>>(name, {})
+  const set = (id: string, text: string | null) =>
+    setTexts(({ [id]: _, ...others }) => (text === null ? others : { ...others, [id]: text }))
+  /** Brings back what was not saved, unless there is newer text. */
+  const restore = (id: string, text: string) => setTexts((texts) => ({ [id]: text, ...texts }))
+  /** Forgets what was saved, but not what was typed since. */
+  const saved = (id: string, text: string) =>
+    setTexts((texts) => {
+      const { [id]: now, ...others } = texts
+      return now === text ? others : texts
+    })
+  return { texts, set, saved, restore }
+}
 
 /** The tasks of a space as a board or a list, and the open task beside it. */
 export function TasksPage({
@@ -39,7 +57,7 @@ export function TasksPage({
   open: Open
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, loadError, error, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
+  const { tasks, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
     save,
     createFile,
   })
@@ -47,10 +65,9 @@ export function TasksPage({
   // The one that a phone shows of the board.
   const [column, setColumn] = useStored<TaskStatus>('tasks-column', 'todo')
   const view = chosen ?? (frame.compact ? 'list' : 'board')
-  // Comments that are not sent yet, by task.
-  const [comments, setComments] = useStored<Record<string, string>>('task-comments', {})
-  const setComment = (id: string, text: string) =>
-    setComments(({ [id]: _, ...others }) => (text ? { ...others, [id]: text } : others))
+  const comments = useTyped('task-comments')
+  const titles = useTyped('task-titles')
+  const [notAdded, setNotAdded] = useStored<string[]>('tasks-not-added', [])
   const field = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState('')
   const [added, setAdded] = useState<string | null>(null)
@@ -71,13 +88,28 @@ export function TasksPage({
     if (added) taskButton(added)?.parentElement!.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [added])
 
-  const close = () => {
-    const row = current && taskButton(current)
-    setCurrent(null)
-    // The list can be out of reach until the task is gone.
-    if (row) requestAnimationFrame(() => row.focus({ preventScroll: true }))
-  }
   const task = tasks?.find(({ id }) => id === current)
+  const forget = (id: string) => {
+    comments.set(id, null)
+    titles.set(id, null)
+  }
+  /** Closes the task, and gives the focus to a row of the list. */
+  const close = (next = current) => {
+    if (current && tasks && !task) forget(current)
+    // The list is out of reach until the task is gone.
+    flushSync(() => setCurrent(null))
+    if (next) taskButton(next)?.focus({ preventScroll: true })
+  }
+  const addTask = (title: string) => {
+    const { id, saved } = add(title)
+    setAdded(id)
+    setColumn('todo')
+    void saved.then((ok) => {
+      if (ok) return
+      dismissError()
+      setNotAdded((titles) => [...titles, title])
+    })
+  }
   const shared = {
     current,
     open: setCurrent,
@@ -108,9 +140,8 @@ export function TasksPage({
                 event.preventDefault()
                 const typed = title.trim().replace(/\s+/g, ' ')
                 if (!typed || !tasks) return
-                setAdded(add(typed))
+                addTask(typed)
                 setTitle('')
-                setColumn('todo')
               }}
             >
               <PlusIcon />
@@ -125,15 +156,22 @@ export function TasksPage({
                 autoComplete="off"
                 enterKeyHint="done"
               />
+              {saving && <Saving />}
             </form>
-            {(error || loadError) && (
+            {notAdded.length > 0 && (
+              <NotAdded
+                titles={notAdded}
+                retry={() => {
+                  setNotAdded([])
+                  notAdded.forEach(addTask)
+                }}
+                discard={() => setNotAdded([])}
+              />
+            )}
+            {error && !current && <NotSaved error={error} dismiss={dismissError} />}
+            {loadError && !error && (
               <div className="pv-error" role="alert">
-                <span>{error ?? `Could not load the tasks. ${loadError}`}</span>
-                {error && (
-                  <Button aria-label="Dismiss" onClick={dismissError}>
-                    <XIcon size={14} />
-                  </Button>
-                )}
+                Could not load the tasks. {loadError}
               </div>
             )}
             {tasks?.length === 0 ? (
@@ -175,20 +213,30 @@ export function TasksPage({
             compact={frame.compact}
             agents={agents}
             docs={docs}
-            comment={comments[current] ?? ''}
-            setComment={(text) => setComment(current, text)}
+            error={error && <NotSaved error={error} dismiss={dismissError} />}
+            saving={saving && <Saving />}
+            comment={comments.texts[current] ?? ''}
+            setComment={(text) => comments.set(current, text || null)}
+            commentSaved={(text) => comments.saved(current, text)}
+            typedTitle={titles.texts[current] ?? null}
+            typeTitle={(title) => titles.set(current, title)}
             open={open}
             save={save}
             loadFile={loadFile}
             setStatus={(status) => setStatus(current, status)}
-            rename={(title) => rename(current, title)}
+            rename={async (title, typed) => {
+              if (await rename(current, title)) titles.saved(current, typed)
+              else titles.restore(current, typed)
+            }}
             remove={async () => {
+              const at = tasks?.findIndex(({ id }) => id === current) ?? -1
+              const near = tasks?.[at + 1] ?? tasks?.[at - 1]
               await remove(current)
               setDraft(space, taskPath(current), null)
-              setComment(current, '')
-              setCurrent(null)
+              forget(current)
+              close(near?.id ?? null)
             }}
-            close={close}
+            close={() => close()}
           />
         )}
       </div>
