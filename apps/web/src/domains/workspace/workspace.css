@@ -214,7 +214,8 @@
 }
 .pw-edge > .tool {
   min-width: 0;
-  justify-content: start;
+  /* In the middle, but its start stays in view while it shrinks. */
+  justify-content: safe center;
 }
 .pw-bar > .pw-edge > .tool {
   margin-inline: 7px;
