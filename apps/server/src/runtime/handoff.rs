@@ -93,7 +93,8 @@ mod tests {
     use super::{
         HANDOFF_HEADER, OMITTED_MARKER, compact_tail, maybe_handoff_prompt, render_history,
     };
-    use crate::storage::Storage;
+    use crate::storage::{NewMessage, Storage};
+    use crate::types::MessageRole;
 
     #[test]
     fn compact_tail_keeps_the_end() {
@@ -267,13 +268,16 @@ mod tests {
             .unwrap();
         storage.mark_interrupted_on_startup().unwrap();
         storage
-            .enqueue_from_teammate(
+            .enqueue(
                 &space.id,
                 "plan",
                 &"r2".into(),
                 &thread_id,
-                None,
-                "resultado",
+                NewMessage {
+                    role: MessageRole::Teammate,
+                    from_thread_id: None,
+                    text: "resultado",
+                },
                 "h2",
             )
             .unwrap();

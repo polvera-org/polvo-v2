@@ -5,7 +5,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{Storage, insert_event_tx, now_rfc3339};
-use crate::storage::{CancelCommandResult, EnqueueSendResult, StorageError};
+use crate::storage::{CancelCommandResult, EnqueueSendResult, NewMessage, StorageError};
 use crate::types::{
     API_VERSION, AgentId, CancelAck, MessageRole, RequestId, RunId, SendAck, SpaceId, ThreadId,
 };
@@ -39,7 +39,11 @@ impl Storage {
         text: &str,
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
-        let message = (MessageRole::User, None, text);
+        let message = NewMessage {
+            role: MessageRole::User,
+            from_thread_id: None,
+            text,
+        };
         self.enqueue(
             space_id,
             caller_id,
@@ -50,38 +54,21 @@ impl Storage {
         )
     }
 
-    /// Queues a run for a message from another agent's chat, `from_thread_id`: a task it gives, or
-    /// the result of a step it was given.
-    pub fn enqueue_from_teammate(
+    /// Queues a run for a message.
+    pub fn enqueue(
         &self,
         space_id: &SpaceId,
         caller_id: &str,
         request_id: &RequestId,
         thread_id: &ThreadId,
-        from_thread_id: Option<&ThreadId>,
-        text: &str,
+        message: NewMessage<'_>,
         payload_hash: &str,
     ) -> std::result::Result<EnqueueSendResult, StorageError> {
-        let message = (MessageRole::Teammate, from_thread_id, text);
-        self.enqueue(
-            space_id,
-            caller_id,
-            request_id,
-            thread_id,
-            message,
-            payload_hash,
-        )
-    }
-
-    fn enqueue(
-        &self,
-        space_id: &SpaceId,
-        caller_id: &str,
-        request_id: &RequestId,
-        thread_id: &ThreadId,
-        (role, from_thread_id, text): (MessageRole, Option<&ThreadId>, &str),
-        payload_hash: &str,
-    ) -> std::result::Result<EnqueueSendResult, StorageError> {
+        let NewMessage {
+            role,
+            from_thread_id,
+            text,
+        } = message;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
 

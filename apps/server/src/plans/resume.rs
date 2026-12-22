@@ -3,9 +3,9 @@ use serde_json::json;
 use tracing::error;
 
 use crate::plans::prompt::compose_parent_resume_prompt;
-use crate::storage::{StorageError, payload_hash};
+use crate::storage::{NewMessage, StorageError, payload_hash};
 use crate::turns::Turns;
-use crate::types::{AttemptState, PendingPlanResume, PlanState, SpaceId, ThreadId};
+use crate::types::{AttemptState, MessageRole, PendingPlanResume, PlanState, SpaceId, ThreadId};
 
 pub fn drain_parent_resumes(
     turns: &Turns,
@@ -100,13 +100,17 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
     } else {
         summary
     };
-    match turns.storage.enqueue_from_teammate(
+    let message = NewMessage {
+        role: MessageRole::Teammate,
+        from_thread_id: from_thread_id.as_ref(),
+        text: shown,
+    };
+    match turns.storage.enqueue(
         &note.space_id,
         &format!("plan:{}", note.plan_run_id),
         &request_id,
         thread_id,
-        from_thread_id.as_ref(),
-        shown,
+        message,
         &hash,
     ) {
         Ok(enqueued) => {
