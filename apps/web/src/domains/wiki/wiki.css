@@ -4,7 +4,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .pv-wiki-links summary {
@@ -30,7 +30,7 @@
 }
 
 .pv-wiki-links-body strong {
-  font-size: 11px;
+  font-size: 0.6875rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -46,12 +46,12 @@
   cursor: pointer;
   padding: 2px 0;
   text-align: left;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .pv-wiki-unresolved {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .pv-content .note-link {

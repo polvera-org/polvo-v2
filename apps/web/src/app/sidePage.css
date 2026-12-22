@@ -24,7 +24,7 @@
   gap: 8px;
   min-width: 0;
   padding-left: 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .detail-title strong,
 .detail-title small {
@@ -35,7 +35,7 @@
 }
 .detail-title small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 .page-empty {
@@ -47,19 +47,19 @@
   padding: 24px;
   text-align: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .page-empty > svg {
-  font-size: 28px;
+  font-size: 1.75rem;
 }
 .page-empty strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .page-note {
   padding: 10px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 @media (max-width: 760px) {
   .side.side-list {
@@ -89,8 +89,8 @@
   height: 56px;
   padding: 0;
   border-radius: 50%;
-  font-size: 24px;
-  box-shadow: 0 4px 16px #0004;
+  font-size: 1.5rem;
+  box-shadow: var(--shadow);
 }
 
 /* The empty state of a page: a drawing, a warm title, one sentence, the first thing to make. */
@@ -113,11 +113,11 @@
   margin-bottom: 6px;
 }
 .empty-art + strong {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 640;
 }
 .empty-art + strong + p {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .empty-art .ea-ground {
   fill: none;

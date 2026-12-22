@@ -14,11 +14,11 @@
 }
 .side {
   background: var(--bg);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .explorer > .bar {
   padding-left: 17px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .side-scroll {
   padding: 5px 9px;
@@ -36,7 +36,7 @@
   padding: 0 15px;
   gap: 7px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .side-foot button {
   height: 100%;
@@ -65,15 +65,17 @@ div.side-foot button {
   white-space: nowrap;
 }
 .agent-row {
-  border-radius: 10px;
+  border-radius: 12px;
   position: relative;
   margin-bottom: 3px;
 }
 .agent-row[data-lead='true'] {
   margin-bottom: 5px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    var(--shadow-small);
+  border-radius: 16px;
 }
 .agent-row[data-lead='true'].chosen {
   background: var(--tint);
@@ -88,13 +90,13 @@ div.side-foot button {
   padding-block: 6px;
 }
 .agent-row[data-lead='true'] .agent-copy b {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 680;
   letter-spacing: -0.4px;
 }
 .agent-row[data-lead='true'] .agent-copy small {
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 540;
 }
 .agent-row[data-lead='true']:hover {
@@ -119,11 +121,11 @@ div.side-foot button {
   text-overflow: ellipsis;
 }
 .agent-copy b {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .agent-copy small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   margin-top: 3px;
 }
 .agent-row:hover,
@@ -157,11 +159,6 @@ div.side-foot button {
   width: 192px;
   margin: 0;
   padding: 5px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 8px 24px #0002;
 }
 .agent-menu button {
   width: 100%;
@@ -169,12 +166,12 @@ div.side-foot button {
   align-items: center;
   gap: 9px;
   padding: 10px;
-  font-size: 13px;
-  border-radius: 6px;
+  font-size: 0.8125rem;
+  border-radius: 9px;
   text-align: left;
 }
 .agent-menu button:is(:hover, :focus-visible) {
-  background: var(--soft);
+  background: var(--hover);
 }
 .agent-menu button span {
   overflow: hidden;
@@ -182,7 +179,7 @@ div.side-foot button {
   text-overflow: ellipsis;
 }
 .agent-menu svg {
-  font-size: 16px;
+  font-size: 1rem;
   color: var(--muted);
 }
 @media (pointer: coarse) {
@@ -299,9 +296,9 @@ div.side-foot button {
   align-items: center;
   gap: 7px;
   min-height: 31px;
-  padding: 5px 6px;
-  border-radius: 6px;
-  font-size: 12px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  font-size: 0.75rem;
   text-align: left;
   color: var(--muted);
 }
@@ -313,7 +310,7 @@ div.side-foot button {
 .chat-tree time,
 .chat-tree small {
   margin-left: auto;
-  font-size: 10px;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
 .chat-tree button[aria-current] {
@@ -358,7 +355,7 @@ div.side-foot button {
   }
 }
 .tree-row {
-  border-radius: 6px;
+  border-radius: 9px;
   margin: 1px 0;
 }
 .tree-open {
@@ -391,7 +388,7 @@ div.side-foot button {
   transform: rotate(90deg);
 }
 .history {
-  font-size: 12px;
+  font-size: 0.75rem;
   padding: 14px;
   color: var(--muted);
   line-height: 1.9;
@@ -408,7 +405,8 @@ div.side-foot button {
     bottom: 0;
     width: 260px;
     z-index: 6;
-    box-shadow: -8px 0 22px #0001;
+    box-shadow: var(--shadow);
+    animation: from-right 0.36s var(--ease) backwards;
   }
   .explorer > .sidebar-edge {
     display: none;

@@ -12,6 +12,24 @@ const pages = [
 ] as const
 export type Page = (typeof pages)[number][0]
 
+/** The pages at the bottom of a phone, under the thumb. The menu holds them too, with the search and the agents. */
+export function PhoneNav({ page, go }: { page: Page; go: (page: Page) => void }) {
+  return (
+    <nav className="phone-nav" aria-label="Pages">
+      {pages.map(([name, Icon]) => (
+        <Button
+          key={name}
+          onClick={() => go(name)}
+          aria-label={name}
+          aria-current={page === name ? 'page' : undefined}
+        >
+          <Icon size={25} weight={page === name ? 'fill' : 'regular'} />
+        </Button>
+      ))}
+    </nav>
+  )
+}
+
 export function AppDock({ page, go, search }: { page: Page; go: (page: Page) => void; search: () => void }) {
   return (
     <nav className="dock" aria-label="Main">

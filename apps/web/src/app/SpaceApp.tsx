@@ -12,11 +12,12 @@ import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
 import type { Agent, Item, Space } from '../shared/model'
-import { AppDock, type Page } from './AppDock'
+import { AppDock, PhoneNav, type Page } from './AppDock'
 import type { PageFrame } from './SidePage'
 import { SpaceBar } from './SpaceBar'
 import { SpaceDialog, type Modal } from './SpaceDialog'
 import { useAgentActions } from './useAgentActions'
+import { useKeyboardInset } from './useKeyboardInset'
 import { useRails } from './useRails'
 import { useSpace } from './useSpace'
 import { WorkspacePage } from './WorkspacePage'
@@ -74,6 +75,7 @@ export function SpaceApp({
     return () => window.removeEventListener('keydown', keys)
   }, [])
 
+  useKeyboardInset()
   const rails = useRails()
   const { compact, left, setLeft, drawer, setDrawer } = rails
   const nav = useRef<HTMLDivElement>(null)
@@ -268,6 +270,7 @@ export function SpaceApp({
               <p>{space.error ?? 'No agents in this space.'}</p>
             </main>
           )}
+          {compact && <PhoneNav page={page} go={go} />}
         </div>
         {failure && (
           <div className="pv-error app-failure" role="alert">

@@ -1,6 +1,7 @@
 /* The sign-in screen and the first-run steps: one column, the question big, the form under it. */
 .welcome {
   height: 100dvh;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
   overflow: auto;
   display: flex;
 }
@@ -19,27 +20,27 @@
   margin-bottom: 18px;
 }
 .welcome-column > header h1 {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-size: 1.875rem;
+  font-weight: 760;
+  letter-spacing: -0.028em;
   line-height: 1.15;
 }
 .welcome-column > header p {
   margin-top: 8px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--muted);
 }
 .welcome-column .field small,
 .welcome-note {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 420;
   line-height: 1.5;
   color: var(--muted);
 }
 .welcome-column .field code,
 .welcome-note code {
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 /* Continue stays in sight on a long step and a small window. */
@@ -60,14 +61,8 @@
   .welcome-column {
     padding: 28px 16px;
   }
-  .welcome-column > header {
-  text-align: center;
-}
-.welcome-column > header .brand-mark {
-  margin-bottom: 18px;
-}
-.welcome-column > header h1 {
-    font-size: 25px;
+  .welcome-column > header h1 {
+    font-size: 1.5625rem;
   }
 }
 
@@ -84,12 +79,12 @@
   padding: 14px;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--surface);
 }
 .choice small {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.4;
 }
 .choice:hover:not([aria-pressed='true']) {
@@ -114,7 +109,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   flex-wrap: wrap;
 }
 .welcome-check[data-state='ok'] svg {

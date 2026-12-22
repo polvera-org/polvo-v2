@@ -10,6 +10,8 @@
   position: relative;
   /* Prose stays readable while the chat column grows on wide screens. */
   --pv-measure: clamp(64ch, 45cqw, 76ch);
+  --pv-column: clamp(786px, 72cqw, 1200px);
+  --pv-side: clamp(16px, 4cqw, 34px);
 }
 .pv-content button:focus-visible,
 .pv-content select:focus-visible,
@@ -20,7 +22,7 @@
 .pv-content .pv-context {
   margin-top: 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 .pv-content .pv-content-scroll {
@@ -33,10 +35,10 @@
   max-width: 340px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.4;
   text-align: left;
 }
@@ -45,7 +47,7 @@
 }
 .pv-content .pv-connect-model {
   padding: 4px 0;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--accent);
 }
 .pv-content .pv-connect-model:hover {
@@ -59,9 +61,14 @@
 .pv-content .pv-context,
 .pv-content .pv-content-transcript,
 .pv-content .pv-content-compose-area {
-  width: min(100%, clamp(786px, 72cqw, 1200px));
+  width: min(100%, var(--pv-column));
   margin-inline: auto;
-  padding-inline: clamp(16px, 4cqw, 34px);
+  padding-inline: var(--pv-side);
+}
+/* The plan and the proposals under a chat stand in its column. */
+.pv-content .pv-content-scroll > :is(.plan-attachment, .pv-proposal-stack) {
+  margin-inline: calc(max(0px, (100cqw - var(--pv-column)) / 2) + var(--pv-side));
+  margin-bottom: 18px;
 }
 .pv-content .pv-content-transcript {
   padding-block: 16px 18px;
@@ -73,7 +80,7 @@
   gap: 12px;
   margin: 0 0 13px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 0.6875rem;
   font-weight: 580;
 }
 .pv-content .pv-content-date::before,
@@ -90,17 +97,17 @@
 }
 .pv-content .pv-content-user-label {
   text-align: right;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   font-weight: 590;
   margin: 0 3px 4px;
 }
 .pv-content .pv-content-bubble {
-  padding: 9px 12px;
+  padding: 9px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px 12px 3px 12px;
-  background: var(--bg);
-  font-size: 13px;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--soft);
+  font-size: 0.875rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -111,6 +118,17 @@
   gap: 9px;
   margin-bottom: 15px;
 }
+.pv-content :is(.pv-content-user, .pv-content-agent-message) {
+  transition:
+    opacity 0.45s var(--ease),
+    transform 0.45s var(--ease);
+}
+@starting-style {
+  .pv-content :is(.pv-content-user, .pv-content-agent-message) {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 .pv-content .pv-content-agent-message:last-child {
   margin-bottom: 0;
 }
@@ -118,12 +136,12 @@
   min-width: 0;
 }
 .pv-content .pv-content-byline {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 680;
   line-height: 19px;
 }
 .pv-content .pv-content-agent-copy > p {
-  font-size: 13px;
+  font-size: 0.875rem;
   line-height: 1.52;
   max-width: var(--pv-measure);
   overflow-wrap: anywhere;
@@ -151,7 +169,7 @@
   gap: 6px;
   /* Lines up with the agent's text, past the avatar. */
   padding-left: 37px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 @keyframes pv-content-spin {
@@ -173,11 +191,11 @@
   padding: 20px;
   text-align: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .pv-content .pv-content-empty strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 640;
 }
 .pv-content .pv-content-compose-area {
@@ -186,13 +204,17 @@
 }
 .pv-content .pv-content-compose {
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 20px;
   background: var(--surface);
-  padding: 8px;
-  box-shadow: 0 2px 7px color-mix(in srgb, var(--text) 5%, transparent);
+  padding: 10px;
+  box-shadow: var(--shadow-small);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.3s;
 }
 .pv-content .pv-content-compose:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: var(--shadow);
 }
 .pv-content .pv-content-compose textarea {
   display: block;
@@ -204,8 +226,11 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  /* Grows with the text, up to a third of the window. */
+  field-sizing: content;
+  max-height: 34dvh;
 }
 .pv-content .pv-content-compose textarea::placeholder {
   color: var(--muted);
@@ -240,7 +265,7 @@
   border-radius: 7px;
   background: var(--soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .pv-content .pv-chips li > svg {
   flex: none;
@@ -344,7 +369,7 @@ dialog.pv-picture button:hover {
   border-radius: 13px;
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   pointer-events: none;
 }
@@ -356,13 +381,20 @@ dialog.pv-picture button:hover {
 .pv-content .pv-content-send {
   width: 29px;
   height: 29px;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--solid);
   color: var(--on-solid);
   margin-left: auto;
   display: grid;
   place-items: center;
   flex: none;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    transform 0.2s var(--ease);
+}
+.pv-content .pv-content-send:enabled:active {
+  transform: scale(0.92);
 }
 .pv-content .pv-content-send:enabled:hover {
   background: var(--accent);
@@ -390,7 +422,7 @@ dialog.pv-picture button:hover {
   border: 0;
   border-radius: 0;
   font: inherit;
-  font-size: 11px;
+  font-size: 0.6875rem;
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -403,7 +435,7 @@ dialog.pv-picture button:hover {
 .pv-content .pv-content-compose-caption {
   margin: 5px 0 0;
   text-align: center;
-  font-size: 10px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 .pv-file-bar {
@@ -420,7 +452,7 @@ dialog.pv-picture button:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .pv-content .pv-content-mode {
@@ -439,7 +471,7 @@ dialog.pv-picture button:hover {
   padding: 3px 6px;
   border-radius: 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .pv-content .pv-content-mode button[aria-pressed='true'] {
   color: var(--text);
@@ -455,7 +487,7 @@ dialog.pv-picture button:hover {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   padding: 4px 7px;
   border-radius: 6px;
   color: var(--muted);
@@ -475,7 +507,7 @@ dialog.pv-picture button:hover {
   border-radius: 7px;
   background: var(--solid);
   color: var(--on-solid);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 650;
 }
 .pv-content .pv-content-save:enabled:hover {
@@ -529,7 +561,7 @@ dialog.pv-picture button:hover {
   background: var(--bg);
   color: var(--text);
   font:
-    12.5px/1.65 ui-monospace,
+    0.78125rem/1.65 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -544,7 +576,7 @@ dialog.pv-picture button:hover {
   overflow-x: auto;
   margin-inline: auto;
   padding: 29px clamp(16px, 5cqw, 42px) 44px;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -559,14 +591,14 @@ dialog.pv-picture button:hover {
   letter-spacing: -0.025em;
 }
 .pv-content .pv-content-markdown h1 {
-  font-size: 26px;
+  font-size: 1.625rem;
 }
 .pv-content .pv-content-markdown h2 {
-  font-size: 19px;
+  font-size: 1.1875rem;
   padding-top: 8px;
 }
 .pv-content .pv-content-markdown h3 {
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .pv-content .pv-content-markdown a {
   color: var(--accent);
@@ -627,17 +659,13 @@ dialog.pv-picture button:hover {
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  /* Room above the rounded corners at the bottom of a phone's screen. */
-  .pv-content .pv-content-compose-area {
-    padding-bottom: 28px;
-  }
   .pv-content .pv-content-mode button,
   .pv-content .pv-content-edit,
   .pv-content .pv-content-cancel,
   .pv-content .pv-content-save {
     min-width: 38px;
     min-height: 40px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .pv-file-bar {
     min-height: 48px;

@@ -1,0 +1,248 @@
+/* A phone: one column, a fixed glass header, the pages under the thumb, bigger targets. */
+.phone-nav {
+  display: none;
+}
+@media (max-width: 760px) {
+  .app {
+    --bar-h: 52px;
+    /* The header with the status bar above it. */
+    --head: calc(var(--bar-h) + env(safe-area-inset-top));
+    position: fixed;
+    inset: var(--view-top, 0) 0 auto;
+    height: var(--view-height, 100dvh);
+  }
+  .app-body {
+    background: var(--surface);
+  }
+
+  /* The header. Fixed, because iOS Safari blurs whatever scrolls under the status bar and only leaves fixed
+     bars sharp, in their own background colour. So the tint is on the bar, and the blur, which Safari takes
+     for "no colour", is on a layer behind it. */
+  .app-body > .bar,
+  .pw-bar,
+  .side-list > .bar,
+  .side-page-main .bar {
+    position: fixed;
+    z-index: 4;
+    inset: var(--view-top, 0) 0 auto;
+    height: var(--head);
+    padding-top: env(safe-area-inset-top);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+  }
+  .app-body > .bar::before,
+  .pw-bar::before,
+  .side-list > .bar::before,
+  .side-page-main .bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+  /* Over the blur, which would wash the bar's own line out. */
+  .pw-bar::before {
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .app-body > .settings,
+  .pw-workspace,
+  .side-page-main {
+    padding-top: var(--head);
+  }
+  /* One chat fills the screen: it scrolls under the header, and so do a list and the overview. */
+  .pw-workspace:not(:has(.pw-screens)):has(.pw-pane:only-child .pv-content-compose-area) {
+    padding-top: 0;
+  }
+  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content-scroll:has(~ .pv-content-compose-area) {
+    padding-top: var(--head);
+    scroll-padding-top: var(--head);
+  }
+  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content > .pv-status {
+    position: absolute;
+    z-index: 3;
+    top: var(--head);
+  }
+  .side-list > .side-scroll {
+    padding-top: calc(var(--head) + 6px);
+  }
+  .app-body > .overview {
+    padding-top: calc(var(--head) + 20px);
+  }
+
+  /* The drawers go up to the top of the screen. */
+  .nav {
+    padding-top: env(safe-area-inset-top);
+    background: var(--surface);
+  }
+  .side.explorer {
+    position: fixed;
+    inset: var(--view-top, 0) 0 0 auto;
+    width: min(320px, 86vw);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .side.roster {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Room for the names: the page names a step smaller, and the chats without their times. */
+  .dock button > span {
+    font-size: 0.8125rem;
+  }
+  .chat-tree time {
+    display: none;
+  }
+
+  .phone-nav {
+    display: flex;
+    flex: none;
+    justify-content: space-around;
+    gap: 4px;
+    padding: 4px 14px max(10px, calc(env(safe-area-inset-bottom) - 6px));
+    background: var(--surface);
+  }
+  .phone-nav button {
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 44px;
+    border-radius: 999px;
+    color: var(--muted);
+    transition:
+      color 0.2s,
+      background-color 0.2s,
+      transform 0.25s var(--ease);
+  }
+  .phone-nav button:active {
+    transform: scale(0.92);
+  }
+  .phone-nav button[aria-current] {
+    background: var(--soft);
+    color: var(--text);
+  }
+  /* The keyboard is open, or about to be: its place is needed. */
+  .app-body:has(:is(textarea, input, [contenteditable='true']):focus) > .phone-nav {
+    display: none;
+  }
+
+  /* The composer: one row at rest, a card once it is tapped or holds something. */
+  .pv-content .pv-content-compose-area {
+    position: relative;
+    padding: 4px 12px 8px;
+  }
+  /* The chat fades out above it. */
+  .pv-content .pv-content-compose-area::before {
+    content: '';
+    position: absolute;
+    inset: -22px 0 auto;
+    height: 22px;
+    background: linear-gradient(to top, var(--surface), transparent);
+    pointer-events: none;
+  }
+  .pv-content .pv-content-compose {
+    padding: 12px;
+    border-radius: 26px;
+    background: color-mix(in srgb, var(--polvo-raised) 70%, var(--surface));
+  }
+  .pv-content .pv-content-compose textarea {
+    min-height: 3.1em;
+    padding: 2px 6px 6px;
+    transition: min-height 0.3s var(--ease);
+  }
+  .pv-content .pv-content-compose-tools .tool,
+  .pv-content .pv-content-send {
+    width: 40px;
+    height: 40px;
+  }
+  .pv-content .pv-content-compose-tools .tool {
+    background: var(--soft);
+    color: var(--text);
+    font-size: 20px;
+  }
+  .pv-content .pv-content-send > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .pv-content .pv-stop {
+    height: 40px;
+    padding-inline: 16px;
+  }
+  .pv-content .pv-content-model .search-trigger,
+  .pv-content .pv-connect-model {
+    min-height: 40px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+  .pv-content .pv-content-compose:not(:focus-within, [data-filled]) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+  }
+  .pv-content-compose:not(:focus-within, [data-filled]) > .pv-content-compose-tools {
+    display: contents;
+  }
+  .pv-content-compose:not(:focus-within, [data-filled]) .tool {
+    order: -1;
+  }
+  .pv-content-compose:not(:focus-within, [data-filled]) .pv-content-model,
+  .pv-content-compose:not(:focus-within, [data-filled]) .pv-stop > span {
+    display: none;
+  }
+  .pv-content-compose:not(:focus-within, [data-filled]) .pv-stop {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .pv-content .pv-content-compose:not(:focus-within, [data-filled]) textarea {
+    flex: 1;
+    width: 0;
+    height: 1.45em;
+    min-height: 0;
+    padding: 0 4px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* Bigger text where a phone is read most: chats, lists, menus. */
+  .pv-content .pv-content-bubble,
+  .pv-content .pv-content-agent-copy > p,
+  .pv-content .pv-content-chat-markdown {
+    font-size: 0.9375rem;
+  }
+  .agent-copy b,
+  .space-name,
+  .detail-title {
+    font-size: 0.9375rem;
+  }
+  .chat-tree button,
+  .side,
+  .pw-menu button,
+  .space-menu button,
+  .agent-menu button,
+  .settings nav button,
+  .option-list [role='option'] {
+    font-size: 0.875rem;
+  }
+  .chat-tree button,
+  .tree-open,
+  .pw-menu button,
+  .space-menu button,
+  .agent-menu button,
+  .settings nav button {
+    min-height: 44px;
+  }
+  .settings nav button {
+    padding: 8px 14px;
+  }
+  .primary,
+  .quiet,
+  .danger,
+  .prefs .primary,
+  .pref-sheet .primary {
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+}

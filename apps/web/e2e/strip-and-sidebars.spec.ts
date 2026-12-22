@@ -126,7 +126,10 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
     const add = page.getByRole('button', { name: 'New note' })
     await expect(add).toHaveCount(1)
     const box = (await add.boundingBox())!
-    expect(box.y).toBeGreaterThan(700)
+    // Low on the page, and clear of the pages under it.
+    expect(box.y).toBeGreaterThan(600)
+    const under = (await page.getByRole('navigation', { name: 'Pages' }).boundingBox())!
+    expect(box.y + box.height).toBeLessThan(under.y)
     expect(box.width).toBe(56)
 
     // On a low window the strip scrolls instead of squeezing its buttons.

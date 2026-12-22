@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, FormEvent, KeyboardEvent } from 'react'
-import { UploadSimpleIcon } from '@phosphor-icons/react'
+import { ArrowDownIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatPaneCompose } from './ChatPaneCompose'
@@ -19,6 +19,7 @@ import {
 } from './messageQueue'
 import { QueuedMessages } from './QueuedMessages'
 import { useAttachments } from './useAttachments'
+import { Button } from '../../ui/Button'
 import './chat.css'
 
 export function ChatPane({
@@ -43,6 +44,8 @@ export function ChatPane({
   // The user asked to send the whole queue now: it goes once the agent has stopped.
   const [sendAll, setSendAll] = useState(false)
   const atBottom = useRef(true)
+  // Scrolled up by more than half a screen: a button leads back to the newest message.
+  const [far, setFar] = useState(false)
   const [dropping, setDropping] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -62,7 +65,9 @@ export function ChatPane({
     const box = scroll.current
     if (!box) return
     const onScroll = () => {
-      atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24
+      const below = box.scrollHeight - box.scrollTop - box.clientHeight
+      atBottom.current = below < 24
+      setFar(below > box.clientHeight / 2)
     }
     const resized = new ResizeObserver(() => {
       if (atBottom.current) box.scrollTop = box.scrollHeight
@@ -223,6 +228,16 @@ export function ChatPane({
           input.current?.focus()
         }}
       />
+      {far && (
+        <div className="pv-to-newest">
+          <Button
+            aria-label="Go to the newest message"
+            onClick={() => scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' })}
+          >
+            <ArrowDownIcon size={18} />
+          </Button>
+        </div>
+      )}
       <ChatPaneCompose
         agent={agent}
         spaceId={space.id}
