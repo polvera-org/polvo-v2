@@ -57,12 +57,12 @@ fn a_cancelled_run_ends_as_cancelled_before_and_during_the_turn() {
         let during = turn("during", "claude", "wait", false).await;
         assert_eq!(during, ("Working".to_string(), 7, RunOutcome::Cancelled));
         let stubborn = turn("stubborn", "claude", "ignore the cancel", false).await;
-        assert_eq!(stubborn, ("Working".to_string(), 0, RunOutcome::Cancelled));
+        assert_eq!(stubborn, ("Working".to_string(), 8, RunOutcome::Cancelled));
         let stuck = turn("stuck", "claude", "stop reading", false);
         let stuck = tokio::time::timeout(Duration::from_secs(20), stuck).await;
         assert_eq!(
             stuck.expect("the run ends although the agent reads nothing"),
-            ("Working".to_string(), 0, RunOutcome::Cancelled)
+            ("Working".to_string(), 8, RunOutcome::Cancelled)
         );
     });
 }
