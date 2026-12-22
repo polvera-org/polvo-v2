@@ -7,7 +7,7 @@
     { "step": 2, "title": "About you" },
     { "step": 3, "title": "The work" },
     { "step": 4, "title": "Your computer" },
-    { "step": 5, "title": "Your AI accounts" },
+    { "step": 5, "title": "AI accounts and a call" },
     { "step": 6, "title": "Almost done" }
   ],
   "hidden": [
@@ -79,9 +79,7 @@
         { "value": "content", "label": "Writing and content (posts, newsletters, documents)" },
         { "value": "research", "label": "Research with sources" },
         { "value": "files", "label": "Sort out files, notes and spreadsheets" },
-        { "value": "routines", "label": "Recurring jobs (reports, checks, digests)" },
         { "value": "code_upkeep", "label": "Fix bugs, test and review code" },
-        { "value": "assistant", "label": "Personal assistant work (email, calendar, notes)" },
         { "value": "unsure", "label": "Not sure yet" }
       ],
       "required": false,
@@ -171,7 +169,7 @@
         { "value": "no", "label": "No thanks" }
       ],
       "required": false,
-      "step": 6
+      "step": 5
     },
     {
       "name": "handle",
@@ -181,7 +179,7 @@
       "maxLength": 120,
       "required": false,
       "showIf": { "field": "call", "equals": "yes" },
-      "step": 6
+      "step": 5
     },
     {
       "name": "terms",

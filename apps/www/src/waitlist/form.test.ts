@@ -20,7 +20,8 @@ import {
 const field = (name: string): FormField => FORM.fields.find((f) => f.name === name)!;
 
 describe("waitlist definition", () => {
-  it("has six steps, the email alone on the first and the Terms required on the last", () => {
+  it("has six steps, the email alone on the first and only the two ticks on the last", () => {
+    expect(visibleFields(6, { call: "yes" }).map((f) => f.name)).toEqual(["terms", "newsletter"]);
     expect(STEP_COUNT).toBe(6);
     expect(visibleFields(1, {}).map((f) => f.name)).toEqual(["email"]);
     expect(FORM.fields.filter((f) => f.required).map((f) => f.name)).toEqual(["email", "terms"]);
@@ -84,18 +85,18 @@ describe("multi choice", () => {
 
 describe("conditional field", () => {
   it("shows the handle only when the call answer is yes", () => {
-    const names = (call?: string) => visibleFields(6, call ? { call } : {}).map((f) => f.name);
+    const names = (call?: string) => visibleFields(5, call ? { call } : {}).map((f) => f.name);
     expect(names()).not.toContain("handle");
     expect(names("later")).not.toContain("handle");
     expect(names("yes")).toContain("handle");
   });
 
   it("sends a handle left behind by a changed answer as null", () => {
-    expect(stepAnswers(6, { call: "no", handle: "octo" })).toMatchObject({
+    expect(stepAnswers(5, { call: "no", handle: "octo" })).toMatchObject({
       call: "no",
       handle: null,
     });
-    expect(stepAnswers(6, { call: "yes", handle: " octo " })).toMatchObject({ handle: "octo" });
+    expect(stepAnswers(5, { call: "yes", handle: " octo " })).toMatchObject({ handle: "octo" });
   });
 });
 
@@ -109,12 +110,7 @@ describe("what a step sends", () => {
   });
 
   it("sends the newsletter unticked unless ticked", () => {
-    expect(stepAnswers(6, { terms: true })).toEqual({
-      call: null,
-      handle: null,
-      terms: true,
-      newsletter: false,
-    });
+    expect(stepAnswers(6, { terms: true })).toEqual({ terms: true, newsletter: false });
   });
 
   it("requires an email and the Terms, and nothing else", () => {

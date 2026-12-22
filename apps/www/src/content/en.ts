@@ -350,7 +350,7 @@ export const en = {
     questionsTitle: 'Optional questions',
     close: 'Close',
     progress: (step: number, total: number) => `${step} of ${total}`,
-    stepTitles: { 2: 'About you', 3: 'The work', 4: 'Your computer', 5: 'Your AI accounts', 6: 'Almost done' } as Record<number, string>,
+    stepTitles: { 2: 'About you', 3: 'The work', 4: 'Your computer', 5: 'AI accounts and a call', 6: 'Almost done' } as Record<number, string>,
     optional: 'optional',
     /** Shown once a question's limit of picks is reached. */
     capReached: (max: number) => `That’s ${max}. Take one off to pick another.`,
@@ -400,9 +400,7 @@ export const en = {
           content: 'Writing and content (posts, newsletters, documents)',
           research: 'Research with sources',
           files: 'Sort out files, notes and spreadsheets',
-          routines: 'Recurring jobs (reports, checks, digests)',
           code_upkeep: 'Fix bugs, test and review code',
-          assistant: 'Personal assistant work (email, calendar, notes)',
           unsure: 'Not sure yet',
         },
       },
