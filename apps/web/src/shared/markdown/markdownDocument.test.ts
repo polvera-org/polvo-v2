@@ -221,6 +221,19 @@ describe('blocks', () => {
     expect(types(saved)).toEqual(['bulletList', 'bulletList'])
   })
 
+  it('keep a source block below a list, when what stood between them goes or joins the list', () => {
+    for (const [source, saved] of [
+      ['   ```bash\n   npm test\n   ```', '```bash\nnpm test\n```'],
+      ['  <div>\n    keep me\n  </div>', '<div>\n  keep me\n</div>'],
+      ['  ![A](a.png)', '![A](a.png)'],
+    ]) {
+      const editor = edit(`- Install\n- Run\n\nThen:\n\n${source}\n\nEnd.\n`)
+      const { doc, tr } = editor.state
+      editor.dispatch(tr.delete(doc.child(0).nodeSize, doc.child(0).nodeSize + doc.child(1).nodeSize))
+      expect(editor.save()).toBe(`- Install\n- Run\n\n${saved}\n\nEnd.\n`)
+    }
+  })
+
   it('keep the note links of a line that is joined to them', () => {
     for (const above of ['<!-- a -->', '```\na\n```']) {
       const editor = edit(`${above}\n\nSee **the** [[Note|words]]\nhere.\n`)
@@ -239,6 +252,17 @@ describe('blocks', () => {
     joinBackward(editor.state, editor.dispatch)
     expect(editor.save()).toBe('<!-- a -->\n\nSee [[Note]].\n')
   })
+})
+
+it('writes a link definition above an underlined heading once', () => {
+  for (const definitions of ['[ref]: https://e.com', '[ref]: https://e.com\n[b]: https://b.com "B"']) {
+    const text = `See [ref].\n\n${definitions}\nTitle\n===\n\nEnd.\n`
+    const editor = edit(text)
+    expect(editor.save()).toBe(text)
+    const { doc, tr } = editor.state
+    editor.dispatch(tr.insertText(' More', doc.content.size - 1))
+    expect(editor.save()).toBe(text.replace('End.', 'End. More'))
+  }
 })
 
 it('gives an empty file no final line break, and keeps that of others', () => {
