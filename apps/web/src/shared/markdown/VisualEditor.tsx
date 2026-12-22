@@ -26,13 +26,16 @@ type Props = {
 }
 
 /** Edits Markdown as a document. What the user does not touch is written back as it was. */
-export function VisualEditor({ text, change, autoFocus, ...props }: Props) {
+export function VisualEditor({ text, change, autoFocus, onEditor, ...props }: Props) {
   const [opened, setOpened] = useState({ text, times: 0 })
   const sent = useRef(text)
+  const current = useRef<Editor | null>(null)
+  const caret = useRef<number | null>(null)
   // A text that did not come from this editor is opened anew. Undo cannot go back past it.
   useEffect(() => {
     if (text === sent.current) return
     sent.current = text
+    caret.current = current.current?.isFocused ? current.current.state.selection.head : null
     setOpened(({ times }) => ({ text, times: times + 1 }))
   }, [text])
   const send = (next: string) => {
@@ -48,6 +51,11 @@ export function VisualEditor({ text, change, autoFocus, ...props }: Props) {
       change={send}
       // A text from elsewhere does not take the focus from where the user is.
       autoFocus={autoFocus && !opened.times}
+      caret={caret.current}
+      onEditor={(editor) => {
+        current.current = editor
+        onEditor?.(editor)
+      }}
     />
   )
 }
@@ -59,10 +67,11 @@ function OpenedEditor({
   change,
   className = '',
   autoFocus,
+  caret,
   openLink,
   missingNote,
   onEditor,
-}: Props) {
+}: Props & { caret: number | null }) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
   const escaped = useRef(false)
@@ -113,11 +122,19 @@ function OpenedEditor({
   const originals = useMemo(() => editor.schema.nodeFromJSON(file.content), [editor, file])
   useLayoutEffect(() => {
     if (autoFocus) focusInSight(editor.view)
+    else if (caret !== null) focusAt(editor.view, caret)
   }, [editor])
   useEffect(() => {
-    // The keyboard of a phone opens over the text.
-    const keepCaret = () => void (editor.isFocused && editor.commands.scrollIntoView())
     const view = window.visualViewport
+    let height = view?.height ?? 0
+    // The keyboard of a phone opens over the text. A caret that it covers comes back in sight.
+    const keepCaret = () => {
+      const before = height
+      height = view!.height
+      if (!editor.isFocused || view!.scale !== 1) return
+      const { bottom } = editor.view.coordsAtPos(editor.state.selection.head)
+      if (bottom > height && bottom <= before) editor.commands.scrollIntoView()
+    }
     view?.addEventListener('resize', keepCaret)
     return () => view?.removeEventListener('resize', keepCaret)
   }, [editor])
@@ -130,7 +147,7 @@ function OpenedEditor({
 
 /** Focuses the editor without moving the text: the caret goes to its start, or to the first whole line in sight. */
 function focusInSight(view: EditorView) {
-  const { doc, tr } = view.state
+  const { doc } = view.state
   const pane = view.dom.parentElement!.parentElement!
   const first = doc.firstChild!
   // Words typed into the properties by accident would break them.
@@ -139,6 +156,11 @@ function focusInSight(view: EditorView) {
     const { left } = view.dom.firstElementChild!.getBoundingClientRect()
     start = view.posAtCoords({ left: left + 1, top: pane.getBoundingClientRect().top + 44 })?.pos ?? start
   }
-  view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(start))))
+  focusAt(view, start)
+}
+
+function focusAt(view: EditorView, caret: number) {
+  const { doc, tr } = view.state
+  view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(Math.min(caret, doc.content.size)))))
   view.dom.focus({ preventScroll: true })
 }
