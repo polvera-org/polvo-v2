@@ -15,6 +15,7 @@ import { Button } from '../../ui/Button'
 const labels: Record<string, string> = {
   projects: 'Projects',
   wiki: 'Wiki',
+  tasks: 'Tasks',
   skills: 'Skills',
   agents: 'Agents',
 }

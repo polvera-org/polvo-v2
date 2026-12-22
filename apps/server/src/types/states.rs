@@ -100,6 +100,11 @@ state_types! {
         Steered = "steered"
         Superseded = "superseded"
     }
+    TaskStatus {
+        Todo = "todo"
+        Doing = "doing"
+        Done = "done"
+    }
     /// A language of the app.
     Language {
         EnUs = "en-US"

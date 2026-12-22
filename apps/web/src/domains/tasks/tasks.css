@@ -1,0 +1,426 @@
+.tasks {
+  position: relative;
+}
+.tasks-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 max(16px, (100% - 760px) / 2) 32px;
+  overflow: auto;
+}
+.tasks-scroll > * {
+  flex: none;
+}
+.tasks-scroll > .page-empty {
+  flex: 1;
+}
+.task-error > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.task-error ul {
+  margin: 3px 0 6px;
+  padding-left: 18px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.task-saving {
+  color: var(--muted);
+  font-size: 0.75rem;
+  animation: task-saving 0.2s 1s both;
+}
+@keyframes task-saving {
+  from {
+    opacity: 0;
+  }
+}
+.task-add > .task-saving {
+  position: absolute;
+  right: 18px;
+  pointer-events: none;
+}
+.task-add:has(.task-saving) input {
+  padding-right: 80px;
+}
+.task-page > .pv-error {
+  margin: 0 var(--text-side) 12px;
+}
+.tasks-scroll > .pv-error {
+  margin: 0 0 10px;
+}
+
+/* Stays in sight while several tasks are typed in a row. */
+.task-add {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  margin-inline: -4px;
+  padding: 16px 4px 10px;
+  background: var(--surface);
+}
+.task-add > svg {
+  position: absolute;
+  left: 18px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.task-add input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px 0 38px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+  background: var(--surface);
+  box-shadow: var(--shadow-small);
+  color: var(--text);
+  font-size: 0.875rem;
+  transition: border-color 0.2s;
+}
+.task-add input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.task-add input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.task-list section + section {
+  margin-top: 18px;
+}
+.task-list h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 10px;
+  font-size: 0.75rem;
+  font-weight: 610;
+}
+.task-list h2 small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 450;
+}
+.task-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-list li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px 0 5px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.task-list li:hover {
+  background: color-mix(in srgb, var(--soft) 60%, var(--surface));
+}
+.task-list li:has(> .task-name[aria-current]) {
+  background: var(--tint);
+}
+.task-list li:has(> .task-name:focus-visible) {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+.task-list li > * {
+  flex: none;
+}
+/* The whole row opens the task. What else can be pressed lies above. */
+.task-list li > .task-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  outline: none;
+  font-size: 0.875rem;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.task-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.task-list :is(.task-status, .task-check, .task-more) {
+  position: relative;
+  z-index: 1;
+}
+.task-list [data-status='done'] > .task-name {
+  color: var(--muted);
+}
+.task-status-icon {
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+.task-status-icon[data-status='doing'] {
+  color: var(--accent);
+}
+.menu .task-status-icon {
+  font-size: 1rem;
+}
+.task-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+time.task-meta {
+  justify-content: flex-end;
+  min-width: 27px;
+}
+.task-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--polvo-warning-subtle);
+  color: var(--polvo-warning);
+  font-size: 0.6875rem;
+  font-weight: 560;
+}
+.task-check:hover {
+  text-decoration: underline;
+}
+.task-all {
+  margin-left: 10px;
+}
+.task-moved {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* The "…" takes the place of the time while its row is pointed at or focused. */
+@media (hover: hover) {
+  .task-list .task-more {
+    display: none;
+  }
+  .task-list li:is(:hover, :focus-within) .task-more,
+  .task-list .task-more[data-open] {
+    display: flex;
+  }
+  .task-list li:is(:hover, :focus-within) > time,
+  .task-list li:has(> .task-more[data-open]) > time {
+    display: none;
+  }
+}
+
+.side-page-main > .task-open {
+  flex: none;
+}
+.task-open .detail-title {
+  padding-left: 4px;
+}
+.task-status.labelled {
+  color: var(--text);
+}
+.task-status-caret {
+  color: var(--muted);
+  font-size: 0.75rem !important;
+}
+.task-page {
+  /* The space of the text goes to each part, so that wide things in the text can scroll. */
+  padding: 20px 0 28px;
+}
+.task-title {
+  display: block;
+  width: 100%;
+  padding: 0 var(--text-side);
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  background: none;
+  color: var(--text);
+  font-size: 1.5rem !important;
+  font-weight: 675;
+  line-height: 1.28;
+  letter-spacing: -0.025em;
+}
+.pv-content .task-description .pv-content-markdown {
+  min-height: 5rem;
+  padding: 12px var(--text-side) 24px;
+}
+.task-description .pv-content-markdown.ProseMirror > p:only-child:has(> .ProseMirror-trailingBreak:only-child)::before {
+  content: 'Add a description…';
+}
+.task-description .pv-content-textarea {
+  display: block;
+  field-sizing: content;
+  min-height: 5rem;
+}
+.pv-content .task-description .pv-error {
+  margin: 14px var(--text-side) 4px;
+}
+
+.task-comments {
+  display: grid;
+  gap: 18px;
+  margin: 0 var(--text-side);
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.task-comment {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+}
+.task-comment header {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 0.75rem;
+  line-height: 19px;
+}
+.task-comment header strong {
+  font-weight: 680;
+}
+.task-comment header time {
+  color: var(--muted);
+}
+.pv-content .task-comment .pv-content-markdown {
+  padding: 0;
+}
+/* A line break in a comment is one on screen too. */
+.task-comment p {
+  white-space: pre-line;
+}
+.task-comment p br {
+  display: none;
+}
+.task-comment-by {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--muted);
+}
+.task-comment-raw {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  font: 0.75rem/1.5 var(--polvo-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pv-content .task-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 7px 7px 12px;
+}
+.pv-content .task-compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding-block: 4px;
+}
+
+/* An open task covers the list where both do not fit. */
+@media (max-width: 1020px) {
+  .side-page-main > .task-open {
+    flex: 1;
+    width: auto;
+    border: 0;
+  }
+  .task-open > .sidebar-edge {
+    display: none;
+  }
+}
+@media (min-width: 761px) and (max-width: 1020px) {
+  .tasks:has(> .task-open) > .tasks-col {
+    display: none;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .task-list li {
+    min-height: 48px;
+    padding: 0 2px;
+    gap: 6px;
+  }
+  .task-list :is(.task-status, .task-more) {
+    width: 40px;
+    height: 44px;
+  }
+  .task-add input {
+    height: 46px;
+  }
+  /* Less room for a title, so it takes a second line. */
+  .task-list li > .task-name {
+    display: -webkit-box;
+    margin-block: 6px;
+    line-height: 1.35;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .task-check {
+    padding: 6px;
+    font-size: 0.875rem;
+  }
+  .task-check > span {
+    display: none;
+  }
+}
+/* On a phone the task slides over the list, and back. */
+@media (max-width: 760px) {
+  .pv-content .pv-content-compose.task-compose,
+  .pv-content .pv-content-compose.task-compose:not(:focus-within, [data-filled]) {
+    display: flex;
+    align-items: flex-end;
+    padding: 6px;
+  }
+  .task-open .pv-content .pv-content-compose.task-compose textarea {
+    height: auto;
+    min-height: 0;
+    padding: 9px 8px;
+  }
+  .side-page-main.tasks {
+    padding-top: 0;
+    overflow: clip;
+  }
+  .tasks-scroll {
+    padding-top: var(--head);
+    padding-inline: 12px;
+  }
+  .task-add {
+    padding-top: 12px;
+  }
+  .tasks > .task-open {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    padding-top: var(--head);
+    background: var(--surface);
+    transition: transform var(--slide-time) var(--ease);
+    animation: task-in var(--slide-time) var(--ease);
+  }
+  .tasks > .task-open > * {
+    animation: none;
+  }
+  .tasks > .task-open[data-leaving] {
+    transform: translateX(100%);
+  }
+}
+@keyframes task-in {
+  from {
+    transform: translateX(100%);
+  }
+}

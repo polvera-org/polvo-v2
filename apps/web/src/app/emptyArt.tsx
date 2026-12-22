@@ -10,6 +10,23 @@ function Art({ children }: { children: ReactNode }) {
   )
 }
 
+/** Tasks: a list, the first one in work. */
+export function TasksArt() {
+  return (
+    <Art>
+      <rect className="ea-lagoon" x="52" y="30" width="136" height="32" rx="10" />
+      <circle className="ea-check" cx="70" cy="46" r="7" />
+      <rect className="ea-ink-rule" x="86" y="43" width="72" height="6" rx="3" />
+      <rect className="ea-paper" x="52" y="70" width="136" height="28" rx="9" />
+      <circle className="ea-link" cx="70" cy="84" r="6" />
+      <rect className="ea-rule" x="86" y="81.5" width="56" height="5" rx="2.5" />
+      <rect className="ea-paper" x="52" y="106" width="136" height="28" rx="9" />
+      <circle className="ea-link" cx="70" cy="120" r="6" />
+      <rect className="ea-rule" x="86" y="117.5" width="40" height="5" rx="2.5" />
+    </Art>
+  )
+}
+
 /** Wiki: notes, linked. */
 export function WikiArt() {
   return (

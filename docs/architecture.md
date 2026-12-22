@@ -31,7 +31,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
 | `wiki` | Search of wiki notes (full-text, and qmd in a sandbox), links and renames. |
-| `spaces` | The space on disk: `space.yaml`, agents, skills, projects, Git. |
+| `spaces` | The space on disk: `space.yaml`, agents, skills, projects, tasks, Git. |
 | `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |

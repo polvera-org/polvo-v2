@@ -107,6 +107,11 @@
   gap: 8px;
   margin-top: 10px;
 }
+.page-empty-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
 .page-empty > .empty-art {
   width: min(300px, 80%);
   height: auto;
@@ -143,6 +148,12 @@
   stroke: var(--polvo-border-strong);
   stroke-width: 1.6;
   stroke-linecap: round;
+}
+.empty-art .ea-check {
+  fill: none;
+  stroke: var(--polvo-char-ink);
+  stroke-width: 2.4;
+  opacity: 0.7;
 }
 .empty-art .ea-lagoon {
   fill: var(--polvo-char-sil-lagoon);

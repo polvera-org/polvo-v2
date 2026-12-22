@@ -58,7 +58,7 @@ export async function saveSpaceDoc(
 
 export async function createSpaceDoc(spaceId: string, uiPath: string, text: string): Promise<Doc> {
   const ref = uiPathToApi(uiPath)
-  if (!ref) throw new Error('Choose a path under wiki, skills, agents, or projects.')
+  if (!ref) throw new Error('Choose a path under wiki, tasks, skills, agents, or projects.')
   const saved = await createSpaceFile(spaceId, ref.root, ref.path, text)
   return { path: uiPath, text, revision: saved.revision, loaded: true }
 }

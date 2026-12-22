@@ -8,7 +8,7 @@ export function newFilePath(typed: string, focus: Item | null, docs: Doc[]) {
     projectOf(focus?.kind === 'file' ? focus.id : undefined) ??
     projectOf(docs.find((d) => projectOf(d.path))?.path) ??
     'projects/'
-  const path = /^(projects|wiki|skills)\//.test(typed)
+  const path = /^(projects|wiki|tasks|skills)\//.test(typed)
     ? typed
     : /\.plan$/i.test(typed)
       ? `${project}${typed.includes('/') ? '' : 'plans/'}${typed}`

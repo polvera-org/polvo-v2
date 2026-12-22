@@ -96,6 +96,7 @@ pub fn resolve_confined_path(
 
     let (base_dir, sub_rel) = match root {
         "wiki" => (space_root.join("wiki"), clean_rel),
+        "tasks" => (space_root.join("tasks"), clean_rel),
         "skills" => (space_root.join("skills"), clean_rel),
         "agents" => (space_root.join("agents"), clean_rel),
         "projects" => {
@@ -160,13 +161,13 @@ pub fn list_files(
 ) -> Result<Vec<FileEntry>, SpaceFsError> {
     let roots: Vec<&str> = match root_filter {
         Some(r) => vec![r],
-        None => vec!["projects", "wiki", "skills", "agents"],
+        None => vec!["projects", "wiki", "tasks", "skills", "agents"],
     };
 
     let mut entries = Vec::new();
     for root in roots {
         match root {
-            "wiki" | "skills" | "agents" => {
+            "wiki" | "tasks" | "skills" | "agents" => {
                 walk_root(&space_root.join(root), root, "", &mut entries)?;
             }
             "projects" => {
@@ -329,7 +330,12 @@ pub fn create_file(
     text: &str,
 ) -> Result<FileSaveResponse, SpaceFsError> {
     let (_base, target) = resolve_confined_path(space_root, project_bindings, root, rel_path)?;
-    if target.exists() {
+    // A new task needs a new folder: one that is there could hold the comments of an older task.
+    let is_task = root == "tasks"
+        && rel_path
+            .split_once('/')
+            .is_some_and(|(name, file)| file == format!("{name}.md"));
+    if target.exists() || is_task && target.parent().is_some_and(Path::exists) {
         return Err(SpaceFsError::AlreadyExists);
     }
     let bytes = text.as_bytes();

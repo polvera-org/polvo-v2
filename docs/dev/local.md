@@ -88,6 +88,14 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install puts qmd and its embedding model in `vendors` in the data directory, up to 840 MB to download and 610 MB on disk. The first search in a space starts one qmd sandbox for that space, with no network. qmd stops with Polvo, and the next start of Polvo removes its container. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
+## Tasks
+
+A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status` and `order` in the frontmatter. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how. Nothing is stored in the database.
+
+Tasks are part of the space repository, so whoever gets that repository, for example through a remote, gets the tasks and comments too. Who wrote a comment is only what the file says.
+
+On a Mac, Docker shares the folder over a network file system. If an agent and the owner add a comment to the same task within a few milliseconds, one of the two can be lost.
+
 ## Turns that overlap
 
 Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
@@ -98,7 +106,7 @@ The prompt names the agents that work in the same projects when the turn starts.
 
 A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
-Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes as files. After each turn, Polvo commits what changed in `wiki/` and refreshes the search index. It leaves out a Git repository inside `wiki/`, because Git would run commands that its config names.
+Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes and tasks as files. After each turn, Polvo commits what changed in `wiki/` and `tasks/`, and refreshes the search index of the wiki. It leaves out a Git repository inside them, because Git would run commands that its config names.
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 

@@ -104,7 +104,9 @@
   .phone-nav button {
     display: grid;
     place-items: center;
-    width: 76px;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 76px;
     height: 44px;
     border-radius: 999px;
     color: var(--muted);

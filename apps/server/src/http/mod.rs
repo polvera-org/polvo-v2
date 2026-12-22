@@ -15,6 +15,7 @@ pub mod proposals;
 mod security;
 pub mod spaces;
 mod static_assets;
+mod tasks;
 mod threads;
 pub mod usage;
 pub mod wiki;
@@ -165,6 +166,18 @@ pub fn build_router(state: AppState) -> Router {
                 .put(files::save_file_handler)
                 .post(files::create_file_handler)
                 .delete(files::delete_file_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/tasks",
+            get(tasks::list_tasks_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/tasks/{task_id}",
+            delete(tasks::delete_task_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/tasks/{task_id}/comments",
+            post(tasks::comment_on_task_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/wiki/search",

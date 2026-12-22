@@ -21,6 +21,7 @@ use crate::runtime::providers::build_provider_client;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
+use crate::spaces::git::checkpoint_space;
 use crate::storage::{SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome};
 use crate::vendor::ensure_gh;
@@ -144,11 +145,13 @@ pub(crate) async fn save_turn_files(
     let index = svc.wiki_index.clone();
     let (space_id, agent_id) = (req.space_id.clone(), req.agent_id.clone());
     let committed = tokio::task::spawn_blocking(move || {
-        commit_wiki_changes(&index, &space_id, &space_root, &agent_id)
+        let tasks = Some(&["tasks"][..]);
+        let tasks = checkpoint_space(&space_root, agent_id.as_str(), "Update tasks", tasks);
+        commit_wiki_changes(&index, &space_id, &space_root, &agent_id).and(tasks)
     })
     .await;
     if let Err(err) = committed.map_err(Into::into).flatten() {
-        tracing::warn!(run_id = %req.run_id, error = %err, "wiki changes were not committed and indexed");
+        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki or the tasks were not committed and indexed");
     }
 }
 

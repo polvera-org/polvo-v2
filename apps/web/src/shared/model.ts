@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react'
 
 import type { SilhouetteShapeId } from '../character/silhouette'
 export type Agent = {
@@ -51,17 +51,38 @@ export const team: Agent[] = [
   },
 ]
 export const SpacePrefix = createContext('')
+const stored = new Map<string, unknown>()
+const watchers = new Set<() => void>()
+const watch = (watcher: () => void) => {
+  watchers.add(watcher)
+  return () => void watchers.delete(watcher)
+}
+function load(key: string, initial: unknown) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial
+  } catch {
+    return initial
+  }
+}
+function readStored(key: string, initial: unknown) {
+  if (!stored.has(key)) stored.set(key, load(key, initial))
+  return stored.get(key)
+}
+
+/** State that survives a reload. It can also be set after the component is gone, as when a request ends late. */
 export function useStored<T>(name: string, initial: T) {
-  const key = useContext(SpacePrefix) + name
-  const [value, set] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pv2.' + key) ?? 'null') ?? initial
-    } catch {
-      return initial
-    }
-  })
-  useEffect(() => {
-    localStorage.setItem('pv2.' + key, JSON.stringify(value))
-  }, [key, value])
+  const key = 'pv2.' + useContext(SpacePrefix) + name
+  const [first] = useState(() => initial)
+  const value = useSyncExternalStore(watch, () => readStored(key, first)) as T
+  const set = useCallback(
+    (next: T | ((value: T) => T)) => {
+      // Another tab can have added to it.
+      const value = next instanceof Function ? next(load(key, first)) : next
+      stored.set(key, value)
+      localStorage.setItem(key, JSON.stringify(value))
+      watchers.forEach((watcher) => watcher())
+    },
+    [key, first],
+  )
   return [value, set] as const
 }

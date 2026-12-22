@@ -37,7 +37,15 @@ export async function startPolvo(port: number, delayMs: number, ...args: string[
     proc.kill('SIGTERM')
     await Promise.race([exited, new Promise((done) => setTimeout(done, 3_000))])
     // Git may still be writing a checkpoint of a space, so a folder that is not empty is tried again.
-    for (const dir of [dataDir, home]) rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+    for (const dir of [dataDir, home])
+      for (let tries = 1; ; tries++)
+        try {
+          rmSync(dir, { recursive: true, force: true })
+          break
+        } catch (err) {
+          if (tries === 20) throw err
+          await new Promise((done) => setTimeout(done, 100))
+        }
   }
 
   const codeFile = join(dataDir, 'pairing-code')

@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "tasks": [
+    {
+      "id": "pricing-page",
+      "title": "Rewrite the pricing page",
+      "status": "doing",
+      "order": 1000.0,
+      "updated_at": "2026-01-02T03:04:05.000Z",
+      "comments": 2
+    },
+    {
+      "id": "logo-files",
+      "title": "Ask for the logo files",
+      "status": "todo",
+      "unknown_status": "waiting",
+      "updated_at": "2026-01-02T03:04:05.000Z",
+      "comments": 0
+    }
+  ]
+}

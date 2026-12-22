@@ -8,10 +8,11 @@ use tracing::warn;
 
 use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
-use crate::runtime::crab::environment::{GUEST_HOME, check_project_folder};
+use crate::runtime::crab::environment::{GUEST_HOME, GUEST_TASKS, check_project_folder};
 use crate::runtime::crab::prompt::{
     DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_owner,
-    append_projects, append_team, append_wiki_launch_map, compose_space_system_prompt,
+    append_projects, append_tasks, append_team, append_wiki_launch_map,
+    compose_space_system_prompt,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
@@ -124,6 +125,7 @@ async fn prepare_space(
         append_team(&mut out.system_prompt, &snap.team);
     }
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
+    append_tasks(&mut out.system_prompt, &snap.agent.id);
     if let Ok(Some(notices)) =
         crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
@@ -223,6 +225,8 @@ fn mount_snapshot_dirs(
             env.sandbox.default_cwd = "/workspace/wiki".to_string();
         }
     }
+    env.sandbox
+        .mount(&snap.tasks_dir, GUEST_TASKS, MountMode::ReadWrite);
 }
 
 /// One line for each other active run whose agent has a folder of this agent's projects.

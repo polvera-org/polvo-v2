@@ -23,6 +23,7 @@ pub struct LaunchSnapshot {
     pub is_main_agent: bool,
     pub network: bool,
     pub wiki_dir: PathBuf,
+    pub tasks_dir: PathBuf,
     pub memory_md: PathBuf,
     pub memory_dir: PathBuf,
     pub projects: Vec<ProjectMountSpec>,
@@ -41,7 +42,7 @@ pub fn skill_folder_name(skill_ref: &str) -> &str {
 /// Build an immutable launch snapshot for one agent attempt:
 /// - ONLY assigned projects and skills (missing local bindings are reported with fix hints; wiki-only needs zero projects)
 /// - Own identity (`SOUL.md`, `MEMORY.md`, `memory/`)
-/// - Shared `wiki/`
+/// - Shared `wiki/` and `tasks/`
 /// - Never includes other agents' directories or the space `.git` directory.
 pub fn build_launch_snapshot(
     space_root: &Path,
@@ -109,6 +110,9 @@ pub fn build_launch_snapshot(
         bail!("space wiki directory missing: {}", wiki_dir.display());
     }
 
+    let tasks_dir = space_root.join("tasks");
+    std::fs::create_dir_all(&tasks_dir)?;
+
     let agent_dir = space_root.join("agents").join(agent.id.as_str());
     let memory_md = agent_dir.join("MEMORY.md");
     let memory_dir = agent_dir.join("memory");
@@ -123,6 +127,7 @@ pub fn build_launch_snapshot(
         is_main_agent,
         network: loaded.space_yaml.network,
         wiki_dir: std::fs::canonicalize(&wiki_dir).unwrap_or(wiki_dir),
+        tasks_dir: std::fs::canonicalize(&tasks_dir).unwrap_or(tasks_dir),
         memory_md,
         memory_dir,
         projects,

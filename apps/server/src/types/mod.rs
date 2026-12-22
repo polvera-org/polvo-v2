@@ -7,6 +7,7 @@ mod proposals;
 mod protocol;
 mod spaces;
 mod states;
+mod tasks;
 
 pub use credentials::*;
 pub use files::*;
@@ -17,3 +18,4 @@ pub use proposals::*;
 pub use protocol::*;
 pub use spaces::*;
 pub use states::*;
+pub use tasks::*;
