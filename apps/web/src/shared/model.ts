@@ -57,16 +57,15 @@ const watch = (watcher: () => void) => {
   watchers.add(watcher)
   return () => void watchers.delete(watcher)
 }
-function readStored(key: string, initial: unknown) {
-  if (!stored.has(key)) {
-    let value: unknown = null
-    try {
-      value = JSON.parse(localStorage.getItem(key) ?? 'null')
-    } catch {
-      // Not ours.
-    }
-    stored.set(key, value ?? initial)
+function load(key: string, initial: unknown) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial
+  } catch {
+    return initial
   }
+}
+function readStored(key: string, initial: unknown) {
+  if (!stored.has(key)) stored.set(key, load(key, initial))
   return stored.get(key)
 }
 
@@ -77,7 +76,8 @@ export function useStored<T>(name: string, initial: T) {
   const value = useSyncExternalStore(watch, () => readStored(key, first)) as T
   const set = useCallback(
     (next: T | ((value: T) => T)) => {
-      const value = next instanceof Function ? next(readStored(key, first) as T) : next
+      // Another tab can have added to it.
+      const value = next instanceof Function ? next(load(key, first)) : next
       stored.set(key, value)
       localStorage.setItem(key, JSON.stringify(value))
       watchers.forEach((watcher) => watcher())

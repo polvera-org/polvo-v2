@@ -8,6 +8,7 @@ import { Textarea } from '../../ui/Input'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { age } from '../workspace/sidebarShared'
 import { readComments } from './readComments'
+import { messageOf } from './useTasks'
 
 /** What the owner and the agents said about a task, oldest first. */
 export function TaskComments({
@@ -100,7 +101,7 @@ export function CommentForm({
       saved(text)
       await sent()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The comment was not saved.')
+      setError(`Not saved. ${messageOf(err)}`)
     }
     setSending(false)
   }
