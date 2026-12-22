@@ -6,7 +6,8 @@ use serde_json::Value;
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    AgentId, NotedTaskStatus, RunId, SpaceId, TaskChat, TaskId, TaskSummary, ThreadId,
+    AgentId, EventEnvelope, NotedTaskStatus, RunId, SpaceId, TaskChat, TaskId, TaskSummary,
+    ThreadId,
 };
 
 struct ActiveRun {
@@ -51,6 +52,7 @@ impl Storage {
             }
         }
 
+        let any_changed = !changes.is_empty();
         let is_owners = |id: &TaskId| by_owner == Some(id);
         let runs = if is_first || changes.iter().all(|(id, ..)| is_owners(id)) {
             Vec::new()
@@ -87,6 +89,11 @@ impl Storage {
             )?;
         }
         tx.commit()?;
+        if any_changed {
+            // `files.changed` can come before these rows.
+            self.hub
+                .publish(EventEnvelope::change(space_id, "tasks.changed"));
+        }
         Ok(())
     }
 
@@ -159,8 +166,7 @@ fn active_runs(conn: &Connection, space_id: &SpaceId) -> Result<Vec<ActiveRun>> 
         return Ok(runs);
     }
     let mut stmt = conn.prepare(
-        "SELECT run_id, data_json FROM events
-         WHERE space_id = ?1 AND kind = 'tool.started' AND run_id IN
+        "SELECT run_id, data_json FROM events WHERE kind = 'tool.started' AND run_id IN
              (SELECT id FROM runs WHERE space_id = ?1 AND status IN ('queued', 'running'))",
     )?;
     let calls = stmt.query_map(params![space_id], |row| {

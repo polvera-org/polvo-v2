@@ -18,7 +18,7 @@ const write = (status: string) => {
 
 test.beforeEach(async ({ page }) => {
   // Slow enough to write the file while the agent works.
-  polvo = await startPolvo(4290, 300)
+  polvo = await startPolvo(4290, 1000)
   await signIn(page, polvo)
   await skipOnboarding(page)
 })
@@ -38,19 +38,29 @@ test('an open task shows the chat that moved it, and opens it', async ({ page })
   await page.getByRole('button', { name: 'Doing', exact: true }).click()
   await expect(task.getByRole('button', { name: 'Status of this task: Doing' })).toBeVisible()
 
+  const other = await page.context().newPage()
+  await other.goto(polvo.url)
+  await openTask(other)
+  await expect(chats(other)).toHaveCount(0)
+
   await task.getByRole('button', { name: 'Start chat' }).click()
   const message = page.getByRole('textbox', { name: /message/i }).last()
   await expect(message).toHaveValue(/Work on the task/)
   await message.press('Enter')
-  await expect(page.getByRole('button', { name: /^Stop/ }).first()).toBeVisible()
+  const stop = page.getByRole('button', { name: /^Stop/ }).first()
+  await expect(stop).toBeVisible()
   write('done')
-  await expect(page.getByText(/Scripted reply complete/).last()).toBeVisible()
 
-  await openTask(page)
-  const row = chats(page).getByRole('button')
+  // The other page shows the chat while the agent works, and is not loaded again.
+  const row = chats(other).getByRole('button')
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('New conversation')
+  await expect(stop).toBeVisible()
+  await expect(page.getByText(/Scripted reply complete/).last()).toBeVisible({ timeout: 15_000 })
+  await other.close()
+
+  await openTask(page)
   await shots(page, 'task-chats')
-  await row.click()
+  await chats(page).getByRole('button').click()
   await expect(page.getByText(/Scripted reply complete/).last()).toBeVisible()
 })

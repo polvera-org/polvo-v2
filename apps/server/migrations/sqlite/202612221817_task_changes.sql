@@ -17,3 +17,6 @@ CREATE INDEX idx_task_changes_task ON task_changes(space_id, task_id);
 -- When Polvo first looked at the tasks of a space. The rows of that moment are where the tasks
 -- stood, not changes.
 ALTER TABLE spaces ADD COLUMN task_changes_since TEXT;
+
+-- Finds the tool calls of the active runs without reading every event of the space.
+CREATE INDEX idx_events_tool_started ON events(run_id) WHERE kind = 'tool.started';

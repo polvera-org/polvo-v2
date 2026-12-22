@@ -33,6 +33,7 @@ const types: Record<string, string> = {
   'event.run.queued.json': 'EventEnvelope<RunQueuedData>',
   'event.run.started.json': 'EventEnvelope<RunStartedData>',
   'event.run.usage.json': 'EventEnvelope<RunUsageData>',
+  'event.tasks.changed.json': 'EventEnvelope<null>',
   'event.tool.finished.json': 'EventEnvelope<ToolFinishedData>',
   'event.tool.started.json': 'EventEnvelope<ToolStartedData>',
   'file.read.json': 'FileReadResponse',

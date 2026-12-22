@@ -16,8 +16,9 @@ use support::{Fixture, wait_until};
 use tokio::sync::{Notify, mpsc};
 
 /// An agent that does what its message says, one line at a time:
-/// `call <command>` is a tool call, `move <task> <status>` writes the file, `wait` waits for the test,
-/// and `end <outcome>` ends the turn.
+/// `call <command>` starts a tool call and `finish <command>` ends it, `announce <command>` starts it
+/// before its command is known, `move <task> <status>` writes the file, `wait` waits for the test, and
+/// `end <outcome>` ends the turn.
 #[derive(Default)]
 struct Worker {
     go_on: Notify,
@@ -30,14 +31,29 @@ impl Runtime for Worker {
         let mut outcome = RunOutcome::Succeeded;
         for line in req.text.lines() {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let tool_call_id = format!("{} {rest}", req.run_id);
             match word {
-                "call" => {
+                "call" | "announce" => {
+                    let input = match word {
+                        "call" => json!({ "command": rest }),
+                        _ => json!({ "description": "Terminal" }),
+                    };
+                    let name = "bash".to_string();
                     let started = RuntimeEvent::ToolStarted {
-                        tool_call_id: uuid::Uuid::new_v4().to_string(),
-                        name: "bash".to_string(),
-                        input: json!({ "command": rest }),
+                        tool_call_id,
+                        name,
+                        input,
                     };
                     sink.send(started).await.unwrap();
+                }
+                "finish" => {
+                    let finished = RuntimeEvent::ToolFinished {
+                        tool_call_id,
+                        is_error: false,
+                        output: String::new(),
+                        images: Vec::new(),
+                    };
+                    sink.send(finished).await.unwrap();
                 }
                 "move" => {
                     let (id, status) = rest.split_once(' ').unwrap();
@@ -191,14 +207,9 @@ async fn more_tool_calls_than_the_queue_holds_are_all_read() {
     let (fx, _) = setup();
     write_task(&fx.space_dir, "a", "todo");
     note(&fx);
-    let text = format!("{}{NAME_A}\nmove a doing", "call ls\n".repeat(200));
-    let id = "many".into();
-    let (space_id, thread_id) = (&fx.space_id, &fx.thread_id);
-    let queued = fx
-        .storage
-        .enqueue_send(space_id, "owner", &id, thread_id, &text, "hash")
-        .unwrap();
-    fx.turns.start(space_id, thread_id, text, queued);
+    let others: String = (0..200).map(|n| format!("call ls {n}\n")).collect();
+    let text = format!("{others}{NAME_A}\nmove a doing");
+    start_only(&fx, &text);
     ended(&fx, &fx.thread_id).await;
     assert_eq!(changes(&fx), ["a todo agent", "a doing polvo Chat"]);
 }
@@ -426,4 +437,165 @@ async fn a_failure_to_note_a_change_fails_nothing_and_is_caught_up() {
         .unwrap();
     note(&fx);
     assert_eq!(changes(&fx), ["a todo agent", "a doing agent"]);
+}
+
+async fn noted(fx: &Fixture, expected: &[&str]) {
+    let same = || changes(fx) == expected;
+    let limit = Duration::from_secs(5);
+    let waited = tokio::time::timeout(limit, async {
+        while !same() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let _ = waited.await;
+    assert_eq!(changes(fx), expected);
+}
+
+fn is_active(fx: &Fixture, thread_id: &ThreadId) -> bool {
+    let snapshot = fx.storage.get_thread_snapshot(&fx.space_id, thread_id);
+    snapshot.unwrap().runs[0].finished_at.is_none()
+}
+
+#[tokio::test]
+async fn a_change_is_linked_while_the_run_still_works_and_each_one_has_its_time() {
+    let (fx, worker) = setup();
+    write_task(&fx.space_dir, "a", "todo");
+    note(&fx);
+    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let finish = NAME_A.replace("call", "finish");
+    let text = format!(
+        "{NAME_A}\nmove a doing\n{finish}\nwait\ncall rm tasks/a/old\nmove a done\nfinish rm tasks/a/old\nwait"
+    );
+    let thread_id = &fx.thread_id;
+    start_only(&fx, &text);
+
+    noted(&fx, &["a todo agent", "a doing polvo Chat"]).await;
+    assert!(is_active(&fx, thread_id));
+    assert_eq!(chats(&fx, "a").await[0]["thread_id"], json!(thread_id));
+    // The page that shows the task hears of it.
+    let told = tokio::time::timeout(Duration::from_secs(5), async {
+        while events.recv().await.unwrap().kind != "tasks.changed" {}
+    });
+    told.await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    worker.go_on.notify_one();
+    noted(
+        &fx,
+        &["a todo agent", "a doing polvo Chat", "a done polvo Chat"],
+    )
+    .await;
+    assert!(is_active(&fx, thread_id));
+    let times: i64 = database(&fx)
+        .query_row(
+            "SELECT COUNT(DISTINCT created_at) FROM task_changes WHERE run_id IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(times, 2);
+    worker.go_on.notify_one();
+    ended(&fx, thread_id).await;
+    assert_eq!(changes(&fx).len(), 3);
+}
+
+#[tokio::test]
+async fn parallel_calls_and_a_late_command_are_linked_when_their_own_call_ends() {
+    let (fx, worker) = setup();
+    for id in ["a", "b"] {
+        write_task(&fx.space_dir, id, "todo");
+    }
+    note(&fx);
+    // The command of the second call comes later, and the first call to end is about no task.
+    let b = "cat tasks/b/b.md";
+    let a = NAME_A.strip_prefix("call ").unwrap();
+    let text = format!(
+        "{NAME_A}\nannounce {b}\ncall ls\nfinish ls\ncall {b}\nmove b doing\nfinish {b}\nwait\nmove a doing\nfinish {a}\nwait"
+    );
+    start_only(&fx, &text);
+    noted(&fx, &["a todo agent", "b todo agent", "b doing polvo Chat"]).await;
+    worker.go_on.notify_one();
+    noted(
+        &fx,
+        &[
+            "a todo agent",
+            "b todo agent",
+            "b doing polvo Chat",
+            "a doing polvo Chat",
+        ],
+    )
+    .await;
+    assert!(is_active(&fx, &fx.thread_id));
+    worker.go_on.notify_one();
+    ended(&fx, &fx.thread_id).await;
+}
+
+#[tokio::test]
+async fn a_run_that_only_read_the_task_keeps_the_link_from_the_one_that_moves_it() {
+    let (fx, worker) = setup();
+    write_task(&fx.space_dir, "a", "todo");
+    note(&fx);
+    let (reader, writer) = (chat(&fx, "Reader"), chat(&fx, "Writer"));
+    start(
+        &fx,
+        &reader,
+        "call cat tasks/a/a.md\nfinish cat tasks/a/a.md\nwait",
+    )
+    .await;
+    let finish = NAME_A.replace("call", "finish");
+    start(
+        &fx,
+        &writer,
+        &format!("{NAME_A}\nmove a doing\n{finish}\nwait"),
+    )
+    .await;
+    noted(&fx, &["a todo agent", "a doing agent"]).await;
+    worker.go_on.notify_waiters();
+    ended(&fx, &reader).await;
+    ended(&fx, &writer).await;
+    assert_eq!(changes(&fx), ["a todo agent", "a doing agent"]);
+}
+
+#[tokio::test]
+async fn a_look_that_waits_does_not_hold_up_the_events_of_the_run() {
+    let (fx, worker) = setup();
+    write_task(&fx.space_dir, "a", "todo");
+    note(&fx);
+    let finish = NAME_A.replace("call", "finish");
+    let text = format!("wait\n{NAME_A}\nmove a doing\n{finish}\ncall ls\nwait");
+    start_only(&fx, &text);
+    wait_until(Duration::from_secs(5), || {
+        let snapshot = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+        snapshot.unwrap().runs[0].started_at.is_some()
+    })
+    .await;
+
+    let (locked, is_locked) = std::sync::mpsc::channel();
+    let (unlock, unlocked) = std::sync::mpsc::channel::<()>();
+    let root = fx.space_dir.clone();
+    let holder = std::thread::spawn(move || {
+        let _guard = polvo::spaces::lock::lock_agent_files(&root);
+        locked.send(()).unwrap();
+        let _ = unlocked.recv();
+    });
+    is_locked.recv().unwrap();
+    worker.go_on.notify_one();
+    wait_until(Duration::from_secs(5), || tools(&fx, &fx.thread_id) == 2).await;
+    assert_eq!(changes(&fx), ["a todo agent"]);
+    unlock.send(()).unwrap();
+    holder.join().unwrap();
+    noted(&fx, &["a todo agent", "a doing polvo Chat"]).await;
+    worker.go_on.notify_one();
+    ended(&fx, &fx.thread_id).await;
+}
+
+/// Starts a turn in the chat of the fixture and waits for nothing.
+fn start_only(fx: &Fixture, text: &str) {
+    let id = uuid::Uuid::new_v4().to_string().into();
+    let (space_id, thread_id) = (&fx.space_id, &fx.thread_id);
+    let queued = fx
+        .storage
+        .enqueue_send(space_id, "owner", &id, thread_id, text, "hash");
+    fx.turns
+        .start(space_id, thread_id, text.into(), queued.unwrap());
 }
