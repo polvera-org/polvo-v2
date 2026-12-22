@@ -55,6 +55,9 @@ export type SettingsProps = {
   deleteSkill: (skill: Skill) => Promise<void>
   open: Open
   setDefaultModel: (selection: Selection) => void
+  /** The provider whose editor opens at once. */
+  provider?: string
+  providerOpened: () => void
 }
 
 export function Settings(props: SettingsProps) {
@@ -133,7 +136,14 @@ export function Settings(props: SettingsProps) {
             />
           )}
           {section === 'Credentials' && (
-            <CredentialsPanel spaceId={current} agents={agents} gitOpen={gitOpen} setGitOpen={setGitOpen} />
+            <CredentialsPanel
+              spaceId={current}
+              agents={agents}
+              gitOpen={gitOpen}
+              setGitOpen={setGitOpen}
+              provider={props.provider}
+              providerOpened={props.providerOpened}
+            />
           )}
           {section === 'Appearance' && (
             <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />

@@ -59,6 +59,8 @@ export function SpaceApp({
   const [section, setSection] = useState<Section>('Space')
   // The agent to edit. An empty or removed ID selects the main agent.
   const [agentId, setAgentId] = useState('')
+  // The provider whose editor Settings should open.
+  const [provider, setProvider] = useState<string>()
   const [modal, setModal] = useState<Modal>(null)
   const [focus, setFocus] = useState<Item | null>(null)
   const [task, setTask] = useStored<string | null>('task-open', null)
@@ -118,6 +120,10 @@ export function SpaceApp({
   const openSettings = (next: Section) => {
     setSection(next)
     go('Settings')
+  }
+  const openTask = (id: string) => {
+    setTask(id)
+    go('Tasks')
   }
   const editAgent = (id: string) => {
     setAgentId(id)
@@ -232,12 +238,22 @@ export function SpaceApp({
               />
               {page === 'Overview' && (
                 <Overview
-                  agents={agents}
-                  usage={space.usage}
-                  failed={space.usageFailed || !accounts}
-                  open={open}
+                  spaceId={current}
                   space={name}
-                  accounts={accounts?.filter((account) => account.billingSpace === current)}
+                  agents={agents}
+                  accounts={accounts}
+                  usage={space.usage}
+                  usageFailed={space.usageFailed}
+                  openChat={(id, thread) => open({ kind: 'chat', id, thread })}
+                  openTask={openTask}
+                  openTasks={() => {
+                    setTask(null)
+                    go('Tasks')
+                  }}
+                  openAccount={(provider) => {
+                    setProvider(provider)
+                    openSettings('Credentials')
+                  }}
                 />
               )}
               {page === 'Tasks' && (
@@ -288,6 +304,8 @@ export function SpaceApp({
                   deleteSkill={skillActions.deleteSkill}
                   open={open}
                   setDefaultModel={space.setDefaultModel}
+                  provider={provider}
+                  providerOpened={() => setProvider(undefined)}
                 />
               )}
             </>
@@ -314,10 +332,7 @@ export function SpaceApp({
           docs={docs}
           focus={focus}
           open={open}
-          openTask={(id) => {
-            setTask(id)
-            go('Tasks')
-          }}
+          openTask={openTask}
           createFile={space.createFile}
           createAgent={async (agentName) => editAgent(await addAgent(agentName))}
         />

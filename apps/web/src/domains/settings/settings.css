@@ -404,25 +404,25 @@ button.pref-row:hover {
   mask: var(--mark) center / contain no-repeat;
   -webkit-mask: var(--mark) center / contain no-repeat;
 }
-.provider-card[data-provider='subq'] {
+[data-provider='subq'] {
   --mark: url('/marks/subq.svg');
 }
-.provider-card[data-provider='openrouter'] {
+[data-provider='openrouter'] {
   --mark: url('/marks/openrouter.svg');
 }
-.provider-card[data-provider='opencode_go'] {
+[data-provider='opencode_go'] {
   --mark: url('/marks/opencode.svg');
 }
-.provider-card[data-provider='anthropic'] {
+[data-provider='anthropic'] {
   --mark: url('/marks/anthropic.svg');
 }
-.provider-card[data-provider='chatgpt'] {
+[data-provider='chatgpt'] {
   --mark: url('/marks/chatgpt.svg');
 }
-.provider-card[data-provider='claude'] {
+[data-provider='claude'] {
   --mark: url('/marks/claude.svg');
 }
-.provider-card[data-provider='antigravity'] {
+[data-provider='antigravity'] {
   --mark: url('/marks/google.svg');
 }
 .oauth-login {

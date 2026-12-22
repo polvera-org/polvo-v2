@@ -8,17 +8,24 @@ import { GitAccountEditor } from './GitAccountEditor'
 import { useGitAccount } from './useGitAccount'
 import { useCredentials } from './useCredentials'
 
-/** `gitOpen`: the Git account modal is open. Settings holds it, so the Space tab can open it here. */
+/**
+ * `gitOpen`: the Git account modal is open. Settings holds it, so the Space tab can open it here. `provider`: the
+ * provider whose editor opens at once, and `providerOpened` says that it did.
+ */
 export function CredentialsPanel({
   spaceId,
   agents,
   gitOpen,
   setGitOpen,
+  provider,
+  providerOpened,
 }: {
   spaceId: string
   agents: Agent[]
   gitOpen: boolean
   setGitOpen: (open: boolean) => void
+  provider?: string
+  providerOpened: () => void
 }) {
   const live = useCredentials(spaceId)
   const git = useGitAccount(spaceId)
@@ -27,7 +34,7 @@ export function CredentialsPanel({
     <div data-testid="credentials-panel">
       {live.status && <p role="status">{live.status}</p>}
       {!(gitOpen && git.account) && git.status && <p role="status">{git.status}</p>}
-      <ProviderAccounts spaceId={spaceId} live={live} />
+      <ProviderAccounts spaceId={spaceId} live={live} start={provider} started={providerOpened} />
       <CredentialsServices
         agents={agents}
         services={live.services}

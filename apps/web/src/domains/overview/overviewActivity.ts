@@ -1,5 +1,5 @@
 import type { Agent } from '../../shared/model'
-import type { OverviewAgentActivity, SpaceUsageSummaryResponse } from '../../api'
+import type { SpaceUsageSummaryResponse } from '../../api'
 
 export function applyActivity(agents: Agent[], usage: SpaceUsageSummaryResponse | null): Agent[] {
   if (!usage) return agents
@@ -9,14 +9,4 @@ export function applyActivity(agents: Agent[], usage: SpaceUsageSummaryResponse 
     ...agent,
     status: active.has(agent.id) ? 'working' : waiting.has(agent.id) ? 'attention' : 'idle',
   }))
-}
-
-export function activityForAgent(
-  usage: SpaceUsageSummaryResponse,
-  agentId: string,
-): OverviewAgentActivity | undefined {
-  return (
-    usage.active_agents.find((item) => item.agent_id === agentId) ??
-    usage.waiting_agents.find((item) => item.agent_id === agentId)
-  )
 }
