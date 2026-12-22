@@ -185,7 +185,12 @@ test.describe.serial('Managing agents', () => {
   test('Add agent creates it and lands on it', async () => {
     await page.getByRole('button', { name: 'Add agent' }).click()
     await expect(page.getByText('You can customize this agent right after.')).toBeVisible()
-    await page.getByRole('dialog').getByLabel('New agent').fill('Scout')
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('New agent').fill('Owner')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Choose another name')
+    await dialog.getByLabel('New agent').fill('Scout')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
     await page.getByRole('button', { name: 'Create' }).click()
     await expect(row(page, 'Scout')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Scout')

@@ -68,11 +68,11 @@ export function TasksPage({
   current: string | null
   setCurrent: (id: string | null) => void
   open: Open
-  /** Opens a new chat with a text in its field. */
-  startChat: (agent: string, draft: string) => void
+  /** Opens a new chat with a title, and a text in its field. */
+  startChat: (agent: string, draft: string, title: string) => void
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
+  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, assign, rename, remove } = useTasks(spaceId, docs, {
     save,
     createFile,
   })
@@ -137,6 +137,7 @@ export function TasksPage({
     if (there.length) drop(there)
   }, [tasks])
   const shared = {
+    agents,
     current,
     open: setCurrent,
     openFile: (id: string) => open({ kind: 'file', id: taskPath(id) }),
@@ -248,10 +249,11 @@ export function TasksPage({
             typedTitle={titles.texts[current] ?? null}
             typeTitle={(title) => titles.set(current, title)}
             open={open}
-            startChat={(agent) => startChat(agent, `Work on the task /workspace/${taskPath(current)}`)}
+            startChat={(agent) => startChat(agent, `Work on the task /workspace/${taskPath(current)}`, task!.title)}
             save={save}
             loadFile={loadFile}
             setStatus={(status) => setStatus(current, status)}
+            assign={(assignee) => assign(current, assignee)}
             rename={async (title, typed) => {
               if (await rename(current, title)) titles.saved(current, typed)
               else titles.restore(current, typed)

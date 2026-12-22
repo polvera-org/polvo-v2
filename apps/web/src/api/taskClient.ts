@@ -21,6 +21,8 @@ export interface TaskSummary {
   unknown_status?: string
   /** The priority in its status: the smallest number is first, and a task without one is last. */
   order?: number
+  /** Who should do it, as the file says: the id of an agent, `owner`, or a name nobody has. */
+  assignee?: string
   /** When the task or its comments last changed. */
   updated_at: string
   comments: number

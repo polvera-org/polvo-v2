@@ -3,19 +3,29 @@ import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { Menu } from '../../ui/Menu'
+import { assignedAgent } from './TaskAssignee'
 
-/** Opens a new chat about the task. With several agents, the owner chooses one. */
-export function StartChat({ agents, start }: { agents: Agent[]; start: (agent: string) => void }) {
+/** Opens a new chat about the task with the agent it is assigned to. Without one, the owner chooses. */
+export function StartChat({
+  agents,
+  assignee,
+  start,
+}: {
+  agents: Agent[]
+  assignee?: string
+  start: (agent: string) => void
+}) {
   if (!agents.length) return null
+  const only = agents.length === 1 ? agents[0] : assignedAgent(agents, assignee)
   const words = (
     <>
       <ChatCircleIcon />
-      Start chat
+      <span>Start chat</span>
     </>
   )
-  if (agents.length === 1)
+  if (only)
     return (
-      <Button variant="quiet" className="task-chat" onClick={() => start(agents[0].id)}>
+      <Button variant="quiet" className="task-chat" title={`Start a chat with ${only.name}`} onClick={() => start(only.id)}>
         {words}
       </Button>
     )

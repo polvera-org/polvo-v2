@@ -10,6 +10,13 @@ it('changes one line of the frontmatter and nothing else', () => {
   expect(setField('---\nstatus: "odd" # why\n---\nText', 'status', 'done')).toBe('---\nstatus: done\n---\nText')
 })
 
+it('sets who should do a task, and removes the line again', () => {
+  const assigned = file.replace('owner: Ana\n', 'owner: Ana\nassignee: ada\n')
+  expect(setField(file, 'assignee', 'ada')).toBe(assigned)
+  expect(setField(assigned, 'assignee', 'owner')).toBe(assigned.replace('assignee: ada', 'assignee: owner'))
+  expect(setField(assigned, 'assignee', null)).toBe(file)
+})
+
 it('leaves one line where a key stands twice', () => {
   expect(setField('---\norder: 1\nstatus: todo\norder: 2\n---\n', 'order', 3)).toBe('---\norder: 3\nstatus: todo\n---\n')
 })

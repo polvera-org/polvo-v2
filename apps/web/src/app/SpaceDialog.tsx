@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
 import { XIcon } from '@phosphor-icons/react'
+import { mapUnknownError } from '../api/errors'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ensureMainAgentHasModel } from '../domains/credentials/pointMainAgent'
 import { SpaceForm } from '../domains/onboarding/SpaceForm'
@@ -73,6 +74,7 @@ const placeholders = {
 
 function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAgent }: DialogProps) {
   const [value, setValue] = useState('')
+  const [error, setError] = useState('')
   const clean = value.trim()
   const file = newFilePath(clean, focus, docs)
 
@@ -88,7 +90,8 @@ function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAg
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        void submit()
+        setError('')
+        submit().catch((cause) => setError(mapUnknownError(cause).message))
       }}
     >
       <header>
@@ -103,8 +106,16 @@ function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAg
           aria-label={modal}
           placeholder={placeholders[modal]}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value)
+            setError('')
+          }}
         />
+      )}
+      {error && (
+        <p className="pv-error" role="alert">
+          {error}
+        </p>
       )}
       {modal === 'Workspace tips' && <WorkspaceTips />}
       {modal === 'New file' && (

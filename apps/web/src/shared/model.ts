@@ -42,6 +42,8 @@ export type Item = {
   thread?: string
   /** The text that a new chat starts with. It is not sent. */
   draft?: string
+  /** The title of a new chat. */
+  title?: string
 }
 export type Open = (item: Item, split?: boolean) => void
 export const colors = ['#48cae4', '#ad9df8', '#ffc247', '#ff8fb0', '#6fcf7f', '#ff8a5c']

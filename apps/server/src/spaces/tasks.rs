@@ -23,6 +23,7 @@ pub struct Task {
     pub status: TaskStatus,
     pub unknown_status: Option<String>,
     pub order: Option<f64>,
+    pub assignee: Option<String>,
 }
 
 pub fn read_task(text: &str) -> Task {
@@ -31,12 +32,20 @@ pub fn read_task(text: &str) -> Task {
         status: TaskStatus::Todo,
         unknown_status: None,
         order: None,
+        assignee: None,
     };
     let (yaml, body) = split_frontmatter(text);
     for line in yaml.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
+        if key.trim_end() == "assignee" {
+            // All of it, because the page shows a name that it does not know as it is written.
+            let name = value.split(" #").next().unwrap_or_default();
+            let name = name.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+            task.assignee = (!name.is_empty()).then(|| name.to_string());
+            continue;
+        }
         let value = value.split_whitespace().next().unwrap_or_default();
         let value = value.replace(['"', '\''], "").to_lowercase();
         match key.trim_end() {
@@ -107,6 +116,7 @@ pub fn list_tasks(space_root: &Path) -> Result<Vec<TaskSummary>, SpaceFsError> {
             status: task.status,
             unknown_status: task.unknown_status,
             order: task.order,
+            assignee: task.assignee,
             updated_at: DateTime::<Utc>::from(changed.unwrap_or(SystemTime::UNIX_EPOCH))
                 .to_rfc3339_opts(SecondsFormat::Millis, true),
             comments: comments.map_or(0, |path| count_lines(path)),

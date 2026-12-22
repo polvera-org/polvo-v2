@@ -8,14 +8,17 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react'
 import type { TaskStatus, TaskSummary } from '../../api'
+import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { Menu, type MenuItem } from '../../ui/Menu'
 import { age } from '../workspace/sidebarShared'
+import { TaskAssignee } from './TaskAssignee'
 import { statuses, statusItems, TaskStatusMenu } from './TaskStatusMenu'
 
 /** A task as a row of the list or a card of the board. */
 export function TaskItem({
   task,
+  agents,
   at,
   count,
   current,
@@ -26,6 +29,7 @@ export function TaskItem({
   setStatus,
 }: {
   task: TaskSummary
+  agents: Agent[]
   /** Its place among the `count` tasks of its status. */
   at: number
   count: number
@@ -90,6 +94,7 @@ export function TaskItem({
             <ChatCircleIcon /> {task.comments}
           </span>
         )}
+        {task.assignee && <TaskAssignee assignee={task.assignee} agents={agents} open={() => open(task.id)} />}
         <time className="task-meta" dateTime={task.updated_at}>
           {age(Date.parse(task.updated_at))}
         </time>

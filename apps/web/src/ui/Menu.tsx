@@ -52,6 +52,7 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
             bottom: up ? `${innerHeight - top + 3}px` : 'auto',
             maxHeight: `${up ? above : below}px`,
           })
+          requestAnimationFrame(() => menu.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }))
         }}
       />
       <div

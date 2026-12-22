@@ -7,6 +7,7 @@
       "title": "Rewrite the pricing page",
       "status": "doing",
       "order": 1000.0,
+      "assignee": "ada",
       "updated_at": "2026-01-02T03:04:05.000Z",
       "comments": 2,
       "chats": [

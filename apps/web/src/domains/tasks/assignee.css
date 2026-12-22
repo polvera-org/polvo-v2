@@ -1,0 +1,67 @@
+/* Who should do a task. A name that no agent has is there as text. It lies above the button of the row, so that
+   the mouse finds its title. */
+.task-assignee {
+  position: relative;
+  z-index: 1;
+  max-width: 96px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-board .task-assignee {
+  order: 1;
+}
+.task-you {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+}
+.task-you > svg.task-you-icon {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+svg.task-nobody.task-nobody {
+  width: 20px;
+  color: var(--muted);
+  font-size: 1.25rem;
+}
+.tool.task-assign {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
+.task-assign > svg {
+  flex: none;
+}
+.task-assign-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow bar has room for the picture only. */
+.task-open > .detail-bar {
+  container-type: inline-size;
+}
+@container (max-width: 460px) {
+  .task-assign > :not(:first-child).task-assign-name {
+    display: none;
+  }
+}
+@container (max-width: 380px) {
+  .task-open .task-chat {
+    min-width: 44px;
+  }
+  .task-chat > span {
+    display: none;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .task-board .task-assignee {
+    margin-left: auto;
+  }
+}
