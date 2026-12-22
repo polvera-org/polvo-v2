@@ -139,6 +139,7 @@ function WorkspaceTips() {
       <p>Right-click a tab to rename or group it. Drag tabs to reorder them.</p>
       <p>Click an agent or file to open it in a tab. If it is already open, you go to its tab.</p>
       <p>Press ⌘ K or Ctrl K to find agents, files and wiki notes. Drag sidebar edges to resize.</p>
+      <p>On a phone, swipe right for the menu, and in from the right edge for the files.</p>
       <p>Chats and files belong to the current Git space. Closing a pane does not stop a run.</p>
     </div>
   )
