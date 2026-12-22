@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock'
@@ -24,7 +24,8 @@ function ChatTable({ children }: { children?: ReactNode }) {
 
 const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
 
-export function ChatMarkdown({ text }: { text: string }) {
+/** Kept until its text changes: a long chat is costly to parse again each time a pane or a sidebar moves. */
+export const ChatMarkdown = memo(function ChatMarkdown({ text }: { text: string }) {
   if (!text) return null
   return (
     <div className="pv-content-chat-markdown">
@@ -33,4 +34,4 @@ export function ChatMarkdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
-}
+})

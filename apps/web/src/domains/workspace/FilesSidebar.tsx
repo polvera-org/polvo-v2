@@ -15,6 +15,7 @@ export function FilesSidebar({
   focus,
   close,
   create,
+  inert,
 }: {
   docs: Doc[]
   error: string | null
@@ -22,6 +23,8 @@ export function FilesSidebar({
   focus: Item | null
   close: () => void
   create: () => void
+  /** Closed: it stays in the page, out of reach, so that it can slide. */
+  inert: boolean
 }) {
   const [stored, setFolder] = useStored('files-folder', '')
   const [view, setView] = useStored<'list' | 'grid'>('files-view', 'list')
@@ -51,7 +54,7 @@ export function FilesSidebar({
   }, [folder])
 
   return (
-    <Sidebar name="files" side="right" width={244} className="side explorer">
+    <Sidebar name="files" side="right" width={244} className="side explorer" inert={inert}>
       <header className="bar">
         <strong>Files</strong>
         <span className="spacer" />

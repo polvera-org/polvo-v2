@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ToolRecord } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { PictureDialog } from './PictureDialog'
@@ -9,6 +9,12 @@ export function ToolImages({ tools, src }: { tools: ToolRecord[]; src: (name: st
   // A picture whose file is gone, such as after restoring a backup, is left out.
   const [broken, setBroken] = useState<string[]>([])
   const [shown, show] = useState<number | null>(null)
+  // One that failed because the network was away gets another try.
+  useEffect(() => {
+    const retry = () => setBroken([])
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [])
   const pictures = tools
     .flatMap((tool) =>
       (tool.images ?? []).map(({ name, width, height }) => ({

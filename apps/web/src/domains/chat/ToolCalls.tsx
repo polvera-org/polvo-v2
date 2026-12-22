@@ -14,6 +14,7 @@ import {
 } from '@phosphor-icons/react'
 import type { ToolRecord } from '../../api/types'
 import { Button } from '../../ui/Button'
+import { fadeIn } from '../../ui/enter'
 import {
   commandOf,
   groupWords,
@@ -71,7 +72,13 @@ function ToolGroup({ tools, live }: { tools: ToolRecord[]; live: boolean }) {
         </span>
         <End running={!!running} />
       </Button>
-      {open && tools.map((tool) => <ToolRow key={tool.tool_call_id} tool={tool} live={live} />)}
+      {open && (
+        <div ref={fadeIn}>
+          {tools.map((tool) => (
+            <ToolRow key={tool.tool_call_id} tool={tool} live={live} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -106,7 +113,7 @@ function ToolDetails({ tool }: { tool: ToolRecord }) {
   const asked = commandOf(tool) || (edit && pathOf(tool)) || inputLines(tool.input)
   const answer = tool.is_error ? tool.output : written || tool.output
   return (
-    <div className="pv-tool-details" tabIndex={0}>
+    <div ref={fadeIn} className="pv-tool-details" tabIndex={0}>
       {asked && <pre className="pv-tool-asked">{asked}</pre>}
       {answer && (
         <pre>

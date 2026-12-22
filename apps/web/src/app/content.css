@@ -120,11 +120,11 @@
 }
 .pv-content :is(.pv-content-user, .pv-content-agent-message) {
   transition:
-    opacity 0.45s var(--ease),
-    transform 0.45s var(--ease);
+    opacity var(--slide-time) var(--ease),
+    transform var(--slide-time) var(--ease);
 }
 @starting-style {
-  .pv-content :is(.pv-content-user, .pv-content-agent-message) {
+  .pv-content [data-open] :is(.pv-content-user, .pv-content-agent-message) {
     opacity: 0;
     transform: translateY(8px);
   }

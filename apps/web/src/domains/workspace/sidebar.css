@@ -266,7 +266,8 @@ div.side-foot button {
   gap: var(--gap);
   list-style: none;
   margin: 0 0 10px;
-  padding: 0 0 0 calc(26px + var(--elbow));
+  /* The line starts where the round corner of the agent's card ends. */
+  padding: 0 0 0 calc(16px + var(--elbow));
 }
 .chat-tree li {
   position: relative;
@@ -490,7 +491,12 @@ div.side-foot button {
     font-size: 1.25rem;
   }
 }
-.turned {
+.fold-toggle svg,
+.side-foot svg,
+.tree-row svg {
+  transition: transform var(--pop-time) var(--ease);
+}
+svg.turned {
   transform: rotate(90deg);
 }
 .history {
@@ -512,7 +518,15 @@ div.side-foot button {
     width: 260px;
     z-index: 6;
     box-shadow: var(--shadow);
-    animation: from-right 0.36s var(--ease) backwards;
+    transition:
+      transform var(--slide-time) var(--ease),
+      visibility 0s;
+  }
+  .side.explorer[inert] {
+    transform: translateX(100%);
+    transition:
+      transform var(--slide-time) var(--ease),
+      visibility 0s var(--slide-time);
   }
   .explorer > .sidebar-edge {
     display: none;

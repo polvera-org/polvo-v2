@@ -35,6 +35,7 @@ After sign-in, Workspace is home. The left strip leads to Overview, Workspace, W
 - Choose **View plan** to open a `.plan` file beside the chat or in a tab when space is tight. Inspect a node for dependencies, files and agent chat. Raw shows the entire Markdown document, including the `polvo:flow` YAML block and Mermaid diagram.
 - Drag chats, files and agents into a pane or Shift-click to split. Drag tabs to reorder. Drag a split pane's header to an edge to move it, the middle to swap, or the tab bar to detach it.
 - Use the tab actions menu or right-click a tab to group, rename or split. Drag a divider or the edge of a sidebar to resize; double-click to reset.
+- On a phone, swipe right to open the menu, and in from the right edge to open Files. Swipe back to close.
 - Search with Cmd/Ctrl+K. Edit Markdown as a document or as text, and save with Cmd/Ctrl+S.
 
 The Wiki page shows the notes and a graph of their links. Click a dot to open its note beside it.

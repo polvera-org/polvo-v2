@@ -48,7 +48,7 @@
   }
 }
 .pv-tool-caret {
-  transition: transform 0.15s;
+  transition: transform var(--pop-time) var(--ease);
 }
 .pv-tool[aria-expanded='true'] > .pv-tool-caret {
   transform: rotate(90deg);
@@ -119,8 +119,5 @@
 @media (prefers-reduced-motion: reduce) {
   .pv-tool-spin {
     animation: none;
-  }
-  .pv-tool-caret {
-    transition: none;
   }
 }
