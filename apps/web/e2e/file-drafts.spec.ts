@@ -202,11 +202,13 @@ test.describe.serial('Files that change on disk', () => {
       await page.keyboard.press('Backspace')
       await expect(dot).toHaveCount(0)
 
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.type('new')
+      await page.keyboard.type('X')
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('Delete')
+      await page.keyboard.press('ControlOrMeta+z')
       await page.keyboard.press('ControlOrMeta+s')
       await expect(field).toHaveCount(0)
-      expect(readFileSync(onDisk(name), 'utf8')).toBe(text.replace('two', 'newtwo'))
+      expect(readFileSync(onDisk(name), 'utf8')).toBe(text.replace('one', 'Xone'))
     }
   })
 
