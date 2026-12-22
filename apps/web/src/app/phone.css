@@ -27,7 +27,7 @@
     inset: var(--view-top, 0) 0 auto;
     height: var(--head);
     padding-top: env(safe-area-inset-top);
-    background: var(--glass);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
   }
   .app-body > .bar::before,
   .pw-bar::before,
@@ -39,6 +39,10 @@
     z-index: -1;
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
+  }
+  /* Over the blur, which would wash the bar's own line out. */
+  .pw-bar::before {
+    box-shadow: inset 0 -1px var(--line);
   }
   .app-body > .settings,
   .pw-workspace,
