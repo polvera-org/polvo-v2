@@ -114,6 +114,34 @@ test.describe('Paste', () => {
       await same()
     })
 
+  // Enter makes a link of an address with https. Without one, Markdown reads `www.` as http.
+  for (const [words, address, atTheEnd = address] of [
+    ['go https://example.com/a_b_c now', 'https://example.com/a_b_c'],
+    ['https://a.b/c&copy=1 x', 'https://a.b/c&copy=1'],
+    ['my_own_page is at www.x.io/a_b', 'https://www.x.io/a_b', 'http://www.x.io/a_b'],
+    ['see https://en.wikipedia.org/wiki/Foo_(bar)_baz.', 'https://en.wikipedia.org/wiki/Foo_(bar)_baz'],
+    ['(https://a.b/~c/*d*/e_f_g)', 'https://a.b/~c/*d*/e_f_g'],
+    ['ask first_last_name@a.co today', 'mailto:first_last_name@a.co'],
+  ])
+    test(`and typing keep an address as it is: ${words}`, async () => {
+      await openToEdit(page, 'Start\n\nEnd\n')
+      await caretAfter(page, 'Start')
+      await page.keyboard.press('Enter')
+      await paste(page, { 'text/html': `<p>${words.replace('&', '&amp;')}</p>`, 'text/plain': words })
+      await page.keyboard.press('Enter')
+      await page.keyboard.type(words)
+      const saved = await save(page)
+      expect(saved).toContain(address.replace('mailto:', ''))
+      await button(page, 'Edit').click()
+      for (const [i, href] of [address, atTheEnd].entries()) {
+        await expect(editor(page).locator('p').nth(i + 1)).toHaveText(words)
+        await expect(editor(page).locator('p').nth(i + 1).locator('a')).toHaveAttribute('href', href)
+      }
+      await caretAfter(page, 'End')
+      await page.keyboard.type('!')
+      expect(await save(page)).toBe(saved.replace('End', 'End!'))
+    })
+
   test('of rich text makes a link of the name of a note', async () => {
     await openToEdit(page, 'See \n')
     await caretAfter(page, 'See')

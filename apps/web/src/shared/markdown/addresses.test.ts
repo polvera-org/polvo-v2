@@ -1,0 +1,99 @@
+import { getSchema, type JSONContent } from '@tiptap/core'
+import type { Nodes } from 'mdast'
+import { describe, expect, it } from 'vitest'
+import { openMarkdown, saveMarkdown } from './markdownDocument'
+import { markdownExtensions } from './markdownExtensions'
+import { treeOf } from './markdownTree'
+
+const schema = getSchema(markdownExtensions)
+const words = (text: string, ...marks: string[]): JSONContent => ({ type: 'text', text, marks: marks.map((type) => ({ type })) })
+const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content })
+const cell = (type: string, text: string) => ({ type, content: [paragraph(words(text))] })
+
+/** What is saved when an editor holds this block, which came from no file. */
+function save(block: JSONContent) {
+  const empty = openMarkdown('')
+  const doc = schema.nodeFromJSON({ type: 'doc', content: [block] })
+  return saveMarkdown(doc, empty, schema.nodeFromJSON(empty.content))
+}
+
+const linksOf = (node: Nodes): string[] =>
+  node.type === 'link' ? [node.url] : 'children' in node ? node.children.flatMap(linksOf) : []
+
+/** Saves the block, and opens the file again: the same words, no Markdown source, and the same bytes when saved. */
+function again(block: JSONContent) {
+  const text = save(block)
+  const file = openMarkdown(text)
+  const doc = schema.nodeFromJSON(file.content)
+  const shown = schema.nodeFromJSON({ type: 'doc', content: [block] })
+  expect(doc.firstChild!.type.name, text).toBe(block.type)
+  expect(doc.textBetween(0, doc.content.size, '\n'), text).toBe(shown.textBetween(0, shown.content.size, '\n'))
+  expect(saveMarkdown(doc, file, doc)).toBe(text)
+  // Also when it is written anew, and not only copied from the file.
+  expect(save({ ...file.content.content![0], attrs: { ...file.content.content![0].attrs, block: null } })).toBe(text)
+  return { text, links: linksOf(treeOf(text)) }
+}
+
+describe('An address in the words', () => {
+  it.each([
+    ['go https://example.com/a_b_c now', ['https://example.com/a_b_c']],
+    ['https://a.b/c&copy=1 x', ['https://a.b/c&copy=1']],
+    ['www.x.io/a_b', ['http://www.x.io/a_b']],
+    ['see https://en.wikipedia.org/wiki/Foo_(bar)_baz.', ['https://en.wikipedia.org/wiki/Foo_(bar)_baz']],
+    ['https://a.b/~me/*x*/~y~ x', ['https://a.b/~me/*x*/~y']],
+    ['(https://a.b/c_d_e) and (see www.a.b/_c_).', ['https://a.b/c_d_e', 'http://www.a.b/_c']],
+    ['At the end https://a.b/_c_d.', ['https://a.b/_c_d']],
+    ['https://a.b/_x_y and https://c.d/_x_y, twice', ['https://a.b/_x_y', 'https://c.d/_x_y']],
+    ['The __init__ of https://a.b/__init__.py and __main__', ['https://a.b/__init__.py']],
+    ['Ask first_last_name@a.co or _x_@b.co.', ['mailto:first_last_name@a.co', 'mailto:_x_@b.co']],
+    ['http://a.b/x[1]_y_[2] z', ['http://a.b/x[1]_y_[2']],
+    ['package.name and System.in_a_b', []],
+  ])('is written as it is: %s', (text, links) => {
+    const saved = again(paragraph(words(text)))
+    expect(saved.links).toEqual(links)
+    for (const link of links) expect(saved.text).toContain(link.replace(/^mailto:|^http:\/\/(?=www)/, ''))
+  })
+
+  it('is the same in bold, in a list and in a cell', () => {
+    const text = 'https://a.b/a_b_c'
+    expect(again(paragraph(words('so '), words(text, 'bold'), words(' x')))).toEqual({ text: `so **${text}** x`, links: [text] })
+    expect(again({ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph(words(text))] }] })).toEqual({
+      text: `- ${text}`,
+      links: [text],
+    })
+    const table = (address: string) => ({
+      type: 'table',
+      content: [
+        { type: 'tableRow', content: [cell('tableHeader', 'a'), cell('tableHeader', 'b')] },
+        { type: 'tableRow', content: [cell('tableCell', address), cell('tableCell', 'x')] },
+      ],
+    })
+    expect(again(table(text)).text).toContain(`| ${text} |`)
+    expect(again(table('https://a.b/c|d_e_f')).links).toEqual(['https://a.b/c|d_e_f'])
+  })
+
+  it('keeps its words and its end when letters or signs follow that Markdown would take in', () => {
+    for (const block of [
+      paragraph(words('https://a.b/c&copy;')),
+      paragraph(words('https://a.b/c'), words('d', 'bold'), words('e')),
+      paragraph(words('https://a.b/c\u00a0d')),
+      paragraph(words('https://a.b/c<br>d')),
+      paragraph(words('"https://a.b/_c_"')),
+      paragraph(words('www.a.b/&lt;_x_')),
+    ])
+      again(block)
+  })
+
+  it('comes back whatever it is made of', () => {
+    // The same made-up addresses each time.
+    let seed = 7
+    const pick = <T>(from: T[]) => from[(seed = (seed * 48271) % 2147483647) % from.length]
+    const starts = ['https://a.b/', 'http://a-b.co/x', 'www.a.b/', 'https://a.b?q=', 'a_b@c.de', 'mailto:a_b@c.de']
+    const parts = ['a', 'b1', '_', '__', '*', '~', '~~', '(', ')', '[', ']', '&', '&amp;', '&copy', ';', '.', ',', '!', '|', '\\', '`', '=', '%20', '#', '/', "'", '"', ':', '$', '<', '>']
+    const around = ['', ' ', '(', ')', ' _x_ ', '__init__ ', ' **', '. ', '"']
+    for (let i = 0; i < 200; i++) {
+      const address = pick(starts) + Array.from({ length: seed % 7 }, () => pick(parts)).join('')
+      again(paragraph(words(`x ${pick(around)}${address}${pick(around)}y`)))
+    }
+  })
+})
