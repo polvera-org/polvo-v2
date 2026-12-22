@@ -1,6 +1,6 @@
 import { Editor, Extension } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import type { Node as EditorNode } from '@tiptap/pm/model'
+import { DOMParser, type Node as EditorNode } from '@tiptap/pm/model'
 import { CellSelection } from '@tiptap/pm/tables'
 import { describe, expect, it } from 'vitest'
 import { setLanguage } from './codeBlock'
@@ -138,6 +138,11 @@ describe('a block of code', () => {
     edited.at('one')
     edited.press('Tab')
     expect(edited.save()).toBe('```\none  \ntwo\nthree\n```\n')
+  })
+
+  it('is not what a pasted source block becomes, which is a `pre` too', () => {
+    const rules = DOMParser.fromSchema(edit('a').editor.schema).rules.filter((rule) => rule.tag?.startsWith('pre'))
+    expect(rules.map((rule) => rule.node)).toEqual(['sourceBlock', 'codeBlock'])
   })
 
   it.each(['-', '1.', '- [ ]'])('moves its lines also below and inside a list that starts with "%s"', (sign) => {

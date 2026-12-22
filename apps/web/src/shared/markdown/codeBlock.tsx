@@ -150,8 +150,8 @@ const codeBlockView = withBar(CodeBar, (block) => {
 /** What we change in the block of code of the starter kit. */
 export const codeBlock: Partial<NodeConfig> = {
   content: 'inline*',
-  // Its keys go before those of a list around it or above it.
-  priority: 200,
+  // Its keys go before those of a list around it or above it. Its rule for `pre` goes after that of a source block.
+  priority: 150,
   addAttributes() {
     const { language } = this.parent!() as { language: { parseHTML: (element: HTMLElement) => string | null } }
     return {
