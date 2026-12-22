@@ -60,16 +60,31 @@ export function ChatPane({
     previousCount.current = sig
   }, [state.messages])
 
-  // When the composer area grows, as when a message is queued, the newest message stays in view.
+  // Messages rise as they arrive. Those that were there when the chat opened are just there: by now they are laid out.
+  useEffect(() => {
+    if (state.status === 'connected') scroll.current?.setAttribute('data-open', '')
+  }, [state.status])
+
+  // When the chat changes size, as when a message is queued or a sidebar slides, the newest
+  // message stays in view.
   useEffect(() => {
     const box = scroll.current
     if (!box) return
+    let size = ''
+    const measure = () => {
+      const { width, height } = box.getBoundingClientRect()
+      return `${width} ${height}`
+    }
     const onScroll = () => {
+      // While the pane slides, the next size is here before `resized` has put the chat back at
+      // the bottom. That is not the reader leaving it.
+      if (measure() !== size) return
       const below = box.scrollHeight - box.scrollTop - box.clientHeight
       atBottom.current = below < 24
       setFar(below > box.clientHeight / 2)
     }
     const resized = new ResizeObserver(() => {
+      size = measure()
       if (atBottom.current) box.scrollTop = box.scrollHeight
     })
     box.addEventListener('scroll', onScroll)

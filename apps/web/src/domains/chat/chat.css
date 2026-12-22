@@ -331,7 +331,7 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-small);
-  animation: enter 0.3s var(--ease) backwards;
+  animation: enter var(--pop-time) var(--ease) backwards;
 }
 .pv-to-newest button:hover {
   background: var(--soft);
