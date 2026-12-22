@@ -110,6 +110,14 @@ const USAGE: [&str; 2] = [
     "total in=28 out=7",
 ];
 
+/// What the fake agent streams about its two replies before it ends.
+const REPLIES: [&str; 4] = [
+    "claude work big in=28 out=7 read=20 write=3",
+    "total in=28 out=7",
+    "claude work small in=2 out=1 read=0 write=0",
+    "total in=30 out=8",
+];
+
 #[tokio::test]
 async fn a_turn_reports_text_tools_and_usage_and_is_never_stuck_on_a_question() {
     let (_cancel, mut never) = watch::channel(false);
@@ -161,23 +169,25 @@ async fn only_an_agent_that_lost_its_session_gets_the_history() {
 }
 
 #[tokio::test]
-async fn a_failed_turn_says_why_and_keeps_its_text() {
+async fn a_failed_turn_says_why_and_keeps_its_text_and_usage() {
     let (_cancel, mut never) = watch::channel(false);
     let session = Some("sess_old");
-    let (outcome, _) = run(FAKE, "refuse", session, &mut never).await;
+    let (outcome, events) = run(FAKE, "refuse", session, &mut never).await;
     assert_eq!(outcome, Ok(TurnOutcome::Refused));
+    assert_eq!(events, ["sess_old", USAGE[0], USAGE[1]]);
 
     let (outcome, events) = run(FAKE, "fail", session, &mut never).await;
     assert_eq!(
         outcome.unwrap_err(),
         r#"You hit your limit {"errorKind":"rate_limit"}"#
     );
-    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(events, REPLIES);
 
     let (outcome, events) = run(FAKE, "crash", session, &mut never).await;
     let error = outcome.unwrap_err();
     assert!(error.ends_with("boom: no space left"), "{error}");
-    assert_eq!(events, ["message", "+ Half an ans", "= Half an ans"]);
+    assert_eq!(events[..3], ["message", "+ Half an ans", "= Half an ans"]);
+    assert_eq!(events[3..], REPLIES);
 }
 
 #[tokio::test]

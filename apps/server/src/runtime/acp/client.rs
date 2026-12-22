@@ -55,6 +55,7 @@ pub async fn run_stdio_turn(
         () = cancelled(cancel) => return Ok(TurnOutcome::Interrupted),
         started = start_prompt(&mut agent, turn) => started?,
     };
+    let mut updates = Updates::default();
     let mut limit = cancel.clone();
     // This covers every step: an agent that stops reading also blocks our writes.
     let give_up = async {
@@ -64,9 +65,12 @@ pub async fn run_stdio_turn(
     let result = tokio::select! {
         biased;
         () = give_up => Ok(None),
-        result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, output) => result.map(Some),
+        result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, &mut updates, output) => result.map(Some),
     };
     output.finish_message().await;
+    if !matches!(result, Ok(Some(_))) {
+        updates.report_replies(output).await;
+    }
     let result = result?;
     output
         .send(RuntimeEvent::NativeSessionUpdated {
@@ -139,9 +143,9 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     session_id: &str,
     prompt_id: u64,
     cancel: &mut watch::Receiver<bool>,
+    updates: &mut Updates,
     output: &mut TurnOutput<'_>,
 ) -> Result<Value> {
-    let mut updates = Updates::default();
     let mut cancel_sent = false;
     loop {
         let message = tokio::select! {
@@ -154,10 +158,14 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
             }
             message = agent.read() => message?,
         };
-        if message.method.as_deref() == Some("session/update") {
-            updates.report(&message.params["update"], output).await;
-        } else if let Some(result) = agent.settle(message, prompt_id).await? {
-            return Ok(result);
+        match message.method.as_deref() {
+            Some("session/update") => updates.report(&message.params["update"], output).await,
+            Some("_claude/sdkMessage") => updates.count_reply(&message.params["message"]["event"]),
+            _ => {
+                if let Some(result) = agent.settle(message, prompt_id).await? {
+                    return Ok(result);
+                }
+            }
         }
     }
 }

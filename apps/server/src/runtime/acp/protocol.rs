@@ -52,7 +52,8 @@ pub fn initialize_params() -> Value {
 }
 
 /// For `session/new`, and with a `sessionId` for `session/load`. Claude Code reads `systemPrompt`,
-/// Antigravity reads `_meta`.
+/// Antigravity reads `_meta.antigravity`. Claude Code also passes on the stream events of the model,
+/// which hold the usage of each reply.
 pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
     json!({
         "cwd": cwd,
@@ -61,7 +62,10 @@ pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Va
             "mode": "append",
             "content": [{ "type": "text", "text": system_prompt }]
         },
-        "_meta": { "antigravity": { "systemPrompt": { "append": system_prompt } } }
+        "_meta": {
+            "antigravity": { "systemPrompt": { "append": system_prompt } },
+            "claudeCode": { "emitRawSDKMessages": [{ "type": "stream_event" }] }
+        }
     })
 }
 
