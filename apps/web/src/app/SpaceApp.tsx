@@ -34,7 +34,8 @@ export function SpaceApp({
   theme,
   changeTheme,
 }: {
-  accounts: Account[]
+  /** Null when they did not load. */
+  accounts: Account[] | null
   spaces: Space[]
   current: string
   switchSpace: (id: string) => void
@@ -165,10 +166,10 @@ export function SpaceApp({
   return (
     <ModelContext.Provider
       value={{
-        accounts,
-        defaultModel: resolveDefaultModel(space.defaultModel, accounts),
+        accounts: accounts ?? [],
+        defaultModel: resolveDefaultModel(space.defaultModel, accounts ?? []),
         // A key in the environment also counts, and health reports it.
-        noModel: !accounts.length && backend.health?.prerequisites.provider_key.status !== 'ok',
+        noModel: accounts?.length === 0 && backend.health?.prerequisites.provider_key.status !== 'ok',
         connect: () => openSettings('Credentials'),
       }}
     >
@@ -233,10 +234,10 @@ export function SpaceApp({
                 <Overview
                   agents={agents}
                   usage={space.usage}
-                  failed={space.usageFailed}
+                  failed={space.usageFailed || !accounts}
                   open={open}
                   space={name}
-                  accounts={accounts.filter((account) => account.billingSpace === current)}
+                  accounts={accounts?.filter((account) => account.billingSpace === current)}
                 />
               )}
               {page === 'Tasks' && (

@@ -170,7 +170,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 - The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install runs in a sandbox and needs the network.
 - A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
-- Subscription quota cards appear only for ChatGPT, Claude, and Antigravity logins, and remain labeled preview samples. API-key accounts, including Anthropic, do not get quota cards. Token, cache, spend, and activity numbers come from local records.
+- Overview lists the subscriptions billed to the space, and other accounts with a monthly fee, but cannot yet show how much of a subscription is used. Token, cache, charge, and activity numbers come from local records; fees are the ones entered in Settings.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
 - A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
 - A clean-machine hub journey and a live disposable-remote PAT push are still unverified.

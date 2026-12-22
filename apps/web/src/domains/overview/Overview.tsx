@@ -5,7 +5,7 @@ import { OverviewMetricsSection } from './OverviewMetricsSection'
 import { OverviewLowerSection } from './OverviewLowerSection'
 import './overview.css'
 
-/** `accounts` are the ones billed to this space. */
+/** `accounts` are the ones billed to this space, or undefined while they are unknown: then no total is true. */
 export function Overview({
   agents,
   accounts,
@@ -15,7 +15,7 @@ export function Overview({
   failed,
 }: {
   agents: Agent[]
-  accounts: Account[]
+  accounts: Account[] | undefined
   open: (item: Item) => void
   space: string
   usage: SpaceUsageSummaryResponse | null
@@ -36,7 +36,7 @@ export function Overview({
           </div>
         )}
       </header>
-      {usage && month ? (
+      {usage && month && accounts ? (
         <>
           <OverviewMetricsSection agents={agents} accounts={accounts} usage={usage} />
           <OverviewLowerSection

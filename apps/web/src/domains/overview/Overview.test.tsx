@@ -32,11 +32,11 @@ const account = (provider: string, alias: string, fee = 0): ProviderAccountInfo 
 })
 
 /** The page as text, with one space between its parts. */
-function show(accounts: ProviderAccountInfo[], numbers: SpaceUsageSummaryResponse | null, failed = false) {
+function show(accounts: ProviderAccountInfo[] | null, numbers: SpaceUsageSummaryResponse | null, failed = false) {
   const html = renderToStaticMarkup(
     <Overview
       agents={[]}
-      accounts={accountsFromProviders(accounts)}
+      accounts={accounts ? accountsFromProviders(accounts) : undefined}
       open={() => {}}
       space="Studio"
       usage={numbers}
@@ -76,6 +76,7 @@ it('shows each subscription by its name, with its fee, and an alias only if it a
       account('claude', 'work'),
       account('opencode_go', 'opencode_go', 4_000),
       account('openrouter', 'router'),
+      account('subq', 'subq', 500),
     ],
     usage,
   )
@@ -87,6 +88,7 @@ it('shows each subscription by its name, with its fee, and an alias only if it a
       `Claude Code ${money(200)} No usage reading yet`,
       'Claude Code work No fee entered No usage reading yet',
       `OpenCode Go ${money(40)} No usage reading yet`,
+      `SubQ ${money(5)} Pay per use, with a monthly fee`,
     ].join(' '),
   )
 })
@@ -95,6 +97,9 @@ it('shows no number before the numbers are there', () => {
   expect(show([], null)).toContain('Loading the numbers…')
   expect(show([], null, true)).toContain('The numbers did not load')
   expect(show([], null)).not.toMatch(/\d/)
+  // Accounts that did not load are not the same as no accounts.
+  expect(show(null, usage, true)).toContain('The numbers did not load')
+  expect(show(null, usage, true)).not.toMatch(/Total tokens|Monthly spend|None is billed/)
 })
 
 it('names the month of the server, also when the browser is behind it', () => {

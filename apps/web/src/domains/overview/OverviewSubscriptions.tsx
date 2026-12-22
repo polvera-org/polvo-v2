@@ -15,8 +15,9 @@ function ownAlias(account: Account, name: string) {
 }
 
 export function OverviewSubscriptions({ accounts }: { accounts: Account[] }) {
+  // A pay-per-use account with a fee is listed too, so the list adds up to the fees.
   const subscriptions = accounts.flatMap((account) => {
-    const name = SUBSCRIPTIONS[account.provider]
+    const name = SUBSCRIPTIONS[account.provider] ?? (account.fee ? account.provider : null)
     return name ? [{ account, name, alias: ownAlias(account, name) }] : []
   })
   return (
@@ -46,7 +47,7 @@ export function OverviewSubscriptions({ accounts }: { accounts: Account[] }) {
               </a>
             </p>
           ) : (
-            <p>No usage reading yet</p>
+            <p>{SUBSCRIPTIONS[account.provider] ? 'No usage reading yet' : 'Pay per use, with a monthly fee'}</p>
           )}
         </div>
       ))}
