@@ -406,12 +406,25 @@ div.side-foot button {
 .tree-caret:hover {
   color: var(--text);
 }
+/* The buttons stand beside the folder's name, or in a row above it when the sidebar is narrow. */
 .folder-bar {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  flex: none;
+  padding: 5px 9px 0;
+}
+.folder-name {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: none;
-  padding: 5px 9px 0;
+  flex: 1 1 130px;
+  min-width: 0;
+}
+.folder-tools {
+  display: flex;
+  gap: 2px;
 }
 .folder-bar .tool {
   width: 29px;

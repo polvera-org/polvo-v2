@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { ArrowUpIcon, FilePlusIcon, FolderIcon, ListBulletsIcon, SquaresFourIcon } from '@phosphor-icons/react'
+import { ArrowUpIcon, FilePlusIcon, ListBulletsIcon, SquaresFourIcon, XIcon } from '@phosphor-icons/react'
 import { useStored, type Doc, type Item, type Open } from '../../shared/model'
 import { Sidebar } from '../../ui/Sidebar'
 import { FileGrid } from './FileGrid'
@@ -55,21 +55,25 @@ export function FilesSidebar({
       <header className="bar">
         <strong>Files</strong>
         <span className="spacer" />
-        <RailButton title={grid ? 'Show as list' : 'Show as grid'} click={() => setView(grid ? 'list' : 'grid')}>
-          {grid ? <ListBulletsIcon /> : <SquaresFourIcon />}
-        </RailButton>
-        <RailButton title="Create file" click={create}>
-          <FilePlusIcon />
-        </RailButton>
         <RailButton title="Hide files" click={close}>
-          <FolderIcon />
+          <XIcon />
         </RailButton>
       </header>
       <div className="folder-bar">
-        <RailButton title="Up" disabled={!folder} click={up}>
-          <ArrowUpIcon />
-        </RailButton>
-        <span title={folder || undefined}>{folder ? entryName(folder) : 'All files'}</span>
+        <div className="folder-name">
+          <RailButton title="Up" disabled={!folder} click={up}>
+            <ArrowUpIcon />
+          </RailButton>
+          <span title={folder || undefined}>{folder ? entryName(folder) : 'All files'}</span>
+        </div>
+        <div className="folder-tools">
+          <RailButton title={grid ? 'Show as list' : 'Show as grid'} click={() => setView(grid ? 'list' : 'grid')}>
+            {grid ? <ListBulletsIcon /> : <SquaresFourIcon />}
+          </RailButton>
+          <RailButton title="Create file" click={create}>
+            <FilePlusIcon />
+          </RailButton>
+        </div>
       </div>
       {error && (
         <p className="pv-error" role="alert">
