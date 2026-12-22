@@ -42,7 +42,9 @@ export function SearchSelectOptions<T extends string>({
             disabled={o.disabled}
             data-highlight={active === o}
             onPointerMove={(e) => {
-              if (!o.disabled && e.pointerType === 'mouse') setHighlight(o.value)
+              // The browser also sends this when the list scrolls below a mouse that rests.
+              const moved = e.movementX || e.movementY
+              if (moved && !o.disabled && e.pointerType === 'mouse') setHighlight(o.value)
             }}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => select(o)}
