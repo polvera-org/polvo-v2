@@ -35,7 +35,7 @@ export type Theme = 'light' | 'dark' | 'system'
 
 export type SettingsProps = {
   agents: Agent[]
-  update: (agent: Agent, access?: string[]) => void
+  update: (agent: Agent, access?: string[]) => Promise<boolean>
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   deleteAgent: (id: string) => void
@@ -96,8 +96,6 @@ export function Settings(props: SettingsProps) {
               spaceId={current}
               space={props.space}
               rename={props.rename}
-              agents={agents}
-              update={update}
               setDefaultModel={props.setDefaultModel}
               openGitAccount={() => {
                 setGitOpen(true)

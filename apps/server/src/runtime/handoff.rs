@@ -1,5 +1,5 @@
 use crate::storage::Storage;
-use crate::types::{SpaceId, ThreadId};
+use crate::types::{MessageRole, SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
@@ -22,11 +22,11 @@ pub fn maybe_handoff_prompt(
     let mut prior: Vec<_> = snapshot
         .messages
         .iter()
-        .filter(|m| m.role == "user" || m.role == "assistant")
         .filter(|m| !m.text.trim().is_empty())
         .collect();
-    // The current message comes last in the prompt. An attempt with another model may have replied to it.
-    if let Some(current) = prior.iter().rposition(|m| m.role == "user") {
+    // The current message, the owner's or a teammate's result, comes last in the prompt. An attempt
+    // with another model may have replied to it.
+    if let Some(current) = prior.iter().rposition(|m| m.role != MessageRole::Assistant) {
         prior.remove(current);
     }
     if prior.is_empty() {
@@ -93,7 +93,8 @@ mod tests {
     use super::{
         HANDOFF_HEADER, OMITTED_MARKER, compact_tail, maybe_handoff_prompt, render_history,
     };
-    use crate::storage::Storage;
+    use crate::storage::{NewMessage, Storage};
+    use crate::types::{AttemptState, MessageRole};
 
     #[test]
     fn compact_tail_keeps_the_end() {
@@ -199,7 +200,6 @@ mod tests {
                 &thread_id,
                 &first.ack.run_id,
                 "reply",
-                "assistant",
                 "primeira resposta",
             )
             .unwrap();
@@ -237,10 +237,73 @@ mod tests {
                 &thread_id,
                 &second.ack.run_id,
                 "partial",
-                "assistant",
                 "comecei",
             )
             .unwrap();
         assert_eq!(prompt(), format!("{history}assistant: comecei\n{current}"));
+    }
+
+    #[test]
+    fn a_teammate_result_is_the_current_message_and_stays_in_later_history() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (space, thread_id) = storage.upsert_dev_space("demo", "", "").unwrap();
+        let first = storage
+            .enqueue_send(
+                &space.id,
+                "test",
+                &"r1".into(),
+                &thread_id,
+                "pergunta",
+                "h1",
+            )
+            .unwrap();
+        storage
+            .record_assistant_message_created(
+                &space.id,
+                &thread_id,
+                &first.ack.run_id,
+                "a1",
+                "delegado",
+            )
+            .unwrap();
+        storage.mark_interrupted_on_startup().unwrap();
+        storage
+            .enqueue(
+                &space.id,
+                "plan",
+                &"r2".into(),
+                &thread_id,
+                NewMessage {
+                    role: MessageRole::Teammate,
+                    from_thread_id: None,
+                    step_outcome: Some(AttemptState::Succeeded),
+                    text: "resultado",
+                },
+                "h2",
+            )
+            .unwrap();
+        let prompt = |current: &str| {
+            maybe_handoff_prompt(Some(&storage), &space.id, &thread_id, None, current)
+        };
+        // The owner's earlier message stays; the result is the current message.
+        assert_eq!(
+            prompt("o prompt do resultado"),
+            format!(
+                "{HANDOFF_HEADER}user: pergunta\nassistant: delegado\n\nCurrent user message:\no prompt do resultado"
+            )
+        );
+
+        storage.mark_interrupted_on_startup().unwrap();
+        storage
+            .enqueue_send(
+                &space.id,
+                "test",
+                &"r3".into(),
+                &thread_id,
+                "e agora?",
+                "h3",
+            )
+            .unwrap();
+        assert!(prompt("e agora?").contains("teammate: resultado\n"));
     }
 }

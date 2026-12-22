@@ -2,11 +2,11 @@ use anyhow::Result;
 use serde_json::json;
 
 use crate::plans::prompt::compose_child_prompt;
-use crate::storage::{EnqueueSendResult, payload_hash};
+use crate::storage::{EnqueueSendResult, NewMessage, payload_hash};
 use crate::turns::Turns;
 use crate::types::{
-    ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, NodeState, PlanRunSnapshot, PlanState, SpaceId,
-    ThreadId,
+    ClaimedPlanNode, MAX_CONCURRENT_PLAN_WORKERS, MessageRole, NodeState, PlanRunSnapshot,
+    PlanState, SpaceId, ThreadId,
 };
 
 /// One space-wide scheduling path: claim fairly, then start claimed attempts.
@@ -63,14 +63,20 @@ fn queue_claimed_node(
         "attempt_id": node.attempt_id,
         "text": prompt
     }));
+    // The task comes from the chat that gave it, not from the owner.
     let enqueued = turns
         .storage
-        .enqueue_send(
+        .enqueue(
             space_id,
             &format!("plan:{}", snapshot.plan_run_id),
             &request_id,
             &thread.id,
-            &prompt,
+            NewMessage {
+                role: MessageRole::Teammate,
+                from_thread_id: snapshot.parent_thread_id.as_ref(),
+                step_outcome: None,
+                text: &prompt,
+            },
             &hash,
         )
         .map_err(|e| anyhow::anyhow!("failed to enqueue child turn: {e:?}"))?;

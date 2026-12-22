@@ -11,7 +11,6 @@ export function useThreadActions({
   threadId,
   dispatch,
   stateRef,
-  draftRef,
   isSending,
   setIsSending,
   isCancelling,
@@ -21,7 +20,6 @@ export function useThreadActions({
   threadId: string | null
   dispatch: Dispatch<ThreadAction>
   stateRef: MutableRefObject<ThreadState>
-  draftRef: MutableRefObject<string>
   isSending: boolean
   setIsSending: (v: boolean) => void
   isCancelling: boolean
@@ -37,8 +35,8 @@ export function useThreadActions({
   }, [dispatch])
 
   const send = useCallback(
-    /** Sends what `compose` makes of the draft. If that fails, nothing is sent. */
-    async (compose: (text: string) => Promise<string>): Promise<boolean> => {
+    /** Sends what `compose` makes of `text`. If that fails, nothing is sent. */
+    async (text: string, compose: (text: string) => Promise<string>): Promise<boolean> => {
       if (!spaceId || !threadId) return false
       if (isSending || getActiveRun(stateRef.current)) return false
 
@@ -47,8 +45,7 @@ export function useThreadActions({
       const requestId = generateRequestId()
 
       try {
-        await sendMessage(spaceId, threadId, await compose(draftRef.current.trim()), requestId)
-        setDraft('')
+        await sendMessage(spaceId, threadId, await compose(text), requestId)
         return true
       } catch (err) {
         dispatch({ type: 'error.set', error: mapUnknownError(err) })
@@ -57,7 +54,7 @@ export function useThreadActions({
         setIsSending(false)
       }
     },
-    [spaceId, threadId, isSending, dispatch, setDraft, draftRef, stateRef, setIsSending],
+    [spaceId, threadId, isSending, dispatch, stateRef, setIsSending],
   )
 
   const cancel = useCallback(

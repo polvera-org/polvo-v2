@@ -107,11 +107,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}",
-            get(threads::get_thread_snapshot_handler),
+            get(threads::get_thread_snapshot_handler).delete(threads::delete_thread_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments",
             post(attachments::attach_file_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments/{name}",
+            get(attachments::read_picture_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/agents",
@@ -180,11 +184,15 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/credentials/providers/{id}",
             delete(credentials::delete_provider_account_handler)
-                .patch(credentials::set_provider_fee_handler),
+                .patch(credentials::update_provider_account_handler),
         )
         .route(
             "/api/v1/credentials/providers/{id}/check",
             post(credentials::check_provider_account_handler),
+        )
+        .route(
+            "/api/v1/credentials/providers/{id}/available-models",
+            get(credentials::list_available_models_handler),
         )
         .route(
             "/api/v1/credentials/oauth/start",

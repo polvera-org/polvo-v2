@@ -171,6 +171,31 @@
   padding: 0;
   gap: 15px;
 }
+.pref-sheet .model-list {
+  display: grid;
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pref-sheet .model-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 12px;
+}
+.pref-sheet .model-list li + li {
+  border-top: 1px solid var(--line);
+}
+.pref-sheet .model-list span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
 .pref-sheet summary {
   cursor: pointer;
   color: var(--muted);

@@ -9,7 +9,7 @@ pub const MAX_FLOW_BYTES: usize = 64 * 1024;
 pub const MIN_STEPS: usize = 1;
 pub const MAX_STEPS: usize = 100;
 pub const MAX_ID_LEN: usize = 64;
-pub const MAX_TITLE_LEN: usize = 200;
+pub use crate::types::MAX_TITLE_LEN;
 pub const MAX_DETAIL_LEN: usize = 8 * 1024;
 pub const MAX_ARTIFACT_LEN: usize = 512;
 pub const MAX_DEPENDS: usize = 100;
@@ -67,6 +67,15 @@ pub struct PlanDiagnostic {
     pub field: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
+}
+
+/// Why a plan was refused, in words: each message with its code.
+pub fn describe_diagnostics(diagnostics: &[PlanDiagnostic]) -> String {
+    let parts: Vec<String> = diagnostics
+        .iter()
+        .map(|d| format!("{} ({})", d.message, d.code))
+        .collect();
+    format!("invalid plan graph: {}", parts.join("; "))
 }
 
 impl PlanDiagnostic {

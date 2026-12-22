@@ -1,5 +1,4 @@
 import { useContext, useState } from 'react'
-import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { ModelContext, ModelPicker, type Selection } from '../credentials/Models'
 import { SpaceGit } from './SpaceGit'
@@ -14,16 +13,12 @@ export function SpaceSettings({
   spaceId,
   space,
   rename,
-  agents,
-  update,
   setDefaultModel,
   openGitAccount,
 }: {
   spaceId: string
   space: string
   rename: (name: string) => void
-  agents: Agent[]
-  update: (agent: Agent) => void
   setDefaultModel: (selection: Selection) => void
   openGitAccount: () => void
 }) {
@@ -51,10 +46,7 @@ export function SpaceSettings({
         <ModelPicker
           scope="space"
           value={defaultModel}
-          change={(v, switched) => {
-            if (switched) for (const a of agents) if (a.useDefault) update({ ...a, handoff: Date.now() })
-            setDefaultModel(v)
-          }}
+          change={setDefaultModel}
         />
         <p>Used by new agents and agents following the space default.</p>
       </section>

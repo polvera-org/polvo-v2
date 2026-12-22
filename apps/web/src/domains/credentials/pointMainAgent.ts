@@ -9,7 +9,8 @@ export function targetFor(account: ProviderAccountInfo) {
   const harness = harnessForAccount(mapped)
   if (harness === 'claude') return { harness, model: CLAUDE_DEFAULT_MODEL }
   if (harness === 'antigravity') return { harness, model: ANTIGRAVITY_DEFAULT_MODEL }
-  return { harness, model: catalog(mapped.provider)[0].id }
+  const model = catalog(mapped)[0]?.id
+  return model ? { harness, model } : undefined
 }
 
 /**
@@ -41,7 +42,7 @@ export async function ensureMainAgentHasModel(space: SpaceDetailResponse) {
   if (!main?.use_default_model) return
   const { accounts } = await listProviderAccounts()
   const offered = accountsFromProviders(accounts).some((account) =>
-    catalog(account.provider).some((model) => model.id === space.default_model),
+    catalog(account).some((model) => model.id === space.default_model),
   )
   const newest = newestAccount(accounts)
   if (newest && !offered) await pointMainAgentAt(space.id, newest)

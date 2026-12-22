@@ -56,11 +56,10 @@ export function Roster({
           Manage agents
         </Button>
         {working > 0 && (
-          <>
-            <span className="spacer" />
+          <span className="side-working">
             <Status status="working" />
             {working} working
-          </>
+          </span>
         )}
       </div>
     </Sidebar>

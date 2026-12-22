@@ -12,6 +12,7 @@ import {
   leaves,
   maxPanes,
   open,
+  pick,
   sameItem,
   select,
   split,
@@ -110,8 +111,7 @@ export function useWorkspaceTabMenus({
 
   function splitTab(t: Tab, edge: 'right' | 'bottom') {
     change(t, (s, tab) => {
-      const pane = focused(tab)
-      return split(s, tab, pane, leaf(pane.item, pane.item.kind === 'chat'), edge)
+      return split(s, tab, focused(tab), leaf(pick), edge)
     })
   }
 

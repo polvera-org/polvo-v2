@@ -1,6 +1,31 @@
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 use serde::{Deserialize, Serialize};
 
+/// The models an API account offers until its owner picks others. A coding-agent login has none:
+/// the web app knows the models of Claude Code and Antigravity.
+pub fn default_models(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "opencode_go" => &[
+            "glm-5.4",
+            "kimi-k3.1-pro",
+            "minimax-m4",
+            "deepseek-v4.1-flash",
+            "qwen4-max",
+            "subq-savant-1.4-free",
+        ],
+        "openrouter" => &[
+            "openrouter/auto",
+            "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.3-astra",
+            "deepseek/deepseek-v4.1-flash-1214",
+        ],
+        "subq" => &["subq-savant-latest", "subq-snap-latest"],
+        "openai" | "chatgpt_siwc" => &["gpt-6.3-astra", "gpt-6-luna"],
+        "anthropic" => &["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+        _ => &[],
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProviderAccountInfo {
     pub id: String,
@@ -12,8 +37,20 @@ pub struct ProviderAccountInfo {
     pub currency: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub billing_month: Option<String>,
+    /// The model ids the account offers: the owner's pick, else its provider's defaults.
+    /// Empty for a coding-agent login, whose models the web app knows.
+    pub models: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// `PATCH /api/v1/credentials/providers/{id}`: changes what is given, without signing in again.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpdateProviderAccountRequest {
+    #[serde(default)]
+    pub monthly_fee_cents: Option<i64>,
+    #[serde(default)]
+    pub models: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

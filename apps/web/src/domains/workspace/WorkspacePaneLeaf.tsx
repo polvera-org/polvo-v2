@@ -1,6 +1,7 @@
 import type { DragEvent, ReactNode, RefObject } from 'react'
 import { DotsSixVerticalIcon, XIcon } from '@phosphor-icons/react'
 import {
+  fill,
   minPreviewPaneWidth,
   open,
   paneDrag,
@@ -14,6 +15,7 @@ import {
 import { edgeAt } from './workspaceDrag'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
 import { Button } from '../../ui/Button'
+import { EmptyWorkspace } from './WorkspaceEmpty'
 
 export function pushWorkspacePaneLeaf({
   ctx,
@@ -32,7 +34,7 @@ export function pushWorkspacePaneLeaf({
   stageRef: RefObject<HTMLDivElement | null>
   stage: ReactNode[]
 }) {
-  const { state, set, compact, hint, draggingTab, over, dropPane, renderItem } = ctx
+  const { state, set, compact, hint, draggingTab, over, dropPane, renderItem, agents, browseFiles } = ctx
   const selected = t.focus === n.id
   const previewPlan = (path: string) => {
     const paneWidth = ((stageRef.current?.clientWidth ?? 0) * w) / 100
@@ -61,7 +63,15 @@ export function pushWorkspacePaneLeaf({
       onDrop={(e) => dropPane(e, t, n)}
     >
       {'a' in t.root && <PaneHandle ctx={ctx} t={t} n={n} />}
-      {renderItem(n.item, n.id, previewPlan, (thread) => set((prev) => setThread(prev, n.id, thread)))}
+      {n.item.kind === 'pick' ? (
+        <EmptyWorkspace
+          agents={agents}
+          browseFiles={browseFiles}
+          openChat={(id) => set((prev) => fill(prev, n.id, { kind: 'chat', id }))}
+        />
+      ) : (
+        renderItem(n.item, n.id, previewPlan, (thread) => set((prev) => setThread(prev, n.id, thread)))
+      )}
     </div>,
   )
 }

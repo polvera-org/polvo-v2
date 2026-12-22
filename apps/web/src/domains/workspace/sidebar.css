@@ -47,6 +47,23 @@
 .side-foot button:hover {
   color: var(--accent);
 }
+/* The roster's foot: who is working sits beside Manage agents, or on a row above it when both do
+   not fit on one line. */
+div.side-foot {
+  flex-wrap: wrap-reverse;
+  justify-content: space-between;
+  height: auto;
+}
+div.side-foot button {
+  height: 43px;
+}
+.side-working {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  white-space: nowrap;
+}
 .agent-row {
   border-radius: 10px;
   position: relative;
@@ -277,6 +294,8 @@
 .chat-tree button {
   display: flex;
   width: 100%;
+  /* Beside its "…" a row shrinks, and its title is cut, instead of pushing the "…" out. */
+  min-width: 0;
   align-items: center;
   gap: 7px;
   min-height: 31px;
@@ -301,6 +320,33 @@
   color: var(--accent);
   background: var(--tint);
   font-weight: 560;
+}
+/* The "…" of a chat shows while its row is pointed at or focused, and always on touch screens. */
+.chat-tree li:has(.chat-more) {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.chat-tree .chat-more {
+  display: none;
+  flex: none;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.chat-tree li:is(:hover, :focus-within) .chat-more,
+.chat-tree .chat-more[data-open] {
+  display: flex;
+  background: var(--hover);
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .chat-tree .chat-more {
+    display: flex;
+    width: 36px;
+    min-height: 36px;
+  }
 }
 .chat-tree .all-chats {
   font-weight: 560;

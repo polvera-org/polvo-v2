@@ -1,4 +1,4 @@
-import { setProviderFee, type ProviderAccountInfo } from '../../api'
+import { updateProviderAccount, type ProviderAccountInfo } from '../../api'
 import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
 
@@ -24,9 +24,17 @@ export function feeCents(fee: string) {
   return Math.round((Number(fee) || 0) * 100)
 }
 
-/** A changed fee of an account that signs in, which Save keeps without signing in again. */
-export function useFeeChange(account: ProviderAccountInfo | undefined, fee: string) {
+/** A changed fee or model list of a connected account, which Save keeps without signing in again. */
+export function useAccountChange(account: ProviderAccountInfo | undefined, fee: string, models?: string[]) {
   const cents = feeCents(fee)
-  const changed = !!account && account.monthly_fee_cents !== cents
-  return { changed, save: () => setProviderFee(account!.id, cents) }
+  const feeChanged = !!account && account.monthly_fee_cents !== cents
+  const modelsChanged = !!account && !!models && models.join('\n') !== account.models.join('\n')
+  return {
+    changed: feeChanged || modelsChanged,
+    save: () =>
+      updateProviderAccount(account!.id, {
+        monthly_fee_cents: feeChanged ? cents : undefined,
+        models: modelsChanged ? models : undefined,
+      }),
+  }
 }

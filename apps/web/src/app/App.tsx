@@ -8,6 +8,7 @@ import { updateSpace } from '../api'
 import { SpaceApp } from './SpaceApp'
 import { SignInScreen } from './SignInScreen'
 import { BackendUnavailable } from './BackendUnavailable'
+import { LoadingScreen } from './LoadingScreen'
 
 export function App() {
   const backend = useContext(BackendContext)
@@ -24,11 +25,7 @@ export function App() {
   }, [theme])
 
   if (backend.status === 'checking') {
-    return (
-      <main className="overview">
-        <p>Connecting to Polvo…</p>
-      </main>
-    )
+    return <LoadingScreen status="Connecting to Polvo…" />
   }
 
   if (backend.status === 'absent') return <BackendUnavailable />
@@ -63,11 +60,7 @@ function AuthedApp({ theme, changeTheme }: { theme: Theme; changeTheme: (theme: 
   }
   if (!current) return null
   if (!accountsReady) {
-    return (
-      <main className="overview">
-        <p>Loading accounts…</p>
-      </main>
-    )
+    return <LoadingScreen status="Loading accounts…" />
   }
   return (
     <SpacePrefix.Provider value={current + ':'}>

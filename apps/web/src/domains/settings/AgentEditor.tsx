@@ -33,7 +33,7 @@ export function AgentEditor({
 }: {
   agents: Agent[]
   agent: Agent
-  update: (agent: Agent, access?: string[]) => void
+  update: (agent: Agent, access?: string[]) => Promise<boolean>
   deleteAgent: (id: string) => void
   open: Open
   current: string
@@ -47,6 +47,7 @@ export function AgentEditor({
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? { fields: {} })
   const draft = { ...agent, ...edits.fields }
   const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
+  const [saved, setSaved] = useState(false)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
@@ -65,7 +66,10 @@ export function AgentEditor({
     if (changed) unsaved.set(key, edits)
     else unsaved.delete(key)
   }, [key, changed, edits])
-  const patch = (fields: Partial<Agent>) => setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
+  const patch = (fields: Partial<Agent>) => {
+    setSaved(false)
+    setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
+  }
   const cancel = () => {
     setEdits({ fields: {} })
     setReset(reset + 1)
@@ -74,7 +78,12 @@ export function AgentEditor({
     if (!draft.name.trim() || !access.length) return
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
-    update({ ...draft, name }, access)
+    // The saved agent is what the server answers, even where it differs from the draft.
+    void update({ ...draft, name }, access).then((ok) => {
+      if (!ok) return
+      setEdits({ fields: {} })
+      setSaved(true)
+    })
   }
   return (
     <div
@@ -119,7 +128,7 @@ export function AgentEditor({
         open={open}
       />
       <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
-      <SaveFooter agent={agent} draft={draft} changed={changed} cancel={cancel} save={save} />
+      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} cancel={cancel} save={save} />
     </div>
   )
 }
@@ -266,12 +275,14 @@ function SaveFooter({
   agent,
   draft,
   changed,
+  saved,
   cancel,
   save,
 }: {
   agent: Agent
   draft: Agent
   changed: boolean
+  saved: boolean
   cancel: () => void
   save: () => void
 }) {
@@ -279,6 +290,7 @@ function SaveFooter({
   const harnessChanged = (draft.harness ?? 'crab') !== (agent.harness ?? 'crab')
   return (
     <footer className="agent-save pref-actions">
+      {saved && !changed && <small role="status">Saved</small>}
       {changed && (
         <>
           <small>Unsaved changes</small>

@@ -45,7 +45,6 @@ pub enum RuntimeEvent {
     RunStarted,
     MessageCreated {
         message_id: String,
-        role: String,
         text: String,
     },
     MessageDelta {
@@ -240,7 +239,6 @@ impl ScriptedRuntime {
         let _ = sink
             .send(RuntimeEvent::MessageCreated {
                 message_id: message_id.to_string(),
-                role: "assistant".to_string(),
                 text: String::new(),
             })
             .await;

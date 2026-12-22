@@ -6,6 +6,7 @@ import { chatHasPendingProposal } from '../proposals/proposalGroups'
 import { age, draggable } from './sidebarShared'
 import '../proposals/proposals.css'
 import { Button } from '../../ui/Button'
+import { ChatMenu } from './DeleteChat'
 
 export function RosterChatList({
   agent,
@@ -54,6 +55,7 @@ export function RosterChatList({
               )}
               <time>{age(c.updated)}</time>
             </Button>
+            {c.thread !== 'main' && <ChatMenu chat={c} />}
           </li>
         )
       })}

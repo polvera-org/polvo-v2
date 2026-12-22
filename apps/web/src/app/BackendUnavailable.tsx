@@ -1,16 +1,14 @@
+import { WelcomeFrame } from '../domains/onboarding/WelcomeFrame'
+
 export function BackendUnavailable() {
   return (
-    <main className="overview">
-      <header className="overview-heading">
-        <div>
-          <div className="overview-eyebrow">POLVO</div>
-          <h1>Start the Polvo server</h1>
-          <p>
-            This page needs the local Polvo service. Run{' '}
-            <code>polvo</code>, then reload.
-          </p>
-        </div>
-      </header>
-    </main>
+    <WelcomeFrame
+      title="Start the Polvo server"
+      lead={
+        <>
+          This page needs the local Polvo service. Run <code>polvo</code>, then reload.
+        </>
+      }
+    />
   )
 }

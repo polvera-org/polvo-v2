@@ -4,21 +4,25 @@ import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import type { MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
-import { FileChips } from './FileChips'
+import { pictureUrl } from '../../api/client'
+import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
+import { DelegationCards, TeammateMessage, TeammatesWorking, type Team } from './Delegations'
 
 export function ChatTranscript({
   agent,
   state,
   activeRun,
   activeRunId,
+  team,
 }: {
   agent: Agent
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
+  team: Team
 }) {
   if (!state.messages.length && !activeRunId) {
     return (
@@ -39,7 +43,15 @@ export function ChatTranscript({
     <div className="pv-content-transcript" role="log" aria-label="Conversation">
       <div className="pv-content-date">Today</div>
       {[...turns].map(([runId, messages]) => (
-        <Turn key={runId} agent={agent} state={state} runId={runId} messages={messages} live={runId === activeRun?.id} />
+        <Turn
+          key={runId}
+          agent={agent}
+          state={state}
+          runId={runId}
+          messages={messages}
+          live={runId === activeRun?.id}
+          team={team}
+        />
       ))}
       {activeRun && !isBusy(state, activeRun) && (
         <div className="pv-content-thinking">
@@ -47,6 +59,7 @@ export function ChatTranscript({
           {activeRun.status === 'cancelling' ? `Stopping ${agent.name}…` : `${agent.name} is thinking…`}
         </div>
       )}
+      <TeammatesWorking threadId={state.threadId} team={team} />
     </div>
   )
 }
@@ -60,22 +73,24 @@ function isBusy(state: ThreadState, run: ThreadState['runs'][number]): boolean {
   )
 }
 
-/** What the owner said, then what the agent said and did, in the order it happened. */
+/** What the owner said or a teammate brought, then what the agent said and did, in the order it happened. */
 function Turn({
   agent,
   state,
   runId,
   messages,
   live,
+  team,
 }: {
   agent: Agent
   state: ThreadState
   runId: string
   messages: MessageRecord[]
   live: boolean
+  team: Team
 }) {
   const steps = stepsOf(
-    messages.filter((m) => m.role !== 'user'),
+    messages.filter((m) => m.role === 'assistant'),
     state.tools.filter((t) => t.run_id === runId),
   )
   const files = fileItemsForRun(state.fileSyncs, runId)
@@ -92,11 +107,23 @@ function Turn({
               <div className="pv-content-user-label">You</div>
               <div className="pv-content-bubble">
                 {text && <p>{text}</p>}
-                {names.length > 0 && <FileChips names={names} />}
+                {names.length > 0 && (
+                  <FileChips
+                    files={names.map((name) => ({
+                      name,
+                      src: isPicture(name) ? pictureUrl(state.spaceId, state.threadId, name) : undefined,
+                    }))}
+                  />
+                )}
               </div>
             </div>
           )
         })}
+      {messages
+        .filter((m) => m.role === 'teammate')
+        .map((message) => (
+          <TeammateMessage key={message.id} message={message} team={team} />
+        ))}
       {(steps.length > 0 || files.length > 0 || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
@@ -109,6 +136,7 @@ function Turn({
                 <ChatMarkdown key={step.id} text={step.text} />
               ),
             )}
+            <DelegationCards runId={runId} team={team} />
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>

@@ -3,9 +3,9 @@ use serde_json::json;
 use tracing::error;
 
 use crate::plans::prompt::compose_parent_resume_prompt;
-use crate::storage::{StorageError, payload_hash};
+use crate::storage::{NewMessage, StorageError, payload_hash};
 use crate::turns::Turns;
-use crate::types::{AttemptState, PendingPlanResume, PlanState, SpaceId, ThreadId};
+use crate::types::{AttemptState, MessageRole, PendingPlanResume, PlanState, SpaceId, ThreadId};
 
 pub fn drain_parent_resumes(
     turns: &Turns,
@@ -89,12 +89,25 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         "attempt_id": note.attempt_id,
         "text": prompt
     }));
-    match turns.storage.enqueue_send(
+    // The chat shows the teammate's reply; the agent gets it inside the prompt that says what to do.
+    let from_thread_id: Option<ThreadId> = note
+        .payload
+        .get("child_thread_id")
+        .and_then(|v| v.as_str())
+        .map(ThreadId::from);
+    let shown = shown_result(outcome, summary);
+    let message = NewMessage {
+        role: MessageRole::Teammate,
+        from_thread_id: from_thread_id.as_ref(),
+        step_outcome: Some(outcome),
+        text: shown,
+    };
+    match turns.storage.enqueue(
         &note.space_id,
         &format!("plan:{}", note.plan_run_id),
         &request_id,
         thread_id,
-        &prompt,
+        message,
         &hash,
     ) {
         Ok(enqueued) => {
@@ -108,5 +121,38 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
             Ok(())
         }
         Err(err) => Err(anyhow::anyhow!("failed to enqueue parent resume: {err:?}")),
+    }
+}
+
+/// The result the chat shows: the teammate's reply, or what happened when it gave none.
+fn shown_result(outcome: AttemptState, summary: &str) -> &str {
+    match outcome {
+        _ if !summary.trim().is_empty() => summary,
+        AttemptState::Succeeded => "Finished without a reply.",
+        AttemptState::Cancelled => "Stopped before it replied.",
+        _ => "Failed before it replied.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_result;
+    use crate::types::AttemptState;
+
+    #[test]
+    fn a_step_without_a_reply_says_how_it_ended() {
+        assert_eq!(shown_result(AttemptState::Succeeded, "Done."), "Done.");
+        assert_eq!(
+            shown_result(AttemptState::Cancelled, " "),
+            "Stopped before it replied."
+        );
+        assert_eq!(
+            shown_result(AttemptState::Failed, ""),
+            "Failed before it replied."
+        );
+        assert_eq!(
+            shown_result(AttemptState::Succeeded, ""),
+            "Finished without a reply."
+        );
     }
 }

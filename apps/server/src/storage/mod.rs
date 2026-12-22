@@ -7,7 +7,9 @@ mod sqlite;
 
 use sha2::{Digest, Sha256};
 
-use crate::types::{AgentId, CancelAck, EventEnvelope, RunId, SendAck};
+use crate::types::{
+    AgentId, AttemptState, CancelAck, EventEnvelope, MessageRole, RunId, SendAck, ThreadId,
+};
 
 pub use secrets::SecretStore;
 pub use sqlite::Storage;
@@ -18,6 +20,7 @@ pub enum StorageError {
     RunNotFound,
     RequestConflict,
     RunActive { run_id: RunId },
+    MainChat,
     Other(anyhow::Error),
 }
 
@@ -25,6 +28,17 @@ impl From<anyhow::Error> for StorageError {
     fn from(value: anyhow::Error) -> Self {
         Self::Other(value)
     }
+}
+
+/// A message that starts a run of a chat.
+#[derive(Debug, Clone, Copy)]
+pub struct NewMessage<'a> {
+    pub role: MessageRole,
+    /// The chat that a `teammate` message came from.
+    pub from_thread_id: Option<&'a ThreadId>,
+    /// How the step ended, when the message brings its result.
+    pub step_outcome: Option<AttemptState>,
+    pub text: &'a str,
 }
 
 #[derive(Debug)]

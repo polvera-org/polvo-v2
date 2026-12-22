@@ -119,9 +119,15 @@ fn text(conn: &Connection, sql: &str, args: &[&str]) -> String {
 
 /// Makes the database look like one from a build that tracked `user_version`
 /// and had not merged duplicate agent rows yet, so reopening runs the merge.
+/// Columns that later migrations add go too, since reopening adds them again.
 fn mark_as_written_before_the_merge(conn: &Connection) {
-    conn.execute_batch("DROP TABLE schema_migrations; PRAGMA user_version = 10;")
-        .unwrap();
+    conn.execute_batch(
+        "DROP TABLE schema_migrations; PRAGMA user_version = 10;
+         ALTER TABLE provider_accounts DROP COLUMN models;
+         ALTER TABLE messages DROP COLUMN step_outcome;
+         ALTER TABLE messages DROP COLUMN from_thread_id;",
+    )
+    .unwrap();
 }
 
 /// Inserts a row for every table that points at an agent, using `agent`.

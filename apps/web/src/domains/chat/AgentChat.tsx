@@ -4,6 +4,7 @@ import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { unsavedThread } from '../workspace/tree'
 import { ChatPane } from './ChatPane'
+import type { Team } from './Delegations'
 
 function portableAgentId(spaceId: string, agentId: string) {
   const prefix = `${spaceId}:`
@@ -28,11 +29,13 @@ export function AgentChat({
   threadId,
   previewPlan,
   threadCreated,
+  team,
 }: {
   agent: Agent
   threadId?: string
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
+  team: Team
 }) {
   const live = useContext(BackendContext)
   const space = live.space
@@ -61,8 +64,9 @@ export function AgentChat({
       return
     }
     if (threadId && threadId !== 'main') {
+      // A chat that is gone, deleted for one, leaves its pane on the main chat.
       if (lookedUp.current === threadId) {
-        setError('Conversation not found')
+        threadCreated('main')
         return
       }
       lookedUp.current = threadId
@@ -115,10 +119,12 @@ export function AgentChat({
   }
   return (
     <ChatPane
+      key={thread.id}
       agent={agent}
       space={space}
       thread={thread}
       previewPlan={previewPlan}
+      team={team}
     />
   )
 }

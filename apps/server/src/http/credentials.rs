@@ -2,16 +2,18 @@ use anyhow::{Context, bail};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::crab::is_reserved_variable;
-use crate::runtime::providers::{ALLOWLISTED_STORED_PROVIDERS, check_provider};
+use crate::runtime::providers::{
+    ALLOWLISTED_STORED_PROVIDERS, check_provider, is_harness_provider, list_provider_models,
+};
 use crate::types::{
-    API_VERSION, CheckProviderAccountRequest, ProviderAccountInfo, ServiceCredentialInfo,
-    SpaceGitAuthInfo, SpaceId, UpsertProviderAccountRequest, UpsertServiceCredentialRequest,
-    UpsertSpaceGitAuthRequest, variable_name,
+    API_VERSION, CheckProviderAccountRequest, ProviderAccountInfo, RetryPolicy,
+    ServiceCredentialInfo, SpaceGitAuthInfo, SpaceId, UpdateProviderAccountRequest,
+    UpsertProviderAccountRequest, UpsertServiceCredentialRequest, UpsertSpaceGitAuthRequest,
+    variable_name,
 };
 
 pub async fn list_provider_accounts_handler(State(state): State<AppState>) -> ApiResult<Value> {
@@ -49,34 +51,52 @@ pub async fn upsert_provider_account_handler(
     Ok(Json(account))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct SetProviderFeeRequest {
-    pub monthly_fee_cents: i64,
-}
-
-/// Changes the monthly fee of an account, without signing in again.
-pub async fn set_provider_fee_handler(
+/// Changes the monthly fee or the models of an account, without signing in again.
+pub async fn update_provider_account_handler(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<SetProviderFeeRequest>,
+    Json(req): Json<UpdateProviderAccountRequest>,
 ) -> ApiResult<Value> {
-    if req.monthly_fee_cents < 0 {
+    if req.monthly_fee_cents.is_some_and(|fee| fee < 0) {
         return Err(ApiError::invalid(
             "invalid_fee",
             "The monthly fee cannot be negative",
         ));
     }
-    let updated = state
+    let account = find_provider_account(&state, &id)?;
+    let models = req
+        .models
+        .map(|models| clean_models(&account.provider, models))
+        .transpose()?;
+    state
         .storage
-        .set_provider_account_fee(&id, req.monthly_fee_cents)
+        .update_provider_account(&id, req.monthly_fee_cents, models.as_deref())
         .map_err(ApiError::internal)?;
-    if !updated {
-        return Err(ApiError::not_found(
-            "not_found",
-            "Provider account not found",
+    Ok(Json(json!({ "v": API_VERSION, "updated": id })))
+}
+
+/// Trimmed, without blanks or repeats, and never empty: an account offers at least one model.
+fn clean_models(provider: &str, models: Vec<String>) -> Result<Vec<String>, ApiError> {
+    if is_harness_provider(provider) {
+        return Err(ApiError::invalid(
+            "fixed_models",
+            "A coding agent login offers its own models",
         ));
     }
-    Ok(Json(json!({ "v": API_VERSION, "updated": id })))
+    let mut clean: Vec<String> = Vec::new();
+    for model in models {
+        let model = model.trim();
+        if !model.is_empty() && !clean.iter().any(|m| m == model) {
+            clean.push(model.to_string());
+        }
+    }
+    if clean.is_empty() {
+        return Err(ApiError::fixable(
+            "no_models",
+            "Keep at least one model for this account",
+        ));
+    }
+    Ok(clean)
 }
 
 pub async fn delete_provider_account_handler(
@@ -103,17 +123,59 @@ pub async fn check_provider_account_handler(
     Path(id): Path<String>,
     Json(req): Json<CheckProviderAccountRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let account = state
+    let account = find_provider_account(&state, &id)?;
+    if state.runtime_mode == "scripted" {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let (provider, secret) = provider_account_secret(&state, &account)?;
+    check_provider(&provider, &secret, req.model.as_deref().unwrap_or(""))
+        .await
+        .map_err(|err| ApiError::fixable("provider_check_failed", format!("{err:#}")))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The models the provider offers this account, read live with its key.
+pub async fn list_available_models_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
+    let account = find_provider_account(&state, &id)?;
+    if is_harness_provider(&account.provider) {
+        return Err(ApiError::invalid(
+            "fixed_models",
+            "A coding agent login offers its own models",
+        ));
+    }
+    let (provider, secret) = provider_account_secret(&state, &account)?;
+    let models = list_provider_models(&provider, &secret)
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "model_list_failed",
+                format!("Could not load the provider's models: {err:#}"),
+                RetryPolicy::Safe,
+            )
+        })?;
+    Ok(Json(json!({ "v": API_VERSION, "models": models })))
+}
+
+fn find_provider_account(state: &AppState, id: &str) -> Result<ProviderAccountInfo, ApiError> {
+    state
         .storage
         .list_provider_accounts()
         .map_err(ApiError::internal)?
         .into_iter()
         .find(|account| account.id == id)
-        .ok_or_else(|| ApiError::not_found("not_found", "Provider account not found"))?;
-    if state.runtime_mode == "scripted" {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    // The runtime finds an account by its alias, so the check does too.
+        .ok_or_else(|| ApiError::not_found("not_found", "Provider account not found"))
+}
+
+/// The provider and the decrypted secret of an account.
+fn provider_account_secret(
+    state: &AppState,
+    account: &ProviderAccountInfo,
+) -> Result<(String, String), ApiError> {
+    // The runtime finds an account by its alias, so this does too.
     let stored = state
         .storage
         .get_provider_account_secret(Some(&account.alias))
@@ -123,14 +185,7 @@ pub async fn check_provider_account_handler(
         .secrets
         .decrypt(&stored.encrypted_secret)
         .map_err(|_| ApiError::internal("Failed to read the account's secret"))?;
-    check_provider(
-        &stored.provider,
-        &secret,
-        req.model.as_deref().unwrap_or(""),
-    )
-    .await
-    .map_err(|err| ApiError::fixable("provider_check_failed", format!("{err:#}")))?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok((stored.provider, secret))
 }
 
 pub async fn list_service_credentials_handler(

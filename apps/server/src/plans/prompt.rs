@@ -29,10 +29,11 @@ pub fn compose_child_prompt(
     {
         out.push_str("\nDependency summaries:\n");
         for pred in preds {
+            // Short, so the prompts of a big plan stay small. The whole result is in the step's chat.
             let summary = if pred.summary.trim().is_empty() {
-                "completed"
+                "completed".to_string()
             } else {
-                pred.summary.trim()
+                compact_result_summary(&pred.summary)
             };
             out.push_str(&format!("- {} ({}): {summary}\n", pred.node_id, pred.title));
         }

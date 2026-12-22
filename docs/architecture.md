@@ -25,7 +25,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | Module | What it does |
 | --- | --- |
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
-| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. |
+| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. A step's task and its result are `teammate` messages, from the chat that sent them; a result also says how the step ended. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |

@@ -1,4 +1,4 @@
-import { GraphIcon, FileTextIcon } from '@phosphor-icons/react'
+import { GraphIcon, FileTextIcon, PlusIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent, Item, Chat } from '../../shared/model'
 
@@ -8,6 +8,7 @@ export function workspaceAgent(agents: Agent[], i: Item) {
 
 export function workspaceLabel(agents: Agent[], chats: Chat[], i: Item) {
   const a = workspaceAgent(agents, i)
+  if (i.kind === 'pick') return 'New pane'
   if (!a) return i.id.split('/').pop()!
   if (!i.thread || i.thread === 'main') return a.name
   const chat = chats.find((c) => c.agent === i.id && c.thread === i.thread)
@@ -16,6 +17,7 @@ export function workspaceLabel(agents: Agent[], chats: Chat[], i: Item) {
 
 export function workspaceIcon(agents: Agent[], i: Item) {
   const a = workspaceAgent(agents, i)
+  if (i.kind === 'pick') return <PlusIcon size={17} color="var(--muted)" />
   if (i.kind === 'file' && /\.plan$/i.test(i.id)) return <GraphIcon size={17} color="var(--accent)" />
   return a ? <Avatar agent={a} size={21} /> : <FileTextIcon size={17} color="var(--accent)" />
 }

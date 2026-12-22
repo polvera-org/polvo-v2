@@ -19,6 +19,7 @@ import {
   type GitHistoryResponse,
   type HealthResponse,
   type ProviderAccountInfo,
+  type AvailableModel,
   type SaveFileOutcome,
   type SendAck,
   type SendCommand,
@@ -159,6 +160,11 @@ export async function attachFile(spaceId: string, threadId: string, file: File):
   })
 }
 
+/** Where the browser reads an attached picture. The server sends pictures only. */
+export function pictureUrl(spaceId: string, threadId: string, name: string): string {
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}/attachments/${encodeURIComponent(name)}`
+}
+
 export async function sendMessage(
   spaceId: string,
   threadId: string,
@@ -242,6 +248,13 @@ export async function createThread(
     method: 'POST',
     body: JSON.stringify({ agent_id: agentId, title }),
   })
+}
+
+export async function deleteThread(spaceId: string, threadId: string): Promise<void> {
+  await requestJson(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`,
+    { method: 'DELETE' },
+  )
 }
 
 export async function createAgent(
@@ -430,12 +443,20 @@ export async function checkProviderAccount(id: string, model?: string): Promise<
   })
 }
 
-/** Changes the monthly fee of an account, without signing in again. */
-export async function setProviderFee(id: string, monthlyFeeCents: number): Promise<void> {
+/** Changes the monthly fee or the models of an account, without signing in again. */
+export async function updateProviderAccount(
+  id: string,
+  change: { monthly_fee_cents?: number; models?: string[] },
+): Promise<void> {
   await requestJson(`/api/v1/credentials/providers/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ monthly_fee_cents: monthlyFeeCents }),
+    body: JSON.stringify(change),
   })
+}
+
+/** The models the provider offers the account, read live with its key. */
+export async function listAvailableModels(id: string): Promise<{ v: number; models: AvailableModel[] }> {
+  return requestJson(`/api/v1/credentials/providers/${encodeURIComponent(id)}/available-models`, { method: 'GET' })
 }
 
 export async function deleteProviderAccount(id: string): Promise<void> {

@@ -10,9 +10,22 @@
     <meta name="theme-color" data-scheme="light" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" data-scheme="dark" media="(prefers-color-scheme: dark)" content="#191b1a" />
     <title>Polvo · Workspace</title>
+    <!-- The owner's theme before the first paint, so the loading screen does not flash the other one. -->
+    <script>
+      try {
+        var theme = JSON.parse(localStorage.getItem('pv2.theme'))
+        if (theme) document.documentElement.dataset.theme = theme
+      } catch (e) {}
+    </script>
   </head>
   <body style="margin: 0">
-    <div id="root"></div>
+    <!-- The loading screen of LoadingScreen.tsx, painted before React starts. -->
+    <div id="root">
+      <main class="loading-screen" role="status">
+        <img class="brand-mark" src="/polvo.svg" alt="" />
+        <p>Connecting to Polvo…</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

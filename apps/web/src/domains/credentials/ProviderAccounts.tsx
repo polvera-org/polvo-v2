@@ -66,7 +66,14 @@ export function ProviderAccounts({ spaceId, live }: { spaceId: string; live: Ret
         />
       )}
       {provider && provider !== 'chatgpt' && !codingAgent(provider) && (
-        <ProviderEditor provider={provider} accounts={live.accounts} close={close} save={save} remove={remove} />
+        <ProviderEditor
+          provider={provider}
+          accounts={live.accounts}
+          close={close}
+          refresh={live.refresh}
+          save={save}
+          remove={remove}
+        />
       )}
     </>
   )

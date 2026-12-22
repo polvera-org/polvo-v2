@@ -16,6 +16,7 @@
 - Event `files.changed`: a file that `GET …/files` lists was written, renamed or deleted, by anyone. It looks like `plans.changed` and comes at most twice a second.
 - Event `projects.changed`: a project was attached to the space or detached from it; load `GET …/spaces/{space_id}` and the files again. It looks like `plans.changed`. The stream now watches the new folders.
 - Event `agents.changed`: an agent created a new agent with the `create_agent` tool; load `GET …/spaces/{space_id}` again. It looks like `plans.changed`.
+- A message has the `role` `user`, `assistant` or `teammate`. A `teammate` message comes from another agent's chat, named by `from_thread_id`: the task a step's chat was given, or, in the chat that gave it, the step's result. A result also has `step_outcome`, how the step ended (`succeeded`, `failed`, `cancelled` or `interrupted`); a task has none. `message.created` carries both too.
 - Saving a file refuses, with the error code `not_text`, when the file on disk is binary or larger than 2 MiB. A file is binary if any byte is 0 or the whole file is not UTF-8.
 - Error envelope: `{v: 1, error: {code, message, retry, repair?, run_id?}}`.
 - Note: `send` ack omits `status` field and matches `{v:1, space_id, request_id, message_id, run_id}`. `cancel` ack matches `{v:1, space_id, request_id, run_id, status:"cancelling"}`.
@@ -29,6 +30,7 @@
 - `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
 - A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
 - `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
+- `DELETE /api/v1/spaces/{space_id}/threads/{thread_id}` — delete a chat: its messages, runs, events, attached files and `/tmp`. Answers `204`. Refuses the main chat of an agent (the thread titled `Main`) with `409 main_chat_protected`, and a chat whose turn has not ended with `409 run_active`; stop the turn first.
 - `POST /api/v1/spaces/{space_id}/agents` — stage and publish a new agent directory (`agent.yaml`, `SOUL.md`, `MEMORY.md`).
 - `PATCH /api/v1/spaces/{space_id}/agents/{agent_id}` — update agent config / SOUL with revision check and Git checkpoint.
 - `DELETE /api/v1/spaces/{space_id}/agents/{agent_id}` — delete a non-main agent (rejects current `main_agent_id` with `409 main_agent_protected`).
@@ -52,7 +54,9 @@
 - `GET /api/v1/spaces/{space_id}/git-auth` / `PUT /api/v1/spaces/{space_id}/git-auth` / `DELETE /api/v1/spaces/{space_id}/git-auth` — optional space-level Git PAT identity (separate from service credentials); `provider_host` must be a host without a path. A running turn keeps the token until it ends.
 - `POST /api/v1/credentials/oauth/start` answers at once with a session (`oauth.session.json`); `GET /api/v1/credentials/oauth/{id}` follows it. While `status` is `pending`, `step` says what it does: `installing` (Claude Code and Antigravity, the first time only, up to 10 minutes), `starting` (getting the sign-in page, up to 2 minutes) or `waiting` (the page is in `url`; the owner has 15 minutes to sign in). A failed session has a non-empty `error`.
 - `DELETE /api/v1/credentials/oauth/{id}` stops a pending sign-in: its install or login container, its login program and its ChatGPT listener go away. It answers the session, now `failed` with `error` `Sign-in cancelled`. A session that already ended is answered unchanged. `404 not_found` for an unknown id.
-- `PATCH /api/v1/credentials/providers/{id}` with `{monthly_fee_cents}` changes the fee of an account without its secret or a new sign-in. It answers `{v, updated}`; `400 invalid_fee` for a negative fee, `404 not_found` for an unknown id.
+- `PATCH /api/v1/credentials/providers/{id}` with `{monthly_fee_cents?, models?}` changes the fee or the models of an account without its secret or a new sign-in; what is left out stays. It answers `{v, updated}`; `400 invalid_fee` for a negative fee, `400 no_models` when `models` has no id left after trimming blanks and repeats, `400 fixed_models` for `models` of a Claude Code or Antigravity login, `404 not_found` for an unknown id.
+- A provider account has `models`, the model ids it offers, in the order they were picked. An API account that never picked any offers its provider's defaults, so the list is never empty; a Claude Code or Antigravity login has `[]` (the web app knows their models). Signing in again keeps the pick.
+- `GET /api/v1/credentials/providers/{id}/available-models` asks the provider which models the account's key can use (its `GET …/models`, with the key, at most 15 s) and answers `{v, models: [{id, name}]}`. It refuses with `502 model_list_failed` and the reason when the provider cannot be asked or says no, `400 fixed_models` for a Claude Code or Antigravity login, `404 not_found` for an unknown id.
 - `GET /api/v1/spaces/{space_id}/usage` — space-scoped billing-deduplicated usage summary (real tokens, reported API charges in `cost_nanousd`, monthly subscription fees, active runs).
 
 ## Agent file results

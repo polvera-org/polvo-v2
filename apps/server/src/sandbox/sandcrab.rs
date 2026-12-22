@@ -13,6 +13,8 @@ use tokio::sync::Mutex;
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
 
 const MEMORY_MB: u64 = 4096;
+// Sandcrab's default is 2, which slows test suites to a crawl; the host has room for more.
+const VCPUS: u32 = 3;
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
@@ -123,6 +125,7 @@ impl SandcrabInstall {
                 NetworkPolicy::Disabled
             })
             .resources(ResourceOverrides {
+                vcpu: Some(VCPUS),
                 memory_mb: Some(MEMORY_MB),
                 ..Default::default()
             })

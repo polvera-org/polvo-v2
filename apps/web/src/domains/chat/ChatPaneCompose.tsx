@@ -1,12 +1,17 @@
-import { useContext, useRef, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useContext, useRef, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowUpIcon, CircleNotchIcon, PaperclipIcon, StopIcon, XIcon } from '@phosphor-icons/react'
 import type { MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
 import { FileChips } from './FileChips'
+import { usePictureUrls } from './usePictureUrls'
 import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
 import { Input, Textarea } from '../../ui/Input'
+
+const sendAllKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl +'
+// A touch screen has no keys to name: Return adds a line there.
+const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
 export function ChatPaneCompose({
   agent,
@@ -28,6 +33,8 @@ export function ChatPaneCompose({
   onSubmit,
   onKeyDown,
   input,
+  queueing,
+  queued,
 }: {
   agent: Agent
   spaceId: string
@@ -48,9 +55,15 @@ export function ChatPaneCompose({
   onSubmit: (event?: FormEvent) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   input: RefObject<HTMLTextAreaElement | null>
+  /** True while messages wait for the agent. */
+  queueing?: boolean
+  /** Messages waiting for the agent, shown above the composer. */
+  queued?: ReactNode
 }) {
   const { noModel, connect } = useContext(ModelContext)
   const picker = useRef<HTMLInputElement>(null)
+  const hasMessage = Boolean(draft.trim() || files.length)
+  const pictures = usePictureUrls(files)
   return (
     <div className="pv-content-compose-area">
       {error && (
@@ -64,10 +77,11 @@ export function ChatPaneCompose({
           </Button>
         </div>
       )}
+      {queued}
       <form className="pv-content-compose" onSubmit={(e) => void onSubmit(e)}>
         {files.length > 0 && (
           <FileChips
-            names={files.map((file) => file.name)}
+            files={files.map((file) => ({ name: file.name, src: pictures.get(file) }))}
             remove={isSending ? undefined : (index) => removeFiles([files[index]])}
           />
         )}
@@ -111,7 +125,7 @@ export function ChatPaneCompose({
             <PaperclipIcon />
           </Button>
           <ChatModelPicker agent={agent} spaceId={spaceId} />
-          {activeRunId ? (
+          {activeRunId && (
             <Button
               className="pv-stop"
               aria-label="Stop run"
@@ -121,13 +135,14 @@ export function ChatPaneCompose({
               <StopIcon size={14} weight="fill" />
               {isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}
             </Button>
-          ) : (
+          )}
+          {(!activeRunId || hasMessage) && (
             <Button
               type="submit"
               className="pv-content-send"
-              disabled={isBusy || (!draft.trim() && !files.length)}
-              title="Send message"
-              aria-label="Send message"
+              disabled={isSending || !hasMessage}
+              title={isBusy ? 'Queue message' : 'Send message'}
+              aria-label={isBusy ? 'Queue message' : 'Send message'}
               aria-busy={isSending}
             >
               {isSending ? <CircleNotchIcon size={17} /> : <ArrowUpIcon size={17} weight="bold" />}
@@ -135,20 +150,20 @@ export function ChatPaneCompose({
           )}
         </div>
       </form>
-      <div className="pv-content-compose-caption">
-        {noModel ? (
-          <>
+      {queueing && !touch ? (
+        <div className="pv-content-compose-caption">
+          Enter to {isBusy ? 'queue' : 'send'} <span>·</span> {sendAllKey} Enter to send all now
+        </div>
+      ) : (
+        noModel && (
+          <div className="pv-content-compose-caption">
             Agents need a model to reply.{' '}
             <Button variant="link" onClick={connect}>
               Connect a model
             </Button>
-          </>
-        ) : (
-          <>
-            Enter to send <span>·</span> Shift + Enter for a new line
-          </>
-        )}
-      </div>
+          </div>
+        )
+      )}
     </div>
   )
 }

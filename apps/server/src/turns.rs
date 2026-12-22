@@ -124,17 +124,12 @@ async fn run_turn(
                     }
                 }
             }
-            RuntimeEvent::MessageCreated {
-                message_id,
-                role,
-                text,
-            } => {
+            RuntimeEvent::MessageCreated { message_id, text } => {
                 match storage.record_assistant_message_created(
                     &space_id,
                     &thread_id,
                     &run_id,
                     &message_id,
-                    &role,
                     &text,
                 ) {
                     Ok(env) => hub.publish(env),

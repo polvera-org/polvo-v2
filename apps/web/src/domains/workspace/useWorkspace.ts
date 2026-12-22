@@ -17,7 +17,7 @@ import {
 } from './useWorkspaceEffects'
 
 export function useWorkspace(props: WorkspaceProps) {
-  const { chats, compact, perScreen, agents, docs, request, renderItem, search, onFocus, tips } = props
+  const { chats, compact, perScreen, agents, docs, request, renderItem, search, onFocus, tips, browseFiles } = props
   const items = workspaceItems(agents, docs)
   const prefix = useContext(SpacePrefix)
   const storage = prefix + 'polvo.workspace.v2'
@@ -91,6 +91,8 @@ export function useWorkspace(props: WorkspaceProps) {
     tabName,
     icon,
     label,
+    agents,
+    browseFiles,
     renderItem,
   })
   layout.layoutPanes()

@@ -5,6 +5,7 @@ import { PlanAttachments } from '../plans/PlanAttachments'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
+import type { Team } from './Delegations'
 import { Button } from '../../ui/Button'
 
 export function ChatPaneScroll({
@@ -15,6 +16,7 @@ export function ChatPaneScroll({
   activeRun,
   activeRunId,
   previewPlan,
+  team,
   scroll,
   suggest,
 }: {
@@ -25,6 +27,7 @@ export function ChatPaneScroll({
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
   previewPlan: (path: string) => void
+  team: Team
   scroll: RefObject<HTMLDivElement | null>
   suggest: (prompt: string) => void
 }) {
@@ -54,6 +57,7 @@ export function ChatPaneScroll({
               state={state}
               activeRun={activeRun}
               activeRunId={activeRunId ?? null}
+              team={team}
             />
           )}
           <PlanAttachments threadId={thread.id} preview={previewPlan} />

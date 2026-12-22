@@ -58,7 +58,36 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     }
     await expect(page.getByRole('button', { name: /^Split (right|down)$/ })).toHaveCount(0)
 
-    await handles.first().getByRole('button', { name: 'Close pane' }).click()
+    await handles.last().getByRole('button', { name: 'Close pane' }).click()
+    await expect(handles).toHaveCount(0)
+  })
+
+  test('a split asks who or what to open beside, and leaves no trace when closed', async () => {
+    const handles = page.locator('.pw-handle')
+    const team = page.getByRole('region', { name: 'Your team' })
+    const splitRight = async () => {
+      await page.getByRole('button', { name: 'Tab actions and groups' }).click()
+      await page.getByRole('menuitem', { name: 'Split right' }).click()
+      await expect(team).toBeVisible()
+      await expect(handles).toHaveCount(2)
+    }
+
+    await splitRight()
+    await expect(team.getByRole('heading', { name: 'Who do you need?' })).toBeVisible()
+    await expect(handles.last()).toContainText('New pane')
+    await handles.last().getByRole('button', { name: 'Close pane' }).click()
+    await expect(handles).toHaveCount(0)
+    await expect(team).toHaveCount(0)
+    await expect(page.getByRole('tab')).toHaveCount(1)
+
+    await splitRight()
+    // What the user opens from the sidebar goes into the pane that asked.
+    await page.getByRole('button', { name: /^Main chat/ }).click()
+    await expect(team).toHaveCount(0)
+    await expect(handles).toHaveCount(2)
+    await expect(page.getByRole('region', { name: /^Chat with/ })).toHaveCount(2)
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    await handles.last().getByRole('button', { name: 'Close pane' }).click()
     await expect(handles).toHaveCount(0)
   })
 

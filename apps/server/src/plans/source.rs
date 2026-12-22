@@ -3,6 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+use crate::plans::types::describe_diagnostics;
 use crate::plans::{PlanParse, PlanStep, parse_plan_bytes};
 use crate::spaces::schema::sha256_hex;
 use crate::types::{DispatchPlanRequest, InlinePlanNode};
@@ -105,8 +106,15 @@ fn render_inline_plan(title: Option<&str>, goal: Option<&str>, nodes: &[InlinePl
             .map(|d| d.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+        let mut extra = String::new();
+        if let Some(detail) = &node.detail {
+            extra.push_str(&format!(", detail: {}", yaml_quote(detail)));
+        }
+        if let Some(artifact) = &node.artifact {
+            extra.push_str(&format!(", artifact: {}", yaml_quote(artifact)));
+        }
         out.push_str(&format!(
-            "  - {{ id: {}, phase: {}, agent: {}, title: {}, depends_on: [{deps}] }}\n",
+            "  - {{ id: {}, phase: {}, agent: {}, title: {}{extra}, depends_on: [{deps}] }}\n",
             node.id,
             node.phase,
             node.agent,
@@ -117,8 +125,9 @@ fn render_inline_plan(title: Option<&str>, goal: Option<&str>, nodes: &[InlinePl
     out
 }
 
+/// A JSON string is a YAML double-quoted scalar, with newlines and quotes escaped.
 fn yaml_quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    serde_json::Value::from(value).to_string()
 }
 
 fn confined_rel_path(rel: &str) -> Result<PathBuf> {
@@ -161,8 +170,7 @@ fn confined_join(base: &Path, rel: &Path) -> Result<PathBuf> {
 
 pub fn steps_from_parse(parse: &PlanParse) -> Result<Vec<PlanStep>> {
     if !parse.ok() {
-        let codes: Vec<&str> = parse.diagnostics.iter().map(|d| d.code.as_str()).collect();
-        bail!("invalid plan graph: {}", codes.join(", "));
+        bail!(describe_diagnostics(&parse.diagnostics));
     }
     Ok(parse.steps.clone())
 }
