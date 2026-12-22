@@ -56,13 +56,13 @@ fn a_fresh_database_keeps_spaces_sessions_accounts_and_usage() {
         cache_write_tokens: 0,
         cost_nanousd: Some(1234),
         cost_provenance: "reported".to_string(),
-        created_at: "2026-12-19T12:00:00.000Z".to_string(),
+        created_at: chrono::Utc::now().to_rfc3339(),
     };
     assert!(storage.record_usage_deduped(&rec).unwrap());
     assert!(!storage.record_usage_deduped(&rec).unwrap());
     let summary = storage.get_space_usage_summary(&space.id).unwrap();
-    assert_eq!(summary.total_input_tokens, 100);
-    assert_eq!(summary.total_output_tokens, 50);
+    assert_eq!(summary.month_new_input_tokens, 100);
+    assert_eq!(summary.month_output_tokens, 50);
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use sandcrab_agent::llm::Usage;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
@@ -23,6 +24,7 @@ pub use acp::RoutedRuntime;
 pub use crab::{CrabRuntime, CrabRuntimeConfig};
 pub use fallback::FallbackRuntime;
 pub use tools_bridge::ToolsBridge;
+use turn_output::TurnOutput;
 
 #[derive(Clone, Default)]
 pub struct TurnRequest {
@@ -311,30 +313,14 @@ fn scripted_calls(user_text: &str) -> Vec<ScriptedCall> {
 }
 
 async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnRequest) {
-    let _ = sink
-        .send(RuntimeEvent::RunUsage {
-            input_tokens: 42,
-            output_tokens: 24,
-        })
-        .await;
-    let _ = sink
-        .send(RuntimeEvent::UsageRecorded(Box::new(UsageRecord {
-            dedupe_key: format!("{}:resp:1", req.run_id),
-            space_id: req.space_id.clone(),
-            agent_id: req.agent_id.clone(),
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            provider: "scripted".to_string(),
-            account_alias: "scripted".to_string(),
-            served_model: "scripted-v1".to_string(),
-            input_tokens: 42,
-            output_tokens: 24,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            cost_nanousd: Some(0),
-            cost_provenance: "reported".to_string(),
-            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        })))
+    let usage = Usage {
+        input_tokens: 42,
+        output_tokens: 24,
+        cost_nanousd: Some(0),
+        ..Usage::default()
+    };
+    TurnOutput::new(req, "scripted", "scripted", sink)
+        .usage("scripted-v1", &usage)
         .await;
 }
 

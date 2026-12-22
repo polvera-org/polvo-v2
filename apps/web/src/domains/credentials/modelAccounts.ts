@@ -1,7 +1,7 @@
 import type { ProviderAccountInfo } from '../../api'
 import type { Account, Provider } from './Models'
 
-const PROVIDERS: Record<string, Provider> = {
+export const PROVIDER_NAMES: Record<string, Provider> = {
   subq: 'SubQ',
   openrouter: 'OpenRouter',
   opencode_go: 'OpenCode Go',
@@ -14,7 +14,7 @@ const PROVIDERS: Record<string, Provider> = {
 
 export function accountsFromProviders(accounts: ProviderAccountInfo[]): Account[] {
   return accounts.flatMap((account) => {
-    const provider = PROVIDERS[account.provider]
+    const provider = PROVIDER_NAMES[account.provider]
     if (!provider) return []
     return [
       {

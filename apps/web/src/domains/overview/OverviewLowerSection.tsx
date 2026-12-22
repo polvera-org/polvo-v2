@@ -2,25 +2,28 @@ import { ArrowUpRightIcon, CircleNotchIcon } from '@phosphor-icons/react'
 import type { Agent, Item } from '../../shared/model'
 import type { SpaceUsageSummaryResponse } from '../../api'
 import { Avatar } from '../../shared/Avatar'
-import { OverviewQuota } from './OverviewQuota'
+import type { Account } from '../credentials/Models'
+import { OverviewSubscriptions } from './OverviewSubscriptions'
 import { activityForAgent } from './overviewActivity'
 import { Button } from '../../ui/Button'
 
 export function OverviewLowerSection({
-  active,
-  waiting,
+  agents,
+  accounts,
   open,
   space,
   month,
-  liveUsage,
+  usage,
 }: {
-  active: Agent[]
-  waiting: Agent[]
+  agents: Agent[]
+  accounts: Account[]
   open: (item: Item) => void
   space: string
   month: string
-  liveUsage: SpaceUsageSummaryResponse | null
+  usage: SpaceUsageSummaryResponse
 }) {
+  const active = agents.filter((agent) => agent.status === 'working')
+  const waiting = agents.filter((agent) => agent.status === 'attention')
   return (
     <section className="overview-lower">
       <article className="overview-panel roster-panel">
@@ -32,7 +35,7 @@ export function OverviewLowerSection({
           <span className="overview-count">{active.length} active</span>
         </div>
         {active.length ? (
-          <OverviewAgentList agents={active} open={open} liveUsage={liveUsage} />
+          <OverviewAgentList agents={active} open={open} usage={usage} />
         ) : (
           <div className="overview-empty">
             <span className="overview-empty-mark">
@@ -45,12 +48,12 @@ export function OverviewLowerSection({
         {waiting.length > 0 && (
           <div className="overview-waiting">
             <p className="pv-muted">Waiting on children</p>
-            <OverviewAgentList agents={waiting} open={open} liveUsage={liveUsage} />
+            <OverviewAgentList agents={waiting} open={open} usage={usage} />
           </div>
         )}
       </article>
       <div className="overview-side">
-        <OverviewQuota />
+        <OverviewSubscriptions accounts={accounts} />
         <div className="overview-footnote">
           <span>
             Numbers reflect available records for <b>{space}</b>.
@@ -65,16 +68,16 @@ export function OverviewLowerSection({
 function OverviewAgentList({
   agents,
   open,
-  liveUsage,
+  usage,
 }: {
   agents: Agent[]
   open: (item: Item) => void
-  liveUsage: SpaceUsageSummaryResponse | null
+  usage: SpaceUsageSummaryResponse
 }) {
   return (
     <div className="overview-roster">
       {agents.map((agent) => {
-        const activity = activityForAgent(liveUsage, agent.id)
+        const activity = activityForAgent(usage, agent.id)
         return (
           <Button
             className="overview-agent"

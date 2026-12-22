@@ -520,5 +520,4 @@ export interface SpaceGitAuthInfo {
 export type {
   OverviewAgentActivity,
   SpaceUsageSummaryResponse,
-  UsageRecord,
 } from './usageTypes'

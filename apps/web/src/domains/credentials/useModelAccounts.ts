@@ -4,14 +4,16 @@ import type { Account } from './Models'
 import { accountsFromProviders } from './modelAccounts'
 import { ACCOUNTS_CHANGED } from './modelCatalog'
 
+/** `accounts` is null until a load succeeds. `ready` says that the first load ended, well or not. */
 export function useModelAccounts() {
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accounts, setAccounts] = useState<Account[] | null>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const load = () =>
       void listProviderAccounts()
         .then((res) => setAccounts(accountsFromProviders(res.accounts)))
-        .catch(() => setAccounts([]))
+        // A failed reload keeps the accounts.
+        .catch(() => {})
         .finally(() => setReady(true))
     load()
     window.addEventListener(ACCOUNTS_CHANGED, load)

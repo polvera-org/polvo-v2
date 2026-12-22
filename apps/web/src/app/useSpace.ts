@@ -83,7 +83,7 @@ export function useSpace(spaceId: string) {
     if (detail?.id === spaceId) return rosterFromDetail(detail)
     return space?.id === spaceId ? rosterFromListed(space) : []
   }, [detail, space, spaceId])
-  const usage = useSpaceUsage(spaceId)
+  const { usage, usageFailed } = useSpaceUsage(spaceId)
   const agents = useMemo(() => applyActivity(roster, usage), [roster, usage])
   const chats = useMemo(() => chatsFromThreads(spaceId, space?.threads ?? [], agents), [agents, space, spaceId])
   const draftPaths = useDraftPaths()
@@ -149,6 +149,7 @@ export function useSpace(spaceId: string) {
   return {
     agents,
     usage,
+    usageFailed,
     docs,
     chats,
     filesError,

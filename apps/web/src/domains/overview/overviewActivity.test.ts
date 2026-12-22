@@ -17,12 +17,13 @@ describe('applyActivity', () => {
     const next = applyActivity([polvo, { ...polvo, id: 'milo', name: 'Milo' }], {
       v: 1,
       space_id: 's1',
-      total_input_tokens: 0,
-      total_output_tokens: 0,
-      total_reported_cost_nanousd: 0,
-      monthly_subscription_cents: 0,
+      month_start: '2026-12-01T00:00:00.000Z',
+      month_new_input_tokens: 0,
+      month_cache_tokens: 0,
+      month_output_tokens: 0,
+      month_reported_cost_nanousd: 0,
+      providers_without_cost: [],
       active_runs: 1,
-      records: [],
       active_agents: [
         {
           agent_id: 'milo',
