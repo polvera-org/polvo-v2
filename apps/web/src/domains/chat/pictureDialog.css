@@ -80,4 +80,20 @@ dialog.pv-picture[open] {
     width: 40px;
     height: 40px;
   }
+  /* The buttons go below the picture, near the thumb. A tall picture leaves room for them. */
+  .pv-picture img {
+    max-height: calc(100dvh - 2.5rem - 176px);
+  }
+  .pv-picture-step {
+    top: auto;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+  }
+  .pv-picture-step[data-step='previous'] {
+    left: calc(50% - 64px);
+  }
+  .pv-picture-step[data-step='next'] {
+    right: calc(50% - 64px);
+  }
 }
