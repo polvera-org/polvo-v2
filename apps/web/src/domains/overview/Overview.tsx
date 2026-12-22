@@ -1,7 +1,8 @@
-import { useContext } from 'react'
-import { listTasks, useSpaceData, type SpaceUsageSummaryResponse } from '../../api'
+import { useContext, useMemo } from 'react'
+import { listTasks, useSpaceData, type SpaceUsageSummaryResponse, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
+import { useListedThreads } from '../backend/useListedThreads'
 import type { Account } from '../credentials/Models'
 import { agentRows } from './agentRows'
 import { AgentsNow } from './AgentsNow'
@@ -15,8 +16,8 @@ import { useNow } from './useNow'
 import { monthName } from './words'
 import './overview.css'
 
-/** A chat as the page names it, and the thread that opens it. */
-export type ChatInfo = { title: string; thread: string }
+/** A chat as the page names it, and the thread that opens it. Only a chat that nothing names is the main one. */
+export type ChatInfo = { title: string; thread?: string }
 
 const TASK_CHANGES = ['files.changed', 'tasks.changed']
 
@@ -59,10 +60,22 @@ export function Overview({
   const { activity, activityFailed } = useActivity(spaceId)
   const [tasks, , tasksFailed] = useSpaceData(spaceId, TASK_CHANGES, listTasks)
   const now = useNow()
-  const chatOf = (id?: string): ChatInfo | undefined => {
+  const named = useMemo(
+    () => [
+      ...(activity?.turns ?? []).map(({ thread_id }) => thread_id),
+      ...[...(usage?.active_agents ?? []), ...(usage?.waiting_agents ?? [])].map(({ thread_id }) => thread_id),
+      ...proposals.map(({ thread_id }) => thread_id),
+    ],
+    [activity, usage, proposals],
+  )
+  useListedThreads(named)
+  const chatOf = (id?: string): ChatInfo => {
     const thread = current?.threads.find((thread) => thread.id === id)
-    if (!thread) return undefined
-    return thread.title === 'Main'
+    // Until the list has it, the chat still opens by its own id.
+    if (!thread) return { title: 'Chat', thread: id }
+    // Another chat may have this title too, and the first one is the main chat.
+    const isMain = (other: ThreadInfo) => other.title === 'Main' && other.agent_id === thread.agent_id
+    return current?.threads.find(isMain) === thread
       ? { title: 'Main chat', thread: 'main' }
       : { title: thread.title, thread: thread.id }
   }

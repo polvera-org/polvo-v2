@@ -41,7 +41,7 @@ export function LastDays({
   /** The name of the main agent. */
   main: string
   now: number
-  chatOf: (thread?: string) => ChatInfo | undefined
+  chatOf: (thread?: string) => ChatInfo
   openChat: (agent: string, thread?: string) => void
   openTask: (id: string) => void
 }) {

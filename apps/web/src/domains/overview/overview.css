@@ -162,6 +162,9 @@
 .overview-needs :is(.overview-meta, .overview-caret, .overview-dot) {
   color: var(--polvo-text-muted);
 }
+.overview-show-all {
+  margin: 8px 0 10px 40px;
+}
 .overview-name > .overview-stopped {
   font-weight: 500;
   color: var(--polvo-danger);
@@ -444,7 +447,12 @@
 .overview-left-out + .overview-left-out {
   margin-top: 6px;
 }
-.overview-month > ul {
+.overview-accounts {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.overview-accounts > ul {
   margin-top: -14px;
 }
 /* Its button covers the row, and the link in the words lies above it. */
@@ -466,7 +474,8 @@
   height: 1px;
   background: var(--line);
 }
-.overview-account button {
+/* A removed account has no button, because there is nothing to open. */
+.overview-account :is(button, .overview-plain) {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -486,6 +495,11 @@
   outline: 2px solid var(--sky);
   outline-offset: -2px;
   border-radius: var(--polvo-radius-md);
+}
+/* The end of a name can say that the account was removed. */
+.overview-account :is(.overview-name, .overview-line) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .overview-account .provider-logo {
   flex: none;
@@ -517,7 +531,7 @@
 @media (hover: hover) {
   button.overview-row:hover,
   .overview-foot:hover,
-  .overview-account:hover,
+  .overview-account:has(button):hover,
   .overview-day:enabled:hover .overview-axis {
     background: var(--hover);
   }
@@ -533,7 +547,7 @@
   .overview-month {
     row-gap: 18px;
   }
-  .overview-month > ul {
+  .overview-accounts > ul {
     margin-top: 0;
   }
 }

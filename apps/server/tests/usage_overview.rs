@@ -74,6 +74,8 @@ fn an_account_counts_each_turn_once_and_only_those_of_the_space() {
         usage(&space.id, "4", "claude", "r1", None, now),
         usage(&space.id, "5", "claude", "r1", None, now),
         usage(&other.id, "6", "subq", "r3", Some(9), now),
+        // The other space also used an account of this one.
+        usage(&other.id, "7", "openrouter", "r3", Some(4), now),
     ] {
         storage.record_usage_deduped(&record).unwrap();
     }
@@ -87,7 +89,10 @@ fn an_account_counts_each_turn_once_and_only_those_of_the_space() {
     );
     assert_eq!(
         accounts(&storage, &other.id),
-        [("subq".into(), 1, Some(9), 0)]
+        [
+            ("openrouter".into(), 1, Some(4), 0),
+            ("subq".into(), 1, Some(9), 0),
+        ]
     );
 }
 

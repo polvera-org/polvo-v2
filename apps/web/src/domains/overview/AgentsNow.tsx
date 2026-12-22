@@ -26,7 +26,7 @@ export function AgentsNow({
   rows: AgentRow[]
   tasks: TaskSummary[]
   now: number
-  chatOf: (thread?: string) => ChatInfo | undefined
+  chatOf: (thread?: string) => ChatInfo
   openChat: (agent: string, thread?: string) => void
   openTasks: () => void
 }) {
@@ -46,7 +46,7 @@ export function AgentsNow({
               key={row.agent.id}
               picture={<Avatar agent={row.agent} size={28} />}
               title={row.agent.name}
-              open={() => openChat(row.agent.id, chatOf(row.thread)?.thread)}
+              open={() => openChat(row.agent.id, chatOf(row.thread).thread)}
             >
               <span className="overview-line">
                 <State row={row} now={now} />

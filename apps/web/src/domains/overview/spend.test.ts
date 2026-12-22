@@ -26,7 +26,11 @@ it('adds the fees of the space to what its replies cost, also on accounts that a
   const accounts = [account('claude', 'claude', 20_000), account('openrouter', 'router', 500, 's2')]
   const month = spend(accounts, [used('openrouter', 'router', 3, 1.25), used('claude', 'claude', 41, undefined, 41)])
   expect(month).toMatchObject({ fees: 200, payPerUse: 1.25, silent: [], partly: [] })
-  expect(month.rows.map(({ name, turns }) => [name, turns])).toEqual([['Claude Code', 41]])
+  // Every cost of the total is in a row.
+  expect(month.rows.map(({ name, turns, billed, cost }) => [name, turns, billed, cost])).toEqual([
+    ['Claude Code', 41, true, undefined],
+    ['OpenRouter · router', 3, false, 1.25],
+  ])
 })
 
 it('names what the total leaves out', () => {
@@ -42,4 +46,25 @@ it('gives the turns of a login under its own name to the first account of the pr
 it('puts the subscriptions first, and an alias only if it says more', () => {
   const accounts = [account('openrouter', 'openrouter'), account('opencode_go', 'opencode_go', 4_000)]
   expect(spend(accounts, []).rows.map(({ name }) => name)).toEqual(['OpenCode Go', 'OpenRouter'])
+})
+
+it('keeps the use of a removed account apart from the accounts that are left', () => {
+  const usage = [used('openrouter', 'primary', 3, 2), used('openrouter', 'router', 1, 1)]
+  const { rows, payPerUse } = spend([account('openrouter', 'router')], usage)
+  expect(rows.map(({ name, turns, cost, account }) => [name, turns, cost, !!account])).toEqual([
+    ['OpenRouter · router', 1, 1, true],
+    ['OpenRouter · primary (removed)', 3, 2, false],
+  ])
+  expect(payPerUse).toBe(3)
+  // The usual alias is the name of the provider, and names an account all the same.
+  const gone = spend([account('openrouter', 'router')], [used('openrouter', 'openrouter', 3, 2)]).rows
+  expect(gone.map(({ name, turns }) => [name, turns])).toEqual([
+    ['OpenRouter · router', 0],
+    ['OpenRouter (removed)', 3],
+  ])
+})
+
+it('does not call the key of the server a removed account, and shows no row for the scripted server', () => {
+  const usage = [used('subq', 'env:subq', 2, undefined, 2), used('scripted', 'scripted', 4, 0)]
+  expect(spend([], usage).rows.map(({ name, turns }) => [name, turns])).toEqual([['SubQ', 2]])
 })

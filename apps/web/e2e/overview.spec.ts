@@ -58,8 +58,8 @@ test('the Overview shows no total while the accounts are unknown, and keeps them
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(overview).toContainText('Fees$45.00')
   await expect(overview.locator('.overview-account')).toHaveText([
-    /OpenCode Go\$40 a month · no turns/,
-    /OpenRouterPay per use · \$5 a month · no turns/,
+    /OpenCode Go\$40 a monthNo turns in this space in \w+\./,
+    /OpenRouterPay per use · \$5 a monthNo turns in this space in \w+\./,
   ])
   await shots(page, 'overview-fees')
 
@@ -115,16 +115,34 @@ test.describe('with two weeks behind it', () => {
   const at = (days: number, hour = 9, minute = 0) =>
     new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, minute).toISOString()
 
+  // What the server answers in these tests, so that one can add to it.
+  let turns: object[]
+  let tasks: object[]
+  let post: (path: string, data: object) => Promise<{ id: string }>
+  let spaceId: string
+  const turn = (agent_id: string, thread_id: string, started_at: string, ended_at?: string, more = {}) => ({
+    run_id: `${thread_id}-${started_at}`,
+    agent_id,
+    thread_id,
+    started_at,
+    ended_at,
+    outcome: ended_at && 'succeeded',
+    limit_reached: false,
+    ...more,
+  })
+  const failed = { outcome: 'failed', error_message: '429', limit_reached: true }
+
   test.beforeEach(async ({ page }) => {
     await signIn(page, polvo)
     await skipOnboarding(page)
     const api = `${polvo.url}/api/v1`
-    const post = async (path: string, data: object) => {
+    post = async (path, data) => {
       const res = await page.request.post(`${api}${path}`, { headers: { Origin: polvo.url }, data })
       expect(res.ok()).toBe(true)
       return res.json()
     }
     const { id, threads } = (await (await page.request.get(`${api}/spaces`)).json()).spaces[0]
+    spaceId = id
     for (const name of ['Nuva', 'Mia', 'Rex']) await post(`/spaces/${id}/agents`, { name, role: 'Helps' })
     const invoice = await post(`/spaces/${id}/threads`, { agent_id: 'rex', title: 'Fix the invoice export' })
     const offers = await post(`/spaces/${id}/threads`, { agent_id: 'nuva', title: 'Compare the hosting offers' })
@@ -142,18 +160,7 @@ test.describe('with two weeks behind it', () => {
       })
 
     const main = threads[0].id
-    const turn = (agent_id: string, thread_id: string, started_at: string, ended_at?: string, more = {}) => ({
-      run_id: `${thread_id}-${started_at}`,
-      agent_id,
-      thread_id,
-      started_at,
-      ended_at,
-      outcome: ended_at && 'succeeded',
-      limit_reached: false,
-      ...more,
-    })
-    const failed = { outcome: 'failed', error_message: '429', limit_reached: true }
-    const turns = [
+    const known = [
       turn('polvo', main, at(12), at(12, 9, 35)),
       turn('nuva', offers.id, at(11), at(11, 9, 10)),
       turn('polvo', main, at(8), at(8, 9, 50)),
@@ -165,6 +172,7 @@ test.describe('with two weeks behind it', () => {
       turn('rex', invoice.id, at(1, 10), at(1, 10, 12), failed),
       turn('polvo', main, new Date(now.getTime() - 12 * 60_000).toISOString()),
     ]
+    turns = known
     const change = (task_id: string, title: string, status: string, at: string, more = {}) => ({
       task_id,
       title,
@@ -174,10 +182,10 @@ test.describe('with two weeks behind it', () => {
       ...more,
     })
     const by = (index: number) => {
-      const { agent_id: actor, run_id, thread_id } = turns[index]
+      const { agent_id: actor, run_id, thread_id } = known[index]
       return { actor, run_id, thread_id }
     }
-    const tasks = [
+    tasks = [
       { id: 'domain', title: 'Renew the domain', status: 'doing', updated_at: at(6), comments: 0 },
       { id: 'notes', title: 'Write the release notes', status: 'doing', assignee: 'polvo', updated_at: at(0), comments: 0 },
       { id: 'letter', title: 'Draft the newsletter', status: 'todo', assignee: 'mia', updated_at: at(1), comments: 0 },
@@ -210,7 +218,7 @@ test.describe('with two weeks behind it', () => {
             { provider: 'openrouter', alias: 'openrouter', turns: 5, cost_nanousd: 3.4e9, turns_without_cost: 0 },
             { provider: 'subq', alias: 'subq', turns: 3, turns_without_cost: 3 },
           ],
-          active_agents: [{ ...by(9), agent_id: 'polvo', task: 'Write it', started_at: turns[9].started_at }],
+          active_agents: [{ ...by(9), agent_id: 'polvo', task: 'Write it', started_at: known[9].started_at }],
           waiting_agents: [],
         },
       }),
@@ -290,5 +298,66 @@ test.describe('with two weeks behind it', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
     await expect(page.locator('.settings')).toBeVisible()
     await expect(editor).toHaveCount(0)
+  })
+
+  test('a chat that another device started shows its title and opens, not the main chat', async ({ page }) => {
+    const needs = page.locator('.overview-needs')
+    await expect(needs.getByRole('listitem')).toHaveCount(2)
+    const chat = await post(`/spaces/${spaceId}/threads`, { agent_id: 'nuva', title: 'Check the prices' })
+    turns.push(turn('nuva', chat.id, at(0, 0, 1), new Date().toISOString(), failed))
+    // Its turn makes the page load the activity again.
+    await post(`/spaces/${spaceId}/commands`, {
+      v: 1,
+      command: 'send',
+      space_id: spaceId,
+      thread_id: chat.id,
+      request_id: 'another-device',
+      text: 'Are the prices right?',
+    })
+    const row = needs.getByRole('button', { name: /^Nuva stopped/ })
+    await expect(row).toContainText('Nuva stopped·Check the prices')
+    await row.click()
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('Nuva · Check the prices')
+    await expect(page.getByRole('tabpanel')).toContainText('Are the prices right?')
+  })
+
+  test('a chat that is not in the list yet is looked for once, and still opens', async ({ page }) => {
+    const chat = await post(`/spaces/${spaceId}/threads`, { agent_id: 'nuva', title: 'Check the prices' })
+    turns.push(turn('nuva', chat.id, at(0, 0, 1), new Date().toISOString(), failed))
+    let hidden = true
+    let loads = 0
+    const isNot = ({ id }: { id: string }) => id !== chat.id
+    await page.route(/\/api\/v1\/spaces(\/[^/]+)?$/, async (route) => {
+      loads++
+      const json = await (await route.fetch()).json()
+      if (hidden) for (const space of json.spaces ?? [json]) space.threads = space.threads?.filter(isNot)
+      await route.fulfill({ json })
+    })
+    await page.reload()
+    await openOverview(page)
+    const row = page.getByRole('button', { name: /^Nuva stopped/ })
+    await expect(row).toContainText('Nuva stopped·Chat')
+    await page.waitForTimeout(1000)
+    const settled = loads
+    await page.waitForTimeout(1000)
+    expect(loads).toBe(settled)
+    hidden = false
+    await row.click()
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('Nuva · Check the prices')
+  })
+
+  test('a long list of what needs you starts with five, and keeps the focus when it opens', async ({ page }) => {
+    for (let i = 1; i <= 9; i++)
+      tasks.push({ id: `t${i}`, title: `Call supplier ${i}`, status: 'todo', assignee: 'mia', updated_at: at(4), comments: 0 })
+    await page.reload()
+    await openOverview(page)
+    const needs = page.locator('.overview-needs')
+    await expect(needs.getByRole('heading')).toHaveText('Needs you 11')
+    await expect(needs.getByRole('listitem')).toHaveCount(5)
+    await shots(page, 'overview-needs-long')
+    await needs.getByRole('button', { name: 'Show all 11' }).press('Enter')
+    await expect(needs.getByRole('listitem')).toHaveCount(11)
+    await expect(needs.getByRole('button', { name: /^Show all/ })).toHaveCount(0)
+    await expect(needs.getByRole('listitem').nth(5).getByRole('button')).toBeFocused()
   })
 })

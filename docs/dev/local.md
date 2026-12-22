@@ -172,7 +172,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 - The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install runs in a sandbox and needs the network.
 - A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
-- Overview lists the accounts billed to the space, but cannot yet show how much of a subscription is used. Costs are what the replies said they cost, and it names the providers that do not say. Fees are the ones entered in Settings. Tasks count from the day Polvo first looked at the tasks of the space.
+- Overview lists the accounts billed to the space and the others that it used, removed ones too, but cannot yet show how much of a subscription is used. Costs are what the replies said they cost, and it names the providers that do not say. Fees are the ones entered in Settings. Tasks count from the day Polvo first looked at the tasks of the space.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
 - A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
 - A clean-machine hub journey and a live disposable-remote PAT push are still unverified.

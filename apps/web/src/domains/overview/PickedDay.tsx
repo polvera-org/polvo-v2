@@ -29,7 +29,7 @@ export function PickedDay({
   day: Day
   tasks: TaskSummary[]
   agents: Agent[]
-  chatOf: (thread?: string) => ChatInfo | undefined
+  chatOf: (thread?: string) => ChatInfo
   openChat: (agent: string, thread?: string) => void
   openTask: (id: string) => void
   close: () => void
@@ -84,11 +84,11 @@ export function PickedDay({
                 <>
                   {nameOf(id)}
                   <Dot />
-                  <span>{chat?.title ?? 'Chat'}</span>
+                  <span>{chat.title}</span>
                 </>
               }
               meta={duration(time)}
-              open={() => openChat(id, chat?.thread)}
+              open={() => openChat(id, chat.thread)}
             >
               <span className="overview-line">
                 {count(turns, 'turn')}

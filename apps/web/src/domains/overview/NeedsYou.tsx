@@ -1,11 +1,16 @@
 import { CheckCircleIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
 import type { Agent } from '../../shared/model'
 import { Avatar } from '../../shared/Avatar'
+import { Button } from '../../ui/Button'
 import { StatusIcon } from '../tasks/TaskStatusMenu'
 import type { ChatInfo } from './Overview'
 import type { Need } from './needs'
 import { Dot, OverviewRow } from './OverviewRow'
 import { when } from './words'
+
+/** How many rows show before the owner asks for all. */
+const FIRST = 5
 
 /** What stopped or waits for a yes, and the tasks that do not move. */
 export function NeedsYou({
@@ -19,10 +24,16 @@ export function NeedsYou({
   needs: Need[]
   agents: Agent[]
   now: number
-  chatOf: (thread?: string) => ChatInfo | undefined
+  chatOf: (thread?: string) => ChatInfo
   openChat: (agent: string, thread?: string) => void
   openTask: (id: string) => void
 }) {
+  const [all, setAll] = useState(false)
+  const list = useRef<HTMLUListElement>(null)
+  // The button that was pressed is gone, so the focus goes to the first row that it added.
+  useEffect(() => {
+    if (all) list.current?.querySelectorAll('button')[FIRST]?.focus({ preventScroll: true })
+  }, [all])
   if (!needs.length)
     return (
       <section className="overview-wide" aria-labelledby="overview-needs">
@@ -39,8 +50,8 @@ export function NeedsYou({
       <h2 id="overview-needs">
         Needs you <span className="overview-count">{needs.length}</span>
       </h2>
-      <ul>
-        {needs.map((need) => {
+      <ul ref={list}>
+        {(all ? needs : needs.slice(0, FIRST)).map((need) => {
           const meta = when(need.at, now)
           if (need.kind === 'task')
             return (
@@ -71,7 +82,7 @@ export function NeedsYou({
                   <>
                     {agent?.name ?? need.agent} <span className="overview-stopped">stopped</span>
                     <Dot />
-                    <span>{chat?.title ?? 'Chat'}</span>
+                    <span>{chat.title}</span>
                   </>
                 ) : (
                   <>
@@ -82,7 +93,7 @@ export function NeedsYou({
                 )
               }
               meta={meta}
-              open={() => openChat(need.agent, chat?.thread)}
+              open={() => openChat(need.agent, chat.thread)}
             >
               <span className="overview-line">
                 {need.kind === 'stopped' ? need.why : 'Waits for your yes or no.'}
@@ -91,6 +102,11 @@ export function NeedsYou({
           )
         })}
       </ul>
+      {!all && needs.length > FIRST && (
+        <Button variant="quiet" className="overview-show-all" onClick={() => setAll(true)}>
+          Show all {needs.length}
+        </Button>
+      )}
     </section>
   )
 }
