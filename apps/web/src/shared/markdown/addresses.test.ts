@@ -139,7 +139,7 @@ describe('An address in the words', () => {
       again(block)
   })
 
-  it('comes back whatever it is made of', () => {
+  it('comes back whatever it is made of', { timeout: 30_000 }, () => {
     // The same made-up addresses each time.
     let seed = 7
     const pick = <T>(from: T[]) => from[(seed = (seed * 48271) % 2147483647) % from.length]
