@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { WikiLinkItem } from '../../api'
+import { readNoteLink } from '../../shared/markdown/noteLink'
 import type { Doc, Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { targetPath } from './noteGraph'
@@ -27,14 +28,13 @@ function splitText(text: string): Node[] {
   // The odd parts are the insides of the double brackets.
   return text.split(/\[\[([^\]]+)\]\]/).flatMap((part, i): Node[] => {
     if (i % 2 === 0) return part ? [{ type: 'text', value: part }] : []
-    const [target, ...words] = part.split('|')
-    const [name, heading] = target.split('#')
-    if (!name.trim()) return [{ type: 'text', value: `[[${part}]]` }]
+    const { name, part: heading, words } = readNoteLink(part)
+    if (!name) return [{ type: 'text', value: `[[${part}]]` }]
     return [
       {
         type: 'link',
-        url: encodeURIComponent(name.trim()) + (heading ? '#' + encodeURIComponent(heading.trim()) : ''),
-        children: [{ type: 'text', value: words.join('|').trim() || target.trim() }],
+        url: encodeURIComponent(name) + (heading ? '#' + encodeURIComponent(heading) : ''),
+        children: [{ type: 'text', value: words }],
       },
     ]
   })

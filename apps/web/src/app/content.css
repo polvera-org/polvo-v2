@@ -619,6 +619,9 @@
   background: var(--bg);
   color: var(--muted);
 }
+.pv-content .pv-content-markdown :is(code, pre) {
+  font-family: var(--polvo-font-mono);
+}
 .pv-content .pv-content-markdown code {
   padding: 2px 4px;
   border-radius: 4px;

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStored } from '../shared/model'
-
-type Side = 'left' | 'right'
+import type { Side } from './swipe'
 
 /** The button that hid a sidebar goes away with it, so focus moves to the one that brings it back. */
 const focusButton = (name: string) =>

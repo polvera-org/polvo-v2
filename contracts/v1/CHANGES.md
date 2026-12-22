@@ -82,3 +82,9 @@
 - A tool in a snapshot is `{tool_call_id, run_id, name, input, output?, is_error?, started_at, finished_at?}`. It has no `status` any more: a call without `finished_at` still runs, or its run stopped. Calls saved before this change have no `input` and no `output`.
 - `tool.finished` has `images` when the call returned pictures to the agent: `[{name, width, height}]`, one for each PNG, JPEG, GIF or WebP, in order. A tool in a snapshot has the same `images`.
 - `GET /api/v1/spaces/{space_id}/threads/{thread_id}/tool-images/{name}` returns such a picture. Polvo keeps it until the chat is deleted, also when the agent's file changes or goes. It answers `404 thread_not_found` or `404 attachment_not_found`.
+
+## The owner's profile
+
+- `GET /api/v1/profile` answers `{v, name, language}` (`profile.json`). A new Polvo has the name `""` and the language `null`. It needs the login; `GET /api/v1/auth` has nothing of it.
+- `PUT /api/v1/profile` with `{name, language}` replaces the whole profile and answers `204`. `name` is trimmed and may be empty. It refuses with `400 invalid_name` a name that has more than 80 characters, a line break or another control character. `language` is `"en-US"`, `"pt-BR"` or `null`, the language of the browser; any other value is refused with a 4xx.
+- Every agent is told the name, and the language to use when the owner's message does not show one. A change counts from the next turn.

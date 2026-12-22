@@ -45,6 +45,19 @@ export interface AuthStatus {
   password_set: boolean
 }
 
+export type Language = 'en-US' | 'pt-BR'
+
+export interface OwnerProfile {
+  name: string
+  /** `null` is the language of the browser. */
+  language: Language | null
+}
+
+/** `GET /api/v1/profile`. */
+export interface OwnerProfileResponse extends OwnerProfile {
+  v: number
+}
+
 export interface AgentInfo {
   id: string
   space_id: string

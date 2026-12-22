@@ -18,6 +18,8 @@ import {
   type FolderListResponse,
   type GitHistoryResponse,
   type HealthResponse,
+  type OwnerProfile,
+  type OwnerProfileResponse,
   type ProviderAccountInfo,
   type AvailableModel,
   type SaveFileOutcome,
@@ -135,6 +137,16 @@ export async function changePassword(currentPassword: string, newPassword: strin
     method: 'POST',
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
   })
+}
+
+export async function getProfile(): Promise<OwnerProfile> {
+  const { name, language } = await requestJson<OwnerProfileResponse>('/api/v1/profile', { method: 'GET' })
+  return { name, language }
+}
+
+/** Replaces the whole profile. */
+export async function saveProfile(profile: OwnerProfile): Promise<void> {
+  await requestJson<null>('/api/v1/profile', { method: 'PUT', body: JSON.stringify(profile) })
 }
 
 export async function listSpaces(): Promise<SpacesResponse> {
