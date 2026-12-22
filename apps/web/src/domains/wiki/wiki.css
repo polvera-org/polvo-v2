@@ -1,10 +1,16 @@
 .pv-wiki-links {
-  margin: 16px 24px 24px;
+  margin: 16px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   font-size: 0.78125rem;
+}
+
+@container (max-width: 430px) {
+  .pv-wiki-links {
+    margin-inline: 12px;
+  }
 }
 
 .pv-wiki-links summary {

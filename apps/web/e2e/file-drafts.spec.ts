@@ -181,6 +181,69 @@ test.describe.serial('Files that change on disk', () => {
     expect(readFileSync(onDisk('one.md'), 'utf8')).toBe('first and second\n')
   })
 
+  test('a save changes only the bytes the user typed', async () => {
+    const files = {
+      // Windows line endings, tabs, spaces at the end of a line, and no line break at the end.
+      'windows.txt': 'one\r\ntwo\t2  \r\n\r\nthree',
+      'mixed.txt': 'one\r\ntwo\nthree\r\n\r\n',
+      'mark.yaml': '\uFEFFone: 1\ntwo:\t2',
+    }
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(onDisk(name), text)
+      await row(page, name).click()
+      const file = pane(page, name)
+      await file.getByRole('button', { name: 'Edit', exact: true }).click()
+      // The caret is at the start of the text. A letter that is typed and removed leaves no draft.
+      const field = editor(page, name)
+      await expect(field).toBeFocused()
+      const dot = file.getByTitle('Unsaved changes')
+      await page.keyboard.type('X')
+      await expect(dot).toBeVisible()
+      await page.keyboard.press('Backspace')
+      await expect(dot).toHaveCount(0)
+
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.type('new')
+      await page.keyboard.press('ControlOrMeta+s')
+      await expect(field).toHaveCount(0)
+      expect(readFileSync(onDisk(name), 'utf8')).toBe(text.replace('two', 'newtwo'))
+    }
+  })
+
+  test('the text stays where it is when the editor opens, and only Markdown has a preview', async () => {
+    const lines = Array.from({ length: 200 }, (_, i) => `${i}:\t${'long words '.repeat(i % 40)}${'x'.repeat(i)}`)
+    writeFileSync(onDisk('long.yaml'), lines.join('\n'))
+    await row(page, 'long.yaml').click()
+    const file = pane(page, 'long.yaml')
+    const measure = (el: Element) => {
+      const { font, lineHeight, padding, tabSize, whiteSpace, overflowWrap } = getComputedStyle(el)
+      const { x, y, width } = el.getBoundingClientRect()
+      return { font, lineHeight, padding, tabSize, whiteSpace, overflowWrap, x, y, width, height: el.scrollHeight }
+    }
+    const view = await file.getByRole('article').evaluate(measure)
+    await expect(file.getByRole('group', { name: 'File view' })).toHaveCount(0)
+    await file.getByRole('button', { name: 'Edit', exact: true }).click()
+    expect(await editor(page, 'long.yaml').evaluate(measure)).toEqual(view)
+    expect(await editor(page, 'long.yaml').evaluate((el) => [el.scrollTop, el.scrollWidth - el.clientWidth])).toEqual([
+      0, 0,
+    ])
+
+    await row(page, 'one.md').click()
+    await expect(pane(page, 'one.md').getByRole('group', { name: 'File view' })).toBeVisible()
+  })
+
+  test('a file that is not text says so, and cannot be edited', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff])
+    writeFileSync(onDisk('logo.md'), bytes)
+    await row(page, 'logo.md').click()
+    const file = pane(page, 'logo.md')
+    await expect(file).toContainText("This file can't be shown here")
+    await expect(file.getByRole('button')).toHaveCount(0)
+    await expect(file.getByRole('textbox')).toHaveCount(0)
+    await file.press('ControlOrMeta+s')
+    expect(readFileSync(onDisk('logo.md')).equals(bytes)).toBe(true)
+  })
+
   test('a refused save of a skill becomes a draft of its file', async () => {
     const skill = join(polvo.dataDir, 'space/skills/starter/SKILL.md')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()

@@ -416,7 +416,8 @@
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
 }
 .pv-file-bar > span {
   flex: 1;
@@ -493,10 +494,13 @@
 }
 .pv-content .pv-content-dirty {
   color: var(--accent);
+  font-size: 1.25rem;
+  font-style: normal;
+  line-height: 1;
 }
 .pv-content .pv-conflict {
   flex: none;
-  margin: 10px 14px 0;
+  margin: 12px 16px 0;
 }
 .pv-content .pv-conflict .pv-error-repair {
   display: flex;
@@ -516,32 +520,35 @@
   overflow: auto;
   margin: 8px 0 0;
 }
-.pv-content .pv-content-editor {
-  flex: 1;
-  min-height: 0;
-  width: min(100%, 862px);
-  margin-inline: auto;
-  padding: 24px clamp(14px, 5cqw, 35px);
-}
-.pv-content .pv-content-editor textarea {
-  width: 100%;
-  height: 100%;
-  resize: none;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    0.78125rem/1.65 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+.pv-content .pv-content-text {
+  padding: 12px 16px 24px;
+  font: 0.78125rem/1.65 var(--polvo-font-mono);
   tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.pv-content .pv-content-editor textarea:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+.pv-content .pv-content-text :is(pre, code) {
+  margin: 0;
+  font: inherit;
+  white-space: inherit;
+}
+/* The same text as above, with a caret: nothing moves when you choose Edit. */
+.pv-content .pv-content-textarea {
+  flex: 1;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  resize: none;
+}
+/* A text field is at least this large on a touch screen, see ui.css. */
+@media (pointer: coarse) {
+  .pv-content .pv-content-text {
+    font-size: max(16px, 0.9375rem);
+  }
 }
 .pv-content .pv-content-markdown {
   max-width: 800px;
@@ -609,10 +616,13 @@
   max-width: 100%;
   height: auto;
 }
-.pv-content .pv-content-md-empty {
-  color: var(--muted);
-}
 @container (max-width: 430px) {
+  .pv-file-bar {
+    padding-left: 12px;
+  }
+  .pv-content .pv-content-text {
+    padding-inline: 12px;
+  }
   .pv-content .pv-content-edit span,
   .pv-content .pv-content-mode button > span {
     display: none;
