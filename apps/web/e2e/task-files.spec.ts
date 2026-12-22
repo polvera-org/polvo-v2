@@ -84,7 +84,14 @@ test('a file that is chosen is linked at the end, and opens', async ({ page }) =
 test('a pasted picture goes where the caret is', async ({ page }) => {
   await start(page, 'Before after')
   await description(page).click()
-  await description(page).evaluate((box) => getSelection()!.collapse(box.querySelector('p')!.firstChild, 'Before'.length))
+  await description(page).evaluate(
+    (box) =>
+      new Promise((heard) => {
+        // The editor learns of the caret by this event, which can come later than the paste.
+        document.addEventListener('selectionchange', heard, { once: true })
+        getSelection()!.collapse(box.querySelector('p')!.firstChild, 'Before'.length)
+      }),
+  )
   let answer = () => {}
   const held = new Promise<void>((resolve) => (answer = resolve))
   await page.route('**/tasks/menu/files?*', async (route) => {

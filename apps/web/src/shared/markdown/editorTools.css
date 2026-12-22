@@ -150,6 +150,9 @@
   display: none;
 }
 @media (pointer: coarse) {
+  .pv-content:has(.md-link-field:popover-open) .pv-content-compose-area {
+    display: none;
+  }
   /* A finger leaves no hover behind that looks like a format that is on. */
   .md-keys > .tool:hover:not([aria-pressed='true'], [data-open]) {
     background: none;

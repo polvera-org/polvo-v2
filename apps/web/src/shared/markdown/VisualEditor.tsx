@@ -111,6 +111,8 @@ function OpenedEditor({
   const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
   const editor = useEditor({
     extensions: markdownExtensions,
+    // The other rules would take the signs in rich text, as in `__init__`, for Markdown.
+    enablePasteRules: ['noteLink'],
     content: file.content,
     editorProps: {
       attributes: {
@@ -166,7 +168,6 @@ function OpenedEditor({
       handlePaste: (view, event, slice) =>
         paste(view, event, slice, {
           plain: plain.current,
-          isFile,
           refuse: () => setRefusedAt(posToDOMRect(view, view.state.selection.head, view.state.selection.head)),
         }),
       decorations: ({ doc }) => {
