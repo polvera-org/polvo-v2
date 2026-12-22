@@ -8,6 +8,7 @@ import {
   onPhone,
   openToEdit,
   pane,
+  paste,
   read,
   save,
   startAgain,
@@ -30,6 +31,10 @@ test.beforeEach(() => startAgain(page))
 const menu = (page: Page, name = 'Add a block') => page.getByRole('listbox', { name })
 const rows = (page: Page, name?: string) => menu(page, name).getByRole('option')
 const best = (page: Page, name?: string) => menu(page, name).locator('[data-highlight=true]')
+
+const blockNames = [
+  'Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'To-do list', 'Quote', 'Code block', 'Table', 'Divider',
+]
 
 const grid = '| w |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |'
 
@@ -101,6 +106,42 @@ test.describe('The menu of blocks', () => {
     await page.keyboard.type('and/or')
     await expect(menu(page)).toHaveCount(0)
     expect(await save(page)).toBe('Run /code\n\n/usr/bin\n\nand/or\n')
+  })
+
+  test('follows the keys while the mouse rests on it', async () => {
+    await openToEdit(page, 'One\n')
+    await caretAfter(page, 'One')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/')
+    const { x, y } = (await rows(page).nth(1).boundingBox())!
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Backspace')
+    await page.mouse.move(x + 20, y + 10)
+    await page.keyboard.type('/')
+    for (const name of blockNames.slice(1)) {
+      await page.keyboard.press('ArrowDown')
+      // The browser tells the list about the mouse a moment after it scrolls.
+      await page.waitForTimeout(150)
+      await expect(best(page)).toHaveText(name)
+    }
+    await page.mouse.move(x + 25, y + 12)
+    await expect(best(page)).not.toHaveText('Divider')
+  })
+
+  test('does not open for a sign that is pasted, and closes when the caret moves', async () => {
+    await openToEdit(page, 'Run\n')
+    await caretAfter(page, 'Run')
+    await paste(page, { 'text/plain': ' cd /' })
+    await expect(editor(page).locator('p').first()).toHaveText('Run cd /')
+    await expect(menu(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/head')
+    await expect(best(page)).toHaveText('Heading 1')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
+    await expect(menu(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    expect(await save(page)).toBe('Run cd /\n\n/he\n\nad\n')
   })
 
   test('works with the mouse, and one Undo brings back what was typed', async () => {
@@ -195,6 +236,22 @@ test.describe('The menu of notes', () => {
     expect(readFileSync(wiki('Start.md'), 'utf8')).toBe('See [[product/Costs]] and [[Rivals]].\n')
     await pane(page, 'Start.md').getByRole('button', { name: 'product/Costs' }).first().click()
     await expect(page.getByText('Only these.')).toBeVisible()
+  })
+
+  test('leaves the keys to the menu of blocks when no note fits', async () => {
+    writeFileSync(wiki('Plan.md'), 'See\n')
+    await page.reload()
+    await page.locator('.explorer').getByRole('button', { name: 'Plan.md', exact: true }).click()
+    await button(page, 'Edit', 'Plan.md').click()
+    const text = editor(page, 'Plan.md')
+    await text.getByText('See').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' [[team /h1')
+    await expect(best(page)).toHaveText('Heading 1')
+    await page.keyboard.press('Enter')
+    await expect(text.locator('h1')).toHaveText('See [[team')
+    await button(page, 'Save', 'Plan.md').click()
+    await expect(text).toHaveCount(0)
   })
 
   test('is only for notes of the wiki', async () => {

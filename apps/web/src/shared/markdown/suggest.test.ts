@@ -144,6 +144,24 @@ describe('a block from the menu', () => {
     expect(kinds).toEqual(['bulletList', { Table: 'table', Divider: 'horizontalRule', 'Code block': 'codeBlock' }[name]])
   })
 
+  it.each([
+    ['Text', 'one\n\n- in\n- it\n\n* two'],
+    ['Heading 1', '# one\n\n- in\n- it\n\n* two'],
+    ['Quote', '> one\n\n- in\n- it\n\n* two'],
+  ])('%s takes an item with a list in it out of its list', (name, saved) => {
+    const { save, editor, before } = put('- one^\n  - in\n  - it\n- two', name, ' /x')
+    expect(save()).toBe(saved)
+    undo(editor.state, editor.view.dispatch)
+    expect(save()).toBe(before)
+  })
+
+  it.each([
+    ['- a\n  - one^\n    - in\n  - b\n- c', 'Heading 1', '- a\n\n  # one\n  - in\n  - b\n- c'],
+    ['- [ ] one^\n  - [ ] in\n- [ ] b', 'Heading 1', '# one\n\n- [ ] in\n\n* [ ] b'],
+    ['> one^', 'Heading 1', '> # one'],
+    ['- a\n\n  one^', 'Heading 1', '- a\n\n  # one'],
+  ])('a heading where %j is', (text, name, saved) => expect(put(text, name, ' /x').save()).toBe(saved))
+
   it.each(['Bulleted list', 'Heading 2', 'Quote'])('%s changes nothing where it is that kind already', (name) => {
     const text = { 'Bulleted list': '- one ^', 'Heading 2': '## one ^', Quote: '> one ^' }[name]!
     expect(put(text, name, ' /x').save().trimEnd()).toBe(text.replace(' ^', ''))

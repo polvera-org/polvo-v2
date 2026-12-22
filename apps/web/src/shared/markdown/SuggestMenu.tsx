@@ -10,16 +10,17 @@ import { matchAt, type Match, type Sign } from './suggest'
 
 /**
  * Where a menu is open for a sign. Only typing the sign opens it: a caret that comes back to such text does not,
- * because Enter would change it.
+ * because Enter would change it. A caret that moves closes it.
  */
 export function useSuggestion(editor: Editor, sign: Sign) {
   const [match, setMatch] = useState<Match | null>(null)
   useEffect(() => {
     const follow = ({ transaction: tr }: { transaction: Transaction }) => {
       if (!tr.docChanged && !tr.selectionSet) return
-      const now = matchAt(editor.state, sign)
-      // Undo and Backspace can also leave the sign alone before the caret.
-      const typed = !now?.query && tr.doc.content.size > tr.before.content.size && !tr.getMeta('history$')
+      const now = tr.docChanged ? matchAt(editor.state, sign) : null
+      // Undo, Backspace and a paste can also leave the sign alone before the caret.
+      const grew = tr.doc.content.size > tr.before.content.size
+      const typed = !now?.query && grew && !['history$', 'paste', 'uiEvent'].some((meta) => tr.getMeta(meta))
       setMatch((open) => (now && (open?.from === now.from || typed) ? now : null))
     }
     const close = () => setMatch(null)

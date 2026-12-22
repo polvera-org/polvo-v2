@@ -104,8 +104,9 @@ function OpenedEditor({
   /** The link that is being changed. */
   const [linking, setLinking] = useState<LinkedRange | null>(null)
   const keys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
-  /** The same for an open menu of blocks or notes. */
-  const menuKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  /** The same for the open menus. Both can be open: `[[team /h1`. */
+  const blockKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  const noteKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
   const touch = matchMedia('(pointer: coarse)').matches
   /** Where files were pasted or dropped, which cannot be added. */
   const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
@@ -158,7 +159,7 @@ function OpenedEditor({
         },
       },
       handleKeyDown: (_, event) => {
-        if (!menuKeys.current?.(event) && !keys.current?.(event)) return false
+        if (![blockKeys, noteKeys, keys].some((used) => used.current?.(event))) return false
         event.stopPropagation()
         escaped.current = false
         return true
@@ -252,7 +253,7 @@ function OpenedEditor({
           rows={bestFirst(blockRows, block.query)}
           choose={(name) => putBlock(editor, blockChoices.find((kind) => kind.name === name)!, block)}
           close={() => setBlock(null)}
-          keys={menuKeys}
+          keys={blockKeys}
         />
       )}
       {note && (
@@ -263,7 +264,7 @@ function OpenedEditor({
           rows={bestFirst(notes, note.query).slice(0, 8)}
           choose={(inner) => putNoteLink(editor, inner, note)}
           close={() => setNote(null)}
-          keys={menuKeys}
+          keys={noteKeys}
         />
       )}
       {refusedAt && (

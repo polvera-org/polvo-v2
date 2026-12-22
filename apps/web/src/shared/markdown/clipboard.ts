@@ -28,7 +28,7 @@ export function paste(view: EditorView, { clipboardData }: ClipboardEvent, slice
   const html = clipboardData.getData('text/html')
   // One undo takes back the paste, and an address in it stays as it is written.
   const done = (tr: Transaction) => {
-    view.dispatch(closeHistory(tr).setMeta('preventAutolink', true).scrollIntoView())
+    view.dispatch(closeHistory(tr).setMeta('preventAutolink', true).setMeta('paste', true).scrollIntoView())
     return true
   }
   if (!text) {
