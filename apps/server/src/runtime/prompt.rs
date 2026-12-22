@@ -41,7 +41,9 @@ fn fill(line: &str, values: &[(&str, &str)]) -> Option<String> {
     let mut filled = String::new();
     let mut rest = line;
     while let Some((before, after)) = rest.split_once("{{") {
-        let (name, after) = after.split_once("}}").unwrap_or((after, ""));
+        let Some((name, after)) = after.split_once("}}") else {
+            break;
+        };
         let value = values.iter().find(|(known, _)| *known == name);
         debug_assert!(value.is_some(), "the prompt has no value for {name:?}");
         let value = value.map(|(_, value)| value.trim_end()).unwrap_or_default();
@@ -223,7 +225,7 @@ mod tests {
             filled(text, &[("name", " "), ("language", "")]),
             "Before.\n"
         );
-        assert_eq!(filled("Always.\n", &[]), "Before.\n\nAlways.");
+        assert_eq!(filled("Always {{.\n", &[]), "Before.\n\nAlways {{.");
     }
 
     #[test]

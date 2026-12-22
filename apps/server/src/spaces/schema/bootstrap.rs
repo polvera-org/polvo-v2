@@ -78,7 +78,7 @@ pub fn bootstrap_space(root: &Path, title: &str) -> Result<BootstrapResult> {
     atomic_write(
         &root.join("agents/polvo/SOUL.md"),
         format!(
-            "# Polvo\n\nCoordinate work in {clean_title}. Clarify goals, confirm plans before dispatching, and keep durable decisions in the shared wiki.\n"
+            "# Polvo\n\nCoordinate work in {clean_title}. Keep durable decisions in the shared wiki.\n"
         )
         .as_bytes(),
     )?;

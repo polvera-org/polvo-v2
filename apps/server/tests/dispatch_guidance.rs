@@ -1,12 +1,22 @@
-use polvo::runtime::prompt::compose_space_system_prompt;
-use polvo::runtime::scripted_reply_text;
+mod support;
 
-#[test]
-fn only_the_main_agent_is_told_how_to_give_work_to_others() {
-    for is_main_agent in [true, false] {
-        let prompt = compose_space_system_prompt("Stay useful.", "", is_main_agent);
-        assert_eq!(prompt.contains("Dispatch work with"), is_main_agent);
-        assert!(!prompt.contains("ask the user to confirm"), "{prompt}");
+use polvo::runtime::{TurnRequest, scripted_reply_text};
+use support::Fixture;
+
+#[tokio::test]
+async fn the_main_agent_of_a_new_space_starts_work_without_asking_first() {
+    let fx = Fixture::new(0);
+    fx.add_agent("ben", "Ben");
+    for (agent, dispatches) in [("polvo", true), ("ben", false)] {
+        let request = TurnRequest {
+            space_id: fx.space_id.clone(),
+            agent_id: agent.into(),
+            ..Default::default()
+        };
+        let turn = fx.live_runtime().prepare_turn(&request).await;
+        let prompt = turn.unwrap().system_prompt;
+        assert_eq!(prompt.contains("Dispatch work with"), dispatches);
+        assert!(!prompt.to_lowercase().contains("confirm"), "{prompt}");
     }
 }
 
