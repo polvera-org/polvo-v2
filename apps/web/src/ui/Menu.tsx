@@ -20,7 +20,8 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
     if (!open) return
     const move = (event: KeyboardEvent) => {
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
-      if (!step) return
+      // React hears of it a moment later that the menu has closed.
+      if (!step || !menu.current!.matches(':popover-open')) return
       event.preventDefault()
       event.stopPropagation()
       const items = [...menu.current!.querySelectorAll<HTMLElement>('button:enabled')]
