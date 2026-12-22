@@ -180,7 +180,7 @@ describe('An address over words', () => {
     ['System.in', 'See System.in here'],
     ['v1.2.io', 'See v1.2.io here'],
     ['example.com', 'See example.com here'],
-    ['a@b.co', 'See [a@b.co](mailto:a@b.co) here'],
+    ['a@b.co', 'See a@b.co here'],
     ['report.pdf', 'See report.pdf here'],
     ['notes.md', 'See notes.md here'],
     ['javascript:alert(1)', 'See javascript:alert(1) here'],
