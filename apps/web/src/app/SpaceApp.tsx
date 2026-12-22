@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ListIcon, PlusIcon, SidebarSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { ChatsIcon, ListIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
@@ -139,13 +139,14 @@ export function SpaceApp({
   const saveSkill = (skill: Skill, assigned?: string[]) => run(skillActions.saveSkill(skill, assigned))
 
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
+  const agentsIcon = compact ? <ListIcon /> : <ChatsIcon />
   const showLeft = (
     <RailButton
       title={compact ? 'Open menu' : 'Show agents'}
       label={!compact && 'Agents'}
       click={() => setLeft(true)}
     >
-      {compact ? <ListIcon /> : <SidebarSimpleIcon />}
+      {agentsIcon}
     </RailButton>
   )
   const frame: PageFrame = {
@@ -182,7 +183,7 @@ export function SpaceApp({
                           label={!compact && 'Agents'}
                           click={() => setLeft(false)}
                         >
-                          <SidebarSimpleIcon />
+                          {agentsIcon}
                         </RailButton>
                       }
                     />

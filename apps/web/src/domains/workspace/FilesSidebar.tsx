@@ -1,4 +1,4 @@
-import { SidebarSimpleIcon, FilePlusIcon } from '@phosphor-icons/react'
+import { FilePlusIcon, FolderIcon } from '@phosphor-icons/react'
 import type { Doc, Item, Open } from '../../shared/model'
 import { Sidebar } from '../../ui/Sidebar'
 import { FolderTree } from './FolderTree'
@@ -29,7 +29,7 @@ export function FilesSidebar({
           <FilePlusIcon />
         </RailButton>
         <RailButton title="Hide files" click={close}>
-          <SidebarSimpleIcon mirrored />
+          <FolderIcon />
         </RailButton>
       </header>
       {error && (

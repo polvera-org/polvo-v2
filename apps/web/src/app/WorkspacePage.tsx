@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { FolderIcon, SidebarSimpleIcon } from '@phosphor-icons/react'
+import { FolderIcon } from '@phosphor-icons/react'
 import { Content, type ContentProps } from './Content'
 import { FilesSidebar } from '../domains/workspace/FilesSidebar'
 import { RailButton } from '../domains/workspace/sidebarShared'
@@ -61,7 +61,7 @@ export function WorkspacePage({
             // An open drawer lies over the bar, so the button stays and the tabs do not jump.
             (!right || drawer === 'right') && (
               <RailButton title="Show files" label={!compact && 'Files'} click={() => setRight(true)}>
-                {compact ? <FolderIcon /> : <SidebarSimpleIcon mirrored />}
+                <FolderIcon />
               </RailButton>
             )
           }
