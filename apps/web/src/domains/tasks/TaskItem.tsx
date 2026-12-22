@@ -31,7 +31,7 @@ export function TaskItem({
   count: number
   /** Whether it is the open task. */
   current: boolean
-  /** Shows the handle that a finger drags it by. */
+  /** On a touch screen, its actions are behind a handle that a finger also drags it by. */
   grip?: boolean
   open: (id: string) => void
   openFile: (id: string) => void
@@ -98,14 +98,10 @@ export function TaskItem({
           label={`Actions for ${task.title}`}
           items={[...moves, ...statusItems(status, (next) => setStatus(task, next))]}
         >
+          {grip && <DotsSixVerticalIcon className="task-grip" size={18} weight="bold" />}
           <DotsThreeIcon size={18} weight="bold" />
         </Menu>
       </div>
-      {grip && (
-        <span className="task-grip" aria-hidden="true">
-          <DotsSixVerticalIcon size={18} weight="bold" />
-        </span>
-      )}
     </li>
   )
 }

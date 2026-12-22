@@ -325,7 +325,7 @@ test.describe('on a phone', () => {
       await touch('touchEnd')
     }
     const handle = async (title: string) => {
-      const { x, y, width, height } = (await page.locator('.task-board li', { hasText: title }).locator('.task-grip').boundingBox())!
+      const { x, y, width, height } = (await page.locator('.task-board li', { hasText: title }).getByRole('button', { name: /^Actions for/ }).boundingBox())!
       expect(width).toBeGreaterThanOrEqual(44)
       expect(height).toBeGreaterThanOrEqual(44)
       return [x + width / 2, y + height / 2] as const
@@ -342,6 +342,12 @@ test.describe('on a phone', () => {
     await expect(cards(page, 'todo')).toHaveText(['Gamma', 'Alpha', 'Beta'])
     await expect.poll(files).toEqual({ ...before, c: text('Gamma', 'todo', 0) })
     await shots(page, 'tasks-board-phone')
+    // A tap on the handle opens the actions, and a drag does not.
+    const top = page.getByRole('button', { name: 'Move to top', exact: true })
+    await expect(top).toBeHidden()
+    await page.getByRole('button', { name: 'Actions for Beta' }).tap()
+    await top.tap()
+    await expect(cards(page, 'todo')).toHaveText(['Beta', 'Gamma', 'Alpha'])
 
     await page.getByRole('button', { name: 'Doing, 2' }).tap()
     await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon'])

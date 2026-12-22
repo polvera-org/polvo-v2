@@ -52,7 +52,7 @@ export function useCardDrag(
       if (!card || !down.isPrimary || down.button || down.ctrlKey) return
       // A menu that is open closes first.
       if (target.closest('[popover]') || card.querySelector('[data-open]')) return
-      if (down.pointerType !== 'mouse' && !target.closest('.task-grip')) return
+      if (down.pointerType !== 'mouse' && !target.closest('.task-more:has(> .task-grip)')) return
       stop()
 
       let drag: ReturnType<typeof start> | null = null
