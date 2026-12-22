@@ -32,7 +32,14 @@ test('the YAML at the top of a Markdown file is YAML, not a heading', () => {
 })
 
 test('an unknown language and a very long text stay plain', () => {
+  const long = (length: number) => 'a: 1\n'.repeat(length / 5)
   expect(highlight('a: 1', 'nonsense')).toBeNull()
-  expect(highlight('a'.repeat(largeTextLimit), 'yaml')).not.toBeNull()
-  expect(highlight('a'.repeat(largeTextLimit + 1), 'yaml')).toBeNull()
+  expect(highlight(long(largeTextLimit), 'yaml')).not.toBeNull()
+  expect(highlight(long(largeTextLimit + 5), 'yaml')).toBeNull()
+})
+
+test('text that would freeze the page or lose a character stays plain', () => {
+  expect(highlight('a'.repeat(100_000), 'ts')).toBeNull()
+  // The highlighter adds a line break to this one.
+  expect(highlight('a[', 'css')).toBeNull()
 })
