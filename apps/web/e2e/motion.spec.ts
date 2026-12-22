@@ -51,28 +51,48 @@ test.describe.serial('Sidebars and panes slide', () => {
     await polvo?.stop()
   })
 
-  for (const [name, side, sidebar] of [
-    ['files', 'right', 'aside.explorer'],
-    ['agents', 'left', 'aside.roster'],
+  for (const [name, sidebar] of [
+    ['files', 'aside.explorer'],
+    ['agents', 'aside.roster'],
   ]) {
     test(`the ${name} sidebar slides out and back, and the workspace makes room`, async () => {
       const before = await width(page, '.pw-stage')
       await slid(page, sidebar)
       await button(page, `Hide ${name}`).click()
       await expect(button(page, `Show ${name}`)).toBeFocused()
-      await expect.poll(() => slid(page, sidebar)).toContain(`margin-${side}`)
+      await expect.poll(() => slid(page, sidebar)).toContain('--shut')
       await expect(page.locator(sidebar)).toBeHidden()
       await expect(page.locator(sidebar)).toHaveAttribute('inert', '')
       await expect.poll(() => width(page, '.pw-stage')).toBeGreaterThan(before + 150)
 
       await button(page, `Show ${name}`).click()
-      await expect.poll(() => slid(page, sidebar)).toContain(`margin-${side}`)
+      await expect.poll(() => slid(page, sidebar)).toContain('--shut')
       await button(page, `Hide ${name}`).click()
       await expect(page.locator(sidebar)).toBeHidden()
       await button(page, `Show ${name}`).click()
       await expect.poll(() => width(page, '.pw-stage')).toBe(before)
     })
   }
+
+  test('a closed sidebar stays out of sight while the window grows', async () => {
+    await button(page, 'Hide files').click()
+    await settled(page)
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await settled(page)
+    const gap = page.evaluate(async () => {
+      const stage = document.querySelector('.pw-stage')!
+      let most = 0
+      for (const end = performance.now() + 800; performance.now() < end; ) {
+        await new Promise(requestAnimationFrame)
+        most = Math.max(most, innerWidth - stage.getBoundingClientRect().right)
+      }
+      return most
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(await gap).toBeLessThan(1)
+    await button(page, 'Show files').click()
+    await settled(page)
+  })
 
   test('a second click halfway turns a sidebar around from where it is', async () => {
     const places = await page.evaluate(async () => {

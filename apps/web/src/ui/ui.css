@@ -205,6 +205,13 @@ dialog::backdrop {
   box-shadow: var(--shadow);
   animation: open-menu var(--pop-time) var(--ease) backwards;
 }
+/* How far a sidebar is shut, from 0 to 1. Moving this and not the margin itself keeps a closed
+   sidebar out of sight when its width changes with the window. */
+@property --shut {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 .sidebar {
   position: relative;
   display: flex;
@@ -214,24 +221,25 @@ dialog::backdrop {
   min-width: 0;
   min-height: 0;
   transition:
-    margin var(--slide-time) var(--ease),
+    --shut var(--slide-time) var(--ease),
     visibility 0s;
 }
 /* Closed: beyond the edge it belongs to, at its full width, so its text never wraps on the way. */
 .sidebar[inert] {
+  --shut: 1;
   visibility: hidden;
   transition:
-    margin var(--slide-time) var(--ease),
+    --shut var(--slide-time) var(--ease),
     visibility 0s var(--slide-time);
 }
 @media (min-width: 761px) {
-  .sidebar.left[inert] {
-    margin-left: calc(-1 * var(--sidebar));
+  .sidebar.left {
+    margin-left: calc(var(--shut) * -1 * var(--sidebar));
   }
 }
 @media (min-width: 1021px) {
-  .sidebar.right[inert] {
-    margin-right: calc(-1 * var(--sidebar));
+  .sidebar.right {
+    margin-right: calc(var(--shut) * -1 * var(--sidebar));
   }
 }
 .sidebar.left {
