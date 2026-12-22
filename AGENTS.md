@@ -4,6 +4,12 @@
 
 Over-engineering is the most common way to make this codebase worse. Polvo's agent tools are the example to follow: we had 12, noticed that agents can already read and edit files, and kept 5. Deleting the rest solved the problem better than improving them.
 
+**Minimal and elegant behind, polished and premium in front.** Both are part of "done":
+
+- **Systems and backend:** few parts, each easy to understand. Reuse what is stored before storing more. Someone new should follow a feature from the request to the disk in one sitting.
+- **Frontend:** spend the care here. It should feel calm, fast and finished: smooth motion, clear words, good empty, loading and error states, the same quality on a phone, in light and dark, and by keyboard. Typed text is never lost.
+- Polish is not more features. Take things away until what stays can be excellent. When the screen needs something new from the server, add the smallest thing that serves it.
+
 ## Before you build
 
 1. **Can we delete something instead?** Removing a feature, a layer or a special case beats adding one to manage it.
