@@ -1,6 +1,7 @@
 import { parse, stringify } from 'yaml'
 import type { Resource } from '../../shared/Preferences'
 import type { Doc } from '../../shared/model'
+import { splitFrontmatter } from '../../shared/markdown/frontmatter'
 
 export type Skill = Resource & {
   body: string
@@ -17,14 +18,14 @@ export function skillSlug(name: string) {
     .replace(/^-|-$/g, '')
 }
 export function skillFromFile(doc: Doc): Skill {
-  const match = doc.text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  const { yaml, body: rest } = splitFrontmatter(doc.text)
   let meta: Record<string, unknown> = {}
-  if (match) {
-    const value = parse(match[1], { maxAliasCount: 0 })
+  if (yaml !== undefined) {
+    const value = parse(yaml, { maxAliasCount: 0 })
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
     meta = value
   }
-  const body = doc.text.slice(match?.[0].length ?? 0).trimStart()
+  const body = rest.trimStart()
   const title = body.match(/^# (.+)$/m)?.[1]
   return {
     id: doc.path,

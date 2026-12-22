@@ -1,0 +1,48 @@
+/* Colour only: a weight or a slant would move the text when the colours arrive. */
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--polvo-code-comment);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-name,
+.hljs-bullet {
+  color: var(--polvo-code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-symbol,
+.hljs-link {
+  color: var(--polvo-code-string);
+}
+.hljs-number,
+.hljs-literal {
+  color: var(--polvo-code-number);
+}
+.hljs-title,
+.hljs-section,
+.hljs-type,
+.hljs-built_in,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--polvo-code-fn);
+}
+.hljs-attr,
+.hljs-attribute {
+  color: var(--polvo-code-attr);
+}
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--polvo-code-variable);
+}
+.hljs-addition {
+  color: var(--polvo-diff-add);
+}
+.hljs-deletion {
+  color: var(--polvo-diff-del);
+}
+/* Code inside a string, as in `${name}`. */
+.hljs-subst {
+  color: var(--text);
+}

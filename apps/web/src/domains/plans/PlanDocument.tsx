@@ -4,6 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { PlanRunSnapshot } from '../../api/planTypes'
 import { readPlan, type Flow } from './flow'
+import { Code } from '../../shared/Code'
+import { splitFrontmatter } from '../../shared/markdown/frontmatter'
 import type { Agent, Doc, Open } from '../../shared/model'
 import {
   flowFromSnapshot,
@@ -105,6 +107,7 @@ export function MarkdownDocument({
   links?: NoteLinks
 }) {
   const plan = usePlanFlow(doc)
+  const { yaml, body } = splitFrontmatter(doc.text)
   const view = useMemo(() => ({ plan, docs, agents, open, links }), [plan, docs, agents, open, links])
   const components = useMemo(
     () => planMarkdownComponents((source) => <Mermaid key={source} source={source} />),
@@ -117,11 +120,16 @@ export function MarkdownDocument({
           {plan.error} Choose Edit to correct the plan.
         </p>
       )}
+      {yaml && (
+        <pre>
+          <Code text={yaml} language="yaml" />
+        </pre>
+      )}
       <ReactMarkdown
         remarkPlugins={links ? [remarkGfm, remarkWikiLinks] : [remarkGfm]}
         components={components}
       >
-        {doc.text}
+        {body}
       </ReactMarkdown>
     </PlanViewContext.Provider>
   )

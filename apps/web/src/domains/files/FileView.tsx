@@ -1,6 +1,8 @@
 import { FileXIcon } from '@phosphor-icons/react'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { getWikiLinks, useSpaceData } from '../../api'
+import { Code } from '../../shared/Code'
+import { fileLanguage } from '../../shared/codeText'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { BackendContext } from '../backend/BackendProvider'
@@ -113,7 +115,7 @@ export function FileView({
           ) : (
             <article className="pv-content-text">
               <pre>
-                <code>{view.text}</code>
+                <Code text={view.text} language={fileLanguage(view.name)} />
               </pre>
             </article>
           )}
