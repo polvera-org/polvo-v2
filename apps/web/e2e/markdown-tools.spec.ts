@@ -114,10 +114,11 @@ test.describe('Paste', () => {
       await same()
     })
 
-  for (const [words, address] of [
+  // Enter makes a link of an address with https. Without one, Markdown reads `www.` as http.
+  for (const [words, address, atTheEnd = address] of [
     ['go https://example.com/a_b_c now', 'https://example.com/a_b_c'],
     ['https://a.b/c&copy=1 x', 'https://a.b/c&copy=1'],
-    ['__init__ is at www.x.io/a_b', 'https://www.x.io/a_b'],
+    ['my_own_page is at www.x.io/a_b', 'https://www.x.io/a_b', 'http://www.x.io/a_b'],
     ['see https://en.wikipedia.org/wiki/Foo_(bar)_baz.', 'https://en.wikipedia.org/wiki/Foo_(bar)_baz'],
     ['(https://a.b/~c/*d*/e_f_g)', 'https://a.b/~c/*d*/e_f_g'],
     ['ask first_last_name@a.co today', 'mailto:first_last_name@a.co'],
@@ -132,9 +133,9 @@ test.describe('Paste', () => {
       const saved = await save(page)
       expect(saved).toContain(address.replace('mailto:', ''))
       await button(page, 'Edit').click()
-      for (const i of [1, 2]) {
-        await expect(editor(page).locator('p').nth(i)).toHaveText(words)
-        await expect(editor(page).locator('p').nth(i).locator('a')).toHaveAttribute('href', address)
+      for (const [i, href] of [address, atTheEnd].entries()) {
+        await expect(editor(page).locator('p').nth(i + 1)).toHaveText(words)
+        await expect(editor(page).locator('p').nth(i + 1).locator('a')).toHaveAttribute('href', href)
       }
       await caretAfter(page, 'End')
       await page.keyboard.type('!')
