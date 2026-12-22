@@ -2,17 +2,12 @@ use polvo::runtime::prompt::compose_space_system_prompt;
 use polvo::runtime::scripted_reply_text;
 
 #[test]
-fn main_agent_prompt_asks_to_confirm_before_dispatch() {
-    let prompt = compose_space_system_prompt("Stay useful.", "Prefers concise reports.", true);
-    assert!(prompt.contains("ask the user to confirm before dispatch"));
-    assert!(prompt.contains("just do it"));
-    assert!(prompt.contains("Answer simple questions directly"));
-}
-
-#[test]
-fn worker_prompt_does_not_include_dispatch_confirmation_guidance() {
-    let prompt = compose_space_system_prompt("Stay useful.", "", false);
-    assert!(!prompt.contains("confirm before dispatch"));
+fn only_the_main_agent_is_told_how_to_give_work_to_others() {
+    for is_main_agent in [true, false] {
+        let prompt = compose_space_system_prompt("Stay useful.", "", is_main_agent);
+        assert_eq!(prompt.contains("Dispatch work with"), is_main_agent);
+        assert!(!prompt.contains("ask the user to confirm"), "{prompt}");
+    }
 }
 
 #[test]

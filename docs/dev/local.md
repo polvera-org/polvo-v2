@@ -39,7 +39,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 2. Create a space. Polvo is the only agent.
 3. Attach a project folder from Settings if you want the agent to edit real files.
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
-5. Ask Polvo to plan consequential work. By default it asks for confirmation; `just do it` dispatches immediately.
+5. Ask Polvo to plan bigger work. A live agent starts at once. The scripted server first asks for the outcome, unless you say `just do it`.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
 7. Open Overview to see this month’s tokens and spend, and the active or waiting agents, of the selected space.
 
