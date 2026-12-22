@@ -165,6 +165,11 @@ export function pictureUrl(spaceId: string, threadId: string, name: string): str
   return `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}/attachments/${encodeURIComponent(name)}`
 }
 
+/** Where the browser reads a picture that a tool returned. */
+export function toolImageUrl(spaceId: string, threadId: string, name: string): string {
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}/tool-images/${encodeURIComponent(name)}`
+}
+
 export async function sendMessage(
   spaceId: string,
   threadId: string,

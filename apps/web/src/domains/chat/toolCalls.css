@@ -83,6 +83,39 @@
 .pv-tool-details [data-change='-'] {
   color: var(--polvo-danger);
 }
+.pv-tool-images {
+  --tool-image: 120px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+@container (max-width: 480px) {
+  .pv-tool-images {
+    --tool-image: 88px;
+  }
+}
+.pv-tool-images button {
+  display: block;
+  height: var(--tool-image);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--polvo-radius-md);
+  background: var(--soft);
+  cursor: zoom-in;
+}
+/* Each keeps its proportions, but a very tall one is no sliver and a very wide one no banner. */
+.pv-tool-images img {
+  display: block;
+  width: auto;
+  height: 100%;
+  min-width: 48px;
+  max-width: calc(2.5 * var(--tool-image));
+  object-fit: cover;
+  object-position: top;
+}
 @media (prefers-reduced-motion: reduce) {
   .pv-tool-spin {
     animation: none;

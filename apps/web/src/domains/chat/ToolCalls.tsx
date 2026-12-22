@@ -24,6 +24,7 @@ import {
   toolWords,
   type ToolKind,
 } from './toolWords'
+import { ToolImages } from './ToolImages'
 import './toolCalls.css'
 
 const ICONS: Record<ToolKind, Icon> = {
@@ -36,10 +37,26 @@ const ICONS: Record<ToolKind, Icon> = {
   other: WrenchIcon,
 }
 
-/** Tool calls with nothing said between them. Two or more fold into one line. */
-export function ToolCalls({ tools, live }: { tools: ToolRecord[]; live: boolean }) {
+/** Tool calls with nothing said between them, then the pictures they returned. Two or more calls fold into one line. */
+export function ToolCalls({
+  tools,
+  live,
+  imageSrc,
+}: {
+  tools: ToolRecord[]
+  live: boolean
+  imageSrc: (name: string) => string
+}) {
+  return (
+    <>
+      {tools.length === 1 ? <ToolRow tool={tools[0]} live={live} /> : <ToolGroup tools={tools} live={live} />}
+      <ToolImages tools={tools} src={imageSrc} />
+    </>
+  )
+}
+
+function ToolGroup({ tools, live }: { tools: ToolRecord[]; live: boolean }) {
   const [open, setOpen] = useState(false)
-  if (tools.length === 1) return <ToolRow tool={tools[0]} live={live} />
   const running = live ? tools.findLast((tool) => !tool.finished_at) : undefined
   const failed = tools.filter((tool) => tool.is_error).length
   return (
