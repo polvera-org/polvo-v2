@@ -520,8 +520,36 @@
   overflow: auto;
   margin: 8px 0 0;
 }
+/* The space beside the text, by the width of the pane. In a wide pane it grows, so lines keep a readable
+   length and the scrollbar stays at the edge. */
+.pv-content > * {
+  --text-gap: 24px;
+  --text-width: 960px;
+  --text-side: max(var(--text-gap), (100cqw - var(--text-width)) / 2);
+}
+.pv-content > :has(> .pv-content-markdown) {
+  --text-width: 720px;
+}
+@container (min-width: 800px) {
+  .pv-content > * {
+    --text-gap: 32px;
+  }
+}
+@container (min-width: 1300px) {
+  .pv-content > * {
+    --text-width: 1120px;
+  }
+  .pv-content > :has(> .pv-content-markdown) {
+    --text-width: 800px;
+  }
+}
+@container (max-width: 430px) {
+  .pv-content > * {
+    --text-gap: 12px;
+  }
+}
 .pv-content .pv-content-text {
-  padding: 12px 16px 24px;
+  padding: 16px var(--text-side) 32px;
   font: 0.78125rem/1.65 var(--polvo-font-mono);
   tab-size: 2;
   white-space: pre-wrap;
@@ -551,10 +579,8 @@
   }
 }
 .pv-content .pv-content-markdown {
-  max-width: 800px;
   overflow-x: auto;
-  margin-inline: auto;
-  padding: 29px clamp(16px, 5cqw, 42px) 44px;
+  padding: 24px var(--text-side) 40px;
   font-size: 0.875rem;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -619,9 +645,6 @@
 @container (max-width: 430px) {
   .pv-file-bar {
     padding-left: 12px;
-  }
-  .pv-content .pv-content-text {
-    padding-inline: 12px;
   }
   .pv-content .pv-content-edit span,
   .pv-content .pv-content-mode button > span {
