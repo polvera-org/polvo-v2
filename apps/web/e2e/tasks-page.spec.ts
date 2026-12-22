@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
@@ -10,7 +11,7 @@ const task = (title: string, order: number | null, status = 'todo', body = '') =
   `---\nstatus: ${status}\n${order === null ? '' : `order: ${order}\n`}---\n# ${title}\n${body && `\n${body}\n`}`
 /** Writes a file as an agent does. */
 const write = (name: string, text: string) => {
-  mkdirSync(folder, { recursive: true })
+  mkdirSync(dirname(file(name)), { recursive: true })
   writeFileSync(file(name), text)
 }
 const group = (page: Page, name: string) => page.locator('.task-list').getByRole('region', { name, exact: true })
@@ -47,12 +48,12 @@ test('several tasks are typed in a row, and each one becomes a file', async ({ p
   }
   await expect(titles(page, 'To do')).toHaveText(['Fix the login', 'Fix the login', 'Write the news'])
   await expect(page.getByRole('textbox', { name: 'Add a task' })).toBeFocused()
-  await expect.poll(() => existsSync(folder) && readdirSync(folder).filter((name) => name.endsWith('.md')).sort()).toEqual([
-    'fix-the-login-2.md',
-    'fix-the-login.md',
-    'write-the-news.md',
+  await expect.poll(() => existsSync(folder) && readdirSync(folder).sort()).toEqual([
+    'fix-the-login',
+    'fix-the-login-2',
+    'write-the-news',
   ])
-  expect(read('write-the-news.md')).toBe('---\nstatus: todo\norder: 3000\n---\n# Write the news\n')
+  await expect.poll(() => read('write-the-news/write-the-news.md')).toBe('---\nstatus: todo\norder: 3000\n---\n# Write the news\n')
 
   await page.getByRole('textbox', { name: 'Add a task' }).blur()
   await page.keyboard.press('n')
@@ -61,14 +62,14 @@ test('several tasks are typed in a row, and each one becomes a file', async ({ p
 })
 
 test('a task moves by its menu and by the keyboard, and only its number changes', async ({ page }) => {
-  write('a.md', task('Alpha', 1000, 'todo', 'status: done'))
-  write('b.md', task('Beta', 2000).replaceAll('\n', '\r\n'))
-  write('c.md', task('Gamma', 3000))
+  write('a/a.md', task('Alpha', 1000, 'todo', 'status: done'))
+  write('b/b.md', task('Beta', 2000).replaceAll('\n', '\r\n'))
+  write('c/c.md', task('Gamma', 3000))
   await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Beta', 'Gamma'])
 
   await act(page, 'Gamma', 'Move to top')
   await expect(titles(page, 'To do')).toHaveText(['Gamma', 'Alpha', 'Beta'])
-  await expect.poll(() => read('c.md')).toBe(task('Gamma', 0))
+  await expect.poll(() => read('c/c.md')).toBe(task('Gamma', 0))
 
   await row(page, 'Beta').focus()
   await page.keyboard.press('Alt+ArrowUp')
@@ -78,8 +79,8 @@ test('a task moves by its menu and by the keyboard, and only its number changes'
   await page.keyboard.press('Alt+ArrowUp')
   await page.keyboard.press('Alt+ArrowUp')
   await expect(titles(page, 'To do')).toHaveText(['Beta', 'Gamma', 'Alpha'])
-  await expect.poll(() => read('b.md')).toBe(task('Beta', -1000).replaceAll('\n', '\r\n'))
-  expect(read('a.md')).toBe(task('Alpha', 1000, 'todo', 'status: done'))
+  await expect.poll(() => read('b/b.md')).toBe(task('Beta', -1000).replaceAll('\n', '\r\n'))
+  expect(read('a/a.md')).toBe(task('Alpha', 1000, 'todo', 'status: done'))
 
   await act(page, 'Alpha', 'Doing')
   await expect(titles(page, 'Doing')).toHaveText(['Alpha'])
@@ -87,7 +88,7 @@ test('a task moves by its menu and by the keyboard, and only its number changes'
   await page.getByRole('button', { name: 'Status of Gamma: To do' }).click()
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(titles(page, 'Done')).toHaveText(['Gamma'])
-  await expect.poll(() => read('c.md')).toBe(task('Gamma', null, 'done'))
+  await expect.poll(() => read('c/c.md')).toBe(task('Gamma', null, 'done'))
   await page.reload()
   await openTasks(page)
   await expect(titles(page, 'Doing')).toHaveText(['Alpha'])
@@ -95,26 +96,26 @@ test('a task moves by its menu and by the keyboard, and only its number changes'
 })
 
 test('tasks without a number get one when a task moves between them', async ({ page }) => {
-  for (const name of ['a', 'b', 'c', 'd']) write(`${name}.md`, `# Task ${name}\n`)
+  for (const name of ['a', 'b', 'c', 'd']) write(`${name}/${name}.md`, `# Task ${name}\n`)
   await expect(titles(page, 'To do')).toHaveText(['Task a', 'Task b', 'Task c', 'Task d'])
   await act(page, 'Task d', 'Move up')
   await expect(titles(page, 'To do')).toHaveText(['Task a', 'Task b', 'Task d', 'Task c'])
-  await expect.poll(() => read('d.md')).toBe('---\norder: 3000\n---\n# Task d\n')
-  expect(read('a.md')).toBe('---\norder: 1000\n---\n# Task a\n')
-  expect(read('c.md')).toBe('# Task c\n')
+  await expect.poll(() => read('d/d.md')).toBe('---\norder: 3000\n---\n# Task d\n')
+  expect(read('a/a.md')).toBe('---\norder: 1000\n---\n# Task a\n')
+  expect(read('c/c.md')).toBe('# Task c\n')
 })
 
 test('a description saves itself, and keeps what an agent changes around it', async ({ page }) => {
-  write('a.md', task('Alpha', 1000, 'todo', 'Old text'))
-  write('b.md', task('Beta', 2000))
+  write('a/a.md', task('Alpha', 1000, 'todo', 'Old text'))
+  write('b/b.md', task('Beta', 2000))
   await row(page, 'Alpha').click()
   await expect(description(page)).toContainText('Old text')
   await description(page).click()
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('Mine')
   // Before the save: the draft moves onto the new status.
-  write('a.md', task('Alpha', 1000, 'doing', 'Old text'))
-  await expect.poll(() => read('a.md')).toBe(task('Alpha', 1000, 'doing', 'Mine'))
+  write('a/a.md', task('Alpha', 1000, 'doing', 'Old text'))
+  await expect.poll(() => read('a/a.md')).toBe(task('Alpha', 1000, 'doing', 'Mine'))
   await expect(open(page).getByRole('button', { name: /^Status of/ })).toHaveText('Doing')
 
   // Closed or changed for another task before the save.
@@ -122,39 +123,39 @@ test('a description saves itself, and keeps what an agent changes around it', as
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('Closed at once')
   await row(page, 'Beta').click()
-  await expect.poll(() => read('a.md')).toContain('Closed at once')
+  await expect.poll(() => read('a/a.md')).toContain('Closed at once')
   await expect(description(page)).toHaveText('')
   await description(page).click()
   await page.keyboard.type('First words')
   await page.getByRole('button', { name: 'Close task' }).click()
   await expect(open(page)).toBeHidden()
   await expect(row(page, 'Beta')).toBeFocused()
-  await expect.poll(() => read('b.md')).toBe(task('Beta', 2000, 'todo', 'First words'))
+  await expect.poll(() => read('b/b.md')).toBe(task('Beta', 2000, 'todo', 'First words'))
 })
 
 test('two texts for one description are shown, and none is lost', async ({ page }) => {
-  write('a.md', task('Alpha', 1000, 'todo', 'Old text'))
+  write('a/a.md', task('Alpha', 1000, 'todo', 'Old text'))
   await row(page, 'Alpha').click()
   await expect(description(page)).toContainText('Old text')
   await description(page).click()
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('Mine')
-  write('a.md', task('Alpha', 1000, 'doing', 'Theirs'))
+  write('a/a.md', task('Alpha', 1000, 'doing', 'Theirs'))
   await expect(open(page).getByRole('button', { name: /mine/i })).toBeVisible()
   await expect(description(page)).toHaveText('Mine')
   await shots(page, 'tasks-conflict')
   await page.waitForTimeout(1300)
-  expect(read('a.md')).toContain('Theirs')
+  expect(read('a/a.md')).toContain('Theirs')
   // It waits, also when the task was closed.
   await page.getByRole('button', { name: 'Close task' }).click()
   await row(page, 'Alpha').click()
   await expect(description(page)).toHaveText('Mine')
   await open(page).getByRole('button', { name: /mine/i }).click()
-  await expect.poll(() => read('a.md')).toBe(task('Alpha', 1000, 'doing', 'Mine'))
+  await expect.poll(() => read('a/a.md')).toBe(task('Alpha', 1000, 'doing', 'Mine'))
 })
 
 test('a title is changed in the page', async ({ page }) => {
-  write('a.md', task('Alpha', 1000, 'todo', 'Text'))
+  write('a/a.md', task('Alpha', 1000, 'todo', 'Text'))
   await row(page, 'Alpha').click()
   const title = open(page).getByRole('textbox', { name: 'Title' })
   await title.fill('Not this')
@@ -163,25 +164,25 @@ test('a title is changed in the page', async ({ page }) => {
   await title.fill('Better  name')
   await title.press('Enter')
   await expect(row(page, 'Better name')).toBeVisible()
-  await expect.poll(() => read('a.md')).toBe(task('Better name', 1000, 'todo', 'Text'))
+  await expect.poll(() => read('a/a.md')).toBe(task('Better name', 1000, 'todo', 'Text'))
 })
 
 test('comments of the owner and of agents, and one that is still being written', async ({ page }) => {
-  write('a.md', task('Alpha', 1000))
-  write('b.md', task('Beta', 2000))
+  write('a/a.md', task('Alpha', 1000))
+  write('b/b.md', task('Beta', 2000))
   await row(page, 'Alpha').click()
   await comment(page).fill('A **first** word')
   await comment(page).press('ControlOrMeta+Enter')
   const comments = open(page).getByRole('region', { name: 'Comments' })
   await expect(comments.getByRole('article')).toHaveText([/^You.*A first word$/])
   await expect(comment(page)).toHaveValue('')
-  await expect.poll(() => JSON.parse(read('a.comments.jsonl'))).toMatchObject({ by: 'owner', text: 'A **first** word' })
+  await expect.poll(() => JSON.parse(read('a/comments.jsonl'))).toMatchObject({ by: 'owner', text: 'A **first** word' })
 
   await comment(page).fill('Half a th')
-  write('a.comments.jsonl', read('a.comments.jsonl') + '{"by":"polvo","at":"2026-01-02T03:04:05Z","text":"Done"}\nnot a comment\n')
+  write('a/comments.jsonl', read('a/comments.jsonl') + '{"by":"polvo","at":"2026-01-02T03:04:05Z","text":"Done"}\nnot a comment\n')
   await expect(comments.getByRole('article')).toHaveCount(2)
   await expect(comments).toContainText('not a comment')
-  write('a.md', task('Alpha', 1000, 'doing'))
+  write('a/a.md', task('Alpha', 1000, 'doing'))
   await expect(titles(page, 'Doing')).toHaveText(['Alpha'])
   await expect(comment(page)).toHaveValue('Half a th')
   await row(page, 'Beta').click()
@@ -193,30 +194,67 @@ test('comments of the owner and of agents, and one that is still being written',
 })
 
 test('a file with an unknown status is marked, and a task is deleted with its comments', async ({ page }) => {
-  write('a.md', task('Alpha', 1000, 'blocked'))
-  write('b.md', task('Beta', 2000))
-  write('b.comments.jsonl', '{"by":"polvo","text":"Hi"}\n')
+  write('a/a.md', task('Alpha', 1000, 'blocked'))
+  write('b/b.md', task('Beta', 2000))
+  write('b/comments.jsonl', '{"by":"polvo","text":"Hi"}\n')
   await row(page, 'Beta').click()
   await open(page).getByRole('button', { name: 'Actions for this task' }).click()
   await page.getByRole('button', { name: 'Delete task' }).click()
+  await expect(page.getByRole('dialog')).toContainText('“Beta” and its comments are deleted.')
   await page.getByRole('dialog').getByRole('button', { name: 'Delete task' }).click()
   await expect(open(page)).toBeHidden()
   await expect(titles(page, 'To do')).toHaveText(['Alpha'])
-  expect(readdirSync(folder)).toEqual(['a.md'])
+  expect(readdirSync(folder)).toEqual(['a'])
 
   await row(page, 'Alpha').click()
   await expect(description(page)).toBeVisible()
-  rmSync(file('a.md'))
+  rmSync(file('a/a.md'))
   await expect(open(page).getByText('This task was deleted')).toBeVisible()
   await open(page).getByRole('button', { name: 'Close', exact: true }).click()
-  write('a.md', task('Alpha', 1000, 'blocked'))
+  write('a/a.md', task('Alpha', 1000, 'blocked'))
   await page.getByRole('button', { name: 'Check this file' }).click()
   await expect(page.getByRole('button', { name: 'Workspace', exact: true }).first()).toHaveAttribute('aria-current', 'page')
   await expect(page.getByText('blocked')).toBeVisible()
 })
 
+test('a new task leaves a folder that is there alone', async ({ page }) => {
+  write('plan/comments.jsonl', '{"by":"polvo","text":"Old"}\n')
+  mkdirSync(file('news'))
+  await page.getByRole('button', { name: 'Add your first task' }).click()
+  for (const title of ['Plan', 'News', 'Target']) {
+    await page.keyboard.type(title)
+    await page.keyboard.press('Enter')
+  }
+  for (const id of ['plan-2', 'news-2', 'target-2']) await expect.poll(() => existsSync(file(`${id}/${id}.md`))).toBe(true)
+  expect(readdirSync(file('plan'))).toEqual(['comments.jsonl'])
+  await expect(titles(page, 'To do')).toHaveText(['Plan', 'News', 'Target'])
+})
+
+test('files of an agent are linked from the folder of the task, and deleted with it', async ({ page }) => {
+  write('a/a.md', task('Alpha', 1000, 'todo', '[The notes](files/notes.md) and [the other task](../b/b.md)'))
+  write('b/b.md', task('Beta', 2000))
+  write('a/files/notes.md', '# Notes of the agent\n')
+  write('a/research.md', '# Research\n')
+  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Beta'])
+  for (const [link, text] of [['The notes', 'Notes of the agent'], ['the other task', 'Beta']]) {
+    await row(page, 'Alpha').click()
+    await description(page).getByText(link).click()
+    await expect(page.getByRole('button', { name: 'Workspace', exact: true }).first()).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('heading', { name: text })).toBeVisible()
+    await openTasks(page)
+  }
+  await row(page, 'Alpha').click()
+  await open(page).getByRole('button', { name: 'Actions for this task' }).click()
+  await page.getByRole('button', { name: 'Delete task' }).click()
+  await expect(page.getByRole('dialog')).toContainText('its comments and 2 other files in its folder are deleted')
+  await shots(page, 'tasks-delete')
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete task' }).click()
+  await expect(open(page)).toBeHidden()
+  expect(readdirSync(folder)).toEqual(['b'])
+})
+
 test('old done tasks wait behind a button', async ({ page }) => {
-  for (let i = 0; i < 12; i++) write(`d${i}.md`, task(`Old ${i}`, null, 'done'))
+  for (let i = 0; i < 12; i++) write(`d${i}/d${i}.md`, task(`Old ${i}`, null, 'done'))
   await expect(titles(page, 'Done')).toHaveCount(10)
   await page.getByRole('button', { name: 'Show all (12)' }).click()
   await expect(titles(page, 'Done')).toHaveCount(12)
@@ -226,7 +264,7 @@ test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: 'no-preference' } })
 
   test('a task covers the list, and a swipe or the arrow goes back', async ({ page }) => {
-    write('a.md', task('Alpha', 1000, 'todo', 'Text'))
+    write('a/a.md', task('Alpha', 1000, 'todo', 'Text'))
     const cdp = await page.context().newCDPSession(page)
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 500 }] })

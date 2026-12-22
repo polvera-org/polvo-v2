@@ -13,7 +13,7 @@ import { RailButton } from '../workspace/sidebarShared'
 import { CommentForm, TaskComments } from './TaskComments'
 import { TaskDescription } from './TaskDescription'
 import { statusNames, TaskStatusMenu } from './TaskStatusMenu'
-import { commentsPath, taskPath } from './useTasks'
+import { commentsPath, taskFolder, taskPath } from './useTasks'
 
 /** An open task: its title, its description and what was said about it. */
 export function TaskView({
@@ -55,6 +55,7 @@ export function TaskView({
 }) {
   const doc = docs.find(({ path }) => path === taskPath(id))
   const comments = docs.find(({ path }) => path === commentsPath(id))
+  const others = docs.filter((file) => file.path.startsWith(taskFolder(id)) && file !== doc && file !== comments)
   const unread = [doc, comments].flatMap((file) => (file?.loaded === false ? [file.path] : [])).join('\n')
   useEffect(() => {
     for (const path of unread.split('\n').filter(Boolean)) void loadFile(path)
@@ -172,7 +173,7 @@ export function TaskView({
         </div>
       )}
       {deleting && (
-        <DeleteTask title={title} close={() => setDeleting(false)} remove={remove} />
+        <DeleteTask title={title} others={others.length} close={() => setDeleting(false)} remove={remove} />
       )}
     </Sidebar>
   )
@@ -213,10 +214,13 @@ function TaskTitle({ title, rename }: { title: string; rename?: (title: string) 
 
 function DeleteTask({
   title,
+  others,
   close,
   remove,
 }: {
   title: string
+  /** How many files its folder holds besides the task and its comments. */
+  others: number
   close: () => void
   remove: () => Promise<void>
 }): ReactNode {
@@ -225,7 +229,11 @@ function DeleteTask({
   return (
     <Sheet title="Delete this task?" close={close}>
       <div className="stack">
-        <p>“{title}” and its comments are deleted.</p>
+        <p>
+          {others
+            ? `“${title}”, its comments and ${others === 1 ? 'another file' : `${others} other files`} in its folder are deleted.`
+            : `“${title}” and its comments are deleted.`}
+        </p>
         {error && (
           <p className="pv-error" role="alert">
             {error}

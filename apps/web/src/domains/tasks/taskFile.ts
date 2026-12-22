@@ -58,7 +58,7 @@ export function setBody(text: string, body: string): string {
 
 export const newTask = (title: string, order: number) => `---\nstatus: todo\norder: ${order}\n---\n# ${title}\n`
 
-/** A name for the file of a new task that is not in `taken`. */
+/** A name for the folder of a new task that is not in `taken`. */
 export function taskId(title: string, taken: Set<string>): string {
   const words = title
     .normalize('NFD')

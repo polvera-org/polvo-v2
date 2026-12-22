@@ -2,7 +2,7 @@ import { requestJson } from './client'
 
 export type TaskStatus = 'todo' | 'doing' | 'done'
 
-/** A task of the space, read from `tasks/<id>.md`. */
+/** A task of the space, read from `tasks/<id>/<id>.md`. */
 export interface TaskSummary {
   id: string
   title: string

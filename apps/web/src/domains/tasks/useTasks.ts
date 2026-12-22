@@ -6,9 +6,12 @@ import { newTask, setField, setTitle, taskId } from './taskFile'
 import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 
 const changes = ['files.changed']
+/** Folders with these names are left out of the files of a space. */
+const hiddenNames = ['dist', 'target']
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
-export const taskPath = (id: string) => `tasks/${id}.md`
-export const commentsPath = (id: string) => `tasks/${id}.comments.jsonl`
+export const taskFolder = (id: string) => `tasks/${id}/`
+export const taskPath = (id: string) => `${taskFolder(id)}${id}.md`
+export const commentsPath = (id: string) => `${taskFolder(id)}comments.jsonl`
 
 /** The tasks of a space, and the ways to change them. A change shows at once, and is then saved. */
 export function useTasks(
@@ -75,11 +78,12 @@ export function useTasks(
     error,
     dismissError: () => setError(null),
     add(title: string): string {
-      const taken = new Set(
-        [...docs.map(({ path }) => path.split('/')), ...shown.current.map(({ id }) => ['tasks', id])]
-          .filter(([root, name]) => root === 'tasks' && name)
-          .map(([, name]) => name.split('.')[0].toLowerCase()),
-      )
+      const taken = new Set(hiddenNames)
+      for (const { id } of shown.current) taken.add(id.toLowerCase())
+      for (const { path } of docs) {
+        const [root, name] = path.split('/')
+        if (root === 'tasks') taken.add(name.toLowerCase())
+      }
       let id = taskId(title, taken)
       const order = lastOrder(shown.current, 'todo')
       const task: TaskSummary = { id, title, status: 'todo', order, updated_at: new Date().toISOString(), comments: 0 }
