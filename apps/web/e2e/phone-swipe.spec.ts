@@ -259,6 +259,15 @@ test('a selection and the text that is being written keep the finger', async ({ 
   await expectShut(page)
 })
 
+test('a swipe on the open menu of a tab moves no drawer', async ({ page }) => {
+  await page.getByRole('button', { name: 'Tab actions and groups' }).tap()
+  const menu = page.getByRole('menu')
+  const { x, y } = (await menu.boundingBox())!
+  await swipe(page, [x + 10, y + 20], [x + 210, y + 20])
+  await expectShut(page)
+  await expect(menu).toBeVisible()
+})
+
 test('the other pages have the menu, and no Files', async ({ page }) => {
   for (const name of ['Wiki', 'Overview', 'Settings']) {
     await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name }).tap()
