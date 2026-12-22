@@ -330,3 +330,41 @@ dialog::backdrop {
     display: none;
   }
 }
+
+.segments {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.segments button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.segments button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent);
+}
+.segments button:hover {
+  color: var(--text);
+}
+.segments small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .segments button {
+    min-height: 36px;
+    font-size: 0.8125rem;
+  }
+}

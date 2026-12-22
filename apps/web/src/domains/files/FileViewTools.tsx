@@ -1,5 +1,6 @@
-import { CodeIcon, EyeIcon, MarkdownLogoIcon, PencilSimpleIcon, TextAaIcon, type Icon } from '@phosphor-icons/react'
+import { CodeIcon, EyeIcon, MarkdownLogoIcon, PencilSimpleIcon, TextAaIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
+import { Segments } from '../../ui/Segments'
 
 export function FileViewTools({
   canPreview,
@@ -40,10 +41,15 @@ export function FileViewTools({
       {!editing ? (
         <>
           {canPreview && (
-            <div className="pv-content-mode" role="group" aria-label="File view">
-              <Mode name="Preview" Icon={EyeIcon} on={mode === 'preview'} choose={() => setMode('preview')} />
-              <Mode name="Raw" Icon={CodeIcon} on={mode === 'raw'} choose={() => setMode('raw')} />
-            </div>
+            <Segments
+              label="File view"
+              options={[
+                { value: 'preview', name: 'Preview', icon: <EyeIcon size={14} /> },
+                { value: 'raw', name: 'Raw', icon: <CodeIcon size={14} /> },
+              ]}
+              value={mode}
+              choose={setMode}
+            />
           )}
           {canEdit && (
             <Button className="pv-content-edit" title="Edit" aria-label="Edit" onClick={startEditing}>
@@ -55,10 +61,15 @@ export function FileViewTools({
       ) : (
         <>
           {canVisual && (
-            <div className="pv-content-mode" role="group" aria-label="Editor">
-              <Mode name="Visual" Icon={TextAaIcon} on={visual} choose={() => setAsMarkdown(false)} />
-              <Mode name="Markdown" Icon={MarkdownLogoIcon} on={!visual} choose={() => setAsMarkdown(true)} />
-            </div>
+            <Segments
+              label="Editor"
+              options={[
+                { value: 'visual', name: 'Visual', icon: <TextAaIcon size={14} /> },
+                { value: 'markdown', name: 'Markdown', icon: <MarkdownLogoIcon size={14} /> },
+              ]}
+              value={visual ? 'visual' : 'markdown'}
+              choose={(editor) => setAsMarkdown(editor === 'markdown')}
+            />
           )}
           <Button className="pv-content-cancel" onClick={cancelEdit}>
             Cancel
@@ -69,14 +80,5 @@ export function FileViewTools({
         </>
       )}
     </>
-  )
-}
-
-function Mode({ name, Icon, on, choose }: { name: string; Icon: Icon; on: boolean; choose: () => void }) {
-  return (
-    <Button title={name} aria-label={name} aria-pressed={on} onClick={choose}>
-      <Icon size={14} />
-      <span>{name}</span>
-    </Button>
   )
 }
