@@ -6,6 +6,8 @@ import { menuOpen } from '../../ui/menuOpen'
 import { asSaved, asShown } from '../lineEndings'
 import { copiedText, paste, withoutProperties } from './clipboard'
 import { Float } from './Float'
+import { FormatToolbar } from './FormatToolbar'
+import { LinkField, type LinkedRange } from './LinkField'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
 import { readNoteLink } from './noteLink'
@@ -67,6 +69,9 @@ export function VisualEditor({ text, change, autoFocus, onEditor, ...props }: Pr
   )
 }
 
+/** Of the buttons above the keyboard of a phone. */
+const rowHeight = 44
+
 function OpenedEditor({
   label,
   text,
@@ -87,6 +92,10 @@ function OpenedEditor({
   const wasWriting = useRef(false)
   /** Whether Shift was held with the last key, which makes a paste plain. */
   const plain = useRef(false)
+  /** The link that is being changed. */
+  const [linking, setLinking] = useState<LinkedRange | null>(null)
+  const keys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  const touch = matchMedia('(pointer: coarse)').matches
   /** Where files were pasted or dropped, which cannot be added. */
   const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
   const editor = useEditor({
@@ -99,9 +108,9 @@ function OpenedEditor({
         'aria-label': label,
         class: `md-doc ${className}`,
       },
-      // The caret stays clear of the lower edge, where the keyboard of a phone is.
-      scrollThreshold: { top: 0, right: 0, bottom: 48, left: 0 },
-      scrollMargin: { top: 5, right: 5, bottom: 48, left: 5 },
+      // The caret stays clear of the lower edge, where a phone has its keyboard and the row of buttons.
+      scrollThreshold: { top: 0, right: 0, bottom: touch ? 48 + rowHeight : 48, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: touch ? 48 + rowHeight : 48, left: 5 },
       handleDOMEvents: {
         // After Escape, Tab leaves a table, a list or a block of code, where it does something else.
         keydown: (_, { key, shiftKey }) => {
@@ -135,6 +144,12 @@ function OpenedEditor({
           return true
         },
       },
+      handleKeyDown: (_, event) => {
+        if (!keys.current?.(event)) return false
+        event.stopPropagation()
+        escaped.current = false
+        return true
+      },
       transformPasted: withoutProperties,
       clipboardTextSerializer: copiedText,
       handlePaste: (view, event, slice) =>
@@ -144,13 +159,13 @@ function OpenedEditor({
           refuse: () => setRefusedAt(posToDOMRect(view, view.state.selection.head, view.state.selection.head)),
         }),
       decorations: ({ doc }) => {
-        if (!missingNote) return null
-        const missing: Decoration[] = []
+        const drawn: Decoration[] = []
+        if (linking) drawn.push(Decoration.inline(linking.from, linking.to, { class: 'md-link-range' }))
         doc.descendants((node, pos) => {
-          if (node.type.name === 'noteLink' && missingNote(readNoteLink(node.attrs.inner).name))
-            missing.push(Decoration.node(pos, pos + node.nodeSize, { class: 'note-link-missing' }))
+          if (node.type.name === 'noteLink' && missingNote?.(readNoteLink(node.attrs.inner).name))
+            drawn.push(Decoration.node(pos, pos + node.nodeSize, { class: 'note-link-missing' }))
         })
-        return DecorationSet.create(doc, missing)
+        return DecorationSet.create(doc, drawn)
       },
     },
     onUpdate: ({ editor }) => {
@@ -169,7 +184,7 @@ function OpenedEditor({
     // The keyboard of a phone opens over the text. A caret that it covers comes back in sight.
     const keepCaret = () => {
       const before = height
-      height = view!.height
+      height = view!.height - (touch ? rowHeight : 0)
       if (!editor.isFocused || view!.scale !== 1) return
       const { bottom } = editor.view.coordsAtPos(editor.state.selection.head)
       if (bottom > height && bottom <= before) editor.commands.scrollIntoView()
@@ -189,6 +204,20 @@ function OpenedEditor({
   return (
     <>
       <EditorContent editor={editor} className="md-editor" />
+      {linking ? (
+        <LinkField
+          editor={editor}
+          range={linking}
+          close={() => setLinking(null)}
+          openLink={openLink}
+          isFile={isFile}
+          // Above the text the phone has its own menu.
+          prefer={touch ? 'below' : 'above'}
+        />
+      ) : (
+        // The note about files takes its place beside the text.
+        (touch || !refusedAt) && <FormatToolbar editor={editor} touch={touch} keys={keys} link={setLinking} />
+      )}
       {refusedAt && (
         <Float at={() => refusedAt} text={editor.view.dom} role="status">
           Files cannot be added here yet.

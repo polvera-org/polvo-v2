@@ -13,6 +13,7 @@ export type MenuItem = {
 export function Menu({ label, items, align = 'right', ...button }: ComponentProps<typeof Button> & { label: string; items: MenuItem[]; align?: 'left' | 'right' }) {
   const id = useId()
   const menu = useRef<HTMLDivElement>(null)
+  const byKey = useRef(false)
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -23,6 +24,7 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
         data-open={open || undefined}
         popoverTarget={id}
         onClick={(event) => {
+          byKey.current = !event.detail
           const { top, left, right, bottom } = event.currentTarget.getBoundingClientRect()
           // The part of the page that the keyboard of a phone leaves in sight.
           const { offsetTop = 0, height = innerHeight } = window.visualViewport ?? {}
@@ -44,7 +46,19 @@ export function Menu({ label, items, align = 'right', ...button }: ComponentProp
         aria-label={label}
         // What was selected stays selected, and the keyboard of a phone stays open.
         onMouseDown={(event) => event.preventDefault()}
-        onToggle={(event) => setOpen(event.newState === 'open')}
+        onToggle={(event) => {
+          setOpen(event.newState === 'open')
+          if (event.newState !== 'open' || !byKey.current) return
+          event.currentTarget.querySelector<HTMLElement>('button:enabled')?.focus()
+        }}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+          if (!step) return
+          event.preventDefault()
+          const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button:enabled')]
+          const at = items.indexOf(document.activeElement as HTMLElement)
+          items.at((at + step) % items.length)?.focus()
+        }}
       >
         {items.map(({ name, icon, run, disabled, pressed }) => (
           <Button
