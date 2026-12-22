@@ -9,6 +9,7 @@
   "data": {
     "tool_call_id": "tool_01",
     "is_error": false,
-    "output": "Workspace ready (scripted)"
+    "output": "The picture is attached (scripted)",
+    "images": [{ "name": "0f8e2c4d6b7a91533e5d7c9b1a2f4e60.png", "width": 1440, "height": 900 }]
   }
 }

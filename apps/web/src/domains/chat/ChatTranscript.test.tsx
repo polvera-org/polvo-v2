@@ -115,6 +115,39 @@ it('shows the attached pictures of the owner, and the other files by name', () =
   expect(html).toContain('<span>notes.pdf</span>')
 })
 
+it('shows the pictures that tools returned under their line, also when it is folded', () => {
+  const read = (n: number, images = [{ name: `hash${n}.png`, width: 1440, height: 900 }]): ToolRecord => ({
+    ...tool('r', `read-${n}`, `${n}`),
+    name: 'file_read',
+    input: { path: `/tmp/shot-${n}.png` },
+    images,
+  })
+  const htmlOf = (tools: ToolRecord[]) =>
+    renderToStaticMarkup(
+      <ChatTranscript
+        agent={{ id: 'ada', name: 'Ada' } as Agent}
+        state={{
+          ...createInitialThreadState('s 1', 't1'),
+          messages: [message('r', 'question', 'user', '0')],
+          runs: [run('r', 'succeeded')],
+          tools,
+        }}
+        activeRun={undefined}
+        activeRunId={null}
+        team={team}
+      />,
+    )
+  const folded = htmlOf([read(1), read(2), read(3, []), read(4)])
+  expect(folded).toContain('aria-expanded="false"')
+  expect(folded).toContain('Read 4 files')
+  const shown = [...folded.matchAll(/<img src="([^"]+)" alt="([^"]+)" width="1440" height="900"/g)]
+  expect(shown.map(([, src, alt]) => [src, alt])).toEqual(
+    [1, 2, 4].map((n) => [`/api/v1/spaces/s%201/threads/t1/tool-images/hash${n}.png`, `shot-${n}.png`]),
+  )
+  expect(htmlOf([read(1)]).split('<img').length - 1).toBe(1)
+  expect(htmlOf([read(3, [])])).not.toContain('pv-tool-images')
+})
+
 const step = (node_id: string, agent_id: string, state: string, child_thread_id?: string) =>
   ({ node_id, agent_id, title: `Task ${node_id}`, state, child_thread_id, depends_on: [] }) as unknown as PlanNodeSnapshot
 const delegated = (nodes: PlanNodeSnapshot[]) =>

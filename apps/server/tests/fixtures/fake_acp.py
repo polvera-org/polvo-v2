@@ -52,6 +52,12 @@ def use_tools():
     update("tool_call", toolCallId="t2", kind="edit", title="Edit notes", status="pending")
     failure = [{"type": "content", "content": {"type": "text", "text": "File not found"}}]
     update("tool_call_update", toolCallId="t2", status="failed", content=failure)
+    update("tool_call", toolCallId="t3", kind="read", rawInput={"file_path": "/tmp/a.png"}, status="pending")
+    picture = [
+        {"type": "content", "content": {"type": "text", "text": "Looked at it"}},
+        {"type": "content", "content": {"type": "image", "mimeType": "image/png", "data": "aW1hZ2U="}},
+    ]
+    update("tool_call_update", toolCallId="t3", status="completed", content=picture)
     say("Done.", "m2")
     say("One more thing.", "m3")
 

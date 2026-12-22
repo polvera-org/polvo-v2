@@ -74,7 +74,11 @@ async fn run(
                 tool_call_id,
                 is_error,
                 output,
-            } => format!("{tool_call_id} error={is_error}: {output}"),
+                images,
+            } => format!(
+                "{tool_call_id} error={is_error}: {output}{}",
+                images.concat()
+            ),
             RuntimeEvent::UsageRecorded(usage) => format!(
                 "{} {} {} {} in={} out={} read={} write={}",
                 usage.dedupe_key,
@@ -124,6 +128,8 @@ async fn a_turn_reports_text_tools_and_usage_and_is_never_stuck_on_a_question() 
             "t1 error=false: README.md",
             r#"t2 edit: {"description":"Edit notes"}"#,
             "t2 error=true: File not found",
+            r#"t3 read: {"file_path":"/tmp/a.png"}"#,
+            "t3 error=false: Looked at itaW1hZ2U=",
             "message",
             "+ Done.",
             "= Done.",

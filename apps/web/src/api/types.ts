@@ -123,6 +123,13 @@ export interface RunRecord {
   finished_at?: string
 }
 
+/** A picture that a tool call returned. `name` is the file the server keeps for the chat. */
+export interface ToolImage {
+  name: string
+  width: number
+  height: number
+}
+
 export interface ToolRecord {
   tool_call_id: string
   run_id: string
@@ -132,6 +139,7 @@ export interface ToolRecord {
   /** What came back, as text to read. */
   output?: string
   is_error?: boolean
+  images?: ToolImage[]
   started_at: string
   /** Absent while it runs, and for a call that never ended because its run stopped. */
   finished_at?: string
@@ -240,6 +248,7 @@ export interface ToolFinishedData {
   tool_call_id: string
   is_error: boolean
   output: string
+  images?: ToolImage[]
 }
 
 export interface RunUsageData {

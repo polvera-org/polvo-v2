@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 
 /**
  * A modal dialog, open while `open` is true. Escape and a click on the backdrop call `close`.
@@ -8,7 +8,8 @@ export function Dialog({ open = true, close, ...props }: ComponentProps<'dialog'
   const ref = useRef<HTMLDialogElement>(null)
   // Whether the last press started and ended on the backdrop. A drag's click lands on the dialog too.
   const press = useRef({ down: false, up: false })
-  useEffect(() => {
+  // It closes before React removes it, so the focus goes back to where it was.
+  useLayoutEffect(() => {
     const dialog = ref.current!
     if (!open) return
     dialog.showModal()

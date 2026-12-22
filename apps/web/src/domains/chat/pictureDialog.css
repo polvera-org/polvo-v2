@@ -1,0 +1,99 @@
+/* A picture of the chat, large. */
+dialog.pv-picture {
+  width: fit-content;
+  min-width: min(240px, 92vw);
+  max-width: 92vw;
+  max-height: 90vh;
+  overflow: hidden;
+  white-space: normal;
+}
+/* It only fades in: while a dialog moves, the fixed buttons would move with it. */
+dialog.pv-picture[open] {
+  animation: fade-in 0.2s;
+}
+.pv-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(90vh - 2.5rem);
+  margin: 0 auto;
+  object-fit: contain;
+}
+.pv-picture-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The name never makes the dialog wider than its picture. */
+  width: 0;
+  min-width: 100%;
+  height: 2.5rem;
+  padding: 0 16px;
+  font-size: 0.8125rem;
+}
+.pv-picture-name span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-picture-name small {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.pv-picture-close,
+.pv-picture-step {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text);
+}
+.pv-picture-close:hover,
+.pv-picture-step:hover {
+  background: var(--surface);
+}
+.pv-picture-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--polvo-radius-sm);
+}
+/* At the sides of the window, so they stay under the pointer when the next picture has another size. */
+.pv-picture-step {
+  position: fixed;
+  top: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--polvo-radius-full);
+}
+.pv-picture-step[data-step='previous'] {
+  left: 8px;
+}
+.pv-picture-step[data-step='next'] {
+  right: 8px;
+}
+@media (max-width: 760px) {
+  .pv-picture-close {
+    width: 40px;
+    height: 40px;
+  }
+  /* The buttons go below the picture, near the thumb. A tall picture leaves room for them. */
+  .pv-picture img {
+    max-height: calc(100dvh - 2.5rem - 176px);
+  }
+  .pv-picture-step {
+    top: auto;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+  }
+  .pv-picture-step[data-step='previous'] {
+    left: calc(50% - 64px);
+  }
+  .pv-picture-step[data-step='next'] {
+    right: calc(50% - 64px);
+  }
+}

@@ -48,7 +48,7 @@ function field(tool: ToolRecord, ...keys: string[]): string {
 
 export const pathOf = (tool: ToolRecord) => field(tool, 'path', 'file_path', 'notebook_path')
 export const commandOf = (tool: ToolRecord) => field(tool, 'command')
-const fileName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path
+export const fileName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 

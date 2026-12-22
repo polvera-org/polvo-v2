@@ -3,7 +3,7 @@
 mod support;
 
 use axum::http::StatusCode;
-use polvo::chat_folders::{attachments, create_tmp};
+use polvo::chat_folders::{attachments, create_tmp, tool_images};
 use polvo::types::{RunId, RunOutcome};
 use support::Fixture;
 
@@ -44,6 +44,9 @@ async fn a_chat_is_deleted_with_what_belongs_to_it_but_never_the_main_chat() {
     let files = attachments(data_dir, thread);
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("notes.txt"), "notes").unwrap();
+    let images = tool_images(data_dir, thread);
+    std::fs::create_dir_all(&images).unwrap();
+    std::fs::write(images.join("a.png"), "png").unwrap();
     let tmp = create_tmp(data_dir, thread).unwrap();
 
     let (status, _) = fx.http("DELETE", &uri, None).await;
@@ -53,7 +56,7 @@ async fn a_chat_is_deleted_with_what_belongs_to_it_but_never_the_main_chat() {
             .get_thread_snapshot(&fx.space_id, thread)
             .is_err()
     );
-    assert!(!files.exists() && !tmp.exists());
+    assert!(!files.exists() && !images.exists() && !tmp.exists());
     let db = rusqlite::Connection::open(data_dir.join("polvo.sqlite3")).unwrap();
     let left: i64 = db
         .query_row(

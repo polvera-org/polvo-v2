@@ -64,6 +64,8 @@ pub enum RuntimeEvent {
         tool_call_id: String,
         is_error: bool,
         output: String,
+        /// The pictures that the agent got back, in base64. Nothing has checked them yet.
+        images: Vec<String>,
     },
     RunUsage {
         input_tokens: u64,
@@ -138,6 +140,7 @@ impl ScriptedRuntime {
                     tool_call_id,
                     is_error: false,
                     output: "Cancelled during scripted tool call".to_string(),
+                    images: Vec::new(),
                 })
                 .await;
         }
@@ -162,14 +165,15 @@ impl Runtime for ScriptedRuntime {
         let run_id = req.run_id.clone();
         let _ = sink.send(RuntimeEvent::RunStarted).await;
         let assistant_msg_id = format!("msg_{}", Uuid::new_v4().simple());
-        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
 
         if self.sleep_or_cancel(&run_id).await {
             self.finish_cancelled(&run_id, &sink, None, None).await;
             return;
         }
-        if !self.emit_scripted_tool(&run_id, &sink, tool_call_id).await {
-            return;
+        for call in scripted_calls(&req.text) {
+            if !self.emit_scripted_tool(&run_id, &sink, call).await {
+                return;
+            }
         }
         if !self
             .emit_scripted_reply(&run_id, &sink, &assistant_msg_id, &req.text)
@@ -205,13 +209,14 @@ impl ScriptedRuntime {
         &self,
         run_id: &RunId,
         sink: &mpsc::Sender<RuntimeEvent>,
-        tool_call_id: String,
+        call: ScriptedCall,
     ) -> bool {
+        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
         let _ = sink
             .send(RuntimeEvent::ToolStarted {
                 tool_call_id: tool_call_id.clone(),
-                name: "inspect_workspace".to_string(),
-                input: json!({ "description": "Scanning workspace metadata (scripted)" }),
+                name: call.name.to_string(),
+                input: call.input,
             })
             .await;
         if self.sleep_or_cancel(run_id).await {
@@ -223,7 +228,8 @@ impl ScriptedRuntime {
             .send(RuntimeEvent::ToolFinished {
                 tool_call_id,
                 is_error: false,
-                output: "Workspace ready (scripted)".to_string(),
+                output: call.output.to_string(),
+                images: call.images,
             })
             .await;
         true
@@ -270,6 +276,38 @@ impl ScriptedRuntime {
             .await;
         true
     }
+}
+
+/// A wide and a tall PNG.
+const SCRIPTED_SCREENSHOTS: [&str; 2] = [
+    "iVBORw0KGgoAAAANSUhEUgAAADAAAAAbAgMAAABHB+ThAAAADFBMVEUvgO3ymUr69esoLDSZfQWYAAAAF0lEQVR42mP4jwQYiOQAwSoYGOXg4wAANNu5RzKWm7QAAAAASUVORK5CYII=",
+    "iVBORw0KGgoAAAANSUhEUgAAABsAAAAwAgMAAACd0ekzAAAADFBMVEUvgO3ymUr69esoLDSZfQWYAAAAG0lEQVR42mP4DwZ/GIilV4HBihFPh4JBCKU0AMFo18tLISyLAAAAAElFTkSuQmCC",
+];
+
+struct ScriptedCall {
+    name: &'static str,
+    input: Value,
+    output: &'static str,
+    images: Vec<String>,
+}
+
+/// One look at the workspace. `screenshots 3` makes the agent look at 3 pictures after it.
+fn scripted_calls(user_text: &str) -> Vec<ScriptedCall> {
+    let count = user_text.trim().strip_prefix("screenshots ");
+    let count: usize = count.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let mut calls = vec![ScriptedCall {
+        name: "inspect_workspace",
+        input: json!({ "description": "Scanning workspace metadata (scripted)" }),
+        output: "Workspace ready (scripted)",
+        images: Vec::new(),
+    }];
+    calls.extend((1..=count).map(|number| ScriptedCall {
+        name: "file_read",
+        input: json!({ "path": format!("/tmp/shot-{number}.png") }),
+        output: "The picture is attached (scripted)",
+        images: vec![SCRIPTED_SCREENSHOTS[(number - 1) % 2].to_string()],
+    }));
+    calls
 }
 
 async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnRequest) {

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,11 +9,12 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
+use crate::chat_folders::keep_tool_image;
 use crate::runtime::plan_tools::{PlanCall, PlanCaller};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::storage::{EnqueueSendResult, Storage};
 use crate::types::{
-    EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId,
+    EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId, ToolImage,
 };
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
@@ -24,6 +26,7 @@ pub struct Turns {
     pub storage: Storage,
     pub runtime: Arc<dyn Runtime>,
     hooks: TurnHooks,
+    data_dir: PathBuf,
 }
 
 /// What `plans` does around a turn. `main` passes it in, because plans sit above turns.
@@ -41,11 +44,17 @@ pub struct FinishedTurn {
 }
 
 impl Turns {
-    pub fn new(storage: Storage, runtime: Arc<dyn Runtime>, hooks: TurnHooks) -> Self {
+    pub fn new(
+        storage: Storage,
+        runtime: Arc<dyn Runtime>,
+        hooks: TurnHooks,
+        data_dir: PathBuf,
+    ) -> Self {
         Self {
             storage,
             runtime,
             hooks,
+            data_dir,
         }
     }
 
@@ -193,12 +202,20 @@ async fn run_turn(
                 tool_call_id,
                 is_error,
                 output,
+                images,
             } => {
-                let data = json!({
+                let images: Vec<ToolImage> = images
+                    .iter()
+                    .filter_map(|image| keep_tool_image(&turns.data_dir, &thread_id, image))
+                    .collect();
+                let mut data = json!({
                     "tool_call_id": tool_call_id,
                     "is_error": is_error,
                     "output": output
                 });
+                if !images.is_empty() {
+                    data["images"] = json!(images);
+                }
                 match storage.record_simple_event(
                     &space_id,
                     &thread_id,
@@ -347,7 +364,7 @@ mod tests {
             change_plan: |_, _| anyhow::bail!("this test has no plans"),
         };
         tokio::spawn(run_turn(
-            Turns::new(storage.clone(), Arc::new(NeverReturns), hooks),
+            Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),
             TurnRequest {
                 space_id: space.id.clone(),
                 thread_id: thread_id.clone(),
