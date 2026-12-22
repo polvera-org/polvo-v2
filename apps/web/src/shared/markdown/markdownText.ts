@@ -1,0 +1,189 @@
+import { getSchema, type JSONContent } from '@tiptap/core'
+import { MarkdownManager } from '@tiptap/markdown'
+import type { Node as EditorNode } from '@tiptap/pm/model'
+import type { List, Nodes, Root, RootContent } from 'mdast'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFromMarkdown } from 'mdast-util-gfm'
+import { gfm } from 'micromark-extension-gfm'
+import { oldLines } from '../lineEndings'
+import { codeText, markdownExtensions, noteLinkSign } from './markdownExtensions'
+
+export const schema = getSchema(markdownExtensions)
+
+const careful = new MarkdownManager({ extensions: markdownExtensions })
+/**
+ * Writes text as it is, where `careful` puts a backslash before every sign that could be formatting.
+ * Only what looks like a tag gets one: text that is a tag is always shown as a source block.
+ */
+const light = new MarkdownManager({ extensions: markdownExtensions })
+Object.assign(light, {
+  encodeTextForMarkdown: (text: string, _: JSONContent, parent?: JSONContent) =>
+    parent?.type === 'codeBlock' ? text : text.replace(/<(?=[a-z/!?])/gi, '\\<'),
+})
+
+/** The same reading of a file as the preview. */
+export const treeOf = (text: string): Root =>
+  fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+
+/** Whether two parts of a file mean the same. How they are written can differ. */
+export const sameTree = (a: Nodes[], b: Nodes[]) => a.length === b.length && plain(a) === plain(b)
+
+const plain = (nodes: Nodes[]) =>
+  JSON.stringify(nodes, (key, value) => {
+    if (key === 'position' || key === 'spread' || value === null) return undefined
+    if (!Array.isArray(value)) return value
+    const parts: Nodes[] = []
+    for (const node of value as Nodes[]) {
+      const last = parts.at(-1)
+      if (node?.type === 'text' && last?.type === 'text') last.value += node.value
+      else parts.push(node?.type === 'text' ? { type: 'text', value: node.value } : node)
+    }
+    return parts
+  })
+
+/** The tree does not know note links, so `\[\[Note\]\]` looks the same to it as `[[Note]]`. */
+const noteLinks = (text: string) => (text.match(/\[\[[^\]\n]+\]\]/g) ?? []).join('\n')
+
+const sameMarkdown = (a: string, tree: Nodes[], b: string) =>
+  noteLinks(a) === noteLinks(b) && sameTree(treeOf(a).children, tree)
+
+/** One block of a file as a node of the editor, or null when the editor would change what it says. */
+export function readBlock(text: string, tree: RootContent): JSONContent | null {
+  try {
+    const nodes = careful.parse(text).content ?? []
+    // Tiptap cuts a to-do list at its empty lines.
+    if (nodes.length !== 1 && !nodes.every((node) => node.type === 'taskList')) return null
+    const [node] = fromTiptap({ ...nodes[0], content: nodes.flatMap((node) => node.content ?? []) })
+    const lists = listsIn(node)
+    listsOf(tree).forEach((list, i) => {
+      const item = text.slice(list.position!.start.offset! - tree.position!.start.offset!)
+      const marker = /^(?:\d+)?([-*+.)])/.exec(item)?.[1]
+      if (!lists[i]) return
+      lists[i].attrs = { ...lists[i].attrs, marker, loose: !!list.spread || list.children.some((child) => child.spread) }
+      if (list.ordered) lists[i].attrs!.start = list.start
+    })
+    schema.nodeFromJSON({ type: 'doc', content: [node] }).check()
+    return sameMarkdown(write(careful, node), [tree], text) ? node : null
+  } catch {
+    return null
+  }
+}
+
+const listsOf = (node: Nodes): List[] => [
+  ...(node.type === 'list' ? [node] : []),
+  ...('children' in node ? node.children.flatMap(listsOf) : []),
+]
+const listsIn = (node: JSONContent): JSONContent[] => [
+  ...(/List$/.test(node.type ?? '') ? [node] : []),
+  ...(node.content ?? []).flatMap(listsIn),
+]
+
+/**
+ * Writes an edited block. Its text means exactly what the editor shows, has no needless backslashes, and keeps
+ * every word that was not edited as it was in `original`.
+ */
+export function writeBlock(node: JSONContent, original?: { node: EditorNode; text: string }): string {
+  const safe = write(careful, node)
+  const tree = treeOf(safe).children
+  const tried = new Set<string>()
+  // The nicest way first. Reading a long block takes time, so each text is read once.
+  for (const writer of [light, careful]) {
+    const text = write(writer, node)
+    const before = original && original.node.type.name !== 'sourceBlock' && write(writer, original.node.toJSON())
+    for (const separators of before ? [[lineBreak, spaces], [lineBreak], []] : [[]]) {
+      const kept = before ? keepStyle(original!.text, before, text, separators) : text
+      if (tried.has(kept)) continue
+      if (sameMarkdown(kept, tree, safe)) return kept
+      tried.add(kept)
+    }
+  }
+  return safe
+}
+
+const lineBreak = /(\n[\s>]*)/
+const spaces = /([ \t]+)/
+
+/** Puts the edit from `before` to `after` in `original`, which says the same as `before` in another style. */
+function keepStyle(original: string, before: string, after: string, separators: RegExp[]): string {
+  if (before === after) return original
+  const [separator, ...finer] = separators
+  if (!separator) return after
+  // The odd parts are what stands between the pieces.
+  const [old, was, now] = [original, before, after].map((text) => text.split(separator))
+  if (old.length !== was.length) return after
+  const pieces = (parts: string[]) => parts.filter((_, i) => i % 2 === 0)
+  const from = oldLines(pieces(now), pieces(was))
+  // A new line gets the indent that such lines have in the file.
+  const indents = new Map<string, string>()
+  if (separator === lineBreak)
+    for (let i = 1; i < was.length; i += 2) if (!indents.has(was[i])) indents.set(was[i], old[i])
+  return now
+    .map((part, i) => {
+      const at = Math.floor(i / 2)
+      const j = from[at] * 2
+      if (i % 2 === 0) return j >= 0 ? keepStyle(old[j], was[j], part, finer) : part
+      const together = from[at + 1] === from[at] + 1
+      return together && was[j + 1] === part ? old[j + 1] : (indents.get(part) ?? part)
+    })
+    .join('')
+}
+
+/** What must reach the file letter by letter stands in the text as a number between these. */
+const verbatim = /\uFDD1(\d+)\uFDD1/g
+
+function write(writer: MarkdownManager, node: JSONContent): string {
+  const kept: string[] = []
+  const text = writer.serialize({ type: 'doc', content: [toTiptap(node, kept)] })
+  return text.replace(verbatim, (_, i) => kept[Number(i)]).replace(/^\n+|\s+$/g, '')
+}
+
+/** Soft breaks and note links become text, so tiptap writes the marks around them in one piece. */
+function toTiptap(node: JSONContent, kept: string[], inCell = false): JSONContent {
+  const text = (value: string) => ({ type: 'text', text: value, marks: node.marks })
+  const keep = (value: string) => `\uFDD1${kept.push(inCell ? value.replaceAll('|', '\\|') : value) - 1}\uFDD1`
+  if (node.type === 'softBreak') return text('\n')
+  if (node.type === 'noteLink') return text(keep(`[[${node.attrs!.inner}]]`))
+  const link = node.marks?.find((mark) => mark.type === 'link')?.attrs
+  if (link && !link.title && link.href === node.text && /^https?:\/\/[^\s<>()*]*[\w/]$/.test(link.href))
+    return { ...text(keep(link.href)), marks: node.marks!.filter((mark) => mark.type !== 'link') }
+  const cell = inCell || /^table(?:Cell|Header)$/.test(node.type ?? '')
+  if (!node.content) return node
+  if (node.type === 'codeBlock') return { ...node, content: [{ type: 'text', text: codeText(schema.nodeFromJSON(node)) }] }
+  const content = joinText(node.content.map((child) => toTiptap(child, kept, cell)))
+  return { ...node, content: joinText(content.map((child) => (isCode(child) ? codeSpan(child, cell) : child))) }
+
+  function codeSpan(child: JSONContent, inCell: boolean): JSONContent {
+    const code = child.text!.replace(verbatim, (_, i) => kept[Number(i)])
+    const sign = '`'.repeat(1 + Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length)))
+    // One space at both ends is not part of the code.
+    const space = /^`|`$|^\s.*\S.*\s$/s.test(code) ? ' ' : ''
+    const written = sign + space + code + space + sign
+    const text = `\uFDD1${kept.push(inCell ? written.replace(/(?<!\\)\|/g, '\\|') : written) - 1}\uFDD1`
+    return { ...child, text, marks: child.marks!.filter((mark) => mark.type !== 'code') }
+  }
+}
+
+const isCode = (node: JSONContent) => node.type === 'text' && !!node.marks?.some((mark) => mark.type === 'code')
+
+const joinText = (nodes: JSONContent[]) =>
+  nodes.reduce<JSONContent[]>((all, node) => {
+    const last = all.at(-1)
+    const same = last?.type === 'text' && node.type === 'text' && marksOf(last) === marksOf(node)
+    return same ? [...all.slice(0, -1), { ...last, text: last.text! + node.text! }] : [...all, node]
+  }, [])
+const marksOf = (node: JSONContent) => JSON.stringify(node.marks?.length ? node.marks : [])
+
+const inlineNodes = new RegExp(`(${noteLinkSign}[^${noteLinkSign}]+${noteLinkSign}|[ \\t]*\\n[ \\t]*)`)
+
+/** The other way: line breaks and note links in the text become nodes. */
+function fromTiptap(node: JSONContent): JSONContent[] {
+  if (node.type === 'codeBlock') return [node]
+  if (node.type !== 'text') return [{ ...node, content: node.content?.flatMap(fromTiptap) }]
+  return node.text!.split(inlineNodes).flatMap((part, i): JSONContent[] => {
+    if (!part) return []
+    if (i % 2 === 0) return [{ ...node, text: part }]
+    return part.startsWith(noteLinkSign)
+      ? [{ type: 'noteLink', attrs: { inner: part.slice(1, -1) }, marks: node.marks }]
+      : [{ type: 'softBreak', marks: node.marks }]
+  })
+}

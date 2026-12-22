@@ -1,0 +1,106 @@
+/* A Markdown document in the editor. Where it stands sets its size, margins and headings. */
+.md-doc {
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.md-doc :is(code, pre) {
+  font-family: var(--polvo-font-mono);
+}
+:where(.md-doc) :is(pre, blockquote) {
+  margin: 0;
+}
+.md-doc pre {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.md-doc pre code {
+  padding: 0;
+  background: none;
+}
+/* What the editor cannot show as a document, as its own text. */
+.md-doc pre[data-source] {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.md-doc pre[data-source]::before {
+  content: attr(data-source);
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font: 0.6875rem/1.4 var(--polvo-font-sans);
+  user-select: none;
+}
+.md-doc .note-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.md-doc .ProseMirror-selectednode {
+  border-radius: 4px;
+  outline: 2px solid var(--sky);
+}
+.md-doc :is(li, th, td) > p {
+  margin: 0;
+}
+.md-doc .tableWrapper {
+  overflow-x: auto;
+}
+.md-doc table {
+  border-collapse: collapse;
+}
+.md-doc :is(th, td) {
+  min-width: 4rem;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-doc th {
+  background: var(--soft);
+  font-weight: 650;
+}
+.md-doc .selectedCell {
+  background: var(--tint);
+}
+.md-doc ul[data-type='taskList'] {
+  padding-left: 0;
+  list-style: none;
+}
+.md-doc ul[data-type='taskList'] li {
+  display: flex;
+  gap: 8px;
+}
+.md-doc ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+.md-doc input[type='checkbox'] {
+  display: grid;
+  place-content: center;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.2em 0 0;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  appearance: none;
+  cursor: pointer;
+}
+.md-doc input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.md-doc input[type='checkbox']:checked::before {
+  content: '';
+  width: 0.3rem;
+  height: 0.55rem;
+  margin-top: -0.12rem;
+  border: solid var(--surface);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.md-doc input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+}

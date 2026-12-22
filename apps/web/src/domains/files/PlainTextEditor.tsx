@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Textarea } from '../../ui/Input'
-import { asSaved, asShown } from './lineEndings'
+import { asSaved, asShown } from '../../shared/lineEndings'
 
 /** A text field that fills its pane. `text` changes only where the user typed: `saved` is the file on disk. */
 export function PlainTextEditor({

@@ -15,11 +15,13 @@ export function asSaved(typed: string, saved: string): string {
   if (counts.size < 2) return start + (usual === '\n' ? typed : typed.replaceAll('\n', usual))
 
   const lines = typed.split('\n')
-  const endings = endingsOf(lines, saved.slice(start.length))
+  // The odd parts are the endings of the lines before them.
+  const parts = saved.slice(start.length).split(/(\r\n?|\n)/)
+  const old = oldLines(lines, parts.filter((_, i) => i % 2 === 0))
   let text = start
   let before = ''
   lines.forEach((line, i) => {
-    let ending = i === lines.length - 1 ? '' : endings[i] || usual
+    let ending = i === lines.length - 1 ? '' : parts[old[i] * 2 + 1] || usual
     // `\r` and then `\n` would be read as one line ending.
     if (!line && before === '\r' && ending === '\n') ending = '\r'
     text += line + ending
@@ -31,20 +33,17 @@ export function asSaved(typed: string, saved: string): string {
 /** The most lines that one edit is compared over. Past this, the rest of the text counts as new. */
 const reach = 1000
 
-/** For each line, the ending of the line on disk that it was, if any. */
-function endingsOf(lines: string[], saved: string): string[] {
-  const parts = saved.split(/(\r\n?|\n)/)
-  const old = parts.filter((_, i) => i % 2 === 0)
-  const ending = (line: number) => parts[line * 2 + 1] ?? ''
-  const endings: string[] = []
+/** For each line, the index of the old line that it was before the edit, if any. */
+export function oldLines(lines: string[], old: string[]): number[] {
+  const from: number[] = []
 
   let [end, oldEnd] = [lines.length, old.length]
-  while (end && oldEnd && lines[end - 1] === old[oldEnd - 1]) endings[--end] = ending(--oldEnd)
+  while (end && oldEnd && lines[end - 1] === old[oldEnd - 1]) from[--end] = --oldEnd
 
   let [i, j] = [0, 0]
   while (i < end) {
     if (j < oldEnd && lines[i] === old[j]) {
-      endings[i++] = ending(j++)
+      from[i++] = j++
       continue
     }
     // The nearest place where both texts are the same again: `added` lines took the place of `removed` ones.
@@ -58,10 +57,10 @@ function endingsOf(lines: string[], saved: string): string[] {
         break search
       }
     }
-    // The ending of a line stays with its last part when the line is split or joined.
-    for (let k = 1; k <= Math.min(added, removed); k++) endings[i + added - k] = ending(j + removed - k)
+    // A line that was split or joined is its last part: that is where its ending is.
+    for (let k = 1; k <= Math.min(added, removed); k++) from[i + added - k] = j + removed - k
     i += added
     j += removed
   }
-  return endings
+  return from
 }
