@@ -217,7 +217,7 @@
   .detail-title {
     font-size: 0.9375rem;
   }
-  .chat-tree button,
+  .chat-tree li > button,
   .side,
   .pw-menu button,
   .space-menu button,
@@ -226,7 +226,7 @@
   .option-list [role='option'] {
     font-size: 0.875rem;
   }
-  .chat-tree button,
+  .chat-tree li > button,
   .tree-open,
   .pw-menu button,
   .space-menu button,

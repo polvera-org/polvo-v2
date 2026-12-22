@@ -723,3 +723,7 @@ button.pref-row:hover {
     font-size: 0.9375rem;
   }
 }
+/* The lines above a table are closer here, and its cells higher. */
+.pref-prose .md-table {
+  --bar-inside: 14px;
+}

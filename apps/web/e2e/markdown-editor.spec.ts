@@ -206,7 +206,7 @@ test.describe.serial('Markdown is edited as a document', () => {
     // The caret starts in the text, not in the properties.
     await page.keyboard.type('Our ')
     await expect(editor(page).getByRole('heading', { name: 'Our Fire drill' })).toBeVisible()
-    await caretAfter(page, 'Fire drill')
+    await caretAfter(page, 'drill')
     await page.keyboard.type(' plan')
     await button(page, 'Save').click()
     await expect(editor(page)).toHaveCount(0)
@@ -316,7 +316,7 @@ test.describe.serial('Markdown is edited as a document', () => {
   })
 
   test('a table is filled with Tab, and Enter goes on below it', async () => {
-    await openToEdit(page, 'Above.\n\n| a | b |\n| --- | --: |\n|  |  |\n\nBelow.\n')
+    await openToEdit(page, 'Top.\n\n| a | b |\n| --- | --: |\n|  |  |\n\nBelow.\n')
     await caretAfter(page, 'b')
     for (const word of ['one', '1|2', 'three']) {
       await page.keyboard.press('Tab')
@@ -330,7 +330,7 @@ test.describe.serial('Markdown is edited as a document', () => {
     await button(page, 'Save').click()
     await expect(editor(page)).toHaveCount(0)
     expect(read('note.md')).toBe(
-      'Above.\n\n| a | b |\n| --- | --: |\n| one | 1\\|2 |\n| three |  |\n\nBetween.\n\nBelow.\n',
+      'Top.\n\n| a | b |\n| --- | --: |\n| one | 1\\|2 |\n| three |  |\n\nBetween.\n\nBelow.\n',
     )
   })
 
@@ -355,19 +355,26 @@ test.describe.serial('Markdown is edited as a document', () => {
     await button(page, 'Table actions').click()
     await expect(menu('Delete row')).toBeDisabled()
     await page.keyboard.press('Escape')
+    await expect(menu('Delete row')).toBeHidden()
     await editor(page).press('ControlOrMeta+s')
     await expect(editor(page)).toHaveCount(0)
     expect(read('note.md')).toBe('Above.\n\n| a |  |\n| --- | :-: |\n| c |  |\n| e | f |\n')
   })
 
-  test('text of more lines becomes one line in a cell', async () => {
-    await openToEdit(page, 'One\n\n- two\n- three\n\n| a |\n| --- |\n| b |\n')
+  test('text of more lines becomes one line in a cell, and leaves the cells beside it', async () => {
+    await openToEdit(page, 'One\n\n- two\n- three\n\n| a | x |\n| --- | --- |\n| b | y |\n')
     await caretAfter(page, 'three')
     await page.keyboard.press('Shift+ControlOrMeta+ArrowUp')
     await page.keyboard.press('ControlOrMeta+c')
     await caretAfter(page, 'b')
     await page.keyboard.press('ControlOrMeta+v')
-    await expect(editor(page).getByRole('cell')).toHaveText(['bOne two three'])
+    await expect(editor(page).getByRole('cell')).toHaveText(['bOne two three', 'y'])
+    await editor(page).evaluate((el) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', ' 4\n\n5\n6')
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await expect(editor(page).getByRole('cell')).toHaveText(['bOne two three 4 5 6', 'y'])
     await expect(editor(page).getByRole('row')).toHaveCount(2)
   })
 
@@ -393,7 +400,8 @@ test.describe.serial('Markdown is edited as a document', () => {
     await expect(editor(page).locator('.hljs-keyword')).toHaveText('let')
     await caretAfter(page, 'let')
     await button(page, 'Language').click()
-    await page.getByRole('option', { name: 'python' }).click()
+    await page.keyboard.type('python')
+    await page.keyboard.press('Enter')
     await expect(editor(page)).toBeFocused()
     await expect(editor(page).locator('.hljs-keyword')).toHaveCount(0)
     // Also when the block is moved.

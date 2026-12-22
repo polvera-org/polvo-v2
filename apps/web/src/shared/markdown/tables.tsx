@@ -3,7 +3,7 @@ import { type Node, type Command, type Editor, type NodeConfig } from '@tiptap/c
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { DOMParser, Fragment, Slice, type Node as EditorNode, type Schema } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
-import { __pastedCells as pastedCells, isInTable, selectedRect } from '@tiptap/pm/tables'
+import { isInTable, selectedRect } from '@tiptap/pm/tables'
 import { useEditorState } from '@tiptap/react'
 import {
   ColumnsIcon,
@@ -156,8 +156,12 @@ const keepShape = new Plugin({
     return tr.docChanged ? tr : null
   },
   props: {
-    transformPasted: (slice, { state }) =>
-      isInTable(state) && !pastedCells(slice) ? new Slice(inOneLine(slice.content, state.schema), 0, 0) : slice,
+    // By its HTML, because the editor makes cells of all that is pasted into a table, over those beside it.
+    handlePaste({ state, dispatch }, event, slice) {
+      if (!isInTable(state) || /<t[dh][\s>]/i.test(event.clipboardData?.getData('text/html') ?? '')) return false
+      dispatch(state.tr.replaceSelection(new Slice(inOneLine(slice.content, state.schema), 0, 0)).scrollIntoView())
+      return true
+    },
   },
 })
 

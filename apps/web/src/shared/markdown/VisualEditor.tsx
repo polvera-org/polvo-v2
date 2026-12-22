@@ -91,6 +91,8 @@ function OpenedEditor({
       handleDOMEvents: {
         // After Escape, Tab leaves a table, a list or a block of code, where it does something else.
         keydown: (_, { key }) => {
+          // The editor would keep Escape from an open menu.
+          if (key === 'Escape' && document.querySelector(':popover-open')) return true
           const leaves = key === 'Tab' && escaped.current
           escaped.current = key === 'Escape' || (key === 'Shift' && escaped.current)
           return leaves

@@ -1,5 +1,4 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { Button } from './Button'
 
 export type MenuItem = {
@@ -37,34 +36,31 @@ export function Menu({ label, items, ...button }: ComponentProps<typeof Button> 
           })
         }}
       />
-      {createPortal(
-        <div
-          ref={menu}
-          id={id}
-          popover="auto"
-          className="menu"
-          aria-label={label}
-          // What was selected stays selected, and the keyboard of a phone stays open.
-          onMouseDown={(event) => event.preventDefault()}
-          onToggle={(event) => setOpen(event.newState === 'open')}
-        >
-          {items.map(({ name, icon, run, disabled, pressed }) => (
-            <Button
-              key={name}
-              disabled={disabled}
-              aria-pressed={pressed}
-              onClick={() => {
-                menu.current?.hidePopover()
-                run()
-              }}
-            >
-              {icon}
-              <span>{name}</span>
-            </Button>
-          ))}
-        </div>,
-        document.body,
-      )}
+      <div
+        ref={menu}
+        id={id}
+        popover="auto"
+        className="menu"
+        aria-label={label}
+        // What was selected stays selected, and the keyboard of a phone stays open.
+        onMouseDown={(event) => event.preventDefault()}
+        onToggle={(event) => setOpen(event.newState === 'open')}
+      >
+        {items.map(({ name, icon, run, disabled, pressed }) => (
+          <Button
+            key={name}
+            disabled={disabled}
+            aria-pressed={pressed}
+            onClick={() => {
+              menu.current?.hidePopover()
+              run()
+            }}
+          >
+            {icon}
+            <span>{name}</span>
+          </Button>
+        ))}
+      </div>
     </>
   )
 }
