@@ -363,8 +363,10 @@ test.describe.serial('Markdown is edited as a document', () => {
 
   test('text of more lines becomes one line in a cell, and leaves the cells beside it', async () => {
     await openToEdit(page, 'One\n\n- two\n- three\n\n| a | x |\n| --- | --- |\n| b | y |\n')
-    await caretAfter(page, 'three')
-    await page.keyboard.press('Shift+ControlOrMeta+ArrowUp')
+    await editor(page).evaluate((el) => {
+      const three = el.querySelector('li:last-child p')!.firstChild!
+      getSelection()!.setBaseAndExtent(el.querySelector('p')!.firstChild!, 0, three, 5)
+    })
     await page.keyboard.press('ControlOrMeta+c')
     await caretAfter(page, 'b')
     await page.keyboard.press('ControlOrMeta+v')

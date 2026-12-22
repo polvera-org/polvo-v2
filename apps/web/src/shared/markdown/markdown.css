@@ -148,7 +148,7 @@
 }
 @media (pointer: coarse) {
   .md-block {
-    --bar: 32px;
+    --bar: 28px;
   }
   .md-bar > .tool {
     width: 40px;
@@ -157,7 +157,7 @@
   .md-bar > button::after {
     content: '';
     position: absolute;
-    inset: -10px 0 -2px;
+    inset: -14px 0 -2px;
   }
 }
 /* The box of a to-do item stands where the others have their bullet. With a number, it stands after that. */

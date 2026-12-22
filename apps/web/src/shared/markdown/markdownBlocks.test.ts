@@ -139,6 +139,29 @@ describe('a block of code', () => {
     edited.press('Tab')
     expect(edited.save()).toBe('```\none  \ntwo\nthree\n```\n')
   })
+
+  it.each(['-', '1.', '- [ ]'])('moves its lines also below and inside a list that starts with "%s"', (sign) => {
+    const inside = ' '.repeat(sign === '1.' ? 3 : 2)
+    const texts = [
+      `${sign} a\n*  b\n\n~~~js\nlet x\ny\n~~~\n`,
+      `${sign} a\n${sign} b\n\n${inside}~~~js\n${inside}let x\n${inside}y\n${inside}~~~\n`,
+      `${sign} b\n\n${inside}~~~js\n${inside}let x\n${inside}y\n${inside}~~~\n`,
+    ]
+    for (const text of texts) {
+      const edited = edit(text)
+      edited.at('let', 'y')
+      const before = edited.editor.state.doc.toString()
+      edited.press('Tab')
+      expect(edited.editor.state.doc.toString()).toBe(before.replace('let x\\ny', '  let x\\n  y'))
+      edited.press('Shift-Tab')
+      expect(edited.save()).toBe(text)
+      edited.press('Shift-Tab')
+      expect(edited.save()).toBe(text)
+      edited.editor.commands.setTextSelection(edited.find('let') - 3)
+      edited.press('Tab')
+      expect(edited.editor.state.doc.toString()).toBe(before.replace('let x', '  let x'))
+    }
+  })
 })
 
 describe('blocks side by side', () => {

@@ -150,6 +150,8 @@ const codeBlockView = withBar(CodeBar, (block) => {
 /** What we change in the block of code of the starter kit. */
 export const codeBlock: Partial<NodeConfig> = {
   content: 'inline*',
+  // Its keys go before those of a list around it or above it.
+  priority: 200,
   addAttributes() {
     const { language } = this.parent!() as { language: { parseHTML: (element: HTMLElement) => string | null } }
     return {
