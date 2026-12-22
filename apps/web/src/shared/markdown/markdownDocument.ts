@@ -30,6 +30,8 @@ export function openMarkdown(text: string): OpenedMarkdown {
   for (const node of treeOf(body).children) {
     let start = frontmatter.length + node.position!.start.offset!
     const stop = frontmatter.length + node.position!.end.offset!
+    // The parser starts an underlined heading at the link definitions right above it, which have their own blocks.
+    if (start < end) start = end + /^\s*/.exec(text.slice(end))![0].length
     const block = readBlock(text.slice(start, stop), node)
     // The indent of the first line is part of the block.
     while (start > end && /[ \t]/.test(text[start - 1])) start--
@@ -74,7 +76,7 @@ export function saveMarkdown(doc: EditorNode, { blocks, gaps }: OpenedMarkdown, 
       const gap = neighbours ? gaps[block] : '\n\n'
       if ((neighbours && last.clean && clean) || apart(last, gap, next)) text += gap
       else {
-        if (!apart(last, '\n\n', next)) next.text = writeBlock(otherMarker(node, last.text))
+        if (!apart(last, '\n\n', next)) next.text = besideList(node, last.text)
         text += '\n\n'
       }
     }
@@ -111,10 +113,15 @@ function apart(a: Written, gap: string, b: Written): boolean {
   return sameTree(treeOf(a.text + gap + b.text).children, [...treeOf(a.text).children, ...treeOf(b.text).children])
 }
 
-/** A list with another marker than the list above it, so the two do not become one. */
-function otherMarker(node: EditorNode, above: string): JSONContent {
+/** The text of a block that the list above it would take in: without its indent, or with another marker. */
+function besideList(node: EditorNode, above: string): string {
+  if (node.type.name === 'sourceBlock') {
+    const source = codeText(node)
+    const indent = /^ {0,3}(?! )/.exec(source)?.[0].length ?? 0
+    return source.replace(new RegExp(`^ {0,${indent}}`, 'gm'), '')
+  }
   const json = node.toJSON()
-  if (!/List$/.test(node.type.name)) return json
+  if (!/List$/.test(node.type.name)) return writeBlock(json)
   const marker = node.type.name === 'orderedList' ? (/^\s*\d+\)/.test(above) ? '.' : ')') : /^\s*-/.test(above) ? '*' : '-'
-  return { ...json, attrs: { ...json.attrs, marker } }
+  return writeBlock({ ...json, attrs: { ...json.attrs, marker } })
 }
