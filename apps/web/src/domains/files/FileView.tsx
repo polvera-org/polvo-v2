@@ -1,11 +1,12 @@
 import { FileXIcon } from '@phosphor-icons/react'
-import { useCallback, useContext, useEffect, useMemo } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { getWikiLinks, useSpaceData } from '../../api'
 import { Code } from '../../shared/Code'
 import { fileLanguage } from '../../shared/codeText'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { BackendContext } from '../backend/BackendProvider'
+import { linkedFile } from '../wiki/noteLinks'
 import { WikiNotePanels } from '../wiki/WikiNotePanels'
 import type { ContentProps } from '../../app/Content'
 import { useFileViewState } from './useFileViewState'
@@ -13,6 +14,9 @@ import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { PlainTextEditor } from './PlainTextEditor'
 import { hasPreview } from './fileKind'
+
+type VisualEditor = typeof import('../../shared/markdown/VisualEditor').VisualEditor
+let loadedEditor: VisualEditor | undefined
 
 const changes = ['files.changed']
 
@@ -42,6 +46,42 @@ export function FileView({
     () => (isNote ? { path: doc.path, list: links && [...links.outgoing, ...links.unresolved] } : undefined),
     [isNote, doc.path, links],
   )
+  // Not with `lazy`: React shows such a component later than it makes it, and tiptap has dropped its editor by then.
+  const [VisualEditor, setVisualEditor] = useState(() => loadedEditor)
+  const needsEditor = view.editing && view.visual && !VisualEditor
+  useEffect(() => {
+    if (!needsEditor) return
+    let current = true
+    import('../../shared/markdown/VisualEditor').then(
+      (module) => {
+        loadedEditor = module.VisualEditor
+        if (current) setVisualEditor(() => module.VisualEditor)
+      },
+      // Without it, the file can still be edited as text.
+      () => current && view.setAsMarkdown(true),
+    )
+    return () => {
+      current = false
+    }
+  }, [needsEditor])
+  const linkTarget = (href: string) => linkedFile(href, noteLinks ?? { path: doc.path, list: null }, docs)
+  const openLink = (href: string) => {
+    if (/^(?:https?:|mailto:)/i.test(href)) return void window.open(href, '_blank', 'noopener')
+    const file = linkTarget(href)
+    if (file) open({ kind: 'file', id: file })
+  }
+  const label = `Edit ${view.name}`
+  const preview = (
+    <article className="md-doc pv-content-markdown">
+      <MarkdownDocument
+        doc={view.dirty ? { ...doc, text: view.text } : doc}
+        agents={agents}
+        docs={docs}
+        open={open}
+        links={noteLinks}
+      />
+    </article>
+  )
   return (
     <section
       className="pv-content"
@@ -61,9 +101,12 @@ export function FileView({
           dirty={view.dirty}
           canSave={view.dirty && !view.conflict}
           editing={view.editing}
+          canVisual={view.canVisual}
+          visual={view.visual}
+          setAsMarkdown={view.setAsMarkdown}
           mode={view.mode}
           setMode={view.setMode}
-          setEditing={view.setEditing}
+          startEditing={view.startEditing}
           cancelEdit={view.discard}
           saveFile={() => void view.saveFile()}
         />
@@ -87,15 +130,15 @@ export function FileView({
         <div className="pv-content-empty">
           <strong>Loading file…</strong>
         </div>
-      ) : view.editing ? (
+      ) : view.editing && !view.visual ? (
         <PlainTextEditor
-          label={`Edit ${view.name}`}
+          label={label}
           text={view.text}
-          saved={doc.text}
+          saved={view.saved}
           change={view.onTextChange}
           autoFocus={view.choseEdit}
         />
-      ) : doc.binary ? (
+      ) : doc.binary && !view.editing ? (
         <div className="pv-content-empty">
           <FileXIcon size={24} />
           <strong>This file can't be shown here</strong>
@@ -103,15 +146,29 @@ export function FileView({
         </div>
       ) : (
         <div className="pv-content-scroll">
-          {!view.text.trim() ? (
+          {view.editing && VisualEditor ? (
+            <VisualEditor
+              label={label}
+              text={view.text}
+              saved={view.saved}
+              change={view.onTextChange}
+              className="pv-content-markdown"
+              autoFocus={view.choseEdit}
+              openLink={openLink}
+              // The server has not looked for the note of a link that is new.
+              missingNote={(name) =>
+                !!links?.unresolved.some((link) => link.raw_target === name) && !linkTarget(encodeURIComponent(name))
+              }
+            />
+          ) : view.editing ? (
+            preview
+          ) : !view.text.trim() ? (
             <div className="pv-content-empty">
               <strong>This file is empty</strong>
               <span>Choose Edit to start writing.</span>
             </div>
           ) : canPreview && view.mode === 'preview' ? (
-            <article className="pv-content-markdown">
-              <MarkdownDocument doc={doc} agents={agents} docs={docs} open={open} links={noteLinks} />
-            </article>
+            preview
           ) : (
             <article className="pv-content-text">
               <pre>
@@ -119,7 +176,7 @@ export function FileView({
               </pre>
             </article>
           )}
-          {liveSpaceId && isNote && (
+          {liveSpaceId && isNote && !view.editing && (
             <WikiNotePanels
               spaceId={liveSpaceId}
               docPath={doc.path}
