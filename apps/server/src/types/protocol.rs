@@ -147,6 +147,25 @@ pub struct RunError {
     pub message: String,
 }
 
+impl RunError {
+    /// Whether the account or the model had no room left.
+    pub fn is_limit(&self) -> bool {
+        let text = format!("{} {}", self.code, self.message).to_ascii_lowercase();
+        [
+            "quota",
+            "rate limit",
+            "rate_limit",
+            "429",
+            "insufficient",
+            "usage_limit",
+            "limit exceeded",
+            "credit",
+        ]
+        .iter()
+        .any(|needle| text.contains(needle))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RunRecord {
     pub id: RunId,
@@ -307,5 +326,28 @@ impl EventEnvelope {
             created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             data: Value::Null,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_quota_and_rate_limit_errors() {
+        assert!(
+            RunError {
+                code: "provider".into(),
+                message: "subscription_sharing_usage_limit_exceeded".into(),
+            }
+            .is_limit()
+        );
+        assert!(
+            !RunError {
+                code: "acp_unavailable".into(),
+                message: "guest process closed".into(),
+            }
+            .is_limit()
+        );
     }
 }

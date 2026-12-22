@@ -2,12 +2,10 @@
   "v": 1,
   "space_id": "space_demo",
   "month_start": "2026-12-01T00:00:00.000Z",
-  "month_new_input_tokens": 1200,
-  "month_cache_tokens": 3000,
-  "month_output_tokens": 380,
-  "month_reported_cost_nanousd": 12500,
-  "providers_without_cost": ["openai"],
-  "active_runs": 1,
+  "accounts": [
+    { "provider": "claude", "alias": "claude", "turns": 41, "turns_without_cost": 41 },
+    { "provider": "openrouter", "alias": "primary", "turns": 5, "cost_nanousd": 3400000000, "turns_without_cost": 0 }
+  ],
   "active_agents": [
     {
       "agent_id": "polvo",

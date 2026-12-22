@@ -260,6 +260,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/spaces/{space_id}/usage",
             get(usage::get_space_usage_handler),
         )
+        .route(
+            "/api/v1/spaces/{space_id}/activity",
+            get(usage::get_activity_handler),
+        )
         .merge(proposal_routes())
         .merge(plan_routes())
         .route(

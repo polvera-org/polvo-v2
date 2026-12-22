@@ -3,8 +3,7 @@ use chrono::{Datelike, Local, TimeZone, Utc};
 use rusqlite::{Connection, params};
 
 use crate::types::{
-    API_VERSION, AgentId, OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse,
-    is_subscription,
+    API_VERSION, AccountUsage, AgentId, OverviewAgentActivity, SpaceId, SpaceUsageSummaryResponse,
 };
 
 pub fn load_space_usage_summary(
@@ -12,53 +11,39 @@ pub fn load_space_usage_summary(
     space_id: &SpaceId,
 ) -> Result<SpaceUsageSummaryResponse> {
     let month_start = local_month_start();
-    // The stored input holds the cache tokens too.
-    let (new_input, cache, output, cost): (i64, i64, i64, i64) = conn.query_row(
-        "SELECT COALESCE(SUM(input_tokens - cache_read_tokens - cache_write_tokens), 0),
-                COALESCE(SUM(cache_read_tokens + cache_write_tokens), 0),
-                COALESCE(SUM(output_tokens), 0),
-                COALESCE(SUM(cost_nanousd), 0)
-         FROM usage_records WHERE space_id = ?1 AND created_at >= ?2",
-        params![space_id, month_start],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-    )?;
-    let active_runs: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM runs WHERE space_id = ?1 AND status IN ('queued', 'running', 'starting')",
-        params![space_id],
-        |r| r.get(0),
-    )?;
     let active_agents = load_active_agents(conn, space_id)?;
     let waiting_agents = load_waiting_agents(conn, space_id, &active_agents)?;
     Ok(SpaceUsageSummaryResponse {
         v: API_VERSION,
         space_id: space_id.clone(),
-        month_new_input_tokens: new_input as u64,
-        month_cache_tokens: cache as u64,
-        month_output_tokens: output as u64,
-        month_reported_cost_nanousd: cost,
-        providers_without_cost: load_providers_without_cost(conn, space_id, &month_start)?,
+        accounts: load_account_usage(conn, space_id, &month_start)?,
         month_start,
-        active_runs: active_runs as usize,
         active_agents,
         waiting_agents,
     })
 }
 
-/// The pay-per-use providers that answered since `month_start` without saying what it cost.
-fn load_providers_without_cost(
+fn load_account_usage(
     conn: &Connection,
     space_id: &SpaceId,
     month_start: &str,
-) -> Result<Vec<String>> {
+) -> Result<Vec<AccountUsage>> {
     let mut stmt = conn.prepare(
-        "SELECT DISTINCT provider FROM usage_records
-         WHERE space_id = ?1 AND created_at >= ?2 AND cost_nanousd IS NULL ORDER BY provider",
+        "SELECT provider, account_alias, COUNT(DISTINCT run_id), SUM(cost_nanousd),
+                COUNT(DISTINCT CASE WHEN cost_nanousd IS NULL THEN run_id END)
+         FROM usage_records WHERE space_id = ?1 AND created_at >= ?2
+         GROUP BY provider, account_alias ORDER BY provider, account_alias",
     )?;
-    let mut providers = stmt
-        .query_map(params![space_id, month_start], |row| row.get(0))?
-        .collect::<std::result::Result<Vec<String>, _>>()?;
-    providers.retain(|provider| !is_subscription(provider));
-    Ok(providers)
+    let rows = stmt.query_map(params![space_id, month_start], |row| {
+        Ok(AccountUsage {
+            provider: row.get(0)?,
+            alias: row.get(1)?,
+            turns: row.get::<_, i64>(2)? as u64,
+            cost_nanousd: row.get(3)?,
+            turns_without_cost: row.get::<_, i64>(4)? as u64,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The start of this month where the server runs, in UTC.
