@@ -93,11 +93,19 @@ impl<'a> TurnOutput<'a> {
         .await;
     }
 
-    pub async fn tool_finished(&self, id: &str, is_error: bool, output: &Value) {
+    /// `images` are the pictures that the agent got back, in base64.
+    pub async fn tool_finished(
+        &self,
+        id: &str,
+        is_error: bool,
+        output: &Value,
+        images: Vec<String>,
+    ) {
         self.send(RuntimeEvent::ToolFinished {
             tool_call_id: id.to_string(),
             is_error,
             output: readable(output),
+            images,
         })
         .await;
     }

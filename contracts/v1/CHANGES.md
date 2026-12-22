@@ -80,3 +80,5 @@
 - Every event has `created_at`, the time of the server.
 - `tool.started` has `{tool_call_id, name, input}`. `input` is what the agent asked for. A second event with the same id replaces it: some agents send the input in parts. `tool.finished` has `{tool_call_id, is_error, output}`. `output` is text to read, never JSON. Texts longer than 4,000 characters are cut. Both had a `summary` before.
 - A tool in a snapshot is `{tool_call_id, run_id, name, input, output?, is_error?, started_at, finished_at?}`. It has no `status` any more: a call without `finished_at` still runs, or its run stopped. Calls saved before this change have no `input` and no `output`.
+- `tool.finished` has `images` when the call returned pictures to the agent: `[{name, width, height}]`, one for each PNG, JPEG, GIF or WebP, in order. A tool in a snapshot has the same `images`.
+- `GET /api/v1/spaces/{space_id}/threads/{thread_id}/tool-images/{name}` returns such a picture. Polvo keeps it until the chat is deleted, also when the agent's file changes or goes. It answers `404 thread_not_found` or `404 attachment_not_found`.

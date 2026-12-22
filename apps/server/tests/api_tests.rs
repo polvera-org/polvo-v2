@@ -9,7 +9,7 @@ use polvo::auth::sha256_hex;
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
     ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, EventEnvelope, RunState, SendAck,
-    SpaceId, ThreadId, ThreadSnapshot,
+    SpaceId, ThreadId, ThreadSnapshot, ToolImage,
 };
 use serde_json::{Value, json};
 use support::Server;
@@ -454,6 +454,11 @@ fn contract_v1_examples_deserialize() {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();
         assert_eq!(ev.v, 1);
     }
+
+    let finished: EventEnvelope =
+        serde_json::from_str(&read_json("event.tool.finished.json")).unwrap();
+    let images: Vec<ToolImage> = serde_json::from_value(finished.data["images"].clone()).unwrap();
+    assert_eq!(images.len(), 1);
 
     for err_file in [
         "error.unauthorized.json",

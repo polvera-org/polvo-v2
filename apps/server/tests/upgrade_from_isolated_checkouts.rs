@@ -95,6 +95,7 @@ async fn waiting_turn_from_an_earlier_version_ends_at_startup_and_frees_its_thre
         storage.clone(),
         Arc::new(ScriptedRuntime::new(0)),
         TURN_HOOKS,
+        db.parent().unwrap().into(),
     )
     .start(&space_id, &thread_id, "again".to_string(), next);
     let next_status = || {

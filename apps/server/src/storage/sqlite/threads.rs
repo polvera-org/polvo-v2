@@ -188,6 +188,7 @@ impl Storage {
                             input: data["input"].take(),
                             output: None,
                             is_error: None,
+                            images: Vec::new(),
                             started_at: at,
                             finished_at: None,
                         });
@@ -195,6 +196,8 @@ impl Storage {
                     (_, Some(tool)) => {
                         tool.output = data["output"].as_str().map(ToOwned::to_owned);
                         tool.is_error = data["is_error"].as_bool();
+                        tool.images =
+                            serde_json::from_value(data["images"].take()).unwrap_or_default();
                         tool.finished_at = Some(at);
                     }
                     (_, None) => {}
