@@ -92,7 +92,7 @@ function Steps() {
       <Announced key={w.step} className="wl-card__title">
         {words.stepTitles[w.step] ?? stepTitle(w.step)}
       </Announced>
-      {w.step === 2 && <p className="wl-steps__note">{words.questionsNote}</p>}
+      {w.step === FORM.steps[1]?.step && <p className="wl-steps__note">{words.questionsNote}</p>}
       <div className="wl-fields" key={`fields-${w.step}`}>
         {fields.map((field) => (
           <Field key={field.name} field={field} />
