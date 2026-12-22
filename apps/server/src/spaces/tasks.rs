@@ -110,6 +110,7 @@ pub fn list_tasks(space_root: &Path) -> Result<Vec<TaskSummary>, SpaceFsError> {
             updated_at: DateTime::<Utc>::from(changed.unwrap_or(SystemTime::UNIX_EPOCH))
                 .to_rfc3339_opts(SecondsFormat::Millis, true),
             comments: comments.map_or(0, |path| count_lines(path)),
+            chats: Vec::new(),
         });
     }
     tasks.sort_by(by_priority);

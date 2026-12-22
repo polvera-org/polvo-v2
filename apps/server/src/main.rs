@@ -17,6 +17,7 @@ use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
     ToolsBridge,
 };
+use polvo::spaces::task_changes::note_tasks_of_space;
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -176,6 +177,10 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
 
+    // While the runs of the last process still count as active.
+    for space in storage.list_spaces()? {
+        note_tasks_of_space(&storage, &space.id);
+    }
     let interrupted = storage.mark_interrupted_on_startup()?;
     if !interrupted.is_empty() {
         info!(

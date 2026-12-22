@@ -1,4 +1,4 @@
-use crate::types::{SpaceId, TaskId, TaskStatus};
+use crate::types::{AgentId, SpaceId, TaskId, TaskStatus, ThreadId};
 use serde::{Deserialize, Serialize};
 
 /// A task of the space, read from `tasks/<id>/<id>.md`.
@@ -16,6 +16,21 @@ pub struct TaskSummary {
     /// When the task or its comments last changed.
     pub updated_at: String,
     pub comments: usize,
+    /// The chats whose agents changed its status, the latest first. A chat is missing if it is not
+    /// certain that it was the one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chats: Vec<TaskChat>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TaskChat {
+    pub thread_id: ThreadId,
+    pub agent_id: AgentId,
+    /// Missing once the chat is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// When it last changed the status.
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

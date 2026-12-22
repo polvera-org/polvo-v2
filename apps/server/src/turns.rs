@@ -12,6 +12,7 @@ use tracing::{error, warn};
 use crate::chat_folders::keep_tool_image;
 use crate::runtime::plan_tools::{PlanCall, PlanCaller};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{EnqueueSendResult, Storage};
 use crate::types::{
     EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId, ToolImage,
@@ -110,15 +111,17 @@ async fn run_turn(
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
 
-    let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
+    for event in queued_events {
+        hub.publish(event);
+    }
+    // What changed before this run is not its work.
+    note_changed_tasks(storage, &space_id).await;
 
+    let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
     let runtime = turns.runtime.clone();
     tokio::spawn(async move {
         runtime.run_turn(req, tx).await;
     });
-    for event in queued_events {
-        hub.publish(event);
-    }
 
     let mut finished = None;
     let mut close_deadline = None;
@@ -275,6 +278,8 @@ async fn run_turn(
         };
         (RunOutcome::Failed, Some(err))
     });
+    // All its tool calls are saved by now, and it still counts as active.
+    note_changed_tasks(storage, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
         Ok(Some(env)) => hub.publish(env),
         Ok(None) => {}
@@ -291,6 +296,14 @@ async fn run_turn(
         outcome,
     };
     after_turn(turns, finished).await;
+}
+
+async fn note_changed_tasks(storage: &Storage, space_id: &SpaceId) {
+    let (storage, space_id) = (storage.clone(), space_id.clone());
+    let noted = tokio::task::spawn_blocking(move || note_tasks_of_space(&storage, &space_id)).await;
+    if let Err(err) = noted {
+        error!(error = %err, "the changes of the tasks were not looked at");
+    }
 }
 
 /// The next event, or `None` once the runtime returns or misses its deadline to close.

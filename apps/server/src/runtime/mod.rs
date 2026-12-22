@@ -309,6 +309,14 @@ fn scripted_calls(user_text: &str) -> Vec<ScriptedCall> {
         output: "The picture is attached (scripted)",
         images: vec![SCRIPTED_SCREENSHOTS[(number - 1) % 2].to_string()],
     }));
+    if let Some(path) = user_text.trim().strip_prefix("Work on the task ") {
+        calls.push(ScriptedCall {
+            name: "file_read",
+            input: json!({ "path": path }),
+            output: "The task (scripted)",
+            images: Vec::new(),
+        });
+    }
     calls
 }
 

@@ -105,6 +105,13 @@ state_types! {
         Doing = "doing"
         Done = "done"
     }
+    /// The status of a task in the record of its changes.
+    NotedTaskStatus {
+        Todo = "todo"
+        Doing = "doing"
+        Done = "done"
+        Deleted = "deleted"
+    }
     /// A language of the app.
     Language {
         EnUs = "en-US"
@@ -118,6 +125,16 @@ impl Language {
         match self {
             Self::EnUs => "English",
             Self::PtBr => "Brazilian Portuguese",
+        }
+    }
+}
+
+impl From<TaskStatus> for NotedTaskStatus {
+    fn from(status: TaskStatus) -> Self {
+        match status {
+            TaskStatus::Todo => Self::Todo,
+            TaskStatus::Doing => Self::Doing,
+            TaskStatus::Done => Self::Done,
         }
     }
 }

@@ -7,5 +7,6 @@ pub mod owner;
 pub mod profiles;
 pub mod schema;
 pub mod snapshot;
+pub mod task_changes;
 pub mod tasks;
 pub mod watch;

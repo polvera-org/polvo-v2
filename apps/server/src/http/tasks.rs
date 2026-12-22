@@ -9,6 +9,7 @@ use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
+use crate::spaces::task_changes::note_task_changes;
 use crate::spaces::tasks::{append_comment, delete_task, file_of_task, list_tasks, uploads_folder};
 use crate::types::{API_VERSION, SpaceId, TaskCommentRequest, TaskId, TaskListResponse};
 
@@ -16,13 +17,21 @@ use crate::types::{API_VERSION, SpaceId, TaskCommentRequest, TaskId, TaskListRes
 const MAX_UPLOAD: usize = 25 << 20;
 
 pub async fn list_tasks_handler(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     space: Space,
 ) -> ApiResult<TaskListResponse> {
     blocking(move || {
+        let mut tasks = list_tasks(&space.root)?;
+        let mut chats = state
+            .storage
+            .chats_of_tasks(&space.id)
+            .map_err(ApiError::internal)?;
+        for task in &mut tasks {
+            task.chats = chats.remove(&task.id).unwrap_or_default();
+        }
         Ok(Json(TaskListResponse {
             v: API_VERSION,
-            tasks: list_tasks(&space.root)?,
+            tasks,
             space_id: space.id,
         }))
     })
@@ -49,13 +58,15 @@ pub async fn comment_on_task_handler(
 }
 
 pub async fn delete_task_handler(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     space: Space,
     Path((_, id)): Path<(SpaceId, TaskId)>,
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
+        note_task_changes(&state.storage, &space.id, &space.root, None);
         let deleted = delete_task(&space.root, &id)?;
+        note_task_changes(&state.storage, &space.id, &space.root, Some(&id));
         commit(&space, &format!("Delete tasks/{id}"), &deleted);
         Ok(StatusCode::NO_CONTENT)
     })

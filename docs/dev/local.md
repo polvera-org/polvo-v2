@@ -90,9 +90,11 @@ Wiki search finds notes by their words with SQLite full-text search, and by mean
 
 ## Tasks
 
-The Tasks page shows the tasks of a space as a board or a list. A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status` and `order` in the frontmatter. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how. Nothing is stored in the database.
+The Tasks page shows the tasks of a space as a board or a list. A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status` and `order` in the frontmatter. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how.
 
 Tasks are part of the space repository, so whoever gets that repository, for example through a remote, gets the tasks and comments too. Who wrote a comment is only what the file says.
+
+The files are the only place that says what a task is now. The database keeps what files cannot: a row in `task_changes` for each change of a status, with the run that made it, so that an open task can show the chats that moved it. Polvo compares the files with the last rows when it starts, before and after each turn, and before and after the owner changes a task in the app. A change belongs to a run only if that run is the only active one with the path of the task in its tool calls. So a command for all tasks at once (`tasks/*/*.md`), a change by hand and two agents at the same task link nothing. The first look at a space writes down where its tasks stand, and links nothing either.
 
 On a Mac, Docker shares the folder over a network file system. If an agent and the owner add a comment to the same task within a few milliseconds, one of the two can be lost.
 

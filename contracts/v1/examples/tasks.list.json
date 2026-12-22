@@ -8,7 +8,20 @@
       "status": "doing",
       "order": 1000.0,
       "updated_at": "2026-01-02T03:04:05.000Z",
-      "comments": 2
+      "comments": 2,
+      "chats": [
+        {
+          "thread_id": "thread_pricing",
+          "agent_id": "ada",
+          "title": "Pricing page",
+          "at": "2026-01-02T03:04:05.000Z"
+        },
+        {
+          "thread_id": "thread_deleted",
+          "agent_id": "polvo",
+          "at": "2026-01-01T03:04:05.000Z"
+        }
+      ]
     },
     {
       "id": "logo-files",

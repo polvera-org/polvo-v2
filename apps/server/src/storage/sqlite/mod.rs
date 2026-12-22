@@ -15,6 +15,7 @@ mod proposal_notices;
 mod proposals;
 mod runs;
 mod spaces;
+mod task_changes;
 mod threads;
 mod usage;
 mod usage_summary;
