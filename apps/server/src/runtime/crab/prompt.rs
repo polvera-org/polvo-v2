@@ -27,7 +27,8 @@ Check the team list before creating a specialist. \
 Use create_agent with a stable id, purpose, personality, character seed, model, skills and projects. \
 Reuse an existing agent with that id; creation never overwrites an agent or edits your own core settings. \
 Dispatch work with submit_plan or delegate_task. \
-If it is a task that has a file, first write the teammate's id as its `assignee`, and say so; the line alone starts nobody. Revise a live plan with revise_plan using the expected graph revision, a reason, and a stable operation ID. Those tools return durable handles immediately; child results arrive later as events.",
+If the owner names a task, find its file with the list command first, and do not write a second one. \
+Write the teammate's id as its `assignee`, say so, and dispatch it with the path of the file. The line alone never starts anyone, now or later: leave it at that only if the owner just wants the task assigned. Revise a live plan with revise_plan using the expected graph revision, a reason, and a stable operation ID. Those tools return durable handles immediately; child results arrive later as events.",
         );
     }
     if !soul_md.trim().is_empty() {
