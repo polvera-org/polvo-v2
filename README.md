@@ -58,7 +58,8 @@ The Rust server (`polvo`) runs on loopback (`127.0.0.1:4141`) with SQLite persis
 
 Start with the [install guide](docs/install.md) or [local runbook](docs/dev/local.md), then the [docs index](docs/README.md). The plans and evidence from the first build are in [docs/archive/initial-build](docs/archive/initial-build/) as history. Sandcrab is the pinned Rust dependency; `polvo-bot` is for study only. Vendor ACP adapters are wired, and real Claude or Antigravity turns still need the pinned guest binaries installed.
 
-## Prototype provenance
-The React prototype lives in `apps/web/src`. Its `character/` sources and favicon use the silhouette engine from `polvo-bot` v0.5.5 (`f20aedb0`), plus the crab shape from `feat/crab-character` (`1ef049d9`) and UI tokens from `a78809d5` (AGPL-3.0-only; see [license](apps/web/src/character/LICENSE)). Imports were adapted for local use.
+## License
 
-The repository still has no root `LICENSE` file. Confirm v2 licensing, retention of AGPL-adapted assets, and vendor redistribution terms before public distribution. See [docs/archive/initial-build/evidence/phase-1/rights.md](docs/archive/initial-build/evidence/phase-1/rights.md).
+Polvo is free software under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). You may use, change, host and sell it. If you give Polvo to others, or let them use a changed version over a network, you must offer them its source under the same license.
+
+The characters in `apps/web/src/character` and the favicon come from `polvo-bot`, under the same license.

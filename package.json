@@ -1,6 +1,7 @@
 {
   "name": "polvo-v2",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite apps/web --port 3000 --strictPort",
