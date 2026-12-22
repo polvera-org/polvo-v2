@@ -94,9 +94,10 @@ test.describe('Paste', () => {
   test('with Shift is plain text, unchanged', async () => {
     await openToEdit(page, 'Text\n')
     await caretAfter(page, 'Text')
-    for (const key of ['ControlOrMeta', 'Shift', 'v']) await page.keyboard.down(key)
+    // Without V, which would also paste what is on the clipboard of the computer.
+    await page.keyboard.down('Shift')
     await paste(page, { 'text/plain': ' **a** https://a.b\n# b', 'text/html': '<b>c</b>' })
-    for (const key of ['v', 'Shift', 'ControlOrMeta']) await page.keyboard.up(key)
+    await page.keyboard.up('Shift')
     await expect(editor(page).locator('p')).toHaveText(['Text **a** https://a.b', '# b'])
     await expect(editor(page).locator('strong, a, h1')).toHaveCount(0)
     await paste(page, { 'text/plain': '**now**' })
