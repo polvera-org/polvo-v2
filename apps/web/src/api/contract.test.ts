@@ -38,6 +38,7 @@ const types: Record<string, string> = {
   'file.read.json': 'FileReadResponse',
   'folders.list.json': 'FolderListResponse',
   'oauth.session.json': '{ v: number; session: OAuthSession }',
+  'profile.json': 'OwnerProfileResponse',
   'send-ack.json': 'SendAck',
   'send.json': 'SendCommand',
   'snapshot.json': 'ThreadSnapshot',

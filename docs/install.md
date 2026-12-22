@@ -43,6 +43,8 @@ To open Polvo like an app, install it from the browser: the install button in th
 
 If you forget the password, stop Polvo, run `polvo reset-password`, and start it again. That signs every browser out and prints a new pairing code. Pass `--data-dir` to both commands if you use one.
 
+Settings → Account also keeps your name, in `profile.json` in the data directory.
+
 Scripts can skip the password: send `Authorization: Bearer <key>` with the key in `install.key` in the data directory.
 
 ## Data locations

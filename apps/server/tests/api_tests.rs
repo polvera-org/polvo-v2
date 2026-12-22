@@ -8,8 +8,8 @@ use http::{Request, StatusCode, header};
 use polvo::auth::sha256_hex;
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
-    ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, EventEnvelope, RunState, SendAck,
-    SpaceId, ThreadId, ThreadSnapshot, ToolImage,
+    ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, EventEnvelope, OwnerProfileResponse,
+    RunState, SendAck, SpaceId, ThreadId, ThreadSnapshot, ToolImage,
 };
 use serde_json::{Value, json};
 use support::Server;
@@ -425,6 +425,7 @@ fn contract_v1_examples_deserialize() {
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
     let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();
+    let _: OwnerProfileResponse = serde_json::from_str(&read_json("profile.json")).unwrap();
     let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
 
     // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.
