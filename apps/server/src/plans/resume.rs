@@ -95,11 +95,7 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
         .get("child_thread_id")
         .and_then(|v| v.as_str())
         .map(ThreadId::from);
-    let shown = if summary.trim().is_empty() {
-        "Finished without a reply."
-    } else {
-        summary
-    };
+    let shown = shown_result(outcome, summary);
     let message = NewMessage {
         role: MessageRole::Teammate,
         from_thread_id: from_thread_id.as_ref(),
@@ -125,5 +121,38 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
             Ok(())
         }
         Err(err) => Err(anyhow::anyhow!("failed to enqueue parent resume: {err:?}")),
+    }
+}
+
+/// The result the chat shows: the teammate's reply, or what happened when it gave none.
+fn shown_result(outcome: AttemptState, summary: &str) -> &str {
+    match outcome {
+        _ if !summary.trim().is_empty() => summary,
+        AttemptState::Succeeded => "Finished without a reply.",
+        AttemptState::Cancelled => "Stopped before it replied.",
+        _ => "Failed before it replied.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_result;
+    use crate::types::AttemptState;
+
+    #[test]
+    fn a_step_without_a_reply_says_how_it_ended() {
+        assert_eq!(shown_result(AttemptState::Succeeded, "Done."), "Done.");
+        assert_eq!(
+            shown_result(AttemptState::Cancelled, " "),
+            "Stopped before it replied."
+        );
+        assert_eq!(
+            shown_result(AttemptState::Failed, ""),
+            "Failed before it replied."
+        );
+        assert_eq!(
+            shown_result(AttemptState::Succeeded, ""),
+            "Finished without a reply."
+        );
     }
 }
