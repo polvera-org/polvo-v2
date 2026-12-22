@@ -170,6 +170,14 @@ pub struct RunRecord {
     pub finished_at: Option<String>,
 }
 
+/// A picture that a tool call returned to the agent. `name` is the file that Polvo keeps for the chat.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolImage {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolRecord {
     pub tool_call_id: String,
@@ -182,6 +190,8 @@ pub struct ToolRecord {
     pub output: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ToolImage>,
     pub started_at: String,
     /// Absent while it runs, and for a call that never ended because its run stopped.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -57,6 +57,7 @@ pub(super) async fn delete_thread_handler(
             .map_err(|e| ApiError::storage(e, "Failed to delete the chat"))?;
         for folder in [
             chat_folders::attachments(&state.data_dir, &thread_id),
+            chat_folders::tool_images(&state.data_dir, &thread_id),
             state.data_dir.join("tmp").join(thread_id.as_str()),
         ] {
             if let Err(err) = std::fs::remove_dir_all(&folder)

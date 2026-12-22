@@ -135,9 +135,14 @@ async fn handle_event(
                 warn!(run_id = %ctx.turn.run_id, error = %err_msg, "sandbox transport lost during tool call");
                 state.sandbox_transport_lost = Some(err_msg);
             }
+            let images = outcome
+                .image
+                .iter()
+                .map(|image| image.data.clone())
+                .collect();
             state
                 .output
-                .tool_finished(&outcome.id, outcome.is_error, &outcome.output)
+                .tool_finished(&outcome.id, outcome.is_error, &outcome.output, images)
                 .await;
         }
         EventKind::Usage { usage, .. } => state.output.usage(&ctx.served_model, &usage).await,
@@ -199,7 +204,9 @@ async fn dispatch_caller_tool(
             .unwrap_or_else(|err| (json!({ "ok": false, "output": err.to_string() }), true));
 
     let _ = handle.submit_tool_result(id, output.clone(), is_error);
-    turn_output.tool_finished(id, is_error, &output).await;
+    turn_output
+        .tool_finished(id, is_error, &output, Vec::new())
+        .await;
 }
 
 /// True when the sandbox is known to be gone. The session gives up on a slow stop after a few

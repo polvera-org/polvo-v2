@@ -40,6 +40,15 @@ test('attached pictures show as thumbnails before and after sending, and open la
     await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('Which one?')
     await shots(page, 'pictures-composer')
 
+    // The large picture goes to the next one, and round.
+    await waiting.getByRole('button', { name: 'Open sunset.png' }).click()
+    await expect(page.getByRole('dialog', { name: 'sunset.png' })).toContainText('1 of 2')
+    await page.getByRole('button', { name: 'Next picture' }).click()
+    await expect(page.getByRole('dialog', { name: 'beach.png' })).toContainText('2 of 2')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('dialog', { name: 'sunset.png' })).toBeVisible()
+    await page.keyboard.press('Escape')
+
     // Removing a picture frees its URL and keeps the others.
     await chat.getByRole('button', { name: 'Remove beach.png' }).click()
     await expect(waiting.locator('img')).toHaveCount(1)

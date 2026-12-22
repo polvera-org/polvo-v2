@@ -273,6 +273,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
         restarted.clone(),
         Arc::new(ScriptedRuntime::new(20)),
         TURN_HOOKS,
+        fx.services.data_dir.clone(),
     );
     schedule_ready_work(&turns, &fx.space_id).unwrap();
     let resumed = restarted

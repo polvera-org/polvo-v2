@@ -4,7 +4,7 @@ import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import type { MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
-import { pictureUrl } from '../../api/client'
+import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
@@ -131,7 +131,12 @@ function Turn({
             <div className="pv-content-byline">{agent.name}</div>
             {steps.map((step) =>
               Array.isArray(step) ? (
-                <ToolCalls key={step[0].tool_call_id} tools={step} live={live} />
+                <ToolCalls
+                  key={step[0].tool_call_id}
+                  tools={step}
+                  live={live}
+                  imageSrc={(name) => toolImageUrl(state.spaceId, state.threadId, name)}
+                />
               ) : (
                 <ChatMarkdown key={step.id} text={step.text} />
               ),

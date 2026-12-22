@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 
-use crate::chat_folders::{GUEST_ATTACHMENTS, attachments};
+use crate::chat_folders::{GUEST_ATTACHMENTS, attachments, tool_images};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{API_VERSION, SpaceId, ThreadId};
 
@@ -77,8 +77,22 @@ pub(super) async fn read_picture_handler(
     UrlPath((space_id, thread_id, name)): UrlPath<(SpaceId, ThreadId, String)>,
 ) -> Result<Response, ApiError> {
     check_thread(&state, &space_id, &thread_id)?;
+    picture(&attachments(&state.data_dir, &thread_id), &name).await
+}
+
+/// A picture that a tool of the chat returned.
+pub(super) async fn read_tool_image_handler(
+    State(state): State<AppState>,
+    UrlPath((space_id, thread_id, name)): UrlPath<(SpaceId, ThreadId, String)>,
+) -> Result<Response, ApiError> {
+    check_thread(&state, &space_id, &thread_id)?;
+    picture(&tool_images(&state.data_dir, &thread_id), &name).await
+}
+
+/// A picture in a folder of the chat.
+async fn picture(folder: &Path, name: &str) -> Result<Response, ApiError> {
     let not_found = || ApiError::not_found("attachment_not_found", "No such picture in this chat");
-    let extension = Path::new(&name)
+    let extension = Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase());
     let mime = PICTURES
@@ -86,10 +100,10 @@ pub(super) async fn read_picture_handler(
         .find(|(known, _)| extension.as_deref() == Some(*known))
         .map(|(_, mime)| *mime);
     // Only names that this server gave: nothing that leaves the folder.
-    let (Some(mime), true) = (mime, plain_name(&name).as_deref() == Some(name.as_str())) else {
+    let (Some(mime), true) = (mime, plain_name(name).as_deref() == Some(name)) else {
         return Err(not_found());
     };
-    let bytes = match tokio::fs::read(attachments(&state.data_dir, &thread_id).join(&name)).await {
+    let bytes = match tokio::fs::read(folder.join(name)).await {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == ErrorKind::NotFound => return Err(not_found()),
         Err(err) => return Err(ApiError::internal(err)),
@@ -98,6 +112,8 @@ pub(super) async fn read_picture_handler(
         [
             (header::CONTENT_TYPE, mime),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            // Opened on its own, it runs nothing and has no access to Polvo.
+            (header::CONTENT_SECURITY_POLICY, "sandbox"),
             // A name is never given to other bytes.
             (
                 header::CACHE_CONTROL,

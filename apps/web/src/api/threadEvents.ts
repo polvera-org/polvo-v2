@@ -189,6 +189,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
         ...existing,
         output: data.output,
         is_error: data.is_error,
+        images: data.images,
         finished_at: event.created_at,
       }
       return { ...state, tools: upsertTool(state.tools, tool) }

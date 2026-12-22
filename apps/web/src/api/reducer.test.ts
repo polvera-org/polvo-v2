@@ -174,6 +174,7 @@ describe('threadReducer', () => {
 
   it('applies a full streaming turn lifecycle sequentially without duplicating messages', () => {
     let state = loadedState(10)
+    const picture = { name: 'a.png', width: 1440, height: 900 }
 
     const events: EventEnvelope[] = [
       {
@@ -224,7 +225,7 @@ describe('threadReducer', () => {
         run_id: 'run_02',
         kind: 'tool.finished',
         created_at: '2026-12-19T12:00:09.000Z',
-        data: { tool_call_id: 'tool_02', is_error: false, output: 'Ready' },
+        data: { tool_call_id: 'tool_02', is_error: false, output: 'Ready', images: [picture] },
       },
       {
         v: 1,
@@ -298,6 +299,7 @@ describe('threadReducer', () => {
     expect(state.tools).toHaveLength(1)
     expect(state.tools[0].finished_at).toBe('2026-12-19T12:00:09.000Z')
     expect(state.tools[0].output).toBe('Ready')
+    expect(state.tools[0].images).toEqual([picture])
     expect(getActiveRun(state)).toBeUndefined()
     expect(state.runs.at(-1)?.outcome).toBe('cancelled')
     expect(state.runs.at(-1)?.input_tokens).toBe(10)

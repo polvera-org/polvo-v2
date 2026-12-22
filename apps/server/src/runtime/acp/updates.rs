@@ -71,7 +71,12 @@ impl Updates {
         if let Some(status @ ("completed" | "failed")) = update["status"].as_str() {
             tool.finished = true;
             output
-                .tool_finished(id, status == "failed", &tool_output(update))
+                .tool_finished(
+                    id,
+                    status == "failed",
+                    &tool_output(update),
+                    images_of(&update["content"]),
+                )
                 .await;
         }
     }
@@ -99,6 +104,16 @@ fn diff_of(content: &Value) -> Option<String> {
         }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The pictures among the blocks of a result, in base64.
+fn images_of(content: &Value) -> Vec<String> {
+    let blocks = content.as_array().into_iter().flatten();
+    blocks
+        .map(|block| &block["content"])
+        .filter(|content| content["type"] == "image")
+        .filter_map(|image| image["data"].as_str().map(ToOwned::to_owned))
+        .collect()
 }
 
 /// The text of a string, or of a list of text blocks.

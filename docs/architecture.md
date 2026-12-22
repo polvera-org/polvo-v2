@@ -59,7 +59,7 @@ Agents can write a project's `.git/config` and put repositories in the wiki, and
 
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 
-Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. Polvo allows every permission they ask for.
+Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. A picture that a tool returns is kept in `tool-images/<chat>` of the data folder (`chat_folders.rs`), and its event only names it. Polvo allows every permission they ask for.
 
 ## The event stream
 
