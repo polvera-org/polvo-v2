@@ -100,6 +100,11 @@ state_types! {
         Steered = "steered"
         Superseded = "superseded"
     }
+    /// A language of the app.
+    Language {
+        EnUs = "en-US"
+        PtBr = "pt-BR"
+    }
 }
 
 impl AttemptState {

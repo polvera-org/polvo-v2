@@ -9,6 +9,7 @@ mod health;
 mod helpers;
 pub mod oauth;
 pub mod plans;
+mod profile;
 pub mod projects;
 pub mod proposals;
 mod security;
@@ -93,6 +94,10 @@ pub fn build_router(state: AppState) -> Router {
     let api_router = Router::new()
         .route("/api/v1/health", get(health::health_handler))
         .route("/api/v1/folders", get(folders::list_folders_handler))
+        .route(
+            "/api/v1/profile",
+            get(profile::get_profile_handler).put(profile::save_profile_handler),
+        )
         .route("/api/v1/wiki-search", get(wiki::wiki_search_setup_handler))
         .route(
             "/api/v1/wiki-search/install",

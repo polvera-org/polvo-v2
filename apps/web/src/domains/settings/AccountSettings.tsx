@@ -5,8 +5,9 @@ import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 import { NewPasswordFields } from '../../ui/NewPasswordFields'
+import { ProfileForm } from './ProfileForm'
 
-/** The owner's password and sign-out. */
+/** The owner's profile, password and sign-out. */
 export function AccountSettings() {
   const backend = useContext(BackendContext)
   const [current, setCurrent] = useState('')
@@ -42,9 +43,10 @@ export function AccountSettings() {
 
   return (
     <>
-      <p>One password signs in to this Polvo, from any browser.</p>
+      <ProfileForm />
       <form className="stack pref-group" onSubmit={(event) => void change(event)}>
         <strong>Change password</strong>
+        <p>One password signs in to this Polvo, from any browser.</p>
         <Field label="Current password">
           <Input
             type="password"
