@@ -22,6 +22,7 @@
   padding: 12px;
   border-radius: 8px;
   background: var(--soft);
+  white-space: pre-wrap;
 }
 .md-doc pre code {
   padding: 0;
@@ -31,7 +32,6 @@
 .md-doc pre[data-source] {
   font-size: 0.8125rem;
   line-height: 1.6;
-  white-space: pre-wrap;
 }
 .md-doc pre[data-source]::before {
   content: attr(data-source);
@@ -74,8 +74,91 @@
   background: var(--soft);
   font-weight: 650;
 }
+/* Over the stripes. */
 .md-doc .selectedCell {
-  background: var(--tint);
+  background: var(--tint) !important;
+}
+/* A block of code or a table in the editor. Its bar stands on the upper edge, between the text of the block and
+   that above it, so it covers neither and nothing moves. */
+.md-block {
+  --bar: 24px;
+  --bar-inside: 12px;
+  position: relative;
+}
+.md-table {
+  --bar-inside: 10px;
+  width: fit-content;
+  max-width: 100%;
+}
+.md-bar {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--bar-inside) - var(--bar));
+  right: 8px;
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font: 0.75rem/1 var(--polvo-font-sans);
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+}
+.md-doc:focus-within .has-caret > .md-bar,
+.md-bar:is(:focus-within, :has([data-open])) {
+  opacity: 1;
+  visibility: visible;
+}
+@media (hover: hover) {
+  .md-codeBlock:hover > .md-bar {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+.md-bar > button {
+  position: relative;
+  height: calc(var(--bar) - 4px);
+}
+.md-bar > .tool {
+  width: calc(var(--bar) + 2px);
+  font-size: 0.9375rem;
+}
+.md-bar > .search-trigger {
+  width: auto;
+  max-width: 11rem;
+  gap: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.md-bar > .search-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--hover);
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .md-block {
+    --bar: 32px;
+  }
+  .md-bar > .tool {
+    width: 40px;
+  }
+  /* 40px high to touch, over the text above and not over that of the block. */
+  .md-bar > button::after {
+    content: '';
+    position: absolute;
+    inset: -10px 0 -2px;
+  }
 }
 /* The box of a to-do item stands where the others have their bullet. */
 .md-doc :is(ul[data-type='taskList'] > li, .task-list-item) {
@@ -98,6 +181,29 @@
 }
 .md-doc input[type='checkbox']:enabled {
   cursor: pointer;
+}
+/* Around the box, to hit it with ease. */
+.md-doc input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.md-doc :is(ul[data-type='taskList'] > li, .task-list-item):has(> input:checked, > * > input:checked) {
+  color: var(--muted);
+}
+/* What is left to do below a finished item. */
+.md-doc :is(ul[data-type='taskList'] > li, .task-list-item):has(> input:not(:checked), > * > input:not(:checked)) {
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  /* Not over the text at its right. */
+  .md-doc input[type='checkbox']::after {
+    inset: -13px -6px -13px -20px;
+  }
+  /* A line for each finger. */
+  .md-doc :is(ul[data-type='taskList'] > li, .task-list-item) {
+    margin-top: calc(40px - 1lh);
+  }
 }
 .md-doc input[type='checkbox']:checked {
   border-color: var(--accent);

@@ -126,8 +126,8 @@ test.describe.serial('Markdown is edited as a document', () => {
           const found: [string, number, number][] = []
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            // The name of a checkbox, which nobody sees.
-            if (node.parentElement!.closest('label')) continue
+            // The name of a checkbox, which nobody sees, and the bar of a table.
+            if (node.parentElement!.closest('label, .md-bar')) continue
             for (const match of node.textContent!.matchAll(/\w+/g)) {
               const range = document.createRange()
               range.setStart(node, match.index)
@@ -187,7 +187,7 @@ test.describe.serial('Markdown is edited as a document', () => {
     // The caret starts in the text, not in the properties.
     await page.keyboard.type('Our ')
     await expect(editor(page).getByRole('heading', { name: 'Our Fire drill' })).toBeVisible()
-    await caretAfter(page, 'title:   Fire drill')
+    await caretAfter(page, 'Fire drill')
     await page.keyboard.type(' plan')
     await button(page, 'Save').click()
     await expect(editor(page)).toHaveCount(0)
@@ -293,6 +293,139 @@ test.describe.serial('Markdown is edited as a document', () => {
     await button(page, 'Save').click()
     await expect(editor(page)).toHaveCount(0)
     expect(read('note.md')).toBe('Text\n\nHead\n\n- one\n  - in\n- two\n\nAfter\n')
+  })
+
+  test('a table is filled with Tab, and Enter goes on below it', async () => {
+    await openToEdit(page, 'Above.\n\n| a | b |\n| --- | --: |\n|  |  |\n\nBelow.\n')
+    await caretAfter(page, 'b')
+    for (const word of ['one', '1|2', 'three']) {
+      await page.keyboard.press('Tab')
+      await page.keyboard.type(word)
+    }
+    await expect(editor(page).getByRole('row')).toHaveCount(3)
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Between.')
+    await button(page, 'Save').click()
+    await expect(editor(page)).toHaveCount(0)
+    expect(read('note.md')).toBe(
+      'Above.\n\n| a | b |\n| --- | --: |\n| one | 1\\|2 |\n| three |  |\n\nBetween.\n\nBelow.\n',
+    )
+  })
+
+  test('the bar of a table changes its rows and columns, and never its header', async () => {
+    await openToEdit(page, 'Above.\n\n| a | b |\n| --- | --- |\n| c | d |\n')
+    const bar = editor(page).locator('.md-table .md-bar')
+    await caretAfter(page, 'Above')
+    await expect(bar).toBeHidden()
+    await caretAfter(page, 'c')
+    await expect(bar).toBeVisible()
+    await button(page, 'Add row').click()
+    await page.keyboard.type('e')
+    await button(page, 'Add column').click()
+    await page.keyboard.type('f')
+    const menu = (name: string) => page.getByRole('button', { name, exact: true })
+    await button(page, 'Table actions').click()
+    await menu('Align centre').click()
+    await caretAfter(page, 'd')
+    await button(page, 'Table actions').click()
+    await menu('Delete column').click()
+    await caretAfter(page, 'a')
+    await button(page, 'Table actions').click()
+    await expect(menu('Delete row')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await editor(page).press('ControlOrMeta+s')
+    await expect(editor(page)).toHaveCount(0)
+    expect(read('note.md')).toBe('Above.\n\n| a |  |\n| --- | :-: |\n| c |  |\n| e | f |\n')
+  })
+
+  test('text of more lines becomes one line in a cell', async () => {
+    await openToEdit(page, 'One\n\n- two\n- three\n\n| a |\n| --- |\n| b |\n')
+    await caretAfter(page, 'three')
+    await page.keyboard.press('Shift+ControlOrMeta+ArrowUp')
+    await page.keyboard.press('ControlOrMeta+c')
+    await caretAfter(page, 'b')
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(editor(page).getByRole('cell')).toHaveText(['bOne two three'])
+    await expect(editor(page).getByRole('row')).toHaveCount(2)
+  })
+
+  test('an item is checked by a click, by its name, and with the keyboard', async () => {
+    const list = '* [ ] Call *Ana*\n* [X] Write\n    - [ ] in\n'
+    await openToEdit(page, list)
+    const box = (name: string) => editor(page).getByRole('checkbox', { name, exact: true })
+    await box('Call Ana').click()
+    await expect(box('Call Ana')).toBeChecked()
+    await expect(editor(page)).toBeFocused()
+    await caretAfter(page, 'in')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(box('in')).toBeChecked()
+    await expect(box('Write')).toBeChecked()
+    await button(page, 'Save').click()
+    await expect(editor(page)).toHaveCount(0)
+    expect(read('note.md')).toBe(list.replaceAll('[ ]', '[x]'))
+  })
+
+  test('a language is chosen for code, and the other words of its fence stay', async () => {
+    const code = '~~~js title="a.js"\nlet a = 1\n~~~\n'
+    await openToEdit(page, `Text.\n\n${code}`)
+    await expect(editor(page).locator('.hljs-keyword')).toHaveText('let')
+    await caretAfter(page, 'let')
+    await button(page, 'Language').click()
+    await page.getByRole('option', { name: 'python' }).click()
+    await expect(editor(page)).toBeFocused()
+    await expect(editor(page).locator('.hljs-keyword')).toHaveCount(0)
+    // Also when the block is moved.
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+x')
+    await expect(editor(page)).toHaveText('')
+    await page.keyboard.press('ControlOrMeta+v')
+    await button(page, 'Save').click()
+    await expect(editor(page)).toHaveCount(0)
+    expect(read('note.md').replaceAll('```', '~~~').trimEnd()).toBe(`Text.\n\n${code}`.replace('js', 'python').trimEnd())
+  })
+
+  test('the keyboard goes into a block of code and out of it', async () => {
+    await openToEdit(page, '```\none\ntwo\n```\n')
+    await caretAfter(page, 'one')
+    await page.keyboard.press('Tab')
+    await page.keyboard.type('x')
+    await caretAfter(page, 'two')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.type('Below.')
+    await caretAfter(page, 'two')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Language')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(editor(page)).toBeFocused()
+    await button(page, 'Save').click()
+    await expect(editor(page)).toHaveCount(0)
+    expect(read('note.md')).toBe('```\none  x\ntwo\n```\n\nBelow.\n')
+  })
+
+  test('a tap on a box does not open the keyboard of a phone', async ({ browser }) => {
+    const phone = await browser.newContext({
+      storageState: await page.context().storageState(),
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    })
+    const small = await phone.newPage()
+    writeFileSync(onDisk('note.md'), '- [ ] one\n- [ ] two\n')
+    await small.goto(polvo.url)
+    await small.getByRole('button', { name: 'Show files' }).tap()
+    await small.locator('.explorer').getByRole('button', { name: 'note.md', exact: true }).tap()
+    await button(small, 'Edit').tap()
+    await editor(small).evaluate((el) => (el as HTMLElement).blur())
+    const boxes = editor(small).getByRole('checkbox')
+    await boxes.nth(1).tap()
+    await expect(boxes.nth(1)).toBeChecked()
+    await expect(editor(small)).not.toBeFocused()
+    const [one, two] = [(await boxes.nth(0).boundingBox())!, (await boxes.nth(1).boundingBox())!]
+    expect(two.y - one.y).toBeGreaterThanOrEqual(40)
+    await phone.close()
   })
 
   test('a link opens with Cmd or Ctrl, and a click only puts the caret in it', async () => {

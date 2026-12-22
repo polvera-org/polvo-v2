@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Node as EditorNode } from '@tiptap/pm/model'
 import { splitFrontmatter } from './frontmatter'
-import { codeText } from './markdownExtensions'
+import { codeText } from './codeBlock'
 import { readBlock, sameTree, treeOf, writeBlock } from './markdownText'
 
 /** A file cut into blocks. `gaps[0] + blocks[0] + gaps[1] + … + gaps[n]` is always the whole text. */

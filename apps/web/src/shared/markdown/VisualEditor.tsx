@@ -65,6 +65,7 @@ function OpenedEditor({
 }: Props) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
+  const escaped = useRef(false)
   const editor = useEditor({
     extensions: markdownExtensions,
     content: file.content,
@@ -79,6 +80,12 @@ function OpenedEditor({
       scrollThreshold: { top: 0, right: 0, bottom: 48, left: 0 },
       scrollMargin: { top: 5, right: 5, bottom: 48, left: 5 },
       handleDOMEvents: {
+        // After Escape, Tab leaves a table, a list or a block of code, where it does something else.
+        keydown: (_, { key }) => {
+          const leaves = key === 'Tab' && escaped.current
+          escaped.current = key === 'Escape' || (key === 'Shift' && escaped.current)
+          return leaves
+        },
         click: (_, event) => {
           const link = (event.target as Element).closest('a, .note-link')
           const href = link?.getAttribute('href') ?? link?.getAttribute('data-href')

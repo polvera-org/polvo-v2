@@ -13,19 +13,18 @@ import {
   type RenderContext,
 } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
-import type { Node as EditorNode } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
 import { ReplaceAroundStep } from '@tiptap/pm/transform'
 import StarterKit from '@tiptap/starter-kit'
+import { barAtCaret } from './blockBar'
+import { codeBlock, codeColours } from './codeBlock'
 import { readNoteLink } from './noteLink'
+import { oneLine, tableExtensions } from './tables'
 
 /** Marks the inside of a note link while tiptap reads a line. No text holds this character. */
 export const noteLinkSign = '\uFDD0'
 
 type Render = NonNullable<NodeConfig['renderMarkdown']>
-
-const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim()
 
 const renderParagraph: Render = (node, h) =>
   h
@@ -41,16 +40,6 @@ const renderParagraph: Render = (node, h) =>
 const renderHeading: Render = (node, h) => {
   const text = oneLine(h.renderChildren(node.content ?? [])).replace(/(^|\s)(#+)$/, '$1\\$2')
   return text && '#'.repeat(node.attrs?.level ?? 1) + ' ' + text
-}
-
-/** A fence is longer than any run of its own sign in the code. */
-const renderCode: Render = (node, h) => {
-  const code = h.renderChildren(node.content ?? [])
-  const language: string = node.attrs?.language ?? ''
-  const sign = language.includes('`') ? '~' : '`'
-  const runs = (code.match(/`+|~+/g) ?? []).map((run) => (run[0] === sign ? run.length + 1 : 0))
-  const fence = sign.repeat(Math.max(3, ...runs))
-  return `${fence}${language}\n${code && code + '\n'}${fence}`
 }
 
 const renderList: Render = (node, h) =>
@@ -79,16 +68,6 @@ const renderTaskItem = (node: JSONContent, h: MarkdownRendererHelpers, context: 
   return renderItem(`${sign} [${node.attrs?.checked ? 'x' : ' '}]`, node, h, 2)
 }
 
-const renderTable: Render = (node, h) => {
-  const row = (cells: string[]) => `| ${cells.join(' | ')} |`
-  const [head, ...rows] = (node.content ?? []).map((line) =>
-    row((line.content ?? []).map((cell) => oneLine(h.renderChildren(cell.content?.[0]?.content ?? [])).replaceAll('|', '\\|'))),
-  )
-  const signs: Record<string, string> = { left: ':--', center: ':-:', right: '--:' }
-  const align = (node.content?.[0].content ?? []).map((cell) => signs[cell.attrs?.align] ?? '---')
-  return [head, row(align), ...rows].join('\n')
-}
-
 const listAttributes = () => ({
   /** `-`, `*` or `+`, and `.` or `)` for a numbered list. */
   marker: { default: null, rendered: false },
@@ -99,6 +78,7 @@ const listAttributes = () => ({
 /** What we change in the parts of the starter kit. */
 const changes: Record<string, object> = {
   paragraph: { renderMarkdown: renderParagraph },
+  codeBlock,
   heading: {
     renderMarkdown: renderHeading,
     // Before the rules that join it to the block above.
@@ -111,7 +91,6 @@ const changes: Record<string, object> = {
       return { ...this.parent?.(), Backspace: toText }
     },
   },
-  codeBlock: { content: 'inline*', renderMarkdown: renderCode },
   // Code can be bold or a link too.
   code: { excludes: '' },
   bulletList: { addAttributes: listAttributes, renderMarkdown: renderList },
@@ -143,15 +122,6 @@ const Starter = StarterKit.extend({
     )
   },
 })
-
-/** A cell holds one line of text, because Markdown cannot hold more. */
-const cell = {
-  content: 'paragraph',
-  addKeyboardShortcuts(this: { editor: Editor }) {
-    const inCell = () => this.editor.isActive('table')
-    return { Enter: inCell, 'Shift-Enter': inCell, 'Mod-Enter': inCell }
-  },
-}
 
 const Document = Node.create({
   name: 'doc',
@@ -223,10 +193,6 @@ const SoftBreak = Node.create({
   renderHTML: () => ['span', { 'data-soft-break': '' }, ' '],
   renderText: () => ' ',
 })
-
-/** The text of a block of code. A line that was joined to it can bring note links and line breaks along. */
-export const codeText = (node: EditorNode) =>
-  node.textBetween(0, node.content.size, '', ({ type, attrs }) => (type.name === 'noteLink' ? `[[${attrs.inner}]]` : '\n'))
 
 /** A block that the editor cannot show without changing it: its Markdown, to edit as text. */
 const SourceBlock = Node.create({
@@ -314,18 +280,55 @@ function taskRules(this: { parent?: () => InputRule[] }) {
   ]
 }
 
+const TodoItem = TaskItem.extend({
+  renderMarkdown: renderTaskItem,
+  addInputRules: taskRules,
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      'Mod-Enter': () =>
+        this.editor.commands.command(({ tr }) => {
+          const { $from } = tr.selection
+          let depth = $from.depth
+          while (depth && $from.node(depth).type !== this.type) depth--
+          return !!depth && !!tr.setNodeAttribute($from.before(depth), 'checked', !$from.node(depth).attrs.checked)
+        }),
+    }
+  },
+  addNodeView() {
+    const draw = this.parent!()!
+    return (props) => {
+      const item = draw(props)
+      const box = (item.dom as HTMLElement).querySelector('input')!
+      // Tiptap also puts the focus in the text, which opens the keyboard of a phone.
+      box.parentElement!.addEventListener(
+        'change',
+        (event) => {
+          event.stopPropagation()
+          const { view, getPos } = props
+          view.dispatch(view.state.tr.setNodeAttribute(getPos()!, 'checked', box.checked))
+          if (document.activeElement !== box && !matchMedia('(pointer: coarse)').matches) view.focus()
+        },
+        true,
+      )
+      return item
+    }
+  },
+}).configure({
+  nested: true,
+  a11y: { checkboxLabel: (item) => item.firstChild!.textContent || 'To-do' },
+})
+
 export const markdownExtensions = [
   Document,
   Starter.configure({ document: false, underline: false, link: { openOnClick: false } }),
   TaskList.extend({ addAttributes: listAttributes, renderMarkdown: renderList }),
-  TaskItem.extend({ renderMarkdown: renderTaskItem, addInputRules: taskRules }).configure({ nested: true }),
-  Table.extend({ renderMarkdown: renderTable }),
-  TableRow,
-  TableHeader.extend(cell),
-  TableCell.extend(cell),
+  TodoItem,
+  ...tableExtensions,
   NoteLink,
   SoftBreak,
   SourceBlock,
   KeepSource,
   BlockNumber,
+  Extension.create({ name: 'blockLooks', addProseMirrorPlugins: () => [barAtCaret, codeColours] }),
 ]
