@@ -145,6 +145,45 @@
   color: var(--muted);
   pointer-events: none;
 }
+/* What is placed in the text scrolls with it. */
+:has(> .md-editor) {
+  position: relative;
+}
+.md-handle {
+  position: absolute;
+  z-index: 2;
+  translate: -20px -50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.md-handle:is([data-shown], :focus-within:has(:focus-visible), :has([data-open])) {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.12s;
+}
+.md-handle > .tool {
+  width: 18px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: grab;
+}
+.md-handle > .tool:active {
+  cursor: grabbing;
+  transform: none;
+}
+/* The text there has no margin for it. */
+.pref-editor .md-handle {
+  display: none;
+}
+.md-drop-line {
+  position: absolute;
+  z-index: 2;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sky);
+  translate: 0 -50%;
+  pointer-events: none;
+}
 /* The row takes the place of the field for a comment. */
 .pv-content:has(.md-keys:popover-open) .pv-content-compose-area {
   display: none;

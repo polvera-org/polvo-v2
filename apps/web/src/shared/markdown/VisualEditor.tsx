@@ -6,6 +6,7 @@ import { menuOpen } from '../../ui/menuOpen'
 import type { Choice } from '../../ui/SearchSelect'
 import { asSaved, asShown } from '../lineEndings'
 import { blockChoices, putBlock } from './blockKinds'
+import { BlockHandle } from './BlockHandle'
 import { copiedText, paste, withoutProperties } from './clipboard'
 import { Float } from './Float'
 import { FormatToolbar } from './FormatToolbar'
@@ -188,6 +189,11 @@ function OpenedEditor({
   })
   const [block, setBlock] = useSuggestion(editor, '/')
   const [note, setNote] = useSuggestion(editor, '[[')
+  /** At the caret. It writes no "/" in the text, where it would be saved. */
+  const addBlock = () => {
+    const { head } = editor.state.selection
+    setBlock({ from: head, to: head, query: '' })
+  }
   const originals = useMemo(() => editor.schema.nodeFromJSON(file.content), [editor, file])
   useLayoutEffect(() => {
     if (autoFocus) focusInSight(editor.view)
@@ -237,14 +243,11 @@ function OpenedEditor({
             touch={touch}
             keys={keys}
             link={setLinking}
-            addBlock={() => {
-              const { head } = editor.state.selection
-              // It writes no "/" in the text, where it would be saved.
-              setBlock(block ? null : { from: head, to: head, query: '' })
-            }}
+            addBlock={() => (block ? setBlock(null) : addBlock())}
           />
         )
       )}
+      {!touch && <BlockHandle editor={editor} addBlock={addBlock} />}
       {block && (
         <SuggestMenu
           editor={editor}

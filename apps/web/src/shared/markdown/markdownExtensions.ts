@@ -13,10 +13,11 @@ import {
   type RenderContext,
 } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { ReplaceAroundStep } from '@tiptap/pm/transform'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
+import { blockAtCaret, isProperties, moveBlock, nextTo } from './blocks'
 import { codeBlock, codeColours } from './codeBlock'
 import { isWebAddress, linkAddress } from './links'
 import { readNoteLink } from './noteLink'
@@ -228,19 +229,41 @@ const SourceBlock = Node.create({
   },
 })
 
-/** Buttons and shortcuts that turn a block into another kind leave a source block as it is. */
+/** Buttons and shortcuts that turn a block into another kind leave a source block as it is. Nothing gets above the properties, and below them there is always a line to write in. */
 const KeepSource = Extension.create({
   name: 'keepSource',
   addProseMirrorPlugins: () => [
     new Plugin({
       filterTransaction: (tr) =>
+        !(tr.docChanged && tr.doc.children.slice(1).some(isProperties)) &&
         !tr.steps.some((step, i) => {
           if (!(step instanceof ReplaceAroundStep)) return false
           const before = tr.docs[i].nodeAt(step.from)
           return before?.type.name === 'sourceBlock' && step.slice.content.firstChild?.type !== before.type
         }),
+      appendTransaction: (_, before, { doc, tr, schema }) => {
+        if (before.doc.childCount === 1 || doc.childCount > 1 || !isProperties(doc.firstChild)) return null
+        tr.insert(doc.content.size, schema.nodes.paragraph.create())
+        return tr.setSelection(TextSelection.atEnd(tr.doc))
+      },
     }),
   ],
+})
+
+/** Alt, Shift and an arrow move the block with the caret. */
+const MoveBlock = Extension.create({
+  name: 'moveBlock',
+  addKeyboardShortcuts() {
+    const move = (step: -1 | 1) => () => {
+      const { state, view } = this.editor
+      const pos = blockAtCaret(state)
+      if (pos === null) return false
+      const to = nextTo(state.doc, pos, step)
+      if (to !== null) view.dispatch(moveBlock(state.tr, pos, to).scrollIntoView())
+      return true
+    }
+    return { 'Alt-Shift-ArrowUp': move(-1), 'Alt-Shift-ArrowDown': move(1) }
+  },
 })
 
 /** The number of the block in the file that a node was made from. */
@@ -341,6 +364,7 @@ export const markdownExtensions = [
   SoftBreak,
   SourceBlock,
   KeepSource,
+  MoveBlock,
   BlockNumber,
   Extension.create({ name: 'blockLooks', addProseMirrorPlugins: () => [barAtCaret, codeColours] }),
 ]

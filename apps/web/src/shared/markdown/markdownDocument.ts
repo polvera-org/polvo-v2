@@ -28,9 +28,11 @@ export function openMarkdown(text: string): OpenedMarkdown {
   const { frontmatter, yaml, body } = splitFrontmatter(text)
   // As in the preview, without the lines around them.
   if (yaml !== undefined) add(0, frontmatter.replace(/\n$/, '').length, null, 'Properties', yaml)
+  // The parser does not count the mark that some files start with.
+  const from = frontmatter.length + (body.startsWith('\uFEFF') ? 1 : 0)
   for (const node of treeOf(body).children) {
-    let start = frontmatter.length + node.position!.start.offset!
-    const stop = frontmatter.length + node.position!.end.offset!
+    let start = from + node.position!.start.offset!
+    const stop = from + node.position!.end.offset!
     // The parser starts an underlined heading at the link definitions right above it, which have their own blocks.
     if (start < end) start = end + /^\s*/.exec(text.slice(end))![0].length
     const block = readBlock(text.slice(start, stop), node)
@@ -77,7 +79,11 @@ export function saveMarkdown(doc: EditorNode, { blocks, gaps }: OpenedMarkdown, 
       const gap = neighbours ? gaps[block] : '\n\n'
       if ((neighbours && last.clean && clean) || apart(last, gap, next)) text += gap
       else {
-        if (!apart(last, '\n\n', next)) next.text = besideList(node, last.text)
+        if (!apart(last, '\n\n', next)) {
+          next.text = besideList(node, last.text)
+          // With another marker it can run into the list below it.
+          next.clean = false
+        }
         text += '\n\n'
       }
     }

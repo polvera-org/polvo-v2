@@ -8,6 +8,7 @@ import {
   ArrowUUpLeftIcon,
   CaretDownIcon,
   CodeIcon,
+  DotsSixVerticalIcon,
   LinkIcon,
   PlusIcon,
   TextBIcon,
@@ -18,7 +19,9 @@ import { Button } from '../../ui/Button'
 import { Menu } from '../../ui/Menu'
 import { menuOpen } from '../../ui/menuOpen'
 import { keepCaret } from './blockBar'
+import { blockActions } from './BlockHandle'
 import { blockKinds, kindAt } from './blockKinds'
+import { blockAtCaret } from './blocks'
 import { Float } from './Float'
 import type { LinkedRange } from './LinkField'
 
@@ -97,6 +100,7 @@ export function FormatToolbar({ editor, touch, keys, link, addBlock }: Props) {
 
   if (!shown) return null
   const kind = kindAt(selection.$from)
+  const block = blockAtCaret(state)
   const buttons = (
     <>
       {touch && (
@@ -165,6 +169,16 @@ export function FormatToolbar({ editor, touch, keys, link, addBlock }: Props) {
       >
         <LinkIcon />
       </Button>
+      {touch && (
+        <Menu
+          label="Block"
+          disabled={block === null}
+          onMouseDown={keepCaret}
+          items={block === null ? [] : blockActions(editor, block)}
+        >
+          <DotsSixVerticalIcon weight="bold" />
+        </Menu>
+      )}
     </>
   )
   if (touch)
@@ -221,7 +235,7 @@ function useFocus(editor: Editor) {
   return focused
 }
 
-/** Whether the mouse is still selecting. */
+/** Whether the mouse is still selecting, or drags what is selected. */
 function useMouseDown(editor: Editor) {
   const [down, setDown] = useState(false)
   useEffect(() => {
@@ -230,12 +244,11 @@ function useMouseDown(editor: Editor) {
     const press = ({ pointerType }: PointerEvent) => setDown(pointerType === 'mouse')
     const lift = () => setDown(false)
     text.addEventListener('pointerdown', press)
-    window.addEventListener('pointerup', lift)
-    window.addEventListener('pointercancel', lift)
+    const ends = ['pointerup', 'dragend', 'drop']
+    for (const end of ends) window.addEventListener(end, lift, true)
     return () => {
       text.removeEventListener('pointerdown', press)
-      window.removeEventListener('pointerup', lift)
-      window.removeEventListener('pointercancel', lift)
+      for (const end of ends) window.removeEventListener(end, lift, true)
     }
   }, [editor])
   return down

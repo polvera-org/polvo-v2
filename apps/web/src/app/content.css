@@ -558,6 +558,12 @@
   .pv-content > * {
     --text-gap: 12px;
   }
+  /* The handle of a block needs this, in the preview too: nothing moves when you choose Edit. */
+  @media (hover: hover) and (pointer: fine) {
+    .pv-content > :has(.pv-content-markdown) {
+      --text-gap: 20px;
+    }
+  }
 }
 .pv-content .pv-content-text {
   padding: 16px var(--text-side) 32px;
