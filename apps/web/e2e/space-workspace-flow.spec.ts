@@ -107,16 +107,15 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
       'Wiki searched by words. Install semantic search in Settings › Space to search by meaning.',
     )
 
-    // A note keeps an 800px reading column in the middle of a wide pane
+    // A note keeps a 720px reading column in the middle of a wide pane
     await field.press('Enter')
     await expect(finder).toHaveCount(0)
     const note = page.getByRole('article').filter({ hasText: 'PhraseMarker7731' })
-    await expect(note).toHaveCSS('width', '800px')
-    const margins = await note.evaluate((el) => {
-      const { marginLeft, marginRight } = getComputedStyle(el)
-      return [parseFloat(marginLeft), parseFloat(marginRight)]
+    const column = await note.evaluate((el) => {
+      const { width, paddingLeft, paddingRight } = getComputedStyle(el)
+      const [left, right] = [parseFloat(paddingLeft), parseFloat(paddingRight)]
+      return { text: parseFloat(width) - left - right, uneven: left - right }
     })
-    expect(margins[0]).toBeGreaterThan(0)
-    expect(margins[1]).toBe(margins[0])
+    expect(column).toEqual({ text: 720, uneven: 0 })
   })
 })
