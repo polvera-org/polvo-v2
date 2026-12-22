@@ -29,6 +29,7 @@ export function AgentChat({
   agent,
   threadId,
   draft,
+  title,
   previewPlan,
   threadCreated,
   team,
@@ -37,6 +38,8 @@ export function AgentChat({
   threadId?: string
   /** The text that a new chat starts with. */
   draft?: string
+  /** The title of a new chat. */
+  title?: string
   previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   team: Team
@@ -59,7 +62,8 @@ export function AgentChat({
     if (threadId?.startsWith(unsavedThread)) {
       if (lookedUp.current === threadId) return
       lookedUp.current = threadId
-      void createThread(space.id, agent.id)
+      // "Main" is what makes a chat the main one.
+      void createThread(space.id, agent.id, title?.trim() === 'Main' ? undefined : title)
         .then(async (created) => {
           if (draft) drafts.set(created.id, draft)
           await live.refresh()

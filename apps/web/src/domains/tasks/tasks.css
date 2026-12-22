@@ -41,6 +41,17 @@
   right: 18px;
   pointer-events: none;
 }
+/* Under the bar, where it moves nothing. */
+.task-open .task-saving {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  right: 12px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  pointer-events: none;
+}
 .task-add:has(.task-saving) input {
   padding-right: 80px;
 }

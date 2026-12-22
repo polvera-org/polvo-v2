@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { TaskStatus, TaskSummary } from '../../api'
+import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { TaskItem } from './TaskItem'
 import { inStatus } from './taskOrder'
@@ -14,6 +15,7 @@ export const recent = 10
 /** What the list and the board get. */
 export type TasksProps = {
   tasks: TaskSummary[]
+  agents: Agent[]
   /** The open task. */
   current: string | null
   open: (id: string) => void
@@ -23,7 +25,7 @@ export type TasksProps = {
 }
 
 /** The tasks by status, first priority first. */
-export function TaskList({ tasks, current, open, openFile, place, setStatus }: TasksProps) {
+export function TaskList({ tasks, agents, current, open, openFile, place, setStatus }: TasksProps) {
   const list = useRef<HTMLDivElement>(null)
   const [allDone, showAllDone] = useState(false)
   const moves = useTaskMoves(tasks, place, setStatus)
@@ -45,6 +47,7 @@ export function TaskList({ tasks, current, open, openFile, place, setStatus }: T
                 <TaskItem
                   key={task.id}
                   task={task}
+                  agents={agents}
                   at={at}
                   count={group.length}
                   current={task.id === current}

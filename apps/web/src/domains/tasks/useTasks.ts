@@ -178,6 +178,11 @@ export function useTasks(
       void change([...rest, ...next], work, `place/${id}`)
     },
     setStatus,
+    /** Only says who should do it: nobody starts. */
+    assign(id: string, assignee: string | null) {
+      const next = shown.current.map((task) => (task.id === id ? { ...task, assignee: assignee ?? undefined } : task))
+      void change(next, () => edit(id, (text) => setField(text, 'assignee', assignee)), `assignee/${id}`)
+    },
     /** Says whether the new title is saved. */
     async rename(id: string, title: string): Promise<boolean> {
       if (!shown.current.some((task) => task.id === id)) return false

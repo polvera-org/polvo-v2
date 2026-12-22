@@ -13,6 +13,7 @@ import { Sidebar } from '../../ui/Sidebar'
 import { BackendContext } from '../backend/BackendProvider'
 import { RailButton } from '../workspace/sidebarShared'
 import { StartChat } from './StartChat'
+import { TaskAssigneeMenu } from './TaskAssignee'
 import { TaskChats } from './TaskChats'
 import { CommentForm, TaskComments } from './TaskComments'
 import { TaskDescription } from './TaskDescription'
@@ -42,6 +43,7 @@ export function TaskView({
   save,
   loadFile,
   setStatus,
+  assign,
   rename,
   remove,
   close,
@@ -68,6 +70,7 @@ export function TaskView({
   save: SaveFile
   loadFile: (path: string) => Promise<void>
   setStatus: (status: TaskStatus) => void
+  assign: (assignee: string | null) => void
   /** Keeps `typed`, which `title` was made of, if it cannot be saved. */
   rename: (title: string, typed: string) => Promise<void>
   remove: () => Promise<void>
@@ -137,7 +140,7 @@ export function TaskView({
         back={compact && { label: 'Back to tasks', click: () => void leave() }}
         actions={
           <>
-            {task && <StartChat agents={agents} start={startChat} />}
+            {task && <StartChat agents={agents} assignee={task.assignee} start={startChat} />}
             {task && (
               <Menu
                 label="Actions for this task"
@@ -167,7 +170,7 @@ export function TaskView({
             <CaretDownIcon className="task-status-caret" />
           </TaskStatusMenu>
         )}
-        {saving}
+        {task && <TaskAssigneeMenu assignee={task.assignee} agents={agents} change={assign} />}
       </DetailBar>
       {gone && !doc ? (
         <PageEmpty
@@ -181,6 +184,7 @@ export function TaskView({
         />
       ) : (
         <div className="pv-content">
+          {saving}
           {dropping && task && (
             <div className="pv-drop-files">
               <UploadSimpleIcon size={22} />

@@ -7,7 +7,7 @@ use std::sync::Barrier;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::git::read_git_history;
-use polvo::spaces::schema::{AgentYaml, load_and_validate_space};
+use polvo::spaces::schema::{AgentYaml, load_and_validate_space, stage_and_publish_agent};
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::types::{AgentId, CreateAgentRequest, SpaceId};
 use serde_json::json;
@@ -242,6 +242,30 @@ fn existing_agent_is_not_overwritten() {
         std::fs::read_to_string(fx.space_dir.join("agents/ada/agent.yaml")).unwrap(),
         yaml_before
     );
+}
+
+#[test]
+fn no_agent_gets_the_name_that_files_have_for_the_owner() {
+    let fx = Fixture::new(0);
+    for (id, name) in [(None, " Owner "), (Some("OWNER"), "Ada")] {
+        let request = CreateAgentRequest {
+            id: id.map(Into::into),
+            name: name.to_string(),
+            ..specialist_request()
+        };
+        let by_owner = stage_and_publish_agent(&fx.space_dir, &fx.space_id, &request);
+        let by_agent = create_specialist_agent(
+            &fx.space_dir,
+            &fx.space_id,
+            &"polvo".into(),
+            &request,
+            Some(&fx.storage),
+        );
+        for refused in [by_owner.unwrap_err(), by_agent.unwrap_err()] {
+            assert!(refused.to_string().contains("another name"), "{refused}");
+        }
+    }
+    assert_eq!(agent_dirs(&fx.space_dir), ["polvo"]);
 }
 
 #[test]

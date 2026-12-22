@@ -142,6 +142,31 @@ fn only_an_unknown_status_is_reported() {
 }
 
 #[test]
+fn the_assignee_is_read_as_it_is_written() {
+    let who = |line: &str| read_task(&format!("---\n{line}\n---\n# A\n")).assignee;
+    for (line, name) in [
+        ("assignee: ada", "ada"),
+        ("assignee : 'owner' # me\r", "owner"),
+        ("assignee: \"Ana Maria\"", "Ana Maria"),
+        ("assignee: ada\nassignee: nova", "nova"),
+        ("assignee: O'Brien", "O'Brien"),
+        ("assignee: \"O'Brien\" # them", "O'Brien"),
+    ] {
+        assert_eq!(who(line).as_deref(), Some(name), "{line}");
+    }
+    for nobody in [
+        "status: todo",
+        "assignee:",
+        "assignee: # ada",
+        "assignee: ''",
+        "assignees: ada",
+    ] {
+        assert_eq!(who(nobody), None, "{nobody}");
+    }
+    assert_eq!(read_task("# A\n\nassignee: ada\n").assignee, None);
+}
+
+#[test]
 fn done_tasks_are_last_with_the_latest_first() {
     let fx = Fixture::new(0);
     assert_eq!(tasks(&fx), []);
@@ -215,6 +240,24 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
         ("spaces", "---\nstatus: doing\norder: 1\n--- \n# Spaces\n"),
         ("blank", "---\n\nstatus: doing\n---\n# Blank\n"),
         ("no-title", "---\nstatus: todo\norder: 7\n---\nOnly text\n"),
+        ("mine", "---\nassignee: polvo\norder: 9\n---\n# Mine\n"),
+        (
+            "yours",
+            "---\r\nassignee : \"owner\" # you\r\norder: 9\r\n---\r\n# Yours\r\n",
+        ),
+        (
+            "theirs",
+            "---\norder: 9\nassignee: Ana Maria\n---\n# Theirs\n",
+        ),
+        (
+            "nobody",
+            "---\nassignee: # ada\norder: 9\n---\n# Nobody\n\nassignee: ada\n",
+        ),
+        (
+            "quote",
+            "---\nassignee: 'O'Brien' # them\norder: 9\n---\n# Quote\n",
+        ),
+        ("not-closed-too", "---\nassignee: ada\n# Not closed\n"),
         ("finished", "---\nstatus: done\norder: 0\n---\n# Finished\n"),
         ("Two Words", "---\nstatus: todo\norder: 8\n---\n# Two\n"),
     ] {
@@ -249,14 +292,15 @@ async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
             };
             let order = task.order.unwrap_or(f64::INFINITY);
             format!(
-                "{}\t{order}\t{}\t{title}\n",
+                "{}\t{order}\t{}\t{}\t{title}\n",
                 task.status.as_str(),
-                file.display()
+                file.display(),
+                task.assignee.as_deref().unwrap_or("-")
             )
         })
         .collect();
     assert_eq!(listed, page);
-    assert_eq!(listed.lines().count(), 24);
+    assert_eq!(listed.lines().count(), 30);
     assert!(listed.starts_with("doing\t1\t"), "{listed}");
 }
 
@@ -302,6 +346,7 @@ async fn an_agent_gets_the_folder_of_the_tasks() {
         "{prompt}"
     );
     assert!(!prompt.contains("<agent>"));
+    assert!(prompt.contains("assigned to you (`polvo`)"), "{prompt}");
     assert!(fx.space_dir.join("tasks").is_dir());
 }
 

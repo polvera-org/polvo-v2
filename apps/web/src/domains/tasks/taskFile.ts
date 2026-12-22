@@ -11,7 +11,7 @@ function cut(text: string) {
 }
 
 /** Sets a line of the frontmatter, or removes it with `null`. */
-export function setField(text: string, key: 'status' | 'order', value: string | number | null): string {
+export function setField(text: string, key: 'status' | 'order' | 'assignee', value: string | number | null): string {
   const { open, yaml, close, rest } = cut(text)
   const end = lineEnd(text)
   const line = value === null ? '' : `${key}: ${value}${end}`
