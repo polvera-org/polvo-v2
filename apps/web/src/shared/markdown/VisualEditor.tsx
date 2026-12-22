@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { EditorContent, useEditor, type Editor } from '@tiptap/react'
+import { EditorContent, posToDOMRect, useEditor, type Editor } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { menuOpen } from '../../ui/menuOpen'
 import { asSaved, asShown } from '../lineEndings'
+import { copiedText, paste, withoutProperties } from './clipboard'
+import { Float } from './Float'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
 import { readNoteLink } from './noteLink'
@@ -23,7 +26,9 @@ type Props = {
   opensLinks?: boolean
   /** Whether the note of a note link is known to be missing. */
   missingNote?: (name: string) => boolean
-  /** Gets the editor, for a toolbar. */
+  /** Whether an address leads to a file that is there. */
+  isFile?: (href: string) => boolean
+  /** Gets the editor. */
   onEditor?: (editor: Editor | null) => void
 }
 
@@ -73,12 +78,17 @@ function OpenedEditor({
   openLink,
   opensLinks,
   missingNote,
+  isFile,
   onEditor,
 }: Props & { caret: number | null }) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
   const escaped = useRef(false)
   const wasWriting = useRef(false)
+  /** Whether Shift was held with the last key, which makes a paste plain. */
+  const plain = useRef(false)
+  /** Where files were pasted or dropped, which cannot be added. */
+  const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
   const editor = useEditor({
     extensions: markdownExtensions,
     content: file.content,
@@ -94,12 +104,23 @@ function OpenedEditor({
       scrollMargin: { top: 5, right: 5, bottom: 48, left: 5 },
       handleDOMEvents: {
         // After Escape, Tab leaves a table, a list or a block of code, where it does something else.
-        keydown: (_, { key }) => {
+        keydown: (_, { key, shiftKey }) => {
+          plain.current = shiftKey && key !== 'Insert'
           // The editor would keep Escape from an open menu.
-          if (key === 'Escape' && document.querySelector(':popover-open')) return true
+          if (key === 'Escape' && menuOpen()) return true
           const leaves = key === 'Tab' && escaped.current
           escaped.current = key === 'Escape' || (key === 'Shift' && escaped.current)
           return leaves
+        },
+        keyup: (_, { key }) => {
+          if (key === 'Shift') plain.current = false
+        },
+        // Before the editor asks, which it does only for a drop on a line of text.
+        drop: (view, event) => {
+          if (view.dragging || !event.dataTransfer?.files.length) return false
+          event.preventDefault()
+          setRefusedAt(new DOMRect(event.clientX, event.clientY))
+          return true
         },
         mousedown: (view) => {
           wasWriting.current = view.hasFocus()
@@ -114,6 +135,14 @@ function OpenedEditor({
           return true
         },
       },
+      transformPasted: withoutProperties,
+      clipboardTextSerializer: copiedText,
+      handlePaste: (view, event, slice) =>
+        paste(view, event, slice, {
+          plain: plain.current,
+          isFile,
+          refuse: () => setRefusedAt(posToDOMRect(view, view.state.selection.head, view.state.selection.head)),
+        }),
       decorations: ({ doc }) => {
         if (!missingNote) return null
         const missing: Decoration[] = []
@@ -152,7 +181,21 @@ function OpenedEditor({
     onEditor?.(editor)
     return () => onEditor?.(null)
   }, [editor])
-  return <EditorContent editor={editor} className="md-editor" />
+  useEffect(() => {
+    if (!refusedAt) return
+    const timer = window.setTimeout(() => setRefusedAt(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [refusedAt])
+  return (
+    <>
+      <EditorContent editor={editor} className="md-editor" />
+      {refusedAt && (
+        <Float at={() => refusedAt} text={editor.view.dom} role="status">
+          Files cannot be added here yet.
+        </Float>
+      )}
+    </>
+  )
 }
 
 /** Focuses the editor without moving the text: the caret goes to its start, or to the first whole line in sight. */

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { menuOpen } from '../ui/menuOpen'
 import { useStored } from '../shared/model'
 import type { Side } from './swipe'
 
@@ -28,7 +29,7 @@ export function useRails() {
     if (!drawer) return
     const onKey = (e: KeyboardEvent) => {
       // Escape in an open menu or dialog closes only that.
-      if (e.key === 'Escape' && !document.querySelector(':popover-open, dialog[open]')) setDrawer(null)
+      if (e.key === 'Escape' && !menuOpen() && !document.querySelector('dialog[open]')) setDrawer(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

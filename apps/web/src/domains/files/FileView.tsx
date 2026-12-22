@@ -136,6 +136,7 @@ export function FileView({
               className="pv-content-markdown"
               autoFocus={view.choseEdit}
               openLink={openLink}
+              isFile={(href) => !!linkTarget(href)}
               // The server has not looked for the note of a link that is new.
               missingNote={(name) =>
                 !!links?.unresolved.some((link) => link.raw_target === name) && !linkTarget(encodeURIComponent(name))

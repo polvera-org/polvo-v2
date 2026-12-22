@@ -1,0 +1,11 @@
+/* What floats beside the text of the editor. The glass is that of every menu. */
+.md-float {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+}
+.md-float[role='status'] {
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+}

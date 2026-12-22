@@ -195,7 +195,8 @@ dialog::backdrop {
 .space-menu,
 .menu,
 .pw-menu,
-.search-panel:popover-open {
+.search-panel:popover-open,
+.md-float:popover-open {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: color-mix(in srgb, var(--polvo-raised) 88%, transparent);
