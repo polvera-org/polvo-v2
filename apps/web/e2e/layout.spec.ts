@@ -126,7 +126,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(nav(page)).toHaveCount(0)
     await page.getByRole('button', { name: 'Open menu' }).click()
-    await expect(nav(page).getByRole('button')).toHaveCount(5)
+    await expect(nav(page).getByRole('button')).toHaveCount(6)
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(nav(page)).toHaveCount(0)

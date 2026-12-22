@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
-const pages = ['Overview', 'Workspace', 'Wiki', 'Settings']
+const pages = ['Overview', 'Workspace', 'Tasks', 'Wiki', 'Settings']
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const strip = (page: Page) =>

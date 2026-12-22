@@ -19,6 +19,8 @@ type Props = {
   autoFocus?: boolean
   /** Cmd or Ctrl and a click on a link. */
   openLink?: (href: string) => void
+  /** A plain click on a link opens it too, until the user writes here. */
+  opensLinks?: boolean
   /** Whether the note of a note link is known to be missing. */
   missingNote?: (name: string) => boolean
   /** Gets the editor, for a toolbar. */
@@ -69,12 +71,14 @@ function OpenedEditor({
   autoFocus,
   caret,
   openLink,
+  opensLinks,
   missingNote,
   onEditor,
 }: Props & { caret: number | null }) {
   const shown = asShown(text)
   const file = useMemo(() => openMarkdown(shown), [shown])
   const escaped = useRef(false)
+  const wasWriting = useRef(false)
   const editor = useEditor({
     extensions: markdownExtensions,
     content: file.content,
@@ -97,10 +101,14 @@ function OpenedEditor({
           escaped.current = key === 'Escape' || (key === 'Shift' && escaped.current)
           return leaves
         },
+        mousedown: (view) => {
+          wasWriting.current = view.hasFocus()
+        },
         click: (_, event) => {
           const link = (event.target as Element).closest('a, .note-link')
           const href = link?.getAttribute('href') ?? link?.getAttribute('data-href')
-          if (!href || !openLink || !(event.metaKey || event.ctrlKey)) return false
+          if (!href || !openLink || !(event.metaKey || event.ctrlKey || (opensLinks && !wasWriting.current)))
+            return false
           event.preventDefault()
           openLink(href)
           return true

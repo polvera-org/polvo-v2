@@ -232,6 +232,17 @@ dialog::backdrop {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Choices stand apart from the actions above them. */
+.menu button:not([aria-pressed]) + button[aria-pressed] {
+  position: relative;
+  margin-top: 11px;
+}
+.menu button:not([aria-pressed]) + button[aria-pressed]::before {
+  content: '';
+  position: absolute;
+  inset: -6px 5px auto;
+  border-top: 1px solid var(--line);
+}
 .menu svg {
   flex: none;
   font-size: 1rem;

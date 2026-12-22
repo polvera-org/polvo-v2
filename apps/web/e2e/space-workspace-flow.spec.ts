@@ -18,7 +18,7 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     await polvo?.stop()
   })
 
-  test('signs in, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 4 destinations', async ({
+  test('signs in, creates a real Git space, verifies History, Wiki Search, Settings/Files agreement, and 5 destinations', async ({
     page,
   }) => {
     await signIn(page, polvo)
@@ -82,9 +82,9 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
     // Reload UI so BackendProvider picks up the new Git space
     await page.reload()
 
-    // Search and exactly 4 destinations in Main navigation
+    // Search and exactly 5 destinations in Main navigation
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(5)
+    await expect(mainNav.getByRole('button')).toHaveCount(6)
 
     // Open collapsed History panel in Files sidebar and see real Git commit
     const historyBtn = page.getByRole('button', { name: /History/i })

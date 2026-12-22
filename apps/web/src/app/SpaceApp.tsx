@@ -7,6 +7,7 @@ import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
 import { listSkills, type Skill } from '../domains/skills/skill'
 import { useSkillActions } from '../domains/skills/useSkillActions'
+import { TasksPage } from '../domains/tasks/TasksPage'
 import { WikiPage } from '../domains/wiki/WikiPage'
 import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
@@ -234,6 +235,18 @@ export function SpaceApp({
                   open={open}
                   space={name}
                   fee={accounts.filter((a) => a.billingSpace === current).reduce((sum, a) => sum + a.fee, 0)}
+                />
+              )}
+              {page === 'Tasks' && (
+                <TasksPage
+                  frame={frame}
+                  spaceId={current}
+                  agents={agents}
+                  docs={docs}
+                  open={open}
+                  save={space.save}
+                  loadFile={space.loadFile}
+                  createFile={space.createFile}
                 />
               )}
               {page === 'Wiki' && (

@@ -9,8 +9,8 @@ export type MenuItem = {
   pressed?: boolean
 }
 
-/** A button that opens a list of actions. */
-export function Menu({ label, items, ...button }: ComponentProps<typeof Button> & { label: string; items: MenuItem[] }) {
+/** A button that opens a list of actions, on a line with its `align` edge. */
+export function Menu({ label, items, align = 'right', ...button }: ComponentProps<typeof Button> & { label: string; items: MenuItem[]; align?: 'left' | 'right' }) {
   const id = useId()
   const menu = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -23,13 +23,13 @@ export function Menu({ label, items, ...button }: ComponentProps<typeof Button> 
         data-open={open || undefined}
         popoverTarget={id}
         onClick={(event) => {
-          const { top, right, bottom } = event.currentTarget.getBoundingClientRect()
+          const { top, left, right, bottom } = event.currentTarget.getBoundingClientRect()
           // The part of the page that the keyboard of a phone leaves in sight.
           const { offsetTop = 0, height = innerHeight } = window.visualViewport ?? {}
           const [above, below] = [top - offsetTop - 9, offsetTop + height - bottom - 9]
           const up = below < items.length * 46 + 6 && above > below
           Object.assign(menu.current!.style, {
-            left: `${Math.max(6, Math.min(right - 192, innerWidth - 198))}px`,
+            left: `${Math.max(6, Math.min(align === 'left' ? left : right - 192, innerWidth - 198))}px`,
             top: up ? 'auto' : `${bottom + 3}px`,
             bottom: up ? `${innerHeight - top + 3}px` : 'auto',
             maxHeight: `${up ? above : below}px`,

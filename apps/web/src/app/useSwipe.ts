@@ -46,9 +46,29 @@ function grab(app: Element, side: Side) {
   }
 }
 
+/** Takes a page that covers another one. It follows the finger to the right. */
+function grabCover(cover: HTMLElement): ReturnType<typeof grab> {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  return {
+    width: cover.offsetWidth,
+    shown: 0,
+    show(part) {
+      if (still) return
+      cover.style.transition = 'none'
+      cover.style.transform = `translateX(${part * 100}%)`
+    },
+    release() {
+      cover.style.transition = cover.style.transform = ''
+    },
+  }
+}
+
 /**
  * Lets a finger pull the drawers of a phone open and shut. React hears of it once, when the finger lifts, so
  * the focus and the keyboard stay as they are until then.
+ *
+ * On a page with `data-swipe-back`, a swipe to the right goes back instead of to the menu: the page gets a
+ * `swipeback` event.
  */
 export function useSwipe(
   ref: RefObject<HTMLElement | null>,
@@ -66,6 +86,7 @@ export function useSwipe(
     function start(e: TouchEvent) {
       stop()
       const target = e.target as Element
+      const cover = drawer ? null : target.closest<HTMLElement>('[data-swipe-back]')
       if (e.touches.length > 1 || taken(target, app!)) return
       const { clientX: startX, clientY: startY } = e.touches[0]
       const points = [{ x: startX, time: e.timeStamp }]
@@ -81,7 +102,7 @@ export function useSwipe(
           // The browser scrolls already, or text is being selected.
           if (!side || !e.cancelable || !getSelection()?.isCollapsed) return stop()
           // From here, not from the start of the touch, so that the drawer does not jump.
-          held = { ...grab(app!, side), side, x }
+          held = { ...(cover && side === 'left' ? grabCover(cover) : grab(app!, side)), side, x }
         }
         e.preventDefault()
         const way = held.side === 'left' ? x - held.x : held.x - x
@@ -91,10 +112,13 @@ export function useSwipe(
 
       function end(e: TouchEvent) {
         const side = held?.side
-        stop()
-        if (!side) return
+        if (!side) return stop()
         const speed = liftSpeed(points, e.timeStamp)
         const open = endsOpen(shown, side === 'left' ? speed : -speed)
+        // Before it lets go, so that the page moves on from where the finger left it.
+        if (open && cover) cover.dispatchEvent(new Event('swipeback'))
+        stop()
+        if (cover) return
         // Files leaves the focus where it is, and the keyboard would stay in front of it.
         if (open && side === 'right') (document.activeElement as HTMLElement | null)?.blur()
         setDrawer(open ? side : null)
