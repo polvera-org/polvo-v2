@@ -1,5 +1,5 @@
 .pv-wiki-links {
-  margin: 16px 24px 24px;
+  margin: 16px var(--text-side);
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;

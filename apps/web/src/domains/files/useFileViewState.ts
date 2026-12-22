@@ -32,7 +32,10 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
   return {
     mode,
     setMode,
-    editing: dirty || (wantsEdit ?? (doc.loaded !== false && !doc.text)),
+    // A draft always shows, also when the file on disk is no longer text.
+    editing: dirty || (!doc.binary && (wantsEdit ?? (doc.loaded !== false && !doc.text))),
+    /** The user chose Edit. A draft and an empty file open the editor by themselves. */
+    choseEdit: wantsEdit === true,
     setEditing,
     text,
     dirty,

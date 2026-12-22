@@ -19,7 +19,14 @@ export type Agent = {
   model: string
   soul: string
 }
-export type Doc = { path: string; text: string; revision?: string; loaded?: boolean }
+export type Doc = {
+  path: string
+  text: string
+  revision?: string
+  loaded?: boolean
+  /** Not text, or too large to send: `text` is empty. */
+  binary?: boolean
+}
 export type FileSaveUiResult =
   | { ok: true; revision: string }
   | { ok: false; conflict?: { current_revision: string; current_text?: string }; error?: string }

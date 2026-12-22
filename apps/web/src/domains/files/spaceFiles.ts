@@ -24,9 +24,10 @@ export async function readSpaceDoc(spaceId: string, uiPath: string): Promise<Doc
   const file = await readSpaceFile(spaceId, ref.root, ref.path)
   return {
     path: uiPath,
-    text: file.is_binary ? '' : (file.text ?? ''),
+    text: file.text ?? '',
     revision: file.revision,
     loaded: true,
+    ...(file.is_binary && { binary: true }),
   }
 }
 
