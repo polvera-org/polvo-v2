@@ -80,8 +80,7 @@ async fn run(
                 images.concat()
             ),
             RuntimeEvent::UsageRecorded(usage) => format!(
-                "{} {} {} {} in={} out={} read={} write={}",
-                usage.dedupe_key,
+                "{} {} {} in={} out={} read={} write={}",
                 usage.provider,
                 usage.account_alias,
                 usage.served_model,
@@ -107,7 +106,7 @@ const FAKE: &[&str] = &[
 ];
 
 const USAGE: [&str; 2] = [
-    "run:resp:1 claude work asked-model in=28 out=7 read=20 write=3",
+    "claude work asked-model in=28 out=7 read=20 write=3",
     "total in=28 out=7",
 ];
 
@@ -137,9 +136,9 @@ async fn a_turn_reports_text_tools_and_usage_and_is_never_stuck_on_a_question() 
             "+ One more thing.",
             "= One more thing.",
             "sess_old",
-            "run:resp:1 claude work big in=115 out=20 read=100 write=5",
+            "claude work big in=115 out=20 read=100 write=5",
             "total in=115 out=20",
-            "run:resp:2 claude work small in=1 out=2 read=0 write=0",
+            "claude work small in=1 out=2 read=0 write=0",
             "total in=116 out=22",
         ]
     );

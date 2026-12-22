@@ -13,7 +13,6 @@ pub struct TurnOutput<'a> {
     account_alias: &'a str,
     sink: &'a mpsc::Sender<RuntimeEvent>,
     message: Option<Message>,
-    responses: u64,
     input_tokens: u64,
     output_tokens: u64,
 }
@@ -36,7 +35,6 @@ impl<'a> TurnOutput<'a> {
             account_alias,
             sink,
             message: None,
-            responses: 0,
             input_tokens: 0,
             output_tokens: 0,
         }
@@ -112,7 +110,6 @@ impl<'a> TurnOutput<'a> {
 
     /// Records the usage of one response and the new totals of the run.
     pub async fn usage(&mut self, served_model: &str, usage: &Usage) {
-        self.responses += 1;
         self.input_tokens += usage.prompt_tokens();
         self.output_tokens += usage.output_tokens;
         let cost_provenance = if usage.cost_nanousd.is_some() {
@@ -121,7 +118,8 @@ impl<'a> TurnOutput<'a> {
             "unknown"
         };
         self.send(RuntimeEvent::UsageRecorded(Box::new(UsageRecord {
-            dedupe_key: format!("{}:resp:{}", self.req.run_id, self.responses),
+            // The attempts of a run share its id, and each response counts.
+            dedupe_key: format!("{}:resp:{}", self.req.run_id, Uuid::new_v4().simple()),
             space_id: self.req.space_id.clone(),
             agent_id: self.req.agent_id.clone(),
             thread_id: self.req.thread_id.clone(),
@@ -146,7 +144,7 @@ impl<'a> TurnOutput<'a> {
     }
 
     pub fn has_usage(&self) -> bool {
-        self.responses > 0
+        self.input_tokens + self.output_tokens > 0
     }
 }
 
