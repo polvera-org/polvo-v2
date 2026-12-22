@@ -94,7 +94,7 @@ export function TaskItem({
             <ChatCircleIcon /> {task.comments}
           </span>
         )}
-        {task.assignee && <TaskAssignee assignee={task.assignee} agents={agents} />}
+        {task.assignee && <TaskAssignee assignee={task.assignee} agents={agents} open={() => open(task.id)} />}
         <time className="task-meta" dateTime={task.updated_at}>
           {age(Date.parse(task.updated_at))}
         </time>

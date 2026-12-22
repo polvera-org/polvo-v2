@@ -22,10 +22,10 @@ function personOf(agents: Agent[], assignee?: string) {
 }
 
 /** Who should do a task, on its row or card. */
-export function TaskAssignee({ assignee, agents }: { assignee: string; agents: Agent[] }) {
+export function TaskAssignee({ assignee, agents, open }: { assignee: string; agents: Agent[]; open: () => void }) {
   const { name, picture } = personOf(agents, assignee)
   return (
-    <span className="task-assignee" role="img" aria-label={`Assigned to ${name}`}>
+    <span className="task-assignee" role="img" aria-label={`Assigned to ${name}`} title={name} onClick={open}>
       {picture ?? name}
     </span>
   )

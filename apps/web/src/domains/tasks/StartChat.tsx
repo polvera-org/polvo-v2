@@ -20,7 +20,7 @@ export function StartChat({
   const words = (
     <>
       <ChatCircleIcon />
-      Start chat
+      <span>Start chat</span>
     </>
   )
   if (only)

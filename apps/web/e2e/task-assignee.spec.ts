@@ -111,6 +111,14 @@ const seed = () => {
   writeFileSync(file('menu').replace('menu.md', 'comments.jsonl'), '{"by":"owner","at":"2026-01-01T00:00:00Z","text":"Soon?"}\n')
 }
 
+test('the picture on a row says who it is, and opens the task like the rest of the row', async ({ page }) => {
+  seed()
+  const nuva = page.getByTitle('Nuva', { exact: true })
+  await nuva.hover()
+  await nuva.click()
+  await expect(picker(page, 'Nuva')).toBeVisible()
+})
+
 test('pictures of every kind', async ({ page }) => {
   seed()
   await expect(page.locator('[data-task]')).toHaveCount(6)
@@ -125,6 +133,20 @@ test('pictures of every kind', async ({ page }) => {
   await shots(page, 'assignee-choices')
 })
 
+/** Every button of the bar can be tapped, and none lies on another. */
+const barFits = async (page: Page, screen: number) => {
+  let end = 0
+  for (const button of await task(page).locator('.detail-bar').getByRole('button').all()) {
+    const { x, width, height } = (await button.boundingBox())!
+    expect(x, await button.innerHTML()).toBeGreaterThanOrEqual(end)
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(40)
+    end = x + width
+  }
+  expect(end).toBeLessThanOrEqual(screen)
+  expect((await picker(page, '').boundingBox())!.width).toBeGreaterThanOrEqual(44)
+  await expect(task(page).getByRole('button', { name: /^Start (a )?chat/ })).toBeVisible()
+}
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
@@ -138,12 +160,9 @@ test.describe('on a phone', () => {
     await row(page, 'Report of the year').locator('.task-name').tap()
     const button = picker(page, 'Research and Reports Specialist')
     await expect(button).toBeVisible()
-    const bar = task(page).locator('.detail-bar')
-    expect(await bar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0)
-    for (const one of await bar.getByRole('button').all()) {
-      const { x, width, height } = (await one.boundingBox())!
-      expect(x + width).toBeLessThanOrEqual(390)
-      expect(Math.min(width, height)).toBeGreaterThanOrEqual(40)
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await barFits(page, width)
     }
     await shots(page, 'assignee-long')
     await button.tap()
@@ -160,11 +179,49 @@ test.describe('on a phone', () => {
     write('call', `---\nstatus: todo\nassignee: ${name}\n---\n# Call the printer\n`)
     await row(page, 'Call the printer').locator('.task-name').tap()
     await expect(picker(page, name)).toBeVisible()
-    const bar = task(page).locator('.detail-bar')
-    expect(await bar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0)
-    const button = (await picker(page, name).boundingBox())!
-    const next = (await bar.getByRole('button', { name: /^Start/ }).boundingBox())!
-    expect(button.x + button.width).toBeLessThanOrEqual(next.x)
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await barFits(page, width)
+    }
     await shots(page, 'assignee-unknown')
+  })
+
+  test('a slow save moves nothing in the bar', async ({ page }) => {
+    await row(page, 'Update the menu').locator('.task-name').tap()
+    await expect(picker(page, 'Nobody')).toBeVisible()
+    await page.waitForTimeout(400)
+    const buttons = task(page).locator('.detail-bar > button, .detail-title > button')
+    const boxes = () => buttons.evaluateAll((all) => all.map((one) => JSON.stringify(one.getBoundingClientRect())))
+    let answer = () => {}
+    await page.route('**/api/v1/spaces/**', async (route) => {
+      if (route.request().method() !== 'GET') await new Promise<void>((resolve) => (answer = resolve))
+      await route.continue()
+    })
+    const saving = task(page).getByText('Saving…')
+    for (const [width, to] of [[320, 'Nuva'], [360, 'Polvo'], [390, 'You']] as const) {
+      await page.setViewportSize({ width, height: 844 })
+      const before = await boxes()
+      await picker(page, '').tap()
+      await page.locator('.menu:popover-open').getByRole('button', { name: to, exact: true }).tap()
+      await expect(saving).toBeAttached()
+      expect(await boxes()).toEqual(before)
+      await expect(saving).toHaveCSS('opacity', '1')
+      expect(await boxes()).toEqual(before)
+      const bar = (await task(page).locator('.detail-bar').boundingBox())!
+      expect((await saving.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+      answer()
+      await expect(saving).toHaveCount(0)
+      expect(await boxes()).toEqual(before)
+    }
+  })
+
+  test('the menu opens at the agent that is chosen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 230 })
+    write('menu', '---\nassignee: research-and-reports-specialist\n---\n# Update the menu\n')
+    await row(page, 'Update the menu').locator('.task-name').tap()
+    await picker(page, 'Research and Reports Specialist').tap()
+    const menu = page.locator('.menu:popover-open')
+    await expect(menu.getByRole('button', { name: 'Research and Reports Specialist' })).toBeInViewport({ ratio: 0.9 })
+    await expect(menu.getByRole('button', { name: 'Nobody' })).not.toBeInViewport()
   })
 })

@@ -171,7 +171,6 @@ export function TaskView({
           </TaskStatusMenu>
         )}
         {task && <TaskAssigneeMenu assignee={task.assignee} agents={agents} change={assign} />}
-        {saving}
       </DetailBar>
       {gone && !doc ? (
         <PageEmpty
@@ -185,6 +184,7 @@ export function TaskView({
         />
       ) : (
         <div className="pv-content">
+          {saving}
           {dropping && task && (
             <div className="pv-drop-files">
               <UploadSimpleIcon size={22} />
