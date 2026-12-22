@@ -8,7 +8,7 @@ const NOTE = '# Note\n\n```html\n<script>alert("hi")</script>\n```\n\n```nonsens
 const SKILL = '---\nname: starter\ndescription: First steps\n---\n\n# Starter\n'
 
 test('files and code blocks show in colour, and their text stays as it is', async ({ page }) => {
-  const polvo = await startPolvo(4247, 40)
+  const polvo = await startPolvo(4249, 40)
   try {
     await signIn(page, polvo)
     const root = join(polvo.dataDir, 'space')

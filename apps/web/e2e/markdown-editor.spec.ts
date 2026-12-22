@@ -69,7 +69,7 @@ test.describe.serial('Markdown is edited as a document', () => {
   let page: Page
 
   test.beforeAll(async ({ browser }) => {
-    polvo = await startPolvo(4283, 40)
+    polvo = await startPolvo(4284, 40)
     project = mkdtempSync(join(tmpdir(), 'polvo-e2e-project-'))
     for (const name of ['note.md', 'other.md']) writeFileSync(onDisk(name), 'At first\n')
     page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
