@@ -13,6 +13,9 @@ pub struct TaskSummary {
     /// The priority in its status: the smallest number is first, and a task without one is last.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<f64>,
+    /// Who should do it, as the file says: the id of an agent, `owner`, or a name nobody has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
     /// When the task or its comments last changed.
     pub updated_at: String,
     pub comments: usize,
