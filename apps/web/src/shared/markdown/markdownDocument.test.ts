@@ -256,3 +256,17 @@ it('replaces a method that tiptap still has', () => {
   expect(MarkdownManager.prototype).toHaveProperty('encodeTextForMarkdown')
   expect(type('a_b c\n', 'c')).toBe('a_b cX\n')
 })
+
+it('shows the properties without the lines around them, and writes those back', () => {
+  const text = '---\ntitle: One\n---\n\nText\n'
+  const [properties] = openMarkdown(text).content.content!
+  expect(properties.content).toEqual([{ type: 'text', text: 'title: One' }])
+  expect(type(text, 'One')).toBe('---\ntitle: OneX\n---\n\nText\n')
+
+  // An empty line at their start would turn them into text.
+  const editor = edit(text)
+  editor.dispatch(editor.state.tr.insertText('\n', 1))
+  expect(editor.save()).toBe(text)
+  editor.dispatch(editor.state.tr.delete(1, editor.state.doc.firstChild!.nodeSize - 1))
+  expect(editor.save()).not.toContain('---')
+})

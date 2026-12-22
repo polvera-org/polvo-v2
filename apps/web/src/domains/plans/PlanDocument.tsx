@@ -6,6 +6,7 @@ import type { PlanRunSnapshot } from '../../api/planTypes'
 import { readPlan, type Flow } from './flow'
 import { Code } from '../../shared/Code'
 import { splitFrontmatter } from '../../shared/markdown/frontmatter'
+import '../../shared/markdown/markdown.css'
 import type { Agent, Doc, Open } from '../../shared/model'
 import {
   flowFromSnapshot,
@@ -121,7 +122,7 @@ export function MarkdownDocument({
         </p>
       )}
       {yaml && (
-        <pre>
+        <pre data-source="Properties">
           <Code text={yaml} language="yaml" />
         </pre>
       )}
