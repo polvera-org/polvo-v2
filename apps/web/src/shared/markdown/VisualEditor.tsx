@@ -3,14 +3,18 @@ import { EditorContent, posToDOMRect, useEditor, type Editor } from '@tiptap/rea
 import { TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { menuOpen } from '../../ui/menuOpen'
+import type { Choice } from '../../ui/SearchSelect'
 import { asSaved, asShown } from '../lineEndings'
+import { blockChoices, putBlock } from './blockKinds'
 import { copiedText, paste, withoutProperties } from './clipboard'
 import { Float } from './Float'
 import { FormatToolbar } from './FormatToolbar'
 import { LinkField, type LinkedRange } from './LinkField'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
-import { readNoteLink } from './noteLink'
+import { putNoteLink, readNoteLink } from './noteLink'
+import { bestFirst } from './suggest'
+import { SuggestMenu, useSuggestion } from './SuggestMenu'
 import './markdown.css'
 
 type Props = {
@@ -30,6 +34,8 @@ type Props = {
   missingNote?: (name: string) => boolean
   /** Whether an address leads to a file that is there. */
   isFile?: (href: string) => boolean
+  /** The notes that `[[` offers. The value is what stands between the brackets of the link. */
+  notes?: Choice<string>[]
   /** Gets the editor. */
   onEditor?: (editor: Editor | null) => void
 }
@@ -69,6 +75,8 @@ export function VisualEditor({ text, change, autoFocus, onEditor, ...props }: Pr
   )
 }
 
+const blockRows = blockChoices.map(({ name, icon, keywords }) => ({ value: name, label: name, icon, keywords }))
+
 /** Of the buttons above the keyboard of a phone. */
 const rowHeight = 44
 
@@ -84,6 +92,7 @@ function OpenedEditor({
   opensLinks,
   missingNote,
   isFile,
+  notes = [],
   onEditor,
 }: Props & { caret: number | null }) {
   const shown = asShown(text)
@@ -95,6 +104,8 @@ function OpenedEditor({
   /** The link that is being changed. */
   const [linking, setLinking] = useState<LinkedRange | null>(null)
   const keys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
+  /** The same for an open menu of blocks or notes. */
+  const menuKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null)
   const touch = matchMedia('(pointer: coarse)').matches
   /** Where files were pasted or dropped, which cannot be added. */
   const [refusedAt, setRefusedAt] = useState<DOMRect | null>(null)
@@ -145,7 +156,7 @@ function OpenedEditor({
         },
       },
       handleKeyDown: (_, event) => {
-        if (!keys.current?.(event)) return false
+        if (!menuKeys.current?.(event) && !keys.current?.(event)) return false
         event.stopPropagation()
         escaped.current = false
         return true
@@ -173,6 +184,8 @@ function OpenedEditor({
       change(next === shown ? text : asSaved(next, saved))
     },
   })
+  const [block, setBlock] = useSuggestion(editor, '/')
+  const [note, setNote] = useSuggestion(editor, '[[')
   const originals = useMemo(() => editor.schema.nodeFromJSON(file.content), [editor, file])
   useLayoutEffect(() => {
     if (autoFocus) focusInSight(editor.view)
@@ -216,7 +229,41 @@ function OpenedEditor({
         />
       ) : (
         // The note about files takes its place beside the text.
-        (touch || !refusedAt) && <FormatToolbar editor={editor} touch={touch} keys={keys} link={setLinking} />
+        (touch || !refusedAt) && (
+          <FormatToolbar
+            editor={editor}
+            touch={touch}
+            keys={keys}
+            link={setLinking}
+            addBlock={() => {
+              const { head } = editor.state.selection
+              // It writes no "/" in the text, where it would be saved.
+              setBlock(block ? null : { from: head, to: head, query: '' })
+            }}
+          />
+        )
+      )}
+      {block && (
+        <SuggestMenu
+          editor={editor}
+          label="Add a block"
+          match={block}
+          rows={bestFirst(blockRows, block.query)}
+          choose={(name) => putBlock(editor, blockChoices.find((kind) => kind.name === name)!, block)}
+          close={() => setBlock(null)}
+          keys={menuKeys}
+        />
+      )}
+      {note && (
+        <SuggestMenu
+          editor={editor}
+          label="Link a note"
+          match={note}
+          rows={bestFirst(notes, note.query).slice(0, 8)}
+          choose={(inner) => putNoteLink(editor, inner, note)}
+          close={() => setNote(null)}
+          keys={menuKeys}
+        />
       )}
       {refusedAt && (
         <Float at={() => refusedAt} text={editor.view.dom} role="status">

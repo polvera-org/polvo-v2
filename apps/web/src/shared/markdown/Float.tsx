@@ -11,6 +11,8 @@ type Props = ComponentProps<'div'> & {
 
 const edge = 6
 const gap = 8
+/** A list that is less high than this shows too little of itself. */
+const leastHeight = 100
 
 /**
  * A small sheet beside the text of the editor. It is a popover, so it shows above a dialog and no pane cuts it. It
@@ -18,19 +20,24 @@ const gap = 8
  */
 export function Float({ at, text, prefer = 'above', className = '', ...props }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  /** The most it has needed. A list that gets shorter stays on its side of the text. */
+  const tallest = useRef(0)
   const place = () => {
     const { style, offsetWidth, offsetHeight } = ref.current!
+    tallest.current = Math.max(tallest.current, offsetHeight)
     const target = at()
     const room = roomOf(text)
     const shown = !!target && target.bottom >= room.top && target.top <= room.bottom
     style.visibility = shown ? '' : 'hidden'
     if (!shown) return
-    const above = target.top - gap - offsetHeight
-    const below = target.bottom + gap
-    const fits = { above: above >= room.top + edge, below: below + offsetHeight <= room.bottom - edge }
-    const side = fits[prefer] ? prefer : fits.above ? 'above' : fits.below ? 'below' : null
+    const space = { above: target.top - gap - room.top - edge, below: room.bottom - edge - target.bottom - gap }
+    const larger = space.above > space.below ? 'above' : 'below'
+    const enough = Math.min(tallest.current, leastHeight)
+    const side = space[prefer] >= tallest.current ? prefer : space[larger] >= enough ? larger : null
+    style.maxHeight = side ? `${space[side]}px` : ''
     // Beside a selection higher than the pane there is no room: over it, at the top.
-    const top = side === 'above' ? above : side === 'below' ? below : room.top + edge
+    const top =
+      side === 'above' ? target.top - gap - ref.current!.offsetHeight : side === 'below' ? target.bottom + gap : room.top + edge
     style.maxWidth = `${room.right - room.left - 2 * edge}px`
     style.top = `${top}px`
     style.left = `${Math.max(room.left + edge, Math.min(target.left, room.right - edge - offsetWidth))}px`
@@ -61,16 +68,17 @@ export function Float({ at, text, prefer = 'above', className = '', ...props }: 
   return <div {...props} ref={ref} popover="manual" className={`md-float ${className}`} />
 }
 
-/** The part of the screen in which the text scrolls and that no keyboard covers. */
+/** The part of the screen in which the text scrolls and that no keyboard and no row of buttons covers. */
 function roomOf(text: HTMLElement) {
   const { offsetTop = 0, offsetLeft = 0, width = innerWidth, height = innerHeight } = window.visualViewport ?? {}
   let scroller: HTMLElement | null = text
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+  const row = document.querySelector('.md-keys:popover-open')?.getBoundingClientRect().top ?? Infinity
   const pane = (scroller ?? document.documentElement).getBoundingClientRect()
   return {
     top: Math.max(offsetTop, scroller ? pane.top : 0),
     left: Math.max(offsetLeft, pane.left),
     right: Math.min(offsetLeft + width, pane.right),
-    bottom: Math.min(offsetTop + height, scroller ? pane.bottom : innerHeight),
+    bottom: Math.min(offsetTop + height, row, scroller ? pane.bottom : innerHeight),
   }
 }

@@ -9,6 +9,7 @@ import {
   CaretDownIcon,
   CodeIcon,
   LinkIcon,
+  PlusIcon,
   TextBIcon,
   TextItalicIcon,
   TextStrikethroughIcon,
@@ -29,6 +30,8 @@ type Props = {
   keys: RefObject<((event: KeyboardEvent) => boolean) | null>
   /** Opens the field for the address. */
   link: (range: LinkedRange) => void
+  /** Opens the menu of blocks, or closes it. */
+  addBlock: () => void
 }
 
 const apple = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -58,7 +61,7 @@ function linkRange({ doc, schema, selection: { $from, from, to } }: EditorState)
 const show = (row: HTMLDivElement | null) => row?.showPopover()
 
 /** The buttons that format text. */
-export function FormatToolbar({ editor, touch, keys, link }: Props) {
+export function FormatToolbar({ editor, touch, keys, link, addBlock }: Props) {
   // Draws the buttons again when the text or the selection changes.
   useEditorState({ editor, selector: ({ transactionNumber }) => transactionNumber })
   const { state } = editor
@@ -96,6 +99,17 @@ export function FormatToolbar({ editor, touch, keys, link }: Props) {
   const kind = kindAt(selection.$from)
   const buttons = (
     <>
+      {touch && (
+        <Button
+          variant="tool"
+          aria-label="Add a block"
+          disabled={code || isInTable(state)}
+          onMouseDown={keepCaret}
+          onClick={addBlock}
+        >
+          <PlusIcon />
+        </Button>
+      )}
       {touch && (
         <Button
           variant="tool"

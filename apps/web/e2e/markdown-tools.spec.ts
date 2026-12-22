@@ -1,7 +1,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
-import { button, caretAfter, editor, onDisk, openToEdit, paste, read, save, select, startAgain, startProject } from './markdownEditor'
+import { expect, test, type Page } from '@playwright/test'
+import {
+  button,
+  caretAfter,
+  editor,
+  onDisk,
+  onPhone,
+  openToEdit,
+  paste,
+  read,
+  save,
+  select,
+  startAgain,
+  startProject,
+  tool,
+  toolbar,
+} from './markdownEditor'
 import { shots, type Polvo } from './polvo'
 
 let polvo: Polvo
@@ -20,8 +35,6 @@ const code = (mode: string, text: string) => ({
   'vscode-editor-data': JSON.stringify({ version: 1, mode }),
 })
 
-const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' })
-const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true })
 const address = (page: Page) => page.getByRole('textbox', { name: 'Address of the link' })
 const selected = (page: Page) => page.evaluate(() => getSelection()!.toString())
 
@@ -346,23 +359,6 @@ test('In a sheet of Settings, Escape closes the innermost thing first', async ()
 })
 
 /** The editor of `note.md` on a phone. */
-async function onPhone(browser: Browser, text: string) {
-  const context = await browser.newContext({
-    storageState: await page.context().storageState(),
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  })
-  const phone = await context.newPage()
-  writeFileSync(onDisk('note.md'), text)
-  await phone.goto(polvo.url)
-  await phone.getByRole('button', { name: 'Show files' }).tap()
-  await phone.locator('.explorer').getByRole('button', { name: 'note.md', exact: true }).tap()
-  await button(phone, 'Edit').tap()
-  await expect(editor(phone)).toBeFocused()
-  return phone
-}
-
 async function swipeRight(phone: Page, x: number, y: number) {
   const cdp = await phone.context().newCDPSession(phone)
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
@@ -374,7 +370,7 @@ async function swipeRight(phone: Page, x: number, y: number) {
 
 test.describe('On a phone', () => {
   test('the buttons stand in a row at the lower edge, and a tap keeps the focus', async ({ browser }) => {
-    const phone = await onPhone(browser, 'One two\n\n```\ncode\n```\n')
+    const phone = await onPhone(browser, page, 'One two\n\n```\ncode\n```\n')
     const row = (await toolbar(phone).boundingBox())!
     expect(row.y + row.height).toBeCloseTo(844, 0)
     for (const each of await toolbar(phone).locator(':scope > button').all()) {
@@ -398,7 +394,7 @@ test.describe('On a phone', () => {
   })
 
   test('a link needs no selected words', async ({ browser }) => {
-    const phone = await onPhone(browser, 'See \n')
+    const phone = await onPhone(browser, page, 'See \n')
     await caretAfter(phone, 'See')
     await phone.keyboard.type(' ')
     await tool(phone, 'Link').tap()
@@ -414,7 +410,7 @@ test.describe('On a phone', () => {
   })
 
   test('a finger on the row moves no drawer, and one above the text does', async ({ browser }) => {
-    const phone = await onPhone(browser, 'One\n')
+    const phone = await onPhone(browser, page, 'One\n')
     const open = phone.locator('.nav:not([inert])')
     const { y, height } = (await toolbar(phone).boundingBox())!
     await swipeRight(phone, 60, y + height / 2)
@@ -430,7 +426,7 @@ test.describe('On a phone', () => {
     const folder = join(polvo.dataDir, 'space', 'tasks', 'menu')
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'menu.md'), '---\nstatus: todo\norder: 1000\n---\n# Menu\n\nIt is wrong.\n')
-    const phone = await onPhone(browser, 'One\n')
+    const phone = await onPhone(browser, page, 'One\n')
     await phone.goto(polvo.url)
     await phone.getByRole('button', { name: 'Open menu' }).tap()
     await phone.getByRole('button', { name: 'Tasks', exact: true }).first().tap()

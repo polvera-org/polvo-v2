@@ -106,6 +106,45 @@
   padding: 0;
   font-size: 1.25rem;
 }
+.md-suggest:popover-open {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 260px;
+  padding: 0;
+  overflow: hidden;
+}
+.md-suggest .option-list {
+  /* Eight rows and a half: there are more. */
+  max-height: 19.5rem;
+  max-width: 360px;
+}
+.md-suggest [role='option'] {
+  justify-content: flex-start;
+}
+.md-suggest [role='option'] > svg {
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+.md-suggest [role='option'] :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-suggest [role='option'] small {
+  /* The name gives way last. */
+  flex-shrink: 4;
+  min-width: 5rem;
+  color: var(--muted);
+  font-size: 0.71875rem;
+}
+.ProseMirror-focused > .md-empty:not(:only-child)::before {
+  content: 'Type / to add a block';
+  float: left;
+  height: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
 /* The row takes the place of the field for a comment. */
 .pv-content:has(.md-keys:popover-open) .pv-content-compose-area {
   display: none;
@@ -118,6 +157,12 @@
   }
   .md-link-field :is(.tool, input) {
     height: 40px;
+  }
+  .ProseMirror-focused > .md-empty:not(:only-child)::before {
+    content: 'Tap + to add a block';
+  }
+  .md-suggest .option-list {
+    max-height: 20.25rem;
   }
   .md-link-field .tool {
     width: 40px;

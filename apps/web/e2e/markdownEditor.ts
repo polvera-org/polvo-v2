@@ -13,6 +13,9 @@ export const editor = (page: Page, name = 'note.md') => page.getByRole('textbox'
 export const button = (page: Page, name: string, file = 'note.md') =>
   pane(page, file).getByRole('button', { name, exact: true })
 
+export const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' })
+export const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true })
+
 /** A server with one space, which has the project `app` with `note.md` and `other.md`. */
 export async function startProject(browser: Browser, port: number): Promise<{ polvo: Polvo; page: Page; stop: () => Promise<void> }> {
   const polvo = await startPolvo(port, 40)
@@ -109,4 +112,22 @@ export async function save(page: Page) {
   await button(page, 'Save').click()
   await expect(editor(page)).toHaveCount(0)
   return read('note.md')
+}
+
+/** `note.md` in the editor of a phone, signed in as in `page`. */
+export async function onPhone(browser: Browser, page: Page, text: string, width = 390) {
+  const context = await browser.newContext({
+    storageState: await page.context().storageState(),
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width, height: 844 },
+  })
+  const phone = await context.newPage()
+  writeFileSync(onDisk('note.md'), text)
+  await phone.goto(new URL(page.url()).origin)
+  await phone.getByRole('button', { name: 'Show files' }).tap()
+  await phone.locator('.explorer').getByRole('button', { name: 'note.md', exact: true }).tap()
+  await button(phone, 'Edit').tap()
+  await expect(editor(phone)).toBeFocused()
+  return phone
 }

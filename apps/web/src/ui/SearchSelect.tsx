@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { CaretDownIcon } from '@phosphor-icons/react'
 import './search-select.css'
 import { SearchSelectPanel } from './SearchSelectPanel'
@@ -7,6 +7,7 @@ import { useSearchSelectPopover } from './useSearchSelectPopover'
 export type Choice<T extends string> = {
   value: T
   label: string
+  icon?: ReactNode
   group?: string
   disabled?: boolean
   keywords?: string

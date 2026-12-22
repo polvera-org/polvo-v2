@@ -47,6 +47,7 @@ export function SearchSelectOptions<T extends string>({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => select(o)}
           >
+            {o.icon}
             <span>{o.label}</span>
             {o.hint && <small style={{ marginLeft: 'auto' }}>{o.hint}</small>}
             {checked(o.value) && <CheckIcon weight="bold" size={15} />}

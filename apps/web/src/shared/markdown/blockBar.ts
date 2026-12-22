@@ -39,7 +39,7 @@ export const withBar =
 export const add = <T extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: T) =>
   parent.appendChild(document.createElement(tag))
 
-/** Marks the code or the table with the caret in it, which shows its bar. */
+/** Marks the code or the table with the caret in it, which shows its bar, and an empty line, which says what "/" does. */
 export const barAtCaret = new Plugin({
   props: {
     decorations: ({ doc, selection: { $from, $to } }) => {
@@ -48,6 +48,8 @@ export const barAtCaret = new Plugin({
           return DecorationSet.create(doc, [
             Decoration.node($from.before(depth), $from.after(depth), { class: 'has-caret' }),
           ])
+      if ($from.depth === 1 && $from.parent.type.name === 'paragraph' && !$from.parent.childCount)
+        return DecorationSet.create(doc, [Decoration.node($from.before(), $from.after(), { class: 'md-empty' })])
       return null
     },
   },
