@@ -92,7 +92,9 @@ export function useCardDrag(
         if (!drag) return
         event.preventDefault()
         event.stopPropagation()
-        if (event.key === 'Escape') stop()
+        if (event.key !== 'Escape') return
+        stop()
+        card.querySelector<HTMLElement>('.task-name')?.focus({ preventScroll: true })
       })
     }
 

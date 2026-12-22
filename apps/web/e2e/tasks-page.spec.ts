@@ -447,7 +447,11 @@ test.describe('on a phone', () => {
     await online()
     await row(page, 'Alpha').tap()
     await expect.poll(() => read('a/a.md')).toBe(task('Better name', 1000, 'todo', 'Text'))
-    await expect(open(page).getByRole('alert')).toBeHidden()
     await expect(title).toHaveValue('Better name')
+    // The status still is not saved.
+    await expect(open(page).getByRole('alert')).toContainText('Not saved.')
+    await open(page).getByRole('button', { name: /^Status of/ }).tap()
+    await page.getByRole('button', { name: 'Doing', exact: true }).tap()
+    await expect(open(page).getByRole('alert')).toBeHidden()
   })
 })

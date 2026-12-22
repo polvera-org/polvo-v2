@@ -8,10 +8,7 @@ import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 const changes = ['files.changed']
 /** Folders with these names are left out of the files of a space. */
 const hiddenNames = ['dist', 'target']
-export const messageOf = (err: unknown) => {
-  if (err instanceof PolvoApiError && err.mapped.code === 'network_error') return 'Polvo cannot be reached.'
-  return err instanceof Error ? err.message : String(err)
-}
+export const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export const taskFolder = (id: string) => `tasks/${id}/`
 export const taskPath = (id: string) => `${taskFolder(id)}${id}.md`
 export const commentsPath = (id: string) => `${taskFolder(id)}comments.jsonl`
@@ -26,7 +23,8 @@ export function useTasks(
   { save, createFile }: { save: SaveFile; createFile: (path: string, text?: string) => Promise<unknown> },
 ) {
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The changes that failed. Each one stays until it is dismissed, or until the same thing is saved.
+  const [errors, setErrors] = useState<{ what: string; why: string }[]>([])
   // Changes that are not saved yet. A list loaded meanwhile would undo them on screen.
   const unsaved = useRef(0)
   const [saving, setSaving] = useState(false)
@@ -52,21 +50,27 @@ export function useTasks(
 
   // One change at a time, so the last one wins.
   const queue = useRef(Promise.resolve())
-  function change(next: TaskSummary[], work: () => Promise<void>): Promise<boolean> {
+  /** `what` is the part of a task that changes. Without it, the caller shows a failure. */
+  function change(next: TaskSummary[], work: () => Promise<void>, what?: string): Promise<boolean> {
+    const settle = (why?: string) =>
+      setErrors((all) => {
+        const others = all.filter((error) => error.what !== what)
+        return what && why ? [...others, { what, why }] : others
+      })
     unsaved.current++
     changed.current++
     setSaving(true)
-    setError(null)
     shown.current = next
     setTasks(next)
     const done = queue.current.then(work).then(
       () => {
         if (!failed.current) saved.current = next
+        settle()
         return true
       },
       (err) => {
         failed.current = true
-        setError(messageOf(err))
+        settle(messageOf(err))
         return false
       },
     )
@@ -103,8 +107,10 @@ export function useTasks(
     // Done tasks go by time.
     const order = status === 'done' ? undefined : lastOrder(shown.current, status)
     const next = { ...task, status, order, unknown_status: undefined, updated_at: new Date().toISOString() }
-    void change(placeTask(shown.current, next), () =>
-      edit(id, (text) => setField(setField(text, 'status', status), 'order', order ?? null)),
+    void change(
+      placeTask(shown.current, next),
+      () => edit(id, (text) => setField(setField(text, 'status', status), 'order', order ?? null)),
+      `place/${id}`,
     )
   }
 
@@ -113,10 +119,10 @@ export function useTasks(
     /** The list without changes that are on their way or failed. Read it after `tasks` changed. */
     saved,
     loadError,
-    error,
+    error: errors.at(-1)?.why,
     /** Whether a change is on its way. */
     saving,
-    dismissError: () => setError(null),
+    dismissError: () => setErrors([]),
     /** `saved` says whether the file is there. */
     add(title: string): { id: string; saved: Promise<boolean> } {
       const taken = new Set(hiddenNames)
@@ -162,20 +168,21 @@ export function useTasks(
         numbers.has(task.id) ? { ...task, order: numbers.get(task.id), updated_at: now } : task,
       )
       const rest = shown.current.filter((other) => other !== task && other.status !== status)
-      void change([...rest, ...next], async () => {
+      const work = async () => {
         for (const { id: changed, order } of orders)
           await edit(changed, (text) => {
             const placed = changed === id && from < 0 ? setField(text, 'status', status) : text
             return setField(placed, 'order', order)
           })
-      })
+      }
+      void change([...rest, ...next], work, `place/${id}`)
     },
     setStatus,
     /** Says whether the new title is saved. */
     async rename(id: string, title: string): Promise<boolean> {
       if (!shown.current.some((task) => task.id === id)) return false
       const next = shown.current.map((task) => (task.id === id ? { ...task, title } : task))
-      return change(next, () => edit(id, (text) => setTitle(text, title)))
+      return change(next, () => edit(id, (text) => setTitle(text, title)), `title/${id}`)
     },
     /** Resolves once the task is gone, and fails if it is not. */
     async remove(id: string) {
@@ -183,6 +190,7 @@ export function useTasks(
       await deleteTask(spaceId, id)
       shown.current = shown.current.filter((task) => task.id !== id)
       saved.current = saved.current.filter((task) => task.id !== id)
+      setErrors((all) => all.filter(({ what }) => !what.endsWith(`/${id}`)))
       setTasks(shown.current)
     },
   }

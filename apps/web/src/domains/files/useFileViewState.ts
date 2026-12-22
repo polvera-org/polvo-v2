@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { SpacePrefix, type Doc, type SaveFile } from '../../shared/model'
 import { largeTextLimit } from '../../shared/codeText'
 import { hasVisualEditor } from './fileKind'
@@ -12,6 +12,8 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
   const [asMarkdown, setAsMarkdown] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  /** The text on its way to the disk. The page can see it there before the answer comes. */
+  const sent = useRef<string | null>(null)
   const dirty = draft !== null
   const text = draft?.text ?? doc.text
   // The file on disk. Its length decides, so the editor never changes while someone types.
@@ -22,15 +24,20 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
   const saveOver = async (revision?: string) => {
     const current = readDraft(space, doc.path)
     if (!current) return
+    sent.current = current.text
     const result = await save(doc.path, current.text, revision ?? current.revision)
+    sent.current = null
     setSaveError(result.ok || result.conflict ? null : (result.error ?? 'Save failed'))
-    if (!result.ok) return
+    // A save whose answer was lost is on disk too.
+    const there = !result.ok && result.conflict?.current_text === current.text
+    const saved = result.ok ? result.revision : there ? result.conflict?.current_revision : undefined
+    if (!saved) return
     const latest = readDraft(space, doc.path)
     // Text typed during the save stays a draft of what was saved.
     setDraft(
       space,
       doc.path,
-      latest && latest.text !== current.text ? { text: latest.text, revision: result.revision } : null,
+      latest && latest.text !== current.text ? { text: latest.text, revision: saved } : null,
     )
     setEditing(false)
     setComparing(false)
@@ -56,7 +63,12 @@ export function useFileViewState(doc: Doc, save: SaveFile) {
     dirty,
     name: doc.path.split('/').at(-1)!,
     /** The file is no longer what the draft started from. */
-    conflict: dirty && doc.loaded !== false && draft.revision !== doc.revision,
+    conflict:
+      dirty &&
+      doc.loaded !== false &&
+      draft.revision !== doc.revision &&
+      doc.text !== draft.text &&
+      doc.text !== sent.current,
     comparing,
     setComparing,
     saveError,
