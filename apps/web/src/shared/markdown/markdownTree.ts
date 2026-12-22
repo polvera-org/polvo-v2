@@ -1,4 +1,4 @@
-import type { Paragraph, PhrasingContent, Root } from 'mdast'
+import type { Root } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
@@ -7,22 +7,25 @@ import { gfm } from 'micromark-extension-gfm'
 export const treeOf = (text: string): Root =>
   fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
 
-const findAddresses = gfmFromMarkdown().flatMap(({ transforms }) => transforms ?? [])
-
 export type Part = { text: string; href?: string }
 
-const linkIn = (children: PhrasingContent[]): (Required<Part> & { inSource: boolean }) | undefined => {
-  const link = children.find((node) => node.type === 'link')
-  const words = link?.children[0]
-  // What is found in the words only after reading has no place in the file.
-  return words?.type === 'text' ? { text: words.value, href: link!.url, inSource: !!link!.position } : undefined
-}
+/** Where an address can start. The reading of a file decides whether one does. */
+const start = /https?:\/\/|www\.|(?<![\w+.-])(?:mailto:|xmpp:)?[\w+.-]+@/gi
 
-/** The address at the start of a piece of a file, with the sign before it. No sign in it is formatting. */
-export function readAddress(before: string, source: string): Required<Part> | undefined {
-  const [first] = treeOf((before && `\\${before}`) + source).children
-  const link = first?.type === 'paragraph' ? linkIn(first.children) : undefined
-  return link?.inSource && source.startsWith(link.text) ? link : undefined
+/**
+ * The address at the start of `text`, as it is read in a file where no sign in it is formatting. `before` is the
+ * sign before it. One that is found only in the words, after the reading, is not `inSource`.
+ */
+export function readAddress(before: string, text: string): (Required<Part> & { inSource: boolean }) | undefined {
+  // A space at the start is dropped.
+  const sign = before.trim()
+  const [first] = treeOf(sign.replace(/[!-/:-@[-`{-~]/, '\\$&') + text).children
+  if (first?.type !== 'paragraph') return
+  const [other, link] = sign ? first.children : [undefined, first.children[0]]
+  if (link?.type !== 'link' || (other && (other.type !== 'text' || other.value !== sign))) return
+  const [words] = link.children
+  if (words?.type !== 'text' || !text.startsWith(words.value)) return
+  return { text: words.value, href: link.url, inSource: !!link.position }
 }
 
 /** Cuts plain text at the addresses that Markdown reads as links by themselves. */
@@ -30,16 +33,13 @@ export const withAddresses = (text: string): Part[] =>
   // These end an address.
   text.split(/([\s<]+)/).flatMap((word) => {
     const parts: Part[] = []
-    for (let rest = word; rest; ) {
-      const paragraph: Paragraph = { type: 'paragraph', children: [{ type: 'text', value: rest }] }
-      if (/:\/\/|@|www\./i.test(rest)) for (const find of findAddresses) find({ type: 'root', children: [paragraph] })
-      const found = linkIn(paragraph.children)
-      const at = found ? rest.indexOf(found.text) : rest.length
-      if (at) parts.push({ text: rest.slice(0, at) })
-      if (!found) break
-      const { text, href } = readAddress(rest.slice(0, at).slice(-1), rest.slice(at)) ?? found
-      parts.push({ text, href })
-      rest = rest.slice(at + text.length)
+    let from = 0
+    for (const { index } of word.matchAll(start)) {
+      const address = index >= from && readAddress(word.slice(0, index).slice(-1), word.slice(index))
+      if (!address) continue
+      if (index > from) parts.push({ text: word.slice(from, index) })
+      parts.push({ text: address.text, href: address.href })
+      from = index + address.text.length
     }
-    return parts
+    return from < word.length ? [...parts, { text: word.slice(from) }] : parts
   })

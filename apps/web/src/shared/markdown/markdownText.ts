@@ -11,7 +11,7 @@ export const schema = getSchema(markdownExtensions)
 
 const careful = new MarkdownManager({ extensions: markdownExtensions })
 // Its own reading ends an address elsewhere than the preview does.
-const address = /^(?:https?:\/\/|www\.|(?:mailto:)?[\w+.-]+@)[^\s<]*/i
+const address = /^(?:https?:\/\/|www\.|(?:mailto:|xmpp:)?[\w+.-]+@)[^\s<]*/i
 careful.instance.use({
   tokenizer: { url: () => undefined },
   extensions: [
@@ -21,7 +21,7 @@ careful.instance.use({
       tokenizer(text, tokens) {
         const word = !this.lexer.state.inLink && address.exec(text)?.[0]
         const read = word && readAddress(tokens.at(-1)?.raw.slice(-1) ?? '', word)
-        if (!read) return
+        if (!read || !read.inSource) return
         const words = read.text.replaceAll('&', '&amp;')
         return { type: 'link', raw: read.text, href: read.href, text: words, tokens: [{ type: 'text', raw: read.text, text: words }] }
       },
@@ -76,7 +76,7 @@ export function readBlock(text: string, tree: RootContent): JSONContent | null {
       if (list.ordered) lists[i].attrs!.start = list.start
     })
     schema.nodeFromJSON({ type: 'doc', content: [node] }).check()
-    return sameMarkdown(write(careful, node, false), [tree], text) ? node : null
+    return sameMarkdown(writeSafely(node), [tree], text) ? node : null
   } catch {
     return null
   }
@@ -96,8 +96,7 @@ const listsIn = (node: JSONContent): JSONContent[] => [
  * every word that was not edited as it was in `original`.
  */
 export function writeBlock(node: JSONContent, original?: { node: EditorNode; text: string }): string {
-  // Where an address ends depends on what follows it, but not when it is written as a link.
-  const safe = write(careful, node, false)
+  const safe = writeSafely(node)
   const tree = treeOf(safe).children
   const tried = new Set<string>()
   // The nicest way first. Reading a long block takes time, so each text is read once.
@@ -148,11 +147,17 @@ function keepStyle(original: string, before: string, after: string, separators: 
 /** What must reach the file letter by letter stands in the text as a number between these. */
 const verbatim = /\uFDD1(\d+)\uFDD1/g
 
+/** The way that always means what the editor shows: where an address ends does not depend on what follows it. */
+export const writeSafely = (node: JSONContent) => write(careful, node, false)
+
 /** `bare` writes an address as it is, and not as a link with the address as its words. */
 function write(writer: MarkdownManager, node: JSONContent, bare = true): string {
   const kept: string[] = []
   const text = writer.serialize({ type: 'doc', content: toTiptap(node, kept, bare) })
-  return text.replace(verbatim, (_, i) => kept[Number(i)]).replace(/^\n+|\s+$/g, '')
+  // A `!` before a link would make it a picture.
+  const link = /!(?=\uFDD1(\d+)\uFDD1)/g
+  const marked = text.replace(link, (sign, i) => (/^\[(?!\[)/.test(kept[Number(i)]) ? '\\!' : sign))
+  return marked.replace(verbatim, (_, i) => kept[Number(i)]).replace(/^\n+|\s+$/g, '')
 }
 
 /** Soft breaks, note links and addresses become text, so tiptap writes the marks around them in one piece. */
@@ -167,7 +172,9 @@ function toTiptap(node: JSONContent, kept: string[], bare: boolean, inCell = fal
   if (link && !link.title && [node.text, `http://${node.text}`, `mailto:${node.text}`].includes(link.href) && !isCode(node))
     return [{ ...address(node.text!, link.href), marks: node.marks!.filter((mark) => mark.type !== 'link') }]
   if (node.type === 'text' && !link && !isCode(node))
-    return withAddresses(node.text!).map((part) => (part.href ? address(part.text, part.href) : text(part.text)))
+    return withAddresses(node.text!).map((part) =>
+      part.href ? address(part.text, part.href) : text(bare ? part.text : part.text.replace(almostAddress, `$&${keep('\\')}`)),
+    )
   const cell = inCell || /^table(?:Cell|Header)$/.test(node.type ?? '')
   if (!node.content) return [node]
   if (node.type === 'codeBlock') return [{ ...node, content: [{ type: 'text', text: codeText(schema.nodeFromJSON(node)) }] }]
@@ -187,6 +194,9 @@ function toTiptap(node: JSONContent, kept: string[], bare: boolean, inCell = fal
 
 /** What could be formatting inside a link. A cell has its own way for `|`. */
 const signs = /[\\`*_~[\]()<>&]/g
+
+/** `https://my_host.co` is no address, but a backslash before the `_` would make `https://my` one. */
+const almostAddress = /https?(?=:\/\/)|www(?=\.)|[\w+.-](?=@)/gi
 
 const isCode = (node: JSONContent) => node.type === 'text' && !!node.marks?.some((mark) => mark.type === 'code')
 
