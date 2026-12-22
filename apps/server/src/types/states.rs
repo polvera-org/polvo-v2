@@ -107,6 +107,16 @@ state_types! {
     }
 }
 
+impl Language {
+    /// The name that an agent is told.
+    pub fn english_name(self) -> &'static str {
+        match self {
+            Self::EnUs => "English",
+            Self::PtBr => "Brazilian Portuguese",
+        }
+    }
+}
+
 impl AttemptState {
     pub fn is_finished(self) -> bool {
         !matches!(self, Self::Claimed | Self::Running)

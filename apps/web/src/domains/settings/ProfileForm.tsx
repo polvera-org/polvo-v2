@@ -65,6 +65,7 @@ export function ProfileForm() {
             setMessage(null)
           }}
         />
+        <small>Your agents see this name.</small>
       </Field>
       {/* The message is beside the button, so that the button does not move under the pointer. */}
       <div className="pref-heading">

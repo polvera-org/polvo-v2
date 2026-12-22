@@ -31,10 +31,11 @@ test('the owner saves a name, and a failed load offers no save', async ({ page }
   await page.request.put(profile, { headers, data: { name: '', language: 'pt-BR' } })
 
   await openAccount(page)
-  const name = page.getByLabel('Name', { exact: true })
+  const name = page.getByRole('textbox', { name: /^Name/ })
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await expect(name).toBeEditable()
   await expect(save).toBeDisabled()
+  await expect(page.getByText('Your agents see this name.')).toBeVisible()
 
   await name.fill('  Maria ')
   await expect(save).toBeEnabled()

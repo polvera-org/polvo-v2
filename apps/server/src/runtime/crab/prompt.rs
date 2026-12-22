@@ -5,7 +5,7 @@ use sandcrab_sdk::MountMode;
 use crate::chat_folders::GUEST_ATTACHMENTS;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
-use crate::types::AgentDetail;
+use crate::types::{AgentDetail, OwnerProfile};
 use crate::wiki::compact_wiki_map;
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Polvo, a helpful engineering assistant. \
@@ -38,6 +38,25 @@ Dispatch work with submit_plan or delegate_task. Revise a live plan with revise_
         prompt.push_str(memory_md.trim());
     }
     prompt
+}
+
+/// Who the agent works for. Adds nothing for an owner without a name and a language.
+pub fn append_owner(prompt: &mut String, owner: &OwnerProfile) {
+    let name = owner.name.as_str();
+    if name.is_empty() && owner.language.is_none() {
+        return;
+    }
+    prompt.push_str("\n\n## The owner\n");
+    if !name.is_empty() {
+        prompt.push_str(&format!("The owner of this Polvo is called {name}.\n"));
+    }
+    if let Some(language) = owner.language {
+        prompt.push_str(&format!(
+            "Answer in the language the owner writes in. If that is not clear, use {}. \
+Keep code, file names and existing files in their own language.\n",
+            language.english_name()
+        ));
+    }
 }
 
 pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {

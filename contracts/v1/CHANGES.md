@@ -87,3 +87,4 @@
 
 - `GET /api/v1/profile` answers `{v, name, language}` (`profile.json`). A new Polvo has the name `""` and the language `null`. It needs the login; `GET /api/v1/auth` has nothing of it.
 - `PUT /api/v1/profile` with `{name, language}` replaces the whole profile and answers `204`. `name` is trimmed and may be empty. It refuses with `400 invalid_name` a name that has more than 80 characters, a line break or another control character. `language` is `"en-US"`, `"pt-BR"` or `null`, the language of the browser; any other value is refused with a 4xx.
+- Every agent is told the name, and the language to use when the owner's message does not show one. A change counts from the next turn.
