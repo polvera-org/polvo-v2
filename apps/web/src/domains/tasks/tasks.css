@@ -16,6 +16,34 @@
 .tasks-scroll > .page-empty {
   flex: 1;
 }
+.task-error > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.task-error ul {
+  margin: 3px 0 6px;
+  padding-left: 18px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.task-saving {
+  color: var(--muted);
+  font-size: 0.75rem;
+  animation: task-saving 0.2s 1s both;
+}
+@keyframes task-saving {
+  from {
+    opacity: 0;
+  }
+}
+.task-add > .task-saving {
+  position: absolute;
+  right: 18px;
+  pointer-events: none;
+}
+.task-page > .pv-error {
+  margin: 0 var(--text-side) 12px;
+}
 .tasks-scroll > .pv-error {
   margin: 0 0 10px;
 }
@@ -262,6 +290,13 @@ time.task-meta {
 }
 .pv-content .task-comment .pv-content-markdown {
   padding: 0;
+}
+/* A line break in a comment is one on screen too. */
+.task-comment p {
+  white-space: pre-line;
+}
+.task-comment p br {
+  display: none;
 }
 .task-comment-by {
   display: grid;

@@ -124,6 +124,8 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
       })
       expect(written.ok(), await written.text()).toBe(true)
     }
+    // A file that comes while a folder is open moves its rows.
+    await expect.poll(async () => JSON.stringify(await (await page.request.get(`${polvo.url}/api/v1/spaces/${spaces[0].id}/files`)).json())).toContain('team/People.md')
 
     // A double click goes into one folder, not into the next one that takes its place.
     await entries.first().dblclick()

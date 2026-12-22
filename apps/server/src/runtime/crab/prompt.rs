@@ -182,15 +182,18 @@ List the open tasks, first priority first: status, order (inf is none), file, ti
 awk -F'[: \t\r]+' 'BEGIN { for (i = 1; i < ARGC; i++) {
   file = ARGV[i]; n = split(file, part, "/")
   if (part[n] != part[n - 1] ".md" || (more = (getline < file)) < 0) continue
-  status = "todo"; order = "inf"; title = ""; top = more && /^---\r?$/
-  if (top) more = (getline < file)
+  status = "todo"; order = "inf"; title = ""; first = ""; top = more && /^---\r?$/
+  if (top) { more = (getline < file); if (/^[ \t\r]*$/) top = 0 }
   for (; more > 0; more = (getline < file)) {
     if (top && /^---\r?$/) { top = 0; continue }
+    if (top && !first && /^# /) first = substr($0, 3)
     if (top) gsub(/["\047]/, "")
     if (top && $1 == "status") { status = tolower($2); if (status !~ /^(doing|done)$/) status = "todo" }
-    if (top && $1 == "order") order = $2 ~ /^[-+.]?[0-9]/ ? $2 : "inf"
-    if (!top && !title && /^# /) { title = substr($0, 3); sub(/[ \t\r]+$/, "", title) }
+    if (top && $1 == "order") order = $2 ~ /^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$/ ? $2 : "inf"
+    if (!top && !title && /^# /) title = substr($0, 3)
   }
+  if (top) { status = "todo"; order = "inf"; title = first }
+  sub(/[ \t\r]+$/, "", title)
   close(file)
   if (status != "done") print status "\t" order "\t" file "\t" title
 } }' /workspace/tasks/*/*.md | LC_ALL=C sort -k1,1 -k2,2g -k3

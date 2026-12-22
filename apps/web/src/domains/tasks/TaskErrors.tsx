@@ -1,0 +1,43 @@
+import { XIcon } from '@phosphor-icons/react'
+import { Button } from '../../ui/Button'
+
+/** A change that was not saved. It shows where the owner made it: in the list, or in the open task. */
+export function NotSaved({ error, dismiss }: { error: string; dismiss: () => void }) {
+  return (
+    <div className="pv-error task-error" role="alert">
+      <span>Not saved. {error}</span>
+      <Button aria-label="Dismiss" onClick={dismiss}>
+        <XIcon size={14} />
+      </Button>
+    </div>
+  )
+}
+
+/** The titles of new tasks that were not saved, so that nobody has to type them again. */
+export function NotAdded({ titles, retry, discard }: { titles: string[]; retry: () => void; discard: () => void }) {
+  return (
+    <div className="pv-error task-error" role="alert">
+      <div>
+        {titles.length === 1 ? 'This task was not added:' : 'These tasks were not added:'}
+        <ul>
+          {titles.map((title, i) => (
+            <li key={i}>{title}</li>
+          ))}
+        </ul>
+        <Button variant="link" onClick={retry}>
+          Try again
+        </Button>
+      </div>
+      <Button aria-label="Discard" title="Discard" onClick={discard}>
+        <XIcon size={14} />
+      </Button>
+    </div>
+  )
+}
+
+/** Only a slow save shows it. */
+export const Saving = () => (
+  <span className="task-saving" role="status">
+    Saving…
+  </span>
+)

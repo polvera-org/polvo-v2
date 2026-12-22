@@ -22,6 +22,12 @@ export function TaskComments({
   open: Open
 }) {
   const comments = readComments(doc.text)
+  if (doc.binary)
+    return (
+      <p className="pv-error task-error" role="alert">
+        The comments cannot be shown: {doc.path} is damaged or too large.
+      </p>
+    )
   if (!comments.length) return null
   return (
     <section className="task-comments" aria-label="Comments">
@@ -52,7 +58,8 @@ export function TaskComments({
                 )}
               </header>
               <div className="md-doc pv-content-markdown">
-                <MarkdownDocument doc={{ ...doc, text: comment.text }} agents={agents} docs={docs} open={open} />
+                {/* The empty line keeps a `---` at the start from being read as properties. */}
+                <MarkdownDocument doc={{ ...doc, text: `\n${comment.text}` }} agents={agents} docs={docs} open={open} />
               </div>
             </div>
           </article>
@@ -68,12 +75,15 @@ export function CommentForm({
   task,
   text,
   setText,
+  saved,
   sent,
 }: {
   spaceId: string
   task: string
   text: string
   setText: (text: string) => void
+  /** Forgets the text, unless it changed since. */
+  saved: (text: string) => void
   /** Shows the new comment. */
   sent: () => Promise<void>
 }) {
@@ -87,7 +97,7 @@ export function CommentForm({
     setError(null)
     try {
       await commentOnTask(spaceId, task, text)
-      setText('')
+      saved(text)
       await sent()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The comment was not saved.')
