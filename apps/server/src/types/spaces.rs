@@ -236,9 +236,9 @@ pub struct UpdateAgentRequest {
     pub role: Option<String>,
     #[serde(default)]
     pub color: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_clears")]
     pub shape: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_clears")]
     pub avatar: Option<Option<String>>,
     #[serde(default)]
     pub model: Option<String>,
@@ -266,6 +266,13 @@ pub struct UpdateAgentRequest {
     pub expected_yaml_revision: Option<String>,
     #[serde(default)]
     pub space_ids: Option<Vec<SpaceId>>,
+}
+
+/// `null` clears the field. Without this, serde reads it as a field that was not sent.
+fn null_clears<'de, D: serde::Deserializer<'de>>(
+    value: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Deserialize::deserialize(value).map(Some)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
