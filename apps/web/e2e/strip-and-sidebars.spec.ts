@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { shots, signIn, startPolvo, type Polvo } from './polvo'
+import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 const pages = ['Overview', 'Workspace', 'Wiki', 'Settings']
 
@@ -21,9 +21,10 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
   let page: Page
 
   test.beforeAll(async ({ browser }) => {
-    polvo = await startPolvo(4232, 40, '--dev-space', 's1')
+    polvo = await startPolvo(4232, 40)
     page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage()
     await signIn(page, polvo)
+    await skipOnboarding(page)
     await expect(page.getByRole('region', { name: 'Chat with Polvo' })).toBeVisible({ timeout: 10_000 })
   })
 
@@ -106,6 +107,55 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
       await edge.dblclick()
       expect(await width(edge)).toBe(before)
     }
+  })
+
+  test('the files sidebar goes into folders and back up, as a list or a grid', async () => {
+    await goTo(page, 'Workspace')
+    const button = (name: string) => files(page).getByRole('button', { name, exact: true })
+    const entries = files(page).locator('.tree-open, .file-tile')
+    const place = files(page).locator('.folder-bar')
+    await expect(place).toHaveText('All files')
+    await expect(button('Up')).toBeDisabled()
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    for (const path of ['Plans.md', 'team/People.md']) {
+      const written = await page.request.post(`${polvo.url}/api/v1/spaces/${spaces[0].id}/file`, {
+        headers: { Origin: polvo.url },
+        data: { root: 'wiki', path, text: '# A note\n' },
+      })
+      expect(written.ok(), await written.text()).toBe(true)
+    }
+
+    await button('Wiki').click()
+    await expect(place).toHaveText('Wiki')
+    await expect(entries.first()).toBeFocused()
+    await button('Up').click()
+    await expect(place).toHaveText('All files')
+    await expect(button('Up')).toBeDisabled()
+    await expect(button('Wiki')).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(entries.first()).toBeFocused()
+    await button('Show as grid').click()
+    await expect(button('Show as list')).toBeFocused()
+    const tile = button('Plans.md')
+    await tile.click()
+    await expect(page.getByRole('region', { name: 'Plans.md', exact: true })).toBeVisible()
+    await expect(tile).toHaveClass(/chosen/)
+    await expect(place).toHaveText('Wiki')
+
+    await page.reload()
+    await expect(tile).toHaveClass(/file-tile/)
+    await expect(place).toHaveText('Wiki')
+    const scroll = files(page).locator('.side-scroll')
+    expect(await scroll.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+    await button('Up').click()
+    await button('Show as list').click()
+    await button('Collapse Wiki').click()
+    await expect(button('Plans.md')).toHaveCount(0)
+    await button('Expand Wiki').click()
+    await expect(button('Plans.md')).toBeVisible()
+    await expect(place).toHaveText('All files')
   })
 
   test('on a phone the menu holds the pages, and choosing one closes it', async () => {

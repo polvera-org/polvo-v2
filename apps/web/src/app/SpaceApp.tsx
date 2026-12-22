@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ListIcon, PlusIcon, SidebarSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { ChatsIcon, ListIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
@@ -145,7 +145,7 @@ export function SpaceApp({
       label={!compact && 'Agents'}
       click={() => setLeft(true)}
     >
-      {compact ? <ListIcon /> : <SidebarSimpleIcon />}
+      {compact ? <ListIcon /> : <ChatsIcon />}
     </RailButton>
   )
   const frame: PageFrame = {
@@ -177,12 +177,8 @@ export function SpaceApp({
                     <SpaceBar
                       {...bar}
                       trail={
-                        <RailButton
-                          title="Hide agents"
-                          label={!compact && 'Agents'}
-                          click={() => setLeft(false)}
-                        >
-                          <SidebarSimpleIcon />
+                        <RailButton title="Hide agents" click={() => setLeft(false)}>
+                          <XIcon />
                         </RailButton>
                       }
                     />

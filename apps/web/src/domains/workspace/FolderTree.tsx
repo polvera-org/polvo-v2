@@ -9,6 +9,7 @@ export function FolderTree({
   focus,
   reveal = false,
   open,
+  enter,
 }: {
   prefix: string
   docs: Doc[]
@@ -16,6 +17,7 @@ export function FolderTree({
   /** Opens the folders around the focused file, when something other than the tree chose it. */
   reveal?: boolean
   open: Open
+  enter?: (path: string) => void
 }) {
   const [expanded, setExpanded] = useStored('expanded', ['projects', 'wiki'])
   const file = reveal && focus?.kind === 'file' && focus.id.startsWith(prefix) ? focus.id : null
@@ -26,5 +28,5 @@ export function FolderTree({
     setExpanded((prev) => [...new Set([...prev, ...folders])])
   }, [file, setExpanded])
   const paths = docs.map((d) => d.path)
-  return renderFilesTree({ prefix, depth: 0, paths, expanded, setExpanded, focus, open })
+  return renderFilesTree({ prefix, depth: 0, paths, expanded, setExpanded, focus, open, enter })
 }
