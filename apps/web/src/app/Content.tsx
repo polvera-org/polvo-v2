@@ -48,6 +48,7 @@ export function Content(props: ContentProps) {
       agent={agent}
       threadId={thread}
       draft={item.draft}
+      title={item.title}
       previewPlan={props.previewPlan}
       threadCreated={props.threadCreated}
       team={{ agents, open: props.open }}

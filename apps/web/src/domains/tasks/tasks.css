@@ -533,6 +533,7 @@ time.task-meta {
   color: var(--muted);
   font-size: 0.75rem;
 }
+
 .task-comments {
   display: grid;
   gap: 18px;

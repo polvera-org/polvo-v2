@@ -14,6 +14,7 @@ import { useTaskMoves } from './useTaskMoves'
 /** The tasks as cards in a column for each status. A phone shows one column at a time. */
 export function TaskBoard({
   tasks,
+  agents,
   current,
   compact,
   column,
@@ -80,6 +81,7 @@ export function TaskBoard({
                       <TaskItem
                         key={task.id}
                         task={task}
+                        agents={agents}
                         at={at}
                         count={group.length}
                         current={task.id === current}

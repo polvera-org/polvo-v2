@@ -54,7 +54,7 @@ test('an open task shows the chat that moved it, and opens it', async ({ page })
   // The other page shows the chat while the agent works, and is not loaded again.
   const row = chats(other).getByRole('button')
   await expect(row).toHaveCount(1)
-  await expect(row).toContainText('New conversation')
+  await expect(row).toContainText('Fix the login')
   await expect(stop).toBeVisible()
   await expect(page.getByText(/Scripted reply complete/).last()).toBeVisible({ timeout: 15_000 })
   await other.close()
