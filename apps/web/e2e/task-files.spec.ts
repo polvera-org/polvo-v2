@@ -184,6 +184,22 @@ test('a chat about the task starts with a draft that is not sent', async ({ page
   await expect(field.filter({ visible: true }).last()).toHaveValue(draft)
 })
 
+test('with several agents, a menu asks which one', async ({ page }) => {
+  const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+  const added = await page.request.post(`${polvo.url}/api/v1/spaces/${spaces[0].id}/agents`, {
+    headers: { Origin: polvo.url },
+    data: { name: 'Nuva', role: 'Writes the news' },
+  })
+  expect(added.ok()).toBe(true)
+  await page.reload()
+  await openTasks(page)
+  await start(page, 'Text')
+  await open(page).getByRole('button', { name: 'Start chat' }).click()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('button', { name: 'Nuva', exact: true }).last().click()
+  await expect(page.getByRole('textbox', { name: 'Message Nuva' })).toHaveValue('Work on the task /workspace/tasks/menu/menu.md')
+})
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
