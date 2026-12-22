@@ -141,6 +141,35 @@ test('a file that cannot be added says so, and what was typed stays', async ({ p
   await expect.poll(() => read('menu/menu.md')).toBe(task('Text more [a.txt](files/a.txt)'))
 })
 
+test('a failure stays while other files are added, until it is tried again', async ({ page }) => {
+  await start(page, 'Text')
+  const alert = open(page).getByRole('alert')
+  await page.route('**/files?name=a.txt', (route) => route.abort())
+  await choose(page, txt('a.txt'), txt('film.mov', (25 << 20) + 1))
+  await expect(alert).toContainText('film.mov')
+  await choose(page, txt('b.txt'))
+  await expect.poll(() => read('menu/menu.md')).toBe(task('Text\n\n- [b.txt](files/b.txt)'))
+  await expect(alert).toContainText('a.txt was not added.')
+  await page.unroute('**/files?name=a.txt')
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(alert).toHaveText('film.mov was not added. It is larger than 25 MB.')
+  expect(readdirSync(`${folder}/menu/files`).sort()).toEqual(['a.txt', 'b.txt'])
+})
+
+test('a file dropped beside the task does not open in the browser', async ({ page }) => {
+  await start(page, 'Text')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const data = await transfer(page, 'plan.pdf', 'application/pdf')
+  const taken = (name: string) =>
+    page.locator('.task-board').evaluate(
+      (board, { name, data }) => !board.dispatchEvent(new DragEvent(name, { dataTransfer: data, bubbles: true, cancelable: true })),
+      { name, data },
+    )
+  expect(await taken('dragover')).toBe(true)
+  expect(await taken('drop')).toBe(true)
+  expect(existsSync(`${folder}/menu/files`)).toBe(false)
+})
+
 test('the task shows what agents leave in its folder, web pages and missing files', async ({ page }) => {
   write('menu/research.md', '# Research\n')
   write('menu/files/page.html', '<script>document.title = "ran"</script>')
@@ -210,5 +239,21 @@ test.describe('on a phone', () => {
     for (const name of ['Add file', 'Link a file', 'Start chat'])
       expect((await open(page).getByRole('button', { name }).boundingBox())!.height, name).toBeGreaterThanOrEqual(44)
     await shots(page, 'task-files-phone')
+  })
+
+  test('a long name of a file fits on the screen', async ({ page }) => {
+    const long = `${'a-very-long-name-of-a-screenshot_'.repeat(3)}.txt`
+    write(`menu/files/${long}`, 'x')
+    await start(page, `See [it](files/${long}) and [gone](files/gone-${long}).`)
+    await expect(strip(page)).toHaveCount(2)
+    await page.route('**/tasks/menu/files?*', (route) => route.abort())
+    await choose(page, txt(long))
+    await expect(open(page).getByRole('alert')).toBeVisible()
+    const wide = await open(page).locator('.task-files, .task-files *').evaluateAll((all) =>
+      all.filter((one) => one.getBoundingClientRect().right > innerWidth && !one.closest('.pv-chip')).map((one) => one.className),
+    )
+    expect(wide).toEqual([])
+    expect(await open(page).locator('.pv-content-scroll').evaluate((area) => area.scrollWidth - area.clientWidth)).toBe(0)
+    await shots(page, 'task-files-long-name')
   })
 })

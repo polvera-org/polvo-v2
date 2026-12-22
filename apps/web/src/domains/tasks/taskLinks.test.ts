@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Doc } from '../../shared/model'
-import { addLink, filesOfTask, linkedPath, linkTo } from './taskLinks'
+import { addLink, filesOfTask, filesToLink, linkedPath, linkTo } from './taskLinks'
 
 const docs = (...paths: string[]) => paths.map((path) => ({ path, text: '' }) as Doc)
 const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
@@ -53,5 +53,28 @@ it('lists what the description links to, then what is in the folder', () => {
     { name: 'after.png', path: 'tasks/a/files/after.png', missing: false, inFolder: 'files/after.png' },
     { name: 'gone.pdf', path: 'tasks/a/files/gone.pdf', missing: true, inFolder: undefined },
     { name: 'research.md', path: 'tasks/a/research.md', missing: false, inFolder: 'research.md' },
+  ])
+})
+
+it('offers the files of the task first, and those of agents last', () => {
+  const all = docs(
+    'agents/polvo/SOUL.md',
+    'notes.md',
+    'projects/site/x.ts',
+    'skills/a/SKILL.md',
+    'tasks/a/a.md',
+    'tasks/a/comments.jsonl',
+    'tasks/a/research.md',
+    'tasks/b/b.md',
+    'wiki/Home.md',
+  )
+  expect(filesToLink(all, 'a').map(({ path }) => path)).toEqual([
+    'tasks/a/research.md',
+    'wiki/Home.md',
+    'projects/site/x.ts',
+    'tasks/b/b.md',
+    'notes.md',
+    'skills/a/SKILL.md',
+    'agents/polvo/SOUL.md',
   ])
 })

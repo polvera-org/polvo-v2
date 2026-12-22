@@ -1,5 +1,5 @@
 import { KanbanIcon, ListBulletsIcon, PlusIcon } from '@phosphor-icons/react'
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { flushSync } from 'react-dom'
 import type { TaskStatus } from '../../api'
 import { TasksArt } from '../../app/emptyArt'
@@ -38,6 +38,13 @@ function useTyped(name: string) {
 type NewTask = { key: string; id: string; title: string }
 /** The ones this tab is sending. Any other one was not added. */
 const sending = new Set<string>()
+
+/** A file dropped beside the open task: the browser would leave Polvo to open it. */
+function ignoreFiles(event: DragEvent) {
+  if (!event.dataTransfer.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'none'
+}
 
 /** The tasks of a space as a board or a list, and the open task beside it. */
 export function TasksPage({
@@ -138,7 +145,7 @@ export function TasksPage({
   }
 
   return (
-    <div className="side-page">
+    <div className="side-page" onDragOver={ignoreFiles} onDrop={ignoreFiles}>
       <div className="side-page-main tasks">
         <section className="tasks-col" aria-label="Tasks" inert={frame.compact && Boolean(current)}>
           {frame.head(

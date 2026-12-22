@@ -77,6 +77,19 @@ export function linkInText(editor: Editor): (name: string, href: string) => bool
   }
 }
 
+/** The files that a task can link to, the likeliest first. */
+export function filesToLink(docs: Doc[], id: string): Doc[] {
+  const own = [taskPath(id), commentsPath(id)]
+  // Any other folder goes where the empty name is.
+  const folders = ['wiki', 'projects', 'tasks', '', 'skills', 'agents']
+  const rank = ({ path }: Doc) => {
+    if (path.startsWith(taskFolder(id))) return -1
+    const at = folders.indexOf(path.split('/')[0])
+    return at < 0 ? folders.indexOf('') : at
+  }
+  return docs.filter(({ path }) => !own.includes(path)).sort((a, b) => rank(a) - rank(b))
+}
+
 export type TaskFile = { name: string } & (
   | { url: string }
   /** `inFolder` is its path in the folder of the task, if it is there. */

@@ -7,9 +7,8 @@ import { Input } from '../../ui/Input'
 import { SearchSelect } from '../../ui/SearchSelect'
 import { FileChips, isPicture, type ChipFile } from '../chat/FileChips'
 import { NotUploaded } from './TaskErrors'
-import { filesOfTask, linkTo } from './taskLinks'
+import { filesOfTask, filesToLink, linkTo } from './taskLinks'
 import type { AddLink, useAddFiles } from './useAddFiles'
-import { commentsPath, taskPath } from './useTasks'
 
 /** What belongs to a task: what its description links to, and the files in its folder. */
 export function TaskFiles({
@@ -73,7 +72,8 @@ export function TaskFiles({
           Add file
         </Button>
         <LinkFile
-          docs={docs.filter(({ path }) => path !== taskPath(id) && path !== commentsPath(id))}
+          id={id}
+          docs={docs}
           link={(path) => placeLinks()(path.split('/').at(-1)!, linkTo(path, id, projects))}
         />
       </div>
@@ -81,14 +81,14 @@ export function TaskFiles({
   )
 }
 
-function LinkFile({ docs, link }: { docs: Doc[]; link: (path: string) => void }) {
+function LinkFile({ id, docs, link }: { id: string; docs: Doc[]; link: (path: string) => void }) {
   const options = useMemo(
     () =>
-      docs.map(({ path }) => {
+      filesToLink(docs, id).map(({ path }) => {
         const at = path.lastIndexOf('/')
         return { value: path, label: path.slice(at + 1), group: path.slice(0, at) }
       }),
-    [docs],
+    [docs, id],
   )
   return <SearchSelect compact label="Link a file" placeholder="Search files…" value="" options={options} change={link} />
 }

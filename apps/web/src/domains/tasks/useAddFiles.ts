@@ -25,20 +25,19 @@ export function useAddFiles({
   const add = async (files: File[]) => {
     if (!files.length) return
     const addLink = placeLinks()
-    setFailed([])
+    // One that is tried again. What else failed stays until it is dismissed.
+    setFailed((all) => all.filter(({ file }) => !files.includes(file)))
     setAdding((all) => [...all, ...files])
     for (const file of files) {
       const fail = (why: string, retry: boolean) => setFailed((all) => [...all, { file, why, retry }])
-      if (file.size > maxSize) fail('It is larger than 25 MB.', false)
-      else
-        try {
-          const { name } = await addTaskFile(spaceId, id, file)
-          // The list of files hears about it later.
-          await loadFile(`${taskFolder(id)}files/${name}`)
-          addLink(name, `files/${name}`)
-        } catch (err) {
-          fail(err instanceof Error ? err.message : '', true)
-        }
+      const upload = () =>
+        addTaskFile(spaceId, id, file).catch((err) => fail(err instanceof Error ? err.message : '', true))
+      const added = file.size > maxSize ? fail('It is larger than 25 MB.', false) : await upload()
+      if (added) {
+        // The list of files hears about it later.
+        await loadFile(`${taskFolder(id)}files/${added.name}`)
+        addLink(added.name, `files/${added.name}`)
+      }
       setAdding((all) => all.filter((other) => other !== file))
     }
   }
