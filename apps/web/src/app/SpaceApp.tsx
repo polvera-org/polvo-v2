@@ -20,6 +20,7 @@ import { useAgentActions } from './useAgentActions'
 import { useKeyboardInset } from './useKeyboardInset'
 import { useRails } from './useRails'
 import { useSpace } from './useSpace'
+import { useSwipe } from './useSwipe'
 import { WorkspacePage } from './WorkspacePage'
 import { Button } from '../ui/Button'
 
@@ -78,11 +79,17 @@ export function SpaceApp({
   useKeyboardInset()
   const rails = useRails()
   const { compact, left, setLeft, drawer, setDrawer } = rails
+  const app = useRef<HTMLDivElement>(null)
+  useSwipe(app, compact, page === 'Workspace' && agents.length > 0, drawer, setDrawer)
   const nav = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (drawer !== 'left') return
     const opener = document.activeElement as HTMLElement | null
-    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({ preventScroll: true })
+    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({
+      preventScroll: true,
+      // Nobody has used a key or a button yet: a swipe opened it, which needs no ring.
+      focusVisible: opener === document.body ? false : undefined,
+    } as FocusOptions)
     return () => opener?.focus()
   }, [drawer])
 
@@ -163,7 +170,7 @@ export function SpaceApp({
         connect: () => openSettings('Credentials'),
       }}
     >
-      <div className="app">
+      <div ref={app} className="app">
         <Button
           className="drawer-backdrop"
           inert={!drawer}
