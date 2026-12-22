@@ -12,7 +12,7 @@ import { WikiPage } from '../domains/wiki/WikiPage'
 import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import type { WorkspaceRequest } from '../domains/workspace/Workspace'
-import type { Agent, Item, Space } from '../shared/model'
+import { useStored, type Agent, type Item, type Space } from '../shared/model'
 import { AppDock, PhoneNav, type Page } from './AppDock'
 import type { PageFrame } from './SidePage'
 import { SpaceBar } from './SpaceBar'
@@ -60,6 +60,7 @@ export function SpaceApp({
   const [agentId, setAgentId] = useState('')
   const [modal, setModal] = useState<Modal>(null)
   const [focus, setFocus] = useState<Item | null>(null)
+  const [task, setTask] = useStored<string | null>('task-open', null)
   const [request, setRequest] = useState<WorkspaceRequest | null>(null)
 
   useEffect(() => {
@@ -243,6 +244,8 @@ export function SpaceApp({
                   spaceId={current}
                   agents={agents}
                   docs={docs}
+                  current={task}
+                  setCurrent={setTask}
                   open={open}
                   save={space.save}
                   loadFile={space.loadFile}
@@ -308,6 +311,10 @@ export function SpaceApp({
           docs={docs}
           focus={focus}
           open={open}
+          openTask={(id) => {
+            setTask(id)
+            go('Tasks')
+          }}
           createFile={space.createFile}
           createAgent={async (agentName) => editAgent(await addAgent(agentName))}
         />

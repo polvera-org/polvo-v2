@@ -130,7 +130,10 @@
   outline: 2px solid var(--sky);
   outline-offset: -2px;
 }
-.task-list li > * {
+.task-facts {
+  display: contents;
+}
+.task-list :is(li, .task-facts) > * {
   flex: none;
 }
 /* The whole row opens the task. What else can be pressed lies above. */
@@ -149,11 +152,11 @@
   position: absolute;
   inset: 0;
 }
-.task-list :is(.task-status, .task-check, .task-more) {
+:is(.task-list, .task-board) :is(.task-status, .task-check, .task-more) {
   position: relative;
   z-index: 1;
 }
-.task-list [data-status='done'] > .task-name {
+:is(.task-list, .task-board) [data-status='done'] > .task-name {
   color: var(--muted);
 }
 .task-status-icon {
@@ -165,6 +168,9 @@
 }
 .menu .task-status-icon {
   font-size: 1rem;
+}
+.finder-hits .task-status-icon {
+  font-size: 1.25rem;
 }
 .task-meta {
   display: flex;
@@ -207,14 +213,171 @@ time.task-meta {
   .task-list .task-more {
     display: none;
   }
+  .task-board .task-more {
+    opacity: 0;
+  }
+  .task-board li:is(:hover, :focus-within) .task-more,
+  .task-board .task-more[data-open] {
+    opacity: 1;
+  }
   .task-list li:is(:hover, :focus-within) .task-more,
   .task-list .task-more[data-open] {
     display: flex;
   }
-  .task-list li:is(:hover, :focus-within) > time,
-  .task-list li:has(> .task-more[data-open]) > time {
+  .task-list li:is(:hover, :focus-within) time,
+  .task-list li:has(.task-more[data-open]) time {
     display: none;
   }
+}
+
+/* The board fills the page, and each column scrolls. */
+.tasks-scroll[data-view='board'] {
+  padding: 0 16px 16px;
+  overflow: hidden;
+}
+[data-view='board'] > .task-add {
+  width: calc(100% + 8px);
+  max-width: 480px;
+}
+.task-board {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.tasks-scroll > .task-board {
+  flex: 1;
+  min-height: 0;
+}
+.task-board section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 220px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 75%, var(--surface));
+  transition: background-color var(--pop-time);
+}
+.task-board section[data-over] {
+  background: color-mix(in srgb, var(--tint) 55%, var(--bg));
+}
+.task-board h2 {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  font-size: 0.75rem;
+  font-weight: 610;
+}
+.task-board h2 small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 450;
+}
+.task-column {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 2px 8px 8px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.task-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-board li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  column-gap: 6px;
+  padding: 9px 8px 6px 9px;
+  border-radius: 10px;
+  background: var(--polvo-raised);
+  box-shadow: var(--shadow-small);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.task-board li:hover {
+  background: color-mix(in srgb, var(--soft) 35%, var(--polvo-raised));
+}
+.task-board li:has(> .task-name[aria-current]) {
+  background: var(--tint);
+}
+.task-board li:has(> .task-name:focus-visible) {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+.task-board .task-status {
+  width: 24px;
+  height: 24px;
+  margin: -2px 0;
+}
+.task-board .task-name {
+  display: -webkit-box;
+  overflow: hidden;
+  outline: none;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.task-board .task-facts {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+}
+.task-board time.task-meta {
+  min-width: 0;
+}
+.task-board .task-more {
+  width: 28px;
+  height: 24px;
+  margin-left: auto;
+}
+.task-grip {
+  display: none;
+}
+/* While a card is dragged, the others make room, and its own place is empty. */
+.task-board[data-dragging] li:not(.task-picture) {
+  transition: transform var(--pop-time) var(--ease);
+}
+.task-board li[data-lifted] {
+  opacity: 0;
+}
+.task-board > li.task-picture {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+  color: var(--text);
+  pointer-events: none;
+}
+.task-board > li.lifted {
+  background: var(--polvo-raised);
+  box-shadow: var(--shadow);
+  transition: box-shadow var(--pop-time);
+  will-change: transform;
+}
+@starting-style {
+  .task-board > li.lifted {
+    box-shadow: var(--shadow-small);
+  }
+}
+.task-board[data-dragging] li[data-lifted] {
+  cursor: grabbing;
 }
 
 .side-page-main > .task-open {
@@ -362,6 +525,37 @@ time.task-meta {
   .task-add input {
     height: 46px;
   }
+  .task-board li {
+    grid-template-columns: 28px minmax(0, 1fr) 44px;
+    padding: 10px 0 7px 10px;
+  }
+  .task-board .task-more {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 44px;
+    height: auto;
+    border-radius: 10px;
+    background: none;
+  }
+  .task-board .task-more[data-open] {
+    color: var(--accent);
+  }
+  /* The only part that a finger drags by. */
+  .task-more:has(> .task-grip) {
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  .task-more > .task-grip {
+    display: block;
+  }
+  .task-grip + svg {
+    display: none;
+  }
+  .task-board .task-status::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
   /* Less room for a title, so it takes a second line. */
   .task-list li > .task-name {
     display: -webkit-box;
@@ -396,9 +590,35 @@ time.task-meta {
     padding-top: 0;
     overflow: clip;
   }
-  .tasks-scroll {
+  .tasks-scroll,
+  .tasks-scroll[data-view='board'] {
     padding-top: var(--head);
     padding-inline: 12px;
+  }
+  .tasks-scroll[data-view='board'] {
+    padding-bottom: 8px;
+  }
+  [data-view='board'] > .segments {
+    margin-bottom: 10px;
+  }
+  .bar > .segments button {
+    width: 42px;
+    font-size: 1.125rem;
+  }
+  .bar > .segments span {
+    display: none;
+  }
+  [data-view='board'] > .segments button {
+    flex: 1;
+  }
+  .task-board section {
+    min-width: 0;
+  }
+  .task-board section[data-over] {
+    background: color-mix(in srgb, var(--bg) 75%, var(--surface));
+  }
+  .task-column {
+    padding-top: 8px;
   }
   .task-add {
     padding-top: 12px;

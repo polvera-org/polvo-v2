@@ -1,15 +1,19 @@
-import { PlusIcon } from '@phosphor-icons/react'
+import { KanbanIcon, ListBulletsIcon, PlusIcon } from '@phosphor-icons/react'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import type { TaskStatus } from '../../api'
 import { TasksArt } from '../../app/emptyArt'
 import { PageEmpty, type PageFrame } from '../../app/SidePage'
 import type { ContentProps } from '../../app/Content'
 import { SpacePrefix, useStored, type Agent, type Doc, type Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
+import { Segments } from '../../ui/Segments'
 import { setDraft } from '../files/drafts'
+import { TaskBoard } from './TaskBoard'
 import { NotAdded, NotSaved, Saving } from './TaskErrors'
-import { TaskList, taskRow } from './TaskList'
+import { taskButton } from './TaskItem'
+import { TaskList } from './TaskList'
 import { TaskView } from './TaskView'
 import { taskPath, useTasks } from './useTasks'
 import './tasks.css'
@@ -35,12 +39,14 @@ type NewTask = { key: string; id: string; title: string }
 /** The ones this tab is sending. Any other one was not added. */
 const sending = new Set<string>()
 
-/** The tasks of a space: a list by priority, and the open task beside it. */
+/** The tasks of a space as a board or a list, and the open task beside it. */
 export function TasksPage({
   frame,
   spaceId,
   agents,
   docs,
+  current,
+  setCurrent,
   open,
   save,
   loadFile,
@@ -50,14 +56,20 @@ export function TasksPage({
   spaceId: string
   agents: Agent[]
   docs: Doc[]
+  /** The open task. */
+  current: string | null
+  setCurrent: (id: string | null) => void
   open: Open
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, saved, loadError, error, saving, dismissError, add, move, setStatus, rename, remove } = useTasks(spaceId, docs, {
+  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
     save,
     createFile,
   })
-  const [current, setCurrent] = useStored<string | null>('task-open', null)
+  const [chosen, choose] = useStored<'list' | 'board' | null>('tasks-view', null)
+  // The one that a phone shows of the board.
+  const [column, setColumn] = useStored<TaskStatus>('tasks-column', 'todo')
+  const view = chosen ?? (frame.compact ? 'list' : 'board')
   const comments = useTyped('task-comments')
   const titles = useTyped('task-titles')
   const [newTasks, setNewTasks] = useStored<NewTask[]>('tasks-new', [])
@@ -79,7 +91,7 @@ export function TasksPage({
   }, [])
   // A new task can be far down.
   useEffect(() => {
-    if (added) taskRow(added)?.parentElement!.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (added) taskButton(added)?.parentElement!.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [added])
 
   const task = tasks?.find(({ id }) => id === current)
@@ -92,11 +104,12 @@ export function TasksPage({
     if (current && tasks && !task) forget(current)
     // The list is out of reach until the task is gone.
     flushSync(() => setCurrent(null))
-    if (next) taskRow(next)?.focus({ preventScroll: true })
+    if (next) taskButton(next)?.focus({ preventScroll: true })
   }
   const addTask = (title: string) => {
     const { id, saved } = add(title)
     setAdded(id)
+    setColumn('todo')
     const key = `${Date.now()}-${Math.random()}`
     sending.add(key)
     setNewTasks((tasks) => [...tasks, { key, id, title }])
@@ -114,13 +127,30 @@ export function TasksPage({
     const there = notAdded.filter((one) => saved.current.some(({ id, title }) => id === one.id && title === one.title))
     if (there.length) drop(there)
   }, [tasks])
+  const shared = {
+    current,
+    open: setCurrent,
+    openFile: (id: string) => open({ kind: 'file', id: taskPath(id) }),
+    place,
+    setStatus,
+  }
 
   return (
     <div className="side-page">
       <div className="side-page-main tasks">
         <section className="tasks-col" aria-label="Tasks" inert={frame.compact && Boolean(current)}>
-          {frame.head()}
-          <div className="tasks-scroll">
+          {frame.head(
+            <Segments
+              label="View"
+              options={[
+                { value: 'list', name: 'List', icon: <ListBulletsIcon /> },
+                { value: 'board', name: 'Board', icon: <KanbanIcon /> },
+              ]}
+              value={view}
+              choose={choose}
+            />,
+          )}
+          <div className="tasks-scroll" data-view={tasks?.length ? view : undefined}>
             <form
               className="task-add"
               onSubmit={(event) => {
@@ -143,7 +173,8 @@ export function TasksPage({
                 autoComplete="off"
                 enterKeyHint="done"
               />
-              {saving && <Saving />}
+              {/* A new task can still be on its way from before the page was left. */}
+              {(saving || newTasks.some(({ key }) => sending.has(key))) && <Saving />}
             </form>
             {notAdded.length > 0 && (
               <NotAdded
@@ -175,16 +206,18 @@ export function TasksPage({
                 <p>You and your agents share this list. The first task is the most important one.</p>
               </PageEmpty>
             ) : (
-              tasks && (
-                <TaskList
+              tasks &&
+              (view === 'board' ? (
+                <TaskBoard
+                  {...shared}
                   tasks={tasks}
-                  current={current}
-                  open={setCurrent}
-                  openFile={(id) => open({ kind: 'file', id: taskPath(id) })}
-                  move={move}
-                  setStatus={setStatus}
+                  compact={frame.compact}
+                  column={column}
+                  setColumn={setColumn}
                 />
-              )
+              ) : (
+                <TaskList {...shared} tasks={tasks} />
+              ))
             )}
           </div>
         </section>

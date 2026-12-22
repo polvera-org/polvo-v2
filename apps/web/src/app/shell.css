@@ -194,6 +194,9 @@ b {
   font-size: 0.8125rem;
   font-weight: 520;
 }
+.bar > .segments {
+  margin-right: 6px;
+}
 .tool.labelled svg {
   font-size: 1.0625rem;
 }

@@ -428,31 +428,10 @@
   font-size: 0.75rem;
   color: var(--muted);
 }
-.pv-content .pv-content-mode {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px;
-  background: var(--soft);
-  border-radius: 5px;
-}
-.pv-content .pv-content-mode button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  color: var(--muted);
+/* The bar of a file is small. */
+.pv-content .segments button {
+  padding: 2px 6px;
   font-size: 0.6875rem;
-}
-.pv-content .pv-content-mode button[aria-pressed='true'] {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent);
-}
-.pv-content .pv-content-mode button:hover {
-  color: var(--text);
 }
 .pv-content .pv-content-edit,
 .pv-content .pv-content-cancel {
@@ -668,7 +647,7 @@
     padding-left: 12px;
   }
   .pv-content .pv-content-edit span,
-  .pv-content .pv-content-mode button > span {
+  .pv-content .segments button > span {
     display: none;
   }
 }
@@ -685,7 +664,7 @@
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .pv-content .pv-content-mode button,
+  .pv-content .segments button,
   .pv-content .pv-content-edit,
   .pv-content .pv-content-cancel,
   .pv-content .pv-content-save {

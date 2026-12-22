@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page, polvo)
   await skipOnboarding(page)
   await openTasks(page)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
 })
 test.afterEach(async () => {
   await polvo?.stop()
@@ -75,7 +76,7 @@ test('a task moves by its menu and by the keyboard, and only its number changes'
   await page.keyboard.press('Alt+ArrowUp')
   await expect(titles(page, 'To do')).toHaveText(['Gamma', 'Beta', 'Alpha'])
   await expect(row(page, 'Beta')).toBeFocused()
-  await expect(page.locator('.task-moved')).toHaveText('Beta: 2 of 3')
+  await expect(page.locator('.task-moved')).toHaveText('Beta, To do, 2 of 3')
   await page.keyboard.press('Alt+ArrowUp')
   await page.keyboard.press('Alt+ArrowUp')
   await expect(titles(page, 'To do')).toHaveText(['Beta', 'Gamma', 'Alpha'])
@@ -336,6 +337,29 @@ test('comments typed in two tabs are both kept', async ({ page, context }) => {
   await expect(comment(page)).toHaveValue('On Alpha')
   await row(page, 'Beta').click()
   await expect(comment(page)).toHaveValue('On Beta')
+})
+
+test('a new task that is still being saved shows when the owner comes back', async ({ page }) => {
+  write('a/a.md', task('Alpha', 1000))
+  await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/v1/spaces/**', async (route) => {
+    if (route.request().method() !== 'GET') await held
+    await route.continue()
+  })
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  await add.fill('Buy milk')
+  await add.press('Enter')
+  await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+  await expect(add).toBeHidden()
+  await openTasks(page)
+  const saving = page.getByRole('status').filter({ hasText: 'Saving…' })
+  await expect(saving).toBeVisible()
+  answer()
+  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk'])
+  await expect(saving).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('old done tasks wait behind a button', async ({ page }) => {
