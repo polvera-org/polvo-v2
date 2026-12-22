@@ -214,8 +214,12 @@
 }
 .pw-edge > .tool {
   min-width: 0;
-  /* In the middle, but its start stays in view while it shrinks. */
-  justify-content: safe center;
+}
+/* With a name beside the icon, the icon stays in view while the button shrinks. */
+@media (min-width: 761px) {
+  .pw-edge > .tool {
+    justify-content: start;
+  }
 }
 .pw-bar > .pw-edge > .tool {
   margin-inline: 7px;
