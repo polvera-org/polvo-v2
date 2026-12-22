@@ -353,7 +353,12 @@ async fn deleting_a_task_takes_what_belongs_to_it_and_nothing_else() {
         write(&fx, name, "x\n");
     }
     git_run(&fx.space_dir, &["add", "tasks"]).unwrap();
-    git_run(&fx.space_dir, &["commit", "-m", "tasks"]).unwrap();
+    let who = ["-c", "user.name=a", "-c", "user.email=a@a"];
+    git_run(
+        &fx.space_dir,
+        &[&who[..], &["commit", "-m", "tasks"]].concat(),
+    )
+    .unwrap();
 
     let (status, body) = call(&fx, "DELETE", "/menu", None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");

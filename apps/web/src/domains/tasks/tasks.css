@@ -41,6 +41,9 @@
   right: 18px;
   pointer-events: none;
 }
+.task-add:has(.task-saving) input {
+  padding-right: 80px;
+}
 .task-page > .pv-error {
   margin: 0 var(--text-side) 12px;
 }

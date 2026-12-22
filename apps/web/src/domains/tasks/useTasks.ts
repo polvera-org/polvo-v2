@@ -8,7 +8,7 @@ import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 const changes = ['files.changed']
 /** Folders with these names are left out of the files of a space. */
 const hiddenNames = ['dist', 'target']
-const messageOf = (err: unknown) => {
+export const messageOf = (err: unknown) => {
   if (err instanceof PolvoApiError && err.mapped.code === 'network_error') return 'Polvo cannot be reached.'
   return err instanceof Error ? err.message : String(err)
 }
@@ -110,6 +110,8 @@ export function useTasks(
 
   return {
     tasks,
+    /** The list without changes that are on their way or failed. Read it after `tasks` changed. */
+    saved,
     loadError,
     error,
     /** Whether a change is on its way. */

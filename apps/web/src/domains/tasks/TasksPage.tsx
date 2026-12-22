@@ -1,5 +1,5 @@
 import { KanbanIcon, ListBulletsIcon, PlusIcon } from '@phosphor-icons/react'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { TaskStatus } from '../../api'
 import { TasksArt } from '../../app/emptyArt'
@@ -34,6 +34,11 @@ function useTyped(name: string) {
   return { texts, set, saved, restore }
 }
 
+/** A new task until the server has it. */
+type NewTask = { key: string; id: string; title: string }
+/** The ones this tab is sending. Any other one was not added. */
+const sending = new Set<string>()
+
 /** The tasks of a space as a board or a list, and the open task beside it. */
 export function TasksPage({
   frame,
@@ -57,7 +62,7 @@ export function TasksPage({
   open: Open
 } & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
+  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, rename, remove } = useTasks(spaceId, docs, {
     save,
     createFile,
   })
@@ -67,7 +72,8 @@ export function TasksPage({
   const view = chosen ?? (frame.compact ? 'list' : 'board')
   const comments = useTyped('task-comments')
   const titles = useTyped('task-titles')
-  const [notAdded, setNotAdded] = useStored<string[]>('tasks-not-added', [])
+  const [newTasks, setNewTasks] = useStored<NewTask[]>('tasks-new', [])
+  const notAdded = tasks || loadError ? newTasks.filter(({ key }) => !sending.has(key)) : []
   const field = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState('')
   const [added, setAdded] = useState<string | null>(null)
@@ -104,12 +110,23 @@ export function TasksPage({
     const { id, saved } = add(title)
     setAdded(id)
     setColumn('todo')
+    const key = `${Date.now()}-${Math.random()}`
+    sending.add(key)
+    setNewTasks((tasks) => [...tasks, { key, id, title }])
     void saved.then((ok) => {
-      if (ok) return
-      dismissError()
-      setNotAdded((titles) => [...titles, title])
+      sending.delete(key)
+      if (!ok) dismissError()
+      // Also when it failed: the page shows it from now on.
+      setNewTasks((tasks) => tasks.filter((task) => !ok || task.key !== key))
     })
   }
+  const drop = (tasks: NewTask[]) =>
+    setNewTasks((all) => all.filter(({ key }) => !tasks.some((task) => task.key === key)))
+  // The server can have saved one without its answer coming back.
+  useLayoutEffect(() => {
+    const there = notAdded.filter((one) => saved.current.some(({ id, title }) => id === one.id && title === one.title))
+    if (there.length) drop(there)
+  }, [tasks])
   const shared = {
     current,
     open: setCurrent,
@@ -160,12 +177,12 @@ export function TasksPage({
             </form>
             {notAdded.length > 0 && (
               <NotAdded
-                titles={notAdded}
+                titles={notAdded.map(({ title }) => title)}
                 retry={() => {
-                  setNotAdded([])
-                  notAdded.forEach(addTask)
+                  drop(notAdded)
+                  for (const { title } of notAdded) addTask(title)
                 }}
-                discard={() => setNotAdded([])}
+                discard={() => drop(notAdded)}
               />
             )}
             {error && !current && <NotSaved error={error} dismiss={dismissError} />}

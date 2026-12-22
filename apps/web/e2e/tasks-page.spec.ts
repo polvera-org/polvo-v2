@@ -284,6 +284,61 @@ test('a comment that is sent slowly leaves newer text alone', async ({ page }) =
   await expect(comment(page)).toHaveValue('')
 })
 
+test('new tasks that wait for a slow server are not lost with the page, and none comes twice', async ({ page }) => {
+  write('a/a.md', task('Alpha', 1000))
+  await expect(titles(page, 'To do')).toHaveText(['Alpha'])
+  // The first one is saved, but its answer never comes back.
+  await page.route('**/file', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    await route.fetch()
+    await new Promise(() => {})
+  })
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  for (const title of ['Buy milk', 'Call the bank', 'Write the news']) {
+    await add.fill(title)
+    await add.press('Enter')
+  }
+  await expect(page.getByText('Saving…')).toBeVisible()
+  await expect.poll(() => existsSync(file('buy-milk/buy-milk.md'))).toBe(true)
+  await expect(page.getByRole('alert')).toBeHidden()
+  // Another page of the app is no reason to send them again.
+  await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+  await openTasks(page)
+  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk'])
+  await expect(page.getByRole('alert')).toBeHidden()
+
+  await page.reload()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await openTasks(page)
+  // The reload ends the first request, so the next one can still get through.
+  const lost = page.getByRole('alert').getByRole('listitem')
+  await expect(lost.last()).toHaveText('Write the news')
+  await expect(lost.filter({ hasText: 'Buy milk' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => existsSync(file('write-the-news/write-the-news.md'))).toBe(true)
+  await expect(titles(page, 'To do')).toHaveCount(4)
+  await expect(page.getByRole('alert')).toBeHidden()
+  expect(readdirSync(folder).sort()).toEqual(['a', 'buy-milk', 'call-the-bank', 'write-the-news'])
+})
+
+test('comments typed in two tabs are both kept', async ({ page, context }) => {
+  write('a/a.md', task('Alpha', 1000))
+  write('b/b.md', task('Beta', 2000))
+  const other = await context.newPage()
+  await other.goto(polvo.url)
+  await openTasks(other)
+  await row(page, 'Alpha').click()
+  await comment(page).fill('On Alpha')
+  await row(other, 'Beta').click()
+  await comment(other).fill('On Beta')
+  await page.reload()
+  await openTasks(page)
+  await row(page, 'Alpha').click()
+  await expect(comment(page)).toHaveValue('On Alpha')
+  await row(page, 'Beta').click()
+  await expect(comment(page)).toHaveValue('On Beta')
+})
+
 test('old done tasks wait behind a button', async ({ page }) => {
   for (let i = 0; i < 12; i++) write(`d${i}/d${i}.md`, task(`Old ${i}`, null, 'done'))
   await expect(titles(page, 'Done')).toHaveCount(10)
