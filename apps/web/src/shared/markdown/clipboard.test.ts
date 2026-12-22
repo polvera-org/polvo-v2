@@ -174,8 +174,13 @@ describe('An address over words', () => {
   }
   it.each([
     ['https://a.b/c', 'See [the docs](https://a.b/c) here'],
-    ['example.com\n', 'See [the docs](https://example.com) here'],
-    ['a@b.co', 'See [the docs](mailto:a@b.co) here'],
+    ['www.example.com\n', 'See [the docs](https://www.example.com) here'],
+    ['mailto:a@b.co', 'See [the docs](mailto:a@b.co) here'],
+    ['package.name', 'See package.name here'],
+    ['System.in', 'See System.in here'],
+    ['v1.2.io', 'See v1.2.io here'],
+    ['example.com', 'See example.com here'],
+    ['a@b.co', 'See a@b.co here'],
     ['report.pdf', 'See report.pdf here'],
     ['notes.md', 'See notes.md here'],
     ['javascript:alert(1)', 'See javascript:alert(1) here'],

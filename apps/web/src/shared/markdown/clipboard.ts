@@ -5,14 +5,13 @@ import { isInTable } from '@tiptap/pm/tables'
 import type { EditorView } from '@tiptap/pm/view'
 import { asShown } from '../lineEndings'
 import { codeText } from './codeBlock'
-import { isWebAddress, linkAddress } from './links'
+import { linkAddress } from './links'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { treeOf } from './markdownTree'
 
 type Options = {
   /** Cmd or Ctrl, Shift and V. */
   plain: boolean
-  isFile?: (href: string) => boolean
   /** Files cannot be pasted here. */
   refuse: () => void
 }
@@ -21,7 +20,7 @@ type Options = {
  * Pastes what the editor itself would paste differently: plain text is read as Markdown, but not in code. `slice` is
  * how the editor reads the clipboard. The result is `false` when it can paste that itself.
  */
-export function paste(view: EditorView, { clipboardData }: ClipboardEvent, slice: Slice, { plain, isFile, refuse }: Options): boolean {
+export function paste(view: EditorView, { clipboardData }: ClipboardEvent, slice: Slice, { plain, refuse }: Options): boolean {
   if (!clipboardData) return false
   const { state } = view
   const { selection, schema } = state
@@ -41,8 +40,9 @@ export function paste(view: EditorView, { clipboardData }: ClipboardEvent, slice
   if (plain) return done(asWritten(state, text))
 
   const isWords = selection instanceof TextSelection && !selection.empty && selection.$from.sameParent(selection.$to)
-  const address = isWords && !/\s/.test(text.trim()) && linkAddress(text, isFile)
-  if (address && isWebAddress(address))
+  // `package.name` is no address here.
+  const address = isWords && /^(?:https?:\/\/|mailto:|www\.)\S+$/i.test(text.trim()) && linkAddress(text)
+  if (address)
     return done(state.tr.addMark(selection.from, selection.to, schema.marks.link.create({ href: address })))
 
   const editorData = clipboardData.getData('vscode-editor-data')
