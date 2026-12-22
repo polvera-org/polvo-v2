@@ -3,6 +3,7 @@ import type { Item } from '../../shared/model'
 import {
   clamp,
   focused,
+  freshIds,
   join,
   leaf,
   leaves,
@@ -100,5 +101,22 @@ describe('workspace layout', () => {
     expect(clamp(0.05)).toBe(0.15)
     expect(clamp(0.95)).toBe(0.85)
     expect(clamp(0.5)).toBe(0.5)
+  })
+})
+
+describe('freshIds', () => {
+  const seen = { place: 'tab', ids: ['a'], fresh: [] }
+
+  it('is empty on the first look, and when another tab opens', () => {
+    expect(freshIds(null, 'tab', ['a', 'b'])).toEqual([])
+    expect(freshIds(null, undefined, [])).toEqual([])
+    expect(freshIds({ ...seen, fresh: ['a'] }, 'other', ['a', 'b'])).toEqual([])
+  })
+
+  it('holds what appeared in the same tab, oldest first, while it is there', () => {
+    expect(freshIds(seen, 'tab', ['b', 'a'])).toEqual(['b'])
+    const next = { place: 'tab', ids: ['b', 'a'], fresh: ['b'] }
+    expect(freshIds(next, 'tab', ['c', 'b', 'a'])).toEqual(['b', 'c'])
+    expect(freshIds(next, 'tab', ['c', 'a'])).toEqual(['c'])
   })
 })

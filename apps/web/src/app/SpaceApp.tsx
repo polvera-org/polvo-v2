@@ -82,7 +82,7 @@ export function SpaceApp({
   useEffect(() => {
     if (drawer !== 'left') return
     const opener = document.activeElement as HTMLElement | null
-    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
+    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({ preventScroll: true })
     return () => opener?.focus()
   }, [drawer])
 
@@ -164,37 +164,37 @@ export function SpaceApp({
       }}
     >
       <div className="app">
-        {drawer && (
-          <Button className="drawer-backdrop" aria-label="Close sidebar" onClick={() => setDrawer(null)} />
-        )}
-        {(!compact || left) && (
-          <div ref={nav} className="nav">
-            <AppDock page={page} go={go} search={() => setModal('Find anything')} />
-            {left && agents.length > 0 && (compact || page === 'Workspace') && (
-              <>
-                <Roster
-                  head={
-                    <SpaceBar
-                      {...bar}
-                      trail={
-                        <RailButton title="Hide agents" click={() => setLeft(false)}>
-                          <XIcon />
-                        </RailButton>
-                      }
-                    />
+        <Button
+          className="drawer-backdrop"
+          inert={!drawer}
+          aria-label="Close sidebar"
+          onClick={() => setDrawer(null)}
+        />
+        <div ref={nav} className="nav" inert={compact && !left}>
+          <AppDock page={page} go={go} search={() => setModal('Find anything')} />
+          {agents.length > 0 && (compact || page === 'Workspace') && (
+            <Roster
+              inert={!compact && !left}
+              head={
+                <SpaceBar
+                  {...bar}
+                  trail={
+                    <RailButton title="Hide agents" click={() => setLeft(false)}>
+                      <XIcon />
+                    </RailButton>
                   }
-                  agents={agents}
-                  chats={space.chats}
-                  open={open}
-                  focus={focus}
-                  manage={() => openSettings('Agents')}
-                  fresh={fresh}
-                  edit={editAgent}
                 />
-              </>
-            )}
-          </div>
-        )}
+              }
+              agents={agents}
+              chats={space.chats}
+              open={open}
+              focus={focus}
+              manage={() => openSettings('Agents')}
+              fresh={fresh}
+              edit={editAgent}
+            />
+          )}
+        </div>
         <div className="app-body" inert={drawer === 'left'}>
           {(page === 'Overview' || page === 'Settings' || !agents.length) && frame.head()}
           {agents.length ? (
@@ -202,7 +202,11 @@ export function SpaceApp({
               <WorkspacePage
                 hidden={page !== 'Workspace'}
                 rails={rails}
-                leftEdge={(compact || !left) && showLeft}
+                leftEdge={
+                  <div className="pw-edge" inert={!compact && left}>
+                    {showLeft}
+                  </div>
+                }
                 agents={agents}
                 chats={space.chats}
                 docs={docs}

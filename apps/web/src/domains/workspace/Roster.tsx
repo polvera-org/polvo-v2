@@ -15,6 +15,7 @@ export function Roster({
   manage,
   fresh,
   edit,
+  inert,
 }: {
   head: ReactNode
   agents: Agent[]
@@ -25,12 +26,14 @@ export function Roster({
   manage: () => void
   fresh: (id: string) => void
   edit: (id: string) => void
+  /** Closed: it stays in the page, out of reach, so that it can slide. */
+  inert: boolean
 }) {
   const working = agents.filter((a) => a.status === 'working').length
   const [folds, setFolds] = useStored<Record<string, boolean>>('chat-folds', { [agents[0].id]: true })
   const [all, setAll] = useState<string[]>([])
   return (
-    <Sidebar name="agents" width={226} className="side roster">
+    <Sidebar name="agents" width={226} className="side roster" inert={inert}>
       {head}
       <div className="side-scroll">
         {agents.map((a) => (

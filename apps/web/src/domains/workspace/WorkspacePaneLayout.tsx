@@ -1,5 +1,5 @@
-import { useRef, type ReactNode } from 'react'
-import { type Layout, type Leaf, type Tab } from './tree'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { freshIds, leaves, type Layout, type Leaf, type Seen, type Tab } from './tree'
 import type { Item } from '../../shared/model'
 import { workspacePaneTabView } from './workspacePaneTabView'
 import { createPanePlacer } from './workspacePanePlace'
@@ -14,6 +14,9 @@ export type PaneLayoutHost = {
   folded: string[]
   hint: { id: string; edge: import('./tree').Edge } | null
   hintAt: (value: PaneLayoutHost['hint']) => void
+  /** Panes that are new in the active tab, oldest first, and new tabs. None on load. */
+  freshPanes: string[]
+  freshTabs: string[]
   draggingTab: React.MutableRefObject<string | null>
   strip: React.RefObject<HTMLDivElement | null>
   menuKey: (e: React.KeyboardEvent<HTMLElement>) => void
@@ -38,7 +41,22 @@ export type PaneLayoutHost = {
   ) => ReactNode
 }
 
-export function useWorkspacePaneLayout(host: PaneLayoutHost) {
+function useFresh(place: string | undefined, ids: string[]) {
+  const seen = useRef<Seen | null>(null)
+  const fresh = freshIds(seen.current, place, ids)
+  useEffect(() => {
+    seen.current = { place, ids, fresh }
+  })
+  return fresh
+}
+
+export function useWorkspacePaneLayout(given: Omit<PaneLayoutHost, 'freshPanes' | 'freshTabs'>) {
+  const { active, tabs } = given
+  const host: PaneLayoutHost = {
+    ...given,
+    freshPanes: useFresh(active?.id, active ? leaves(active.root).map((p) => p.id) : []),
+    freshTabs: useFresh('strip', tabs.map((t) => t.id)),
+  }
   const stageRef = useRef<HTMLDivElement>(null)
   const stage: ReactNode[] = []
   const tabView = workspacePaneTabView({ ...host, active: host.active })
