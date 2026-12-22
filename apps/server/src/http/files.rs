@@ -123,7 +123,7 @@ pub async fn delete_file_handler(
 /// Commits a changed space file and keeps the wiki index current. Project files are the user's
 /// to commit.
 fn record_change(state: &AppState, space: &Space, action: &str, root: &str, path: &str) {
-    if !matches!(root, "wiki" | "skills" | "agents") {
+    if !matches!(root, "wiki" | "tasks" | "skills" | "agents") {
         return;
     }
     let rel = format!("{root}/{path}");

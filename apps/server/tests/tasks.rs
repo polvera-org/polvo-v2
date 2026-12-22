@@ -1,0 +1,394 @@
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, SystemTime};
+
+use http::StatusCode;
+use polvo::runtime::TurnRequest;
+use polvo::spaces::git::git_run;
+use polvo::spaces::tasks::{list_tasks, read_task};
+use polvo::types::{TaskStatus, TaskSummary};
+use serde_json::{Value, json};
+use support::Fixture;
+
+fn write(fx: &Fixture, name: &str, text: &str) -> PathBuf {
+    let path = fx.space_dir.join("tasks").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn read(fx: &Fixture, name: &str) -> String {
+    std::fs::read_to_string(fx.space_dir.join("tasks").join(name)).unwrap()
+}
+
+fn tasks(fx: &Fixture) -> Vec<TaskSummary> {
+    list_tasks(&fx.space_dir).unwrap()
+}
+
+fn ids(tasks: &[TaskSummary]) -> Vec<&str> {
+    tasks.iter().map(|task| task.id.as_str()).collect()
+}
+
+fn last_commit(fx: &Fixture) -> String {
+    git_run(
+        &fx.space_dir,
+        &["show", "--pretty=%s", "--name-status", "HEAD"],
+    )
+    .unwrap()
+}
+
+async fn call(fx: &Fixture, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let uri = format!("/api/v1/spaces/{}/tasks{path}", fx.space_id);
+    fx.http(method, &uri, body).await
+}
+
+async fn prompt(fx: &Fixture) -> String {
+    let request = TurnRequest {
+        space_id: fx.space_id.clone(),
+        thread_id: fx.thread_id.clone(),
+        agent_id: "polvo".into(),
+        run_id: "run".into(),
+        ..Default::default()
+    };
+    let turn = fx.live_runtime().prepare_turn(&request).await.unwrap();
+    turn.system_prompt
+}
+
+/// Runs a command of the prompt in the tasks folder of the space. A command that waits for input
+/// waits for ever, because the other end of its input stays open.
+fn run(fx: &Fixture, command: &str) -> Output {
+    let folder = fx.space_dir.join("tasks");
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(command.replace("/workspace/tasks", folder.to_str().unwrap()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = child.stdin.take();
+    let started = SystemTime::now();
+    while child.try_wait().unwrap().is_none() {
+        assert!(
+            started.elapsed().unwrap() < Duration::from_secs(20),
+            "it waits for input"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(input);
+    child.wait_with_output().unwrap()
+}
+
+/// The commands of the prompt's part about tasks: the one that lists them, and the one that comments.
+async fn commands(fx: &Fixture) -> [String; 2] {
+    let prompt = prompt(fx).await;
+    let (_, part) = prompt.split_once("## Tasks").unwrap();
+    let mut blocks = part
+        .split("```sh\n")
+        .skip(1)
+        .map(|block| block.split_once("\n```").unwrap().0.to_string());
+    [blocks.next().unwrap(), blocks.next().unwrap()]
+}
+
+#[test]
+fn a_task_file_is_read_as_it_was_meant() {
+    let read = |text: &str| {
+        let task = read_task(text);
+        (task.title.unwrap_or_default(), task.status, task.order)
+    };
+    let todo = |title: &str, order| (title.to_string(), TaskStatus::Todo, order);
+    assert_eq!(read(""), todo("", None));
+    assert_eq!(read("Only text\n"), todo("", None));
+    assert_eq!(read("# Plain\n\nstatus: done\n"), todo("Plain", None));
+    assert_eq!(
+        read("---\n\n# After a rule\n---\n"),
+        todo("After a rule", None)
+    );
+    assert_eq!(read("---\nstatus: done\n# No end\n"), todo("No end", None));
+    assert_eq!(
+        read("---  \nstatus: done\n---\n# Spaces\n"),
+        todo("Spaces", None)
+    );
+    assert_eq!(read("---\norder: soon\n---\n# A\n"), todo("A", None));
+    assert_eq!(read("---\norder: .inf\n---\n# A\n"), todo("A", None));
+    assert_eq!(
+        read("---\r\nstatus: \"Doing\" # now\r\norder: -1.5\r\n---\r\n# A title \r\nText\r\n"),
+        ("A title".to_string(), TaskStatus::Doing, Some(-1.5))
+    );
+}
+
+#[test]
+fn only_an_unknown_status_is_reported() {
+    let unknown = |text: &str| read_task(text).unknown_status;
+    assert_eq!(
+        unknown("---\nstatus: blocked\n---\n"),
+        Some("blocked".into())
+    );
+    for fine in [
+        "# A\n",
+        "---\norder: 1\n---\n",
+        "---\nstatus:\n---\n",
+        "---\nstatus: 'DONE'\n---\n",
+    ] {
+        assert_eq!(unknown(fine), None, "{fine}");
+    }
+}
+
+#[test]
+fn done_tasks_are_last_with_the_latest_first() {
+    let fx = Fixture::new(0);
+    assert_eq!(tasks(&fx), []);
+    let day = |n: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(n * 86_400);
+    for (name, changed) in [("old.md", 1), ("new.md", 3), ("talked.md", 1)] {
+        let path = write(&fx, name, "---\nstatus: done\norder: 1\n---\n");
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(day(changed))
+            .unwrap();
+    }
+    let comments = write(&fx, "talked.comments.jsonl", "{}\nnot json\n\n");
+    std::fs::File::open(comments)
+        .unwrap()
+        .set_modified(day(5))
+        .unwrap();
+    write(&fx, "open.md", "");
+
+    let tasks = tasks(&fx);
+    assert_eq!(ids(&tasks), ["open", "talked", "new", "old"]);
+    assert_eq!(tasks[1].comments, 2);
+    assert_eq!(tasks[1].updated_at, "1970-01-06T00:00:00.000Z");
+    assert_eq!(tasks[1].title, "talked");
+}
+
+#[tokio::test]
+async fn the_command_of_the_prompt_lists_open_tasks_in_the_order_of_the_page() {
+    let fx = Fixture::new(0);
+    let [list, _] = commands(&fx).await;
+    let empty = run(&fx, &list);
+    assert_eq!((empty.stdout, empty.stderr), (vec![], vec![]));
+
+    for (name, text) in [
+        ("plain", "# No frontmatter\n\nstatus: done\norder: 1\n"),
+        ("no-order", "---\nstatus: todo\n---\n# No order\n"),
+        (
+            "negative",
+            "---\norder: -20.5\nstatus: todo\n---\n# Negative\n",
+        ),
+        ("half", "---\nstatus: todo\norder: 1.5\n---\n# Half\n"),
+        ("one", "---\nstatus: todo\norder: 1\n---\n# One\n"),
+        ("ten", "---\nstatus: todo\norder: 10\n---\n# Ten\n"),
+        ("ten-too", "---\nstatus: todo\norder: 10\n---\n# Ten too\n"),
+        (
+            "windows",
+            "---\r\nstatus: doing\r\norder: 2\r\n---\r\n# Windows\r\n\r\nText\r\n",
+        ),
+        (
+            "quoted",
+            "---\nstatus: \"Doing\"\norder: '1'\n---\n# Quoted\n",
+        ),
+        (
+            "rule",
+            "---\nstatus: doing\norder: 3\n---\n# Rule\n\n---\nstatus: done\norder: 0\n---\n# No\n",
+        ),
+        (
+            "text",
+            "---\nstatus: todo\norder: 5\n---\n# Text\n\nstatus: done\norder: 0\n",
+        ),
+        ("odd", "---\nstatus: blocked\norder: 6\n---\n# Odd status\n"),
+        (
+            "bad-order",
+            "---\nstatus: todo\norder: soon\n---\n# Bad order\n",
+        ),
+        ("no-title", "---\nstatus: todo\norder: 7\n---\nOnly text\n"),
+        ("finished", "---\nstatus: done\norder: 0\n---\n# Finished\n"),
+        ("Two Words", "---\nstatus: todo\norder: 8\n---\n# Two\n"),
+    ] {
+        write(&fx, &format!("{name}.md"), text);
+    }
+    write(&fx, "one.comments.jsonl", "{}\n");
+
+    let listed = run(&fx, &list);
+    assert_eq!(String::from_utf8_lossy(&listed.stderr), "");
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let folder = fx.space_dir.join("tasks");
+    let page: String = tasks(&fx)
+        .iter()
+        .filter(|task| task.status != TaskStatus::Done)
+        .map(|task| {
+            let file = folder.join(format!("{}.md", task.id));
+            let title = if task.id.as_str() == "no-title" {
+                ""
+            } else {
+                &task.title
+            };
+            let order = task.order.unwrap_or(f64::INFINITY);
+            format!(
+                "{}\t{order}\t{}\t{title}\n",
+                task.status.as_str(),
+                file.display()
+            )
+        })
+        .collect();
+    assert_eq!(listed, page);
+    assert_eq!(listed.lines().count(), 15);
+    assert!(listed.starts_with("doing\t1\t"), "{listed}");
+}
+
+#[tokio::test]
+async fn the_command_of_the_prompt_adds_a_comment_byte_for_byte() {
+    let fx = Fixture::new(0);
+    let [_, comment] = commands(&fx).await;
+    if Command::new("jq").arg("--version").output().is_err() {
+        eprintln!("skipped: this machine has no jq, which the sandbox has");
+        return;
+    }
+    write(&fx, "menu.md", "# Menu\n");
+    let text = "It's \"done\" $(touch ran) `touch ran` $HOME \\n\nEOF\n```js\n{\"by\":\"owner\"}\n```\n---";
+    let comment = comment.replace("<name>", "menu").replace("your text", text);
+    for _ in 0..2 {
+        let done = run(&fx, &comment);
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+
+    let stored = read(&fx, "menu.comments.jsonl");
+    let lines: Vec<Value> = stored
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1]["by"], "polvo");
+    assert_eq!(lines[1]["text"].as_str().unwrap().trim_end(), text);
+    let at = lines[1]["at"].as_str().unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(at).is_ok(), "{at}");
+    assert_eq!(tasks(&fx)[0].comments, 2);
+}
+
+#[tokio::test]
+async fn an_agent_gets_the_folder_of_the_tasks() {
+    let fx = Fixture::new(0);
+    let prompt = prompt(&fx).await;
+    assert!(
+        prompt.contains("/workspace/wiki, /workspace/tasks"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("<agent>"));
+    assert!(fx.space_dir.join("tasks").is_dir());
+}
+
+#[tokio::test]
+async fn a_comment_is_added_to_what_is_there_and_committed_alone() {
+    let fx = Fixture::new(0);
+    write(&fx, "menu.md", "# Menu\n");
+    write(&fx, "menu.comments.jsonl", "cut off by an agent");
+    let send = |text: &str| Some(json!({ "text": text }));
+
+    let (status, body) = call(&fx, "POST", "/menu/comments", send(" Now?\n\"Yes\"\n")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    call(&fx, "POST", "/menu/comments", send("Two")).await;
+
+    let stored = read(&fx, "menu.comments.jsonl");
+    let lines: Vec<_> = stored.lines().collect();
+    assert_eq!(lines.len(), 3, "{stored}");
+    assert_eq!(lines[0], "cut off by an agent");
+    let comment: Value = serde_json::from_str(lines[1]).unwrap();
+    assert_eq!(comment["by"], "owner");
+    assert_eq!(comment["text"], "Now?\n\"Yes\"");
+    assert!(stored.ends_with('\n'));
+    assert_eq!(
+        last_commit(&fx),
+        "[user] Comment on tasks/menu.md\n\nM\ttasks/menu.comments.jsonl\n"
+    );
+
+    let (_, list) = call(&fx, "GET", "", None).await;
+    assert_eq!(list["tasks"][0]["comments"], 3);
+    assert_eq!(list["tasks"][0]["status"], "todo");
+    let refused = [("/menu/comments", " \n"), ("/gone/comments", "Hi")];
+    for ((path, text), code) in refused.into_iter().zip(["empty_comment", "not_found"]) {
+        let (_, body) = call(&fx, "POST", path, send(text)).await;
+        assert_eq!(body["error"]["code"], code);
+    }
+    assert!(!fx.space_dir.join("tasks/gone.comments.jsonl").exists());
+}
+
+#[tokio::test]
+async fn deleting_a_task_takes_what_belongs_to_it_and_nothing_else() {
+    let fx = Fixture::new(0);
+    for name in [
+        "menu.md",
+        "menu.comments.jsonl",
+        "menu.files/a.txt",
+        "menu-2.md",
+    ] {
+        write(&fx, name, "x\n");
+    }
+    git_run(&fx.space_dir, &["add", "tasks"]).unwrap();
+    git_run(&fx.space_dir, &["commit", "-m", "tasks"]).unwrap();
+
+    let (status, body) = call(&fx, "DELETE", "/menu", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(ids(&tasks(&fx)), ["menu-2"]);
+    assert_eq!(
+        last_commit(&fx),
+        "[user] Delete tasks/menu.md\n\nD\ttasks/menu.comments.jsonl\nD\ttasks/menu.files/a.txt\nD\ttasks/menu.md\n"
+    );
+    // Never committed, and without comments.
+    write(&fx, "new.md", "x\n");
+    assert_eq!(
+        call(&fx, "DELETE", "/new", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&fx, "DELETE", "/new", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn a_task_cannot_reach_out_of_its_folder() {
+    let fx = Fixture::new(0);
+    let secret = fx.tmp.path().join("secret");
+    std::fs::write(&secret, "# Secret\n").unwrap();
+    write(&fx, "menu.md", "# Menu\n");
+    let link = |name: &str| {
+        std::os::unix::fs::symlink(&secret, fx.space_dir.join("tasks").join(name)).unwrap();
+    };
+    link("leak.md");
+    link("menu.comments.jsonl");
+    assert_eq!(ids(&tasks(&fx)), ["menu"]);
+    assert_eq!(tasks(&fx)[0].comments, 0);
+
+    let text = Some(json!({ "text": "Hi" }));
+    let (status, _) = call(&fx, "POST", "/menu/comments", text.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&fx, "DELETE", "/..%2Fspace", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "# Secret\n");
+    assert!(Path::new(&fx.space_dir.join("space.yaml")).exists());
+}
+
+#[tokio::test]
+async fn the_files_routes_edit_tasks_and_commit_them() {
+    let fx = Fixture::new(0);
+    let uri = format!("/api/v1/spaces/{}/file", fx.space_id);
+    let file = json!({ "root": "tasks", "path": "menu.md", "text": "# Menu\n" });
+    let (status, body) = fx.http("POST", &uri, Some(file)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        last_commit(&fx),
+        "[user] Create tasks/menu.md\n\nA\ttasks/menu.md\n"
+    );
+    let files = format!("/api/v1/spaces/{}/files", fx.space_id);
+    let (_, list) = fx.http("GET", &files, None).await;
+    let listed = list["entries"].as_array().unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|file| file["full_path"] == "tasks/menu.md")
+    );
+}

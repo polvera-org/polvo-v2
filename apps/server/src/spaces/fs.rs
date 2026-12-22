@@ -96,6 +96,7 @@ pub fn resolve_confined_path(
 
     let (base_dir, sub_rel) = match root {
         "wiki" => (space_root.join("wiki"), clean_rel),
+        "tasks" => (space_root.join("tasks"), clean_rel),
         "skills" => (space_root.join("skills"), clean_rel),
         "agents" => (space_root.join("agents"), clean_rel),
         "projects" => {
@@ -160,13 +161,13 @@ pub fn list_files(
 ) -> Result<Vec<FileEntry>, SpaceFsError> {
     let roots: Vec<&str> = match root_filter {
         Some(r) => vec![r],
-        None => vec!["projects", "wiki", "skills", "agents"],
+        None => vec!["projects", "wiki", "tasks", "skills", "agents"],
     };
 
     let mut entries = Vec::new();
     for root in roots {
         match root {
-            "wiki" | "skills" | "agents" => {
+            "wiki" | "tasks" | "skills" | "agents" => {
                 walk_root(&space_root.join(root), root, "", &mut entries)?;
             }
             "projects" => {

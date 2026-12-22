@@ -44,6 +44,8 @@ id_types! {
     /// One try at a step of a plan.
     AttemptId
     ProposalId
+    /// The name of the task's file in `tasks/`, without `.md`.
+    TaskId
     /// Chosen by the caller, so that a repeated request runs once.
     RequestId
 }

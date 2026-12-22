@@ -5,7 +5,7 @@ use sandcrab_sdk::MountMode;
 use crate::chat_folders::GUEST_ATTACHMENTS;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
-use crate::types::{AgentDetail, OwnerProfile};
+use crate::types::{AgentDetail, AgentId, OwnerProfile};
 use crate::wiki::compact_wiki_map;
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Polvo, a helpful engineering assistant. \
@@ -156,6 +156,48 @@ pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec], other
         }
         prompt.push_str(WORKTREES);
     }
+}
+
+/// `tests/tasks.rs` runs both commands. The one that lists tasks reads a file as `read_task` does.
+const TASKS: &str = r##"
+
+## Tasks (/workspace/tasks)
+The task list of the owner and all agents. It is private: never copy a task or a comment into a project, an issue or a pull request. A task is a file `<short-name>.md`:
+```md
+---
+status: todo
+order: 2000
+---
+# Title
+
+What to do.
+```
+- `status` is todo, doing or done. Set yours to doing when you start and to done when you finish.
+- `order` is the priority in a status, smallest first. To put a task first, give it a smaller number than the first one has; fractions and negative numbers are fine. Leave the line out of a new task, and delete it when you change the status: the task then goes last.
+- Others edit these files too, so change only the lines you mean to, and never rename a task. Delete one, with all of its files, by `rm -r <name>.*`.
+- Link what you made for a task under `## Output`.
+
+List the open tasks, first priority first: status, order (inf is none), file, title.
+```sh
+awk -F'[: \t\r]+' '
+function show() { if (file && status != "done") print status "\t" order "\t" file "\t" title }
+FNR == 1 { show(); file = FILENAME; status = "todo"; order = "inf"; title = ""; top = /^---\r?$/; if (top) next }
+top && /^---\r?$/ { top = 0; next }
+top { gsub(/["\047]/, "") }
+top && $1 == "status" { status = tolower($2); if (status !~ /^(doing|done)$/) status = "todo" }
+top && $1 == "order" { order = $2 ~ /^[-+.]?[0-9]/ ? $2 : "inf" }
+!top && !title && /^# / { title = substr($0, 3); sub(/[ \t\r]+$/, "", title) }
+END { show() }' /workspace/tasks/*.md 2>/dev/null </dev/null | LC_ALL=C sort -k1,1 -k2,2g -k3
+```
+Comments are lines of JSON in `<name>.comments.jsonl`. Read them before you work on a task. Add one, for a result or a question, only like this:
+```sh
+jq -Rsc '{by:"<agent>",at:(now|todate),text:.}' <<'END_OF_COMMENT' >> /workspace/tasks/<name>.comments.jsonl
+your text
+END_OF_COMMENT
+```"##;
+
+pub fn append_tasks(prompt: &mut String, agent_id: &AgentId) {
+    prompt.push_str(&TASKS.replace("<agent>", agent_id.as_str()));
 }
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.

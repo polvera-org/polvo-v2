@@ -7,8 +7,8 @@ use polvo::spaces::git::git_run;
 use polvo::types::{AgentFileItem, RunOutcome};
 use support::Fixture;
 
-/// An agent without tools. On the first turn it writes memory, its identity, a wiki note and a file
-/// that Polvo does not know, and creates a skill with a script. On the second turn it edits that
+/// An agent without tools. On the first turn it writes memory, its identity, a wiki note, a task and a
+/// file that Polvo does not know, and creates a skill with a script. On the second turn it edits that
 /// script and puts a Git repository in the wiki. It keeps what Polvo sends it in `received`.
 const AGENT: &str = r##"
 import glob, os, runpy, subprocess, sys
@@ -27,6 +27,7 @@ if not os.path.exists(script):
     os.chmod(script, 0o755)
     open("ideas.txt", "w").write("Charts\n")
     open(wiki + "/fridays.md", "w").write("# Fridays\nThe zebra report.\n")
+    open(sys.argv[3] + "/tasks/report.md", "w").write("# Send the report\n")
 else:
     open(script, "w").write("echo two\n")
     subprocess.run(["git", "init", wiki + "/clone"], check=True, stdout=sys.stderr)
@@ -127,6 +128,10 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         assert_eq!(
             last_commit("wiki/fridays.md").unwrap().trim(),
             "[polvo] Update the wiki"
+        );
+        assert_eq!(
+            last_commit("tasks/report.md").unwrap().trim(),
+            "[polvo] Update tasks"
         );
         let found = fx
             .services

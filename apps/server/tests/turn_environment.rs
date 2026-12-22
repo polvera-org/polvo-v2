@@ -100,7 +100,7 @@ async fn the_prompt_names_the_accounts_of_the_agent_but_no_secret() {
         .unwrap();
     let prompt = &turn.system_prompt;
     for text in [
-        "/workspace/wiki, /workspace/self",
+        "/workspace/wiki, /workspace/tasks, /workspace/self",
         "The network is off",
         "signed in to github.com",
         "`MY_API` is for https://api.example.com. Send `Authorization: Bearer $MY_API`.",

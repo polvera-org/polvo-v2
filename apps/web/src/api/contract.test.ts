@@ -42,6 +42,7 @@ const types: Record<string, string> = {
   'send-ack.json': 'SendAck',
   'send.json': 'SendCommand',
   'snapshot.json': 'ThreadSnapshot',
+  'tasks.list.json': 'TaskListResponse',
   'usage.summary.json': 'SpaceUsageSummaryResponse',
   'wiki.graph.json': 'WikiGraphResponse',
   'wiki.search.json': 'WikiSearchResponse',
