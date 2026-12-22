@@ -15,14 +15,6 @@ import { ChatMarkdown } from './ChatMarkdown'
 /** Who can be named and opened from a chat. */
 export type Team = { agents: Agent[]; open: Open }
 
-const stateWords: Record<string, string> = {
-  Done: 'Done',
-  Running: 'Working',
-  Failed: 'Failed',
-  'Needs input': 'Needs input',
-  Waiting: 'Waiting',
-}
-
 /** The steps that a run of this chat gave to teammates without a `.plan` file, as one card each. */
 export function DelegationCards({ runId, team }: { runId: string; team: Team }) {
   const { runs } = usePlanRunsContext()
@@ -67,7 +59,7 @@ function StepRow({ node, team }: { node: PlanNodeSnapshot; team: Team }) {
       </span>
       <span className="pv-delegation-state">
         <WorkPlanIndicator state={state} />
-        {stateWords[state]}
+        {state === 'Running' ? 'Working' : state}
       </span>
       <OpenChat node={node} open={team.open} />
     </div>
