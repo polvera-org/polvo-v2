@@ -6,6 +6,7 @@ test.each([
   ['alone, with no last line break', '---\nname: a\n---', 'name: a', ''],
   ['with Windows line endings', '---\r\na: 1\r\nb: 2\r\n---\r\nText\r\n', 'a: 1\r\nb: 2', 'Text\r\n'],
   ['with a second line in the body', '---\na: 1\n---\nText\n\n---\n', 'a: 1', 'Text\n\n---\n'],
+  ['after a byte order mark', '\uFEFF---\na: 1\n---\nText\n', 'a: 1', 'Text\n'],
   ['none', '# A\n', undefined, '# A\n'],
   ['a line at the top that never closes', '---\n\nText\n', undefined, '---\n\nText\n'],
   ['a longer line at the top', '----\na\n---\n', undefined, '----\na\n---\n'],
