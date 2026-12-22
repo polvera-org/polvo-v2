@@ -257,6 +257,44 @@ test('search finds a task by its title, and not its own files', async ({ page })
 test.describe('with motion', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 
+  for (const view of ['Board', 'List'])
+    test(`${view}: an open task that covers the others stays while they change`, async ({ page }) => {
+      const errors: Error[] = []
+      page.on('pageerror', (error) => errors.push(error))
+      await page.setViewportSize({ width: 1440, height: 800 })
+      await seeded(page)
+      await page.getByRole('button', { name: view, exact: true }).click()
+      const names = page.locator('.tasks-col .task-name')
+      await names.filter({ hasText: 'Alpha' }).click()
+      const task = page.getByRole('region', { name: 'Task', exact: true })
+      await expect(task).toBeVisible()
+      await page.setViewportSize({ width: 800, height: 800 })
+      await expect(names.first()).toBeHidden()
+
+      await task.getByRole('textbox', { name: 'Description' }).click()
+      await page.keyboard.type('Typed')
+      await expect.poll(() => read('a')).toContain('Typed')
+      await task.getByRole('button', { name: /^Status of/ }).click()
+      await page.getByRole('button', { name: 'Doing', exact: true }).last().click()
+      await expect.poll(() => read('a')).toContain('status: doing')
+      write('c', 'Gamma', 'doing', 500)
+      const order = view === 'Board' ? ['Beta', 'Gamma', 'Delta', 'Epsilon', 'Alpha'] : ['Gamma', 'Delta', 'Epsilon', 'Alpha', 'Beta']
+      await expect(names).toHaveText(order)
+      await expect(task).toBeVisible()
+
+      // The others are where they belong at once.
+      await task.getByRole('button', { name: 'Close task' }).click()
+      const moving = await page.evaluate(() =>
+        document.getAnimations().filter(({ effect }) => (effect as KeyframeEffect).target?.closest('[data-task], .task-picture')).length,
+      )
+      expect(moving).toBe(0)
+      await expect(names.first()).toBeVisible()
+      write('b', 'Beta', 'doing', 100)
+      await expect(names.first()).toHaveText('Beta')
+      await expect(page.locator('.task-picture')).toHaveCount(0)
+      expect(errors).toEqual([])
+    })
+
   /** Notes where each card is seen, in every frame. */
   const watch = (page: Page) =>
     page.evaluate(() => {
