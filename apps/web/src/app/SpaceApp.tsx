@@ -139,14 +139,13 @@ export function SpaceApp({
   const saveSkill = (skill: Skill, assigned?: string[]) => run(skillActions.saveSkill(skill, assigned))
 
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
-  const agentsIcon = compact ? <ListIcon /> : <ChatsIcon />
   const showLeft = (
     <RailButton
       title={compact ? 'Open menu' : 'Show agents'}
       label={!compact && 'Agents'}
       click={() => setLeft(true)}
     >
-      {agentsIcon}
+      {compact ? <ListIcon /> : <ChatsIcon />}
     </RailButton>
   )
   const frame: PageFrame = {
@@ -178,12 +177,8 @@ export function SpaceApp({
                     <SpaceBar
                       {...bar}
                       trail={
-                        <RailButton
-                          title="Hide agents"
-                          label={!compact && 'Agents'}
-                          click={() => setLeft(false)}
-                        >
-                          {agentsIcon}
+                        <RailButton title="Hide agents" click={() => setLeft(false)}>
+                          <XIcon />
                         </RailButton>
                       }
                     />
