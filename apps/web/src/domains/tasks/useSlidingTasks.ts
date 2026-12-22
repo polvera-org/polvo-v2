@@ -43,7 +43,14 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
       const [area, top] = [row.offsetParent, row.offsetTop]
       const old = before.get(id)
       spots.current.set(id, { area, top })
-      if (!old || !('lifted' in old || old.area?.isConnected)) {
+      const crossing = board.current!.querySelector(`[data-crossing="${CSS.escape(id)}"]`)
+      if (crossing) {
+        // It goes on from where it is seen, unless it is on its way to the right place.
+        if (old && 'area' in old && old.area === area && old.top === top) continue
+        const from = crossing.getBoundingClientRect()
+        crossing.remove()
+        cross(row, from, timing('--pop-time'))
+      } else if (!old || !('lifted' in old || old.area?.isConnected)) {
         if (before.size) row.animate({ opacity: [0, 1] }, timing('--slide-time'))
       } else if ('lifted' in old) {
         cross(row, old.lifted, timing('--pop-time'))
@@ -61,6 +68,7 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
     function cross(row: HTMLElement, from: DOMRect, timing: KeyframeAnimationOptions) {
       const to = row.getBoundingClientRect()
       const picture = pictureOf(row, board.current!)
+      picture.dataset.crossing = row.dataset.task
       const shadow = getComputedStyle(row).boxShadow
       row.animate({ opacity: [0, 0] }, timing)
       picture.animate(

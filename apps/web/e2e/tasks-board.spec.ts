@@ -245,12 +245,9 @@ test('search finds a task by its title, and not its own files', async ({ page })
 test.describe('with motion', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 
-  test('a card settles from where it was let go, and no other card jumps', async ({ page }) => {
-    await seeded(page)
-    const [x, y] = await middle(page, 'Epsilon')
-    await carry(page, 'Beta', x + 30, y - 12)
-    await page.waitForTimeout(300)
-    await page.evaluate(() => {
+  /** Notes where each card is seen, in every frame. */
+  const watch = (page: Page) =>
+    page.evaluate(() => {
       const seen: Record<string, number[][]> = {}
       Object.assign(window, { seen })
       const look = () => {
@@ -263,10 +260,19 @@ test.describe('with motion', () => {
       }
       look()
     })
+  const places = (page: Page) =>
+    page.evaluate(() => (window as unknown as { seen: Record<string, number[][]> }).seen)
+
+  test('a card settles from where it was let go, and no other card jumps', async ({ page }) => {
+    await seeded(page)
+    const [x, y] = await middle(page, 'Epsilon')
+    await carry(page, 'Beta', x + 30, y - 12)
+    await page.waitForTimeout(300)
+    await watch(page)
     await page.waitForTimeout(100)
     await page.mouse.up()
     await page.waitForTimeout(900)
-    const seen = await page.evaluate(() => (window as unknown as { seen: Record<string, number[][]> }).seen)
+    const seen = await places(page)
     const spread = (places: number[][], axis: number) => {
       const all = places.map((place) => place[axis])
       return Math.max(...all) - Math.min(...all)
@@ -279,6 +285,22 @@ test.describe('with motion', () => {
     expect(seen.Beta.length).toBe(seen.Alpha.length)
     expect(lefts).toEqual([...lefts].sort((a, b) => b - a))
     expect(lefts[0] - lefts.at(-1)!).toBeGreaterThan(20)
+  })
+
+  test('a card that moves again on its way goes on from where it is', async ({ page }) => {
+    await seeded(page)
+    await card(page, 'Alpha').focus()
+    await watch(page)
+    await page.waitForTimeout(100)
+    await page.keyboard.press('Alt+ArrowRight')
+    await page.waitForTimeout(50)
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(cards(page, 'done')).toHaveText(['Alpha'])
+    await page.waitForTimeout(900)
+    const { Alpha, Beta } = await places(page)
+    expect(Alpha.length).toBe(Beta.length)
+    const lefts = Alpha.map(([left]) => left)
+    expect(lefts).toEqual([...lefts].sort((a, b) => a - b))
   })
 })
 
