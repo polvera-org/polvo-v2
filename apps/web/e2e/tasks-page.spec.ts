@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page, polvo)
   await skipOnboarding(page)
   await openTasks(page)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
 })
 test.afterEach(async () => {
   await polvo?.stop()
@@ -75,7 +76,7 @@ test('a task moves by its menu and by the keyboard, and only its number changes'
   await page.keyboard.press('Alt+ArrowUp')
   await expect(titles(page, 'To do')).toHaveText(['Gamma', 'Beta', 'Alpha'])
   await expect(row(page, 'Beta')).toBeFocused()
-  await expect(page.locator('.task-moved')).toHaveText('Beta: 2 of 3')
+  await expect(page.locator('.task-moved')).toHaveText('Beta, To do, 2 of 3')
   await page.keyboard.press('Alt+ArrowUp')
   await page.keyboard.press('Alt+ArrowUp')
   await expect(titles(page, 'To do')).toHaveText(['Beta', 'Gamma', 'Alpha'])

@@ -1,27 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileTextIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { searchWiki, type WikiSearchResponse } from '../api'
+import { listTasks, searchWiki, type TaskSummary, type WikiSearchResponse } from '../api'
+import { StatusIcon } from '../domains/tasks/TaskStatusMenu'
+import { commentsPath, taskPath } from '../domains/tasks/useTasks'
 import { Avatar } from '../shared/Avatar'
 import type { Agent, Doc, Item, Open } from '../shared/model'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 
 const maxFiles = 8
+const maxTasks = 8
 
-type Hit = Item & { title: string; detail?: string; agent?: Agent }
+type Hit = { kind: Item['kind'] | 'task'; id: string; title: string; detail?: string; agent?: Agent; task?: TaskSummary }
 type Group = { name: string; hits: Hit[] }
 
-/** One search over the names of agents and files, and the text of the wiki. */
+/** One search over the names of agents, tasks and files, and the text of the wiki. */
 export function FindAnything({
   spaceId,
   agents,
   docs,
   open,
+  openTask,
 }: {
   spaceId: string
   agents: Agent[]
   docs: Doc[]
   open: Open
+  openTask: (id: string) => void
 }) {
   const [value, setValue] = useState('')
   const [selected, setSelected] = useState(0)
@@ -30,12 +35,24 @@ export function FindAnything({
   const { wiki, failed } = useWikiSearch(spaceId, query)
 
   const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase())
-  const files = query ? docs.filter((d) => matches(d.path)) : []
+  const [tasks, setTasks] = useState<TaskSummary[]>([])
+  useEffect(() => {
+    // Without them, their files are still found.
+    listTasks(spaceId).then(setTasks, () => {})
+  }, [spaceId])
+  const taskFiles = new Set(tasks.flatMap(({ id }) => [taskPath(id), commentsPath(id)]))
+  const files = query ? docs.filter((d) => matches(d.path) && !taskFiles.has(d.path)) : []
   const shown = files.slice(0, maxFiles)
   const groups: Group[] = [
     {
       name: 'Agents',
       hits: agents.filter((a) => matches(a.name)).map((a) => ({ kind: 'chat', id: a.id, title: a.name, agent: a })),
+    },
+    {
+      name: 'Tasks',
+      hits: (query ? tasks.filter((task) => matches(task.title)) : [])
+        .slice(0, maxTasks)
+        .map((task) => ({ kind: 'task', id: task.id, title: task.title, task })),
     },
     {
       name: 'Files',
@@ -64,7 +81,11 @@ export function FindAnything({
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
 
-  const choose = (hit: Hit | undefined, split: boolean) => hit && open({ kind: hit.kind, id: hit.id }, split)
+  function choose(hit: Hit | undefined, split: boolean) {
+    if (!hit) return
+    if (hit.kind === 'task') openTask(hit.id)
+    else open({ kind: hit.kind, id: hit.id }, split)
+  }
 
   return (
     <div className="finder" data-testid="find-anything">
@@ -114,7 +135,13 @@ export function FindAnything({
                   onPointerMove={() => setSelected(i)}
                   onClick={(e) => choose(hit, e.shiftKey)}
                 >
-                  {hit.agent ? <Avatar agent={hit.agent} size={24} /> : <FileTextIcon size={20} />}
+                  {hit.agent ? (
+                    <Avatar agent={hit.agent} size={24} />
+                  ) : hit.task ? (
+                    <StatusIcon status={hit.task.status} />
+                  ) : (
+                    <FileTextIcon size={20} />
+                  )}
                   <span>
                     {hit.title}
                     {hit.detail && <small>{hit.detail}</small>}

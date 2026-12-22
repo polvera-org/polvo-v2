@@ -22,6 +22,14 @@ it('writes one number where there is room', () => {
   expect(moveOrders([task('a', 5), task('b'), task('c')], 2, 1)).toEqual([{ id: 'c', order: 1005 }])
 })
 
+it('puts a task from another status between two', () => {
+  const group = [...list, task('x', 7000, 'doing')]
+  expect(moveOrders(group, 3, 0)).toEqual([{ id: 'x', order: 0 }])
+  expect(moveOrders(group, 3, 1)).toEqual([{ id: 'x', order: 1500 }])
+  expect(moveOrders(group, 3, 3)).toEqual([{ id: 'x', order: 4000 }])
+  expect(moveOrders([task('x', 7000, 'doing')], 0, 0)).toEqual([{ id: 'x', order: 1000 }])
+})
+
 it('numbers the tasks again where there is none', () => {
   // Without a number above, or between two equal ones.
   expect(moveOrders([task('a'), task('b'), task('c'), task('d')], 3, 2)).toEqual([

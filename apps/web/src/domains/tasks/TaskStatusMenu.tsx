@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type { TaskStatus } from '../../api'
 import { Menu, type MenuItem } from '../../ui/Menu'
 
+/** From left to right on the board. */
+export const statuses = ['todo', 'doing', 'done'] as const
 export const statusNames: Record<TaskStatus, string> = { todo: 'To do', doing: 'Doing', done: 'Done' }
 const icons: Record<TaskStatus, Icon> = { todo: CircleIcon, doing: CircleHalfIcon, done: CheckCircleIcon }
 
@@ -12,7 +14,7 @@ export function StatusIcon({ status }: { status: TaskStatus }) {
 }
 
 export function statusItems(status: TaskStatus, change: (status: TaskStatus) => void): MenuItem[] {
-  return (['todo', 'doing', 'done'] as const).map((next) => ({
+  return statuses.map((next) => ({
     name: statusNames[next],
     icon: <StatusIcon status={next} />,
     pressed: next === status,

@@ -72,6 +72,17 @@ export function useTasks(
     throw new Error('Someone else is changing this task. Try again.')
   }
 
+  function setStatus(id: string, status: TaskStatus) {
+    const task = shown.current.find((task) => task.id === id)
+    if (!task || (task.status === status && !task.unknown_status)) return
+    // Done tasks go by time.
+    const order = status === 'done' ? undefined : lastOrder(shown.current, status)
+    const next = { ...task, status, order, unknown_status: undefined, updated_at: new Date().toISOString() }
+    void change(placeTask(shown.current, next), () =>
+      edit(id, (text) => setField(setField(text, 'status', status), 'order', order ?? null)),
+    )
+  }
+
   return {
     tasks,
     loadError,
@@ -101,30 +112,35 @@ export function useTasks(
       })
       return id
     },
-    move(id: string, to: number) {
+    /** Puts a task in a status, right under the last of the tasks `above` that is still there. */
+    place(id: string, status: TaskStatus, above: string[]) {
       const task = shown.current.find((task) => task.id === id)
       if (!task) return
-      const group = inStatus(shown.current, task.status)
+      if (status === 'done') return setStatus(id, status)
+      const group = inStatus(shown.current, status)
       const from = group.indexOf(task)
-      if (to === from || to < 0 || to >= group.length) return
-      const orders = moveOrders(group, from, to)
+      if (from < 0) group.push(task)
+      const others = group.filter((other) => other !== task)
+      const to = others.findLastIndex((other) => above.includes(other.id)) + 1
+      if (to === from) return
+      const orders = moveOrders(group, group.indexOf(task), to)
       const numbers = new Map(orders.map(({ id, order }) => [id, order]))
-      group.splice(to, 0, ...group.splice(from, 1))
-      const next = group.map((task) => ({ ...task, order: numbers.get(task.id) ?? task.order }))
-      void change([...shown.current.filter(({ status }) => status !== task.status), ...next], async () => {
-        for (const { id, order } of orders) await edit(id, (text) => setField(text, 'order', order))
+      const changes = from < 0 ? { status, unknown_status: undefined } : {}
+      others.splice(to, 0, { ...task, ...changes })
+      const now = new Date().toISOString()
+      const next = others.map((task) =>
+        numbers.has(task.id) ? { ...task, order: numbers.get(task.id), updated_at: now } : task,
+      )
+      const rest = shown.current.filter((other) => other !== task && other.status !== status)
+      void change([...rest, ...next], async () => {
+        for (const { id: changed, order } of orders)
+          await edit(changed, (text) => {
+            const placed = changed === id && from < 0 ? setField(text, 'status', status) : text
+            return setField(placed, 'order', order)
+          })
       })
     },
-    setStatus(id: string, status: TaskStatus) {
-      const task = shown.current.find((task) => task.id === id)
-      if (!task || (task.status === status && !task.unknown_status)) return
-      // Done tasks go by time.
-      const order = status === 'done' ? undefined : lastOrder(shown.current, status)
-      const next = { ...task, status, order, unknown_status: undefined, updated_at: new Date().toISOString() }
-      void change(placeTask(shown.current, next), () =>
-        edit(id, (text) => setField(setField(text, 'status', status), 'order', order ?? null)),
-      )
-    },
+    setStatus,
     rename(id: string, title: string) {
       const next = shown.current.map((task) => (task.id === id ? { ...task, title } : task))
       void change(next, () => edit(id, (text) => setTitle(text, title)))
