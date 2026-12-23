@@ -4,18 +4,23 @@ import { Button } from '../../ui/Button'
 
 export const Dot = () => <span className="overview-dot">·</span>
 
-/** One thing in a list: a picture, its name, words about it, and a time. Without `open` it leads nowhere. */
+/**
+ * One thing in a list: a picture, its name, words about it, and a time. Without `open` it leads nowhere.
+ * `action` is a button of its own beside the row.
+ */
 export function OverviewRow({
   picture,
   title,
   meta,
   open,
+  action,
   children,
 }: {
   picture: ReactNode
   title: ReactNode
   meta?: string
   open?: () => void
+  action?: ReactNode
   /** Each one is a line. */
   children?: ReactNode
 }) {
@@ -39,6 +44,7 @@ export function OverviewRow({
       ) : (
         <div className="overview-row">{content}</div>
       )}
+      {action}
     </li>
   )
 }

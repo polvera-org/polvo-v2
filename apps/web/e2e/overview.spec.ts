@@ -139,6 +139,7 @@ test.describe('with two weeks behind it', () => {
     ended_at,
     outcome: ended_at && 'succeeded',
     limit_reached: false,
+    handled: false,
     ...more,
   })
   const failed = { outcome: 'failed', error_message: '429', limit_reached: true }
@@ -323,6 +324,43 @@ test.describe('with two weeks behind it', () => {
     await expect(editor).toHaveCount(0)
   })
 
+  test('a stopped chat is dismissed without a message in it, and shows again when it stops again', async ({
+    page,
+  }) => {
+    const needs = page.locator('.overview-needs')
+    const stop = turns.at(-2) as { run_id: string; thread_id: string; handled: boolean }
+    let saves = false
+    await page.route('**/runs/*/dismiss', (route) => {
+      if (!saves) return route.fulfill({ status: 500, json: {} })
+      expect(route.request().url()).toContain(`/runs/${encodeURIComponent(stop.run_id)}/dismiss`)
+      stop.handled = true
+      return route.fulfill({ status: 204 })
+    })
+    const dismiss = needs.getByRole('button', { name: 'Dismiss: Rex stopped, Fix the invoice export' })
+    // The other rows wait for a decision or for work, so they have no such button.
+    await expect(needs.getByRole('button', { name: /^Dismiss/ })).toHaveCount(1)
+    await shots(page, 'overview-needs-dismiss')
+    await dismiss.click()
+    await expect(needs.getByRole('alert')).toHaveText('That was not saved, so it is still here. Try again.')
+    await expect(needs.getByRole('listitem')).toHaveCount(2)
+
+    saves = true
+    await dismiss.press('Enter')
+    await expect(needs.getByRole('listitem')).toHaveText([/^Renew the domain/])
+    await expect(needs.getByRole('alert')).toHaveCount(0)
+    await expect(needs.getByRole('heading')).toHaveText('Needs you 1')
+    // The focus stays in the list.
+    await expect(needs.getByRole('button', { name: /^Renew the domain/ })).toBeFocused()
+    await page.reload()
+    await openOverview(page)
+    await expect(needs.getByRole('listitem')).toHaveText([/^Renew the domain/])
+
+    turns.push(turn('rex', stop.thread_id, at(0, 0, 1), new Date().toISOString(), failed))
+    await page.reload()
+    await openOverview(page)
+    await expect(needs.getByRole('listitem')).toHaveText([/^Rex stopped/, /^Renew the domain/])
+  })
+
   test('a chat that another device started shows its title and opens, not the main chat', async ({ page }) => {
     const needs = page.locator('.overview-needs')
     await expect(needs.getByRole('listitem')).toHaveCount(2)
@@ -383,7 +421,7 @@ test.describe('with two weeks behind it', () => {
     await needs.getByRole('button', { name: 'Show all 11' }).press('Enter')
     await expect(needs.getByRole('listitem')).toHaveCount(11)
     await expect(needs.getByRole('button', { name: /^Show all/ })).toHaveCount(0)
-    await expect(needs.getByRole('listitem').nth(5).getByRole('button')).toBeFocused()
+    await expect(needs.getByRole('listitem').nth(5).locator('.overview-row')).toBeFocused()
   })
 
   test('shows the limits of each subscription as they are after a turn', async ({ page }) => {

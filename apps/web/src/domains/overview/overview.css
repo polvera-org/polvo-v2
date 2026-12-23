@@ -159,6 +159,38 @@
 .overview-needs li + li {
   border-top: 1px solid color-mix(in srgb, var(--polvo-lime-line) 45%, transparent);
 }
+/* A stopped chat can be dismissed, with a button of its own that lies on the end of the row, where the caret was. */
+.overview-needs li:has(> .overview-dismiss) {
+  position: relative;
+}
+.overview-needs li:has(> .overview-dismiss) .overview-caret {
+  display: none;
+}
+.overview-needs li:has(> .overview-dismiss) > .overview-row {
+  padding-right: 35px;
+}
+.overview-dismiss {
+  position: absolute;
+  top: 50%;
+  right: -7px;
+  translate: 0 -50%;
+  color: var(--polvo-text-muted);
+}
+.overview-not-dismissed {
+  margin: 6px 0 8px 40px;
+  font-size: 0.8125rem;
+  color: var(--polvo-danger);
+}
+@media (pointer: coarse) {
+  .overview-needs li:has(> .overview-dismiss) > .overview-row {
+    padding-right: 46px;
+  }
+  .overview-dismiss {
+    right: -13px;
+    width: 40px;
+    height: 40px;
+  }
+}
 .overview-needs :is(.overview-meta, .overview-caret, .overview-dot) {
   color: var(--polvo-text-muted);
 }

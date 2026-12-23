@@ -28,7 +28,8 @@
       "started_at": "2026-12-14T12:00:00.000Z",
       "ended_at": "2026-12-14T12:21:00.000Z",
       "outcome": "succeeded",
-      "limit_reached": false
+      "limit_reached": false,
+      "handled": false
     },
     {
       "run_id": "run_2",
@@ -39,7 +40,8 @@
       "outcome": "failed",
       "error_code": "turn_failed",
       "error_message": "429 Too Many Requests",
-      "limit_reached": true
+      "limit_reached": true,
+      "handled": true
     }
   ]
 }

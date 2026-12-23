@@ -3,9 +3,7 @@ import type { ProposalRecord, ThreadInfo } from '../../api'
 import {
   chatHasPendingProposal,
   groupProposals,
-  proposalVisibleInChat,
   proposalsForChat,
-  replacementForSuperseded,
 } from './proposalGroups'
 import { proposalFileApiRef } from './proposalPaths'
 
@@ -44,16 +42,19 @@ const threads: ThreadInfo[] = [
 ]
 
 describe('proposal chat visibility and grouping', () => {
-  it('shows thread proposals and unthreaded pending proposals for the agent', () => {
+  it('shows what waits in the chat and what was just decided, never an older decision', () => {
     const rows = [
       proposal({ id: 'p1', thread_id: 'thr_main' }),
       proposal({ id: 'p2', thread_id: 'thr_other' }),
       proposal({ id: 'p3', agent_id: 'polvo' }),
       proposal({ id: 'p4', agent_id: 'ada' }),
-      proposal({ id: 'p5', state: 'applied' }),
+      proposal({ id: 'p5', thread_id: 'thr_main', state: 'applied' }),
+      proposal({ id: 'p6', thread_id: 'thr_main', state: 'rejected' }),
+      proposal({ id: 'p7', state: 'steered' }),
     ]
-    expect(proposalsForChat(rows, 'polvo', 'thr_main').map((row) => row.id)).toEqual(['p1', 'p3'])
-    expect(proposalVisibleInChat(rows[4], 'polvo', 'thr_main')).toBe(false)
+    const shown = (decided?: string[]) => proposalsForChat(rows, 'polvo', 'thr_main', decided).map((row) => row.id)
+    expect(shown()).toEqual(['p1', 'p3'])
+    expect(shown(['p2', 'p6', 'p7'])).toEqual(['p1', 'p3', 'p6', 'p7'])
   })
 
   it('groups related proposals by group_id in first-seen order', () => {
@@ -64,36 +65,6 @@ describe('proposal chat visibility and grouping', () => {
     ])
     expect(grouped.map((group) => group.groupId)).toEqual(['grp_b', 'grp_a'])
     expect(grouped[0].proposals.map((row) => row.id)).toEqual(['p1', 'p3'])
-  })
-
-  it('links a superseded proposal to a same-group replacement when present', () => {
-    const old = proposal({
-      id: 'old',
-      state: 'superseded',
-      created_at: '2026-01-01T00:00:00Z',
-    })
-    const next = proposal({
-      id: 'next',
-      state: 'pending',
-      created_at: '2026-01-02T00:00:00Z',
-    })
-    expect(replacementForSuperseded(old, [old, next])?.id).toBe('next')
-  })
-
-  it('infers a replacement from overlapping files when the group changed', () => {
-    const old = proposal({
-      id: 'old',
-      group_id: 'grp_old',
-      state: 'superseded',
-      created_at: '2026-01-01T00:00:00Z',
-    })
-    const next = proposal({
-      id: 'next',
-      group_id: 'grp_new',
-      state: 'pending',
-      created_at: '2026-01-02T00:00:00Z',
-    })
-    expect(replacementForSuperseded(old, [old, next])?.id).toBe('next')
   })
 
   it('marks the originating roster thread, including main aliases', () => {

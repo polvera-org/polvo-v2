@@ -271,6 +271,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/spaces/{space_id}/activity",
             get(usage::get_activity_handler),
         )
+        .route(
+            "/api/v1/spaces/{space_id}/runs/{run_id}/dismiss",
+            post(usage::dismiss_run_handler),
+        )
         .merge(proposal_routes())
         .route(
             "/api/v1/spaces/{space_id}/delegations",

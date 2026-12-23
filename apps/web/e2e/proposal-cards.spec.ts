@@ -92,9 +92,18 @@ test.describe.serial('Identity proposal cards', () => {
 
     await card.locator('summary', { hasText: 'agents/polvo/SOUL.md' }).click()
     await expect(card.locator('pre')).toContainText('Applied from the proposal card.')
+    // What the owner was typing stays while the card says what happened, and when it leaves.
+    const box = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await box.fill('Half a thought')
     await card.getByRole('button', { name: 'Apply' }).click()
-    await expect(chatPane.getByText('Identity changes take effect on next launch.')).toBeVisible()
+    await expect(chatPane.getByRole('status')).toHaveText('Applied. Identity changes take effect on next launch.')
+    await expect(chatPane.locator('.pv-proposal-card')).toHaveCount(0, { timeout: 10_000 })
+    await expect(box).toHaveValue('Half a thought')
     await expect(chatPane.getByRole('button', { name: 'Send message' })).toBeVisible()
+    // A decided proposal does not come back.
+    await page.reload()
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await expect(chatPane.locator('.pv-proposal-card')).toHaveCount(0)
 
     const soulAfter = await page.evaluate(async (id) => {
       const file = await (await fetch(`/api/v1/spaces/${id}/file?root=agents&path=polvo/SOUL.md`)).json()

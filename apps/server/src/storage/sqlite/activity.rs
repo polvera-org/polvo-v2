@@ -2,9 +2,9 @@ use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, params};
 
-use super::Storage;
+use super::{Storage, now_rfc3339};
 use crate::types::{
-    API_VERSION, ActivityResponse, AgentId, RunError, RunOutcome, SpaceId, TaskChange, Turn,
+    API_VERSION, ActivityResponse, AgentId, RunError, RunId, RunOutcome, SpaceId, TaskChange, Turn,
 };
 
 impl Storage {
@@ -26,6 +26,18 @@ impl Storage {
             task_changes: load_task_changes(&conn, space_id, &since)?,
             turns: load_turns(&conn, space_id, &since)?,
         })
+    }
+
+    /// Notes that the owner has seen how a turn ended. False when the space has no such turn, or
+    /// it has not ended.
+    pub fn dismiss_run(&self, space_id: &SpaceId, run_id: &RunId) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let found = conn.execute(
+            "UPDATE runs SET dismissed_at = COALESCE(dismissed_at, ?1)
+             WHERE id = ?2 AND space_id = ?3 AND outcome IS NOT NULL",
+            params![now_rfc3339(), run_id, space_id],
+        )?;
+        Ok(found > 0)
     }
 }
 
@@ -65,7 +77,9 @@ fn load_turns(conn: &Connection, space_id: &SpaceId, since: &str) -> Result<Vec<
                               WHERE space_id = ?1 AND thread_id = runs.thread_id AND run_id = runs.id), ''),
                     COALESCE((SELECT MAX(created_at) FROM events
                               WHERE kind = 'tool.started' AND run_id = runs.id), ''))
-                ELSE finished_at END AS ended_at
+                ELSE finished_at END AS ended_at,
+                dismissed_at IS NOT NULL
+                    OR parent_thread_id IS NOT NULL AND result_delivered_at IS NOT NULL
          FROM runs
          WHERE space_id = ?1 AND (finished_at IS NULL OR finished_at >= ?2)
            AND (ended_at IS NULL OR ended_at >= ?2)
@@ -89,6 +103,7 @@ fn load_turns(conn: &Connection, space_id: &SpaceId, since: &str) -> Result<Vec<
             error_code,
             error_message,
             limit_reached: outcome == Some(RunOutcome::Failed) && error.is_limit(),
+            handled: row.get(8)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

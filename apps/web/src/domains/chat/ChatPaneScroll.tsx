@@ -64,9 +64,10 @@ export function ChatPaneScroll({
               workflowRuns={workflowRuns}
             />
           )}
-          <ProposalCards agentId={agent.id} threadId={thread.id} />
         </>
       )}
+      {/* Always here, so that a card can still say what was decided when it was the last one. */}
+      <ProposalCards agentId={agent.id} threadId={thread.id} />
     </div>
   )
 }

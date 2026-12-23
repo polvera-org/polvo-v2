@@ -134,13 +134,10 @@
   cursor: pointer;
   text-align: left;
 }
-.pv-proposal-resolved summary {
-  cursor: pointer;
-  font-size: 0.78125rem;
-  font-weight: 600;
-}
-.pv-proposal-resolved .pv-proposal-note {
-  margin: 6px 0 0;
+.pv-proposal-decided {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 .chat-tree .pv-proposal-marker {
   width: 6px;
