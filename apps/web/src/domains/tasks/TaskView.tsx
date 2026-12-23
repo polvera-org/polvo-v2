@@ -11,6 +11,7 @@ import { Textarea } from '../../ui/Input'
 import { Menu } from '../../ui/Menu'
 import { Sidebar } from '../../ui/Sidebar'
 import { BackendContext } from '../backend/BackendProvider'
+import { MarkdownDocument } from '../plans/PlanDocument'
 import { RailButton } from '../workspace/sidebarShared'
 import { StartChat } from './StartChat'
 import { TaskAssigneeMenu } from './TaskAssignee'
@@ -78,8 +79,9 @@ export function TaskView({
 }) {
   const doc = docs.find(({ path }) => path === taskPath(id))
   const comments = docs.find(({ path }) => path === commentsPath(id))
+  const plan = docs.find(({ path }) => path === `${taskFolder(id)}plan.md`)
   const others = docs.filter((file) => file.path.startsWith(taskFolder(id)) && file !== doc && file !== comments)
-  const unread = [doc, comments].flatMap((file) => (file?.loaded === false ? [file.path] : [])).join('\n')
+  const unread = [doc, comments, plan].flatMap((file) => (file?.loaded === false ? [file.path] : [])).join('\n')
   useEffect(() => {
     for (const path of unread.split('\n').filter(Boolean)) void loadFile(path)
   }, [unread, loadFile])
@@ -208,6 +210,13 @@ export function TaskView({
                 >
                   {(body) => <TaskFiles {...{ spaceId, id, body, docs, projects, open, upload, placeLinks }} />}
                 </TaskDescription>
+              )}
+              {plan && plan.loaded !== false && (
+                <section className="task-plan" aria-label="Plan">
+                  <div className="md-doc pv-content-markdown">
+                    <MarkdownDocument doc={plan} agents={agents} docs={docs} open={open} />
+                  </div>
+                </section>
               )}
               {task?.chats && <TaskChats chats={task.chats} agents={agents} open={open} />}
               {comments && <TaskComments doc={comments} agents={agents} docs={docs} open={open} />}
