@@ -14,6 +14,18 @@ What to do.
 - `assignee` is who should do it: the id of an agent, or `owner`. No line means anyone. Work on tasks assigned to you (`{{agent_id}}`) or to nobody; leave the others alone unless you are asked to do one in this chat.
 - Others edit these files too, so change only the lines you mean to, and never rename a task. Delete one by `rm -r <name>`.
 - Files that belong to a task go in its folder. Link what you made for it under `## Output`, relative to that folder.
+- A task's plan is `plan.md` in the task's folder: Markdown with one `polvo:flow` block, a step per item with `id` and `title`, and optional `depends_on`, `status`, `agent`, `phase`, `detail` and `artifact`:
+```polvo:flow
+steps:
+  - id: design
+    title: Write the design
+    status: done
+  - id: build
+    title: Build it
+    depends_on: [design]
+    status: doing
+```
+- Set `status` as you go (todo, doing or done); nothing runs this file, the owner sees it as a graph.
 
 List the open tasks, first priority first: status, order (inf is none), file, assignee (- is nobody), title.
 ```sh

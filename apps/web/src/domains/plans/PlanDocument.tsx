@@ -23,8 +23,12 @@ import { Button } from '../../ui/Button'
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()
   return useMemo(() => {
-    if (!/\.plan$/i.test(doc.path)) return null
+    // A `.plan` file must be a plan and says why it is not. Any other document is one when it reads
+    // as one: a title and one flow block. If not, each of its flow blocks draws on its own.
+    const planFile = /\.plan$/i.test(doc.path)
+    if (!planFile && !doc.text.includes('polvo:flow')) return null
     const parsed = readPlan(doc)
+    if (!planFile && 'error' in parsed) return null
     if (!live) return parsed
     const snapshot = latestRunForPath(runs, doc.path)
     if (!snapshot) return parsed
