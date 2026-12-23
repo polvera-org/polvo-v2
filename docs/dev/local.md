@@ -104,7 +104,7 @@ On a Mac, Docker shares the folder over a network file system. If an agent and t
 
 ## Turns that overlap
 
-Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to five plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
 
 A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run` (and so `/run/media`). If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
 
