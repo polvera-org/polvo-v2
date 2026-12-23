@@ -10,6 +10,8 @@ use crate::runtime::turn_output::TurnOutput;
 pub struct Updates {
     message_id: Option<String>,
     tools: HashMap<String, Tool>,
+    /// The model and the usage of each reply, as Claude Code streams them.
+    replies: Vec<(String, Usage)>,
 }
 
 #[derive(Default)]
@@ -25,6 +27,27 @@ impl Updates {
             Some("agent_message_chunk") => self.text(update, output).await,
             Some("tool_call" | "tool_call_update") => self.tool(update, output).await,
             _ => {}
+        }
+    }
+
+    /// Reads the usage in a stream event of the Anthropic API. A reply says it at its start, and
+    /// its total so far later.
+    pub fn count_reply(&mut self, event: &Value) {
+        let message = &event["message"];
+        if event["type"] == "message_start" {
+            let model = message["model"].as_str().unwrap_or_default();
+            self.replies.push((model.to_string(), Usage::default()));
+        }
+        if let Some((_, usage)) = self.replies.last_mut() {
+            usage.merge_json(&message["usage"]);
+            usage.merge_json(&event["usage"]);
+        }
+    }
+
+    /// Records what each reply used, for a turn that ended without a result.
+    pub async fn report_replies(&self, output: &mut TurnOutput<'_>) {
+        for (model, usage) in &self.replies {
+            output.usage(model, usage).await;
         }
     }
 

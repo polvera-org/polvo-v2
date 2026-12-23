@@ -5,6 +5,7 @@ import sys
 
 lines = iter(sys.stdin)
 session = "sess_fake"
+raw_messages = []
 
 
 def send(obj):
@@ -67,6 +68,23 @@ def wait_for_cancel():
     assert json.loads(next(lines))["method"] == "session/cancel"
 
 
+def stream_replies():
+    """What Claude Code passes on of two replies when it is asked to: one whole, and one that is cut."""
+    if {"type": "stream_event"} not in raw_messages:
+        return
+    whole = {"input_tokens": 5, "cache_read_input_tokens": 20, "cache_creation_input_tokens": 3, "output_tokens": 1}
+    for event in (
+        {"type": "message_start", "message": {"id": "r1", "model": "big", "usage": whole}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hi"}},
+        {"type": "message_delta", "delta": {}, "usage": {"input_tokens": None, "output_tokens": 4}},
+        {"type": "message_delta", "delta": {}, "usage": {"input_tokens": None, "output_tokens": 7}},
+        {"type": "message_stop"},
+        {"type": "message_start", "message": {"id": "r2", "model": "small", "usage": {"input_tokens": 2, "output_tokens": 1}}},
+    ):
+        message = {"type": "stream_event", "parent_tool_use_id": None, "event": event}
+        send({"method": "_claude/sdkMessage", "params": {"sessionId": session, "message": message}})
+
+
 def tokens(sent, cached, written, received, cache_name):
     return {"inputTokens": sent, cache_name: cached, "cachedWriteTokens": written, "outputTokens": received}
 
@@ -78,6 +96,7 @@ for line in lines:
     if method in ("session/new", "session/load"):
         prompt = params["systemPrompt"]["content"][0]["text"]
         assert prompt and params["_meta"]["antigravity"]["systemPrompt"] == {"append": prompt}, params
+        raw_messages = params["_meta"].get("claudeCode", {}).get("emitRawSDKMessages", [])
     if method == "initialize":
         result = {"protocolVersion": 1, "agentCapabilities": {}}
     elif method == "session/new":
@@ -94,6 +113,7 @@ for line in lines:
         assert params["modeId"] == "bypassPermissions"
     elif method == "session/prompt":
         text = params["prompt"][0]["text"]
+        stream_replies()
         result = {"stopReason": "end_turn", "usage": tokens(5, 20, 3, 7, "cachedReadTokens")}
         if text == "use tools":
             use_tools()

@@ -48,6 +48,7 @@ cp "$ROOT_DIR/scripts/uninstall.sh" "$STAGE/uninstall.sh"
 cp "$ROOT_DIR/scripts/service.sh" "$STAGE/service.sh"
 cp "$ROOT_DIR/docs/install.md" "$STAGE/INSTALL.md"
 cp "$ROOT_DIR/README.md" "$STAGE/README.md"
+cp "$ROOT_DIR/LICENSE" "$STAGE/LICENSE"
 chmod +x "$STAGE/polvo" "$STAGE/install.sh" "$STAGE/uninstall.sh" "$STAGE/service.sh"
 
 mkdir -p "$OUT_DIR"
