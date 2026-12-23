@@ -29,7 +29,7 @@ fn start(data_dir: &Path, public_url: Option<&str>) -> Router {
         .with_public_url(public_url.map(|url| parse_public_url(url).unwrap()));
     let services = CrabRuntimeServices::open(data_dir.to_path_buf()).unwrap();
     let runtime = Arc::new(ScriptedRuntime::new(0));
-    build_router(AppState::new(auth, services, runtime, "scripted"))
+    build_router(AppState::new(auth, services, runtime, "scripted").unwrap())
 }
 
 fn pairing_code(data_dir: &Path) -> String {

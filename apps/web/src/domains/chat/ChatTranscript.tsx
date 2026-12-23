@@ -2,7 +2,7 @@ import { CircleNotchIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
-import type { Delegation, MessageRecord, ToolRecord } from '../../api/types'
+import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
@@ -10,6 +10,7 @@ import { splitAttachments } from './attachmentLinks'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
 import { DelegationCards, TeammateMessage, TeammatesWorking, type Team } from './Delegations'
+import { WorkflowCards } from './Workflows'
 
 export function ChatTranscript({
   agent,
@@ -18,6 +19,7 @@ export function ChatTranscript({
   activeRunId,
   team,
   delegations,
+  workflowRuns,
 }: {
   agent: Agent
   state: ThreadState
@@ -26,6 +28,8 @@ export function ChatTranscript({
   team: Team
   /** What this chat gave to teammates. */
   delegations: Delegation[]
+  /** The workflow runs this chat started. */
+  workflowRuns: WorkflowRun[]
 }) {
   if (!state.messages.length && !activeRunId) {
     return (
@@ -55,6 +59,7 @@ export function ChatTranscript({
           live={runId === activeRun?.id}
           team={team}
           delegations={delegations.filter((d) => d.parent_run_id === runId)}
+          workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId)}
         />
       ))}
       {activeRun && !isBusy(state, activeRun) && (
@@ -86,6 +91,7 @@ function Turn({
   live,
   team,
   delegations,
+  workflowRuns,
 }: {
   agent: Agent
   state: ThreadState
@@ -94,6 +100,7 @@ function Turn({
   live: boolean
   team: Team
   delegations: Delegation[]
+  workflowRuns: WorkflowRun[]
 }) {
   const steps = stepsOf(
     messages.filter((m) => m.role === 'assistant'),
@@ -130,7 +137,7 @@ function Turn({
         .map((message) => (
           <TeammateMessage key={message.id} message={message} team={team} />
         ))}
-      {(steps.length > 0 || files.length > 0 || delegations.length > 0 || failure) && (
+      {(steps.length > 0 || files.length > 0 || delegations.length > 0 || workflowRuns.length > 0 || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
           <div className="pv-content-agent-copy">
@@ -148,6 +155,7 @@ function Turn({
               ),
             )}
             <DelegationCards delegations={delegations} team={team} />
+            <WorkflowCards runs={workflowRuns} team={team} spaceId={state.spaceId} />
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>

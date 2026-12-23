@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileEntry {
-    pub root: String,      // "projects" | "wiki" | "tasks" | "skills" | "agents"
-    pub path: String,      // relative to root, e.g. "index.md" or "atlas/README.md"
+    pub root: String, // "projects" | "wiki" | "tasks" | "workflows" | "skills" | "agents"
+    pub path: String, // relative to root, e.g. "index.md" or "atlas/README.md"
     pub full_path: String, // logical path e.g. "wiki/index.md"
 }
 

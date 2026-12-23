@@ -429,6 +429,8 @@ fn contract_v1_examples_deserialize() {
     let _: OwnerProfileResponse = serde_json::from_str(&read_json("profile.json")).unwrap();
     let _: TaskListResponse = serde_json::from_str(&read_json("tasks.list.json")).unwrap();
     let _: DelegationsResponse = serde_json::from_str(&read_json("delegations.list.json")).unwrap();
+    let _: polvo::types::WorkflowRunsResponse =
+        serde_json::from_str(&read_json("workflows.runs.json")).unwrap();
     let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
 
     // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.
@@ -454,6 +456,7 @@ fn contract_v1_examples_deserialize() {
         "event.files.changed.json",
         "event.limits.changed.json",
         "event.tasks.changed.json",
+        "event.workflows.changed.json",
         "event.projects.changed.json",
     ] {
         let ev: EventEnvelope = serde_json::from_str(&read_json(ev_file)).unwrap();

@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "runs": [
+    {
+      "id": "0b9c2f4e-6a1d-4c57-9d0e-3f6f3a1b2c4d",
+      "name": "build-review",
+      "state": "running",
+      "parent_run_id": "run_1",
+      "stopping": false,
+      "created_at": "2026-12-19T12:00:01.000Z",
+      "steps": [
+        {
+          "id": "build",
+          "type": "agent_turn",
+          "depends_on": [],
+          "state": "done",
+          "agent_id": "inter",
+          "title": "Build the change described in the input. Run scripts/check.sh. Say what you changed.",
+          "thread_id": "thread_build"
+        },
+        {
+          "id": "review",
+          "type": "agent_turn",
+          "depends_on": ["build"],
+          "state": "running",
+          "agent_id": "vero",
+          "title": "Review the change that build describes. End with one line, \"VERDICT: APPROVE\" or \"VERDICT: CHANGES\".",
+          "thread_id": "thread_review"
+        },
+        {
+          "id": "changes-wanted",
+          "type": "condition",
+          "depends_on": ["review"],
+          "state": "waiting"
+        },
+        {
+          "id": "fix",
+          "type": "agent_turn",
+          "depends_on": ["changes-wanted", "review"],
+          "state": "waiting",
+          "agent_id": "inter",
+          "title": "Fix what the review found. Run scripts/check.sh again."
+        }
+      ]
+    }
+  ]
+}

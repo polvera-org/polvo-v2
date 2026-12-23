@@ -43,6 +43,7 @@ pub struct TurnRequest {
     pub model_override: Option<String>,
     pub account_override: Option<String>,
     pub delegate: Option<team_tools::Delegate>,
+    pub start_workflow: Option<team_tools::StartWorkflow>,
 }
 
 #[derive(Debug, Clone)]
@@ -187,6 +188,7 @@ impl Runtime for ScriptedRuntime {
             }
         }
         emit_scripted_delegations(&req, &sink).await;
+        emit_scripted_workflows(&req, &sink).await;
         if !self
             .emit_scripted_reply(&run_id, &sink, &assistant_msg_id, &req.text)
             .await
@@ -369,6 +371,44 @@ async fn emit_scripted_delegations(req: &TurnRequest, sink: &mpsc::Sender<Runtim
     }
 }
 
+/// Each line `run workflow build-review: PR 12` starts that saved workflow with that input, as
+/// `run_workflow` does.
+async fn emit_scripted_workflows(req: &TurnRequest, sink: &mpsc::Sender<RuntimeEvent>) {
+    let Some(start) = req.start_workflow.as_ref() else {
+        return;
+    };
+    let lines = req
+        .text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("run workflow ")?.split_once(": "));
+    for (name, input) in lines {
+        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
+        let started = RuntimeEvent::ToolStarted {
+            tool_call_id: tool_call_id.clone(),
+            name: "run_workflow".to_string(),
+            input: json!({ "name": name, "input": input }),
+        };
+        let _ = sink.send(started).await;
+        let outcome = team_tools::start_workflow_in_turn(
+            start,
+            team_tools::WorkflowCall {
+                space_id: &req.space_id,
+                caller: &req.agent_id,
+                thread_id: &req.thread_id,
+                name,
+                input: &json!(input),
+            },
+        );
+        let finished = RuntimeEvent::ToolFinished {
+            tool_call_id,
+            is_error: outcome.is_error,
+            output: outcome.output.to_string(),
+            images: Vec::new(),
+        };
+        let _ = sink.send(finished).await;
+    }
+}
+
 async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnRequest) {
     let usage = Usage {
         input_tokens: 42,
@@ -407,10 +447,11 @@ fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
     ]
 }
 
-/// A task given to a teammate, or the result that comes back.
+/// A task given to a teammate, or the result that comes back, of one task or of a workflow.
 fn is_delegation_prompt(text: &str) -> bool {
     text.contains("This is an independent delegated conversation.")
         || text.starts_with("A teammate finished a task you delegated.")
+        || text.starts_with("A workflow you started has ended.")
 }
 
 fn wants_immediate_dispatch(text: &str) -> bool {

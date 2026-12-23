@@ -77,13 +77,9 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             thread_id: fx.thread_id.clone(),
             run_id: run_id.clone(),
             text: "hello".to_string(),
-            native_session_id: None,
             project_dir: space.to_string_lossy().to_string(),
-            readonly_dir: String::new(),
             harness_override: Some("claude".to_string()),
-            model_override: None,
-            account_override: None,
-            delegate: None,
+            ..Default::default()
         };
         let at_the_end = async {
             while let Some(event) = events.recv().await {
@@ -132,7 +128,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         );
         assert_eq!(
             last_commit("tasks/report/report.md").unwrap().trim(),
-            "[polvo] Update tasks"
+            "[polvo] Update tasks and workflows"
         );
         let found = fx
             .services

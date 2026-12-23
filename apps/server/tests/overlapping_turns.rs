@@ -279,11 +279,12 @@ async fn two_turns_of_one_teammate_overlap_with_uncommitted_files() {
             agent: &"ada".into(),
             task,
             artifact: None,
-            parent: (&parent, &"run_parent".into()),
+            from_thread_id: &parent,
+            parent: Some((&parent, &"run_parent".into())),
+            request_id: &format!("test:{task}").into(),
         };
-        start_teammate_turn(&space.server.turns, &space.id, turn)
-            .unwrap()
-            .thread_id
+        let started = start_teammate_turn(&space.server.turns, &space.id, turn);
+        started.unwrap().unwrap().thread_id
     });
 
     wait_until(LIMIT, || {

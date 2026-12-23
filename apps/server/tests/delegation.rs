@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use http::StatusCode;
-use polvo::delegation::{MAX_ACTIVE_DELEGATIONS, TURN_HOOKS, deliver_results};
+use polvo::delegation::{MAX_ACTIVE_TEAMMATE_TURNS, deliver_results};
 use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, ScopedToolOutcome, execute_scoped_tool_with};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
+use polvo::workflows::TURN_HOOKS;
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
 
@@ -70,6 +71,7 @@ impl Fixture {
                 thread_id: Some(thread_id),
                 run_id: Some(run_id),
                 delegate: Some(&self.turns.delegate()),
+                start_workflow: None,
             },
         )
     }
@@ -599,7 +601,7 @@ async fn one_teammate_more_than_the_limit_is_refused_until_one_ends() {
     let fx = Fixture::new(60_000);
     fx.add_agent("ada", "Ada");
     let turn = fx.ended_turn();
-    let working: Vec<Given> = (0..MAX_ACTIVE_DELEGATIONS)
+    let working: Vec<Given> = (0..MAX_ACTIVE_TEAMMATE_TURNS)
         .map(|n| fx.delegate(&turn, "ada", &format!("Task {n}")))
         .collect();
     let chats = fx.storage.list_threads(&fx.space_id).unwrap().len();
