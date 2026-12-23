@@ -92,8 +92,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// With `synchronous = NORMAL` a commit does not wait for the disk, which on a slow disk takes from
 /// 30 ms to a second each time, and a turn commits every piece of a reply. The file cannot break,
 /// and nothing is lost when Polvo stops or crashes. If the machine loses power, the commits of the
-/// last moments can be missing; only a saved provider sign-in goes to disk at once. The disk is
-/// still waited for at a checkpoint, about every 4 MB of writes, by the commit that reaches it.
+/// last moments can be missing. The disk is still waited for at a checkpoint, about every 4 MB of
+/// writes, by the commit that reaches it.
 ///
 /// Every write goes through the one `conn`: giving an event its place in a space reads and then
 /// changes a counter, which is only right with one writer.

@@ -110,9 +110,6 @@ impl Storage {
                 now
             ],
         )?;
-        // A provider gives a renewed sign-in once, so this write goes to disk now and does not
-        // wait for the next checkpoint as the others do.
-        conn.execute_batch("PRAGMA wal_checkpoint(FULL)")?;
         conn.query_row(
             "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at, models
              FROM provider_accounts WHERE provider = ?1 AND alias = ?2",
