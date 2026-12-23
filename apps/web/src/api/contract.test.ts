@@ -38,6 +38,7 @@ const types: Record<string, string> = {
   'event.tasks.changed.json': 'EventEnvelope<null>',
   'event.tool.finished.json': 'EventEnvelope<ToolFinishedData>',
   'event.tool.started.json': 'EventEnvelope<ToolStartedData>',
+  'event.workflows.changed.json': 'EventEnvelope<null>',
   'file.read.json': 'FileReadResponse',
   'folders.list.json': 'FolderListResponse',
   'oauth.session.json': '{ v: number; session: OAuthSession }',
@@ -50,6 +51,7 @@ const types: Record<string, string> = {
   'wiki.graph.json': 'WikiGraphResponse',
   'wiki.search.json': 'WikiSearchResponse',
   'wiki-search.setup.json': 'WikiSearchSetup',
+  'workflows.runs.json': 'WorkflowRunsResponse',
 }
 
 /** Type errors when `json` is assigned to `type`: a missing, unknown or wrongly typed field. */

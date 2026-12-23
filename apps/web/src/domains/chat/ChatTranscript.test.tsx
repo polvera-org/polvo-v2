@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { createInitialThreadState } from '../../api/reducer'
-import type { Delegation, MessageRecord, RunOutcome, RunRecord, ToolRecord } from '../../api/types'
+import type { Delegation, MessageRecord, RunOutcome, RunRecord, ToolRecord, WorkflowRun, WorkflowStep } from '../../api/types'
 import type { Agent } from '../../shared/model'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
 import { ChatTranscript } from './ChatTranscript'
@@ -51,7 +51,7 @@ it('shows the rows and outcome of every run once, with or without an answer', ()
       state={state}
       activeRun={undefined}
       activeRunId={null}
-      team={team} delegations={[]}
+      team={team} delegations={[]} workflowRuns={[]}
     />,
   )
   const shown = (text: string) => html.split(text).length - 1
@@ -84,7 +84,7 @@ it('shows what the agent said and did in order, and folds the calls between two 
     tools: [tool('r', 'bash', '4'), tool('r', 'Read', '5'), tool('r', 'wiki_search', '7')],
   }
   const html = renderToStaticMarkup(
-    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />,
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
   )
   const places = [
     'question',
@@ -105,7 +105,7 @@ it('shows the attached pictures of the owner, and the other files by name', () =
   }
   const state = { ...createInitialThreadState('s 1', 't1'), messages: [sent], runs: [run('r', 'succeeded')] }
   const html = renderToStaticMarkup(
-    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />,
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
   )
   expect(html).toContain('<img src="/api/v1/spaces/s%201/threads/t1/attachments/shot.png" alt="shot.png"/>')
   expect(html.split('<img').length - 1).toBe(1)
@@ -132,7 +132,7 @@ it('shows the pictures that tools returned under their line, also when it is fol
         }}
         activeRun={undefined}
         activeRunId={null}
-        team={team} delegations={[]}
+        team={team} delegations={[]} workflowRuns={[]}
       />,
     )
   const folded = htmlOf([read(1), read(2), read(3, []), read(4)])
@@ -174,7 +174,7 @@ it('shows the work given to teammates in the turn that gave it, and how many wor
     given('d', 'ada', 'interrupted'),
   ]
   const html = renderToStaticMarkup(
-    <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={delegations} />,
+    <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={delegations} workflowRuns={[]} />,
   )
   // One card in the turn that gave the work, after what the agent said, with a row for each teammate's turn.
   expect(html.split('aria-label="Delegated work"').length - 1).toBe(1)
@@ -202,7 +202,7 @@ it("shows a result as the teammate's message, not as the owner's", () => {
   const backend = { space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] } } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[given('a', 'vero', 'succeeded')]} />
+      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[given('a', 'vero', 'succeeded')]} workflowRuns={[]} />
     </BackendContext.Provider>,
   )
   expect(html).not.toContain('>You<')
@@ -224,7 +224,7 @@ it("shows a task given by another agent as that agent's message", () => {
   } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />
+      <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
     </BackendContext.Provider>,
   )
   expect(html).not.toContain('>You<')
@@ -245,11 +245,90 @@ it('tells a result from a task by the message alone', () => {
   } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />
+      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
     </BackendContext.Provider>,
   )
   expect(html.split('Vero <span>· result</span>').length - 1).toBe(1)
   expect(html.split('Vero <span>· step failed</span>').length - 1).toBe(2)
   expect(html.split('data-failed="true"').length - 1).toBe(2)
   expect(html.split('Open chat').length - 1).toBe(3)
+})
+
+it('shows a workflow run as one card in the turn that started it, and offers what its state allows', () => {
+  const step = (id: string, state: WorkflowStep['state'], agent_id?: string): WorkflowStep => ({
+    id,
+    type: agent_id ? 'agent_turn' : 'condition',
+    depends_on: [],
+    state,
+    agent_id,
+    title: agent_id && `Task ${id}`,
+    thread_id: agent_id && state !== 'waiting' ? `chat-${id}` : undefined,
+  })
+  const workflow = (state: WorkflowRun['state'], stopping: boolean, steps: WorkflowStep[]): WorkflowRun => ({
+    id: 'w1',
+    name: 'build-review',
+    state,
+    parent_run_id: 'started',
+    stopping,
+    created_at: '',
+    steps,
+  })
+  const state = {
+    ...createInitialThreadState('space', 'thread'),
+    messages: [message('started', 'run it', 'user'), message('other', 'and now?', 'user'), message('other', 'Waiting.', 'assistant')],
+    runs: [run('started', 'succeeded'), run('other', 'succeeded')],
+  }
+  const htmlOf = (workflowRun: WorkflowRun) =>
+    renderToStaticMarkup(
+      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[workflowRun]} />,
+    )
+  const count = (html: string, text: string) => html.split(text).length - 1
+
+  // Running: a row for each step, the count of those that are over, and Stop.
+  const running = htmlOf(
+    workflow('running', false, [step('build', 'done', 'ada'), step('review', 'running', 'vero'), step('check', 'waiting'), step('fix', 'waiting', 'ada')]),
+  )
+  expect(count(running, 'aria-label="Workflow build-review"')).toBe(1)
+  expect(running.indexOf('Workflow build-review')).toBeLessThan(running.indexOf('and now?'))
+  expect(running).toContain('1 of 4 done')
+  expect(count(running, 'pv-delegation-step')).toBe(4)
+  expect(running).toContain('>Stop<')
+  expect(running).not.toContain('>Retry<')
+  expect(count(running, 'Open chat')).toBe(2)
+  expect(running).toContain('<strong>check</strong><span class="pv-delegation-title">Condition</span>')
+
+  // A teammate's step that runs for the engine but has no chat yet waits for a place in the space.
+  const noPlace = { ...step('more', 'running', 'ada'), thread_id: undefined }
+  const full = htmlOf(workflow('running', false, [step('build', 'running', 'ada'), noPlace]))
+  expect(count(full, 'data-state="Working"')).toBe(1)
+  expect(count(full, 'data-state="Waiting"')).toBe(1)
+
+  // Failed: the failed step can be tried again; a skipped step counts as over.
+  const failed = htmlOf(workflow('failed', false, [step('build', 'done', 'ada'), step('check', 'skipped'), step('review', 'failed', 'vero')]))
+  expect(failed).toContain('2 of 3 done · failed')
+  expect(failed).not.toContain('>Stop<')
+  expect(count(failed, '>Retry<')).toBe(1)
+  expect(failed).toContain('data-state="Skipped"')
+
+  // Stopped, but the stop has not returned: no retry yet.
+  const stopped = [step('build', 'cancelled', 'ada')]
+  expect(htmlOf(workflow('cancelled', true, stopped))).toContain('0 of 1 done · stopping…')
+  expect(htmlOf(workflow('cancelled', true, stopped))).not.toContain('>Retry<')
+  expect(htmlOf(workflow('cancelled', false, stopped))).toContain('0 of 1 done · stopped')
+  expect(count(htmlOf(workflow('cancelled', false, stopped)), '>Retry<')).toBe(1)
+})
+
+it('shows the end of a workflow run as a message of the workflow', () => {
+  const end = (outcome: RunOutcome) =>
+    ({ ...message('back', 'Workflow build-review: done', 'assistant'), role: 'teammate', step_outcome: outcome }) as MessageRecord
+  const htmlOf = (outcome: RunOutcome) =>
+    renderToStaticMarkup(
+      <BackendContext.Provider value={{ space: { id: 'space', threads: [] } } as unknown as BackendContextValue}>
+        <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={{ ...createInitialThreadState('space', 'thread'), messages: [end(outcome)], runs: [run('back', 'succeeded')] }} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
+      </BackendContext.Provider>,
+    )
+  expect(htmlOf('succeeded')).toContain('Workflow <span>· result</span>')
+  expect(htmlOf('failed')).toContain('Workflow <span>· failed</span>')
+  expect(htmlOf('cancelled')).toContain('Workflow <span>· stopped</span>')
+  expect(htmlOf('succeeded')).not.toContain('Open chat')
 })

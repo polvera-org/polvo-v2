@@ -19,6 +19,7 @@ export function chatsFromThreads(
       thread: main ? 'main' : thread.id,
       title: main ? 'Main chat' : thread.title,
       updated: Date.parse(thread.updated_at) || 0,
+      delegated: thread.delegated,
     }
   })
   for (const agent of agents) {
@@ -28,4 +29,9 @@ export function chatsFromThreads(
   }
   // The main chat comes first, the others newest first.
   return rows.sort((a, b) => Number(b.thread === 'main') - Number(a.thread === 'main') || b.updated - a.updated)
+}
+
+/** The chats that the sidebar lists under an agent: the owner's own, not the ones a teammate started. */
+export function ownChats(chats: Chat[], agentId: string): Chat[] {
+  return chats.filter((chat) => chat.agent === agentId && !chat.delegated)
 }

@@ -1,4 +1,4 @@
-const ROOTS = new Set(['wiki', 'tasks', 'skills', 'agents', 'projects'])
+const ROOTS = new Set(['wiki', 'tasks', 'workflows', 'skills', 'agents', 'projects'])
 
 export type ApiFileRef = { root: string; path: string }
 

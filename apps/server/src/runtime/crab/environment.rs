@@ -15,13 +15,15 @@ use crate::types::{ServiceCredentialSecret, SpaceId, ThreadId, variable_name};
 use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
 pub(super) const GUEST_TASKS: &str = "/workspace/tasks";
+pub(super) const GUEST_WORKFLOWS: &str = "/workspace/workflows";
 pub(super) const GUEST_HOME: &str = "/home/sandcrab";
 /// The folders that Polvo mounts in a sandbox besides the projects.
-const GUEST_FOLDERS: [&str; 8] = [
+const GUEST_FOLDERS: [&str; 9] = [
     GUEST_HOME,
     GUEST_TOOLS,
     "/workspace/wiki",
     GUEST_TASKS,
+    GUEST_WORKFLOWS,
     "/workspace/self",
     GUEST_ATTACHMENTS,
     "/opt/polvo",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFlow, type Flow } from './flow'
+import { readFlow, readWorkflow, type Flow } from './flow'
 
 const flowOf = (result: Flow | { error: string }): Flow => {
   if ('error' in result) throw new Error(result.error)
@@ -137,6 +137,60 @@ steps:
     )
     expect(result).toEqual({
       error: 'Check each step’s id, title, agent, phase and depends_on list.',
+    })
+  })
+})
+
+describe('readWorkflow', () => {
+  const file = `description: Build, review, fix.
+steps:
+  - id: build
+    type: agent_turn
+    with:
+      agent: inter
+      task: Build the change.
+    retry: 1
+  - id: review
+    type: agent_turn
+    depends_on: [build]
+    with:
+      agent: vero
+      task: >-
+        Review the change that build describes.
+        End with "VERDICT: APPROVE" or "VERDICT: CHANGES".
+  - id: changes-wanted
+    type: condition
+    depends_on: [review]
+    with: { step: review, contains: "VERDICT: CHANGES" }
+  - id: approved
+    type: condition
+    depends_on: [review]
+    with: { step: review, equals: ok, not: true }
+`
+
+  it('draws a saved workflow as a plan whose steps all wait', () => {
+    const flow = readWorkflow(file, 'build-review')
+    if ('error' in flow) throw new Error(flow.error)
+    expect(flow.title).toBe('build-review')
+    expect(flow.tasks.map(({ id, title, agent, rank, state }) => [id, title, agent, rank, state])).toEqual([
+      ['build', 'Build the change.', 'inter', 0, 'Waiting'],
+      ['review', 'Review the change that build describes. End with "VERDICT: APPROVE" or "VERDICT: CHANGES".', 'vero', 1, 'Waiting'],
+      ['changes-wanted', 'If review contains "VERDICT: CHANGES"', '', 2, 'Waiting'],
+      ['approved', 'Unless review is "ok"', '', 2, 'Waiting'],
+    ])
+    expect(flow.tasks[1].depends_on).toEqual(['build'])
+    // A workflow has no phases: the graph shows no heading, and a step's dialog names none.
+    expect(flow.tasks.map((task) => task.phase)).toEqual(['', '', '', ''])
+  })
+
+  it('says what is wrong with a file that the engine would refuse too', () => {
+    const trap = 'steps:\n  - id: a\n    type: agent_turn\n    with:\n      agent: vero\n      task: End with VERDICT: APPROVE\n'
+    expect(readWorkflow(trap, 'trap')).toEqual({
+      error: 'Invalid workflow YAML. A text with ": " in it must be in quotes or in a block (>-).',
+    })
+    expect(readWorkflow('description: none', 'x')).toEqual({ error: 'Provide 1–100 steps.' })
+    expect(readWorkflow('steps:\n  - id: a\n    type: agent_turn\n    depends_on: [b]\n', 'x')).toEqual({
+      error: 'Missing or circular dependencies: a',
     })
   })
 })

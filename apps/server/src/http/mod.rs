@@ -20,6 +20,7 @@ mod threads;
 pub mod usage;
 pub mod wiki;
 pub mod wiki_rename;
+pub mod workflows;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,6 +50,9 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
+    /// The workflow engine. It lives as long as the server.
+    pub workflows: Arc<sandcrab_workflow::Engine>,
+    pub stopping_workflows: workflows::StoppingRuns,
 }
 
 impl AppState {
@@ -57,7 +61,7 @@ impl AppState {
         services: CrabRuntimeServices,
         runtime: Arc<dyn Runtime>,
         runtime_mode: &str,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         // No password, no sessions: an upgrade from pairing or a reset signs every browser out.
         if !auth.password_set()
             && let Err(err) = services.storage.end_auth_sessions(None)
@@ -67,10 +71,11 @@ impl AppState {
         let turns = Turns::new(
             services.storage.clone(),
             runtime,
-            crate::delegation::TURN_HOOKS,
+            crate::workflows::TURN_HOOKS,
             services.data_dir.clone(),
         );
-        Self {
+        let workflows = crate::workflows::open(&turns, &services.data_dir)?;
+        Ok(Self {
             storage: services.storage,
             auth,
             turns,
@@ -80,7 +85,9 @@ impl AppState {
             oauth: OAuthHub::new(services.data_dir.clone()),
             data_dir: services.data_dir,
             runtime_mode: runtime_mode.to_string(),
-        }
+            workflows,
+            stopping_workflows: Default::default(),
+        })
     }
 }
 
@@ -268,6 +275,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/delegations",
             get(delegations::list_delegations_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/workflows/runs",
+            get(workflows::list_workflow_runs_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/workflows/runs/{run_id}/cancel",
+            post(workflows::stop_workflow_run_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/workflows/runs/{run_id}/steps/{step_id}/retry",
+            post(workflows::retry_workflow_step_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/commands",

@@ -23,6 +23,7 @@ function hours(ms: number, unit: string) {
 }
 
 const name = (date: Date, options: Intl.DateTimeFormatOptions) => date.toLocaleDateString('en-US', options)
+export const month = (date: Date) => name(date, { month: 'long' })
 export const weekday = (date: Date) => name(date, { weekday: 'long' })
 /** `14 December` */
 export const dayAndMonth = (date: Date) => `${date.getDate()} ${name(date, { month: 'long' })}`
@@ -57,7 +58,7 @@ export function dayName(at: number, now: number) {
 export function monthName(start: string) {
   const middle = new Date(start)
   middle.setDate(middle.getDate() + 14)
-  return name(middle, { month: 'long' })
+  return month(middle)
 }
 
 export function usd(amount: number) {

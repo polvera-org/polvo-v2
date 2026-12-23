@@ -10,7 +10,7 @@ import { Dot, OverviewRow } from './OverviewRow'
 import { when } from './words'
 
 /** How many rows show before the owner asks for all. */
-const FIRST = 5
+export const FIRST = 5
 
 /** What stopped or waits for a yes, and the tasks that do not move. */
 export function NeedsYou({

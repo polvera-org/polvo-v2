@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatsFromThreads } from './chatsFromThreads'
+import { chatsFromThreads, ownChats } from './chatsFromThreads'
 
 describe('chatsFromThreads', () => {
   it('maps Main threads to main and keeps child plan conversations', () => {
@@ -47,5 +47,29 @@ describe('chatsFromThreads', () => {
       [{ id: 'polvo' } as never],
     )
     expect(chats.map((chat) => chat.thread)).toEqual(['main', 'new', 'old'])
+  })
+  it('lists under an agent its own chats, not the ones a teammate started', () => {
+    const thread = (id: string, agent: string, title: string, delegated: boolean) => ({
+      id,
+      space_id: 's',
+      agent_id: agent,
+      title,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      delegated,
+    })
+    const chats = chatsFromThreads(
+      's',
+      [
+        thread('home', 'ada', 'Main', false),
+        thread('direct', 'ada', 'New conversation', false),
+        thread('given', 'ada', 'Fix the finding', true),
+        thread('other', 'vero', 'New conversation', false),
+      ],
+      [{ id: 'ada' } as never, { id: 'vero' } as never],
+    )
+    expect(ownChats(chats, 'ada').map((chat) => chat.thread)).toEqual(['main', 'direct'])
+    // The chat is still known, so a link to it opens it with its title.
+    expect(chats.find((chat) => chat.thread === 'given')?.title).toBe('Fix the finding')
   })
 })

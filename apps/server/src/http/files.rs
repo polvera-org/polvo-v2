@@ -146,7 +146,10 @@ async fn change_file<T: Send + 'static>(
         if let Some(task) = task {
             note_task_changes(&state.storage, &space.id, &space.root, Some(&task.into()));
         }
-        if matches!(root.as_str(), "wiki" | "tasks" | "skills" | "agents") {
+        if matches!(
+            root.as_str(),
+            "wiki" | "tasks" | "workflows" | "skills" | "agents"
+        ) {
             let rel = format!("{root}/{path}");
             let message = format!("{action} {rel}");
             let _ = checkpoint_space(&space.root, "user", &message, Some(&[rel.as_str()]));

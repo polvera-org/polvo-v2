@@ -105,6 +105,9 @@ pub struct ThreadInfo {
     pub native_session_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// A teammate started this chat with a task: its first message is not the owner's.
+    #[serde(default)]
+    pub delegated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -145,15 +145,15 @@ pub(crate) async fn save_turn_files(
 
     let agent_id = req.agent_id.clone();
     let committed = tokio::task::spawn_blocking(move || {
-        let commit = |what: &str, folder: &str| {
-            checkpoint_space(&space_root, agent_id.as_str(), what, Some(&[folder]))
+        let commit = |what: &str, folders: &[&str]| {
+            checkpoint_space(&space_root, agent_id.as_str(), what, Some(folders))
         };
-        let tasks = commit("Update tasks", "tasks");
-        commit("Update the wiki", "wiki").and(tasks)
+        let tasks = commit("Update tasks and workflows", &["tasks", "workflows"]);
+        commit("Update the wiki", &["wiki"]).and(tasks)
     })
     .await;
     if let Err(err) = committed.map_err(Into::into).flatten() {
-        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki or the tasks were not committed");
+        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki, the tasks or the workflows were not committed");
     }
 }
 

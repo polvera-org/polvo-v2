@@ -25,6 +25,10 @@ export interface BackendContextValue {
   projects: ProjectBindingInfo[]
   gitSpace: boolean
   proposals: ProposalRecord[]
+  /** The first answer is not there yet, so an empty list says nothing. */
+  proposalsLoading: boolean
+  /** They did not load, or the space did not say whether it has any: then an empty list says nothing either. */
+  proposalsFailed: boolean
   replaceProposal: (proposal: ProposalRecord) => void
   detailError: MappedApiError | null
   error: MappedApiError | null
@@ -47,6 +51,8 @@ const defaultBackendContext: BackendContextValue = {
   projects: [],
   gitSpace: false,
   proposals: [],
+  proposalsLoading: false,
+  proposalsFailed: false,
   replaceProposal: () => {},
   detailError: null,
   error: null,
@@ -95,6 +101,9 @@ export function BackendProvider({ children }: { children: ReactNode }) {
         ...state,
         projects: state.detail?.projects ?? [],
         proposals: proposals.proposals,
+        // Until the space's details are there, nobody knows whether it has proposals to read.
+        proposalsLoading: proposals.proposalsLoading || (!!spaceId && state.detail?.id !== spaceId && !state.detailError),
+        proposalsFailed: proposals.proposalsFailed || !!state.detailError,
         replaceProposal: proposals.replaceProposal,
       }}
     >

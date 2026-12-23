@@ -1,10 +1,16 @@
-//! Runs that an agent gave to a teammate: a run with `parent_thread_id` set.
+//! Runs that were given to a teammate. One that `delegate_task` gave has `parent_thread_id` set,
+//! and its result goes back to that chat. One that a workflow step gave has not.
 
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
 use super::{Storage, now_rfc3339};
-use crate::types::{AgentId, Delegation, RunError, RunId, RunOutcome, SpaceId, ThreadId};
+use crate::types::{
+    AgentId, Delegation, RequestId, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId,
+};
+
+/// Who asks when a task is queued for a teammate: the caller of its request id.
+pub const TEAMMATE_CALLER: &str = "delegation";
 
 /// A teammate's turn that has ended, whose result its parent chat has not got yet.
 pub struct OwedResult {
@@ -24,27 +30,82 @@ pub struct RunEnd {
 }
 
 impl Storage {
-    /// The teammates' turns of a space that have not ended.
-    pub fn count_active_delegations(&self, space_id: &SpaceId) -> Result<usize> {
+    /// The turns of a space that started with a task from another chat and have not ended,
+    /// whether `delegate_task` or a workflow step gave it.
+    pub fn count_active_teammate_turns(&self, space_id: &SpaceId) -> Result<usize> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM runs
-             WHERE space_id = ?1 AND parent_thread_id IS NOT NULL AND outcome IS NULL",
+            "SELECT COUNT(*) FROM runs r JOIN messages m ON m.id = r.user_message_id
+             WHERE r.space_id = ?1 AND r.outcome IS NULL
+               AND m.role = 'teammate' AND m.step_outcome IS NULL",
             params![space_id],
             |row| row.get(0),
         )?;
         Ok(count as usize)
     }
 
-    /// Whether a teammate was given this chat.
-    pub fn is_delegated_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
+    /// Whether a chat was given a task by another chat. A result has an outcome; a task has none.
+    pub fn is_given_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs
-             WHERE space_id = ?1 AND thread_id = ?2 AND parent_thread_id IS NOT NULL)",
+            "SELECT EXISTS (SELECT 1 FROM messages
+             WHERE space_id = ?1 AND thread_id = ?2
+               AND role = 'teammate' AND step_outcome IS NULL)",
             params![space_id, thread_id],
             |row| row.get(0),
         )?)
+    }
+
+    /// The teammate's turn that an earlier request with this id started, if its chat is still there.
+    pub fn teammate_turn_of_request(
+        &self,
+        space_id: &SpaceId,
+        request_id: &RequestId,
+    ) -> Result<Option<Started>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let started = conn
+            .query_row(
+                "SELECT r.thread_id, r.id FROM commands c
+                 JOIN runs r ON r.id = json_extract(c.response_json, '$.run_id')
+                 WHERE c.space_id = ?1 AND c.caller_id = ?2 AND c.request_id = ?3",
+                params![space_id, TEAMMATE_CALLER, request_id],
+                |row| {
+                    Ok(Started {
+                        thread_id: row.get(0)?,
+                        run_id: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(started)
+    }
+
+    /// The space of a chat, or `None` when the chat is gone.
+    pub fn space_of_thread(&self, thread_id: &ThreadId) -> Result<Option<SpaceId>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let space = conn
+            .query_row(
+                "SELECT space_id FROM threads WHERE id = ?1",
+                params![thread_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(space)
+    }
+
+    /// The turn of a chat that was the last to start before `at`: a chat runs one turn at a time,
+    /// so it is the turn in which something happened at `at`.
+    pub fn turn_at(&self, thread_id: &ThreadId, at: &str) -> Result<Option<RunId>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let run = conn
+            .query_row(
+                "SELECT id FROM runs WHERE thread_id = ?1 AND created_at <= ?2
+                 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                params![thread_id, at],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(run)
     }
 
     /// Everything a chat gave to teammates, oldest first.

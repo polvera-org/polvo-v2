@@ -10,7 +10,7 @@ Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and
 
 ```mermaid
 flowchart TD
-  main --> http --> delegation --> turns --> runtime
+  main --> http --> workflows --> delegation --> turns --> runtime
   http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
@@ -25,7 +25,8 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | Module | What it does |
 | --- | --- |
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
-| `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. |
+| `workflows` | Runs a workflow, several steps for teammates as one unit of work, on the engine of `sandcrab-workflow`. Polvo brings the `agent_turn` step (a teammate's turn, started through `delegation`), the `run_workflow` tool, which runs a saved workflow (`workflows/<name>.yaml` of the space), and the one message that tells the chat that started a run how it ended. The engine keeps its runs in `workflows.sqlite3` in the data folder, a file of its own: Polvo's transactions read before they write, and SQLite fails such a transaction at once when another connection wrote to the same file in between. |
+| `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. A space runs at most five teammates' turns at once, whether `delegate_task` or a workflow step gave them: a delegation over the limit is refused, a step waits. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |
@@ -43,9 +44,9 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types`
+`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types`
 
-`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `delegation::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `delegation`.
+`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
 
 ## The sandbox of a turn
 
@@ -72,7 +73,7 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 
 `insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `tasks.changed` has no data and no cursor: `record_task_changes` sends it once the new rows are there.
 
-Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It watches only the folders that the Files tab shows, each on its own, so it never enters `target` or `node_modules`; a folder made later is watched from then on. Each folder is watched before it is read, so one made meanwhile is not missed. When the system allows no more watches, it warns once and watches what it has. The stream opens before the watch is ready, which takes a moment and longer with many folders on a slow disk; a change before that is not reported. It follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched.
+Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It watches only the folders that the Files tab shows, each on its own, so it never enters `target` or `node_modules`; a folder made later is watched from then on. Each folder is watched before it is read, so one made meanwhile is not missed. When the system allows no more watches, it warns once and watches what it has. The stream opens before the watch is ready, which takes a moment and longer with many folders on a slow disk; a change before that is not reported. It follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. When a workflow run or one of its steps changes its state, `workflows` sends `workflows.changed`, and the chat loads the cards of its runs again. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched.
 
 The server ends the stream of a page that falls behind, and all streams when it stops.
 

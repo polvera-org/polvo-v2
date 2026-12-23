@@ -24,6 +24,7 @@ pub struct LaunchSnapshot {
     pub network: bool,
     pub wiki_dir: PathBuf,
     pub tasks_dir: PathBuf,
+    pub workflows_dir: PathBuf,
     pub memory_md: PathBuf,
     pub memory_dir: PathBuf,
     pub projects: Vec<ProjectMountSpec>,
@@ -112,6 +113,8 @@ pub fn build_launch_snapshot(
 
     let tasks_dir = space_root.join("tasks");
     std::fs::create_dir_all(&tasks_dir)?;
+    let workflows_dir = space_root.join("workflows");
+    std::fs::create_dir_all(&workflows_dir)?;
 
     let agent_dir = space_root.join("agents").join(agent.id.as_str());
     let memory_md = agent_dir.join("MEMORY.md");
@@ -128,6 +131,7 @@ pub fn build_launch_snapshot(
         network: loaded.space_yaml.network,
         wiki_dir: std::fs::canonicalize(&wiki_dir).unwrap_or(wiki_dir),
         tasks_dir: std::fs::canonicalize(&tasks_dir).unwrap_or(tasks_dir),
+        workflows_dir: std::fs::canonicalize(&workflows_dir).unwrap_or(workflows_dir),
         memory_md,
         memory_dir,
         projects,

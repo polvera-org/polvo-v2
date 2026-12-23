@@ -42,13 +42,13 @@ impl Tools {
     }
 }
 
-/// An input with the required fields of a schema, and `nodes` where it is optional.
+/// An input with the required fields of a schema.
 fn input_for(schema: &Value, values: &HashMap<&str, Value>) -> Value {
     let properties = schema["properties"].as_object().unwrap();
     let required = schema["required"].as_array().cloned().unwrap_or_default();
     let mut input = json!({});
     for (name, property) in properties {
-        if !required.contains(&json!(name)) && name != "nodes" {
+        if !required.contains(&json!(name)) {
             continue;
         }
         input[name] = match property["type"].as_str().unwrap() {
@@ -78,6 +78,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
             thread_id: fx.thread_id.clone(),
             run_id: "run".into(),
             delegate: Some(fx.turns.delegate()),
+            start_workflow: Some(fx.turns.start_workflow()),
             ..Default::default()
         };
         let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
@@ -89,8 +90,18 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
 
     let tools = tools_of("polvo").await;
     let mut schemas = tools.list().await;
+    // `run_workflow` runs a saved file, here under the name that `create_agent` gets too.
+    let workflows = fx.space_dir.join("workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    let one_step = "steps:\n  - id: a\n    type: agent_turn\n    with: { agent: ada, task: x }\n";
+    std::fs::write(workflows.join("Ada.yaml"), one_step).unwrap();
     let values = HashMap::from([("name", json!("Ada")), ("agent", json!("ada"))]);
-    for name in ["wiki_search", "create_agent", "delegate_task"] {
+    for name in [
+        "wiki_search",
+        "create_agent",
+        "delegate_task",
+        "run_workflow",
+    ] {
         let schema = schemas.remove(name).unwrap();
         let input = input_for(&schema, &values);
         let result = tools.call(name, input.clone()).await;

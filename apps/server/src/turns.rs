@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::Result;
 use futures_util::future::BoxFuture;
+use sandcrab_workflow::Engine;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -12,7 +13,7 @@ use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::chat_folders::keep_tool_image;
-use crate::runtime::team_tools::{Delegate, DelegatedTask};
+use crate::runtime::team_tools::{Delegate, DelegatedTask, StartWorkflow, WorkflowCall};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{EnqueueSendResult, Storage};
@@ -30,13 +31,19 @@ pub struct Turns {
     pub runtime: Arc<dyn Runtime>,
     hooks: TurnHooks,
     data_dir: PathBuf,
+    /// The workflow engine of this server, once `workflows::open` has built it. A turn starts
+    /// workflows and a workflow step starts turns: the engine holds the turns, and the turns only
+    /// know the way to the engine, which is gone with whoever opened it.
+    workflows: Arc<OnceLock<Weak<Engine>>>,
 }
 
-/// What `delegation` does around a turn. `http` passes it in, because delegation sits above turns.
+/// What `workflows` and `delegation` do around a turn. `http` passes it in, because they sit
+/// above turns.
 #[derive(Clone, Copy)]
 pub struct TurnHooks {
     pub after_turn: fn(Turns, FinishedTurn) -> BoxFuture<'static, ()>,
     pub delegate: fn(&Turns, DelegatedTask<'_>) -> Result<Started>,
+    pub start_workflow: fn(&Turns, WorkflowCall<'_>) -> Result<sandcrab_workflow::RunId>,
 }
 
 pub struct FinishedTurn {
@@ -58,6 +65,7 @@ impl Turns {
             runtime,
             hooks,
             data_dir,
+            workflows: Arc::default(),
         }
     }
 
@@ -82,6 +90,7 @@ impl Turns {
             project_dir: queued.project_dir,
             readonly_dir: queued.readonly_dir,
             delegate: Some(self.delegate()),
+            start_workflow: Some(self.start_workflow()),
             ..Default::default()
         };
         tokio::spawn(run_turn(
@@ -92,10 +101,26 @@ impl Turns {
         ));
     }
 
+    /// The workflow engine of this server, if it has one and it is still there.
+    pub fn workflows(&self) -> Option<Arc<Engine>> {
+        self.workflows.get()?.upgrade()
+    }
+
+    /// Gives these turns their engine. Returns whether they had none.
+    pub fn set_workflows(&self, engine: &Arc<Engine>) -> bool {
+        self.workflows.set(Arc::downgrade(engine)).is_ok()
+    }
+
     /// Lets an agent give a task to a teammate during a turn.
     pub fn delegate(&self) -> Delegate {
         let turns = self.clone();
         Arc::new(move |task| (turns.hooks.delegate)(&turns, task))
+    }
+
+    /// Lets an agent start a workflow during a turn.
+    pub fn start_workflow(&self) -> StartWorkflow {
+        let turns = self.clone();
+        Arc::new(move |call| (turns.hooks.start_workflow)(&turns, call))
     }
 }
 
@@ -392,6 +417,7 @@ mod tests {
         let hooks = TurnHooks {
             after_turn: |_, _| Box::pin(async {}),
             delegate: |_, _| anyhow::bail!("this test has no teammates"),
+            start_workflow: |_, _| anyhow::bail!("this test has no workflows"),
         };
         tokio::spawn(run_turn(
             Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),

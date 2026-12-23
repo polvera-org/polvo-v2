@@ -44,11 +44,11 @@ export function useBackendState() {
   }, [])
 
   /** Says whether the space is still the open one once its answer is there. */
-  const openSpace = useCallback(async (next: SpaceInfo | null) => {
+  const openSpace = useCallback(async (next: SpaceInfo | null, started?: ReturnType<typeof loadDetail>) => {
     opened.current = next?.id ?? null
     setSpace(next)
     setThread(next?.threads[0] ?? null)
-    const loaded = next ? await loadDetail(next.id) : { detail: null, gitSpace: false, detailError: null }
+    const loaded = next ? await (started ?? loadDetail(next.id)) : { detail: null, gitSpace: false, detailError: null }
     if (opened.current !== (next?.id ?? null)) return false
     setDetail(loaded.detail)
     setGitSpace(loaded.gitSpace)
@@ -61,6 +61,11 @@ export function useBackendState() {
   }, [])
 
   const refresh = useCallback(async () => {
+    // The three answers are asked for together. Without a session the last two fail, and nobody reads them.
+    const early = readSelectedSpaceId()
+    const listed = listSpaces()
+    listed.catch(() => {})
+    const detail = early ? loadDetail(early) : undefined
     const probe = await probeBackend()
     if (probe.state === 'absent') return clearLive('absent')
     if (probe.state === 'unauthed') {
@@ -69,11 +74,12 @@ export function useBackendState() {
     }
     setHealth(probe.health)
     try {
-      const res = await listSpaces()
+      const res = await listed.catch(() => listSpaces())
       setSpaces(res.spaces)
+      // The owner may have chosen another space since the answers were asked for.
       const next = pickSpace(res.spaces, readSelectedSpaceId())
       writeSelectedSpaceId(next?.id ?? null)
-      if (!(await openSpace(next))) return
+      if (!(await openSpace(next, next?.id === early ? detail : undefined))) return
       setError(null)
       setStatus('authed')
     } catch (err) {

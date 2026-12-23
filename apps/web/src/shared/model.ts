@@ -34,7 +34,8 @@ export type FileSaveUiResult =
 export type SaveFile = (path: string, text: string, revision: string) => Promise<FileSaveUiResult>
 export type Space = { id: string; name: string }
 export type Membership = Space & { assigned: boolean; main: boolean }
-export type Chat = { agent: string; thread: string; title: string; updated: number }
+/** `delegated`: a teammate started it with a task, so the sidebar does not list it. */
+export type Chat = { agent: string; thread: string; title: string; updated: number; delegated?: boolean }
 /** A `pick` pane asks who or what to open in it; it holds nothing yet. */
 export type Item = {
   kind: 'chat' | 'file' | 'pick'

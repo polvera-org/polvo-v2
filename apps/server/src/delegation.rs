@@ -9,127 +9,147 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
 use tracing::error;
+use uuid::Uuid;
 
 use crate::runtime::team_tools::DelegatedTask;
 use crate::spaces::schema::load_and_validate_space;
-use crate::storage::{NewMessage, OwedResult, Storage, StorageError, payload_hash};
-use crate::turns::{TurnHooks, Turns};
-use crate::types::{AgentId, MessageRole, RunId, RunOutcome, SpaceId, Started, ThreadId};
+use crate::storage::{
+    NewMessage, OwedResult, Storage, StorageError, TEAMMATE_CALLER, payload_hash,
+};
+use crate::turns::Turns;
+use crate::types::{
+    AgentId, MessageRole, RequestId, RunId, RunOutcome, SpaceId, Started, ThreadId,
+};
 
-/// How many teammates' turns a space runs at once, whichever chats gave them. One more is refused,
-/// not queued: the agent that asked delegates it later.
-pub const MAX_ACTIVE_DELEGATIONS: usize = 5;
+/// How many teammates' turns a space runs at once, whichever chats or workflows gave them.
+pub const MAX_ACTIVE_TEAMMATE_TURNS: usize = 5;
 
 /// The longest title of a teammate's chat, in UTF-8 bytes.
 const MAX_TITLE_LEN: usize = 200;
 /// The longest result a parent gets, as the handoff of a chat allows.
-const MAX_RESULT_CHARS: usize = 12_000;
+pub const MAX_RESULT_CHARS: usize = 12_000;
 const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
 
-/// What delegation does when a turn ends, and when an agent delegates during its turn.
-pub const TURN_HOOKS: TurnHooks = TurnHooks {
-    after_turn: |turns, turn| {
-        Box::pin(async move {
-            let space_id = turn.space_id.clone();
-            // The turn was a teammate's, whose result is now owed, or a parent's that is now free.
-            deliver_results(&turns, &space_id);
-        })
-    },
-    delegate,
-};
+/// What whoever waits for a teammate's turn says when the turn is not there any more.
+pub const TURN_GONE: &str = "its turn is gone: its chat was deleted";
 
-/// A turn for a teammate, and the chat and turn that ask for it.
+/// A turn for a teammate.
 pub struct TeammateTurn<'a> {
     pub agent: &'a AgentId,
     /// The whole task. Its first line is the title of the new chat.
     pub task: &'a str,
     pub artifact: Option<&'a str>,
-    /// The result is delivered to this chat. The turn places the card.
-    pub parent: (&'a ThreadId, &'a RunId),
+    /// The chat that gives the task: the teammate's chat shows it as the sender.
+    pub from_thread_id: &'a ThreadId,
+    /// With a parent, the result is delivered to that chat, and that turn places the card.
+    /// Without one, nobody is told: whoever started the turn reads its end with [`result_of`].
+    pub parent: Option<(&'a ThreadId, &'a RunId)>,
+    /// A second start with the same id finds the turn of the first and starts none.
+    pub request_id: &'a RequestId,
 }
 
 /// What `delegate_task` does: checks who asks whom, then starts the teammate's turn.
-fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
+pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     let storage = &turns.storage;
     let space = storage
         .get_space(task.space_id)?
         .context("space not found")?;
-    check_target(
+    check_targets(
         Path::new(&space.root_path),
         &space.id,
         task.caller,
-        task.agent,
+        &[task.agent],
     )?;
-    if storage.is_delegated_chat(&space.id, task.thread_id)? {
+    if storage.is_given_chat(&space.id, task.thread_id)? {
         bail!("a chat that was given a task cannot delegate");
-    }
-    // Two calls at once must not both take the last place.
-    static STARTING: Mutex<()> = Mutex::new(());
-    let _one_at_a_time = STARTING.lock().unwrap_or_else(|e| e.into_inner());
-    if storage.count_active_delegations(&space.id)? >= MAX_ACTIVE_DELEGATIONS {
-        // True for a chat with no teammate of its own too: no result will come to wake it.
-        bail!("{MAX_ACTIVE_DELEGATIONS} teammates are working in this space. Delegate this later.");
     }
     let turn = TeammateTurn {
         agent: task.agent,
         task: task.task,
         artifact: task.artifact,
-        parent: (task.thread_id, task.run_id),
+        from_thread_id: task.thread_id,
+        parent: Some((task.thread_id, task.run_id)),
+        request_id: &format!("delegation:{}", Uuid::new_v4().simple()).into(),
     };
-    start_teammate_turn(turns, &space.id, turn)
+    // One more is refused, not queued: the agent that asked delegates it later. True for a chat
+    // with no teammate of its own too: no result will come to wake it.
+    start_teammate_turn(turns, &space.id, turn)?.with_context(|| {
+        format!(
+            "{MAX_ACTIVE_TEAMMATE_TURNS} teammates are working in this space. Delegate this later."
+        )
+    })
 }
 
-/// An agent delegates to the agents in its `delegates`, and to itself.
-fn check_target(root: &Path, space_id: &SpaceId, caller: &AgentId, agent: &AgentId) -> Result<()> {
+/// An agent gives tasks to the agents in its `delegates`, and to itself.
+pub fn check_targets(
+    root: &Path,
+    space_id: &SpaceId,
+    caller: &AgentId,
+    targets: &[&AgentId],
+) -> Result<()> {
     let agents = load_and_validate_space(root, space_id)?.agents;
-    if !agents.iter().any(|a| a.id == *agent) {
-        bail!("missing agent `{agent}`");
-    }
     let caller_detail = agents.iter().find(|a| a.id == *caller);
     let delegates = caller_detail.map(|a| a.delegates.as_slice()).unwrap_or(&[]);
-    if agent != caller && !delegates.contains(agent) {
-        bail!("agent `{caller}` cannot delegate to `{agent}`");
+    for agent in targets {
+        if !agents.iter().any(|a| a.id == **agent) {
+            bail!("missing agent `{agent}`");
+        }
+        if *agent != caller && !delegates.contains(agent) {
+            bail!("agent `{caller}` cannot delegate to `{agent}`");
+        }
     }
     Ok(())
 }
 
-/// Starts a teammate's turn in a new chat. Returns as soon as the run is queued.
+/// Starts a teammate's turn in a new chat and returns as soon as the run is queued. `None` when
+/// the space already runs as many teammates' turns as it may, and nothing was started.
 pub fn start_teammate_turn(
     turns: &Turns,
     space_id: &SpaceId,
     turn: TeammateTurn<'_>,
-) -> Result<Started> {
-    let (parent_thread_id, _) = turn.parent;
-    let thread = turns
-        .storage
-        .create_thread(space_id, turn.agent, &title_of(turn.task))?;
+) -> Result<Option<Started>> {
+    let storage = &turns.storage;
+    // Two starts at once must not both take the last place, or both miss the other's turn.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(started) = storage.teammate_turn_of_request(space_id, turn.request_id)? {
+        return Ok(Some(started));
+    }
+    if storage.count_active_teammate_turns(space_id)? >= MAX_ACTIVE_TEAMMATE_TURNS {
+        return Ok(None);
+    }
+    let thread = storage.create_thread(space_id, turn.agent, &title_of(turn.task))?;
     let prompt = task_prompt(turn.task, turn.artifact);
-    let request_id = format!("delegation:{}", thread.id).into();
     // The task comes from the chat that gave it, not from the owner.
     let message = NewMessage {
         role: MessageRole::Teammate,
-        from_thread_id: Some(parent_thread_id),
+        from_thread_id: Some(turn.from_thread_id),
         step_outcome: None,
-        delegated_by: Some(turn.parent),
+        delegated_by: turn.parent,
         text: &prompt,
     };
-    let queued = turns
-        .storage
+    let queued = storage
         .enqueue(
             space_id,
-            "delegation",
-            &request_id,
+            TEAMMATE_CALLER,
+            turn.request_id,
             &thread.id,
             message,
             &payload_hash(&prompt),
         )
         .map_err(|e| anyhow::anyhow!("failed to queue the teammate's turn: {e:?}"))?;
+    // The request already started a turn, and that turn is gone with its chat: there is no
+    // result to wait for, and the chat just made would stay empty.
+    if queued.replayed {
+        let _ = storage.delete_thread(space_id, &thread.id);
+        bail!("{TURN_GONE}");
+    }
     let run_id = queued.ack.run_id.clone();
     turns.start(space_id, &thread.id, prompt, queued);
-    Ok(Started {
+    Ok(Some(Started {
         thread_id: thread.id,
         run_id,
-    })
+    }))
 }
 
 /// What the teammate reads. The overview and the other agents see the start of it.
@@ -146,7 +166,7 @@ Do not expect the parent history, credentials, or mounts.\n",
 }
 
 /// The title of the teammate's chat: the task's first line, cut to fit.
-fn title_of(task: &str) -> String {
+pub fn title_of(task: &str) -> String {
     let line = task
         .lines()
         .map(str::trim)
@@ -187,7 +207,7 @@ pub fn result_of(
 
 /// The error first, then the reply. Over `max` characters the reply loses its start: an agent
 /// concludes at the end.
-fn result_text(error: Option<&str>, reply: &str, max: usize) -> String {
+pub fn result_text(error: Option<&str>, reply: &str, max: usize) -> String {
     let error = error.map(|e| format!("{e}\n")).unwrap_or_default();
     let room = max.saturating_sub(error.chars().count());
     let count = reply.chars().count();
@@ -242,7 +262,14 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
     let request_id = format!("delegation-result:{}", owed.run_id).into();
     let parent = &owed.parent_thread_id;
     let hash = payload_hash(&owed.run_id);
-    match storage.enqueue(space_id, "delegation", &request_id, parent, message, &hash) {
+    match storage.enqueue(
+        space_id,
+        TEAMMATE_CALLER,
+        &request_id,
+        parent,
+        message,
+        &hash,
+    ) {
         Ok(queued) => {
             storage.mark_result_delivered(&owed.run_id)?;
             let started = !queued.replayed;

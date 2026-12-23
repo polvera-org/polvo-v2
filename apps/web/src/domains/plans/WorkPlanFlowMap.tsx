@@ -46,6 +46,7 @@ export function WorkPlanFlowMap({
               style={{ height: rowHeight, paddingTop: collapsed ? 0 : pitch - height }}
             >
               {first &&
+                phase &&
                 (canFold ? (
                   <Button className="flow-phase" aria-expanded={!collapsed} onClick={toggle}>
                     {phase}

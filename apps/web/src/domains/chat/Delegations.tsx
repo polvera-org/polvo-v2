@@ -1,5 +1,5 @@
-import { useContext, useState } from 'react'
-import { ChatCircleIcon } from '@phosphor-icons/react'
+import { useContext, useState, type ReactNode } from 'react'
+import { ArrowsSplitIcon, ChatCircleIcon } from '@phosphor-icons/react'
 import type { Delegation, MessageRecord } from '../../api/types'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent, Open } from '../../shared/model'
@@ -17,7 +17,14 @@ export function DelegationCards({ delegations, team }: { delegations: Delegation
   return (
     <div className="pv-delegation" aria-label="Delegated work">
       {delegations.map((delegation) => (
-        <StepRow key={delegation.run_id} delegation={delegation} team={team} />
+        <StepRow
+          key={delegation.run_id}
+          team={team}
+          agentId={delegation.agent_id}
+          title={delegation.title}
+          state={isWorking(delegation) ? 'Working' : delegation.status === 'succeeded' ? 'Done' : 'Failed'}
+          threadId={delegation.thread_id}
+        />
       ))}
     </div>
   )
@@ -25,24 +32,54 @@ export function DelegationCards({ delegations, team }: { delegations: Delegation
 
 const isWorking = ({ status }: Delegation) => status === 'queued' || status === 'running'
 
-function StepRow({ delegation, team }: { delegation: Delegation; team: Team }) {
-  const agent = team.agents.find((a) => a.id === delegation.agent_id)
-  const state = isWorking(delegation) ? 'Working' : delegation.status === 'succeeded' ? 'Done' : 'Failed'
-  const chat = { kind: 'chat' as const, id: delegation.agent_id, thread: delegation.thread_id }
+/** How a row says its work stands. */
+export type StepState = 'Waiting' | 'Working' | 'Done' | 'Failed' | 'Skipped' | 'Stopped'
+
+/** One piece of work in a card: who does it, what it is, how it stands, and the way to its chat. */
+export function StepRow({
+  team,
+  agentId,
+  name,
+  title,
+  state,
+  threadId,
+  children,
+}: {
+  team: Team
+  /** The teammate. A step without one, such as a condition, has a `name`. */
+  agentId?: string
+  name?: string
+  title: string
+  state: StepState
+  /** The chat of the work, once it has one. */
+  threadId?: string
+  /** What the owner can do with the step. */
+  children?: ReactNode
+}) {
+  const agent = team.agents.find((a) => a.id === agentId)
   return (
     <div className="pv-delegation-step" data-state={state}>
-      {agent ? <Avatar agent={agent} size={24} /> : <ChatCircleIcon size={20} />}
+      {agent ? <Avatar agent={agent} size={24} /> : agentId ? <ChatCircleIcon size={20} /> : <ArrowsSplitIcon size={20} />}
       <span className="pv-delegation-copy">
-        <strong>{agent?.name ?? delegation.agent_id}</strong>
-        <span className="pv-delegation-title">{delegation.title}</span>
+        <strong>{agent?.name ?? agentId ?? name}</strong>
+        <span className="pv-delegation-title">{title}</span>
       </span>
       <span className="pv-delegation-state">
         <WorkPlanIndicator state={state === 'Working' ? 'Running' : state === 'Done' ? 'Done' : 'Waiting'} />
         {state}
       </span>
-      <Button variant="quiet" className="pv-delegation-open" onClick={() => team.open(chat, true)}>
-        Open chat
-      </Button>
+      <span className="pv-delegation-actions">
+        {children}
+        {agentId && threadId && (
+          <Button
+            variant="quiet"
+            className="pv-delegation-open"
+            onClick={() => team.open({ kind: 'chat', id: agentId, thread: threadId }, true)}
+          >
+            Open chat
+          </Button>
+        )}
+      </span>
     </div>
   )
 }
@@ -58,14 +95,15 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
   // Only a result says how the teammate's turn ended.
   const outcome = message.step_outcome
   const failed = !!outcome && outcome !== 'succeeded'
-  const what = outcome ? (failed ? 'step failed' : 'result') : 'task'
+  // A message that no chat sent tells how a workflow run ended.
+  const what = !outcome ? 'task' : !failed ? 'result' : !from ? (outcome === 'cancelled' ? 'stopped' : 'failed') : 'step failed'
   const long = message.text.length > 700 || message.text.split('\n').length > 8
   return (
     <div className="pv-content-agent-message pv-teammate" data-failed={failed || undefined}>
-      {agent ? <Avatar agent={agent} size={28} /> : <ChatCircleIcon size={24} />}
+      {agent ? <Avatar agent={agent} size={28} /> : from ? <ChatCircleIcon size={24} /> : <ArrowsSplitIcon size={24} />}
       <div className="pv-content-agent-copy">
         <div className="pv-content-byline">
-          {agent?.name ?? 'A teammate'} <span>· {what}</span>
+          {agent?.name ?? (from ? 'A teammate' : 'Workflow')} <span>· {what}</span>
         </div>
         <div className={long && !whole ? 'pv-teammate-text folded' : 'pv-teammate-text'}>
           <ChatMarkdown text={message.text} />

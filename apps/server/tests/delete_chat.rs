@@ -78,3 +78,40 @@ async fn a_chat_is_deleted_with_what_belongs_to_it_but_never_the_main_chat() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "thread_not_found");
 }
+
+#[tokio::test]
+async fn an_agent_has_one_main_chat_however_often_it_is_asked_for() {
+    let fx = Fixture::new(0);
+    let uri = format!("/api/v1/spaces/{}/threads", fx.space_id);
+    let create = |agent: &'static str, title: &'static str| {
+        let body = serde_json::json!({"agent_id": agent, "title": title});
+        fx.http("POST", &uri, Some(body))
+    };
+
+    let (status, first) = create("polvo", "Main").await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, second) = create("polvo", "Main").await;
+    assert_eq!(first["id"], second["id"]);
+    assert_eq!(second["title"], "Main");
+
+    // Another agent has its own, and any other title is a new chat each time.
+    fx.add_agent("vero", "Vero");
+    let (_, veros) = create("vero", "Main").await;
+    assert_ne!(veros["id"], first["id"]);
+    let (_, one) = create("polvo", "Notes").await;
+    let (_, two) = create("polvo", "Notes").await;
+    assert_ne!(one["id"], two["id"]);
+
+    let titles = |agent: &str| {
+        let threads = fx.storage.list_threads(&fx.space_id).unwrap();
+        let mut titles: Vec<String> = threads
+            .into_iter()
+            .filter(|thread| thread.agent_id == agent.into())
+            .map(|thread| thread.title)
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(titles("polvo"), ["Chat", "Main", "Notes", "Notes"]);
+    assert_eq!(titles("vero"), ["Main"]);
+}

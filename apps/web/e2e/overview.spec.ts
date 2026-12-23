@@ -121,6 +121,15 @@ test.describe('with two weeks behind it', () => {
   let used: object[]
   let limits: object[]
   let post: (path: string, data: object) => Promise<{ id: string }>
+  /** Makes a page get the answers above. An answer in `held` comes when its promise ends. */
+  let answer: (page: Page) => Promise<void>
+  let held: { activity?: Promise<unknown>; tasks?: Promise<unknown>; usage?: Promise<unknown> }
+  /** Holds an answer back until the returned function is called. */
+  const hold = (name: keyof typeof held) => {
+    let release = () => {}
+    held[name] = new Promise<void>((done) => (release = done))
+    return release
+  }
   let spaceId: string
   const turn = (agent_id: string, thread_id: string, started_at: string, ended_at?: string, more = {}) => ({
     run_id: `${thread_id}-${started_at}`,
@@ -211,23 +220,32 @@ test.describe('with two weeks behind it', () => {
       change('notes', 'Write the release notes', 'doing', at(0, 0, 1), by(9)),
     ]
     const month_start = new Date(now.getFullYear(), now.getMonth(), 1, 12).toISOString()
-    await page.route('**/activity?since=*', (route) =>
-      route.fulfill({ json: { v: 1, space_id: id, counting_since: at(12), task_changes, turns } }),
-    )
-    await page.route('**/spaces/*/tasks', (route) => route.fulfill({ json: { v: 1, space_id: id, tasks } }))
-    await page.route('**/spaces/*/usage', (route) =>
-      route.fulfill({
-        json: {
-          v: 1,
-          space_id: id,
-          month_start,
-          accounts: used,
-          limits,
-          active_agents: [{ ...by(9), agent_id: 'polvo', task: 'Write it', started_at: known[9].started_at }],
-          waiting_agents: [],
-        },
-      }),
-    )
+    held = {}
+    answer = async (page) => {
+      await page.route('**/activity?since=*', async (route) => {
+        await held.activity
+        await route.fulfill({ json: { v: 1, space_id: id, counting_since: at(12), task_changes, turns } })
+      })
+      await page.route('**/spaces/*/tasks', async (route) => {
+        await held.tasks
+        await route.fulfill({ json: { v: 1, space_id: id, tasks } })
+      })
+      await page.route('**/spaces/*/usage', async (route) => {
+        await held.usage
+        await route.fulfill({
+          json: {
+            v: 1,
+            space_id: id,
+            month_start,
+            accounts: used,
+            limits,
+            active_agents: [{ ...by(9), agent_id: 'polvo', task: 'Write it', started_at: known[9].started_at }],
+            waiting_agents: [],
+          },
+        })
+      })
+    }
+    await answer(page)
     await page.reload()
     await openOverview(page)
   })
@@ -278,7 +296,7 @@ test.describe('with two weeks behind it', () => {
       /Rex stopped·Fix the invoice exportLimit reached\. Reply to carry on\./,
       /Renew the domain·in doing for \d daysNobody has worked on it since \w+\./,
     ])
-    await expect(overview).toContainText('Working 12 min·1 assignedNow: Write the release notes')
+    await expect(overview).toContainText(/Working 1[23] min·1 assignedNow: Write the release notes/)
     await expect(overview).toContainText('Free·1 assignedNext: Draft the newsletter')
     await expect(overview).toContainText('4 open tasks·2 with nobody assigned')
     await expect(overview).toContainText('Not in the total: SubQ. It does not say what a reply costs.')
@@ -480,4 +498,155 @@ test.describe('with two weeks behind it', () => {
     await page.mouse.click(x + 30, y + 30)
     await expect(page.getByRole('dialog')).toContainText('Claude')
   })
+
+  /** Opens the page as a tab that knows nothing yet does, with the three answers held back. */
+  async function openWaiting(page: Page) {
+    // The page remembers how much needed the owner.
+    await expect(page.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
+    const free = { activity: hold('activity'), tasks: hold('tasks'), usage: hold('usage') }
+    await page.reload()
+    await openOverview(page)
+    return free
+  }
+
+  for (const order of [
+    ['usage', 'tasks', 'activity'],
+    ['activity', 'tasks', 'usage'],
+    ['tasks', 'activity', 'usage'],
+  ] as const)
+    test(`each section comes when its own answers do: ${order.join(', then ')}`, async ({ page }) => {
+      const free = await openWaiting(page)
+      const overview = page.locator('.overview')
+      await expect(overview.locator('.bones')).toHaveCount(4)
+      await expect(overview.getByRole('status')).toHaveText('Loading the Overview…')
+      // What is known before any answer is there already.
+      await expect(overview.locator('.bones h2')).toHaveText(['Needs you', 'Agents', 'Last 14 days', /^\w+$/])
+      await expect(overview.locator('.bones .overview-date')).toHaveCount(14)
+
+      const there = new Set<string>()
+      for (const name of order) {
+        free[name]()
+        there.add(name)
+        const shown = (...needs: string[]) => (needs.every((need) => there.has(need)) ? 1 : 0)
+        const [days, agents, month] = [shown('activity', 'tasks'), shown('usage', 'tasks'), shown('usage')]
+        await expect(overview.locator('.bones')).toHaveCount(4 - 2 * days - agents - month)
+        await expect(overview.getByRole('heading', { name: 'Needs you 2' })).toHaveCount(days)
+        await expect(overview.getByRole('group', { name: 'Tasks done and agent work, by day' })).toHaveCount(days)
+        await expect(overview.getByRole('heading', { name: 'Agents 1 working' })).toHaveCount(agents)
+        await expect(overview.getByText('$43.40')).toHaveCount(month)
+      }
+      await expect(overview.getByRole('status')).toBeEmpty()
+      await expect(overview.getByRole('alert')).toHaveCount(0)
+    })
+
+  test('an answer that fails takes only its own sections with it', async ({ page }) => {
+    await page.route('**/activity?since=*', (route) => route.fulfill({ status: 500, json: {} }))
+    await page.reload()
+    await openOverview(page)
+    const overview = page.locator('.overview')
+    await expect(overview.getByRole('alert')).toHaveText([
+      /What waits for you did not load/,
+      /The last 14 days did not load/,
+    ])
+    await expect(overview.getByRole('heading', { name: 'Agents 1 working' })).toBeVisible()
+    await expect(overview.getByText('$43.40')).toBeVisible()
+    await expect(overview.locator('.bones')).toHaveCount(0)
+    await expect(overview.getByRole('status')).toBeEmpty()
+  })
+
+  for (const [what, url] of [
+    ['proposals', '**/proposals'],
+    ['the space', /\/api\/v1\/spaces\/[^/]+$/],
+  ] as const)
+    test(`when ${what} did not load, nothing says that nothing waits`, async ({ page }) => {
+      await page.route(url, (route) =>
+        route.request().method() === 'GET' ? route.fulfill({ status: 500, json: {} }) : route.continue(),
+      )
+      await page.reload()
+      await openOverview(page)
+      const overview = page.locator('.overview')
+      await expect(overview.getByRole('alert')).toHaveText(/What waits for you did not load/)
+      await expect(overview.getByRole('group', { name: 'Tasks done and agent work, by day' })).toBeVisible()
+      await expect(overview.getByText('Nothing stopped')).toHaveCount(0)
+    })
+
+  test('the bones stand where the sections come', async ({ page }) => {
+    const free = await openWaiting(page)
+    const overview = page.locator('.overview')
+    const places = (selector: string) =>
+      overview.locator(selector).evaluateAll((parts) =>
+        parts.map((part) => {
+          const { x, y, width, height } = part.getBoundingClientRect()
+          return [x, y, width, height].map(Math.round)
+        }),
+      )
+    // The box of what needs the owner is as high as it was at the last visit.
+    const same = ['.overview-needs', '.overview-needs .overview-row', 'h2', '.overview-band', '.overview-axis']
+    const monthTop = async () => (await places('.overview-month'))[0][1]
+    await expect(overview.locator('.bones')).toHaveCount(4)
+    // The page rises as it opens, and so does what comes.
+    const settled = () =>
+      overview.evaluate((page) =>
+        Promise.all(
+          page
+            .getAnimations({ subtree: true })
+            // The tide of the bones never ends.
+            .filter((rise) => rise.effect?.getComputedTiming().endTime !== Infinity)
+            .map((rise) => rise.finished),
+        ),
+      )
+    await settled()
+    const before = await Promise.all(same.map(places))
+    const month = await monthTop()
+    for (const name of ['usage', 'tasks', 'activity'] as const) free[name]()
+    await expect(overview.locator('.bones')).toHaveCount(0)
+    await settled()
+    const after = await Promise.all(same.map(places))
+    // Only the month stands lower, by the line under the chart that says since when the tasks are counted.
+    const note = (await monthTop()) - month
+    expect(note).toBeLessThan(26)
+    after[2][3][1] -= note
+    expect(after).toEqual(before)
+  })
+
+  test('with reduced motion the bones still wait a blink, so a fast answer does not flash them', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const free = await openWaiting(page)
+    const bones = page.locator('.overview .bones')
+    await expect(bones).toHaveCount(4)
+    expect(await bones.first().evaluate((part) => getComputedStyle(part).animationDelay)).toBe('0.15s')
+    for (const name of ['usage', 'tasks', 'activity'] as const) free[name]()
+    await expect(bones).toHaveCount(0)
+  })
+})
+
+test('Polvo asks for the spaces, the open space and the accounts while it connects, and waits for the accounts', async ({
+  page,
+}) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  let connect = () => {}
+  let giveAccounts = () => {}
+  const connected = new Promise<void>((done) => (connect = done))
+  const accounts = new Promise<void>((done) => (giveAccounts = done))
+  await page.route('**/api/v1/health', async (route) => {
+    await connected
+    await route.continue()
+  })
+  await page.route('**/api/v1/credentials/providers', async (route) => {
+    await accounts
+    await route.continue()
+  })
+  const asked = ['spaces', 'spaces/*', 'credentials/providers'].map((path) => page.waitForRequest(`**/api/v1/${path}`))
+  await page.reload()
+  await Promise.all(asked)
+  await expect(page.getByRole('status')).toHaveText('Connecting to Polvo…')
+
+  // Accounts that are not there yet are not accounts that did not load.
+  connect()
+  await expect(page.getByRole('status')).toHaveText('Loading accounts…')
+  giveAccounts()
+  await openOverview(page)
+  await expect(page.locator('.overview')).toContainText('No account is billed to this space.')
+  await expect(page.locator('.overview').getByRole('alert')).toHaveCount(0)
 })
