@@ -104,10 +104,13 @@ pub async fn create_thread_handler(
 ) -> ApiResult<ThreadInfo> {
     find_space(&state, &space_id)?;
     let title = req.title.as_deref().unwrap_or("New conversation");
-    let thread = state
-        .storage
-        .create_thread(&space_id, &req.agent_id, title)
-        .map_err(ApiError::internal)?;
+    // "Main" is the title of the main chat, and an agent has one.
+    let thread = if title.trim() == "Main" {
+        state.storage.main_thread(&space_id, &req.agent_id)
+    } else {
+        state.storage.create_thread(&space_id, &req.agent_id, title)
+    }
+    .map_err(ApiError::internal)?;
     Ok(Json(thread))
 }
 

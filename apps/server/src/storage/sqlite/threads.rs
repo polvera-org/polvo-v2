@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -264,34 +264,49 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-
         let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
-
-        let thread_id: ThreadId =
-            format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
-        let clean_title = if title.trim().is_empty() {
-            "New conversation".to_string()
-        } else {
-            title.trim().to_string()
-        };
-
-        tx.execute(
-            "INSERT INTO threads (id, space_id, agent_id, title, native_session_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5)",
-            params![thread_id, space_id, db_agent_id, clean_title, now],
-        )?;
+        let thread = insert_thread(&tx, space_id, agent_id, &db_agent_id, title, now)?;
         tx.commit()?;
+        Ok(thread)
+    }
 
-        Ok(ThreadInfo {
-            id: thread_id,
-            space_id: space_id.clone(),
-            agent_id: agent_id.clone(),
-            title: clean_title,
-            native_session_id: None,
-            created_at: now.clone(),
-            updated_at: now,
-            delegated: false,
-        })
+    /// The agent's main chat, the one titled "Main". It is made when the agent has none, so
+    /// asking twice, from two windows or two devices, gives the same chat.
+    pub fn main_thread(&self, space_id: &SpaceId, agent_id: &AgentId) -> Result<ThreadInfo> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
+        // The oldest, which is also the one the web app opens when a space has two.
+        let existing = tx
+            .query_row(
+                &format!(
+                    "SELECT id, title, native_session_id, created_at, updated_at,
+                            {STARTED_BY_A_TEAMMATE}
+                     FROM threads WHERE space_id = ?1 AND agent_id = ?2 AND title = 'Main'
+                     ORDER BY created_at ASC, id ASC LIMIT 1"
+                ),
+                params![space_id, db_agent_id],
+                |row| {
+                    Ok(ThreadInfo {
+                        id: row.get(0)?,
+                        space_id: space_id.clone(),
+                        agent_id: agent_id.clone(),
+                        title: row.get(1)?,
+                        native_session_id: row.get(2)?,
+                        created_at: row.get(3)?,
+                        updated_at: row.get(4)?,
+                        delegated: row.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        if let Some(thread) = existing {
+            return Ok(thread);
+        }
+        let thread = insert_thread(&tx, space_id, agent_id, &db_agent_id, "Main", now)?;
+        tx.commit()?;
+        Ok(thread)
     }
 
     /// Deletes a chat with its messages, runs and events. The main chat of an agent and a chat
@@ -360,4 +375,36 @@ impl Storage {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
+}
+
+fn insert_thread(
+    conn: &Connection,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+    db_agent_id: &AgentId,
+    title: &str,
+    now: String,
+) -> Result<ThreadInfo> {
+    let thread_id: ThreadId =
+        format!("thread_{}", &Uuid::new_v4().simple().to_string()[..12]).into();
+    let clean_title = if title.trim().is_empty() {
+        "New conversation".to_string()
+    } else {
+        title.trim().to_string()
+    };
+    conn.execute(
+        "INSERT INTO threads (id, space_id, agent_id, title, native_session_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5)",
+        params![thread_id, space_id, db_agent_id, clean_title, now],
+    )?;
+    Ok(ThreadInfo {
+        id: thread_id,
+        space_id: space_id.clone(),
+        agent_id: agent_id.clone(),
+        title: clean_title,
+        native_session_id: None,
+        created_at: now.clone(),
+        updated_at: now,
+        delegated: false,
+    })
 }
