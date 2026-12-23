@@ -3,6 +3,7 @@
 //!
 //! A delegation is a run with a parent (`runs.parent_thread_id`). Nothing else is stored.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -17,9 +18,9 @@ use crate::types::{
     AgentId, MAX_TITLE_LEN, MessageRole, RunId, RunOutcome, SpaceId, Started, ThreadId,
 };
 
-/// How many teammates' turns a space runs at once. One more is refused, not queued: each result
-/// wakes the agent that asked, and it can delegate again then.
-pub const MAX_ACTIVE_DELEGATIONS: usize = 3;
+/// How many teammates' turns a space runs at once, whichever chats gave them. One more is refused,
+/// not queued: the agent that asked delegates it later.
+pub const MAX_ACTIVE_DELEGATIONS: usize = 5;
 
 /// The longest result a parent gets, as the handoff of a chat allows.
 const MAX_RESULT_CHARS: usize = 12_000;
@@ -68,9 +69,8 @@ fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     static STARTING: Mutex<()> = Mutex::new(());
     let _one_at_a_time = STARTING.lock().unwrap_or_else(|e| e.into_inner());
     if storage.count_active_delegations(&space.id)? >= MAX_ACTIVE_DELEGATIONS {
-        bail!(
-            "{MAX_ACTIVE_DELEGATIONS} teammates are working. Delegate this when a result arrives."
-        );
+        // True for a chat with no teammate of its own too: no result will come to wake it.
+        bail!("{MAX_ACTIVE_DELEGATIONS} teammates are working in this space. Delegate this later.");
     }
     let turn = TeammateTurn {
         agent: task.agent,
@@ -205,18 +205,29 @@ fn result_text(error: Option<&str>, reply: &str, max: usize) -> String {
 /// chat stays owed: the end of that chat's turn calls this again. So does a start of the server.
 pub fn deliver_results(turns: &Turns, space_id: &SpaceId) {
     let owed = turns.storage.list_owed_results(space_id);
-    for owed in owed.unwrap_or_else(|err| {
+    let owed = owed.unwrap_or_else(|err| {
         error!(error = %err, %space_id, "failed to list the results owed to chats");
         Vec::new()
-    }) {
-        if let Err(err) = deliver(turns, space_id, &owed) {
-            error!(error = %err, run_id = %owed.run_id, "failed to deliver a teammate's result");
+    });
+    // A chat gets its results in the order the teammates ended, oldest first. Once it is busy,
+    // its later results wait, even if its turn ends before this loop reaches them.
+    let mut busy = HashSet::new();
+    for owed in &owed {
+        if busy.contains(&owed.parent_thread_id) {
+            continue;
+        }
+        match deliver(turns, space_id, owed) {
+            Ok(true) => _ = busy.insert(&owed.parent_thread_id),
+            Ok(false) => {}
+            Err(err) => {
+                error!(error = %err, run_id = %owed.run_id, "failed to deliver a teammate's result")
+            }
         }
     }
 }
 
-/// One result starts one turn, so the results of a chat arrive in the order the turns ended.
-fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<()> {
+/// One result starts one turn. Returns whether the chat is busy now, with this turn or another.
+fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool> {
     let storage = &turns.storage;
     let (outcome, text) = result_of(storage, space_id, &owed.run_id)?;
     // The chat shows what the teammate said; the agent gets it inside a prompt that says what to do.
@@ -236,11 +247,14 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<()> {
             storage.mark_result_delivered(&owed.run_id)?;
             let prompt = result_prompt(owed, outcome, &text);
             turns.start(space_id, parent, prompt, queued);
-            Ok(())
+            Ok(true)
         }
-        Err(StorageError::RunActive { .. }) => Ok(()),
+        Err(StorageError::RunActive { .. }) => Ok(true),
         // The chat that asked was deleted.
-        Err(StorageError::ThreadNotFound) => storage.mark_result_delivered(&owed.run_id),
+        Err(StorageError::ThreadNotFound) => {
+            storage.mark_result_delivered(&owed.run_id)?;
+            Ok(false)
+        }
         Err(err) => bail!("failed to queue the parent's turn: {err:?}"),
     }
 }

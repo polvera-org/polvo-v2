@@ -370,6 +370,37 @@ async fn a_restart_before_the_result_was_delivered_delivers_it_once() {
 }
 
 #[tokio::test]
+async fn a_start_of_the_server_delivers_the_results_that_are_owed() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    // The parent's turn was still running when the server stopped.
+    let turn = fx.queue_turn(&fx.thread_id, "A long turn");
+    let given = fx.delegate(&turn, "ada", "Finish me");
+    fx.ended(&given).await;
+    assert_eq!(fx.owed(), 1);
+
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_polvo"))
+        .args(["serve", "--no-open", "--runtime", "scripted"])
+        .args(["--port", &port.to_string(), "--data-dir"])
+        .arg(&fx.services.data_dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_until(4 * SOON, || fx.replies().len() == 1).await;
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert_eq!(fx.owed(), 0);
+    let results = fx.results();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].from_thread_id.as_ref(), Some(&given.thread_id));
+    assert!(fx.replies()[0].contains("Task: Finish me"));
+}
+
+#[tokio::test]
 async fn a_teammate_that_a_restart_cut_off_is_delivered_as_interrupted() {
     let fx = Fixture::new(60_000);
     fx.add_agent("ada", "Ada");
@@ -520,12 +551,23 @@ async fn one_teammate_more_than_the_limit_is_refused_until_one_ends() {
             json!({ "agent": "ada", "task": "One more" }),
         )
     };
+    let refusal = "5 teammates are working in this space. Delegate this later.";
     let refused = one_more();
     assert!(refused.is_error);
-    assert_eq!(
-        refused.output["message"],
-        "3 teammates are working. Delegate this when a result arrives."
-    );
+    assert_eq!(refused.output["message"], refusal);
+
+    // The limit is the space's: another chat, with no teammate of its own, is told the same.
+    let side = fx
+        .storage
+        .create_thread(&fx.space_id, &"polvo".into(), "Side")
+        .unwrap()
+        .id;
+    let side_turn = fx.queue_turn(&side, "Go");
+    let input = json!({ "agent": "ada", "task": "From the side" });
+    let refused = fx.call_tool("polvo", (&side, &side_turn), input);
+    assert!(refused.is_error);
+    assert_eq!(refused.output["message"], refusal);
+    let chats = chats + 1;
     assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), chats);
 
     wait_until(SOON, || fx.state_of(&working[0]) == RunState::Running).await;
