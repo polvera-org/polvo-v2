@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 
+use crate::config::subq_api_key;
 use crate::http::helpers::blocking;
 use crate::http::{ApiResult, AppState};
 use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
@@ -46,24 +47,15 @@ fn probe_runtime_prerequisites(
     runtime_mode: &str,
     has_db_provider: bool,
 ) -> (Prerequisite, Prerequisite, Prerequisite, Prerequisite) {
-    let has_env_key = [
-        "SUBQ_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "OPENROUTER_API_KEY",
-    ]
-    .iter()
-    .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
-
     let provider_key = if has_db_provider {
         Prerequisite {
             status: PrereqStatus::Ok,
             hint: "A provider account is configured in Settings -> Credentials".to_string(),
         }
-    } else if has_env_key {
+    } else if subq_api_key().is_some() {
         Prerequisite {
             status: PrereqStatus::Ok,
-            hint: "A provider API key is configured in the environment".to_string(),
+            hint: "SUBQ_API_KEY is set".to_string(),
         }
     } else if runtime_mode == "scripted" {
         Prerequisite {

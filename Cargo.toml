@@ -25,6 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
+dotenvy = "0.15"
 futures-util = "0.3"
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }

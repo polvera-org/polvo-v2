@@ -13,7 +13,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 
 - macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
 - For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template
-- A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
+- A model account in Settings → Credentials, or [`SUBQ_API_KEY`](#settings)
 
 The server starts in live mode by default. Sign-in, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
 
@@ -34,6 +34,18 @@ polvo
 ```
 
 That starts the server on [http://127.0.0.1:4141](http://127.0.0.1:4141) and opens it in your browser. The first time, it opens a link that carries a one-time pairing code, so you only choose a password. Later, sign in with the password.
+
+## Settings
+
+`polvo --help` lists every setting of the server. Most have an environment variable too. To keep one, put a line in a file named `.env` in the data directory, and restart Polvo:
+
+```sh
+# Linux: ~/.local/share/polvo/.env
+# macOS: ~/Library/Application Support/org.polvera.Polvo/.env
+POLVO_CLAUDE_COMMAND_LIMIT_MINUTES=60
+```
+
+A flag wins over the environment, and the environment wins over the file. Polvo reads no other `.env` file, because agents can write in your projects. The file can hold a key, so let only your user read it: `chmod 600`.
 
 ## Password
 

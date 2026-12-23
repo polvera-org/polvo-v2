@@ -15,6 +15,7 @@ use sandcrab_agent::ports::store::FileSessionStore;
 use sandcrab_agent::{AgentBuilder, SessionOptions};
 use tokio::sync::{mpsc, watch};
 
+use crate::config::{DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES, subq_api_key};
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::limits::{LimitReads, read_limits_after_turn};
 use crate::runtime::providers::build_provider_client;
@@ -30,8 +31,6 @@ use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 pub(crate) use cancel::{Cancels, cancelled};
 pub use environment::{TurnEnvironment, check_project_folder, is_reserved_variable};
 
-pub const DEFAULT_MODEL: &str = "subq-savant-latest";
-
 #[derive(Clone)]
 pub struct CrabRuntimeServices {
     pub storage: Storage,
@@ -41,6 +40,7 @@ pub struct CrabRuntimeServices {
     pub data_dir: PathBuf,
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
     pub limit_reads: LimitReads,
+    pub claude_command_limit_minutes: u32,
 }
 
 impl CrabRuntimeServices {
@@ -57,6 +57,7 @@ impl CrabRuntimeServices {
             data_dir,
             tools_bridge: None,
             limit_reads: LimitReads::default(),
+            claude_command_limit_minutes: DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES,
         })
     }
 }
@@ -70,36 +71,12 @@ pub struct CrabRuntimeConfig {
 }
 
 impl CrabRuntimeConfig {
-    /// Build a live runtime configuration requiring `SUBQ_API_KEY` in the process environment.
-    pub fn from_env(data_dir: PathBuf) -> Result<Self> {
-        let api_key = std::env::var(SUBQ_KEY_ENV)
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .with_context(|| {
-                format!(
-                    "{SUBQ_KEY_ENV} is required for --runtime live (no credential file fallback)"
-                )
-            })?;
-        Ok(Self::build(data_dir, api_key))
-    }
-
-    /// Build a live runtime configuration allowing provider credentials from either env or encrypted DB.
-    pub fn from_env_or_store(data_dir: PathBuf) -> Result<Self> {
-        let api_key = std::env::var(SUBQ_KEY_ENV).unwrap_or_default();
-        Ok(Self::build(data_dir, api_key))
-    }
-
-    fn build(data_dir: PathBuf, api_key: String) -> Self {
-        let model = std::env::var("POLVO_MODEL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_MODEL.to_string());
-
+    pub fn new(data_dir: PathBuf, model: String) -> Self {
         Self {
             data_dir,
             model,
             sandcrab: SandcrabInstall::detect(),
-            api_key,
+            api_key: subq_api_key().unwrap_or_default(),
         }
     }
 }

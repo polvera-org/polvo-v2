@@ -12,10 +12,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
 use super::{SandboxEnvironment, SandcrabInstall};
-
-/// Tests set this to a program that stands in for the sandbox. It gets a `<guest>=<host>` for
-/// each folder, then `--` and what to run.
-const STAND_IN: &str = "POLVO_SANDBOX_COMMAND";
+use crate::config::sandbox_command;
 
 /// Dropping it stops the sandbox and all that runs in it.
 pub(crate) struct JobSandbox {
@@ -44,7 +41,7 @@ pub(crate) struct End {
 
 impl JobSandbox {
     pub(crate) async fn start(data_dir: &Path, env: SandboxEnvironment) -> Result<Self> {
-        if let Some(program) = std::env::var_os(STAND_IN) {
+        if let Some(program) = sandbox_command() {
             let host = Host::StandIn(program.into());
             return Ok(Self { env, host });
         }

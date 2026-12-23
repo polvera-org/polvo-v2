@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use polvo::config::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, TurnRequest};
 use polvo::types::{RunError, RunOutcome};
 use sha2::{Digest, Sha256};
@@ -36,7 +37,7 @@ fn setup_runtime(tmp: &TempDir) -> (CrabRuntime, PathBuf, PathBuf) {
     std::fs::create_dir_all(&project_dir).expect("create project_dir");
     std::fs::create_dir_all(&readonly_dir).expect("create readonly_dir");
 
-    let cfg = CrabRuntimeConfig::from_env(data_dir).expect("CrabRuntimeConfig::from_env");
+    let cfg = CrabRuntimeConfig::new(data_dir, DEFAULT_MODEL.to_string());
     let rt = CrabRuntime::new(cfg).expect("CrabRuntime::new");
     (rt, project_dir, readonly_dir)
 }

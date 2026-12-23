@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand, ValueEnum};
-use directories::ProjectDirs;
-use polvo::auth::{AuthService, parse_public_url, reset_password, reset_sign_in_wait};
+use clap::{Parser, Subcommand};
+use polvo::auth::{AuthService, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
+use polvo::config::{Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file};
 use polvo::http::{AppState, build_router};
 use polvo::proposals::save_leftover_copies;
 use polvo::runtime::crab::CrabRuntimeServices;
@@ -27,6 +27,7 @@ use url::Url;
     name = "polvo",
     version,
     about = "Start the Polvo local server",
+    after_help = MORE_VARIABLES,
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -34,13 +35,14 @@ struct Cli {
     command: Option<Commands>,
 
     #[command(flatten)]
-    serve: ServeArgs,
+    serve: Config,
 }
 
 #[derive(Debug, Subcommand)]
 enum Commands {
     /// Run the loopback HTTP + SSE server
-    Serve(ServeArgs),
+    #[command(after_help = MORE_VARIABLES)]
+    Serve(Box<Config>),
     /// Delete the owner password. The next start signs every browser out and prints a pairing code
     ResetPassword {
         /// Data directory (defaults to platform ProjectDirs for Polvo)
@@ -55,82 +57,35 @@ enum Commands {
     },
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq, Default)]
-enum RuntimeKind {
-    Scripted,
-    #[default]
-    Live,
-}
-
-#[derive(Debug, Parser)]
-struct ServeArgs {
-    /// TCP port to bind on 127.0.0.1
-    #[arg(long, default_value_t = 4141)]
-    port: u16,
-
-    /// Data directory (defaults to platform ProjectDirs for Polvo)
-    #[arg(long)]
-    data_dir: Option<PathBuf>,
-
-    /// The address people open Polvo at, through a reverse proxy, such as https://polvo.example.com
-    #[arg(long, env = "POLVO_PUBLIC_URL", value_parser = parse_public_url)]
-    public_url: Option<Url>,
-
-    /// Enable dev mode (allows Origin http://localhost:3000)
-    #[arg(long, default_value_t = false)]
-    dev: bool,
-
-    /// Runtime implementation to use
-    #[arg(long, value_enum, default_value_t = RuntimeKind::Live)]
-    runtime: RuntimeKind,
-
-    /// Do not open a browser after the server starts
-    #[arg(long, default_value_t = false)]
-    no_open: bool,
-
-    /// Open a browser after the server starts
-    #[arg(long, default_value_t = false)]
-    open: bool,
-
-    /// Delay in milliseconds between scripted runtime steps
-    #[arg(long, env = "POLVO_SCRIPTED_DELAY_MS", default_value_t = 40)]
-    scripted_delay_ms: u64,
-
-    /// Register or reuse a dev space (repeatable; paired by index with --project and --readonly)
-    #[arg(long = "dev-space")]
-    dev_spaces: Vec<String>,
-
-    /// Writable project directory for the corresponding --dev-space (repeatable)
-    #[arg(long = "project")]
-    projects: Vec<PathBuf>,
-
-    /// Read-only directory for the corresponding --dev-space (repeatable)
-    #[arg(long = "readonly")]
-    readonlys: Vec<PathBuf>,
-}
-
-fn default_data_dir() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("org", "polvera", "Polvo")
-        .context("could not determine platform data directory")?;
-    Ok(dirs.data_dir().to_path_buf())
-}
-
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    let mut cli = Cli::parse();
+    if let None | Some(Commands::Serve(_)) = cli.command {
+        let config = match &cli.command {
+            Some(Commands::Serve(config)) => config.as_ref(),
+            _ => &cli.serve,
+        };
+        load_env_file(&data_dir_or_default(config.data_dir.clone())?)?;
+        // Again, now with the variables of the file.
+        cli = Cli::parse();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+    run(cli)
+}
 
-    let cli = Cli::parse();
+fn data_dir_or_default(data_dir: Option<PathBuf>) -> Result<PathBuf> {
+    data_dir.map_or_else(default_data_dir, Ok)
+}
+
+#[tokio::main]
+async fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Some(Commands::Serve(args)) => serve(args, false).await,
+        Some(Commands::Serve(config)) => serve(*config, false).await,
         Some(Commands::ResetPassword { data_dir }) => {
-            let data_dir = match data_dir {
-                Some(dir) => dir,
-                None => default_data_dir()?,
-            };
+            let data_dir = data_dir_or_default(data_dir)?;
             if reset_password(&data_dir)? {
                 println!("Deleted the Polvo password in {}.", data_dir.display());
             } else {
@@ -142,10 +97,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Some(Commands::ResetSignInWait { data_dir }) => {
-            let data_dir = match data_dir {
-                Some(dir) => dir,
-                None => default_data_dir()?,
-            };
+            let data_dir = data_dir_or_default(data_dir)?;
             reset_sign_in_wait(&data_dir)?;
             println!("Ended the wait after wrong passwords. Sign in now.");
             Ok(())
@@ -154,24 +106,24 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
-    if args.projects.len() > args.dev_spaces.len() || args.readonlys.len() > args.dev_spaces.len() {
+async fn serve(config: Config, launched_bare: bool) -> Result<()> {
+    if config.projects.len() > config.dev_spaces.len()
+        || config.readonlys.len() > config.dev_spaces.len()
+    {
         bail!("--project and --readonly flags must be paired with --dev-space flags");
     }
 
-    let data_dir = match args.data_dir.clone() {
-        Some(dir) => dir,
-        None => default_data_dir()?,
-    };
+    let data_dir = data_dir_or_default(config.data_dir.clone())?;
 
-    let auth = AuthService::initialize(&data_dir, args.port, args.dev)?
-        .with_public_url(args.public_url.clone());
+    let auth = AuthService::initialize(&data_dir, config.port, config.dev)?
+        .with_public_url(config.public_url.clone());
     let pairing_code = auth.pairing_code().map(str::to_string);
     let mut services = CrabRuntimeServices::open(data_dir.clone())?;
+    services.claude_command_limit_minutes = config.claude_command_limit_minutes;
     let storage = services.storage.clone();
 
     // Before anything touches the turns of the last process: if it still runs, this fails here.
-    let addr = SocketAddr::from(([127, 0, 0, 1], args.port));
+    let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
@@ -194,8 +146,8 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         );
     }
 
-    for (idx, name) in args.dev_spaces.iter().enumerate() {
-        let project_dir = match args.projects.get(idx) {
+    for (idx, name) in config.dev_spaces.iter().enumerate() {
+        let project_dir = match config.projects.get(idx) {
             Some(p) => p.clone(),
             None => {
                 let p = data_dir.join("dev-spaces").join(name).join("project");
@@ -203,7 +155,7 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
                 p
             }
         };
-        let readonly_dir = match args.readonlys.get(idx) {
+        let readonly_dir = match config.readonlys.get(idx) {
             Some(r) => r.clone(),
             None => {
                 let r = data_dir.join("dev-spaces").join(name).join("readonly");
@@ -223,13 +175,13 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         .await
         .ok();
 
-    let (runtime, runtime_mode): (Arc<dyn Runtime>, &str) = match args.runtime {
+    let (runtime, runtime_mode): (Arc<dyn Runtime>, &str) = match config.runtime {
         RuntimeKind::Scripted => (
-            Arc::new(ScriptedRuntime::new(args.scripted_delay_ms)),
+            Arc::new(ScriptedRuntime::new(config.scripted_delay_ms)),
             "scripted",
         ),
         RuntimeKind::Live => {
-            let cfg = CrabRuntimeConfig::from_env_or_store(data_dir.clone())?;
+            let cfg = CrabRuntimeConfig::new(data_dir.clone(), config.model.clone());
             let live = CrabRuntime::new(cfg)?.with_services(services.clone());
             // An agent whose sandbox outlived the last process could still write its files.
             match live.remove_leftover_sandboxes().await {
@@ -269,14 +221,17 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     let app = build_router(state);
     let url = format!("http://{addr}");
     println!("Polvo server listening on {url}");
-    if let Some(public) = &args.public_url {
+    if let Some(public) = &config.public_url {
         println!("Public address: {public}");
     }
     println!("Data directory: {}", data_dir.display());
     // The code rides in the fragment, which the browser never sends to the server.
     let open_url = match &pairing_code {
         Some(code) => {
-            let base = args.public_url.as_ref().map_or(url.clone(), Url::to_string);
+            let base = config
+                .public_url
+                .as_ref()
+                .map_or(url.clone(), Url::to_string);
             let link = format!("{}/#code={code}", base.trim_end_matches('/'));
             println!("Open this link to set your password: {link}");
             println!("Pairing code: {code}");
@@ -285,7 +240,7 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         None => url.clone(),
     };
 
-    if should_open_browser(&args, launched_bare) {
+    if should_open_browser(&config, launched_bare) {
         open_browser(&open_url);
     }
 
@@ -300,11 +255,11 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     Ok(())
 }
 
-fn should_open_browser(args: &ServeArgs, launched_bare: bool) -> bool {
-    if args.no_open {
+fn should_open_browser(config: &Config, launched_bare: bool) -> bool {
+    if config.no_open {
         return false;
     }
-    if args.open {
+    if config.open {
         return true;
     }
     launched_bare && io::stdout().is_terminal()

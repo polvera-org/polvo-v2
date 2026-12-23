@@ -26,6 +26,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true
 directories.workspace = true
+dotenvy.workspace = true
 futures-util.workspace = true
 async-trait.workspace = true
 chrono.workspace = true

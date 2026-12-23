@@ -11,6 +11,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
+use crate::config;
 
 const MEMORY_MB: u64 = 4096;
 // Sandcrab's default is 2, which slows test suites to a crawl; the host has room for more.
@@ -66,12 +67,10 @@ impl SandcrabInstall {
     /// Finds it in `$SANDCRAB_CRABD` and `$SANDCRAB_HOME`, or in `~/.sandcrab`.
     pub fn detect() -> Self {
         let user = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".sandcrab"));
-        let home = std::env::var_os("SANDCRAB_HOME")
-            .map(PathBuf::from)
-            .or_else(|| user.clone());
+        let home = config::sandcrab_home().or_else(|| user.clone());
         let folder = |name| Some(home.as_ref()?.join(name)).filter(|dir| dir.is_dir());
         let crabd_path = [
-            std::env::var_os("SANDCRAB_CRABD").map(PathBuf::from),
+            config::sandcrab_crabd(),
             user.map(|user| user.join("dist/current/crabd")),
         ]
         .into_iter()

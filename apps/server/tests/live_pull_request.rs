@@ -5,7 +5,7 @@ mod support;
 
 use std::env::var;
 
-use polvo::runtime::crab::DEFAULT_MODEL;
+use polvo::config::DEFAULT_MODEL;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest,
 };
