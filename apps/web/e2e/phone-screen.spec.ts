@@ -35,7 +35,7 @@ test('the message box is one row until it is tapped, and stays open while it hol
   await expect.poll(height).toBeLessThan(60)
 })
 
-test('a tap on the model picker keeps the message box open, and a tap on a model picks it', async ({ page }) => {
+test('the model picker opens and closes in an open message box, and opens again after a pick', async ({ page }) => {
   const added = await page.request.post(`${polvo.url}/api/v1/credentials/providers`, {
     headers: { Origin: polvo.url },
     data: { provider: 'openrouter', alias: 'router', secret: 'made-up' },
@@ -44,13 +44,21 @@ test('a tap on the model picker keeps the message box open, and a tap on a model
   await page.reload()
   await page.getByRole('textbox', { name: 'Message Polvo' }).tap()
   const composer = page.locator('.pv-content-compose')
-  await composer.locator('.search-trigger').tap()
+  const picker = composer.locator('.search-trigger')
+  await picker.tap()
   const model = page.getByRole('option', { name: /openrouter\/auto/ })
   await expect(model).toBeVisible()
   expect((await composer.boundingBox())!.height).toBeGreaterThan(90)
   const saved = page.waitForRequest((request) => request.method() === 'PATCH')
   await model.tap()
   expect((await saved).postDataJSON()).toMatchObject({ model: 'openrouter/auto', use_default_model: false })
+  await expect(model).toBeHidden()
+
+  await picker.tap()
+  await expect(model).toBeVisible()
+  await picker.tap()
+  await expect(model).toBeHidden()
+  expect((await composer.boundingBox())!.height).toBeGreaterThan(90)
 })
 
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
