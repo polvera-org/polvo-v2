@@ -20,9 +20,11 @@ fn guest_argv_uses_pinned_payload_paths() {
 fn vendor_models_fall_back_when_the_agent_still_has_a_crab_model() {
     assert_eq!(
         vendor_model("claude", "subq-savant-latest"),
-        "claude-sonnet-5-5"
+        "claude-sonnet-5-6"
     );
-    assert_eq!(vendor_model("claude", "claude-opus-5-5"), "claude-opus-5-5");
+    for model in ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5"] {
+        assert_eq!(vendor_model("claude", model), model);
+    }
     assert_eq!(vendor_model("antigravity", "GPT-5.4"), "gemini-4-neon");
     assert_eq!(
         vendor_model("antigravity", "gemini-4-carbon"),
@@ -186,10 +188,7 @@ async fn a_failed_turn_says_why_and_keeps_its_text_and_usage() {
     assert_eq!(events, ["sess_old", USAGE[0], USAGE[1]]);
 
     let (outcome, events) = run(FAKE, "fail", session, &mut never).await;
-    assert_eq!(
-        outcome.unwrap_err(),
-        r#"You hit your limit {"errorKind":"rate_limit"}"#
-    );
+    assert_eq!(outcome.unwrap_err(), r#"You hit your limit "rate_limit""#);
     assert_eq!(events, REPLIES);
 
     let (outcome, events) = run(FAKE, "crash", session, &mut never).await;

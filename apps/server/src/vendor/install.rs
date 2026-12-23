@@ -5,8 +5,8 @@ use sandcrab_sdk::MountMode;
 use tokio::sync::Mutex;
 
 use super::paths::{
-    AGY_VERSION, CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir,
-    payload_ready, payload_root, tools_root,
+    CLAUDE_ACP_VERSION, CLAUDE_CLI_VERSION, GH_VERSION, GUEST_TOOLS, gh_dir, payload_ready,
+    payload_root, ready_text, tools_root,
 };
 use crate::sandbox::{SandboxEnvironment, run_job};
 
@@ -20,7 +20,7 @@ case "$ARCH" in
   *) echo "unsupported guest arch $ARCH" >&2; exit 1 ;;
 esac
 # A failed install leaves its work behind; start again from nothing.
-rm -rf /opt/polvo/tmp /opt/polvo/home
+rm -rf /opt/polvo/READY /opt/polvo/tmp /opt/polvo/home
 mkdir -p /opt/polvo/bin /opt/polvo/tmp /opt/polvo/home
 cd /opt/polvo/tmp
 export HOME=/opt/polvo/home
@@ -52,7 +52,8 @@ cp "$AGY_REAL" /opt/polvo/bin/agy
 chmod 755 /opt/polvo/bin/agy
 /opt/polvo/bin/claude --version >/opt/polvo/claude.version
 /opt/polvo/bin/agy --version >/opt/polvo/agy.version || true
-printf 'claude=%s\nacp=%s\nagy=%s\n' "${CLAUDE_CLI_VERSION}" "${CLAUDE_ACP_VERSION}" "${AGY_VERSION}" > /opt/polvo/READY
+cat > /opt/polvo/READY <<'END'
+${READY}END
 rm -rf /opt/polvo/tmp /opt/polvo/home
 "#;
 
@@ -101,7 +102,7 @@ pub async fn ensure_guest_payloads(data_dir: &Path) -> Result<()> {
     let script = INSTALL_SCRIPT
         .replace("${CLAUDE_ACP_VERSION}", CLAUDE_ACP_VERSION)
         .replace("${CLAUDE_CLI_VERSION}", CLAUDE_CLI_VERSION)
-        .replace("${AGY_VERSION}", AGY_VERSION);
+        .replace("${READY}", &ready_text());
     run_install(data_dir, &root, "/opt/polvo", &script, |_| {}).await?;
     if !payload_ready(data_dir) {
         bail!(

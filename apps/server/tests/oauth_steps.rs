@@ -214,14 +214,10 @@ async fn a_sign_in_that_hits_its_time_limit_stops_its_login() {
     let adapter = "claude-agent-acp/node_modules/@agentclientprotocol/claude-agent-acp/dist";
     std::fs::create_dir_all(payload.join(adapter)).unwrap();
     std::fs::create_dir_all(payload.join("bin")).unwrap();
-    for file in [
-        "READY",
-        "bin/claude",
-        "bin/agy",
-        &format!("{adapter}/index.js"),
-    ] {
+    for file in ["bin/claude", "bin/agy", &format!("{adapter}/index.js")] {
         std::fs::write(payload.join(file), "").unwrap();
     }
+    std::fs::write(payload.join("READY"), polvo::vendor::ready_text()).unwrap();
     let start = json!({ "provider": "antigravity", "alias": "Antigravity" });
     let uri = "/api/v1/credentials/oauth/start";
     let (_, body) = server.http("POST", uri, Some(start)).await;

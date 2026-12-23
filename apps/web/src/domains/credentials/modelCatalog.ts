@@ -2,13 +2,13 @@ import type { Account, Provider, Selection } from './Models'
 
 export type ModelOption = { id: string; label: string }
 
-export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5'
+export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-6'
 export const ANTIGRAVITY_DEFAULT_MODEL = 'gemini-4-neon'
 export const ACCOUNTS_CHANGED = 'polvo:accounts-changed'
 
 const CLAUDE_MODELS: ModelOption[] = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
   { id: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
 ]

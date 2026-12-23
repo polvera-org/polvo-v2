@@ -24,7 +24,8 @@ case "$*" in
     fi
     dist="$root/claude-agent-acp/node_modules/@agentclientprotocol/claude-agent-acp/dist"
     mkdir -p "$root/bin" "$dist"
-    touch "$root/READY" "$root/bin/claude" "$root/bin/agy" "$dist/index.js"
+    echo "$*" | grep -E '^(claude|acp|agy)=' > "$root/READY"
+    touch "$root/bin/claude" "$root/bin/agy" "$dist/index.js"
     ;;
   *"auth login"* | *"acp --login"*)
     touch "$data/running/login-$$"

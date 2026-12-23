@@ -18,7 +18,7 @@ pub fn vendor_model(harness: &str, model: &str) -> String {
     let trimmed = model.trim();
     match harness {
         "claude" if is_claude_model(trimmed) => trimmed.to_string(),
-        "claude" => "claude-sonnet-5-5".to_string(),
+        "claude" => "claude-sonnet-5-6".to_string(),
         "antigravity" if is_antigravity_model(trimmed) => trimmed.to_string(),
         "antigravity" => "gemini-4-neon".to_string(),
         _ => trimmed.to_string(),
@@ -28,7 +28,10 @@ pub fn vendor_model(harness: &str, model: &str) -> String {
 fn is_claude_model(model: &str) -> bool {
     matches!(
         model,
-        "claude-sonnet-5-5"
+        "claude-sonnet-5-6"
+            | "claude-opus-5-6"
+            // No longer offered, but agents that have them keep them.
+            | "claude-sonnet-5-5"
             | "claude-opus-5-5"
             | "claude-fable-5-2"
             | "claude-haiku-5-5"
