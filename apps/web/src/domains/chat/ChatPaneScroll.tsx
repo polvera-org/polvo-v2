@@ -4,6 +4,7 @@ import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
+import { OlderMessages } from './OlderMessages'
 import type { Team } from './Delegations'
 import { useDelegations } from './useDelegations'
 import { Button } from '../../ui/Button'
@@ -17,6 +18,7 @@ export function ChatPaneScroll({
   activeRunId,
   team,
   scroll,
+  showOlder,
   suggest,
 }: {
   agent: Agent
@@ -27,6 +29,7 @@ export function ChatPaneScroll({
   activeRunId: string | null | undefined
   team: Team
   scroll: RefObject<HTMLDivElement | null>
+  showOlder: () => void
   suggest: (prompt: string) => void
 }) {
   // The projects the agent sees in a run, as the context line names them.
@@ -47,6 +50,7 @@ export function ChatPaneScroll({
         </div>
       ) : (
         <>
+          <OlderMessages older={state.older} load={showOlder} scroll={scroll} />
           {!empty && (
             <ChatTranscript
               agent={agent}

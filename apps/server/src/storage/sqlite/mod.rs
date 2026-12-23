@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use delegations::{OwedResult, RunEnd};
+pub use threads::Messages;
 
 use anyhow::{Context, Result};
 use chrono::Utc;

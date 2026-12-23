@@ -193,6 +193,8 @@ export interface ThreadSnapshot {
   cursor: number
   thread: ThreadInfo
   messages: MessageRecord[]
+  /** The thread has messages before these. */
+  has_older?: boolean
   runs: RunRecord[]
   tools: ToolRecord[]
   file_syncs?: FileSyncRecord[]
@@ -419,7 +421,6 @@ export interface SpaceDetailResponse {
   agents: AgentDetail[]
   threads: ThreadInfo[]
   projects: ProjectBindingInfo[]
-  wiki_index: WikiIndexSummary
   repairs: string[]
   diagnostics: DiagnosticItem[]
   missing_bindings: string[]

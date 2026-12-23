@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { ArrowDownIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../api'
@@ -34,7 +35,7 @@ export function ChatPane({
   thread: ThreadInfo
   team: Team
 }) {
-  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
+  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError, loadOlder } =
     useThread(space.id, thread.id)
   const { files, add, remove } = useAttachments(thread.id)
   const queue = useMessageQueue(thread.id)
@@ -47,7 +48,7 @@ export function ChatPane({
   const [far, setFar] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const previousCount = useRef(0)
+  const newest = useRef('')
 
   const { dropping, onDrag } = useFileDrop((files) => {
     add(files)
@@ -64,9 +65,11 @@ export function ChatPane({
   const isBusy = Boolean(activeRunId) || isSending
 
   useEffect(() => {
-    const sig = state.messages.length + (state.messages.at(-1)?.text.length ?? 0)
-    if (sig !== previousCount.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
-    previousCount.current = sig
+    // Only what is new at the end brings the reader down, not older messages above.
+    const last = state.messages.at(-1)
+    const sig = `${last?.id} ${last?.text.length}`
+    if (sig !== newest.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+    newest.current = sig
   }, [state.messages])
 
   // Messages rise as they arrive. Those that were there when the chat opened are just there: by now they are laid out.
@@ -103,6 +106,18 @@ export function ChatPane({
       resized.disconnect()
     }
   }, [])
+
+  /** Puts the older messages above the ones on screen, which stay where the reader sees them. */
+  function showOlder() {
+    void loadOlder((show) => {
+      const box = scroll.current
+      if (!box) return show()
+      const { scrollHeight, scrollTop } = box
+      flushSync(show)
+      // Not every browser keeps the place itself when the page grows above it.
+      box.scrollTop = scrollTop + box.scrollHeight - scrollHeight
+    })
+  }
 
   const releasedBy = sendAll ? null : releasingRun(thread.id, state.runs, isBusy)
   useEffect(() => {
@@ -234,6 +249,7 @@ export function ChatPane({
         activeRunId={activeRunId ?? null}
         team={team}
         scroll={scroll}
+        showOlder={showOlder}
         suggest={(prompt) => {
           setDraft(prompt)
           input.current?.focus()

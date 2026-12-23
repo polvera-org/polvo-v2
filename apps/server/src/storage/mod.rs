@@ -11,7 +11,7 @@ use crate::types::{
 };
 
 pub use secrets::SecretStore;
-pub use sqlite::{OwedResult, RunEnd, Storage};
+pub use sqlite::{Messages, OwedResult, RunEnd, Storage};
 
 #[derive(Debug)]
 pub enum StorageError {

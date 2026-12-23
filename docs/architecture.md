@@ -67,12 +67,12 @@ The limits of a subscription are kept with its account, in `metadata_json`. Clau
 
 Each tab of the web app has one event stream, for the space on screen. `openSpaceStream` in `api/stream.ts` opens it, and opens it again a second after a failure. The server sends only what happens while a stream is open. So the page loads its data after the stream opens, and again each time it opens:
 
-- A chat holds events until its snapshot arrives, then applies those with a higher cursor.
+- A chat holds events until its snapshot arrives, then applies those with a higher cursor. The snapshot has the last 10 messages with their runs and tool calls; the page asks for the 10 before them when the reader reaches the top (`?before=`). When the stream opens again, it asks for all from the oldest message it shows (`?from=`), so nothing it has goes away.
 - Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
 
 `insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `tasks.changed` has no data and no cursor: `record_task_changes` sends it once the new rows are there.
 
-Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It leaves out what the Files tab leaves out, follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched, and folders such as `node_modules` count.
+Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It watches only the folders that the Files tab shows, each on its own, so it never enters `target` or `node_modules`; a folder made later is watched from then on. The stream opens before the watch is ready, and the watch reports one change when it is. It follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched.
 
 The server ends the stream of a page that falls behind, and all streams when it stops.
 
@@ -91,7 +91,7 @@ The server ends the stream of a page that falls behind, and all streams when it 
 | A part of the page | `apps/web/src/domains/<subject>/` |
 | A button, input or other control | `apps/web/src/ui/` |
 
-Storage is synchronous. In a handler or task, short queries may run in place. Run Git, file walks and other slow work off the async threads: `helpers::blocking` in handlers, `spawn_blocking` elsewhere.
+Storage is synchronous. It has one connection that writes and one that only reads, so a read does not wait for a commit; all writes go through the first. A commit does not wait for the disk (`synchronous = NORMAL`): a crash of Polvo loses nothing, a power cut can lose the last seconds. In a handler or task, short queries may run in place. Run Git, file walks and other slow work off the async threads: `helpers::blocking` in handlers, `spawn_blocking` elsewhere.
 
 ## Add an endpoint
 
