@@ -6,7 +6,6 @@ import {
   type SpaceDetailResponse,
   type SpaceInfo,
 } from '../../api'
-import { writeSelectedSpaceId } from './backendStorage'
 
 export function pickSpace(spaces: SpaceInfo[], preferred: string | null): SpaceInfo | null {
   if (preferred) {
@@ -40,37 +39,4 @@ export async function loadDetail(spaceId: string): Promise<{
       (err instanceof PolvoApiError && err.mapped.status === 400 && /git space/i.test(mapped.message))
     return { detail: null, gitSpace: false, detailError: notGit ? null : mapped }
   }
-}
-
-export async function applyListedSpaces(
-  listed: SpaceInfo[],
-  preferred: string | null,
-  set: {
-    spaces: (v: SpaceInfo[]) => void
-    space: (v: SpaceInfo | null) => void
-    thread: (v: SpaceInfo['threads'][0] | null) => void
-    detail: (v: SpaceDetailResponse | null) => void
-    gitSpace: (v: boolean) => void
-    detailError: (v: MappedApiError | null) => void
-  },
-) {
-  const next = pickSpace(listed, preferred)
-  set.spaces(listed)
-  set.space(next)
-  set.thread(next?.threads[0] ?? null)
-  if (!next) {
-    writeSelectedSpaceId(null)
-    set.detail(null)
-    set.gitSpace(false)
-    set.detailError(null)
-    return
-  }
-  writeSelectedSpaceId(next.id)
-  const loaded = await loadDetail(next.id)
-  set.detail(loaded.detail)
-  set.gitSpace(loaded.gitSpace)
-  set.detailError(loaded.detailError)
-  if (!loaded.detail) return
-  set.space(spaceFromDetail(loaded.detail))
-  set.thread(loaded.detail.threads[0] ?? next.threads[0] ?? null)
 }

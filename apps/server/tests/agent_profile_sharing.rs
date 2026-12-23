@@ -193,3 +193,20 @@ async fn null_clears_the_picture_and_the_shape_of_an_agent() {
         (None, None)
     );
 }
+
+#[tokio::test]
+async fn null_takes_an_agent_off_its_account() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let space = create_space(&h, &tmp.path().join("one"), "One").await;
+    let path = format!("/api/v1/spaces/{}/agents/{}", space.id, space.agents[0].id);
+
+    let patch = |body| h.http("PATCH", &path, Some(body));
+    let (_, agent) = patch(serde_json::json!({ "account_alias": "work" })).await;
+    assert_eq!(agent["account_alias"], "work");
+    let (_, agent) = patch(serde_json::json!({ "role": "Lead" })).await;
+    assert_eq!(agent["account_alias"], "work");
+
+    let (_, agent) = patch(serde_json::json!({ "account_alias": null })).await;
+    assert_eq!(agent["account_alias"].as_str(), None);
+}

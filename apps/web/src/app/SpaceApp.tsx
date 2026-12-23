@@ -50,6 +50,7 @@ export function SpaceApp({
     spaceId: current,
     agents,
     spaces,
+    loaded: backend.detail?.id === current,
     memberships: backend.detail?.id === current ? backend.detail.memberships : undefined,
     refresh: space.refresh,
   })
