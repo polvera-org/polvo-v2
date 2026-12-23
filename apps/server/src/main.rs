@@ -10,7 +10,6 @@ use directories::ProjectDirs;
 use polvo::auth::{AuthService, parse_public_url, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
 use polvo::http::{AppState, build_router};
-use polvo::plans;
 use polvo::proposals::save_leftover_copies;
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{
@@ -188,13 +187,6 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
             "marked previously active runs as interrupted (server_restarted)"
         );
     }
-    let interrupted_plans = polvo::plans::reconcile_interrupted_plans(&storage)?;
-    if interrupted_plans > 0 {
-        info!(
-            count = interrupted_plans,
-            "marked previously claimed plan attempts as interrupted (server_restarted)"
-        );
-    }
     for path in polvo::spaces::leftover_checkouts::find_leftover_checkouts(&storage) {
         warn!(
             path = %path.display(),
@@ -258,8 +250,6 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     };
     let hub = storage.hub.clone();
     let state = AppState::new(auth, services, runtime, runtime_mode);
-    plans::schedule_spaces_after_restart(&state.turns)?;
-    plans::resume_parents_after_restart(&state.turns)?;
     // A teammate's turn that ended, or that the restart cut off, still owes its result.
     for space in storage.list_spaces()? {
         polvo::delegation::deliver_results(&state.turns, &space.id);

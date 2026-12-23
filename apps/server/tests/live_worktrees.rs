@@ -8,16 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use polvo::delegation::TURN_HOOKS;
-use polvo::plans::dispatch_plan;
+use polvo::delegation::{TURN_HOOKS, TeammateTurn, start_teammate_turn};
 use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, RoutedRuntime};
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
 use polvo::turns::Turns;
-use polvo::types::{DispatchPlanRequest, PlanState, RunState};
+use polvo::types::RunState;
 use serde_json::json;
-use support::{Fixture, node, plan, wait_until};
+use support::Fixture;
 
 const CODE: &str = "export function one() {\n  return 1;\n}\n";
 
@@ -80,36 +79,29 @@ async fn worktrees_until_done(fx: &Fixture, app: &Path) -> BTreeSet<String> {
 
 #[tokio::test]
 #[ignore = "requires Docker, crabd and a SubQ key"]
-async fn live_parallel_plan_steps_work_in_worktrees_and_merge_them() {
+async fn live_parallel_teammates_work_in_worktrees_and_merge_them() {
     let (fx, turns, app) = start(&["ada", "ben"]).await;
-    let step = |id: &str, agent: &str, value: u8| {
+    let chats = [("two", "ada", 2), ("three", "ben", 3)].map(|(id, agent, value)| {
         let task = format!(
             "In the project app, add an exported function {id}() that returns {value} to numbers.mjs. Put its test in {id}.test.mjs, run it with node --test and commit."
         );
-        node(id, agent, &task, &[])
-    };
-    let request = DispatchPlanRequest {
-        parent_thread_id: None,
-        ..plan(
-            &fx,
-            "live",
-            vec![step("two", "ada", 2), step("three", "ben", 3)],
-        )
-    };
-    let run = dispatch_plan(
-        &turns,
-        &fx.space_id,
-        &fx.space_dir,
-        &"polvo".into(),
-        &request,
-    )
-    .unwrap();
+        let turn = TeammateTurn {
+            agent: &agent.into(),
+            task: &task,
+            artifact: None,
+            parent: (&fx.thread_id, &"run_parent".into()),
+        };
+        start_teammate_turn(&turns, &fx.space_id, turn)
+            .unwrap()
+            .thread_id
+    });
 
     let seen = worktrees_until_done(&fx, &app).await;
 
-    let status = || fx.snapshot(&run.plan_run_id).status;
-    wait_until(Duration::from_secs(5), || status() != PlanState::Running).await;
-    assert_eq!(status(), PlanState::Succeeded);
+    for chat in &chats {
+        let thread = fx.storage.get_thread_snapshot(&fx.space_id, chat);
+        assert_eq!(thread.unwrap().runs[0].status, RunState::Succeeded);
+    }
     assert_eq!(seen.len(), 2, "{seen:?}");
     let git = |args: &[&str]| git_run(&app, args).unwrap();
     println!("{}", git(&["log", "--graph", "--oneline"]));

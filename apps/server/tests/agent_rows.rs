@@ -119,8 +119,17 @@ fn text(conn: &Connection, sql: &str, args: &[&str]) -> String {
 
 /// Makes the database look like one from a build that tracked `user_version`
 /// and had not merged duplicate agent rows yet, so reopening runs the merge.
-/// What later migrations add goes too, since reopening adds them again.
+/// What later migrations add goes too, since reopening adds them again, and the plan tables
+/// that a later one drops are back, empty: the merge reads them.
 fn mark_as_written_before_the_merge(conn: &Connection) {
+    for plan_tables in [
+        include_str!("../migrations/sqlite/202612191617_plan_runs_nodes_and_attempts.sql"),
+        include_str!("../migrations/sqlite/202612191639_plan_multi_attempt_and_fair_claiming.sql"),
+        include_str!("../migrations/sqlite/202612191651_plan_revisions.sql"),
+        include_str!("../migrations/sqlite/202612191706_plan_notification_resume_tracking.sql"),
+    ] {
+        conn.execute_batch(plan_tables).unwrap();
+    }
     conn.execute_batch(
         "DROP TABLE schema_migrations; PRAGMA user_version = 10;
          ALTER TABLE provider_accounts DROP COLUMN models;
@@ -140,7 +149,6 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
 /// Inserts a row for every table that points at an agent, using `agent`.
 fn insert_agent_references(conn: &Connection, space_id: &SpaceId, tag: &str, agent: &str) {
     let now = "2026-01-01T00:00:00.000Z";
-    let ancestry = format!(r#"["root","{agent}","leaf"]"#);
     conn.execute(
         "INSERT INTO usage_records (dedupe_key, space_id, agent_id, thread_id, run_id, provider, account_alias, served_model, created_at)
          VALUES (?1, ?2, ?3, 't', 'r', 'p', 'a', 'm', ?4)",
@@ -157,18 +165,6 @@ fn insert_agent_references(conn: &Connection, space_id: &SpaceId, tag: &str, age
         "INSERT INTO proposal_notices (id, space_id, agent_id, proposal_id, decision, created_at)
          VALUES (?1, ?2, ?3, 'p', 'applied', ?4)",
         params![format!("notice-{tag}"), space_id, agent, now],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO plan_runs (id, space_id, operation_id, dispatcher_agent_id, root_agent_id, parent_agent_id, ancestry_json, source_revision, source_bytes, status, created_at, updated_at)
-         VALUES (?1, ?2, ?1, ?3, ?3, ?3, ?5, 'rev', x'00', 'running', ?4, ?4)",
-        params![format!("plan-{tag}"), space_id, agent, now, ancestry],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO plan_nodes (plan_run_id, node_id, phase, agent_id, title, depends_on_json, state, depth, ancestry_json)
-         VALUES (?1, 'n1', 'p', ?2, 't', '[]', 'queued', 0, ?3)",
-        params![format!("plan-{tag}"), agent, ancestry],
     )
     .unwrap();
     conn.execute(
@@ -336,10 +332,6 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         "SELECT agent_id FROM usage_records WHERE dedupe_key = 'usage-one'",
         "SELECT agent_id FROM proposals WHERE id = 'prop-one'",
         "SELECT agent_id FROM proposal_notices WHERE id = 'notice-one'",
-        "SELECT dispatcher_agent_id FROM plan_runs WHERE id = 'plan-one'",
-        "SELECT root_agent_id FROM plan_runs WHERE id = 'plan-one'",
-        "SELECT parent_agent_id FROM plan_runs WHERE id = 'plan-one'",
-        "SELECT agent_id FROM plan_nodes WHERE plan_run_id = 'plan-one'",
         "SELECT agent_id FROM git_deferred WHERE id = 'deferred-one'",
         "SELECT agent_id FROM space_agent_links WHERE space_id = ?1",
     ];
@@ -360,25 +352,10 @@ fn opening_a_database_with_duplicate_agent_rows_merges_them_and_keeps_every_refe
         "polvo"
     );
     let untouched = format!("{s2}:polvo");
-    for (tag, id) in [("one", "polvo"), ("two", untouched.as_str())] {
-        let plan = format!("plan-{tag}");
-        for sql in [
-            "SELECT ancestry_json FROM plan_runs WHERE id = ?1",
-            "SELECT ancestry_json FROM plan_nodes WHERE plan_run_id = ?1",
-        ] {
-            assert_eq!(
-                text(&conn, sql, &[&plan]),
-                format!(r#"["root","{id}","leaf"]"#),
-                "{sql}"
-            );
-        }
-    }
     let stay = [
         "SELECT agent_id FROM usage_records WHERE dedupe_key = 'usage-two'",
         "SELECT agent_id FROM proposals WHERE id = 'prop-two'",
         "SELECT agent_id FROM proposal_notices WHERE id = 'notice-two'",
-        "SELECT dispatcher_agent_id FROM plan_runs WHERE id = 'plan-two'",
-        "SELECT agent_id FROM plan_nodes WHERE plan_run_id = 'plan-two'",
         "SELECT agent_id FROM git_deferred WHERE id = 'deferred-two'",
         "SELECT agent_id FROM space_agent_links WHERE space_id = ?1",
     ];

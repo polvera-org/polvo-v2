@@ -306,7 +306,6 @@ export type EventKind =
   | 'agents.changed'
   | 'files.changed'
   | 'limits.changed'
-  | 'plans.changed'
   | 'projects.changed'
   | 'tasks.changed'
   | string

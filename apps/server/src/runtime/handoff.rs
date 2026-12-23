@@ -270,7 +270,7 @@ mod tests {
         storage
             .enqueue(
                 &space.id,
-                "plan",
+                "delegation",
                 &"r2".into(),
                 &thread_id,
                 NewMessage {

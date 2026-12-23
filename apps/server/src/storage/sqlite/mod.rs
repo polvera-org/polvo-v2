@@ -7,12 +7,6 @@ mod messages;
 #[cfg(test)]
 mod migration_name;
 mod migrations;
-mod plans;
-mod plans_claim;
-mod plans_control;
-mod plans_finish;
-mod plans_resume;
-mod plans_revise;
 mod profiles;
 mod proposal_notices;
 mod proposals;

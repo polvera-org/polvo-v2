@@ -222,6 +222,14 @@ async fn the_tool_returns_before_the_teammate_ends() {
     assert_eq!(waiting[0].agent_id, "polvo".into());
     assert_eq!(waiting[0].thread_id, fx.thread_id);
     assert_eq!(waiting[0].task, "Review the branch.");
+    // And what the teammate works on: the start of its task.
+    let active = &usage.active_agents;
+    assert_eq!(active.len(), 1, "{active:?}");
+    assert_eq!(active[0].agent_id, "ada".into());
+    assert!(
+        active[0].task.starts_with("Review the branch."),
+        "{active:?}"
+    );
 }
 
 #[tokio::test]

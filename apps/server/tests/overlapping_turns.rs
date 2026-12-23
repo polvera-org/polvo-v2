@@ -7,15 +7,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use http::StatusCode;
-use polvo::plans::dispatch_plan;
+use polvo::delegation::{TeammateTurn, start_teammate_turn};
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::git_run;
 use polvo::spaces::schema::bootstrap_space;
-use polvo::types::{
-    DispatchPlanRequest, NodeState, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId,
-};
+use polvo::types::{RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId};
 use serde_json::{Value, json};
-use support::{Server, add_agent, node, wait_until};
+use support::{Server, add_agent, wait_until};
 use tokio::sync::{Barrier, Notify, mpsc};
 
 const LIMIT: Duration = Duration::from_secs(5);
@@ -262,7 +260,7 @@ async fn two_chats_overlap_in_a_folder_without_git() {
 }
 
 #[tokio::test]
-async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
+async fn two_turns_of_one_teammate_overlap_with_uncommitted_files() {
     let runtime = TwoAtOnceRuntime::new();
     let space = Space::new(runtime.clone(), |dir| {
         bootstrap_space(dir, "Siblings").unwrap();
@@ -275,39 +273,34 @@ async fn sibling_plan_nodes_overlap_with_uncommitted_files() {
         "ada",
         "Ada",
     );
-    let plan = dispatch_plan(
-        &space.server.turns,
-        &space.id,
-        &space.project,
-        &"polvo".into(),
-        &DispatchPlanRequest {
-            operation_id: "op_siblings".to_string(),
-            parent_thread_id: None,
-            parent_run_id: None,
-            dispatcher_agent_id: None,
-            source_path: None,
-            source: None,
-            nodes: Some(vec![
-                node("left", "ada", "Left", &[]),
-                node("right", "ada", "Right", &[]),
-            ]),
-            goal: None,
-            title: Some("Siblings".to_string()),
-        },
-    )
-    .unwrap();
+    let parent = space.new_thread("Chat");
+    let chats = ["Left", "Right"].map(|task| {
+        let turn = TeammateTurn {
+            agent: &"ada".into(),
+            task,
+            artifact: None,
+            parent: (&parent, &"run_parent".into()),
+        };
+        start_teammate_turn(&space.server.turns, &space.id, turn)
+            .unwrap()
+            .thread_id
+    });
 
     wait_until(LIMIT, || {
-        space
-            .server
-            .storage
-            .get_plan_run(&space.id, &plan.plan_run_id)
-            .unwrap()
-            .unwrap()
-            .nodes
+        chats
             .iter()
-            .all(|n| n.state == NodeState::Succeeded)
+            .all(|chat| space.run_statuses(chat) == [RunState::Succeeded])
     })
     .await;
-    space.assert_turns_used_the_live_folder(&runtime);
+    // The turn that brings the first result to the parent chat may have started too.
+    let live = space.project.to_string_lossy().to_string();
+    assert_eq!(runtime.project_dirs()[..2], [live.clone(), live]);
+    assert!(
+        !space
+            .server
+            .tmp
+            .path()
+            .join(".polvo-git-checkouts")
+            .exists()
+    );
 }

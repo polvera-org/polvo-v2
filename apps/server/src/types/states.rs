@@ -56,30 +56,6 @@ state_types! {
         Interrupted = "interrupted"
         SandboxLost = "sandbox_lost"
     }
-    PlanState {
-        Running = "running"
-        Succeeded = "succeeded"
-        Failed = "failed"
-        Cancelled = "cancelled"
-    }
-    /// One step of a plan.
-    NodeState {
-        Blocked = "blocked"
-        Ready = "ready"
-        Running = "running"
-        Succeeded = "succeeded"
-        Failed = "failed"
-        Cancelled = "cancelled"
-    }
-    /// One try at a step of a plan.
-    AttemptState {
-        Claimed = "claimed"
-        Running = "running"
-        Succeeded = "succeeded"
-        Failed = "failed"
-        Cancelled = "cancelled"
-        Interrupted = "interrupted"
-    }
     /// Which search answered a wiki search.
     WikiSearchBackend {
         Qmd = "qmd"
@@ -136,11 +112,5 @@ impl From<TaskStatus> for NotedTaskStatus {
             TaskStatus::Doing => Self::Doing,
             TaskStatus::Done => Self::Done,
         }
-    }
-}
-
-impl AttemptState {
-    pub fn is_finished(self) -> bool {
-        !matches!(self, Self::Claimed | Self::Running)
     }
 }

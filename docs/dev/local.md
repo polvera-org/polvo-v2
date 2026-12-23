@@ -6,7 +6,7 @@ This is the current developer guide for running Polvo v2 on one machine. The bui
 
 | Mode | Command | Use it for |
 | --- | --- | --- |
-| Scripted server | `cargo run -p polvo -- --runtime scripted --port 4141` | Sign-in, spaces, files, plans, proposals, wiki, Overview against deterministic replies |
+| Scripted server | `cargo run -p polvo -- --runtime scripted --port 4141` | Sign-in, spaces, files, delegation, proposals, wiki, Overview against deterministic replies |
 | Live Crab | `cargo run -p polvo` | Real sandbox turns with Docker, `crabd`, and a configured model account |
 
 `npm run dev` still serves the React app, but without the Polvo server the page asks you to start the backend. The Atlas Studio demo is no longer a production fallback.
@@ -104,7 +104,7 @@ On a Mac, Docker shares the folder over a network file system. If an agent and t
 
 ## Turns that overlap
 
-Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats, up to five plan steps and up to five teammates' turns per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to five teammates' turns per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
 
 A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run` (and so `/run/media`). If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
 
@@ -154,7 +154,7 @@ cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
 ```
 
-These two need a SubQ key. Two parallel plan steps change one project in worktrees and merge them, and a simple chat makes no worktree:
+These two need a SubQ key. Two teammates at once change one project in worktrees and merge them, and a simple chat makes no worktree:
 
 ```sh
 SUBQ_API_KEY=... cargo test -p polvo --test live_worktrees -- --ignored --nocapture

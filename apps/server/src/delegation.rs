@@ -14,14 +14,14 @@ use crate::runtime::team_tools::DelegatedTask;
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::{NewMessage, OwedResult, Storage, StorageError, payload_hash};
 use crate::turns::{TurnHooks, Turns};
-use crate::types::{
-    AgentId, MAX_TITLE_LEN, MessageRole, RunId, RunOutcome, SpaceId, Started, ThreadId,
-};
+use crate::types::{AgentId, MessageRole, RunId, RunOutcome, SpaceId, Started, ThreadId};
 
 /// How many teammates' turns a space runs at once, whichever chats gave them. One more is refused,
 /// not queued: the agent that asked delegates it later.
 pub const MAX_ACTIVE_DELEGATIONS: usize = 5;
 
+/// The longest title of a teammate's chat, in UTF-8 bytes.
+const MAX_TITLE_LEN: usize = 200;
 /// The longest result a parent gets, as the handoff of a chat allows.
 const MAX_RESULT_CHARS: usize = 12_000;
 const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
@@ -31,8 +31,6 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
     after_turn: |turns, turn| {
         Box::pin(async move {
             let space_id = turn.space_id.clone();
-            // A step of a `.plan` run ends here too.
-            crate::plans::after_turn(turns.clone(), turn).await;
             // The turn was a teammate's, whose result is now owed, or a parent's that is now free.
             deliver_results(&turns, &space_id);
         })
