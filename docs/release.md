@@ -35,7 +35,7 @@ It sets the password with the pairing code, then checks the `Secure` cookie, the
 ## CI
 
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the fixture gate on Linux x86_64 and macOS Apple Silicon for pushes and pull requests.
-- [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds Linux x86_64 and macOS aarch64 tarballs. A `v*` tag publishes those tarballs and `install.sh` to a GitHub Release. `workflow_dispatch` builds the same artifacts without publishing.
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds Linux x86_64 and macOS aarch64 tarballs. A `v*` tag creates the GitHub Release first, and each system adds its tarball and `install.sh` when its build is done, so a late macOS runner does not hold back the Linux package. Until the macOS tarball is there, the installer on a Mac cannot download that version. `workflow_dispatch` builds the same artifacts without publishing.
 - [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) puts a `v*` tag of main live on the maintainer's VPS. Its SSH key can run only [`scripts/deploy-vps.sh`](../scripts/deploy-vps.sh). That script builds the tag, restarts Polvo, and puts the previous binary back if the site does not answer. The restart stops the turns that are running.
 
 The fixture gate is `./scripts/check.sh`. Live Docker tests stay opt-in and are not part of the default CI job.

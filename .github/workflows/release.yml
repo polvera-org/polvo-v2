@@ -9,8 +9,25 @@ permissions:
   contents: write
 
 jobs:
+  # The release exists before any package is built, so each system adds its own files when it is
+  # done. A macOS runner that comes late no longer holds back the Linux package.
+  release:
+    name: github-release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Create the release, unless a rerun finds it there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+
   package:
     name: ${{ matrix.name }}
+    needs: release
+    # A run by hand has no tag and no release: it still builds the packages as artifacts.
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -46,21 +63,9 @@ jobs:
             dist/release/*.tar.gz
             dist/release/install.sh
 
-  publish:
-    name: github-release
-    needs: package
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            artifacts/*.tar.gz
-            artifacts/install.sh
-          generate_release_notes: true
+      - name: Add the files to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/release/*.tar.gz dist/release/install.sh --clobber
