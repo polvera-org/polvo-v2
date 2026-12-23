@@ -1,0 +1,2 @@
+## Identity (SOUL.md)
+{{soul}}

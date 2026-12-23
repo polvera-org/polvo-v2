@@ -1,18 +1,23 @@
-use polvo::runtime::crab::compose_space_system_prompt;
-use polvo::runtime::scripted_reply_text;
+mod support;
 
-#[test]
-fn main_agent_prompt_asks_to_confirm_before_dispatch() {
-    let prompt = compose_space_system_prompt("Stay useful.", "Prefers concise reports.", true);
-    assert!(prompt.contains("ask the user to confirm before dispatch"));
-    assert!(prompt.contains("just do it"));
-    assert!(prompt.contains("Answer simple questions directly"));
-}
+use polvo::runtime::{TurnRequest, scripted_reply_text};
+use support::Fixture;
 
-#[test]
-fn worker_prompt_does_not_include_dispatch_confirmation_guidance() {
-    let prompt = compose_space_system_prompt("Stay useful.", "", false);
-    assert!(!prompt.contains("confirm before dispatch"));
+#[tokio::test]
+async fn the_main_agent_of_a_new_space_starts_work_without_asking_first() {
+    let fx = Fixture::new(0);
+    fx.add_agent("ben", "Ben");
+    for (agent, dispatches) in [("polvo", true), ("ben", false)] {
+        let request = TurnRequest {
+            space_id: fx.space_id.clone(),
+            agent_id: agent.into(),
+            ..Default::default()
+        };
+        let turn = fx.live_runtime().prepare_turn(&request).await;
+        let prompt = turn.unwrap().system_prompt;
+        assert_eq!(prompt.contains("Dispatch work with"), dispatches);
+        assert!(!prompt.to_lowercase().contains("confirm"), "{prompt}");
+    }
 }
 
 #[test]

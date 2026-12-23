@@ -55,7 +55,7 @@ export const team: Agent[] = [
     color: colors[0],
     status: 'idle',
     model: '',
-    soul: 'Coordinate the team, clarify the goal and confirm the plan before dispatching work. Keep me updated on important decisions.',
+    soul: 'Coordinate the team. Keep me updated on important decisions.',
   },
 ]
 export const SpacePrefix = createContext('')
