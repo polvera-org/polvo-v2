@@ -3,7 +3,6 @@ import { ArrowUpRightIcon, GraphIcon } from '@phosphor-icons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { PlanRunSnapshot } from '../../api/planTypes'
-import { fromMarkdown } from 'mdast-util-from-markdown'
 import { readPlan, type Flow } from './flow'
 import { Code } from '../../shared/Code'
 import { splitFrontmatter } from '../../shared/markdown/frontmatter'
@@ -21,14 +20,15 @@ import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdow
 import { remarkWikiLinks, type NoteLinks } from '../wiki/noteLinks'
 import { Button } from '../../ui/Button'
 
-const hasFlowBlock = (text: string) =>
-  fromMarkdown(text).children.some((block) => block.type === 'code' && block.lang === 'polvo:flow')
-
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()
   return useMemo(() => {
-    if (!hasFlowBlock(doc.text)) return null
+    // A `.plan` file must be a plan and says why it is not. Any other document is one when it reads
+    // as one: a title and one flow block. If not, each of its flow blocks draws on its own.
+    const planFile = /\.plan$/i.test(doc.path)
+    if (!planFile && !doc.text.includes('polvo:flow')) return null
     const parsed = readPlan(doc)
+    if (!planFile && 'error' in parsed) return null
     if (!live) return parsed
     const snapshot = latestRunForPath(runs, doc.path)
     if (!snapshot) return parsed
