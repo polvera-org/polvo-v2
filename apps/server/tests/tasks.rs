@@ -345,7 +345,7 @@ async fn an_agent_gets_the_folder_of_the_tasks() {
         prompt.contains("/workspace/wiki, /workspace/tasks"),
         "{prompt}"
     );
-    assert!(!prompt.contains("<agent>"));
+    assert!(!prompt.contains("{{"));
     assert!(prompt.contains("assigned to you (`polvo`)"), "{prompt}");
     assert!(fx.space_dir.join("tasks").is_dir());
 }

@@ -39,11 +39,15 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 2. Create a space. Polvo is the only agent.
 3. Attach a project folder from Settings if you want the agent to edit real files.
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
-5. Ask Polvo to plan consequential work. By default it asks for confirmation; `just do it` dispatches immediately.
+5. Ask Polvo to plan bigger work. A live agent starts at once. The scripted server first asks for the outcome, unless you say `just do it`.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
 7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, what this month costs, and how much of each subscription is used.
 
 Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.
+
+## The system prompt
+
+Its text is in `apps/server/prompts/`, one Markdown file for each part, and every harness gets it. `apps/server/src/runtime/prompt.rs` picks the parts for a turn and fills in each `{{name}}`. A line whose value is empty is left out, and so is a part where all values are. The files are built into the server, so build it again after an edit.
 
 ## Harnesses
 

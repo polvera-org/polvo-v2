@@ -18,6 +18,7 @@ pub mod fallback;
 pub mod handoff;
 pub mod limits;
 pub mod plan_tools;
+pub mod prompt;
 pub mod providers;
 pub mod team_tools;
 pub mod tools;

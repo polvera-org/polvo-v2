@@ -166,7 +166,7 @@ Keep code, file names and existing files in their own language.\n";
         ] {
             save_profile(&fx, saved_name, saved_language).await;
             let prompt = prompt_of(&fx, agent).await;
-            let part = format!("{heading}{lines}");
+            let part = format!("{heading}{}", lines.trim_end());
             assert!(prompt.contains(&part), "{part} is not in: {prompt}");
             // Nothing else changes.
             assert_eq!(prompt.replacen(&part, "", 1), without);

@@ -1,7 +1,6 @@
 mod cancel;
 pub mod context;
 pub mod environment;
-pub(super) mod prompt;
 pub(crate) mod session;
 
 use std::path::PathBuf;
@@ -30,7 +29,6 @@ use crate::wiki::{WikiIndexManager, commit_wiki_changes};
 
 pub(crate) use cancel::{Cancels, cancelled};
 pub use environment::{TurnEnvironment, check_project_folder, is_reserved_variable};
-pub use prompt::compose_space_system_prompt;
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";
 

@@ -9,12 +9,12 @@ use tracing::warn;
 use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::{GUEST_HOME, GUEST_TASKS, check_project_folder};
-use crate::runtime::crab::prompt::{
-    DEFAULT_SYSTEM_PROMPT, append_computer, append_missing, append_own_files, append_owner,
-    append_projects, append_tasks, append_team, append_wiki_launch_map,
+use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
+use crate::runtime::prompt::{
+    WITHOUT_SPACE, append_computer, append_missing, append_own_files, append_owner,
+    append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
     compose_space_system_prompt,
 };
-use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::tools::tool_definitions;
 use crate::sandbox::MountEntry;
 use crate::spaces::owner::read_owner_profile;
@@ -56,7 +56,7 @@ async fn prepare_space(
     default_model: &str,
 ) -> Result<PreparedSpaceTurn> {
     let mut out = PreparedSpaceTurn {
-        system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
+        system_prompt: WITHOUT_SPACE.to_string(),
         env: TurnEnvironment::new(data_dir, &req.space_id),
         space_root: None,
         chosen_model: default_model.to_string(),
@@ -129,8 +129,7 @@ async fn prepare_space(
     if let Ok(Some(notices)) =
         crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
-        out.system_prompt.push_str("\n\n");
-        out.system_prompt.push_str(&notices);
+        append_text(&mut out.system_prompt, &notices);
     }
     mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
     let others = others_at_work(svc, req, &snap, &bindings);
