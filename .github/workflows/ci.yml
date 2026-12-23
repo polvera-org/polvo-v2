@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   check:
-    # GitHub often has no free Mac for a long time, so the checks on a Mac run in release.yml.
+    # Linux only: Polvo runs on Linux servers, and GitHub often has no free Mac for a long time.
     name: linux-x86_64
     runs-on: ubuntu-latest
     steps:

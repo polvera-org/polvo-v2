@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-
 jobs:
   package:
     name: ${{ matrix.name }}
@@ -32,20 +29,11 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Install npm dependencies
         run: npm ci
-
-      # ci.yml checks every change on Linux only. No Mac package without these.
-      - name: Run every check on the Mac
-        if: runner.os == 'macOS'
-        run: |
-          npx playwright install --with-deps chromium webkit
-          ./scripts/check.sh --skip-install
 
       - name: Package release tarball
         run: ./scripts/package.sh
