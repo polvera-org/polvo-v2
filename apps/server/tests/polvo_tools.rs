@@ -42,13 +42,13 @@ impl Tools {
     }
 }
 
-/// An input with the required fields of a schema, and `nodes` where it is optional.
+/// An input with the required fields of a schema, and `workflow` where it is optional.
 fn input_for(schema: &Value, values: &HashMap<&str, Value>) -> Value {
     let properties = schema["properties"].as_object().unwrap();
     let required = schema["required"].as_array().cloned().unwrap_or_default();
     let mut input = json!({});
     for (name, property) in properties {
-        if !required.contains(&json!(name)) && name != "nodes" {
+        if !required.contains(&json!(name)) && name != "workflow" {
             continue;
         }
         input[name] = match property["type"].as_str().unwrap() {
@@ -78,6 +78,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
             thread_id: fx.thread_id.clone(),
             run_id: "run".into(),
             delegate: Some(fx.turns.delegate()),
+            start_workflow: Some(fx.turns.start_workflow()),
             ..Default::default()
         };
         let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
@@ -89,8 +90,19 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
 
     let tools = tools_of("polvo").await;
     let mut schemas = tools.list().await;
-    let values = HashMap::from([("name", json!("Ada")), ("agent", json!("ada"))]);
-    for name in ["wiki_search", "create_agent", "delegate_task"] {
+    let one_step =
+        json!({ "id": "a", "type": "agent_turn", "with": { "agent": "ada", "task": "x" } });
+    let values = HashMap::from([
+        ("name", json!("Ada")),
+        ("agent", json!("ada")),
+        ("workflow", json!({ "steps": [one_step] })),
+    ]);
+    for name in [
+        "wiki_search",
+        "create_agent",
+        "delegate_task",
+        "run_workflow",
+    ] {
         let schema = schemas.remove(name).unwrap();
         let input = input_for(&schema, &values);
         let result = tools.call(name, input.clone()).await;

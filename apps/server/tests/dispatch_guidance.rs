@@ -19,6 +19,10 @@ async fn the_main_agent_of_a_new_space_starts_work_without_asking_first() {
             prompt.contains("Give work to a teammate with delegate_task"),
             dispatches
         );
+        assert_eq!(
+            prompt.contains("start them all with run_workflow"),
+            dispatches
+        );
         assert!(!prompt.to_lowercase().contains("confirm"), "{prompt}");
     }
 }

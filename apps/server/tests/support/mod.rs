@@ -59,7 +59,7 @@ impl Server {
         let auth = AuthService::initialize(&data_dir, 4141, dev).unwrap();
         let bearer = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data_dir).unwrap();
-        let state = AppState::new(auth, services.clone(), runtime, "scripted");
+        let state = AppState::new(auth, services.clone(), runtime, "scripted").unwrap();
         Self {
             tmp,
             storage: services.storage.clone(),

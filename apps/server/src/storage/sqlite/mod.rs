@@ -20,7 +20,7 @@ mod usage_summary;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-pub use delegations::{OwedResult, RunEnd};
+pub use delegations::{OwedResult, RunEnd, TEAMMATE_CALLER};
 
 use anyhow::{Context, Result};
 use chrono::Utc;

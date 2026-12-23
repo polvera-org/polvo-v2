@@ -41,7 +41,7 @@ echo "OK: no build phase names"
 
 echo "==> Checking the direction of server dependencies"
 # Highest first. A module may use only the modules after it.
-MODULES="http delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types"
+MODULES="http workflows delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types"
 SERVER_SRC="apps/server/src"
 if [[ "$(sed -n 's/^pub mod \(.*\);/\1/p' "$SERVER_SRC/lib.rs" | sort)" != "$(printf '%s\n' $MODULES | sort)" ]]; then
   echo "FAIL: MODULES in scripts/check.sh does not match $SERVER_SRC/lib.rs" >&2

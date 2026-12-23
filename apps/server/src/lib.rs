@@ -13,3 +13,4 @@ pub mod turns;
 pub mod types;
 pub mod vendor;
 pub mod wiki;
+pub mod workflows;

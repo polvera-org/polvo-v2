@@ -39,53 +39,83 @@ export function readPlan(doc: Doc): Flow | { error: string } {
 // Nothing runs a plan: this is the only reader of the format.
 export function readFlow(source: string, title: string): Flow | { error: string } {
   try {
-    const flow = parse(source, { maxAliasCount: 0 })
-    if (!Array.isArray(flow?.steps) || !flow.steps.length || flow.steps.length > 100)
-      return { error: 'Provide 1–100 steps.' }
-    const pending = new Map<string, Step>()
-    const states = new Map<string, State>()
-    for (const raw of flow.steps) {
-      const step = raw && typeof raw === 'object' ? raw : {}
-      const phase = step.phase ?? 'build'
-      const depends_on = step.depends_on ?? []
-      if (
-        !raw ||
-        ![step.id, step.title].every(nonempty) ||
-        (step.agent != null && !nonempty(step.agent)) ||
-        !phases.includes(phase) ||
-        !Array.isArray(depends_on) ||
-        !depends_on.every(nonempty) ||
-        new Set(depends_on).size !== depends_on.length ||
-        [step.detail, step.artifact].some((v) => v != null && !nonempty(v))
-      )
-        return { error: 'Check each step’s id, title, agent, phase and depends_on list.' }
-      if (pending.has(step.id)) return { error: `Duplicate step: ${step.id}` }
-      pending.set(step.id, {
-        id: step.id,
-        title: step.title,
-        phase,
-        agent: step.agent ?? '',
-        depends_on,
-        detail: step.detail,
-        artifact: step.artifact,
-      })
-      states.set(step.id, stateOf(step.status))
-    }
-    const tasks = new Map<string, Task>()
-    while (pending.size) {
-      const before = pending.size
-      for (const [id, step] of pending) {
-        const parents = step.depends_on.map((key) => tasks.get(key))
-        if (!parents.every((p): p is Task => !!p)) continue
-        const rank = 1 + Math.max(-1, ...parents.map((p) => p.rank))
-        tasks.set(id, { ...step, rank, state: states.get(id) ?? 'Waiting' })
-        pending.delete(id)
-      }
-      if (before === pending.size)
-        return { error: `Missing or circular dependencies: ${[...pending.keys()].join(', ')}` }
-    }
-    return { title, tasks: [...tasks.values()] }
+    return flowOf(parse(source, { maxAliasCount: 0 })?.steps, title)
   } catch {
     return { error: 'Invalid flow YAML. Check indentation and field names.' }
   }
+}
+
+/** A saved workflow as a plan to draw. Nothing has run in a file, so every step waits. */
+export function readWorkflow(source: string, title: string): Flow | { error: string } {
+  try {
+    const steps = parse(source, { maxAliasCount: 0 })?.steps
+    if (!Array.isArray(steps)) return { error: 'Provide 1–100 steps.' }
+    return flowOf(
+      steps.map((step) => {
+        const settings = step?.with ?? {}
+        const task = nonempty(settings.task) ? settings.task.trim() : undefined
+        // A condition says what it tests; any other step without a task shows its type.
+        const test = settings.equals != null ? `is "${settings.equals}"` : `contains "${settings.contains}"`
+        const condition = `${settings.not ? 'Unless' : 'If'} ${settings.step} ${test}`
+        return {
+          id: step?.id,
+          title: task?.split('\n')[0] ?? (step?.type === 'condition' ? condition : step?.type),
+          agent: settings.agent,
+          depends_on: step?.depends_on,
+          detail: task,
+          artifact: settings.artifact,
+        }
+      }),
+      title,
+    )
+  } catch {
+    return { error: 'Invalid workflow YAML. A text with ": " in it must be in quotes or in a block (>-).' }
+  }
+}
+
+function flowOf(steps: unknown, title: string): Flow | { error: string } {
+  if (!Array.isArray(steps) || !steps.length || steps.length > 100) return { error: 'Provide 1–100 steps.' }
+  const pending = new Map<string, Step>()
+  const states = new Map<string, State>()
+  for (const raw of steps) {
+    const step = raw && typeof raw === 'object' ? raw : {}
+    const phase = step.phase ?? 'build'
+    const depends_on = step.depends_on ?? []
+    if (
+      !raw ||
+      ![step.id, step.title].every(nonempty) ||
+      (step.agent != null && !nonempty(step.agent)) ||
+      !phases.includes(phase) ||
+      !Array.isArray(depends_on) ||
+      !depends_on.every(nonempty) ||
+      new Set(depends_on).size !== depends_on.length ||
+      [step.detail, step.artifact].some((v) => v != null && !nonempty(v))
+    )
+      return { error: 'Check each step’s id, title, agent, phase and depends_on list.' }
+    if (pending.has(step.id)) return { error: `Duplicate step: ${step.id}` }
+    pending.set(step.id, {
+      id: step.id,
+      title: step.title,
+      phase,
+      agent: step.agent ?? '',
+      depends_on,
+      detail: step.detail,
+      artifact: step.artifact,
+    })
+    states.set(step.id, stateOf(step.status))
+  }
+  const tasks = new Map<string, Task>()
+  while (pending.size) {
+    const before = pending.size
+    for (const [id, step] of pending) {
+      const parents = step.depends_on.map((key) => tasks.get(key))
+      if (!parents.every((p): p is Task => !!p)) continue
+      const rank = 1 + Math.max(-1, ...parents.map((p) => p.rank))
+      tasks.set(id, { ...step, rank, state: states.get(id) ?? 'Waiting' })
+      pending.delete(id)
+    }
+    if (before === pending.size)
+      return { error: `Missing or circular dependencies: ${[...pending.keys()].join(', ')}` }
+  }
+  return { title, tasks: [...tasks.values()] }
 }

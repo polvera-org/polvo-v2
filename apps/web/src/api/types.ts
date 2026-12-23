@@ -133,6 +133,47 @@ export interface DelegationsResponse {
   delegations: Delegation[]
 }
 
+export type WorkflowStepState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'cancelled'
+
+/** A step of a workflow run, in the order of the workflow. */
+export interface WorkflowStep {
+  id: string
+  type: string
+  depends_on: string[]
+  state: WorkflowStepState
+  /** Of an `agent_turn`: the teammate, and the first line of its task. */
+  agent_id?: string
+  title?: string
+  /** The chat of the step's latest turn, once it has started one. */
+  thread_id?: string
+}
+
+/** A workflow run that a chat started with `run_workflow`. */
+export interface WorkflowRun {
+  id: string
+  /** Empty for a workflow that was built for the run and not named. */
+  name: string
+  state: 'running' | 'done' | 'failed' | 'cancelled'
+  /** The turn that started the run. */
+  parent_run_id?: string
+  /** A stop has not returned yet: no step can be tried again. */
+  stopping: boolean
+  created_at: string
+  steps: WorkflowStep[]
+}
+
+export interface WorkflowRunsResponse {
+  v: number
+  space_id: string
+  runs: WorkflowRun[]
+}
+
+export interface WorkflowRunResponse {
+  v: number
+  space_id: string
+  run: WorkflowRun
+}
+
 export interface RunError {
   code: string
   message: string
@@ -308,6 +349,7 @@ export type EventKind =
   | 'limits.changed'
   | 'projects.changed'
   | 'tasks.changed'
+  | 'workflows.changed'
   | string
 
 export interface EventEnvelope<T = unknown> {

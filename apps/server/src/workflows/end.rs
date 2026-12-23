@@ -1,0 +1,139 @@
+//! The end of a run: one message, and one turn, for the chat that started it.
+
+use std::collections::HashSet;
+
+use anyhow::{Result, bail};
+use sandcrab_workflow::{RunFilter, RunRecord, RunState, StepState};
+use tracing::error;
+
+use super::origin_of;
+use crate::delegation::{MAX_RESULT_CHARS, result_text};
+use crate::storage::{NewMessage, StorageError, TEAMMATE_CALLER, payload_hash};
+use crate::turns::Turns;
+use crate::types::{MessageRole, RunOutcome, ThreadId};
+
+/// Tells each chat about the runs it started that have ended, one message and one turn for
+/// each. A run for a busy chat stays unacknowledged: the end of that chat's turn calls this
+/// again, and so does a start of the server. `origin` limits it to one chat.
+pub fn deliver_ends(turns: &Turns, origin: Option<&ThreadId>) {
+    let Some(engine) = turns.workflows() else {
+        return;
+    };
+    let unheard = RunFilter {
+        origin: origin.map(ToString::to_string),
+        unacknowledged: true,
+        ..RunFilter::default()
+    };
+    let mut runs = engine.runs(&unheard).unwrap_or_else(|err| {
+        error!(error = %err, "failed to list the workflow runs that ended");
+        Vec::new()
+    });
+    runs.sort_by(|a, b| a.finished_at.cmp(&b.finished_at));
+    for run in &runs {
+        match deliver_end(turns, run) {
+            // A retry by hand has taken the run up again: its next end is told.
+            Ok(true) => _ = engine.acknowledge(&run.id),
+            Ok(false) => {}
+            Err(err) => {
+                error!(error = %err, run_id = %run.id, "failed to tell a chat the end of its workflow run")
+            }
+        }
+    }
+}
+
+/// Returns whether the chat has the message now, or will never get it.
+fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
+    let storage = &turns.storage;
+    let Some((space_id, thread_id)) = origin_of(storage, run.origin.as_deref())? else {
+        // The chat that started the run was deleted.
+        return Ok(true);
+    };
+    let outcome = match run.state {
+        RunState::Done => RunOutcome::Succeeded,
+        RunState::Cancelled => RunOutcome::Cancelled,
+        _ => RunOutcome::Failed,
+    };
+    let text = end_text(run);
+    let message = NewMessage {
+        role: MessageRole::Teammate,
+        from_thread_id: None,
+        step_outcome: Some(outcome),
+        delegated_by: None,
+        text: &text,
+    };
+    // One request per end: after a crash between the message and the mark, this sends no second
+    // one. A run that a retry reopened ends again at another time, and is told again.
+    let ended = run.finished_at.as_deref().unwrap_or_default();
+    let request_id = format!("workflow-result:{}:{ended}", run.id).into();
+    let hash = payload_hash(&run.id);
+    match storage.enqueue(
+        &space_id,
+        TEAMMATE_CALLER,
+        &request_id,
+        &thread_id,
+        message,
+        &hash,
+    ) {
+        Ok(queued) => {
+            let prompt = format!(
+                "{END_PROMPT}\n\n{text}\n\n\
+                 Verify the outcome against the owner's request. \
+                 Do not present a failure as success."
+            );
+            turns.start(&space_id, &thread_id, prompt, queued);
+            Ok(true)
+        }
+        Err(StorageError::RunActive { .. }) => Ok(false),
+        Err(StorageError::ThreadNotFound) => Ok(true),
+        Err(err) => bail!("failed to queue the turn: {err:?}"),
+    }
+}
+
+/// What a step said, if anything.
+fn said(text: &Option<String>) -> Option<&str> {
+    text.as_deref().map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// The first line of what the agent reads when a run it started has ended.
+pub const END_PROMPT: &str = "A workflow you started has ended.";
+
+/// What the chat reads: how the run and each step ended, why a step failed, and what the last
+/// steps said. A last step is a done step that no done step depends on.
+pub(super) fn end_text(run: &RunRecord) -> String {
+    let name = match run.workflow.name.as_str() {
+        "" => "Workflow".to_string(),
+        name => format!("Workflow {name}"),
+    };
+    let mut text = format!("{name}: {}\n", run.state.as_str());
+    for step in &run.steps {
+        text.push_str(&format!("\n- {}: {}", step.id, step.state.as_str()));
+    }
+    let done: HashSet<_> = run
+        .steps
+        .iter()
+        .filter(|step| step.state == StepState::Done)
+        .map(|step| &step.id)
+        .collect();
+    let mut parts = Vec::new();
+    for (def, step) in run.workflow.steps.iter().zip(&run.steps) {
+        let is_last = !run
+            .workflow
+            .steps
+            .iter()
+            .any(|later| done.contains(&later.id) && later.depends_on.contains(&def.id));
+        match step.state {
+            StepState::Failed => {
+                parts.extend(said(&step.error).map(|e| (format!("{} failed", step.id), e)))
+            }
+            StepState::Done if is_last => {
+                parts.extend(said(&step.output).map(|o| (format!("Result of {}", step.id), o)))
+            }
+            _ => {}
+        }
+    }
+    let room = MAX_RESULT_CHARS / parts.len().max(1);
+    for (title, part) in parts {
+        text.push_str(&format!("\n\n{title}:\n{}", result_text(None, part, room)));
+    }
+    text
+}

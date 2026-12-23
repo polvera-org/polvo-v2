@@ -5,6 +5,7 @@ import { Code } from '../../shared/Code'
 import { fileLanguage } from '../../shared/codeText'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
+import { WorkflowDocument } from '../plans/WorkflowDocument'
 import { BackendContext } from '../backend/BackendProvider'
 import { noteChoices } from '../wiki/noteChoices'
 import { linkedFile } from '../wiki/noteLinks'
@@ -14,7 +15,7 @@ import { useFileViewState } from './useFileViewState'
 import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { PlainTextEditor } from './PlainTextEditor'
-import { hasPreview } from './fileKind'
+import { hasPreview, isWorkflow } from './fileKind'
 import { useVisualEditor } from './useVisualEditor'
 
 const changes = ['files.changed']
@@ -58,15 +59,14 @@ export function FileView({
     if (file) open({ kind: 'file', id: file })
   }
   const label = `Edit ${view.name}`
+  const shown = view.dirty ? { ...doc, text: view.text } : doc
   const preview = (
     <article className="md-doc pv-content-markdown">
-      <MarkdownDocument
-        doc={view.dirty ? { ...doc, text: view.text } : doc}
-        agents={agents}
-        docs={docs}
-        open={open}
-        links={noteLinks}
-      />
+      {isWorkflow(doc.path) ? (
+        <WorkflowDocument doc={shown} agents={agents} docs={docs} open={open} />
+      ) : (
+        <MarkdownDocument doc={shown} agents={agents} docs={docs} open={open} links={noteLinks} />
+      )}
     </article>
   )
   return (
