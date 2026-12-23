@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { signIn, startPolvo, type Polvo } from './polvo'
 
-test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+// The engine of the iPhone, which moves the focus and shows the page in its own order.
+test.use({ browserName: 'webkit', hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
 let polvo: Polvo
 test.beforeEach(async ({ page }) => {
@@ -32,6 +33,24 @@ test('the message box is one row until it is tapped, and stays open while it hol
   await box.fill('')
   await box.blur()
   await expect.poll(height).toBeLessThan(60)
+})
+
+test('a tap on the model picker keeps the message box open, and a tap on a model picks it', async ({ page }) => {
+  const added = await page.request.post(`${polvo.url}/api/v1/credentials/providers`, {
+    headers: { Origin: polvo.url },
+    data: { provider: 'openrouter', alias: 'router', secret: 'made-up' },
+  })
+  expect(added.ok()).toBe(true)
+  await page.reload()
+  await page.getByRole('textbox', { name: 'Message Polvo' }).tap()
+  const composer = page.locator('.pv-content-compose')
+  await composer.locator('.search-trigger').tap()
+  const model = page.getByRole('option', { name: /openrouter\/auto/ })
+  await expect(model).toBeVisible()
+  expect((await composer.boundingBox())!.height).toBeGreaterThan(90)
+  const saved = page.waitForRequest((request) => request.method() === 'PATCH')
+  await model.tap()
+  expect((await saved).postDataJSON()).toMatchObject({ model: 'openrouter/auto', use_default_model: false })
 })
 
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
