@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use notify::event::{EventKind, ModifyKind};
-use notify::{Config, Event, PathOp, RecommendedWatcher, Watcher};
+use notify::{Config, ErrorKind, Event, EventKindMask, PathOp, RecommendedWatcher, Watcher};
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
 use tracing::warn;
@@ -22,6 +23,7 @@ pub struct FileWatch {
     changed: Arc<Notify>,
     next: Instant,
     reports: Sender<Report>,
+    dropped: Arc<AtomicBool>,
 }
 
 impl FileWatch {
@@ -30,14 +32,16 @@ impl FileWatch {
     pub fn start(folders: Vec<PathBuf>) -> Self {
         let changed = Arc::new(Notify::new());
         let (reports, received) = channel();
+        let dropped = Arc::new(AtomicBool::new(false));
         std::thread::spawn({
-            let (changed, reports) = (changed.clone(), reports.clone());
-            move || follow(folders, reports, received, changed)
+            let (changed, reports, dropped) = (changed.clone(), reports.clone(), dropped.clone());
+            move || follow(folders, reports, received, changed, dropped)
         });
         Self {
             changed,
             next: Instant::now(),
             reports,
+            dropped,
         }
     }
 
@@ -52,6 +56,8 @@ impl FileWatch {
 
 impl Drop for FileWatch {
     fn drop(&mut self) {
+        // A walk through many folders ends early, and the thread after it.
+        self.dropped.store(true, Ordering::Relaxed);
         let _ = self.reports.send(None);
     }
 }
@@ -61,6 +67,7 @@ fn follow(
     reports: Sender<Report>,
     received: Receiver<Report>,
     changed: Arc<Notify>,
+    dropped: Arc<AtomicBool>,
 ) {
     let roots: Vec<PathBuf> = folders
         .iter()
@@ -69,14 +76,26 @@ fn follow(
     let report = move |event| {
         let _ = reports.send(Some(event));
     };
-    let config = Config::default().with_follow_symlinks(false);
-    let mut watcher = match RecommendedWatcher::new(report, config) {
+    // Not what a read does to a folder: the walk below reads every folder it has just watched.
+    let kinds = EventKindMask::CREATE
+        | EventKindMask::REMOVE
+        | EventKindMask::MODIFY_DATA
+        | EventKindMask::MODIFY_NAME;
+    let config = Config::default()
+        .with_follow_symlinks(false)
+        .with_event_kinds(kinds);
+    let watcher = match RecommendedWatcher::new(report, config) {
         Ok(watcher) => watcher,
         // Then no change is reported.
         Err(err) => return warn!(error = %err, "Polvo cannot watch the files of a space"),
     };
+    let mut watches = Watches {
+        watcher,
+        full: false,
+        dropped,
+    };
     for root in &roots {
-        watch_shown_folders(&mut watcher, root);
+        watches.add_shown_folders(root);
     }
     changed.notify_one();
 
@@ -88,7 +107,7 @@ fn follow(
         };
         if event.need_rescan() {
             for root in &roots {
-                watch_shown_folders(&mut watcher, root);
+                watches.add_shown_folders(root);
             }
         } else if !is_visible_change(&event, &roots) {
             continue;
@@ -99,46 +118,76 @@ fn follow(
             // A new folder can have files already. The change is reported after it is watched,
             // so the page reads them.
             for path in event.paths.iter().filter(|path| is_shown(path, &roots)) {
-                watch_shown_folders(&mut watcher, path);
+                watches.add_shown_folders(path);
             }
         }
         changed.notify_one();
     }
 }
 
-/// Watches `folder` and each folder in it that Files shows, one by one: a watch of a whole tree
-/// would also enter the hidden ones, which are most of a project with a build folder.
-fn watch_shown_folders(watcher: &mut RecommendedWatcher, folder: &Path) {
+struct Watches {
+    watcher: RecommendedWatcher,
+    /// The system watches as many folders as it allows.
+    full: bool,
+    dropped: Arc<AtomicBool>,
+}
+
+impl Watches {
+    /// Watches `folder` and each folder in it that Files shows, one by one: a watch of a whole
+    /// tree would also enter the hidden ones, which are most of a project with a build folder.
+    fn add_shown_folders(&mut self, folder: &Path) {
+        each_level(folder, |level| self.add(level));
+    }
+
+    /// Says whether more folders can be added.
+    fn add(&mut self, folders: &[PathBuf]) -> bool {
+        if self.full || self.dropped.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut watches: Vec<PathOp> = folders.iter().map(PathOp::watch_non_recursive).collect();
+        while let Err(err) = self.watcher.update_paths(std::mem::take(&mut watches)) {
+            if matches!(err.source.kind, ErrorKind::MaxFilesWatch) {
+                self.full = true;
+                warn!(
+                    "the system watches no more folders, so Polvo will miss changes of files; \
+                     on Linux, raise fs.inotify.max_user_watches"
+                );
+                return false;
+            }
+            if err.origin.is_none() {
+                break;
+            }
+            // A folder that is gone by now stopped the rest.
+            watches = err.remaining;
+        }
+        true
+    }
+}
+
+/// Gives `watch` the folder, then the folders in it that Files shows, then those in them, and
+/// so on, until `watch` says no. Each level is watched before it is read: a folder made in
+/// between is then either read here or reported as new.
+fn each_level(folder: &Path, mut watch: impl FnMut(&[PathBuf]) -> bool) {
     // A link is no folder here, and neither is a file.
     if !folder.symlink_metadata().is_ok_and(|kind| kind.is_dir()) {
         return;
     }
-    let mut folders = vec![folder.to_path_buf()];
-    add_shown_folders(folder, &mut folders);
-    let mut watches: Vec<PathOp> = folders
-        .into_iter()
-        .map(PathOp::watch_non_recursive)
-        .collect();
-    // A folder that is gone by now stops the rest.
-    while let Err(err) = watcher.update_paths(std::mem::take(&mut watches))
-        && err.origin.is_some()
-    {
-        watches = err.remaining;
+    let mut level = vec![folder.to_path_buf()];
+    while !level.is_empty() && watch(&level) {
+        level = level.iter().flat_map(|f| shown_folders(f)).collect();
     }
 }
 
-/// Adds the folders in `folder` that Files shows, at any depth.
-fn add_shown_folders(folder: &Path, folders: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let shown = entry
+fn shown_folders(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let shown = entries.filter(|entry| {
+        entry
             .file_name()
             .to_str()
-            .is_some_and(|name| !is_hidden(name));
-        if shown && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            folders.push(entry.path());
-            add_shown_folders(&entry.path(), folders);
-        }
-    }
+            .is_some_and(|name| !is_hidden(name))
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+    });
+    shown.map(|entry| entry.path()).collect()
 }
 
 /// Reading a file can change its times, which is metadata. Files shows no metadata.
@@ -205,9 +254,78 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("target"), root.join("link")).unwrap();
         let mut folders = Vec::new();
-        add_shown_folders(&root, &mut folders);
-        folders.sort();
-        assert_eq!(folders, [root.join("src"), root.join("src/deep")]);
+        each_level(&root, |level| {
+            folders.extend_from_slice(level);
+            true
+        });
+        assert_eq!(
+            folders,
+            [root.clone(), root.join("src"), root.join("src/deep")]
+        );
+    }
+
+    /// A folder is read after it is watched. Read before, a folder made between the two would
+    /// have no watch and no report, as on Linux during a checkout.
+    #[test]
+    fn a_folder_made_once_its_parent_is_watched_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir(&src).unwrap();
+        let mut folders = Vec::new();
+        each_level(dir.path(), |level| {
+            if level.contains(&src) {
+                fs::create_dir(src.join("late")).unwrap();
+            }
+            folders.extend_from_slice(level);
+            true
+        });
+        assert!(folders.contains(&src.join("late")), "{folders:?}");
+    }
+
+    #[test]
+    fn the_walk_stops_when_no_more_can_be_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("a/b/c")).unwrap();
+        let mut levels = 0;
+        each_level(dir.path(), |_| {
+            levels += 1;
+            levels < 2
+        });
+        assert_eq!(levels, 2);
+    }
+
+    /// The folders that this process watches, by their number in the file system.
+    #[cfg(target_os = "linux")]
+    fn watched_by_the_system() -> Vec<u64> {
+        let files = fs::read_dir("/proc/self/fdinfo").unwrap().flatten();
+        let texts = files.filter_map(|file| fs::read_to_string(file.path()).ok());
+        let numbers = texts.flat_map(|text| {
+            let watches = text.lines().filter(|line| line.starts_with("inotify"));
+            let numbers = watches.filter_map(|line| line.split("ino:").nth(1)?.split(' ').next());
+            numbers
+                .map(|number| u64::from_str_radix(number, 16).unwrap())
+                .collect::<Vec<_>>()
+        });
+        numbers.collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_system_is_asked_to_watch_the_shown_folders_only() {
+        use std::os::unix::fs::MetadataExt;
+        let (dir, _watch) = watched().await;
+        fs::create_dir_all(dir.path().join("docs/guide")).unwrap();
+        fs::create_dir_all(dir.path().join("target/debug")).unwrap();
+        tokio::time::sleep(QUIET).await;
+        let watched = watched_by_the_system();
+        let is_watched =
+            |folder: &str| watched.contains(&fs::metadata(dir.path().join(folder)).unwrap().ino());
+        for shown in ["", "src", "docs", "docs/guide"] {
+            assert!(is_watched(shown), "{shown} is not watched");
+        }
+        for hidden in ["node_modules", "node_modules/pkg", "target", "target/debug"] {
+            assert!(!is_watched(hidden), "{hidden} is watched");
+        }
     }
 
     #[tokio::test]
