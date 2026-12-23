@@ -13,17 +13,20 @@ export function useModelAccounts(wanted: boolean) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
     if (!wanted) return
-    setReady(false)
+    let stopped = false
     const load = () =>
       void listProviderAccounts()
-        .then((res) => setAccounts(accountsFromProviders(res.accounts)))
         // A failed reload keeps the accounts.
+        .then((res) => !stopped && setAccounts(accountsFromProviders(res.accounts)))
         .catch(() => {})
-        .finally(() => setReady(true))
+        .finally(() => !stopped && setReady(true))
     load()
     window.addEventListener(ACCOUNTS_CHANGED, load)
     window.addEventListener('focus', load)
     return () => {
+      // An answer from before, such as the refusal of a signed-out owner, says nothing about the next load.
+      stopped = true
+      setReady(false)
       window.removeEventListener(ACCOUNTS_CHANGED, load)
       window.removeEventListener('focus', load)
     }

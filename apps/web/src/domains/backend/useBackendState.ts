@@ -62,10 +62,10 @@ export function useBackendState() {
 
   const refresh = useCallback(async () => {
     // The three answers are asked for together. Without a session the last two fail, and nobody reads them.
-    const stored = readSelectedSpaceId()
+    const early = readSelectedSpaceId()
     const listed = listSpaces()
     listed.catch(() => {})
-    const detail = stored ? loadDetail(stored) : undefined
+    const detail = early ? loadDetail(early) : undefined
     const probe = await probeBackend()
     if (probe.state === 'absent') return clearLive('absent')
     if (probe.state === 'unauthed') {
@@ -74,11 +74,12 @@ export function useBackendState() {
     }
     setHealth(probe.health)
     try {
-      const res = await listed
+      const res = await listed.catch(() => listSpaces())
       setSpaces(res.spaces)
-      const next = pickSpace(res.spaces, stored)
+      // The owner may have chosen another space since the answers were asked for.
+      const next = pickSpace(res.spaces, readSelectedSpaceId())
       writeSelectedSpaceId(next?.id ?? null)
-      if (!(await openSpace(next, next?.id === stored ? detail : undefined))) return
+      if (!(await openSpace(next, next?.id === early ? detail : undefined))) return
       setError(null)
       setStatus('authed')
     } catch (err) {
