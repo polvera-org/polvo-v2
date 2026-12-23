@@ -297,6 +297,12 @@ it('shows a workflow run as one card in the turn that started it, and offers wha
   expect(count(running, 'Open chat')).toBe(2)
   expect(running).toContain('<strong>check</strong><span class="pv-delegation-title">Condition</span>')
 
+  // A teammate's step that runs for the engine but has no chat yet waits for a place in the space.
+  const noPlace = { ...step('more', 'running', 'ada'), thread_id: undefined }
+  const full = htmlOf(workflow('running', false, [step('build', 'running', 'ada'), noPlace]))
+  expect(count(full, 'data-state="Working"')).toBe(1)
+  expect(count(full, 'data-state="Waiting"')).toBe(1)
+
   // Failed: the failed step can be tried again; a skipped step counts as over.
   const failed = htmlOf(workflow('failed', false, [step('build', 'done', 'ada'), step('check', 'skipped'), step('review', 'failed', 'vero')]))
   expect(failed).toContain('2 of 3 done · failed')

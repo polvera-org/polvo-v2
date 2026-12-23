@@ -179,6 +179,8 @@ steps:
       ['approved', 'Unless review is "ok"', '', 2, 'Waiting'],
     ])
     expect(flow.tasks[1].depends_on).toEqual(['build'])
+    // A workflow has no phases: the graph shows no heading, and a step's dialog names none.
+    expect(flow.tasks.map((task) => task.phase)).toEqual(['', '', '', ''])
   })
 
   it('says what is wrong with a file that the engine would refuse too', () => {

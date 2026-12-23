@@ -17,8 +17,8 @@ use crate::types::{
 };
 use crate::workflows::{run_of, runs_of};
 
-/// How long a stop request waits for the run's steps to stop. The engine waits without limit,
-/// and goes on stopping after the request has answered.
+/// How long a stop request waits for the turns of the run's steps to end. The engine waits
+/// without limit, and goes on stopping after the request has answered.
 const STOP_LIMIT: Duration = Duration::from_secs(10);
 
 /// The runs whose stop has not returned yet.
@@ -87,8 +87,8 @@ pub async fn list_workflow_runs_handler(
     }))
 }
 
-/// Stops a run: its running steps are cancelled and their turns are told to stop. Answers with
-/// `stopping: true` when that takes longer than the request waits.
+/// Stops a run: its running steps are cancelled, and it answers when their turns have ended.
+/// Answers with `stopping: true` when that takes longer than the request waits.
 pub async fn stop_workflow_run_handler(
     State(state): State<AppState>,
     space: Space,

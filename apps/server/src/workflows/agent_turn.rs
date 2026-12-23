@@ -10,7 +10,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tracing::error;
 
 use super::origin_of;
-use crate::delegation::{TeammateTurn, result_of, start_teammate_turn};
+use crate::delegation::{TURN_GONE, TeammateTurn, result_of, start_teammate_turn};
 use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::types::{AgentId, EventEnvelope, RequestId, RunId, RunOutcome, SpaceId};
@@ -75,9 +75,8 @@ impl AgentTurn {
             // The space runs as many teammates as it may. A place is free when a turn ends.
             a_turn_ended(&mut events, storage, &space_id).await;
         };
-        while storage.get_run_end(&space_id, &started.run_id)?.is_none() {
-            a_turn_ended(&mut events, storage, &space_id).await;
-        }
+        self.ended(&mut events, &space_id, &request_id, &started.run_id)
+            .await?;
         let (outcome, text) = result_of(storage, &space_id, &started.run_id)?;
         match outcome {
             RunOutcome::Succeeded => Ok(StepOutcome::Done(text)),
@@ -85,18 +84,46 @@ impl AgentTurn {
         }
     }
 
-    /// The step's turn if it was started and has not ended.
-    fn running_turn(&self, ctx: &StepContext) -> Result<Option<RunId>> {
+    /// Waits until the step's turn has ended. `events` was opened before the turn was looked
+    /// up, so no end is missed. A turn that is gone will never end: an error.
+    async fn ended(
+        &self,
+        events: &mut Receiver<EventEnvelope>,
+        space_id: &SpaceId,
+        request_id: &RequestId,
+        run_id: &RunId,
+    ) -> Result<()> {
+        let storage = &self.turns.storage;
+        while storage.get_run_end(space_id, run_id)?.is_none() {
+            if storage
+                .teammate_turn_of_request(space_id, request_id)?
+                .is_none()
+            {
+                bail!("{TURN_GONE}");
+            }
+            a_turn_ended(events, storage, space_id).await;
+        }
+        Ok(())
+    }
+
+    /// Tells the step's turn to stop and waits until it has ended: a retry of the step must not
+    /// start a second turn beside it. Nothing to stop is fine: the turn was never started, or
+    /// has ended.
+    async fn stop(&self, ctx: &StepContext) -> Result<()> {
         let storage = &self.turns.storage;
         let Some((space_id, _)) = origin_of(storage, ctx.origin.as_deref())? else {
-            return Ok(None);
+            return Ok(());
         };
         let request_id = request_of(ctx.key());
+        let mut events = storage.hub.subscribe(&space_id);
         let Some(started) = storage.teammate_turn_of_request(&space_id, &request_id)? else {
-            return Ok(None);
+            return Ok(());
         };
-        let ended = storage.get_run_end(&space_id, &started.run_id)?.is_some();
-        Ok((!ended).then_some(started.run_id))
+        if storage.get_run_end(&space_id, &started.run_id)?.is_none() {
+            self.turns.runtime.cancel(&started.run_id).await;
+        }
+        self.ended(&mut events, &space_id, &request_id, &started.run_id)
+            .await
     }
 }
 
@@ -114,14 +141,10 @@ impl StepType for AgentTurn {
         outcome.map_err(|e| StepError::new(format!("{e:#}")))
     }
 
-    /// Stops the step's turn. Nothing to stop is fine: the turn was never started, or has ended.
+    /// Returns when the step's turn has ended, so the engine's `cancel` does too.
     async fn cancel(&self, ctx: StepContext) {
-        match self.running_turn(&ctx) {
-            Ok(Some(run_id)) => self.turns.runtime.cancel(&run_id).await,
-            Ok(None) => {}
-            Err(err) => {
-                error!(error = %err, key = %ctx.key(), "failed to find a step's turn to stop it")
-            }
+        if let Err(err) = self.stop(&ctx).await {
+            error!(error = %err, key = %ctx.key(), "failed to stop a step's turn")
         }
     }
 }

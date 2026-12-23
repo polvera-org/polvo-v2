@@ -151,7 +151,7 @@ export interface WorkflowStep {
 /** A workflow run that a chat started with `run_workflow`. */
 export interface WorkflowRun {
   id: string
-  /** Empty for a workflow that was built for the run and not named. */
+  /** Of the workflow's file, without `.yaml`. */
   name: string
   state: 'running' | 'done' | 'failed' | 'cancelled'
   /** The turn that started the run. */

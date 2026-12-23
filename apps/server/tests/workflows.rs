@@ -115,11 +115,27 @@ impl Fixture {
         )
     }
 
-    /// The main agent starts a workflow from the main chat. Returns the id of the run.
-    fn run_workflow(&self, input: Value) -> String {
+    /// Saves a workflow in the space, as an agent writes the file. JSON is YAML too.
+    fn save_workflow(&self, name: &str, steps: Value) {
+        let folder = self.space_dir.join("workflows");
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = json!({ "steps": steps }).to_string();
+        std::fs::write(folder.join(format!("{name}.yaml")), text).unwrap();
+    }
+
+    /// The main agent saves a workflow and starts it from the main chat. Returns the id of the run.
+    fn run_workflow(&self, name: &str, steps: Value, input: Value) -> String {
+        self.save_workflow(name, steps);
+        let input = json!({ "name": name, "input": input });
         let outcome = self.call(&self.turns, "polvo", &self.thread_id, "run_workflow", input);
         assert!(!outcome.is_error, "{:?}", outcome.output);
         outcome.output["run_id"].as_str().unwrap().to_string()
+    }
+
+    /// The teammates' turns of the space that have not ended.
+    fn turns_at_work(&self) -> usize {
+        let count = self.storage.count_active_teammate_turns(&self.space_id);
+        count.unwrap()
     }
 
     fn refused(&self, caller: &str, chat: &ThreadId, input: Value) -> String {
@@ -214,11 +230,11 @@ async fn the_second_step_reads_what_the_first_said_and_the_chat_is_told_once() {
     fx.add_agent("ada", "Ada");
     fx.add_agent("vero", "Vero");
     let turn = fx.ended_turn();
-    let workflow = json!({ "name": "pair", "steps": [
+    let steps = json!([
         step("build", "ada", "Build the thing.\nWith care.", &[]),
         step("review", "vero", "Review the thing.", &["build"]),
-    ] });
-    let run_id = fx.run_workflow(json!({ "workflow": workflow, "input": "PR 12" }));
+    ]);
+    let run_id = fx.run_workflow("pair", steps, json!("PR 12"));
 
     fx.until_states(&["done", "done"]).await;
     let run = &fx.runs().await[0];
@@ -283,19 +299,19 @@ async fn a_condition_that_is_false_skips_the_steps_behind_it() {
     let fx = Fixture::new(20);
     fx.add_agent("ada", "Ada");
     fx.ended_turn();
-    let workflow = json!({ "steps": [
+    let steps = json!([
         step("review", "ada", "Review it.", &[]),
         { "id": "changes-wanted", "type": "condition", "depends_on": ["review"],
           "with": { "step": "review", "contains": "VERDICT: CHANGES" } },
         step("fix", "ada", "Fix it.", &["changes-wanted", "review"]),
-    ] });
-    fx.run_workflow(json!({ "workflow": workflow }));
+    ]);
+    fx.run_workflow("check", steps, Value::Null);
 
     fx.until_states(&["done", "skipped", "skipped"]).await;
     assert_eq!(fx.runs().await[0]["state"], "done");
     wait_until(SOON, || fx.ends().len() == 1).await;
     let text = &fx.ends()[0].text;
-    assert!(text.starts_with("Workflow: done\n\n- review: done\n- changes-wanted: skipped\n- fix: skipped\n\nResult of review:\n"), "{text}");
+    assert!(text.starts_with("Workflow check: done\n\n- review: done\n- changes-wanted: skipped\n- fix: skipped\n\nResult of review:\n"), "{text}");
     // Only the review had a turn.
     assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 2);
     assert!(fx.runs().await[0]["steps"][2].get("thread_id").is_none());
@@ -309,11 +325,11 @@ async fn a_turn_that_fails_fails_its_step_and_a_retry_by_hand_takes_the_run_up()
     fx.add_agent("ada", "Ada");
     fx.add_agent("vero", "Vero");
     fx.ended_turn();
-    let workflow = json!({ "name": "pair", "steps": [
+    let steps = json!([
         step("build", "ada", "Build it.", &[]),
         step("review", "vero", "Review it.", &["build"]),
-    ] });
-    let run_id = fx.run_workflow(json!({ "workflow": workflow }));
+    ]);
+    let run_id = fx.run_workflow("pair", steps, Value::Null);
 
     fx.until_states(&["done", "failed"]).await;
     assert_eq!(fx.runs().await[0]["state"], "failed");
@@ -360,7 +376,7 @@ async fn retry_in_the_file_tries_a_failed_turn_again_without_anyone() {
     fx.ended_turn();
     let mut build = step("build", "ada", "Build it.", &[]);
     build["retry"] = json!(1);
-    fx.run_workflow(json!({ "workflow": { "steps": [build] } }));
+    fx.run_workflow("solo", json!([build]), Value::Null);
 
     fx.until_states(&["done"]).await;
     // One chat for each try.
@@ -375,11 +391,11 @@ async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
     let fx = Fixture::with_runtime(team.clone());
     fx.add_agent("ada", "Ada");
     fx.ended_turn();
-    let workflow = json!({ "steps": [
+    let steps = json!([
         step("build", "ada", "Build it.", &[]),
         step("review", "ada", "Review it.", &["build"]),
-    ] });
-    let run_id = fx.run_workflow(json!({ "workflow": workflow }));
+    ]);
+    let run_id = fx.run_workflow("pair", steps, Value::Null);
     fx.until_states(&["running", "waiting"]).await;
     let chat = fx.chat_of(0).await;
     let state_of = |chat: &ThreadId| {
@@ -393,14 +409,14 @@ async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
     assert_eq!(body["run"]["state"], "cancelled");
     assert_eq!(body["run"]["stopping"], false);
     assert_eq!(fx.states().await, ["cancelled", "waiting"]);
-    // The teammate's turn was told to stop, and did.
-    wait_until(SOON, || state_of(&chat) == RunState::Cancelled).await;
+    // The stop answers when the teammate's turn has ended, not when it was told to.
+    assert_eq!(state_of(&chat), RunState::Cancelled);
     wait_until(SOON, || fx.ends().len() == 1).await;
     assert_eq!(fx.ends()[0].step_outcome, Some(RunOutcome::Cancelled));
     assert!(
         fx.ends()[0]
             .text
-            .starts_with("Workflow: cancelled\n\n- build: cancelled\n- review: waiting")
+            .starts_with("Workflow pair: stopped\n\n- build: stopped\n- review: waiting")
     );
 
     // A second stop finds nothing to stop.
@@ -422,7 +438,11 @@ async fn a_turn_that_a_restart_cut_off_fails_its_step_and_the_chat_is_told_once(
     let fx = Fixture::new(60_000);
     fx.add_agent("ada", "Ada");
     fx.ended_turn();
-    fx.run_workflow(json!({ "workflow": { "name": "solo", "steps": [step("build", "ada", "Build it.", &[])] } }));
+    fx.run_workflow(
+        "solo",
+        json!([step("build", "ada", "Build it.", &[])]),
+        Value::Null,
+    );
     fx.chat_of(0).await;
     let chats = fx.storage.list_threads(&fx.space_id).unwrap().len();
 
@@ -447,7 +467,7 @@ async fn a_step_with_retry_is_tried_again_after_a_restart() {
     fx.ended_turn();
     let mut build = step("build", "ada", "Build it.", &[]);
     build["retry"] = json!(1);
-    fx.run_workflow(json!({ "workflow": { "steps": [build] } }));
+    fx.run_workflow("solo", json!([build]), Value::Null);
     fx.until_states(&["running"]).await;
     let cut_off = fx.chat_of(0).await;
 
@@ -463,7 +483,11 @@ async fn a_run_that_ended_while_its_chat_was_busy_is_told_when_the_chat_is_free(
     let fx = Fixture::new(20);
     fx.add_agent("ada", "Ada");
     let busy = fx.queue_turn(&fx.thread_id);
-    fx.run_workflow(json!({ "workflow": { "steps": [step("build", "ada", "Build it.", &[])] } }));
+    fx.run_workflow(
+        "solo",
+        json!([step("build", "ada", "Build it.", &[])]),
+        Value::Null,
+    );
     fx.until_states(&["done"]).await;
     assert!(fx.ends().is_empty());
     // The run places its card in the turn that was running when it started.
@@ -482,7 +506,11 @@ async fn only_the_main_agent_starts_a_workflow_and_only_for_its_delegates() {
     fx.add_agent("ada", "Ada");
     fx.add_agent("ben", "Ben");
     let main = &fx.thread_id;
-    let one = |agent: &str| json!({ "workflow": { "steps": [step("a", agent, "Work", &[])] } });
+    // A saved workflow with one step for an agent, and the call that runs it.
+    let one = |agent: &str| {
+        fx.save_workflow(agent, json!([step("a", agent, "Work", &[])]));
+        json!({ "name": agent })
+    };
 
     let outcome = fx.call(&fx.turns, "ada", main, "run_workflow", one("ben"));
     assert_eq!(outcome.output["error"], "main_agent_required");
@@ -491,42 +519,42 @@ async fn only_the_main_agent_starts_a_workflow_and_only_for_its_delegates() {
     let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
     let only_ada = Some(json!({ "delegates": ["ada"] }));
     assert_eq!(fx.http("PATCH", &uri, only_ada).await.0, StatusCode::OK);
-    let two = json!({ "workflow": { "steps": [step("a", "ada", "Work", &[]), step("b", "ben", "Work", &["a"])] } });
+    let two = json!([
+        step("a", "ada", "Work", &[]),
+        step("b", "ben", "Work", &["a"])
+    ]);
+    fx.save_workflow("two", two);
     assert_eq!(
-        fx.refused("polvo", main, two),
+        fx.refused("polvo", main, json!({ "name": "two" })),
         "agent `polvo` cannot delegate to `ben`"
     );
     assert_eq!(
         fx.refused("polvo", main, one("nobody")),
         "missing agent `nobody`"
     );
-    assert_eq!(
-        fx.refused("polvo", main, json!({})),
-        "give one of `name` and `workflow`"
+    // A workflow is a saved file: one that comes with the call is not run.
+    let inline = json!({ "workflow": { "steps": [step("a", "ada", "Work", &[])] } });
+    assert_eq!(fx.refused("polvo", main, inline), "name is required");
+    assert_eq!(fx.refused("polvo", main, json!({})), "name is required");
+    fx.save_workflow(
+        "bad",
+        json!([{ "id": "a", "type": "agent_turn", "with": { "agent": "ada" } }]),
     );
     assert_eq!(
-        fx.refused(
-            "polvo",
-            main,
-            json!({ "name": "x", "workflow": { "steps": [] } })
-        ),
-        "give one of `name` and `workflow`"
-    );
-    let bad = json!({ "workflow": { "steps": [{ "id": "a", "type": "agent_turn", "with": { "agent": "ada" } }] } });
-    assert_eq!(
-        fx.refused("polvo", main, bad),
+        fx.refused("polvo", main, json!({ "name": "bad" })),
         "step a: missing field `task`"
     );
-    let unknown = json!({ "workflow": { "steps": [{ "id": "a", "type": "send_mail" }] } });
+    fx.save_workflow("unknown", json!([{ "id": "a", "type": "send_mail" }]));
     assert_eq!(
-        fx.refused("polvo", main, unknown),
+        fx.refused("polvo", main, json!({ "name": "unknown" })),
         "step a: no step type named send_mail is registered"
     );
     assert!(fx.runs().await.is_empty());
     assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 1);
 
     // The agent itself is a target it may always name. Its step chat starts no workflow of its own.
-    fx.run_workflow(one("polvo"));
+    let outcome = fx.call(&fx.turns, "polvo", main, "run_workflow", one("polvo"));
+    assert!(!outcome.is_error, "{:?}", outcome.output);
     fx.until_states(&["running"]).await;
     let step_chat = fx.chat_of(0).await;
     assert_eq!(
@@ -584,7 +612,31 @@ async fn a_saved_workflow_is_read_from_its_file() {
         "there is no file workflows/key.yaml"
     );
 
-    fx.run_workflow(json!({ "name": "build-review", "input": { "pr": 12 } }));
+    // Nor is anything that is not a regular file: reading a pipe would never return.
+    let pipe = std::process::Command::new("mkfifo")
+        .arg(folder.join("pipe.yaml"))
+        .status();
+    assert!(pipe.unwrap().success());
+    assert_eq!(
+        fx.refused("polvo", main, json!({ "name": "pipe" })),
+        "there is no file workflows/pipe.yaml"
+    );
+    // Nor a file that is larger than a text file of the space may be.
+    let large = format!("# {}\n{example}", "x".repeat(2 * 1024 * 1024));
+    std::fs::write(folder.join("large.yaml"), large).unwrap();
+    assert_eq!(
+        fx.refused("polvo", main, json!({ "name": "large" })),
+        "workflows/large.yaml is not text, or is larger than 2 MiB"
+    );
+    std::fs::write(folder.join("bytes.yaml"), [0xff, 0, 1]).unwrap();
+    assert_eq!(
+        fx.refused("polvo", main, json!({ "name": "bytes" })),
+        "workflows/bytes.yaml is not text, or is larger than 2 MiB"
+    );
+
+    let started = json!({ "name": "build-review", "input": { "pr": 12 } });
+    let outcome = fx.call(&fx.turns, "polvo", main, "run_workflow", started);
+    assert!(!outcome.is_error, "{:?}", outcome.output);
     fx.until_states(&["running", "waiting", "waiting", "waiting"])
         .await;
     let run = &fx.runs().await[0];
@@ -614,7 +666,7 @@ async fn workflow_steps_and_delegations_share_the_limit_of_teammates_at_work() {
     let steps: Vec<Value> = (0..=MAX_ACTIVE_TEAMMATE_TURNS)
         .map(|n| step(&format!("s{n}"), "ada", &format!("Task {n}"), &[]))
         .collect();
-    fx.run_workflow(json!({ "workflow": { "steps": steps } }));
+    fx.run_workflow("wide", json!(steps), Value::Null);
     let chats = || fx.storage.list_threads(&fx.space_id).unwrap().len();
     wait_until(SOON, || chats() == 1 + MAX_ACTIVE_TEAMMATE_TURNS).await;
     // Every step is running for the engine; the sixth has no turn and waits for a place.
@@ -670,46 +722,175 @@ async fn workflow_steps_and_delegations_share_the_limit_of_teammates_at_work() {
     assert!(delegate().is_error);
 }
 
-/// A runtime whose turns never end and that never comes back from a stop.
-struct NeverStops;
+/// As the live runtime: a stop is a signal, and the turn ends some time after it, when the
+/// sandbox is closed and the memory saved.
+struct StopsLate {
+    after: Duration,
+    told: Mutex<HashSet<RunId>>,
+    stop: tokio::sync::Notify,
+}
 
-#[async_trait::async_trait]
-impl Runtime for NeverStops {
-    async fn run_turn(&self, _req: TurnRequest, sink: Sender<RuntimeEvent>) {
-        let _ = sink.send(RuntimeEvent::RunStarted).await;
-        std::future::pending::<()>().await;
-    }
-
-    async fn cancel(&self, _run_id: &RunId) {
-        std::future::pending::<()>().await;
+impl StopsLate {
+    fn fixture(after: Duration) -> Fixture {
+        let fx = Fixture::with_runtime(Arc::new(Self {
+            after,
+            told: Mutex::default(),
+            stop: tokio::sync::Notify::new(),
+        }));
+        fx.add_agent("ada", "Ada");
+        fx.ended_turn();
+        fx
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_stop_that_does_not_return_answers_as_stopping_and_refuses_a_retry() {
-    let fx = Fixture::with_runtime(Arc::new(NeverStops));
-    fx.add_agent("ada", "Ada");
-    fx.ended_turn();
-    let run_id = fx
-        .run_workflow(json!({ "workflow": { "steps": [step("build", "ada", "Build it.", &[])] } }));
-    fx.until_states(&["running"]).await;
-    let chat = fx.chat_of(0).await;
-    wait_until(SOON, || {
-        let chat = fx.storage.get_thread_snapshot(&fx.space_id, &chat).unwrap();
-        chat.runs[0].status == RunState::Running
-    })
-    .await;
+#[async_trait::async_trait]
+impl Runtime for StopsLate {
+    async fn run_turn(&self, req: TurnRequest, sink: Sender<RuntimeEvent>) {
+        let _ = sink.send(RuntimeEvent::RunStarted).await;
+        loop {
+            let stop = self.stop.notified();
+            if self.told.lock().unwrap().contains(&req.run_id) {
+                break;
+            }
+            stop.await;
+        }
+        tokio::time::sleep(self.after).await;
+        let (outcome, error) = (RunOutcome::Cancelled, None);
+        let _ = sink
+            .send(RuntimeEvent::RunFinished { outcome, error })
+            .await;
+    }
 
-    // The clock is paused: the request's limit passes as soon as nothing else can move.
+    async fn cancel(&self, run_id: &RunId) {
+        self.told.lock().unwrap().insert(run_id.clone());
+        self.stop.notify_waiters();
+    }
+}
+
+impl Fixture {
+    /// Starts a workflow of one step and waits until its turn runs. Returns the run and the chat.
+    async fn one_step_at_work(&self) -> (String, ThreadId) {
+        let steps = json!([step("build", "ada", "Build it.", &[])]);
+        let run_id = self.run_workflow("solo", steps, Value::Null);
+        let chat = self.chat_of(0).await;
+        wait_until(SOON, || {
+            let chat = self.storage.get_thread_snapshot(&self.space_id, &chat);
+            chat.unwrap().runs[0].status == RunState::Running
+        })
+        .await;
+        (run_id, chat)
+    }
+}
+
+// The clock of these two is paused: it moves on only when nothing else can, so the turn's three
+// or thirty seconds and the request's ten pass in their order, and at once.
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_answers_when_the_turn_has_ended_so_a_retry_starts_no_turn_beside_it() {
+    let fx = StopsLate::fixture(Duration::from_secs(3));
+    let (run_id, chat) = fx.one_step_at_work().await;
+
+    let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["run"]["state"], "cancelled");
+    assert_eq!(body["run"]["stopping"], false);
+    // The turn took its time to end, and the stop waited for it.
+    assert_eq!(fx.turns_at_work(), 0);
+
+    let (status, body) = fx.post(&format!("{run_id}/steps/build/retry")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.until_states(&["running"]).await;
+    assert_ne!(fx.chat_of(0).await, chat);
+    assert_eq!(fx.turns_at_work(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_takes_longer_than_the_request_waits_answers_as_stopping_and_refuses_a_retry() {
+    let fx = StopsLate::fixture(Duration::from_secs(30));
+    let (run_id, chat) = fx.one_step_at_work().await;
+
+    // The request waits ten seconds; the turn needs thirty to end.
     let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["run"]["state"], "cancelled");
     assert_eq!(body["run"]["stopping"], true);
     assert_eq!(fx.runs().await[0]["stopping"], true);
+    assert_eq!(fx.turns_at_work(), 1);
     let (status, body) = fx.post(&format!("{run_id}/steps/build/retry")).await;
     assert_eq!(
         (status, &body["error"]["code"]),
         (StatusCode::CONFLICT, &json!("workflow_run_stopping"))
     );
     assert_eq!(fx.states().await, ["cancelled"]);
+    assert_eq!(fx.turns_at_work(), 1);
+
+    // When the turn has ended the stop is over, and the step can be tried again.
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    for _ in 0..250 {
+        if fx.runs().await[0]["stopping"] == false {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fx.runs().await[0]["stopping"], false);
+    assert_eq!(fx.turns_at_work(), 0);
+    let (status, body) = fx.post(&format!("{run_id}/steps/build/retry")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.until_states(&["running"]).await;
+    assert_ne!(fx.chat_of(0).await, chat);
+    assert_eq!(fx.turns_at_work(), 1);
+}
+
+#[tokio::test]
+async fn a_step_whose_turn_is_gone_with_its_chat_fails_and_leaves_no_empty_chat() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    fx.run_workflow(
+        "solo",
+        json!([step("build", "ada", "Build it.", &[])]),
+        Value::Null,
+    );
+    let chat = fx.chat_of(0).await;
+    let turn = fx.storage.get_thread_snapshot(&fx.space_id, &chat);
+    let turn = turn.unwrap().runs[0].id.clone();
+    // The turn ended and the owner deleted its chat, and the engine saved neither: the server
+    // died first.
+    let ended = RunOutcome::Succeeded;
+    fx.storage
+        .record_run_finished(&fx.space_id, &chat, &turn, ended, None)
+        .unwrap();
+    fx.storage.delete_thread(&fx.space_id, &chat).unwrap();
+    let chats = fx.storage.list_threads(&fx.space_id).unwrap().len();
+
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
+    fx.until_states(&["failed"]).await;
+    assert_eq!(fx.runs().await[0]["state"], "failed");
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), chats);
+    assert_eq!(fx.turns_at_work(), 0);
+    wait_until(SOON, || fx.ends().len() == 1).await;
+    let text = &fx.ends()[0].text;
+    assert!(
+        text.ends_with("build failed:\nits turn is gone: its chat was deleted"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_damaged_store_stops_the_start_and_says_which_file_to_move_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("workflows.sqlite3");
+    std::fs::write(&file, "This is not a database. ".repeat(100)).unwrap();
+    let storage = Storage::open(&dir.path().join("polvo.sqlite3")).unwrap();
+    let runtime = Arc::new(ScriptedRuntime::new(0));
+    let turns = Turns::new(storage, runtime, TURN_HOOKS, dir.path().to_path_buf());
+
+    let refused = workflows::open(&turns, dir.path()).err().unwrap();
+    let said = format!("{refused:#}");
+    assert!(said.contains(&file.display().to_string()), "{said}");
+    assert!(said.contains("move it away"), "{said}");
+    assert!(said.contains("the chats are not"), "{said}");
+    assert!(said.contains("not a database"), "{said}");
+    // Nothing was put in its place: the file is the owner's to look at.
+    assert!(std::fs::read(&file).unwrap().starts_with(b"This is not"));
 }

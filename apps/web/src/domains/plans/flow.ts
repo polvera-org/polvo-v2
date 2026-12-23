@@ -8,7 +8,8 @@ type Phase = (typeof phases)[number]
 type Step = {
   id: string
   title: string
-  phase: Phase
+  /** Empty for a step of a workflow, which has no phases. */
+  phase: Phase | ''
   agent: string
   depends_on: string[]
   detail?: string
@@ -39,7 +40,7 @@ export function readPlan(doc: Doc): Flow | { error: string } {
 // Nothing runs a plan: this is the only reader of the format.
 export function readFlow(source: string, title: string): Flow | { error: string } {
   try {
-    return flowOf(parse(source, { maxAliasCount: 0 })?.steps, title)
+    return flowOf(parse(source, { maxAliasCount: 0 })?.steps, title, 'build')
   } catch {
     return { error: 'Invalid flow YAML. Check indentation and field names.' }
   }
@@ -67,25 +68,26 @@ export function readWorkflow(source: string, title: string): Flow | { error: str
         }
       }),
       title,
+      '',
     )
   } catch {
     return { error: 'Invalid workflow YAML. A text with ": " in it must be in quotes or in a block (>-).' }
   }
 }
 
-function flowOf(steps: unknown, title: string): Flow | { error: string } {
+/** `phase` is the phase of a step that names none. */
+function flowOf(steps: unknown, title: string, phase: Phase | ''): Flow | { error: string } {
   if (!Array.isArray(steps) || !steps.length || steps.length > 100) return { error: 'Provide 1–100 steps.' }
   const pending = new Map<string, Step>()
   const states = new Map<string, State>()
   for (const raw of steps) {
     const step = raw && typeof raw === 'object' ? raw : {}
-    const phase = step.phase ?? 'build'
     const depends_on = step.depends_on ?? []
     if (
       !raw ||
       ![step.id, step.title].every(nonempty) ||
       (step.agent != null && !nonempty(step.agent)) ||
-      !phases.includes(phase) ||
+      (step.phase != null && !phases.includes(step.phase)) ||
       !Array.isArray(depends_on) ||
       !depends_on.every(nonempty) ||
       new Set(depends_on).size !== depends_on.length ||
@@ -96,7 +98,7 @@ function flowOf(steps: unknown, title: string): Flow | { error: string } {
     pending.set(step.id, {
       id: step.id,
       title: step.title,
-      phase,
+      phase: step.phase ?? phase,
       agent: step.agent ?? '',
       depends_on,
       detail: step.detail,

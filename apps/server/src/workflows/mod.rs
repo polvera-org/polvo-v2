@@ -1,7 +1,7 @@
 //! Workflows: several steps for teammates as one unit of work, run by Sandcrab's engine.
 //!
 //! Polvo brings three things to the engine: the `agent_turn` step, which is a teammate's turn;
-//! the `run_workflow` tool that starts a run; and the one message that tells the chat that
+//! the `run_workflow` tool that starts a run of a saved workflow; and the one message that tells the chat that
 //! started a run how it ended. The engine keeps its runs in a file of its own, next to Polvo's
 //! database. Polvo stores nothing about a run: a step's turn is found by the step's key, and a
 //! run belongs to the chat in its `origin`.
@@ -10,6 +10,7 @@ mod agent_turn;
 mod end;
 mod runs;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ use sandcrab_workflow::{Engine, RunId, RunRecord, RunState, SqliteStore, Workflo
 
 use crate::delegation::{self, check_targets};
 use crate::runtime::team_tools::WorkflowCall;
+use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::Storage;
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
@@ -45,9 +47,6 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
     start_workflow: start,
 };
 
-/// Where the engine keeps its runs, in the data folder. Not in `polvo.sqlite3`: Polvo's
-/// transactions read before they write, and SQLite fails such a transaction at once, without
-/// waiting, when another connection has written to the file in between.
 const STORE_FILE: &str = "workflows.sqlite3";
 
 /// Builds the engine of a server and shows `turns` the way to it. The engine lives as long as
@@ -60,7 +59,14 @@ pub fn open(turns: &Turns, data_dir: &Path) -> Result<Arc<Engine>> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let created = options.create(true).append(true).open(&file);
     created.with_context(|| format!("failed to create {}", file.display()))?;
-    let store = SqliteStore::open(&file).context("failed to open the workflow store")?;
+    // A file of its own: a second connection to polvo.sqlite3 makes Polvo's transactions fail.
+    let store = SqliteStore::open(&file).with_context(|| {
+        format!(
+            "failed to open the workflow store {0}. If the file is damaged, move it away and \
+             start again: the workflow runs in it are lost, the chats are not",
+            file.display()
+        )
+    })?;
     let step = AgentTurn::new(turns.clone());
     let on_change = {
         let turns = turns.clone();
@@ -102,17 +108,17 @@ pub(super) fn origin_of(
 /// has ended is told to its chat.
 fn changed(turns: &Turns, run: &RunRecord) {
     let storage = &turns.storage;
-    let Ok(Some((space_id, thread_id))) = origin_of(storage, run.origin.as_deref()) else {
-        return;
-    };
-    let event = EventEnvelope::change(&space_id, "workflows.changed");
-    storage.hub.publish(event);
-    if run.state != RunState::Running {
-        deliver_ends(turns, Some(&thread_id));
+    if let Ok(Some((space_id, _))) = origin_of(storage, run.origin.as_deref()) {
+        let event = EventEnvelope::change(&space_id, "workflows.changed");
+        storage.hub.publish(event);
+    }
+    // Also when the chat is gone: the run is then marked as told, and not looked at again.
+    if let (true, Some(origin)) = (run.state != RunState::Running, &run.origin) {
+        deliver_ends(turns, Some(&ThreadId::from(origin.as_str())));
     }
 }
 
-/// What `run_workflow` does: reads the workflow, checks who asks whom, then starts the run.
+/// What `run_workflow` does: reads the saved workflow, checks who asks whom, then starts the run.
 fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     let engine = turns.workflows();
     let engine = engine.context("this server runs no workflows")?;
@@ -121,12 +127,7 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
         .get_space(call.space_id)?
         .context("space not found")?;
     let root = Path::new(&space.root_path);
-    let workflow = match (call.name, call.workflow) {
-        (Some(name), None) => saved_workflow(root, name)?,
-        (None, Some(inline)) => serde_json::from_value::<Workflow>(inline.clone())
-            .map_err(|e| anyhow!("invalid workflow: {e}"))?,
-        _ => bail!("give one of `name` and `workflow`"),
-    };
+    let workflow = saved_workflow(&space.id, root, call.name)?;
     // A step's turn starts no workflow: one that started itself would never end.
     if storage.is_given_chat(&space.id, call.thread_id)? {
         bail!("a chat that was given a task cannot start a workflow");
@@ -146,8 +147,8 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     Ok(started.context("the engine did not start the run at once")??)
 }
 
-/// Reads `workflows/<name>.yaml` of a space.
-fn saved_workflow(root: &Path, name: &str) -> Result<Workflow> {
+/// Reads `workflows/<name>.yaml` of a space: the only way a workflow comes in.
+fn saved_workflow(space_id: &SpaceId, root: &Path, name: &str) -> Result<Workflow> {
     let plain = !name.is_empty()
         && name
             .bytes()
@@ -157,19 +158,17 @@ fn saved_workflow(root: &Path, name: &str) -> Result<Workflow> {
             "a workflow's name has letters, digits, - and _ only: it is the file workflows/<name>.yaml"
         );
     }
-    let folder = root.join("workflows");
-    let file = folder.join(format!("{name}.yaml"));
-    // An agent writes this folder, and could link a file of the host into it.
-    let inside = file
-        .canonicalize()
-        .ok()
-        .zip(folder.canonicalize().ok())
-        .is_some_and(|(file, folder)| file.starts_with(folder));
-    if !inside {
-        bail!("there is no file workflows/{name}.yaml");
-    }
-    let text = std::fs::read_to_string(&file)
-        .with_context(|| format!("failed to read workflows/{name}.yaml"))?;
+    // Agents write this folder. As for the Files tab: no link out of it, a regular file only,
+    // and not a large one.
+    let file = format!("{name}.yaml");
+    let read =
+        read_file(space_id, root, &HashMap::new(), "workflows", &file).map_err(|e| match e {
+            SpaceFsError::Io(e) => anyhow!("failed to read workflows/{file}: {e}"),
+            _ => anyhow!("there is no file workflows/{file}"),
+        })?;
+    let text = read
+        .text
+        .with_context(|| format!("workflows/{file} is not text, or is larger than 2 MiB"))?;
     let mut workflow = Workflow::from_yaml(&text)?;
     workflow.name = name.to_string();
     Ok(workflow)

@@ -395,8 +395,7 @@ async fn emit_scripted_workflows(req: &TurnRequest, sink: &mpsc::Sender<RuntimeE
                 space_id: &req.space_id,
                 caller: &req.agent_id,
                 thread_id: &req.thread_id,
-                name: Some(name),
-                workflow: None,
+                name,
                 input: &json!(input),
             },
         );

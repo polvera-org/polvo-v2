@@ -100,13 +100,19 @@ pub const END_PROMPT: &str = "A workflow you started has ended.";
 /// What the chat reads: how the run and each step ended, why a step failed, and what the last
 /// steps said. A last step is a done step that no done step depends on.
 pub(super) fn end_text(run: &RunRecord) -> String {
-    let name = match run.workflow.name.as_str() {
-        "" => "Workflow".to_string(),
-        name => format!("Workflow {name}"),
+    // As the card says it: a cancelled run or step was stopped.
+    let word = |state: &'static str| {
+        if state == "cancelled" {
+            "stopped"
+        } else {
+            state
+        }
     };
-    let mut text = format!("{name}: {}\n", run.state.as_str());
+    let name = &run.workflow.name;
+    let mut text = format!("Workflow {name}: {}\n", word(run.state.as_str()));
     for step in &run.steps {
-        text.push_str(&format!("\n- {}: {}", step.id, step.state.as_str()));
+        let state = word(step.state.as_str());
+        text.push_str(&format!("\n- {}: {state}", step.id));
     }
     let done: HashSet<_> = run
         .steps

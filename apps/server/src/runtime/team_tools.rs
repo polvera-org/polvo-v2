@@ -25,16 +25,14 @@ pub struct DelegatedTask<'a> {
 pub type StartWorkflow =
     Arc<dyn Fn(WorkflowCall<'_>) -> anyhow::Result<sandcrab_workflow::RunId> + Send + Sync>;
 
-/// A workflow that an agent starts during its turn: a saved one by `name`, or one built now.
+/// A saved workflow that an agent starts during its turn.
 pub struct WorkflowCall<'a> {
     pub space_id: &'a SpaceId,
     /// The agent that asks, in this chat.
     pub caller: &'a AgentId,
     pub thread_id: &'a ThreadId,
     /// `workflows/<name>.yaml` in the space.
-    pub name: Option<&'a str>,
-    /// The same object as in the file.
-    pub workflow: Option<&'a Value>,
+    pub name: &'a str,
     pub input: &'a Value,
 }
 
@@ -98,17 +96,20 @@ pub(super) fn delegate_in_turn(delegate: &Delegate, task: DelegatedTask<'_>) -> 
 pub(super) fn run_workflow() -> Tool {
     Tool {
         name: "run_workflow",
-        description: "Start a workflow: several steps for teammates, each started when the steps it depends on are done. Give `name` for a saved one (workflows/<name>.yaml) or `workflow` for one built now. Returns at once; one message arrives in this chat when the run has ended. Main agent only.",
+        description: "Start a workflow: several steps for teammates, each started when the steps it depends on are done. It runs the saved file workflows/<name>.yaml: write the file first. Returns at once; one message arrives in this chat when the run has ended. Main agent only.",
         main_agent_only: true,
         input_schema: json!({
             "type": "object",
             "properties": {
-                "name": { "type": "string", "description": "A saved workflow: the file workflows/<name>.yaml" },
-                "workflow": { "type": "object", "description": "A workflow built now, as the file would hold it: { description?, steps: [{ id, type, depends_on?, with?, retry? }] }. It is not saved." },
+                "name": { "type": "string", "description": "The saved workflow: the file workflows/<name>.yaml" },
                 "input": { "description": "What this run is about. Every agent_turn step reads it under its task." }
-            }
+            },
+            "required": ["name"]
         }),
         run: |call| {
+            let Some(name) = string_field(call.input, "name") else {
+                return err_out("invalid_workflow", "name is required");
+            };
             let extras = &call.extras;
             let (Some(start), Some(thread_id)) = (extras.start_workflow, extras.thread_id) else {
                 return err_out("runtime_unavailable", "A workflow needs a turn of a chat");
@@ -119,8 +120,7 @@ pub(super) fn run_workflow() -> Tool {
                     space_id: call.space_id,
                     caller: call.agent_id,
                     thread_id,
-                    name: string_field(call.input, "name").as_deref(),
-                    workflow: call.input.get("workflow").filter(|w| !w.is_null()),
+                    name: &name,
                     input: call.input.get("input").unwrap_or(&Value::Null),
                 },
             )

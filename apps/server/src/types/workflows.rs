@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 
-/// A workflow run that a chat started with `run_workflow`.
+/// A run of a saved workflow that a chat started with `run_workflow`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkflowRunView {
     pub id: WorkflowRunId,
-    /// The name of the workflow. Empty for one that was built for this run and never named.
+    /// The name of the workflow's file, without `.yaml`.
     pub name: String,
     pub state: WorkflowRunState,
     /// The turn of the chat that started the run. It places the card.

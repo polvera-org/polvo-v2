@@ -5,6 +5,10 @@ import type { WorkflowRun, WorkflowStep } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { StepRow, type StepState, type Team } from './Delegations'
 
+/** How a step reads. A teammate's step that runs but has no chat yet waits for a place in the space. */
+const stateOf = (step: WorkflowStep): StepState =>
+  step.state === 'running' && step.type === 'agent_turn' && !step.thread_id ? 'Waiting' : STATES[step.state]
+
 const STATES: Record<WorkflowStep['state'], StepState> = {
   waiting: 'Waiting',
   running: 'Working',
@@ -38,13 +42,12 @@ function WorkflowCard({ run, team, spaceId }: { run: WorkflowRun; team: Team; sp
       : run.state === 'cancelled'
         ? ' · stopped'
         : ''
-  const name = run.name || 'Workflow'
   return (
-    <div className="pv-delegation" aria-label={`Workflow ${run.name}`.trim()} data-state={run.state}>
+    <div className="pv-delegation" aria-label={`Workflow ${run.name}`} data-state={run.state}>
       <div className="pv-workflow-head">
         <ArrowsSplitIcon size={20} />
         <span className="pv-delegation-copy">
-          <strong>{name}</strong>
+          <strong>{run.name}</strong>
           <span className="pv-delegation-title">
             {finished} of {run.steps.length} done{how}
           </span>
@@ -67,7 +70,7 @@ function WorkflowCard({ run, team, spaceId }: { run: WorkflowRun; team: Team; sp
           agentId={step.agent_id}
           name={step.id}
           title={step.title ?? (step.type === 'condition' ? 'Condition' : step.type)}
-          state={STATES[step.state]}
+          state={stateOf(step)}
           threadId={step.thread_id}
         >
           {/* Only once the stop has returned: until then the step is still being stopped. */}

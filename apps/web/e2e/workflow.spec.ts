@@ -82,6 +82,8 @@ test('a workflow run shows as a card in the turn that started it, stops, and goe
     const graph = file.getByRole('region', { name: 'build-review' })
     await expect(graph).toContainText('Build the change described in the input.')
     await expect(graph).toContainText('If review contains "VERDICT: CHANGES"')
+    // A workflow has no phases: no heading stands over its steps.
+    await expect(graph.locator('.flow-phase')).toHaveCount(0)
     await expect(file.getByRole('article')).toContainText('type: agent_turn')
     await shots(page, 'workflow-file')
   } finally {

@@ -30,6 +30,9 @@ const MAX_TITLE_LEN: usize = 200;
 pub const MAX_RESULT_CHARS: usize = 12_000;
 const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
 
+/// What whoever waits for a teammate's turn says when the turn is not there any more.
+pub const TURN_GONE: &str = "its turn is gone: its chat was deleted";
+
 /// A turn for a teammate.
 pub struct TeammateTurn<'a> {
     pub agent: &'a AgentId,
@@ -135,6 +138,12 @@ pub fn start_teammate_turn(
             &payload_hash(&prompt),
         )
         .map_err(|e| anyhow::anyhow!("failed to queue the teammate's turn: {e:?}"))?;
+    // The request already started a turn, and that turn is gone with its chat: there is no
+    // result to wait for, and the chat just made would stay empty.
+    if queued.replayed {
+        let _ = storage.delete_thread(space_id, &thread.id);
+        bail!("{TURN_GONE}");
+    }
     let run_id = queued.ack.run_id.clone();
     turns.start(space_id, &thread.id, prompt, queued);
     Ok(Some(Started {
