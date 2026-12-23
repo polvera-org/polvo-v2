@@ -72,7 +72,7 @@ else
   echo "Downloading $url"
   if ! download "$url" "$tarball"; then
     echo "Could not download $asset." >&2
-    echo "A new release gets the package of each system when its build is done: try again later, or set POLVO_VERSION to the release before." >&2
+    echo "A new release gets the package of each system when its build is done: try again later, or install the release before with: curl ... | POLVO_VERSION=<version> sh" >&2
     echo "If the repository is private, set GITHUB_TOKEN and retry." >&2
     exit 1
   fi
