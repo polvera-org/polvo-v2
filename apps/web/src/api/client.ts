@@ -153,12 +153,18 @@ export async function listSpaces(): Promise<SpacesResponse> {
   return requestJson<SpacesResponse>('/api/v1/spaces', { method: 'GET' })
 }
 
+/**
+ * The last messages of a thread, with what happened in their time. `before` asks for the ones before
+ * that message instead, and `from` for that message and all after it.
+ */
 export async function getThreadSnapshot(
   spaceId: string,
   threadId: string,
+  which: { before: string } | { from: string } | Record<string, never> = {},
 ): Promise<ThreadSnapshot> {
+  const query = new URLSearchParams(which).toString()
   return requestJson<ThreadSnapshot>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`,
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}${query && `?${query}`}`,
     { method: 'GET' },
   )
 }

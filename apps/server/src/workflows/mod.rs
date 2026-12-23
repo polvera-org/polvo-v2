@@ -60,7 +60,8 @@ pub fn open(turns: &Turns, data_dir: &Path) -> Result<Arc<Engine>> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let created = options.create(true).append(true).open(&file);
     created.with_context(|| format!("failed to create {}", file.display()))?;
-    // A file of its own: a second connection to polvo.sqlite3 makes Polvo's transactions fail.
+    // A file of its own: a second connection that writes to polvo.sqlite3 makes Polvo's
+    // transactions fail.
     let store = SqliteStore::open(&file).with_context(|| {
         format!(
             "failed to open the workflow store {0}. If the file is damaged, move it away and \

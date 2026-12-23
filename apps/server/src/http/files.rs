@@ -125,8 +125,8 @@ pub async fn delete_file_handler(
     Ok(Json(json!({ "v": API_VERSION, "deleted": deleted })))
 }
 
-/// Makes a change of the owner to a file. A changed space file is then committed, and the wiki index
-/// and the record of the tasks follow it. Project files are the user's to commit.
+/// Makes a change of the owner to a file. A changed space file is then committed, and the record of
+/// the tasks follows it. Project files are the user's to commit.
 async fn change_file<T: Send + 'static>(
     state: AppState,
     space: Space,
@@ -153,11 +153,6 @@ async fn change_file<T: Send + 'static>(
             let rel = format!("{root}/{path}");
             let message = format!("{action} {rel}");
             let _ = checkpoint_space(&space.root, "user", &message, Some(&[rel.as_str()]));
-        }
-        if root == "wiki" {
-            let _ = state
-                .wiki_index
-                .reindex_space(&space.id, &space.root.join("wiki"));
         }
         Ok(changed)
     })

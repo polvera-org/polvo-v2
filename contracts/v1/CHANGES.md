@@ -106,3 +106,11 @@
 - `GET /api/v1/profile` answers `{v, name, language}` (`profile.json`). A new Polvo has the name `""` and the language `null`. It needs the login; `GET /api/v1/auth` has nothing of it.
 - `PUT /api/v1/profile` with `{name, language}` replaces the whole profile and answers `204`. `name` is trimmed and may be empty. It refuses with `400 invalid_name` a name that has more than 80 characters, a line break or another control character. `language` is `"en-US"`, `"pt-BR"` or `null`, the language of the browser; any other value is refused with a 4xx.
 - Every agent is told the name, and the language to use when the owner's message does not show one. A change counts from the next turn.
+
+## A chat in pieces
+
+- `GET /api/v1/spaces/{space_id}/threads/{thread_id}` answers the last 10 messages of the chat, not all of them. `runs`, `tools` and `file_syncs` hold what belongs to these messages. `has_older` says whether the chat has messages before them.
+- `?before=<message id>` answers the 10 messages before that one, in the same shape and without `context_summary`. An id that the chat does not have answers no messages.
+- `?from=<message id>` answers that message and all after it. A page asks this when its stream opens again, with the oldest message it shows. An id that the chat does not have answers the last 10.
+- A run or a tool call can come with two pieces, when its messages are in both. Its id says that it is the same one.
+- `GET /api/v1/spaces/{space_id}` has no `wiki_index` any more, and no longer builds the search index of the wiki. A wiki search builds it when a note was added, changed or removed since the last time (path, size and time of the files), so it also knows a pull and an edit in another program. While qmd reads the changed notes, full-text search answers, with `status` `starting`. `POST …/wiki/reindex` still builds it at once.

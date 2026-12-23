@@ -14,7 +14,7 @@ impl Storage {
         since: DateTime<Utc>,
     ) -> Result<ActivityResponse> {
         let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(ActivityResponse {
             v: API_VERSION,
             space_id: space_id.clone(),

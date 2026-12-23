@@ -112,7 +112,7 @@ The prompt names the agents that work in the same projects when the turn starts.
 
 A thread runs one turn at a time. A message sent during a turn is refused with `run_active`. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
-Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes and tasks as files. After each turn, Polvo commits what changed in `wiki/`, `tasks/` and `workflows/`, and refreshes the search index of the wiki. It leaves out a Git repository inside them, because Git would run commands that its config names.
+Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes and tasks as files. After each turn, Polvo commits what changed in `wiki/`, `tasks/` and `workflows/`. It leaves out a Git repository inside them, because Git would run commands that its config names. A wiki search first looks whether a note was added, changed or removed, by whoever and however, and only then builds its index again.
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 

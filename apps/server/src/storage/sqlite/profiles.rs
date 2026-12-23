@@ -11,7 +11,7 @@ impl Storage {
         space_id: &SpaceId,
         agent_id: &AgentId,
     ) -> Result<Option<String>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT profile_id FROM space_agent_links WHERE space_id = ?1 AND agent_id = ?2",
             params![space_id, agent_id],
@@ -22,7 +22,7 @@ impl Storage {
     }
 
     pub fn list_profile_links(&self, profile_id: &str) -> Result<Vec<AgentLink>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT space_id, agent_id, profile_id, last_synced_revision
              FROM space_agent_links WHERE profile_id = ?1",
@@ -43,7 +43,7 @@ impl Storage {
     }
 
     pub fn list_space_agent_links(&self, space_id: &SpaceId) -> Result<Vec<AgentLink>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT space_id, agent_id, profile_id, last_synced_revision
              FROM space_agent_links WHERE space_id = ?1",

@@ -57,7 +57,7 @@ impl Storage {
         space_id: &SpaceId,
         proposal_id: &ProposalId,
     ) -> Result<Option<ProposalRecord>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         load_proposal(&conn, space_id, proposal_id)
     }
 
@@ -67,7 +67,7 @@ impl Storage {
         state: Option<ProposalState>,
         thread_id: Option<&ThreadId>,
     ) -> Result<Vec<ProposalRecord>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut sql = String::from("SELECT id FROM proposals WHERE space_id = ?1");
         if state.is_some() {
             sql.push_str(" AND state = ?2");
@@ -110,7 +110,7 @@ impl Storage {
         agent_id: &AgentId,
         content_hash: &str,
     ) -> Result<Option<ProposalRecord>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let id: Option<ProposalId> = conn
             .query_row(
                 "SELECT id FROM proposals

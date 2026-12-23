@@ -1,14 +1,19 @@
-import { useEffect, type Dispatch } from 'react'
+import { useEffect, type Dispatch, type RefObject } from 'react'
 import { getThreadSnapshot } from './client'
 import { mapUnknownError } from './errors'
-import type { ThreadAction } from './reducer'
+import type { ThreadAction, ThreadState } from './reducer'
 import { listenToSpace } from './stream'
 
-/** Loads the thread each time the stream opens. The reducer holds events until the snapshot is there. */
+/**
+ * Loads the thread each time the stream opens: its last messages, or after a break all from the
+ * oldest one on the page, so that none is missing between them. The reducer holds events until the
+ * snapshot is there.
+ */
 export function useThreadSync(
   spaceId: string | null,
   threadId: string | null,
   dispatch: Dispatch<ThreadAction>,
+  state: RefObject<ThreadState>,
 ) {
   useEffect(() => {
     if (!spaceId || !threadId) return
@@ -19,7 +24,8 @@ export function useThreadSync(
       const mine = ++run
       dispatch({ type: 'loading' })
       try {
-        const snapshot = await getThreadSnapshot(space, thread)
+        const oldest = state.current.messages[0]?.id
+        const snapshot = await getThreadSnapshot(space, thread, oldest ? { from: oldest } : {})
         if (mine === run) dispatch({ type: 'snapshot.loaded', snapshot })
       } catch (err) {
         if (mine === run) dispatch({ type: 'snapshot.failed', error: mapUnknownError(err) })
@@ -39,5 +45,5 @@ export function useThreadSync(
       run += 1
       unlisten()
     }
-  }, [spaceId, threadId, dispatch])
+  }, [spaceId, threadId, dispatch, state])
 }

@@ -13,7 +13,6 @@ use polvo::spaces::git::{
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::types::GitHistoryResponse;
-use polvo::wiki::commit_wiki_changes;
 use serde_json::json;
 use support::Fixture;
 use tempfile::TempDir;
@@ -182,13 +181,7 @@ fn a_repository_in_the_wiki_runs_no_program_and_the_other_notes_are_saved() {
     let program = Program::new(fx.tmp.path());
     let (space, wiki) = (&fx.space_dir, fx.space_dir.join("wiki"));
     let save = || {
-        commit_wiki_changes(
-            &fx.services.wiki_index,
-            &fx.space_id,
-            space,
-            &"polvo".into(),
-        )
-        .unwrap();
+        checkpoint_space(space, "polvo", "Update the wiki", Some(&["wiki"])).unwrap();
         read_git_history(space, &fx.space_id, None, "space", 5).unwrap();
     };
     let is_saved = |path: &str| !git_run(space, &["ls-files", path]).unwrap().is_empty();

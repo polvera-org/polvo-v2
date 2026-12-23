@@ -34,12 +34,12 @@ impl Storage {
     }
 
     pub fn get_space_usage_summary(&self, space_id: &SpaceId) -> Result<SpaceUsageSummaryResponse> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         super::usage_summary::load_space_usage_summary(&conn, space_id)
     }
 
     pub fn active_agents(&self, space_id: &SpaceId) -> Result<Vec<OverviewAgentActivity>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         super::usage_summary::load_active_agents(&conn, space_id)
     }
 }

@@ -1,4 +1,4 @@
-use anyhow::Context;
+use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
@@ -7,17 +7,67 @@ use uuid::Uuid;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{CancelCommandResult, EnqueueSendResult, NewMessage, StorageError};
 use crate::types::{
-    API_VERSION, AgentId, CancelAck, MessageRole, RequestId, RunId, SendAck, SpaceId, ThreadId,
+    API_VERSION, AgentId, CancelAck, EventEnvelope, MessageRole, RequestId, RunId, RunOutcome,
+    SendAck, SpaceId, ThreadId,
 };
 
 impl Storage {
+    pub fn mark_interrupted_on_startup(&self) -> Result<Vec<EventEnvelope>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+
+        let pending: Vec<(RunId, SpaceId, ThreadId)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, space_id, thread_id FROM runs WHERE status IN ('queued', 'running')",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+
+        let mut emitted = Vec::new();
+        for (run_id, space_id, thread_id) in pending {
+            tx.execute(
+                "UPDATE runs
+                 SET status = 'interrupted',
+                     outcome = 'interrupted',
+                     error_code = 'server_restarted',
+                     error_message = 'Server restarted while run was active',
+                     finished_at = ?1
+                 WHERE id = ?2",
+                params![now, run_id],
+            )?;
+
+            let data = json!({
+                "outcome": RunOutcome::Interrupted,
+                "error": {
+                    "code": "server_restarted",
+                    "message": "Server restarted while run was active"
+                }
+            });
+            let ev = insert_event_tx(
+                &tx,
+                &space_id,
+                &thread_id,
+                Some(&run_id),
+                "run.finished",
+                &data,
+                &now,
+            )?;
+            emitted.push(ev);
+        }
+
+        tx.commit()?;
+        Ok(emitted)
+    }
+
     /// Whether a run of the thread is active, or ended after `since`.
     pub fn has_run_since(
         &self,
         thread_id: &ThreadId,
         since: DateTime<Utc>,
     ) -> anyhow::Result<bool> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM runs
              WHERE thread_id = ?1 AND (finished_at IS NULL OR finished_at > ?2))",

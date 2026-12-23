@@ -165,6 +165,29 @@ async fn qmd_answers_the_first_search_and_finds_a_new_note_after_reindex() {
     wiki.wait_for_qmd("escalation", "wiki/on-call.md").await;
 }
 
+/// Nobody tells Polvo of a pull, an edit in another program or the shell of an agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_never_answers_from_notes_as_they_were() {
+    let tmp = TempDir::new().unwrap();
+    let wiki = wiki_with_qmd(&tmp, "space_changed_outside");
+    wiki.wait_for_qmd("redeploy", "wiki/rollback.md").await;
+
+    std::fs::remove_file(wiki.dir.join("rollback.md")).unwrap();
+    let note = "# Roll forward\n\nRun the redeploy script with the next tag.\n";
+    std::fs::write(wiki.dir.join("forward.md"), note).unwrap();
+    // The first search after it is answered by full-text search, and a later one by qmd.
+    for _ in 0..50 {
+        let res = wiki.search("redeploy");
+        let paths: Vec<_> = res.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, ["wiki/forward.md"], "{:?}", res.backend);
+        if res.backend == WikiSearchBackend::Qmd {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("qmd did not answer again");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn full_text_answers_while_qmd_starts_slowly() {
     let tmp = TempDir::new().unwrap();

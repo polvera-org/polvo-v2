@@ -10,15 +10,22 @@ use crate::types::{
     API_VERSION, SpaceId, WikiGraphNote, WikiGraphResponse, WikiIndexSummary, WikiLinksResponse,
     WikiSearchBackend, WikiSearchHit, WikiSearchResponse, WikiSearchState,
 };
-use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
+use crate::wiki::links::resolve_links;
+use crate::wiki::notes::{NoteStamps, collect_wiki_notes, note_stamps};
 use crate::wiki::qmd::Qmd;
+
+/// The notes that the index of a space was built from, since Polvo started.
+type Indexed = Arc<Mutex<Option<NoteStamps>>>;
 
 /// Wiki search: qmd when this Polvo has it, full-text search otherwise or meanwhile.
 /// Indexes live outside Git, under `<index_root>/<space_id>/`: `fts.sqlite3` and `qmd/`.
+///
+/// One rule keeps them right: a search first compares the notes with those of the last index,
+/// and builds it again if they differ. So it does not matter who changed a note, or how.
 #[derive(Clone)]
 pub struct WikiIndexManager {
     index_root: PathBuf,
-    locks: Arc<Mutex<HashMap<SpaceId, Arc<Mutex<()>>>>>,
+    indexed: Arc<Mutex<HashMap<SpaceId, Indexed>>>,
     qmd: Qmd,
 }
 
@@ -27,7 +34,7 @@ impl WikiIndexManager {
         Self {
             index_root: data_dir.join("wiki-index"),
             qmd: Qmd::new(data_dir),
-            locks: Arc::new(Mutex::new(HashMap::new())),
+            indexed: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -35,11 +42,10 @@ impl WikiIndexManager {
         &self.qmd
     }
 
-    fn space_lock(&self, space_id: &SpaceId) -> Arc<Mutex<()>> {
-        let mut map = self.locks.lock().expect("wiki locks poisoned");
-        map.entry(space_id.clone())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+    /// Also the lock of the index of the space.
+    fn indexed(&self, space_id: &SpaceId) -> Indexed {
+        let mut map = self.indexed.lock().expect("wiki locks poisoned");
+        map.entry(space_id.clone()).or_default().clone()
     }
 
     fn space_index_dir(&self, space_id: &SpaceId) -> PathBuf {
@@ -52,9 +58,31 @@ impl WikiIndexManager {
 
     /// Rebuild the full-text index of a space from its `wiki/*.md` files, and update qmd's.
     pub fn reindex_space(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<WikiIndexSummary> {
-        let lock = self.space_lock(space_id);
-        let _guard = lock.lock().expect("wiki space lock poisoned");
+        let indexed = self.indexed(space_id);
+        let mut indexed = indexed.lock().expect("wiki space lock poisoned");
+        self.index(space_id, wiki_dir, &mut indexed)
+    }
 
+    /// Builds the index again if a note was added, changed or removed since the last time, or
+    /// if the index is gone.
+    fn index_changed_notes(&self, space_id: &SpaceId, wiki_dir: &Path) -> Result<()> {
+        let indexed = self.indexed(space_id);
+        let mut indexed = indexed.lock().expect("wiki space lock poisoned");
+        let lost = !self.fts_db_path(space_id).is_file();
+        if lost || indexed.as_ref() != Some(&note_stamps(wiki_dir)?) {
+            self.index(space_id, wiki_dir, &mut indexed)?;
+        }
+        Ok(())
+    }
+
+    fn index(
+        &self,
+        space_id: &SpaceId,
+        wiki_dir: &Path,
+        indexed: &mut Option<NoteStamps>,
+    ) -> Result<WikiIndexSummary> {
+        // Taken before the notes are read: a note that changes meanwhile is indexed again.
+        let stamps = note_stamps(wiki_dir)?;
         let notes = collect_wiki_notes(wiki_dir)?;
         let dir = self.space_index_dir(space_id);
         std::fs::create_dir_all(&dir)?;
@@ -89,6 +117,7 @@ impl WikiIndexManager {
         }
         tx.commit()?;
         self.qmd.refresh(space_id);
+        *indexed = Some(stamps);
 
         Ok(WikiIndexSummary {
             status: "ready".to_string(),
@@ -99,7 +128,7 @@ impl WikiIndexManager {
     }
 
     /// Search a space's wiki with qmd, or with full-text search when qmd cannot answer.
-    /// Rebuilds a missing full-text index from the Markdown files.
+    /// The index is first brought up to date with the Markdown files.
     pub fn search(
         &self,
         space_id: &SpaceId,
@@ -121,6 +150,7 @@ impl WikiIndexManager {
             });
         }
 
+        self.index_changed_notes(space_id, wiki_dir)?;
         let status = match self.qmd.search(space_id, wiki_dir, trimmed, limit) {
             Ok(hits) => {
                 return Ok(WikiSearchResponse {
@@ -135,15 +165,10 @@ impl WikiIndexManager {
             Err(status) => status,
         };
 
-        let db_path = self.fts_db_path(space_id);
-        if !db_path.is_file() {
-            let _ = self.reindex_space(space_id, wiki_dir)?;
-        }
+        let indexed = self.indexed(space_id);
+        let _guard = indexed.lock().expect("wiki space lock poisoned");
 
-        let lock = self.space_lock(space_id);
-        let _guard = lock.lock().expect("wiki space lock poisoned");
-
-        let conn = Connection::open(&db_path)?;
+        let conn = Connection::open(self.fts_db_path(space_id))?;
         let fts_query = sanitize_fts_query(trimmed);
 
         let mut hits = Vec::new();
@@ -306,55 +331,6 @@ impl WikiIndexManager {
     }
 }
 
-pub fn collect_wiki_notes(wiki_dir: &Path) -> Result<Vec<ParsedNote>> {
-    if !wiki_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let canon_base = std::fs::canonicalize(wiki_dir)?;
-    let mut notes = Vec::new();
-    walk_wiki(&canon_base, &canon_base, &mut notes)?;
-    notes.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(notes)
-}
-
-fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<ParsedNote>) -> Result<()> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    entries.sort();
-
-    for path in entries {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        // A link inside the wiki leads to notes that are found anyway, and could lead in a circle.
-        let Ok(kind) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if kind.is_dir() {
-            walk_wiki(canon_base, &path, out)?;
-        } else if kind.is_file()
-            && matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("md" | "markdown")
-            )
-        {
-            let rel = path
-                .strip_prefix(canon_base)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                out.push(parse_markdown_note(&rel, &text));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Build a compact wiki map for agent launch prompts (never injects the entire wiki).
 pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     let notes = collect_wiki_notes(wiki_dir)?;
@@ -431,6 +407,31 @@ fn extract_best_snippet(body: &str, query: &str) -> (Option<String>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_builds_the_index_only_when_a_note_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let wiki = dir.path().join("wiki");
+        std::fs::create_dir_all(&wiki).unwrap();
+        std::fs::write(wiki.join("a.md"), "# A\n\nzebra\n").unwrap();
+        let manager = WikiIndexManager::new(dir.path().join("data"));
+        let space = SpaceId::from("s1");
+        manager.search(&space, &wiki, "zebra", 10).unwrap();
+
+        // An index that is emptied stays empty while the notes are the same.
+        let index = manager.fts_db_path(&space);
+        let conn = Connection::open(&index).unwrap();
+        conn.execute("DELETE FROM notes_fts", []).unwrap();
+        let rows = || -> i64 {
+            conn.query_row("SELECT count(*) FROM notes_fts", [], |row| row.get(0))
+                .unwrap()
+        };
+        manager.search(&space, &wiki, "zebra", 10).unwrap();
+        assert_eq!(rows(), 0);
+        std::fs::write(wiki.join("b.md"), "# B\n").unwrap();
+        manager.search(&space, &wiki, "zebra", 10).unwrap();
+        assert_eq!(rows(), 2);
+    }
 
     #[test]
     fn graph_has_every_note_and_every_link_with_its_status() {

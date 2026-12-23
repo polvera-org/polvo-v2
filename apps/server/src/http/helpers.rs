@@ -8,7 +8,7 @@ use crate::spaces::git::current_branch;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::{
     API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
-    SpaceRecord, WikiIndexSummary,
+    SpaceRecord,
 };
 
 /// The space named by `{space_id}` in the route. A handler that takes one runs only if the
@@ -157,16 +157,6 @@ pub(super) fn build_space_detail(
         .unwrap_or_default();
     let (projects, missing_bindings) = resolve_project_bindings(&loaded.projects, bindings);
 
-    let wiki_index = state
-        .wiki_index
-        .reindex_space(space_id, &root.join("wiki"))
-        .unwrap_or(WikiIndexSummary {
-            status: "unavailable".to_string(),
-            note_count: 0,
-            last_indexed_at: None,
-            last_error: Some("Wiki index unavailable".to_string()),
-        });
-
     Ok(SpaceDetailResponse {
         v: API_VERSION,
         id: space_id.clone(),
@@ -180,7 +170,6 @@ pub(super) fn build_space_detail(
         memberships,
         threads,
         projects,
-        wiki_index,
         repairs: loaded.repairs,
         diagnostics: loaded.diagnostics,
         missing_bindings,

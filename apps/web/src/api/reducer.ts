@@ -12,6 +12,9 @@ import type {
 
 export type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'reconnecting' | 'error'
 
+/** The messages before the loaded ones: there are none, some, some on their way, or some that did not come. */
+export type OlderMessages = 'none' | 'more' | 'loading' | 'failed'
+
 export interface ThreadState {
   spaceId: string
   threadId: string
@@ -20,7 +23,9 @@ export interface ThreadState {
   /** Events that arrive while the snapshot loads, or null when there is nothing to wait for. */
   held: EventEnvelope[] | null
   thread: ThreadInfo | null
+  /** The last messages of the thread. A reader who scrolls up gets the ones before. */
   messages: MessageRecord[]
+  older: OlderMessages
   runs: RunRecord[]
   tools: ToolRecord[]
   fileSyncs: FileSyncRecord[]
@@ -34,6 +39,10 @@ export type ThreadAction =
   | { type: 'loading' }
   | { type: 'snapshot.loaded'; snapshot: ThreadSnapshot }
   | { type: 'snapshot.failed'; error: MappedApiError }
+  | { type: 'older.loading' }
+  /** The messages before the one with the id `before`. */
+  | { type: 'older.loaded'; before: string; page: ThreadSnapshot }
+  | { type: 'older.failed' }
   | { type: 'event.received'; event: EventEnvelope }
   | { type: 'draft.changed'; draft: string }
   | { type: 'connection.status'; status: ConnectionStatus }
@@ -48,6 +57,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     held: null,
     thread: null,
     messages: [],
+    older: 'none',
     runs: [],
     tools: [],
     fileSyncs: [],
@@ -89,6 +99,7 @@ export function threadReducer(
         held: null,
         thread: snapshot.thread,
         messages: snapshot.messages,
+        older: state.older === 'loading' ? 'loading' : snapshot.has_older ? 'more' : 'none',
         runs: snapshot.runs,
         tools: snapshot.tools,
         fileSyncs: snapshot.file_syncs ?? [],
@@ -103,6 +114,31 @@ export function threadReducer(
     case 'snapshot.failed': {
       const failed: ThreadState = { ...state, held: null, status: 'error', error: action.error }
       return (state.held ?? []).reduce(applyThreadEvent, failed)
+    }
+
+    case 'older.loading':
+      return { ...state, older: 'loading' }
+
+    case 'older.failed':
+      return { ...state, older: 'failed' }
+
+    case 'older.loaded': {
+      const { page } = action
+      // The chat was loaded again meanwhile and starts elsewhere.
+      if (state.messages[0]?.id !== action.before) {
+        return state.older === 'loading' ? { ...state, older: 'more' } : state
+      }
+      // A run can last from these messages into the loaded ones. The loaded one is newer.
+      const runs = new Set(state.runs.map((run) => run.id))
+      const tools = new Set(state.tools.map((tool) => tool.tool_call_id))
+      return {
+        ...state,
+        messages: [...page.messages, ...state.messages],
+        runs: [...page.runs.filter((run) => !runs.has(run.id)), ...state.runs],
+        tools: [...page.tools.filter((tool) => !tools.has(tool.tool_call_id)), ...state.tools],
+        fileSyncs: [...(page.file_syncs ?? []), ...state.fileSyncs],
+        older: page.has_older ? 'more' : 'none',
+      }
     }
 
     case 'event.received':

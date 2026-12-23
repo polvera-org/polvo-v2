@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
+use serde::Deserialize;
 use tracing::warn;
 
 use crate::chat_folders;
@@ -15,7 +16,7 @@ use crate::http::helpers::{blocking, find_space};
 use crate::http::security::{Principal, authenticate};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::watch::FileWatch;
-use crate::storage::payload_hash;
+use crate::storage::{Messages, payload_hash};
 use crate::types::{
     API_VERSION, CommandRequest, EventEnvelope, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
 };
@@ -33,16 +34,38 @@ pub(super) async fn list_spaces_handler(
     }))
 }
 
+#[derive(Deserialize)]
+pub(super) struct MessagesQuery {
+    before: Option<String>,
+    from: Option<String>,
+}
+
+/// The last messages of a chat. With `before`, the ones before that message, for a reader who
+/// scrolls up. With `from`, that message and all after it, for a page that has them and opens its
+/// stream again.
 pub(super) async fn get_thread_snapshot_handler(
     State(state): State<AppState>,
     Path((space_id, thread_id)): Path<(SpaceId, ThreadId)>,
+    Query(query): Query<MessagesQuery>,
 ) -> ApiResult<ThreadSnapshot> {
-    let mut snapshot = state
-        .storage
-        .get_thread_snapshot(&space_id, &thread_id)
-        .map_err(|e| ApiError::storage(e, "Failed to load thread snapshot"))?;
-    snapshot.context_summary = context_summary_for(&state, &space_id, &snapshot.thread.agent_id);
-    Ok(Json(snapshot))
+    blocking(move || {
+        let older = query.before.is_some();
+        let which = match (query.before, query.from) {
+            (Some(id), _) => Messages::Before(id),
+            (None, Some(id)) => Messages::From(id),
+            (None, None) => Messages::Newest,
+        };
+        let mut snapshot = state
+            .storage
+            .get_thread_messages(&space_id, &thread_id, which)
+            .map_err(|e| ApiError::storage(e, "Failed to load thread snapshot"))?;
+        if !older {
+            snapshot.context_summary =
+                context_summary_for(&state, &space_id, &snapshot.thread.agent_id);
+        }
+        Ok(Json(snapshot))
+    })
+    .await
 }
 
 /// Deletes a chat and its folders on the host. The main chat and a chat with a running turn stay.
@@ -141,16 +164,13 @@ pub(super) async fn events_handler(
     let rx = state.storage.hub.subscribe(&space_id);
     let storage = state.storage.clone();
     let id = space_id.clone();
+    // The stream does not wait for the watch.
     let watch = move || {
         let mut folders: Vec<PathBuf> = storage.project_folders(&id).into_values().collect();
         folders.push(root.clone());
         FileWatch::start(folders)
     };
-    let files = blocking({
-        let watch = watch.clone();
-        move || Ok(watch())
-    })
-    .await?;
+    let files = watch();
 
     let login = (state, headers);
     let events = stream::unfold((rx, files, login), move |(mut rx, mut files, login)| {
@@ -164,7 +184,7 @@ pub(super) async fn events_handler(
             };
             authenticate(&login.0, &login.1).ok()?;
             if event.kind == "projects.changed" {
-                files = tokio::task::spawn_blocking(watch).await.ok()?;
+                files = watch();
             }
             Some((Event::default().json_data(event), (rx, files, login)))
         }

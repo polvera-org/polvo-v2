@@ -160,8 +160,23 @@
   background: var(--sky);
   transition: width 0.2s ease;
 }
-.pv-content .pv-content-thinking > svg {
+.pv-content :is(.pv-content-thinking, .pv-older) > svg {
   animation: pv-content-spin 2s linear infinite;
+}
+/* As high with a text as with a button, so the chat does not move when a load fails. */
+.pv-content .pv-older {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.pv-content .pv-older .link {
+  padding: 0;
+  font-size: inherit;
+  color: var(--accent);
 }
 .pv-content .pv-content-thinking {
   display: flex;
@@ -723,7 +738,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pv-content .pv-content-thinking > svg {
+  .pv-content :is(.pv-content-thinking, .pv-older) > svg {
     animation: none;
   }
   .pv-content .pv-content-progress > span {

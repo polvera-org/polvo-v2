@@ -78,9 +78,6 @@ pub async fn wiki_rename_apply_handler(
         let paths = apply_wiki_rename(&space.id, &space.root, &bindings, &req.from, &req.to)?;
         let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
         let _ = checkpoint_space(&space.root, "user", "Rename wiki note", Some(&refs));
-        let _ = state
-            .wiki_index
-            .reindex_space(&space.id, &space.root.join("wiki"));
         Ok(json!({ "v": API_VERSION, "space_id": space.id, "paths": paths }))
     })
     .await

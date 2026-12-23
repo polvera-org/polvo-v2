@@ -147,7 +147,6 @@ pub struct SpaceDetailResponse {
     pub agents: Vec<AgentDetail>,
     pub threads: Vec<ThreadInfo>,
     pub projects: Vec<ProjectBindingInfo>,
-    pub wiki_index: WikiIndexSummary,
     pub repairs: Vec<String>,
     pub diagnostics: Vec<DiagnosticItem>,
     pub missing_bindings: Vec<String>,

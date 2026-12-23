@@ -26,7 +26,7 @@ use crate::spaces::git::checkpoint_space;
 use crate::storage::{SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome};
 use crate::vendor::ensure_gh;
-use crate::wiki::{WikiIndexManager, commit_wiki_changes};
+use crate::wiki::WikiIndexManager;
 
 pub(crate) use cancel::{Cancels, cancelled};
 pub use environment::{TurnEnvironment, check_project_folder, is_reserved_variable};
@@ -120,21 +120,17 @@ pub(crate) async fn save_turn_files(
         save_after_turn(svc.storage.clone(), space_root.clone(), copy, end).await;
     }
 
-    let index = svc.wiki_index.clone();
-    let (space_id, agent_id) = (req.space_id.clone(), req.agent_id.clone());
+    let agent_id = req.agent_id.clone();
     let committed = tokio::task::spawn_blocking(move || {
-        let tasks = Some(&["tasks", "workflows"][..]);
-        let tasks = checkpoint_space(
-            &space_root,
-            agent_id.as_str(),
-            "Update tasks and workflows",
-            tasks,
-        );
-        commit_wiki_changes(&index, &space_id, &space_root, &agent_id).and(tasks)
+        let commit = |what: &str, folders: &[&str]| {
+            checkpoint_space(&space_root, agent_id.as_str(), what, Some(folders))
+        };
+        let tasks = commit("Update tasks and workflows", &["tasks", "workflows"]);
+        commit("Update the wiki", &["wiki"]).and(tasks)
     })
     .await;
     if let Err(err) = committed.map_err(Into::into).flatten() {
-        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki, the tasks or the workflows were not committed and indexed");
+        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki, the tasks or the workflows were not committed");
     }
 }
 

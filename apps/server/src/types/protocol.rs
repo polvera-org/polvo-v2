@@ -247,6 +247,9 @@ pub struct ThreadSnapshot {
     pub cursor: i64,
     pub thread: ThreadInfo,
     pub messages: Vec<MessageRecord>,
+    /// The thread has messages before these.
+    #[serde(default)]
+    pub has_older: bool,
     pub runs: Vec<RunRecord>,
     pub tools: Vec<ToolRecord>,
     #[serde(default)]
