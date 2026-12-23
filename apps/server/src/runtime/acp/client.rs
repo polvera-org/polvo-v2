@@ -210,7 +210,9 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Connection<W, R> {
             (None, Some(answered)) if answered == id => match message.error {
                 Some(error) => {
                     let text = error["message"].as_str().unwrap_or("The agent failed");
-                    match &error["data"] {
+                    // Beside this word, Claude Code sends all its limits as data.
+                    let data = error["data"].get("errorKind").unwrap_or(&error["data"]);
+                    match data {
                         Value::Null => bail!("{text}"),
                         data => bail!("{text} {data}"),
                     }

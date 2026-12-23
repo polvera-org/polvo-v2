@@ -24,6 +24,13 @@ describe('model catalog', () => {
     expect(labelForModel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
   })
 
+  it('offers Opus 5.6 and still names the Opus 5.5 of an older agent', () => {
+    const offered = catalog(accounts[1]).map((item) => item.label)
+    expect(offered).toContain('Claude Opus 5.6')
+    expect(offered).not.toContain('Claude Opus 5.5')
+    expect(labelForModel('claude-opus-5-5')).toBe('Claude Opus 5.5')
+  })
+
   it("offers an API account's own models", () => {
     expect(catalog(accounts[0])).toEqual([
       { id: 'subq-savant-latest', label: 'SubQ Savant' },

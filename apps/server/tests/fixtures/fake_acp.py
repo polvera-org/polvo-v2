@@ -138,7 +138,7 @@ for line in lines:
             say("Half an ans")
             sys.exit("boom: no space left")
         elif text == "fail":
-            data = {"errorKind": "rate_limit"}
+            data = {"poolId": "plan", "errorKind": "rate_limit", "rateLimit": {"status": "rejected"}}
             send({"id": msg["id"], "error": {"code": -32603, "message": "You hit your limit", "data": data}})
             continue
         else:

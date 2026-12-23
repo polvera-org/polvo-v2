@@ -29,6 +29,8 @@ fn is_claude_model(model: &str) -> bool {
     matches!(
         model,
         "claude-sonnet-5-5"
+            | "claude-opus-5-6"
+            // No longer offered, but agents that have it keep it.
             | "claude-opus-5-5"
             | "claude-fable-5-2"
             | "claude-haiku-5-5"

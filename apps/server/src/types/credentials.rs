@@ -21,7 +21,7 @@ pub fn default_models(provider: &str) -> &'static [&'static str] {
         ],
         "subq" => &["subq-savant-latest", "subq-snap-latest"],
         "openai" | "chatgpt_siwc" => &["gpt-6.3-astra", "gpt-6-luna"],
-        "anthropic" => &["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+        "anthropic" => &["claude-sonnet-5-5", "claude-opus-5-6", "claude-haiku-5-5"],
         _ => &[],
     }
 }

@@ -59,13 +59,13 @@ Each agent has a `harness` field in `agents/<id>/agent.yaml`:
 
 Settings → Agents has one searchable Model list across every configured harness. Choosing a Claude or Antigravity model selects that harness. You can add up to two fallback models. If a limit is hit, or the current model fails three times after exponential backoff, Polvo continues with the next fallback. The same primary picker is in the chat composer. Switching harness warns that later turns continue from a summary.
 
-Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login. The install and the login each run in a container named `polvo-install-…` or `polvo-login-…`. Polvo removes it when the sign-in fails, when the 10-minute install limit or the 15-minute sign-in limit hits, or when the owner leaves the sign-in sheet.
+Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, and again after a pinned version changes, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login. The install and the login each run in a container named `polvo-install-…` or `polvo-login-…`. Polvo removes it when the sign-in fails, when the 10-minute install limit or the 15-minute sign-in limit hits, or when the owner leaves the sign-in sheet.
 
 Vendor turns also get Polvo's tools for wiki search, specialist creation and plan dispatch, as an MCP server. Its access ends with the run. Native vendor delegation is not a Polvo plan.
 
 Pinned versions:
 
-- Claude adapter `@agentclientprotocol/claude-agent-acp` `0.112.0` with CLI `2.1.332`
+- Claude adapter `@agentclientprotocol/claude-agent-acp` `0.119.2` with CLI `2.1.356`
 - Antigravity CLI `1.6.1` via `agy acp --gemini-dir /auth/antigravity`
 
 The Claude adapter runs on the Node of the `general` image.
