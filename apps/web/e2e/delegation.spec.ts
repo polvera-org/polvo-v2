@@ -53,6 +53,14 @@ test('work given to teammates shows in the turn that gave it, and their results 
     const given = page.getByRole('region', { name: 'Chat with Ada' })
     await expect(given.locator('.pv-teammate')).toContainText('Polvo · task')
     await expect(given.locator('.pv-teammate')).toContainText('Build the sign-in page')
+
+    // The sidebar lists the owner's chats with Ada, not the one Polvo started, and the open chat stays.
+    const listed = page.getByRole('list', { name: 'Ada chats' })
+    if (!(await listed.isVisible())) await page.getByRole('button', { name: 'Ada: show chats' }).click()
+    await expect(listed.getByRole('listitem')).toHaveCount(1)
+    await expect(listed).toContainText('Main chat')
+    await expect(given.locator('.pv-teammate')).toContainText('Build the sign-in page')
+    await shots(page, 'delegation-sidebar')
   } finally {
     await polvo.stop()
   }
