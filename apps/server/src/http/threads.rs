@@ -141,16 +141,13 @@ pub(super) async fn events_handler(
     let rx = state.storage.hub.subscribe(&space_id);
     let storage = state.storage.clone();
     let id = space_id.clone();
+    // The stream does not wait for the watch, which reports one change when it is ready.
     let watch = move || {
         let mut folders: Vec<PathBuf> = storage.project_folders(&id).into_values().collect();
         folders.push(root.clone());
         FileWatch::start(folders)
     };
-    let files = blocking({
-        let watch = watch.clone();
-        move || Ok(watch())
-    })
-    .await?;
+    let files = watch();
 
     let login = (state, headers);
     let events = stream::unfold((rx, files, login), move |(mut rx, mut files, login)| {
@@ -164,7 +161,7 @@ pub(super) async fn events_handler(
             };
             authenticate(&login.0, &login.1).ok()?;
             if event.kind == "projects.changed" {
-                files = tokio::task::spawn_blocking(watch).await.ok()?;
+                files = watch();
             }
             Some((Event::default().json_data(event), (rx, files, login)))
         }

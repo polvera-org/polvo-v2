@@ -46,6 +46,29 @@ async fn listed(fx: &Fixture) -> String {
     fx.http("GET", &uri, None).await.1.to_string()
 }
 
+/// A watch is ready after a walk through the folders, which is slow on a slow disk. The stream
+/// answers before, and what changed meanwhile is covered by one report.
+#[tokio::test]
+async fn the_stream_opens_before_the_watch_is_ready_and_then_reports_a_change() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx).await;
+    let mut stream = fx.open_stream(&fx.space_id).await;
+    std::fs::write(app.join("early.md"), "early\n").unwrap();
+    expect_change(&mut stream, "the watch is ready").await;
+}
+
+#[tokio::test]
+async fn pages_hear_nothing_of_a_build_folder_made_after_they_opened() {
+    let fx = Fixture::new(0);
+    let app = add_project(&fx).await;
+    let mut stream = open_quiet_stream(&fx).await;
+
+    std::fs::create_dir_all(app.join("target/debug/deps")).unwrap();
+    std::fs::write(app.join("target/debug/deps/out.o"), "o").unwrap();
+    std::fs::write(app.join("node_modules/lib/index.js"), "js").unwrap();
+    expect_nothing(&mut stream, "a build").await;
+}
+
 #[tokio::test]
 async fn pages_hear_when_files_change() {
     let fx = Fixture::new(0);
