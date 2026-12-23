@@ -15,16 +15,9 @@ concurrency:
 
 jobs:
   check:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-x86_64
-            os: ubuntu-latest
-          - name: macos-aarch64
-            os: macos-latest
+    # Linux only: Polvo runs on Linux servers, and GitHub often has no free Mac for a long time.
+    name: linux-x86_64
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
