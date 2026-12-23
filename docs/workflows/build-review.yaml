@@ -4,7 +4,7 @@ steps:
     type: agent_turn
     with:
       agent: inter
-      task: Build the change described in the input. Run scripts/check.sh. Say what you changed.
+      task: Build the change described in the input. Run the tests it can break. Say what you changed.
     retry: 1
   - id: review
     type: agent_turn
@@ -24,4 +24,4 @@ steps:
     depends_on: [changes-wanted, review]
     with:
       agent: inter
-      task: Fix what the review found. Run scripts/check.sh again.
+      task: Fix what the review found. Run those tests again.

@@ -367,6 +367,8 @@ test.describe('with two weeks behind it', () => {
     hidden = false
     await row.click()
     await expect(page.getByRole('tab', { selected: true })).toHaveText('Nuva · Check the prices')
+    // The page may still ask for the space, and the server stops after the test.
+    await page.unrouteAll({ behavior: 'wait' })
   })
 
   test('a long list of what needs you starts with five, and keeps the focus when it opens', async ({ page }) => {

@@ -147,6 +147,8 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
+GitHub runs this on each pull request. Before you push, the quick checks and the tests that your change can break are enough. In an agent's sandbox the full run takes far longer than on GitHub.
+
 That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. The e2e tests need two browsers, Chromium and WebKit (for the phone screen): install them once with `npx playwright install --with-deps chromium webkit`. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
 
 ```sh

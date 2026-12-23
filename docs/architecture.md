@@ -121,4 +121,4 @@ Add one file, `apps/server/migrations/sqlite/<UTC YYYYMMDDHHMM>_<what_it_does>.s
 - Web logic: `<file>.test.ts` beside the code.
 - A whole flow in the browser: `apps/web/e2e/`.
 
-Name tests after the behaviour. Run `scripts/check.sh` before you finish.
+Name tests after the behaviour. While you work, run the ones your change can break. GitHub runs them all on each pull request.

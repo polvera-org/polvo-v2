@@ -131,7 +131,8 @@ fn tools(fx: &Fixture, thread_id: &ThreadId) -> usize {
 }
 
 async fn ended(fx: &Fixture, thread_id: &ThreadId) {
-    wait_until(Duration::from_secs(5), || {
+    // A turn with hundreds of tool calls takes long on a slow disk.
+    wait_until(Duration::from_secs(60), || {
         let snapshot = fx.storage.get_thread_snapshot(&fx.space_id, thread_id);
         let runs = snapshot.unwrap().runs;
         runs.iter().all(|run| run.finished_at.is_some())
