@@ -39,5 +39,7 @@ Simple does not mean careless. Never trade away the user's data, the sandbox bou
 - Ids and states have their own types (`ThreadId`, `RunState`), never plain strings. Let the compiler catch the mistake.
 - SQLite migrations are named `<UTC YYYYMMDDHHMM>_<what_it_does>.sql`. Never edit or rename one that was merged. See [docs/dev/local.md](docs/dev/local.md).
 - In the web app, use our own components, never raw native controls. Check light and dark themes.
-- Run `scripts/check.sh` before you call work done.
+- Before you push, run the quick checks (`cargo fmt`, `cargo clippy`, `npx tsc --noEmit`) and the tests that your change can break, not every test.
+- Then open a draft pull request. GitHub runs every check there (`scripts/check.sh`, about 10 minutes on Linux). Work is done when they pass. Do not repeat the full run in a sandbox: it takes far longer there.
+- A reviewer reads the code and runs only the tests for what looks risky.
 - Before you open a PR that touches the web app, smoke test it in a real browser with `agent-browser` (start with `agent-browser skills get core`). Run the server on a fresh data folder with `--runtime scripted`, sign in, and click through every screen you changed: wide window and phone width, light and dark. Look for overflow, misalignment, cut-off text and native controls. Tests that pass do not catch these.

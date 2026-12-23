@@ -93,8 +93,8 @@ cargo fmt --all -- --check
 echo "==> Running cargo clippy -p polvo --all-targets"
 cargo clippy -p polvo --all-targets -- -D warnings
 
-echo "==> Running cargo test -p polvo"
-cargo test -p polvo
+echo "==> Running cargo test -p polvo --no-fail-fast"
+cargo test -p polvo --no-fail-fast
 
 echo "==> Building polvo debug binary for browser tests"
 cargo build -p polvo
@@ -121,7 +121,7 @@ fi
 echo "  - npm run build"
 echo "  - cargo fmt --all -- --check"
 echo "  - cargo clippy -p polvo --all-targets -- -D warnings"
-echo "  - cargo test -p polvo"
+echo "  - cargo test -p polvo --no-fail-fast"
 echo "  - cargo build -p polvo"
 echo "  - npm run test:unit"
 echo "  - npm run test:e2e"

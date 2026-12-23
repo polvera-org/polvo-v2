@@ -16,7 +16,7 @@
           "depends_on": [],
           "state": "done",
           "agent_id": "inter",
-          "title": "Build the change described in the input. Run scripts/check.sh. Say what you changed.",
+          "title": "Build the change described in the input. Run the tests it can break. Say what you changed.",
           "thread_id": "thread_build"
         },
         {
@@ -40,7 +40,7 @@
           "depends_on": ["changes-wanted", "review"],
           "state": "waiting",
           "agent_id": "inter",
-          "title": "Fix what the review found. Run scripts/check.sh again."
+          "title": "Fix what the review found. Run those tests again."
         }
       ]
     }
