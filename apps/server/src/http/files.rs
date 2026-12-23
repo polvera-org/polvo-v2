@@ -151,11 +151,6 @@ async fn change_file<T: Send + 'static>(
             let message = format!("{action} {rel}");
             let _ = checkpoint_space(&space.root, "user", &message, Some(&[rel.as_str()]));
         }
-        if root == "wiki" {
-            let _ = state
-                .wiki_index
-                .reindex_space(&space.id, &space.root.join("wiki"));
-        }
         Ok(changed)
     })
     .await

@@ -82,8 +82,16 @@ struct Server {
     sandbox: JobSandbox,
     runtime: Handle,
     conn: Mutex<Conn>,
-    /// (an update runs, another one is wanted after it)
-    updates: Mutex<(bool, bool)>,
+    updates: Mutex<Updates>,
+}
+
+#[derive(Default)]
+struct Updates {
+    runs: bool,
+    /// Another one is wanted after the one that runs.
+    again: bool,
+    /// Notes changed, and the update that reads them has not ended: full-text search answers.
+    behind: bool,
 }
 
 impl Qmd {
@@ -171,6 +179,9 @@ impl Qmd {
         limit: usize,
     ) -> Result<Vec<WikiSearchHit>, WikiSearchState> {
         let server = self.server(space_id, wiki_dir)?;
+        if server.updates.lock().expect("qmd updates poisoned").behind {
+            return Err(WikiSearchState::Starting);
+        }
         let answer = server
             .conn
             .lock()
@@ -187,12 +198,13 @@ impl Qmd {
         })
     }
 
-    /// Bring qmd's index of a space up to date with its notes. A qmd that is not running is
-    /// not started: the first search starts it, and it updates its index when it starts.
+    /// Bring qmd's index of a space up to date with its notes, which changed. Until then qmd
+    /// does not answer. A qmd that is not running is not started: the first search starts it,
+    /// and it updates its index when it starts.
     pub fn refresh(&self, space_id: &SpaceId) {
         let spaces = self.inner.spaces.lock().expect("qmd spaces poisoned");
         if let Some(Slot::Ready(server)) = spaces.get(space_id) {
-            update(server.clone());
+            update(server.clone(), true);
         }
     }
 
@@ -220,7 +232,7 @@ impl Qmd {
             let slot = match this.start(&id, &wiki_dir, runtime) {
                 Ok(server) => {
                     let server = Arc::new(server);
-                    update(server.clone());
+                    update(server.clone(), false);
                     Slot::Ready(server)
                 }
                 Err(err) => {
@@ -284,7 +296,7 @@ impl Qmd {
             sandbox,
             runtime,
             conn: Mutex::new(conn),
-            updates: Mutex::new((false, false)),
+            updates: Mutex::default(),
         };
         match ready {
             Ok(_) => Ok(server),
@@ -306,14 +318,15 @@ impl Server {
 }
 
 /// Run one update now, or one more after the running one.
-fn update(server: Arc<Server>) {
+fn update(server: Arc<Server>, notes_changed: bool) {
     {
         let mut updates = server.updates.lock().expect("qmd updates poisoned");
-        if updates.0 {
-            updates.1 = true;
+        updates.behind |= notes_changed;
+        if updates.runs {
+            updates.again = true;
             return;
         }
-        *updates = (true, false);
+        updates.runs = true;
     }
     server.runtime.clone().spawn(async move {
         loop {
@@ -322,11 +335,11 @@ fn update(server: Arc<Server>) {
                 tracing::warn!(error = %err, "qmd update failed");
             }
             let mut updates = server.updates.lock().expect("qmd updates poisoned");
-            if !updates.1 {
-                updates.0 = false;
+            if !updates.again {
+                *updates = Updates::default();
                 return;
             }
-            updates.1 = false;
+            updates.again = false;
         }
     });
 }

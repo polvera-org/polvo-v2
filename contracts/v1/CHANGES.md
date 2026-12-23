@@ -103,4 +103,4 @@
 - `?before=<message id>` answers the 10 messages before that one, in the same shape and without `context_summary`. An id that the chat does not have answers no messages.
 - `?from=<message id>` answers that message and all after it. A page asks this when its stream opens again, with the oldest message it shows. An id that the chat does not have answers the last 10.
 - A run or a tool call can come with two pieces, when its messages are in both. Its id says that it is the same one.
-- `GET /api/v1/spaces/{space_id}` has no `wiki_index` any more, and no longer builds the search index of the wiki. `POST …/wiki/reindex` still does.
+- `GET /api/v1/spaces/{space_id}` has no `wiki_index` any more, and no longer builds the search index of the wiki. A wiki search builds it when a note was added, changed or removed since the last time (path, size and time of the files), so it also knows a pull and an edit in another program. While qmd reads the changed notes, full-text search answers, with `status` `starting`. `POST …/wiki/reindex` still builds it at once.
