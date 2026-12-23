@@ -244,7 +244,7 @@ pub struct UpdateAgentRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub use_default_model: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_clears")]
     pub account_alias: Option<Option<String>>,
     #[serde(default)]
     pub harness: Option<String>,

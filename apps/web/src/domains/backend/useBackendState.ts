@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   listSpaces,
   mapUnknownError,
@@ -9,7 +9,7 @@ import {
   type SpaceInfo,
   type ThreadInfo,
 } from '../../api'
-import { applyListedSpaces, loadDetail, spaceFromDetail } from './backendApply'
+import { loadDetail, pickSpace, spaceFromDetail } from './backendApply'
 import { readSelectedSpaceId, writeSelectedSpaceId } from './backendStorage'
 import type { BackendStatus } from './BackendProvider'
 import { useSignIn } from './useSignIn'
@@ -27,7 +27,11 @@ export function useBackendState() {
   const [isSigningIn, setIsSigningIn] = useState(false)
   const [passwordSet, setPasswordSet] = useState(true)
 
+  /** The id of the open space. An answer for another one came too late. */
+  const opened = useRef<string | null>(null)
+
   const clearLive = useCallback((next: BackendStatus) => {
+    opened.current = null
     setStatus(next)
     setHealth(null)
     setSpaces([])
@@ -37,6 +41,23 @@ export function useBackendState() {
     setGitSpace(false)
     setDetailError(null)
     setError(null)
+  }, [])
+
+  /** Says whether the space is still the open one once its answer is there. */
+  const openSpace = useCallback(async (next: SpaceInfo | null) => {
+    opened.current = next?.id ?? null
+    setSpace(next)
+    setThread(next?.threads[0] ?? null)
+    const loaded = next ? await loadDetail(next.id) : { detail: null, gitSpace: false, detailError: null }
+    if (opened.current !== (next?.id ?? null)) return false
+    setDetail(loaded.detail)
+    setGitSpace(loaded.gitSpace)
+    setDetailError(loaded.detailError)
+    if (loaded.detail) {
+      setSpace(spaceFromDetail(loaded.detail))
+      setThread(loaded.detail.threads[0] ?? null)
+    }
+    return true
   }, [])
 
   const refresh = useCallback(async () => {
@@ -49,14 +70,10 @@ export function useBackendState() {
     setHealth(probe.health)
     try {
       const res = await listSpaces()
-      await applyListedSpaces(res.spaces, readSelectedSpaceId(), {
-        spaces: setSpaces,
-        space: setSpace,
-        thread: setThread,
-        detail: setDetail,
-        gitSpace: setGitSpace,
-        detailError: setDetailError,
-      })
+      setSpaces(res.spaces)
+      const next = pickSpace(res.spaces, readSelectedSpaceId())
+      writeSelectedSpaceId(next?.id ?? null)
+      if (!(await openSpace(next))) return
       setError(null)
       setStatus('authed')
     } catch (err) {
@@ -64,7 +81,7 @@ export function useBackendState() {
       setError(mapped)
       setStatus(mapped.code === 'unauthorized' ? 'unauthed' : 'authed')
     }
-  }, [clearLive])
+  }, [clearLive, openSpace])
 
   useEffect(() => {
     void refresh()
@@ -73,20 +90,11 @@ export function useBackendState() {
   const selectSpace = useCallback(
     (id: string) => {
       writeSelectedSpaceId(id)
-      const next = spaces.find((s) => s.id === id) ?? null
-      setSpace(next)
-      setThread(next?.threads[0] ?? null)
-      if (!next) return
-      void loadDetail(id).then((loaded) => {
-        setDetail(loaded.detail)
-        setGitSpace(loaded.gitSpace)
-        setDetailError(loaded.detailError)
-        if (!loaded.detail) return
-        setSpace(spaceFromDetail(loaded.detail))
-        setThread(loaded.detail.threads[0] ?? null)
-      })
+      // A space that was just created is not listed yet: the next refresh opens it.
+      const next = spaces.find((s) => s.id === id)
+      if (next) void openSpace(next)
     },
-    [spaces],
+    [openSpace, spaces],
   )
 
   const submitSignIn = useSignIn(isSigningIn, setIsSigningIn, setError, refresh)
