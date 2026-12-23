@@ -13,12 +13,12 @@ use support::Fixture;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
-/// A response of `provider`. The tokens are input with the cache, output, cache read and cache written.
+/// A response of `provider` in the run `run`.
 fn usage(
     space_id: &SpaceId,
     key: &str,
     provider: &str,
-    tokens: [u64; 4],
+    run: &str,
     cost: Option<i64>,
     created_at: DateTime<Utc>,
 ) -> UsageRecord {
@@ -32,65 +32,68 @@ fn usage(
         space_id: space_id.clone(),
         agent_id: "polvo".into(),
         thread_id: "t1".into(),
-        run_id: "r1".into(),
+        run_id: run.into(),
         provider: provider.into(),
         account_alias: "primary".into(),
         served_model: "model".into(),
-        input_tokens: tokens[0],
-        output_tokens: tokens[1],
-        cache_read_tokens: tokens[2],
-        cache_write_tokens: tokens[3],
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
         cost_nanousd: cost,
         cost_provenance: provenance.into(),
         created_at: created_at.to_rfc3339_opts(SecondsFormat::Millis, true),
     }
 }
 
+/// Each account that answered: its provider, turns, cost and turns without a cost.
+fn accounts(storage: &Storage, space_id: &SpaceId) -> Vec<(String, u64, Option<i64>, u64)> {
+    let summary = storage.get_space_usage_summary(space_id).unwrap();
+    let rows = summary.accounts.into_iter();
+    rows.map(|a| (a.provider, a.turns, a.cost_nanousd, a.turns_without_cost))
+        .collect()
+}
+
 #[test]
-fn overview_counts_tokens_once_and_only_those_of_the_space() {
+fn an_account_counts_each_turn_once_and_only_those_of_the_space() {
     let tmp = TempDir::new().unwrap();
     let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
-    let (space, thread_id) = storage
+    let (space, _) = storage
         .upsert_dev_space("overview", "/tmp/project", "/tmp/ro")
         .unwrap();
     let (other, _) = storage
         .upsert_dev_space("other", "/tmp/other", "/tmp/ro")
         .unwrap();
     let now = Utc::now();
-    let first = usage(
-        &space.id,
-        "1",
-        "openrouter",
-        [100, 40, 10, 5],
-        Some(2_000_000_000),
-        now,
-    );
+    let first = usage(&space.id, "1", "openrouter", "r1", Some(2_000_000_000), now);
     assert!(storage.record_usage_deduped(&first).unwrap());
     assert!(!storage.record_usage_deduped(&first).unwrap());
     for record in [
-        usage(&space.id, "2", "claude", [20, 5, 0, 0], None, now),
-        usage(&other.id, "3", "subq", [999, 999, 0, 0], Some(9), now),
+        usage(&space.id, "2", "openrouter", "r1", Some(5), now),
+        usage(&space.id, "3", "openrouter", "r2", None, now),
+        usage(&space.id, "4", "claude", "r1", None, now),
+        usage(&space.id, "5", "claude", "r1", None, now),
+        usage(&other.id, "6", "subq", "r3", Some(9), now),
+        // The other space also used an account of this one.
+        usage(&other.id, "7", "openrouter", "r3", Some(4), now),
     ] {
         storage.record_usage_deduped(&record).unwrap();
     }
-    let second_thread = storage
-        .create_thread(&space.id, &"agent_overview_polvo".into(), "Second run")
-        .unwrap();
-    for (key, thread) in [("q1", &thread_id), ("q2", &second_thread.id)] {
-        storage
-            .enqueue_send(&space.id, "owner", &key.into(), thread, "text", key)
-            .unwrap();
-    }
 
-    let summary = storage.get_space_usage_summary(&space.id).unwrap();
-    assert_eq!(summary.month_new_input_tokens, 105);
-    assert_eq!(summary.month_cache_tokens, 15);
-    assert_eq!(summary.month_output_tokens, 45);
-    assert_eq!(summary.month_reported_cost_nanousd, 2_000_000_000);
-    assert_eq!(summary.active_runs, 2);
-
-    let summary = storage.get_space_usage_summary(&other.id).unwrap();
-    assert_eq!(summary.month_new_input_tokens, 999);
+    assert_eq!(
+        accounts(&storage, &space.id),
+        [
+            ("claude".into(), 1, None, 1),
+            ("openrouter".into(), 2, Some(2_000_000_005), 1),
+        ]
+    );
+    assert_eq!(
+        accounts(&storage, &other.id),
+        [
+            ("openrouter".into(), 1, Some(4), 0),
+            ("subq".into(), 1, Some(9), 0),
+        ]
+    );
 }
 
 #[test]
@@ -107,46 +110,17 @@ fn overview_counts_only_what_happened_since_the_month_began() {
         .with_timezone(&Utc);
     let last_month = start - Duration::milliseconds(1);
     for record in [
-        usage(&space.id, "1", "subq", [10, 1, 4, 0], Some(7), last_month),
-        usage(&space.id, "2", "openai", [10, 1, 4, 0], None, last_month),
-        usage(&space.id, "3", "subq", [4, 2, 1, 0], Some(5), start),
+        usage(&space.id, "1", "subq", "r1", Some(7), last_month),
+        usage(&space.id, "2", "openai", "r1", None, last_month),
+        usage(&space.id, "3", "subq", "r2", Some(5), start),
     ] {
         storage.record_usage_deduped(&record).unwrap();
     }
 
-    let summary = storage.get_space_usage_summary(&space.id).unwrap();
-    assert_eq!(summary.month_new_input_tokens, 3);
-    assert_eq!(summary.month_cache_tokens, 1);
-    assert_eq!(summary.month_output_tokens, 2);
-    assert_eq!(summary.month_reported_cost_nanousd, 5);
-    assert!(summary.providers_without_cost.is_empty());
-}
-
-#[test]
-fn only_a_pay_per_use_provider_can_leave_out_a_cost() {
-    let tmp = TempDir::new().unwrap();
-    let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
-    let (space, _) = storage
-        .upsert_dev_space("costs", "/tmp/project", "/tmp/ro")
-        .unwrap();
-    for (key, provider, cost) in [
-        ("1", "claude", None),
-        ("2", "antigravity", None),
-        ("3", "chatgpt_siwc", None),
-        ("4", "opencode_go", None),
-        ("5", "openrouter", Some(3)),
-        ("6", "subq", None),
-        ("7", "subq", None),
-        ("8", "openai", None),
-        ("9", "openai", Some(2)),
-    ] {
-        let record = usage(&space.id, key, provider, [1, 1, 0, 0], cost, Utc::now());
-        storage.record_usage_deduped(&record).unwrap();
-    }
-
-    let summary = storage.get_space_usage_summary(&space.id).unwrap();
-    assert_eq!(summary.providers_without_cost, ["openai", "subq"]);
-    assert_eq!(summary.month_reported_cost_nanousd, 5);
+    assert_eq!(
+        accounts(&storage, &space.id),
+        [("subq".into(), 1, Some(5), 0)]
+    );
 }
 
 /// Each attempt gets one paid answer. The first model then hits its limit, and the second one ends well.
@@ -213,6 +187,8 @@ async fn the_usage_of_a_failed_attempt_counts_with_that_of_the_next_one() {
         }
     }
 
-    let summary = fx.storage.get_space_usage_summary(&fx.space_id).unwrap();
-    assert_eq!(summary.month_reported_cost_nanousd, 2_500_000_000);
+    assert_eq!(
+        accounts(&fx.storage, &fx.space_id),
+        [("openrouter".into(), 1, Some(2_500_000_000), 0)]
+    );
 }

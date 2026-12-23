@@ -72,7 +72,7 @@ async fn try_model(
         let Err(error) = run_attempt(inner, attempt_req.clone(), sink).await else {
             return true;
         };
-        let repeats = is_limit_error(&error) || error.code == NETWORK_OFF;
+        let repeats = error.is_limit() || error.code == NETWORK_OFF;
         *last_error = Some(error);
         if repeats {
             return false;
@@ -153,42 +153,13 @@ fn load_chain(storage: &Storage, req: &TurnRequest) -> Vec<ModelFallback> {
     chain
 }
 
-pub fn is_limit_error(error: &RunError) -> bool {
-    let text = format!("{} {}", error.code, error.message).to_ascii_lowercase();
-    [
-        "quota",
-        "rate limit",
-        "rate_limit",
-        "429",
-        "insufficient",
-        "usage_limit",
-        "limit exceeded",
-        "credit",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle))
-}
-
 fn backoff(attempt: usize) -> Duration {
     Duration::from_secs(1 << attempt)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{backoff, is_limit_error};
-    use crate::types::RunError;
-
-    #[test]
-    fn detects_quota_and_rate_limit_errors() {
-        assert!(is_limit_error(&RunError {
-            code: "provider".into(),
-            message: "subscription_sharing_usage_limit_exceeded".into(),
-        }));
-        assert!(!is_limit_error(&RunError {
-            code: "acp_unavailable".into(),
-            message: "guest process closed".into(),
-        }));
-    }
+    use super::backoff;
 
     #[test]
     fn backoff_doubles_each_retry() {

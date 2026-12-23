@@ -9,16 +9,19 @@ use polvo::runtime::{
 };
 use polvo::spaces::schema::bootstrap_space;
 use polvo::storage::Storage;
-use polvo::types::{RunOutcome, SpaceId, SpaceUsageSummaryResponse, UsageRecord};
+use polvo::types::{ActivityResponse, RunOutcome, SpaceId, SpaceUsageSummaryResponse, UsageRecord};
 use support::Server;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
 #[test]
-fn credentials_contract_fixtures_deserialize() {
+fn overview_contract_fixtures_deserialize() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/v1/examples");
     let _: SpaceUsageSummaryResponse =
         serde_json::from_str(&std::fs::read_to_string(root.join("usage.summary.json")).unwrap())
+            .unwrap();
+    let _: ActivityResponse =
+        serde_json::from_str(&std::fs::read_to_string(root.join("activity.json")).unwrap())
             .unwrap();
 }
 
@@ -194,10 +197,8 @@ async fn credentials_git_auth_usage_dedupe_and_zero_canary_leaks() {
     let (st, txt) = send_req("GET", &format!("/api/v1/spaces/{space_id}/usage"), None).await;
     assert_eq!(st, StatusCode::OK);
     let summary: SpaceUsageSummaryResponse = serde_json::from_str(&txt).unwrap();
-    assert_eq!(summary.month_new_input_tokens, 900);
-    assert_eq!(summary.month_cache_tokens, 100);
-    assert_eq!(summary.month_output_tokens, 250);
-    assert_eq!(summary.month_reported_cost_nanousd, 5000);
+    assert_eq!(summary.accounts.len(), 1);
+    assert_eq!(summary.accounts[0].cost_nanousd, Some(5000));
 }
 
 /// Live test:
@@ -271,8 +272,8 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
         assert!(!storage.record_usage_deduped(rec).unwrap());
     }
     let summary = storage.get_space_usage_summary(&sp_info.id).unwrap();
-    let output_tokens: u64 = usage_records.iter().map(|rec| rec.output_tokens).sum();
-    assert_eq!(summary.month_output_tokens, output_tokens);
+    assert_eq!(summary.accounts.len(), 1);
+    assert_eq!(summary.accounts[0].turns, 1);
 }
 
 /// The fee of an account that signs in, such as Claude, is changed without signing in again.

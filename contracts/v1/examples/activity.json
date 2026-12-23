@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "counting_since": "2026-12-12T08:00:00.000Z",
+  "task_changes": [
+    {
+      "task_id": "fix-the-menu",
+      "title": "Fix the menu",
+      "status": "doing",
+      "actor": "owner",
+      "at": "2026-12-14T09:00:00.000Z"
+    },
+    {
+      "task_id": "fix-the-menu",
+      "title": "Fix the menu",
+      "status": "done",
+      "actor": "polvo",
+      "run_id": "run_1",
+      "thread_id": "thread_main",
+      "at": "2026-12-14T12:20:00.000Z"
+    }
+  ],
+  "turns": [
+    {
+      "run_id": "run_1",
+      "agent_id": "polvo",
+      "thread_id": "thread_main",
+      "started_at": "2026-12-14T12:00:00.000Z",
+      "ended_at": "2026-12-14T12:21:00.000Z",
+      "outcome": "succeeded",
+      "limit_reached": false
+    },
+    {
+      "run_id": "run_2",
+      "agent_id": "polvo",
+      "thread_id": "thread_main",
+      "started_at": "2026-12-15T12:00:00.000Z",
+      "ended_at": "2026-12-15T12:02:00.000Z",
+      "outcome": "failed",
+      "error_code": "turn_failed",
+      "error_message": "429 Too Many Requests",
+      "limit_reached": true
+    }
+  ]
+}

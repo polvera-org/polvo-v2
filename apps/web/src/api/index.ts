@@ -1,5 +1,6 @@
 export * from './types'
 export * from './usageTypes'
+export * from './activityTypes'
 export * from './fileSyncTypes'
 export * from './proposalTypes'
 export * from './errors'

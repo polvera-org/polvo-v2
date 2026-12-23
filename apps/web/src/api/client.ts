@@ -1,3 +1,4 @@
+import type { ActivityResponse } from './activityTypes'
 import {
   isApiErrorEnvelope,
   mapApiErrorBody,
@@ -536,6 +537,11 @@ export async function upsertSpaceGitAuth(
 
 export async function deleteSpaceGitAuth(spaceId: string): Promise<void> {
   await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/git-auth`, { method: 'DELETE' })
+}
+
+export async function getActivity(spaceId: string, since: Date): Promise<ActivityResponse> {
+  const query = new URLSearchParams({ since: since.toISOString() })
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/activity?${query}`, { method: 'GET' })
 }
 
 export async function getSpaceUsage(spaceId: string): Promise<SpaceUsageSummaryResponse> {

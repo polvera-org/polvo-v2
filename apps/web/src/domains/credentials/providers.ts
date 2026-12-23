@@ -1,3 +1,5 @@
+import type { Provider } from './Models'
+
 export const PROVIDERS = [
   { id: 'subq', label: 'SubQ', hint: 'API key', secretLabel: 'API key' },
   { id: 'openrouter', label: 'OpenRouter', hint: 'API key', secretLabel: 'API key' },
@@ -11,6 +13,17 @@ export const CODING_AGENTS = [
   { id: 'antigravity', label: 'Antigravity', hint: 'Google account', secretLabel: 'Login' },
 ] as const
 
+/** The editor of each provider in Settings, by the name that accounts have. */
+export const EDITORS: Record<Provider, string> = {
+  SubQ: 'subq',
+  OpenRouter: 'openrouter',
+  'OpenCode Go': 'opencode_go',
+  Anthropic: 'anthropic',
+  OpenAI: 'chatgpt',
+  ChatGPT: 'chatgpt',
+  Claude: 'claude',
+  Google: 'antigravity',
+}
 
 export function providerById(id: string) {
   return PROVIDERS.find((provider) => provider.id === id)

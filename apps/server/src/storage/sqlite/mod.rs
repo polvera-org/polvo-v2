@@ -1,3 +1,4 @@
+mod activity;
 mod as_text;
 mod credentials;
 mod messages;

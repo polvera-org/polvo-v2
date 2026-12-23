@@ -61,8 +61,8 @@ fn a_fresh_database_keeps_spaces_sessions_accounts_and_usage() {
     assert!(storage.record_usage_deduped(&rec).unwrap());
     assert!(!storage.record_usage_deduped(&rec).unwrap());
     let summary = storage.get_space_usage_summary(&space.id).unwrap();
-    assert_eq!(summary.month_new_input_tokens, 100);
-    assert_eq!(summary.month_output_tokens, 50);
+    assert_eq!(summary.accounts.len(), 1);
+    assert_eq!(summary.accounts[0].cost_nanousd, Some(1234));
 }
 
 #[test]

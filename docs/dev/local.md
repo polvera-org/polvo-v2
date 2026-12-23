@@ -41,7 +41,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
 5. Ask Polvo to plan consequential work. By default it asks for confirmation; `just do it` dispatches immediately.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
-7. Open Overview to see this month’s tokens and spend, and the active or waiting agents, of the selected space.
+7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, and what this month costs.
 
 Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.
 
@@ -94,7 +94,7 @@ The Tasks page shows the tasks of a space as a board or a list. A task is a fold
 
 Tasks are part of the space repository, so whoever gets that repository, for example through a remote, gets the tasks and comments too. Who wrote a comment is only what the file says.
 
-The files are the only place that says what a task is now. The database keeps what files cannot: a row in `task_changes` for each change of a status, with the run that made it, so that an open task can show the chats that moved it. Polvo compares the files with the last rows when it starts, before and after each turn, after each tool call that mentions `tasks`, and before and after the owner changes a task in the app. A change belongs to a run only if that run is the only active one with the path of the task in its tool calls. So a command for all tasks at once (`tasks/*/*.md`), a change by hand and two agents at the same task link nothing. The first look at a space writes down where its tasks stand, and links nothing either.
+The files are the only place that says what a task is now. The database keeps what files cannot: a row in `task_changes` for each change of a status, with the run that made it, so that an open task can show the chats that moved it, and the Overview can count the tasks done each day. Polvo compares the files with the last rows when it starts, before and after each turn, after each tool call that mentions `tasks`, and before and after the owner changes a task in the app. A change belongs to a run only if that run is the only active one with the path of the task in its tool calls. So a command for all tasks at once (`tasks/*/*.md`), a change by hand and two agents at the same task link nothing. The first look at a space writes down where its tasks stand, and links nothing either.
 
 On a Mac, Docker shares the folder over a network file system. If an agent and the owner add a comment to the same task within a few milliseconds, one of the two can be lost.
 
@@ -172,7 +172,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 - The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install runs in a sandbox and needs the network.
 - A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
-- Overview lists the subscriptions billed to the space, and other accounts with a monthly fee, but cannot yet show how much of a subscription is used. Token, cache, charge, and activity numbers come from local records; fees are the ones entered in Settings.
+- Overview lists the accounts billed to the space and the others that it used, removed ones too, but cannot yet show how much of a subscription is used. Costs are what the replies said they cost, and it names the providers that do not say. Fees are the ones entered in Settings. Tasks count from the day Polvo first looked at the tasks of the space.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
 - A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
 - A clean-machine hub journey and a live disposable-remote PAT push are still unverified.

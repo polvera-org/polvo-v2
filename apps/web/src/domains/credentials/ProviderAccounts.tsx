@@ -11,11 +11,25 @@ import type { useCredentials } from './useCredentials'
 
 /**
  * The model providers and coding agents, each opening the editor that connects it. The first account
- * connected becomes the main agent's, so a space that had no model replies with it.
+ * connected becomes the main agent's, so a space that had no model replies with it. `start` is a provider whose
+ * editor opens at once, and `started` says that it did.
  */
-export function ProviderAccounts({ spaceId, live }: { spaceId: string; live: ReturnType<typeof useCredentials> }) {
+export function ProviderAccounts({
+  spaceId,
+  live,
+  start,
+  started,
+}: {
+  spaceId: string
+  live: ReturnType<typeof useCredentials>
+  start?: string
+  started?: () => void
+}) {
   const { refresh } = useContext(BackendContext)
-  const [provider, setProvider] = useState<string>()
+  const [picked, setProvider] = useState(start)
+  useEffect(() => started?.(), [])
+  // The fields start from the account, so an editor waits for the list.
+  const provider = live.loaded || live.status ? picked : undefined
   const [error, setError] = useState<string | null>(null)
   const count = useRef<number | null>(null)
 

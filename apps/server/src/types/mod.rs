@@ -1,3 +1,4 @@
+mod activity;
 mod credentials;
 mod files;
 mod ids;
@@ -9,6 +10,7 @@ mod spaces;
 mod states;
 mod tasks;
 
+pub use activity::*;
 pub use credentials::*;
 pub use files::*;
 pub use ids::*;
