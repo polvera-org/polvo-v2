@@ -9,7 +9,6 @@ mod folders;
 mod health;
 mod helpers;
 pub mod oauth;
-pub mod plans;
 mod profile;
 pub mod projects;
 pub mod proposals;
@@ -266,7 +265,6 @@ pub fn build_router(state: AppState) -> Router {
             get(usage::get_activity_handler),
         )
         .merge(proposal_routes())
-        .merge(plan_routes())
         .route(
             "/api/v1/spaces/{space_id}/delegations",
             get(delegations::list_delegations_handler),
@@ -323,33 +321,5 @@ fn proposal_routes() -> Router<AppState> {
         .route(
             "/api/v1/spaces/{space_id}/proposals/{proposal_id}/steer",
             post(proposals::steer_proposal_handler),
-        )
-}
-
-fn plan_routes() -> Router<AppState> {
-    Router::new()
-        .route(
-            "/api/v1/spaces/{space_id}/plans",
-            get(plans::list_plan_runs_handler),
-        )
-        .route(
-            "/api/v1/spaces/{space_id}/plans/dispatch",
-            post(plans::dispatch_plan_handler),
-        )
-        .route(
-            "/api/v1/spaces/{space_id}/plans/{plan_run_id}",
-            get(plans::get_plan_run_handler),
-        )
-        .route(
-            "/api/v1/spaces/{space_id}/plans/{plan_run_id}/cancel",
-            post(plans::cancel_plan_run_handler),
-        )
-        .route(
-            "/api/v1/spaces/{space_id}/plans/{plan_run_id}/nodes/{node_id}/retry",
-            post(plans::retry_plan_node_handler),
-        )
-        .route(
-            "/api/v1/spaces/{space_id}/plans/{plan_run_id}/revise",
-            post(plans::revise_plan_handler),
         )
 }

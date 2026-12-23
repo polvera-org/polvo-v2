@@ -10,7 +10,7 @@ Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and
 
 ```mermaid
 flowchart TD
-  main --> http --> delegation --> plans --> turns --> runtime
+  main --> http --> delegation --> turns --> runtime
   http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
@@ -26,14 +26,13 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | --- | --- |
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
 | `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. |
-| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. Agents have no tool for it any more; only the app starts a `.plan`. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
 | `wiki` | Search of wiki notes (full-text, and qmd in a sandbox), links and renames. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, tasks, Git. |
-| `storage` | The SQLite database, the encrypted secrets, and the rules that change a plan. |
+| `storage` | The SQLite database and the encrypted secrets. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
 | `sandbox` | Starts every sandbox, with Sandcrab on Docker. |
@@ -44,7 +43,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http delegation plans turns runtime oauth proposals wiki spaces storage auth vendor sandbox events types`
+`http delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types`
 
 `scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `delegation::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `delegation`.
 
@@ -71,7 +70,7 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 - A chat holds events until its snapshot arrives, then applies those with a higher cursor.
 - Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
 
-`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `plans.changed` has no data and no cursor. `commit_plan` in `storage/sqlite/plans.rs` sends it, so commit every change to a plan through it. `tasks.changed` is like it: `record_task_changes` sends it once the new rows are there.
+`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `tasks.changed` has no data and no cursor: `record_task_changes` sends it once the new rows are there.
 
 Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It leaves out what the Files tab leaves out, follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched, and folders such as `node_modules` count.
 
@@ -84,7 +83,6 @@ The server ends the stream of a page that falls behind, and all streams when it 
 | An id or a state | `types/ids.rs` or `types/states.rs`. Text becomes the type where it enters the server. |
 | A request or response body | `types/` |
 | SQL | `storage/sqlite/`, in the file of its subject. Only the wiki search index, a separate file, has its own in `wiki/index.rs`. |
-| A rule about plan steps (ready, retry, cancel, revise) | `storage/plan_rules.rs`, as a plain function with a unit test |
 | A check or change of files in a space | `spaces/` |
 | Something every agent finds in its sandbox | `runtime/crab/environment.rs` |
 | Something that happens before, during or after a turn | `turns.rs` |
@@ -117,7 +115,7 @@ Add one file, `apps/server/migrations/sqlite/<UTC YYYYMMDDHHMM>_<what_it_does>.s
 
 ## Add a test
 
-- A plain function, such as a plan rule: a unit test in the same file.
+- A plain function: a unit test in the same file.
 - Behaviour a user or agent can see: `apps/server/tests/<behaviour>.rs`, with `Fixture` from `tests/support`. It runs a real server with scripted replies and a temporary folder.
 - Web logic: `<file>.test.ts` beside the code.
 - A whole flow in the browser: `apps/web/e2e/`.

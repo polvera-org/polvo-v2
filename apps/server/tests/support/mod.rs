@@ -12,17 +12,13 @@ use futures_util::StreamExt;
 use http::{Request, StatusCode, header};
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
-use polvo::plans::{dispatch_plan, schedule_ready_work};
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, ScriptedRuntime};
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{
-    AttemptState, CreateAgentRequest, DispatchPlanRequest, EventEnvelope, InlinePlanNode, NodeId,
-    PlanRunId, PlanRunSnapshot, SpaceId, ThreadId,
-};
+use polvo::types::{CreateAgentRequest, EventEnvelope, SpaceId, ThreadId};
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::time::error::Elapsed;
@@ -208,37 +204,6 @@ impl Fixture {
     pub fn add_agent(&self, id: &str, name: &str) {
         add_agent(&self.storage, &self.space_dir, &self.space_id, id, name);
     }
-
-    pub fn dispatch(&self, req: DispatchPlanRequest) -> anyhow::Result<PlanRunSnapshot> {
-        dispatch_plan(
-            &self.turns,
-            &self.space_id,
-            &self.space_dir,
-            &"polvo".into(),
-            &req,
-        )
-    }
-
-    pub fn snapshot(&self, plan_run_id: &PlanRunId) -> PlanRunSnapshot {
-        self.storage
-            .get_plan_run(&self.space_id, plan_run_id)
-            .unwrap()
-            .unwrap()
-    }
-
-    pub fn fail_running_node(&self, plan_run_id: &PlanRunId, node_id: &str) {
-        let snap = self.snapshot(plan_run_id);
-        let node = snap
-            .nodes
-            .iter()
-            .find(|n| n.node_id.as_str() == node_id)
-            .unwrap();
-        let attempt_id = node.attempt_id.clone().expect("running attempt");
-        self.storage
-            .finish_attempt(&attempt_id, AttemptState::Failed, "forced failure")
-            .unwrap();
-        schedule_ready_work(&self.turns, &self.space_id).unwrap();
-    }
 }
 
 pub fn add_agent(storage: &Storage, space_dir: &Path, space_id: &SpaceId, id: &str, name: &str) {
@@ -256,33 +221,6 @@ pub fn add_agent(storage: &Storage, space_dir: &Path, space_id: &SpaceId, id: &s
         Some(storage),
     )
     .unwrap();
-}
-
-pub fn node(id: &str, agent: &str, title: &str, depends_on: &[&str]) -> InlinePlanNode {
-    InlinePlanNode {
-        id: id.into(),
-        phase: "build".to_string(),
-        agent: agent.into(),
-        title: title.to_string(),
-        depends_on: depends_on.iter().copied().map(NodeId::from).collect(),
-        detail: Some(title.to_string()),
-        artifact: None,
-    }
-}
-
-/// A plan that reports to the fixture's thread.
-pub fn plan(fx: &Fixture, operation_id: &str, nodes: Vec<InlinePlanNode>) -> DispatchPlanRequest {
-    DispatchPlanRequest {
-        operation_id: operation_id.to_string(),
-        parent_thread_id: Some(fx.thread_id.clone()),
-        parent_run_id: None,
-        dispatcher_agent_id: None,
-        source_path: None,
-        source: None,
-        nodes: Some(nodes),
-        goal: Some("Test plan".to_string()),
-        title: Some("Test plan".to_string()),
-    }
 }
 
 pub async fn wait_until(timeout: Duration, mut reached: impl FnMut() -> bool) {

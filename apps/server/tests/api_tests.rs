@@ -453,7 +453,6 @@ fn contract_v1_examples_deserialize() {
         "event.agents.changed.json",
         "event.files.changed.json",
         "event.limits.changed.json",
-        "event.plans.changed.json",
         "event.tasks.changed.json",
         "event.projects.changed.json",
     ] {

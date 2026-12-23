@@ -38,11 +38,6 @@ id_types! {
     RunId
     /// The agent's folder name in the space.
     AgentId
-    PlanRunId
-    /// One step of a plan.
-    NodeId
-    /// One try at a step of a plan.
-    AttemptId
     ProposalId
     /// The name of the task's folder in `tasks/`.
     TaskId

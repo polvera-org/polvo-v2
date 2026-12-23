@@ -4,7 +4,6 @@ pub mod delegation;
 pub mod events;
 pub mod http;
 pub mod oauth;
-pub mod plans;
 pub mod proposals;
 pub mod runtime;
 pub mod sandbox;

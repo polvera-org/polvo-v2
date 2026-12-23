@@ -1,7 +1,6 @@
 //! Polvo's operational database. Callers use [`Storage`]; its methods live in
 //! `sqlite/`, one file per subject.
 
-pub(crate) mod plan_rules;
 mod secrets;
 mod sqlite;
 

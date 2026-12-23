@@ -121,6 +121,34 @@ fn unused_tables_are_dropped_and_the_records_of_old_checkouts_stay() {
 }
 
 #[test]
+fn the_plan_tables_are_dropped_with_the_runs_in_them() {
+    let conn = connect();
+    write_numbered_database(&conn, NUMBERED_MIGRATIONS.len());
+    conn.execute_batch(
+        "INSERT INTO spaces (id, name, project_dir, readonly_dir, created_at)
+         VALUES ('s', 'Kept', '', '', 'now');
+         INSERT INTO plan_runs (id, space_id, operation_id, dispatcher_agent_id, root_agent_id, ancestry_json, source_revision, source_bytes, status, created_at, updated_at)
+         VALUES ('p', 's', 'op', 'polvo', 'polvo', '[]', 'rev', x'00', 'running', 'now', 'now');
+         INSERT INTO plan_nodes (plan_run_id, node_id, phase, agent_id, title, depends_on_json, state, depth, ancestry_json)
+         VALUES ('p', 'n1', 'build', 'polvo', 't', '[]', 'running', 0, '[]');",
+    )
+    .unwrap();
+
+    apply_missing(&conn, MIGRATIONS).unwrap();
+
+    let left: Vec<String> = schema(&conn)
+        .into_iter()
+        .map(|(_, name, _)| name)
+        .filter(|name| name.contains("plan_"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    let spaces: i64 = conn
+        .query_row("SELECT COUNT(*) FROM spaces", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(spaces, 1);
+}
+
+#[test]
 fn a_git_account_keeps_only_its_host() {
     let conn = connect();
     write_numbered_database(&conn, NUMBERED_MIGRATIONS.len());

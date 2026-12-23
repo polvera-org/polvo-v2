@@ -411,7 +411,6 @@ fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
 fn is_delegation_prompt(text: &str) -> bool {
     text.contains("This is an independent delegated conversation.")
         || text.starts_with("A teammate finished a task you delegated.")
-        || text.starts_with("A delegated plan step finished.")
 }
 
 fn wants_immediate_dispatch(text: &str) -> bool {
