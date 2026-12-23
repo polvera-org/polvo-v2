@@ -76,7 +76,7 @@ test('a workflow run shows as a card in the turn that started it, stops, and goe
 
     // The saved file draws its steps as a graph in Files.
     const explorer = page.locator('.explorer')
-    await explorer.getByRole('button', { name: 'Expand workflows', exact: true }).click()
+    await explorer.getByRole('button', { name: 'Expand Workflows', exact: true }).click()
     await explorer.getByRole('button', { name: 'build-review.yaml', exact: true }).click()
     const file = page.getByRole('region', { name: 'build-review.yaml', exact: true })
     const graph = file.getByRole('region', { name: 'build-review' })
