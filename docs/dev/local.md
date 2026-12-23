@@ -172,7 +172,7 @@ export POLVO_LIVE_CLAUDE_LOGIN=...        # <data directory>/oauth/claude, after
 cargo test -p polvo --test live_pull_request -- --ignored --nocapture
 ```
 
-Release packaging and the Linux/macOS CI workflows are documented in [install.md](../install.md) and [release.md](../release.md).
+Release packaging and the CI workflows (Linux only) are documented in [install.md](../install.md) and [release.md](../release.md).
 
 ## Known limits for this local build
 

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { shots, signIn, startPolvo } from './polvo'
 
 test('a chat opens with its last messages and loads older ones at the top', async ({ page }) => {
-  const polvo = await startPolvo(4295, 0, '--dev-space', 's1')
+  const polvo = await startPolvo(4298, 0, '--dev-space', 's1')
   try {
     await signIn(page, polvo)
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
