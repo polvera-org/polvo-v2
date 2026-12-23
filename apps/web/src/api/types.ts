@@ -72,6 +72,8 @@ export interface ThreadInfo {
   native_session_id?: string
   created_at: string
   updated_at: string
+  /** A teammate started this chat with a task. The sidebar lists only the owner's own chats. */
+  delegated?: boolean
 }
 
 export interface SpaceInfo {

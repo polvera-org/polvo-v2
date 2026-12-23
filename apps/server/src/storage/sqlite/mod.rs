@@ -39,6 +39,12 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
+/// Whether a teammate started a chat: its first message is a teammate's task, not the owner's.
+/// A column of a query on `threads`.
+const STARTED_BY_A_TEAMMATE: &str = "COALESCE((SELECT m.role = 'teammate' FROM messages m
+              WHERE m.space_id = threads.space_id AND m.thread_id = threads.id
+              ORDER BY m.created_at ASC, m.rowid ASC LIMIT 1), 0)";
+
 /// Cloneable handle to the database and to the streams that follow it.
 #[derive(Clone)]
 pub struct Storage {
@@ -171,10 +177,11 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Resul
     };
 
     let threads = {
-        let mut stmt = conn.prepare(
-            "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at
-             FROM threads WHERE space_id = ?1 ORDER BY created_at ASC, id ASC",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at,
+                    {STARTED_BY_A_TEAMMATE}
+             FROM threads WHERE space_id = ?1 ORDER BY created_at ASC, id ASC"
+        ))?;
         let rows = stmt.query_map(params![space_id], |row| {
             Ok(ThreadInfo {
                 id: row.get(0)?,
@@ -184,6 +191,7 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Resul
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,
                 updated_at: row.get(6)?,
+                delegated: row.get(7)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?

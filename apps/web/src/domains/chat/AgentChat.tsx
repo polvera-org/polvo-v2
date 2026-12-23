@@ -22,7 +22,8 @@ function threadForAgent(
   if (requested && requested !== 'main') {
     return mine.find((thread) => thread.id === requested) ?? null
   }
-  return mine.find((thread) => thread.title === 'Main') ?? mine[0] ?? null
+  // Only "Main" is the main chat. Any other chat here could be one a teammate started.
+  return mine.find((thread) => thread.title === 'Main') ?? null
 }
 
 export function AgentChat({

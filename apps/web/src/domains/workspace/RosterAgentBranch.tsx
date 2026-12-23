@@ -3,6 +3,7 @@ import { CaretRightIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Chat, Agent, Item, Open } from '../../shared/model'
 import { AgentMenu, Status, draggable, statusLabels } from './sidebarShared'
+import { ownChats } from '../chat/chatsFromThreads'
 import { RosterChatList } from './RosterChatList'
 import { Button } from '../../ui/Button'
 import { fadeIn } from '../../ui/enter'
@@ -33,7 +34,7 @@ export function RosterAgentBranch({
   edit: (id: string) => void
 }) {
   const item: Item = { kind: 'chat', id: agent.id }
-  const rows = chats.filter((c) => c.agent === agent.id)
+  const rows = ownChats(chats, agent.id)
   // Chats that were open when the sidebar appeared are just there; only unfolded ones fade in.
   const folded = useRef(false)
   useEffect(() => {
