@@ -3,6 +3,7 @@ import { ArrowUpRightIcon, GraphIcon } from '@phosphor-icons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { PlanRunSnapshot } from '../../api/planTypes'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import { readPlan, type Flow } from './flow'
 import { Code } from '../../shared/Code'
 import { splitFrontmatter } from '../../shared/markdown/frontmatter'
@@ -20,10 +21,13 @@ import { PlanViewContext, planMarkdownComponents, Progress } from './planMarkdow
 import { remarkWikiLinks, type NoteLinks } from '../wiki/noteLinks'
 import { Button } from '../../ui/Button'
 
+const hasFlowBlock = (text: string) =>
+  fromMarkdown(text).children.some((block) => block.type === 'code' && block.lang === 'polvo:flow')
+
 function usePlanFlow(doc: Doc): Flow | { error: string } | null {
   const { live, runs } = usePlanRunsContext()
   return useMemo(() => {
-    if (!/\.plan$/i.test(doc.path)) return null
+    if (!hasFlowBlock(doc.text)) return null
     const parsed = readPlan(doc)
     if (!live) return parsed
     const snapshot = latestRunForPath(runs, doc.path)
