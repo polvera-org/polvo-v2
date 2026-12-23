@@ -1,6 +1,6 @@
-import { useContext, useMemo } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { listTasks, useSpaceData, type SpaceUsageSummaryResponse, type ThreadInfo } from '../../api'
-import type { Agent } from '../../shared/model'
+import { useStored, type Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { useListedThreads } from '../backend/useListedThreads'
 import type { Account } from '../credentials/Models'
@@ -9,7 +9,8 @@ import { AgentsNow } from './AgentsNow'
 import { LastDays } from './LastDays'
 import { MonthSpend } from './MonthSpend'
 import { needsOwner } from './needs'
-import { NeedsYou } from './NeedsYou'
+import { FIRST, NeedsYou } from './NeedsYou'
+import { AgentsBones, DaysBones, MonthBones, NeedsBones } from './OverviewBones'
 import { monthSpend } from './spend'
 import { useActivity } from './useActivity'
 import { useNow } from './useNow'
@@ -21,12 +22,38 @@ export type ChatInfo = { title: string; thread?: string }
 
 const TASK_CHANGES = ['files.changed', 'tasks.changed']
 
-function NotLoaded({ what }: { what: string }) {
-  return (
-    <p className="overview-failed" role="alert">
-      <b>{what} did not load.</b> Reload the page to try again.
-    </p>
-  )
+/**
+ * One section of the page, which waits for nothing but its own answers: its bones until they are there,
+ * and words when one of them did not come. What comes after bones is told to arrive, until it has.
+ */
+function Part({
+  what,
+  failed,
+  bones,
+  children,
+}: {
+  what: string
+  failed: boolean
+  bones: ReactNode
+  /** The section, once all it needs is there. */
+  children: ReactNode
+}) {
+  const waited = useRef(false)
+  const [arrived, setArrived] = useState(false)
+  if (children)
+    return (
+      <div className="overview-part" data-arrives={waited.current && !arrived} onAnimationEnd={() => setArrived(true)}>
+        {children}
+      </div>
+    )
+  if (failed)
+    return (
+      <p className="overview-failed" role="alert">
+        <b>{what} did not load.</b> Reload the page to try again.
+      </p>
+    )
+  waited.current = true
+  return bones
 }
 
 /** What waits for the owner, what the agents do, the last 14 days, and what the month costs. */
@@ -46,7 +73,7 @@ export function Overview({
   /** Its name. */
   space: string
   agents: Agent[]
-  /** Null when they did not load: then no total is true. */
+  /** Null when they did not load: then no total is true. The app opens only when it knows. */
   accounts: Account[] | null
   usage: SpaceUsageSummaryResponse | null
   usageFailed: boolean
@@ -56,7 +83,7 @@ export function Overview({
   /** Opens the editor of a provider in Settings, or the list of them. */
   openAccount: (provider?: string) => void
 }) {
-  const { proposals, space: current } = useContext(BackendContext)
+  const { proposals, proposalsLoading, space: current } = useContext(BackendContext)
   const { activity, activityFailed } = useActivity(spaceId)
   const [tasks, , tasksFailed] = useSpaceData(spaceId, TASK_CHANGES, listTasks)
   const now = useNow()
@@ -81,51 +108,63 @@ export function Overview({
   }
   const links = { now, chatOf, openChat, openTask }
 
+  const needs =
+    activity && tasks && !proposalsLoading ? needsOwner({ activity, tasks, proposals, agents }, now) : null
+  // The bones of the next visit take the room of the rows of this one, so that the page below stays where it is.
+  const [rows, setRows] = useStored('overview-needs-rows', 0)
+  const shown = needs ? Math.min(needs.length, FIRST) : rows
+  useEffect(() => {
+    if (shown !== rows) setRows(shown)
+  }, [rows, setRows, shown])
+
   const loading =
-    (!activity && !activityFailed) || (!tasks && !tasksFailed) || (!usage && !usageFailed)
-  if (loading)
-    return (
-      <main className="overview">
-        <p className="overview-loading" role="status">
-          Loading the Overview…
-        </p>
-      </main>
-    )
+    (!activity && !activityFailed) || (!tasks && !tasksFailed) || (!usage && !usageFailed) || proposalsLoading
   const month = usage && monthName(usage.month_start)
   return (
     <main className="overview">
       <h1 className="overview-hidden">Overview of {space}</h1>
+      <p className="overview-hidden" role="status">
+        {loading && 'Loading the Overview…'}
+      </p>
       <div className="overview-page">
-        {activity && tasks ? (
-          <NeedsYou needs={needsOwner({ activity, tasks, proposals, agents }, now)} agents={agents} {...links} />
-        ) : (
-          <NotLoaded what="What waits for you" />
-        )}
-        {usage && tasks ? (
-          <AgentsNow
-            rows={agentRows(agents, usage, tasks, activity)}
-            tasks={tasks}
-            openTasks={openTasks}
-            {...links}
-          />
-        ) : (
-          <NotLoaded what="The agents and tasks" />
-        )}
-        {activity && tasks ? (
-          <LastDays activity={activity} tasks={tasks} agents={agents} main={(agents.find(({ id }) => id === 'polvo') ?? agents[0]).name} {...links} />
-        ) : (
-          <NotLoaded what="The last 14 days" />
-        )}
-        {usage && month && accounts ? (
-          <MonthSpend
-            spend={monthSpend(accounts, spaceId, usage)}
-            month={month}
-            now={now}
-            openAccount={openAccount}
-          />
-        ) : (
-          <NotLoaded what="The costs" />
-        )}
+        <Part what="What waits for you" failed={activityFailed || tasksFailed} bones={<NeedsBones rows={rows} />}>
+          {needs && <NeedsYou needs={needs} agents={agents} {...links} />}
+        </Part>
+        <Part
+          what="The agents and tasks"
+          failed={usageFailed || tasksFailed}
+          bones={<AgentsBones agents={agents.length} />}
+        >
+          {usage && tasks && (
+            <AgentsNow
+              rows={agentRows(agents, usage, tasks, activity)}
+              tasks={tasks}
+              openTasks={openTasks}
+              {...links}
+            />
+          )}
+        </Part>
+        <Part what="The last 14 days" failed={activityFailed || tasksFailed} bones={<DaysBones now={now} />}>
+          {activity && tasks && (
+            <LastDays
+              activity={activity}
+              tasks={tasks}
+              agents={agents}
+              main={(agents.find(({ id }) => id === 'polvo') ?? agents[0]).name}
+              {...links}
+            />
+          )}
+        </Part>
+        <Part what="The costs" failed={usageFailed || !accounts} bones={<MonthBones now={now} />}>
+          {usage && month && accounts && (
+            <MonthSpend
+              spend={monthSpend(accounts, spaceId, usage)}
+              month={month}
+              now={now}
+              openAccount={openAccount}
+            />
+          )}
+        </Part>
       </div>
     </main>
   )

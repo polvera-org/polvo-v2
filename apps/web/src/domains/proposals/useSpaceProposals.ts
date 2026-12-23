@@ -6,7 +6,7 @@ const NONE: ProposalRecord[] = []
 const load = async (spaceId: string) => (await listProposals(spaceId)).proposals
 
 export function useSpaceProposals(spaceId: string | null) {
-  const [proposals, setProposals] = useSpaceData(spaceId, CHANGES, load)
+  const [proposals, setProposals, failed] = useSpaceData(spaceId, CHANGES, load)
 
   const replaceProposal = useCallback(
     (next: ProposalRecord) =>
@@ -14,5 +14,5 @@ export function useSpaceProposals(spaceId: string | null) {
     [setProposals],
   )
 
-  return { proposals: proposals ?? NONE, replaceProposal }
+  return { proposals: proposals ?? NONE, proposalsLoading: !!spaceId && !proposals && !failed, replaceProposal }
 }
