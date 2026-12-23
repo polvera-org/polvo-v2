@@ -42,7 +42,12 @@ fn is_claude_model(model: &str) -> bool {
 fn is_antigravity_model(model: &str) -> bool {
     matches!(
         model,
-        "gemini-4-neon" | "gemini-3.8-flash" | "claude-sonnet-5-5" | "claude-opus-5-5"
+        "gemini-4-neon"
+            | "gemini-4-carbon"
+            | "gemini-helium"
+            | "gemini-4-hydrogen"
+            | "claude-sonnet-5-5"
+            | "claude-opus-5-5"
     )
 }
 

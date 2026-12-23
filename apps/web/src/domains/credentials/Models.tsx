@@ -100,6 +100,7 @@ export function ModelPicker({
   const selected = allowDefault && value.useDefault ? 'default' : routeId(value)
   const describe = (s: Selection) => sessionMode(s, accounts)
   const missing = !choices.some((choice) => routeId(choice) === routeId(value))
+  const connected = routes.some((route) => route.id === value.account)
   const options: Choice<string>[] = routes.flatMap((route) =>
     route.models.map((model) => ({
       value: routeId({ account: route.id, model: model.id }),
@@ -111,7 +112,7 @@ export function ModelPicker({
   if (missing && !(allowDefault && value.useDefault))
     options.unshift({
       value: routeId(value),
-      label: `${labelForModel(value.model)} · Disconnected`,
+      label: `${labelForModel(value.model)} · ${connected ? 'No longer offered' : 'Disconnected'}`,
       disabled: true,
     })
   if (allowDefault)
@@ -123,7 +124,7 @@ export function ModelPicker({
   const choose = (id: string) => {
     const next =
       id === 'default' ? { ...defaultModel, useDefault: true } : choices.find((choice) => routeId(choice) === id)!
-    if (describe(value) !== describe(next) || missing) setPending(next)
+    if (describe(value) !== describe(next)) setPending(next)
     else change(next)
   }
   const owner =
