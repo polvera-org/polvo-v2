@@ -209,6 +209,24 @@ test.describe.serial('Managing agents', () => {
     await page.unroute('**/api/v1/**/agents/**')
   })
 
+  test('an agent whose settings did not load is not saved over', async () => {
+    const detail = `**/api/v1/spaces/${space}`
+    const agents = async () => (await (await page.request.get(`${polvo.url}/api/v1/spaces/${space}`)).json()).agents
+    const before = await agents()
+    await page.route(detail, (route) => route.fulfill({ status: 500, body: '{}' }))
+    await page.reload()
+    await manage(page)
+    await row(page, 'Pixel').click()
+    await page.getByLabel('Name', { exact: true }).fill('Pixel Two')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('The settings of this agent did not load.')).toBeVisible()
+    expect(await agents()).toEqual(before)
+    await page.unroute(detail)
+    await page.reload()
+    await manage(page)
+    await row(page, 'Scout').click()
+  })
+
   test('Delete agent removes it and selects the main agent', async () => {
     await page.getByRole('button', { name: 'Delete agent' }).click()
     await page

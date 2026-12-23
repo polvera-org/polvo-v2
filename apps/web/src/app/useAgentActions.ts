@@ -7,12 +7,15 @@ export function useAgentActions({
   spaceId,
   agents,
   spaces,
+  loaded,
   memberships: groups,
   refresh,
 }: {
   spaceId: string
   agents: Agent[]
   spaces: Space[]
+  /** False when only the names of the agents are known, not their settings. */
+  loaded: boolean
   memberships?: AgentMembershipGroup[]
   refresh: () => Promise<void>
 }) {
@@ -36,6 +39,8 @@ export function useAgentActions({
   }
 
   async function update(agent: Agent, access?: string[]) {
+    // The change holds every setting, so it would empty the ones that are not known.
+    if (!loaded) throw new Error('The settings of this agent did not load. Reload the page, then try again.')
     await updateAgent(spaceId, agent.id, {
       ...agentPatchFromDraft(agent),
       ...(access ? { space_ids: access } : {}),

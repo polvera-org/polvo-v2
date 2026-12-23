@@ -27,11 +27,11 @@ export function useBackendState() {
   const [isSigningIn, setIsSigningIn] = useState(false)
   const [passwordSet, setPasswordSet] = useState(true)
 
-  /** Counts the times a space was opened: only the latest one may show what it loaded. */
-  const opened = useRef(0)
+  /** The id of the open space. An answer for another one came too late. */
+  const opened = useRef<string | null>(null)
 
   const clearLive = useCallback((next: BackendStatus) => {
-    opened.current += 1
+    opened.current = null
     setStatus(next)
     setHealth(null)
     setSpaces([])
@@ -43,18 +43,21 @@ export function useBackendState() {
     setError(null)
   }, [])
 
+  /** Says whether the space is still the open one once its answer is there. */
   const openSpace = useCallback(async (next: SpaceInfo | null) => {
-    const turn = ++opened.current
+    opened.current = next?.id ?? null
     setSpace(next)
     setThread(next?.threads[0] ?? null)
     const loaded = next ? await loadDetail(next.id) : { detail: null, gitSpace: false, detailError: null }
-    if (turn !== opened.current) return
+    if (opened.current !== (next?.id ?? null)) return false
     setDetail(loaded.detail)
     setGitSpace(loaded.gitSpace)
     setDetailError(loaded.detailError)
-    if (!loaded.detail) return
-    setSpace(spaceFromDetail(loaded.detail))
-    setThread(loaded.detail.threads[0] ?? null)
+    if (loaded.detail) {
+      setSpace(spaceFromDetail(loaded.detail))
+      setThread(loaded.detail.threads[0] ?? null)
+    }
+    return true
   }, [])
 
   const refresh = useCallback(async () => {
@@ -70,7 +73,7 @@ export function useBackendState() {
       setSpaces(res.spaces)
       const next = pickSpace(res.spaces, readSelectedSpaceId())
       writeSelectedSpaceId(next?.id ?? null)
-      await openSpace(next)
+      if (!(await openSpace(next))) return
       setError(null)
       setStatus('authed')
     } catch (err) {
@@ -86,9 +89,10 @@ export function useBackendState() {
 
   const selectSpace = useCallback(
     (id: string) => {
-      // A space that was just created is not listed yet: the next refresh opens it.
       writeSelectedSpaceId(id)
-      void openSpace(spaces.find((s) => s.id === id) ?? null)
+      // A space that was just created is not listed yet: the next refresh opens it.
+      const next = spaces.find((s) => s.id === id)
+      if (next) void openSpace(next)
     },
     [openSpace, spaces],
   )
