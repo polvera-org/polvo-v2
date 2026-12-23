@@ -26,7 +26,7 @@ pub struct RunEnd {
 impl Storage {
     /// The teammates' turns of a space that have not ended.
     pub fn count_active_delegations(&self, space_id: &SpaceId) -> Result<usize> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM runs
              WHERE space_id = ?1 AND parent_thread_id IS NOT NULL AND outcome IS NULL",
@@ -38,7 +38,7 @@ impl Storage {
 
     /// Whether a teammate was given this chat.
     pub fn is_delegated_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM runs
              WHERE space_id = ?1 AND thread_id = ?2 AND parent_thread_id IS NOT NULL)",
@@ -53,7 +53,7 @@ impl Storage {
         space_id: &SpaceId,
         parent_thread_id: &ThreadId,
     ) -> Result<Vec<Delegation>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT r.id, r.thread_id, r.agent_id, t.title, r.parent_run_id, r.status, r.outcome
              FROM runs r JOIN threads t ON t.id = r.thread_id
@@ -76,7 +76,7 @@ impl Storage {
 
     /// The results that parent chats of a space have not got, in the order the turns ended.
     pub fn list_owed_results(&self, space_id: &SpaceId) -> Result<Vec<OwedResult>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT r.id, r.thread_id, r.agent_id, t.title, r.parent_thread_id
              FROM runs r JOIN threads t ON t.id = r.thread_id
@@ -108,7 +108,7 @@ impl Storage {
 
     /// `None` while the run has not ended, or if it is not of this space.
     pub fn get_run_end(&self, space_id: &SpaceId, run_id: &RunId) -> Result<Option<RunEnd>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let ended: Option<(RunOutcome, Option<String>, Option<String>)> = conn
             .query_row(
                 "SELECT outcome, error_code, error_message FROM runs

@@ -17,7 +17,7 @@ impl Storage {
         thread_id: &ThreadId,
         since: DateTime<Utc>,
     ) -> anyhow::Result<bool> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM runs
              WHERE thread_id = ?1 AND (finished_at IS NULL OR finished_at > ?2))",

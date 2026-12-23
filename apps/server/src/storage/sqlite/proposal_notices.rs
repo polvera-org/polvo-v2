@@ -40,7 +40,7 @@ impl Storage {
         space_id: &SpaceId,
         agent_id: &AgentId,
     ) -> Result<Vec<ProposalNotice>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT id, proposal_id, decision, feedback
              FROM proposal_notices

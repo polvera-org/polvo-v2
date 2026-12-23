@@ -100,7 +100,7 @@ impl Storage {
     /// The chats that changed the status of each task, the latest first. Those of an earlier task with
     /// the same name are left out.
     pub fn chats_of_tasks(&self, space_id: &SpaceId) -> Result<HashMap<TaskId, Vec<TaskChat>>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT changes.task_id, changes.thread_id, changes.actor, threads.title,
                     MAX(changes.created_at) AS at

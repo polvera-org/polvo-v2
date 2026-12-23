@@ -9,7 +9,7 @@ impl Storage {
     /// The id of the account that a turn used. A coding agent that names no account goes by the
     /// name of its provider, and then it is the first account of that provider.
     pub fn provider_account_id(&self, provider: &str, alias: &str) -> Result<Option<String>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         account_id(&conn, provider, alias)
     }
 

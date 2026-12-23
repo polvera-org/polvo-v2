@@ -19,12 +19,13 @@ mod usage_summary;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub use delegations::{OwedResult, RunEnd};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::events::EventHub;
 use crate::storage::StorageError;
@@ -42,7 +43,12 @@ impl From<rusqlite::Error> for StorageError {
 /// Cloneable handle to the database and to the streams that follow it.
 #[derive(Clone)]
 pub struct Storage {
+    /// The one connection that writes.
     conn: Arc<Mutex<Connection>>,
+    /// A second connection for the functions that only read, so that they do not wait for a
+    /// write. It sees every write that has ended. A database in memory has one connection, and
+    /// this is the same one.
+    reads: Arc<Mutex<Connection>>,
     pub hub: EventHub,
 }
 
@@ -57,30 +63,48 @@ impl Storage {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
         }
-        let storage = Self::from_connection(conn)?;
-        Ok(storage)
+        prepare(&conn)?;
+        let reads = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .context("failed to open sqlite db for reading")?;
+        reads.busy_timeout(BUSY_TIMEOUT)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            reads: Arc::new(Mutex::new(reads)),
+            hub: EventHub::default(),
+        })
     }
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().context("failed to open in-memory sqlite db")?;
-        Self::from_connection(conn)
-    }
-
-    fn from_connection(conn: Connection) -> Result<Self> {
-        conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;",
-        )
-        .context("failed to configure sqlite pragmas")?;
-
-        migrations::apply_missing(&conn, migrations::MIGRATIONS)?;
-
+        prepare(&conn)?;
+        let conn = Arc::new(Mutex::new(conn));
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
+            reads: conn.clone(),
+            conn,
             hub: EventHub::default(),
         })
     }
+}
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// With `synchronous = NORMAL` a commit does not wait for the disk, which on a slow disk takes from
+/// 30 ms to a second each time, and a turn commits every piece of a reply. The file cannot break,
+/// and nothing is lost when Polvo stops or crashes. If the machine loses power, the commits of the
+/// last moments can be missing; only a saved provider sign-in goes to disk at once. The disk is
+/// still waited for at a checkpoint, about every 4 MB of writes, by the commit that reaches it.
+///
+/// Every write goes through the one `conn`: giving an event its place in a space reads and then
+/// changes a counter, which is only right with one writer.
+fn prepare(conn: &Connection) -> Result<()> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;",
+    )
+    .context("failed to configure sqlite pragmas")?;
+    migrations::apply_missing(conn, migrations::MIGRATIONS)
 }
 
 pub(super) fn load_space_record_tx(conn: &Connection, space_id: &SpaceId) -> Result<SpaceRecord> {
@@ -262,4 +286,37 @@ pub(super) fn slugify(input: &str) -> String {
 
 pub(super) fn now_rfc3339() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_does_not_wait_for_a_write_and_sees_it_once_it_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&dir.path().join("polvo.sqlite3")).unwrap();
+        let spaces = || storage.list_spaces().unwrap().len();
+
+        let writer = storage.conn.lock().unwrap();
+        writer
+            .execute_batch(
+                "BEGIN IMMEDIATE;
+                 INSERT INTO spaces (id, name, project_dir, readonly_dir, next_cursor, created_at)
+                 VALUES ('s', 'Space', '', '', 1, '');",
+            )
+            .unwrap();
+        // The writer is held, as during a slow commit. This would wait for ever on one connection.
+        assert_eq!(spaces(), 0);
+        writer.execute_batch("COMMIT").unwrap();
+        assert_eq!(spaces(), 1);
+    }
+
+    #[test]
+    fn the_connection_for_reads_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&dir.path().join("polvo.sqlite3")).unwrap();
+        let reads = storage.reads.lock().unwrap();
+        assert!(reads.execute("DELETE FROM spaces", []).is_err());
+    }
 }

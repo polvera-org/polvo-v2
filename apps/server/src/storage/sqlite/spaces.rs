@@ -92,7 +92,7 @@ impl Storage {
     }
 
     pub fn list_spaces(&self) -> Result<Vec<SpaceInfo>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare("SELECT id FROM spaces ORDER BY created_at ASC, id ASC")?;
         let ids: Vec<SpaceId> = stmt
             .query_map([], |row| row.get(0))?
@@ -105,7 +105,7 @@ impl Storage {
     }
 
     pub fn get_space(&self, space_id: &SpaceId) -> Result<Option<SpaceRecord>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT id, name, project_dir, readonly_dir, root_path, portable_id, main_agent_id,
                     default_model, is_clone, created_at
@@ -274,7 +274,7 @@ impl Storage {
     }
 
     pub fn list_project_bindings(&self, space_id: &SpaceId) -> Result<Vec<ProjectBinding>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT project_id, alias, local_path, kind FROM space_projects WHERE space_id = ?1 ORDER BY alias ASC",
         )?;
@@ -292,7 +292,7 @@ impl Storage {
     /// The folders of the attached projects, of any space, that hold `folder`, are `folder` or are
     /// inside it. Agents of such a project can write in `folder`, or in a folder inside it.
     pub fn projects_overlapping(&self, folder: &Path) -> Result<Vec<PathBuf>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare("SELECT local_path FROM space_projects")?;
         let paths = stmt
             .query_map([], |row| row.get::<_, String>(0))?

@@ -37,7 +37,7 @@ impl Storage {
 
     /// The principal of a session that has not ended.
     pub fn lookup_auth_session(&self, token_hash: &str) -> Result<Option<String>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT principal FROM auth_sessions WHERE token_hash = ?1 AND expires_at > ?2",
             params![token_hash, now_rfc3339()],
@@ -110,6 +110,9 @@ impl Storage {
                 now
             ],
         )?;
+        // A provider gives a renewed sign-in once, so this write goes to disk now and does not
+        // wait for the next checkpoint as the others do.
+        conn.execute_batch("PRAGMA wal_checkpoint(FULL)")?;
         conn.query_row(
             "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at, models
              FROM provider_accounts WHERE provider = ?1 AND alias = ?2",
@@ -120,7 +123,7 @@ impl Storage {
     }
 
     pub fn list_provider_accounts(&self) -> Result<Vec<ProviderAccountInfo>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT id, provider, alias, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at, models
              FROM provider_accounts ORDER BY provider ASC, alias ASC",
@@ -167,7 +170,7 @@ impl Storage {
                 encrypted_secret: r.get(2)?,
             })
         };
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let row = if let Some(a) = alias.filter(|s| !s.trim().is_empty()) {
             conn.query_row(
                 "SELECT provider, alias, encrypted_secret FROM provider_accounts WHERE alias = ?1 LIMIT 1",
@@ -223,7 +226,7 @@ impl Storage {
         &self,
         space_id: &SpaceId,
     ) -> Result<Vec<ServiceCredentialInfo>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT id, space_id, alias, upstream_origin, scheme, header_name, created_at, updated_at
              FROM service_credentials WHERE space_id = ?1 ORDER BY alias ASC",
@@ -245,7 +248,7 @@ impl Storage {
         &self,
         space_id: &SpaceId,
     ) -> Result<Vec<ServiceCredentialSecret>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
             "SELECT alias, upstream_origin, scheme, header_name, encrypted_secret
              FROM service_credentials WHERE space_id = ?1 ORDER BY alias ASC",
@@ -292,7 +295,7 @@ impl Storage {
     }
 
     pub fn get_space_git_auth(&self, space_id: &SpaceId) -> Result<SpaceGitAuthInfo> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let row: Option<(String, String, String)> = conn
             .query_row(
                 "SELECT provider_host, username, updated_at FROM space_git_auth WHERE space_id = ?1",
@@ -331,7 +334,7 @@ impl Storage {
         &self,
         space_id: &SpaceId,
     ) -> Result<Option<SpaceGitAuthSecret>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT provider_host, username, encrypted_token FROM space_git_auth WHERE space_id = ?1",
             params![space_id],
