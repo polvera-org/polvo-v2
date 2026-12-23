@@ -1,6 +1,7 @@
 mod activity;
 mod as_text;
 mod credentials;
+mod delegations;
 mod limits;
 mod messages;
 #[cfg(test)]
@@ -24,6 +25,8 @@ mod usage_summary;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+pub use delegations::{OwedResult, RunEnd};
 
 use anyhow::{Context, Result};
 use chrono::Utc;

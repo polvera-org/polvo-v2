@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use polvo::plans::{TURN_HOOKS, dispatch_plan};
+use polvo::delegation::TURN_HOOKS;
+use polvo::plans::dispatch_plan;
 use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, RoutedRuntime};
 use polvo::sandbox::SandcrabInstall;

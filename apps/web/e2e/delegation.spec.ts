@@ -1,0 +1,59 @@
+import { expect, test } from '@playwright/test'
+import { shots, signIn, skipOnboarding, startPolvo } from './polvo'
+
+test('work given to teammates shows in the turn that gave it, and their results come back', async ({ page }) => {
+  // The scripted agent delegates each line "delegate to <agent>: <task>" of a message.
+  const polvo = await startPolvo(4294, 400)
+  try {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    for (const name of ['Ada', 'Vero']) {
+      const added = await page.request.post(`${polvo.url}/api/v1/spaces/${spaces[0].id}/agents`, {
+        headers: { Origin: polvo.url },
+        data: { name, role: 'Helps' },
+      })
+      expect(added.ok()).toBe(true)
+    }
+    await page.reload()
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const card = chat.getByLabel('Delegated work')
+    const working = chat.getByRole('status').filter({ hasText: 'working' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+
+    await composer.fill('delegate to ada: Build the sign-in page\ndelegate to vero: Review the sign-in page')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+
+    // One card in that turn, a row for each teammate, while they work.
+    await expect(card).toHaveCount(1, { timeout: 10_000 })
+    await expect(card.locator('.pv-delegation-step')).toHaveCount(2)
+    await expect(card).toContainText('Ada')
+    await expect(card).toContainText('Build the sign-in page')
+    await expect(card).toContainText('Review the sign-in page')
+    await expect(card.locator('[data-state="Working"]')).toHaveCount(2)
+    await expect(working).toHaveText('2 teammates working · Ada, Vero')
+    await shots(page, 'delegation-working')
+
+    // Each result is the teammate's message and starts a turn of its own.
+    await expect(card.locator('[data-state="Done"]')).toHaveCount(2, { timeout: 20_000 })
+    await expect(working).toHaveCount(0)
+    const results = chat.locator('.pv-teammate')
+    await expect(results).toHaveCount(2, { timeout: 20_000 })
+    await expect(results.first()).toContainText('· result')
+    await expect(results.first()).toContainText('Acknowledged:')
+    await expect(chat.getByText('Acknowledged: A teammate finished a task you delegated.')).toHaveCount(2, {
+      timeout: 20_000,
+    })
+    await shots(page, 'delegation-results')
+
+    // The card opens the teammate's chat, where the task is the main agent's message.
+    await card.getByRole('button', { name: 'Open chat' }).first().click()
+    const given = page.getByRole('region', { name: 'Chat with Ada' })
+    await expect(given.locator('.pv-teammate')).toContainText('Polvo · task')
+    await expect(given.locator('.pv-teammate')).toContainText('Build the sign-in page')
+  } finally {
+    await polvo.stop()
+  }
+})

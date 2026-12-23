@@ -11,6 +11,7 @@ const types: Record<string, string> = {
   'auth.status.json': 'AuthStatus',
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',
+  'delegations.list.json': 'DelegationsResponse',
   'error.forbidden_origin.json': 'ApiErrorEnvelope',
   'error.provider_check_failed.json': 'ApiErrorEnvelope',
   'error.provider_key_missing.json': 'ApiErrorEnvelope',

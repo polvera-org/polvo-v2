@@ -1,13 +1,9 @@
 import { useContext, useState } from 'react'
 import { ChatCircleIcon } from '@phosphor-icons/react'
-import type { PlanNodeSnapshot, PlanRunSnapshot } from '../../api/planTypes'
-import type { MessageRecord } from '../../api/types'
+import type { Delegation, MessageRecord } from '../../api/types'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent, Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
-import { Progress } from '../plans/planMarkdown'
-import { planPercent, viewerStateFromNode } from '../plans/planProgress'
-import { usePlanRunsContext } from '../plans/PlanRunsProvider'
 import { WorkPlanIndicator } from '../plans/WorkPlanIndicator'
 import { BackendContext } from '../backend/BackendProvider'
 import { ChatMarkdown } from './ChatMarkdown'
@@ -15,68 +11,43 @@ import { ChatMarkdown } from './ChatMarkdown'
 /** Who can be named and opened from a chat. */
 export type Team = { agents: Agent[]; open: Open }
 
-/** The steps that a run of this chat gave to teammates without a `.plan` file, as one card each. */
-export function DelegationCards({ runId, team }: { runId: string; team: Team }) {
-  const { runs } = usePlanRunsContext()
-  const given = runs.filter((run) => run.parent_run_id === runId && !run.source_path)
-  return (
-    <>
-      {given.map((run) => (
-        <DelegationCard key={run.plan_run_id} run={run} team={team} />
-      ))}
-    </>
-  )
-}
-
-function DelegationCard({ run, team }: { run: PlanRunSnapshot; team: Team }) {
-  const done = run.nodes.filter((node) => node.state === 'succeeded').length
+/** The work that a turn of this chat gave to teammates: one card, one row for each. */
+export function DelegationCards({ delegations, team }: { delegations: Delegation[]; team: Team }) {
+  if (!delegations.length) return null
   return (
     <div className="pv-delegation" aria-label="Delegated work">
-      {run.nodes.length > 1 && (
-        <div className="pv-delegation-head">
-          <span>
-            {done} of {run.nodes.length} done
-          </span>
-          <Progress value={planPercent(done, run.nodes.length)} />
-        </div>
-      )}
-      {run.nodes.map((node) => (
-        <StepRow key={node.node_id} node={node} team={team} />
+      {delegations.map((delegation) => (
+        <StepRow key={delegation.run_id} delegation={delegation} team={team} />
       ))}
     </div>
   )
 }
 
-function StepRow({ node, team }: { node: PlanNodeSnapshot; team: Team }) {
-  const agent = team.agents.find((a) => a.id === node.agent_id)
-  const state = viewerStateFromNode(node)
+const isWorking = ({ status }: Delegation) => status === 'queued' || status === 'running'
+
+function StepRow({ delegation, team }: { delegation: Delegation; team: Team }) {
+  const agent = team.agents.find((a) => a.id === delegation.agent_id)
+  const state = isWorking(delegation) ? 'Working' : delegation.status === 'succeeded' ? 'Done' : 'Failed'
+  const chat = { kind: 'chat' as const, id: delegation.agent_id, thread: delegation.thread_id }
   return (
     <div className="pv-delegation-step" data-state={state}>
       {agent ? <Avatar agent={agent} size={24} /> : <ChatCircleIcon size={20} />}
       <span className="pv-delegation-copy">
-        <strong>{agent?.name ?? node.agent_id}</strong>
-        <span className="pv-delegation-title">{node.title}</span>
+        <strong>{agent?.name ?? delegation.agent_id}</strong>
+        <span className="pv-delegation-title">{delegation.title}</span>
       </span>
       <span className="pv-delegation-state">
-        <WorkPlanIndicator state={state} />
-        {state === 'Running' ? 'Working' : state}
+        <WorkPlanIndicator state={state === 'Working' ? 'Running' : state === 'Done' ? 'Done' : 'Waiting'} />
+        {state}
       </span>
-      <OpenChat node={node} open={team.open} />
+      <Button variant="quiet" className="pv-delegation-open" onClick={() => team.open(chat, true)}>
+        Open chat
+      </Button>
     </div>
   )
 }
 
-function OpenChat({ node, open }: { node: PlanNodeSnapshot; open: Open }) {
-  if (!node.child_thread_id) return null
-  const thread = node.child_thread_id
-  return (
-    <Button variant="quiet" className="pv-delegation-open" onClick={() => open({ kind: 'chat', id: node.agent_id, thread }, true)}>
-      Open chat
-    </Button>
-  )
-}
-
-/** A message from another agent's chat: the task it gives this one, or the result of a step it did.
+/** A message from another agent's chat: the task it gives this one, or the result of a task it did.
  *  It sits on the agent's side of the chat, as it is not the owner's. */
 export function TeammateMessage({ message, team }: { message: MessageRecord; team: Team }) {
   const { space } = useContext(BackendContext)
@@ -84,7 +55,7 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
   const from = message.from_thread_id
   const owner = space?.threads.find((t) => t.id === from)?.agent_id
   const agent = team.agents.find((a) => a.id === owner)
-  // Only a result says how its step ended.
+  // Only a result says how the teammate's turn ended.
   const outcome = message.step_outcome
   const failed = !!outcome && outcome !== 'succeeded'
   const what = outcome ? (failed ? 'step failed' : 'result') : 'task'
@@ -121,17 +92,13 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
 }
 
 /** How many teammates work for this chat now, and who. */
-export function TeammatesWorking({ threadId, team }: { threadId: string; team: Team }) {
-  const { runs } = usePlanRunsContext()
-  const working = runs
-    .filter((run) => run.parent_thread_id === threadId)
-    .flatMap((run) => run.nodes)
-    .filter((node) => node.state === 'running')
+export function TeammatesWorking({ delegations, team }: { delegations: Delegation[]; team: Team }) {
+  const working = delegations.filter(isWorking)
   if (!working.length) return null
-  // One teammate can work on two steps at once: "Vero (2)".
+  // One teammate can work on two tasks at once: "Vero (2)".
   const counts = new Map<string, number>()
-  for (const node of working) {
-    const name = team.agents.find((a) => a.id === node.agent_id)?.name ?? node.agent_id
+  for (const { agent_id } of working) {
+    const name = team.agents.find((a) => a.id === agent_id)?.name ?? agent_id
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
   const names = [...counts].map(([name, count]) => (count > 1 ? `${name} (${count})` : name))

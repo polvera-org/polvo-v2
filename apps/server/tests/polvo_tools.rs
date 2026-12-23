@@ -67,7 +67,6 @@ fn input_for(schema: &Value, values: &HashMap<&str, Value>) -> Value {
 
 #[tokio::test]
 async fn every_tool_works_with_an_input_made_from_its_own_schema() {
-    // The nodes are still running when the plan is revised.
     let fx = Fixture::new(60_000);
     let bridge = ToolsBridge::start(fx.storage.clone(), fx.services.wiki_index.clone())
         .await
@@ -78,7 +77,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
             agent_id: agent.into(),
             thread_id: fx.thread_id.clone(),
             run_id: "run".into(),
-            plans: Some(fx.turns.plan_caller()),
+            delegate: Some(fx.turns.delegate()),
             ..Default::default()
         };
         let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
@@ -90,21 +89,12 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
 
     let tools = tools_of("polvo").await;
     let mut schemas = tools.list().await;
-    let mut values = HashMap::from([("name", json!("Ada")), ("agent", json!("ada"))]);
-    for name in [
-        "wiki_search",
-        "create_agent",
-        "delegate_task",
-        "submit_plan",
-        "revise_plan",
-    ] {
+    let values = HashMap::from([("name", json!("Ada")), ("agent", json!("ada"))]);
+    for name in ["wiki_search", "create_agent", "delegate_task"] {
         let schema = schemas.remove(name).unwrap();
         let input = input_for(&schema, &values);
         let result = tools.call(name, input.clone()).await;
         assert_eq!(result["is_error"], false, "{name} {input}: {result}");
-        for key in ["plan_run_id", "graph_revision"] {
-            values.insert(key, result["output"][key].clone());
-        }
     }
     assert!(schemas.is_empty(), "not called: {schemas:?}");
 

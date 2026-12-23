@@ -2,7 +2,7 @@ import { CircleNotchIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
-import type { MessageRecord, ToolRecord } from '../../api/types'
+import type { Delegation, MessageRecord, ToolRecord } from '../../api/types'
 import { ChatMarkdown } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
@@ -17,12 +17,15 @@ export function ChatTranscript({
   activeRun,
   activeRunId,
   team,
+  delegations,
 }: {
   agent: Agent
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
   team: Team
+  /** What this chat gave to teammates. */
+  delegations: Delegation[]
 }) {
   if (!state.messages.length && !activeRunId) {
     return (
@@ -51,6 +54,7 @@ export function ChatTranscript({
           messages={messages}
           live={runId === activeRun?.id}
           team={team}
+          delegations={delegations.filter((d) => d.parent_run_id === runId)}
         />
       ))}
       {activeRun && !isBusy(state, activeRun) && (
@@ -59,7 +63,7 @@ export function ChatTranscript({
           {activeRun.status === 'cancelling' ? `Stopping ${agent.name}…` : `${agent.name} is thinking…`}
         </div>
       )}
-      <TeammatesWorking threadId={state.threadId} team={team} />
+      <TeammatesWorking delegations={delegations} team={team} />
     </div>
   )
 }
@@ -81,6 +85,7 @@ function Turn({
   messages,
   live,
   team,
+  delegations,
 }: {
   agent: Agent
   state: ThreadState
@@ -88,6 +93,7 @@ function Turn({
   messages: MessageRecord[]
   live: boolean
   team: Team
+  delegations: Delegation[]
 }) {
   const steps = stepsOf(
     messages.filter((m) => m.role === 'assistant'),
@@ -124,7 +130,7 @@ function Turn({
         .map((message) => (
           <TeammateMessage key={message.id} message={message} team={team} />
         ))}
-      {(steps.length > 0 || files.length > 0 || failure) && (
+      {(steps.length > 0 || files.length > 0 || delegations.length > 0 || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
           <div className="pv-content-agent-copy">
@@ -141,7 +147,7 @@ function Turn({
                 <ChatMarkdown key={step.id} text={step.text} />
               ),
             )}
-            <DelegationCards runId={runId} team={team} />
+            <DelegationCards delegations={delegations} team={team} />
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>

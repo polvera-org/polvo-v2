@@ -1,5 +1,6 @@
 mod activity;
 mod credentials;
+mod delegations;
 mod files;
 mod ids;
 mod owner;
@@ -12,6 +13,7 @@ mod tasks;
 
 pub use activity::*;
 pub use credentials::*;
+pub use delegations::*;
 pub use files::*;
 pub use ids::*;
 pub use owner::*;

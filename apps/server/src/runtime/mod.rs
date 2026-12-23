@@ -17,7 +17,6 @@ pub mod crab;
 pub mod fallback;
 pub mod handoff;
 pub mod limits;
-pub mod plan_tools;
 pub mod prompt;
 pub mod providers;
 pub mod team_tools;
@@ -43,7 +42,7 @@ pub struct TurnRequest {
     pub harness_override: Option<String>,
     pub model_override: Option<String>,
     pub account_override: Option<String>,
-    pub plans: Option<plan_tools::PlanCaller>,
+    pub delegate: Option<team_tools::Delegate>,
 }
 
 #[derive(Debug, Clone)]
@@ -187,6 +186,7 @@ impl Runtime for ScriptedRuntime {
                 return;
             }
         }
+        emit_scripted_delegations(&req, &sink).await;
         if !self
             .emit_scripted_reply(&run_id, &sink, &assistant_msg_id, &req.text)
             .await
@@ -330,6 +330,45 @@ fn scripted_calls(user_text: &str) -> Vec<ScriptedCall> {
     calls
 }
 
+/// Each line `delegate to ada: Review it` gives that task to a teammate, as `delegate_task` does.
+async fn emit_scripted_delegations(req: &TurnRequest, sink: &mpsc::Sender<RuntimeEvent>) {
+    let Some(delegate) = req.delegate.as_ref() else {
+        return;
+    };
+    let lines = req
+        .text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("delegate to ")?.split_once(": "));
+    for (agent, task) in lines {
+        let tool_call_id = format!("tool_{}", Uuid::new_v4().simple());
+        let started = RuntimeEvent::ToolStarted {
+            tool_call_id: tool_call_id.clone(),
+            name: "delegate_task".to_string(),
+            input: json!({ "agent": agent, "task": task }),
+        };
+        let _ = sink.send(started).await;
+        let outcome = team_tools::delegate_in_turn(
+            delegate,
+            team_tools::DelegatedTask {
+                space_id: &req.space_id,
+                caller: &req.agent_id,
+                thread_id: &req.thread_id,
+                run_id: &req.run_id,
+                agent: &agent.into(),
+                task,
+                artifact: None,
+            },
+        );
+        let finished = RuntimeEvent::ToolFinished {
+            tool_call_id,
+            is_error: outcome.is_error,
+            output: outcome.output.to_string(),
+            images: Vec::new(),
+        };
+        let _ = sink.send(finished).await;
+    }
+}
+
 async fn emit_scripted_usage(sink: &mpsc::Sender<RuntimeEvent>, req: &TurnRequest) {
     let usage = Usage {
         input_tokens: 42,
@@ -348,7 +387,7 @@ pub fn scripted_reply_text(user_text: &str) -> String {
 
 fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
     let trimmed = user_text.trim();
-    if is_internal_plan_prompt(trimmed) || !is_consequential_request(trimmed) {
+    if is_delegation_prompt(trimmed) || !is_consequential_request(trimmed) {
         return vec![
             "Acknowledged: ".to_string(),
             trimmed.to_string(),
@@ -368,8 +407,10 @@ fn scripted_reply_chunks(user_text: &str) -> Vec<String> {
     ]
 }
 
-fn is_internal_plan_prompt(text: &str) -> bool {
+/// A task given to a teammate, or the result that comes back.
+fn is_delegation_prompt(text: &str) -> bool {
     text.contains("This is an independent delegated conversation.")
+        || text.starts_with("A teammate finished a task you delegated.")
         || text.starts_with("A delegated plan step finished.")
 }
 

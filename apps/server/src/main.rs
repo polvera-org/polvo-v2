@@ -260,6 +260,10 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
     let state = AppState::new(auth, services, runtime, runtime_mode);
     plans::schedule_spaces_after_restart(&state.turns)?;
     plans::resume_parents_after_restart(&state.turns)?;
+    // A teammate's turn that ended, or that the restart cut off, still owes its result.
+    for space in storage.list_spaces()? {
+        polvo::delegation::deliver_results(&state.turns, &space.id);
+    }
 
     std::thread::spawn({
         let (data_dir, storage) = (data_dir.clone(), storage.clone());

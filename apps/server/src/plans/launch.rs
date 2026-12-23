@@ -75,6 +75,7 @@ fn queue_claimed_node(
                 role: MessageRole::Teammate,
                 from_thread_id: snapshot.parent_thread_id.as_ref(),
                 step_outcome: None,
+                delegated_by: None,
                 text: &prompt,
             },
             &hash,

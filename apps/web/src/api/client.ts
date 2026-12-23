@@ -13,6 +13,8 @@ import {
   type BackendProbeResult,
   type CancelAck,
   type CancelCommand,
+  type Delegation,
+  type DelegationsResponse,
   type FileListResponse,
   type FileReadResponse,
   type FileSaveResponse,
@@ -537,6 +539,13 @@ export async function upsertSpaceGitAuth(
 
 export async function deleteSpaceGitAuth(spaceId: string): Promise<void> {
   await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/git-auth`, { method: 'DELETE' })
+}
+
+/** Everything a chat gave to teammates, oldest first. */
+export async function listDelegations(spaceId: string, parentThreadId: string): Promise<Delegation[]> {
+  const query = new URLSearchParams({ parent_thread_id: parentThreadId })
+  const path = `/api/v1/spaces/${encodeURIComponent(spaceId)}/delegations?${query}`
+  return (await requestJson<DelegationsResponse>(path, { method: 'GET' })).delegations
 }
 
 export async function getActivity(spaceId: string, since: Date): Promise<ActivityResponse> {

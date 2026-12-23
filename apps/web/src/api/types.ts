@@ -86,11 +86,8 @@ export interface SpacesResponse {
   spaces: SpaceInfo[]
 }
 
-/** `teammate`: the result of a step that a teammate did, sent to the agent that gave it. */
+/** `teammate`: a task that another agent's chat gave, or the result that a teammate brings back. */
 export type MessageRole = 'user' | 'assistant' | 'teammate'
-
-/** How a delegated step ended. */
-export type StepOutcome = 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
 
 export interface MessageRecord {
   id: string
@@ -100,8 +97,8 @@ export interface MessageRecord {
   role: MessageRole
   /** The teammate's chat that a `teammate` message came from. */
   from_thread_id?: string
-  /** How the step ended whose result a `teammate` message brings. None for a task. */
-  step_outcome?: StepOutcome
+  /** How the teammate's turn ended whose result a `teammate` message brings. None for a task. */
+  step_outcome?: RunOutcome
   text: string
   status: string
   created_at: string
@@ -114,6 +111,27 @@ export type RunOutcome =
   | 'cancelled'
   | 'interrupted'
   | 'sandbox_lost'
+
+/** A teammate's turn that a chat started with `delegate_task`. */
+export interface Delegation {
+  run_id: string
+  /** The teammate's chat. */
+  thread_id: string
+  agent_id: string
+  /** The first line of the task. */
+  title: string
+  /** The turn that delegated. */
+  parent_run_id: string
+  /** `queued` or `running` while the teammate works, then the outcome. */
+  status: string
+  outcome?: RunOutcome
+}
+
+export interface DelegationsResponse {
+  v: number
+  space_id: string
+  delegations: Delegation[]
+}
 
 export interface RunError {
   code: string
@@ -227,7 +245,7 @@ export interface MessageCreatedData {
   message_id: string
   role: MessageRole
   from_thread_id?: string | null
-  step_outcome?: StepOutcome | null
+  step_outcome?: RunOutcome | null
   text: string
   status: string
 }

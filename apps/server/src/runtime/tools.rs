@@ -2,8 +2,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::runtime::plan_tools::PlanCaller;
-use crate::runtime::{TurnRequest, plan_tools, team_tools};
+use crate::runtime::team_tools::Delegate;
+use crate::runtime::{TurnRequest, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::Storage;
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
@@ -20,7 +20,7 @@ pub struct ScopedToolExtras<'a> {
     pub storage: Option<&'a Storage>,
     pub thread_id: Option<&'a ThreadId>,
     pub run_id: Option<&'a RunId>,
-    pub plans: Option<&'a PlanCaller>,
+    pub delegate: Option<&'a Delegate>,
 }
 
 pub(super) struct ToolCall<'a> {
@@ -45,9 +45,7 @@ fn tools() -> Vec<Tool> {
     vec![
         wiki_search(),
         team_tools::create_agent(),
-        plan_tools::submit_plan(),
-        plan_tools::delegate_task(),
-        plan_tools::revise_plan(),
+        team_tools::delegate_task(),
     ]
 }
 
@@ -110,7 +108,7 @@ pub(super) fn execute_turn_tool(
         storage: Some(storage),
         thread_id: Some(&turn.thread_id),
         run_id: Some(&turn.run_id),
-        plans: turn.plans.as_ref(),
+        delegate: turn.delegate.as_ref(),
     };
     execute_scoped_tool_with(
         &turn.space_id,

@@ -4,9 +4,7 @@ use std::time::Duration;
 
 use polvo::plans::drain_parent_resumes;
 use polvo::storage::payload_hash;
-use polvo::types::{
-    AttemptState, MessageRecord, MessageRole, NodeState, PlanRunSnapshot, RunOutcome,
-};
+use polvo::types::{MessageRecord, MessageRole, NodeState, PlanRunSnapshot, RunOutcome};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -57,7 +55,7 @@ async fn child_completion_resumes_parent_once_with_the_result() {
         .child_thread_id
         .clone();
     assert_eq!(result.from_thread_id, child);
-    assert_eq!(result.step_outcome, Some(AttemptState::Succeeded));
+    assert_eq!(result.step_outcome, Some(RunOutcome::Succeeded));
     assert!(
         result.text.contains("Scripted reply complete"),
         "{}",

@@ -39,7 +39,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 2. Create a space. Polvo is the only agent.
 3. Attach a project folder from Settings if you want the agent to edit real files.
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
-5. Ask Polvo to plan bigger work. A live agent starts at once. The scripted server first asks for the outcome, unless you say `just do it`.
+5. Ask Polvo to plan bigger work. A live agent starts at once. The scripted server first asks for the outcome, unless you say `just do it`. A line `delegate to <agent id>: <task>` in a message makes the scripted agent give that task to a teammate, as a live agent does with `delegate_task`.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
 7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, what this month costs, and how much of each subscription is used.
 
@@ -61,7 +61,7 @@ Settings → Agents has one searchable Model list across every configured harnes
 
 Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigravity turn, and again after a pinned version changes, Polvo installs the pinned Linux payloads into the local data directory and mounts them at `/opt/polvo`. Coding-agent sign-in now uses those Linux CLIs so the sandbox can reuse the isolated login. macOS keychain logins from earlier host-only sign-in are not enough for a guest turn; sign in again from Settings if a vendor turn reports a missing sandbox login. The install and the login each run in a container named `polvo-install-…` or `polvo-login-…`. Polvo removes it when the sign-in fails, when the 10-minute install limit or the 15-minute sign-in limit hits, or when the owner leaves the sign-in sheet.
 
-Vendor turns also get Polvo's tools for wiki search, specialist creation and plan dispatch, as an MCP server. Its access ends with the run. Native vendor delegation is not a Polvo plan.
+Vendor turns also get Polvo's tools for wiki search, specialist creation and delegation, as an MCP server. Its access ends with the run. A vendor's own subagents are not Polvo teammates.
 
 Pinned versions:
 

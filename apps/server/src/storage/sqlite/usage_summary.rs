@@ -90,10 +90,14 @@ fn load_waiting_agents(
     space_id: &SpaceId,
     active: &[OverviewAgentActivity],
 ) -> Result<Vec<OverviewAgentActivity>> {
+    // The agents whose chat gave a teammate a turn that has not ended.
     let mut stmt = conn.prepare(
-        "SELECT COALESCE(parent_agent_id, dispatcher_agent_id), COALESCE(parent_thread_id, ''), id, status, created_at, COALESCE(title, 'Plan')
-         FROM plan_runs
-         WHERE space_id = ?1 AND status IN ('queued', 'running')",
+        "SELECT p.agent_id, p.id, r.id, r.status, r.created_at, t.title
+         FROM runs r
+         JOIN threads p ON p.id = r.parent_thread_id
+         JOIN threads t ON t.id = r.thread_id
+         WHERE r.space_id = ?1 AND r.outcome IS NULL
+         ORDER BY r.created_at ASC, r.rowid ASC",
     )?;
     let rows = stmt.query_map(params![space_id], |row| {
         Ok(OverviewAgentActivity {
