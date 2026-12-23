@@ -297,8 +297,12 @@ fn character_from_seed(seed: &str) -> (String, String) {
     )
 }
 
-/// Delete a non-main agent directory; strictly rejects deleting the current `main_agent`.
-pub fn delete_agent_dir(root: &Path, agent_id: &AgentId) -> std::result::Result<(), SpaceFsError> {
+/// Delete a non-main agent directory and take the agent off every `delegates` list; strictly rejects
+/// deleting the current `main_agent`. Returns the paths in the space that changed.
+pub fn delete_agent_dir(
+    root: &Path,
+    agent_id: &AgentId,
+) -> std::result::Result<Vec<String>, SpaceFsError> {
     let space_yaml_path = root.join("space.yaml");
     let raw = std::fs::read_to_string(&space_yaml_path)?;
     let sy: SpaceYaml = serde_yaml::from_str(&raw)
@@ -313,8 +317,41 @@ pub fn delete_agent_dir(root: &Path, agent_id: &AgentId) -> std::result::Result<
         return Err(SpaceFsError::NotFound);
     }
 
+    // The lists go first: if one cannot be written, the agent is still there to delete again.
+    let mut changed = remove_from_delegates(root, agent_id)?;
     std::fs::remove_dir_all(&agent_dir)?;
-    Ok(())
+    changed.push(format!("agents/{agent_id}"));
+    Ok(changed)
+}
+
+fn remove_from_delegates(root: &Path, agent_id: &AgentId) -> std::io::Result<Vec<String>> {
+    let mut changed = Vec::new();
+    for entry in std::fs::read_dir(root.join("agents"))? {
+        let entry = entry?;
+        // A link could lead to a folder outside the space.
+        if !entry.file_type()?.is_dir() || entry.file_name() == agent_id.as_str() {
+            continue;
+        }
+        let yaml_path = entry.path().join("agent.yaml");
+        // A file that is missing or invalid already has its own warning.
+        let Some(mut agent) = std::fs::read_to_string(&yaml_path)
+            .ok()
+            .and_then(|raw| serde_yaml::from_str::<AgentYaml>(&raw).ok())
+        else {
+            continue;
+        };
+        if !agent.delegates.contains(agent_id) {
+            continue;
+        }
+        agent.delegates.retain(|id| id != agent_id);
+        let yaml = serde_yaml::to_string(&agent).map_err(std::io::Error::other)?;
+        atomic_write(&yaml_path, yaml.as_bytes())?;
+        changed.push(format!(
+            "agents/{}/agent.yaml",
+            entry.file_name().to_string_lossy()
+        ));
+    }
+    Ok(changed)
 }
 
 /// Removes the file in `projects/` that describes a project, and returns its path in the space.

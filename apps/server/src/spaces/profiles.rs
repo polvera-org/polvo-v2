@@ -292,16 +292,16 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
     }
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
-    delete_agent_dir(&root, &link.agent_id).map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    let changed = delete_agent_dir(&root, &link.agent_id)
+        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    let agent_rel = format!("agents/{}", link.agent_id);
     let _ = checkpoint_space(
         &root,
         "user",
         &format!("Remove shared agent {}", link.agent_id),
-        Some(&[agent_rel.as_str()]),
+        Some(&changed.iter().map(String::as_str).collect::<Vec<_>>()),
     );
     Ok(())
 }
