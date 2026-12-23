@@ -82,6 +82,10 @@ export function ChatPaneCompose({
         className="pv-content-compose"
         // On a phone an empty one is a single row until it is tapped.
         data-filled={hasMessage || undefined}
+        // A press on a button leaves the focus where it is, so the buttons do not move from under the finger.
+        onMouseDown={(event) => {
+          if ((event.target as Element).closest('button')) event.preventDefault()
+        }}
         onSubmit={(e) => void onSubmit(e)}
       >
         {files.length > 0 && (
@@ -108,14 +112,7 @@ export function ChatPaneCompose({
           placeholder={`Message ${agentName}…`}
           aria-label={`Message ${agentName}`}
         />
-        <div
-          className="pv-content-compose-tools"
-          // A press on a button keeps the keyboard open, so the buttons do not move from under the finger.
-          onMouseDown={(event) => {
-            if (document.activeElement === input.current && (event.target as Element).closest('button'))
-              event.preventDefault()
-          }}
-        >
+        <div className="pv-content-compose-tools">
           <Input
             hidden
             multiple

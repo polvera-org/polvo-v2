@@ -175,30 +175,30 @@
     padding-inline: 6px;
     font-size: 0.8125rem;
   }
-  .pv-content .pv-content-compose:not(:focus-within, [data-filled]) {
+  .pv-content .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) {
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 6px;
   }
-  .pv-content-compose:not(:focus-within, [data-filled]) > .pv-content-compose-tools {
+  .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) > .pv-content-compose-tools {
     display: contents;
   }
-  .pv-content-compose:not(:focus-within, [data-filled]) .tool {
+  .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) .tool {
     order: -1;
   }
-  .pv-content-compose:not(:focus-within, [data-filled]) .pv-content-model,
-  .pv-content-compose:not(:focus-within, [data-filled]) .pv-stop > span {
+  .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) .pv-content-model,
+  .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) .pv-stop > span {
     display: none;
   }
-  .pv-content-compose:not(:focus-within, [data-filled]) .pv-stop {
+  .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) .pv-stop {
     display: grid;
     place-items: center;
     width: 40px;
     padding: 0;
     border-radius: 50%;
   }
-  .pv-content .pv-content-compose:not(:focus-within, [data-filled]) textarea {
+  .pv-content .pv-content-compose:not(:focus-within, :has(.search-panel), [data-filled]) textarea {
     flex: 1;
     width: 0;
     height: 1.45em;
