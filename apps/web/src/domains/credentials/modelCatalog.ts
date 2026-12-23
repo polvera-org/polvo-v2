@@ -14,7 +14,9 @@ const CLAUDE_MODELS: ModelOption[] = [
 ]
 const ANTIGRAVITY_MODELS: ModelOption[] = [
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  { id: 'gemini-helium', label: 'Gemini Helium' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
 ]
