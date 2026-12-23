@@ -271,18 +271,6 @@ pub fn reset_sign_in_wait(data_dir: &Path) -> Result<()> {
     fs::write(data_dir.join(RESET_WAIT_FILE), "").context("failed to write to the data directory")
 }
 
-/// Checks the value of `--public-url`: http or https, with a host and nothing after it.
-pub fn parse_public_url(text: &str) -> Result<Url, String> {
-    let url = Url::parse(text).map_err(|err| err.to_string())?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err("use an http or https address, such as https://polvo.example.com".into());
-    }
-    if url.path() != "/" || url.query().is_some() || !url.username().is_empty() {
-        return Err("give the address without a path, such as https://polvo.example.com".into());
-    }
-    Ok(url)
-}
-
 /// `host` or `host:port`, as a browser sends it in `Host`.
 fn url_authority(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
@@ -393,14 +381,5 @@ mod tests {
         assert_eq!(wait_after(5), Duration::from_secs(4));
         assert_eq!(wait_after(9), LONGEST_WAIT);
         assert_eq!(wait_after(u32::MAX), LONGEST_WAIT);
-    }
-
-    #[test]
-    fn public_url_is_an_address_without_a_path() {
-        assert!(parse_public_url("https://polvo.example.com").is_ok());
-        assert!(parse_public_url("http://10.0.0.2:8080/").is_ok());
-        assert!(parse_public_url("https://polvo.example.com/app").is_err());
-        assert!(parse_public_url("ftp://polvo.example.com").is_err());
-        assert!(parse_public_url("polvo.example.com").is_err());
     }
 }

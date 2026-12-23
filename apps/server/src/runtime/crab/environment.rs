@@ -186,6 +186,7 @@ pub fn is_reserved_variable(name: &str) -> bool {
             | "DISABLE_AUTOUPDATER"
             | "DISABLE_UPDATES"
             | "CLAUDE_CONFIG_DIR"
+            | "BASH_MAX_TIMEOUT_MS"
             | "AGY_CLI_DISABLE_AUTO_UPDATE"
     ) || name.starts_with("GIT_CONFIG_")
         || name.starts_with("CLAUDE_CODE_")

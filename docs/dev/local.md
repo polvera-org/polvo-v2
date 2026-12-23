@@ -70,7 +70,7 @@ Pinned versions:
 
 The Claude adapter runs on the Node of the `general` image.
 
-ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments.
+ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments. Every setting of the server is in `apps/server/src/config.rs`: add a new one there, never read the environment elsewhere.
 
 ## The sandbox of an agent
 

@@ -126,7 +126,7 @@ fn parse_models(body: &Value) -> Vec<ListedModel> {
 }
 
 /// Build an explicit `LlmClient` for a specific bound provider account.
-/// Never silently falls back to another provider or reads `.env` / `~/.sandcrab/credentials.json`.
+/// Never silently falls back to another provider or to a key of the environment.
 pub fn build_provider_client(
     provider: &str,
     secret_or_path: &str,

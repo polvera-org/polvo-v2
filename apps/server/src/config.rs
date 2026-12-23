@@ -1,0 +1,174 @@
+//! Every setting of the server. Each comes from its flag, an environment variable or the `.env`
+//! file of the data directory, in that order. `polvo --help` prints the list.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use clap::builder::NonEmptyStringValueParser;
+use clap::{Args, ValueEnum, value_parser};
+use directories::ProjectDirs;
+use url::Url;
+
+pub const DEFAULT_MODEL: &str = "subq-savant-latest";
+pub const DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES: u32 = 30;
+
+/// The variables without a flag, for the end of `polvo --help`.
+pub const MORE_VARIABLES: &str = "\
+Only as environment variables:
+  SUBQ_API_KEY    SubQ key for agents without a model account
+  SANDCRAB_HOME   Sandcrab's templates, if not in ~/.sandcrab
+  SANDCRAB_CRABD  Sandcrab's crabd program, if not in ~/.sandcrab
+  RUST_LOG        What to log [default: info]
+
+All environment variables can also be lines in the file .env of the data directory.";
+
+#[derive(Debug, Args)]
+pub struct Config {
+    /// TCP port to bind on 127.0.0.1
+    #[arg(long, default_value_t = 4141)]
+    pub port: u16,
+
+    /// Data directory (defaults to platform ProjectDirs for Polvo)
+    #[arg(long)]
+    pub data_dir: Option<PathBuf>,
+
+    /// The address people open Polvo at, through a reverse proxy, such as https://polvo.example.com
+    #[arg(long, env = "POLVO_PUBLIC_URL", value_parser = parse_public_url)]
+    pub public_url: Option<Url>,
+
+    /// The longest time in minutes that an agent on Claude Code can give one command
+    #[arg(
+        long,
+        env = "POLVO_CLAUDE_COMMAND_LIMIT_MINUTES",
+        default_value_t = DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES,
+        value_parser = value_parser!(u32).range(1..=1440)
+    )]
+    pub claude_command_limit_minutes: u32,
+
+    /// SubQ model for agents without a model of their own
+    #[arg(long, env = "POLVO_MODEL", default_value = DEFAULT_MODEL, value_parser = NonEmptyStringValueParser::new())]
+    pub model: String,
+
+    /// Enable dev mode (allows Origin http://localhost:3000)
+    #[arg(long, default_value_t = false)]
+    pub dev: bool,
+
+    /// Runtime implementation to use
+    #[arg(long, value_enum, default_value_t = RuntimeKind::Live)]
+    pub runtime: RuntimeKind,
+
+    /// Do not open a browser after the server starts
+    #[arg(long, default_value_t = false)]
+    pub no_open: bool,
+
+    /// Open a browser after the server starts
+    #[arg(long, default_value_t = false)]
+    pub open: bool,
+
+    /// Delay in milliseconds between scripted runtime steps
+    #[arg(long, env = "POLVO_SCRIPTED_DELAY_MS", default_value_t = 40)]
+    pub scripted_delay_ms: u64,
+
+    /// Register or reuse a dev space (repeatable; paired by index with --project and --readonly)
+    #[arg(long = "dev-space")]
+    pub dev_spaces: Vec<String>,
+
+    /// Writable project directory for the corresponding --dev-space (repeatable)
+    #[arg(long = "project")]
+    pub projects: Vec<PathBuf>,
+
+    /// Read-only directory for the corresponding --dev-space (repeatable)
+    #[arg(long = "readonly")]
+    pub readonlys: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+pub enum RuntimeKind {
+    Scripted,
+    Live,
+}
+
+pub fn default_data_dir() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("org", "polvera", "Polvo")
+        .context("could not determine platform data directory")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+/// Adds the `.env` file of the data directory to the environment. A variable that is already set
+/// keeps its value. No other folder is read: agents can write in projects, and these settings name
+/// programs that run on the host. Call it before the process has other threads.
+pub fn load_env_file(data_dir: &Path) -> Result<()> {
+    let path = data_dir.join(".env");
+    match dotenvy::from_path(&path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.not_found() => Ok(()),
+        // The error holds the line, which can be a secret.
+        Err(dotenvy::Error::LineParse(..)) => {
+            bail!("{} has a line that is not NAME=value", path.display())
+        }
+        Err(err) => Err(err).with_context(|| format!("failed to read {}", path.display())),
+    }
+}
+
+pub fn subq_api_key() -> Option<String> {
+    let key = std::env::var("SUBQ_API_KEY").ok()?;
+    Some(key).filter(|key| !key.trim().is_empty())
+}
+
+pub fn sandcrab_home() -> Option<PathBuf> {
+    std::env::var_os("SANDCRAB_HOME").map(PathBuf::from)
+}
+
+pub fn sandcrab_crabd() -> Option<PathBuf> {
+    std::env::var_os("SANDCRAB_CRABD").map(PathBuf::from)
+}
+
+/// For tests: a command that takes the place of Claude Code and Antigravity, without a sandbox.
+pub fn acp_command() -> Option<Vec<String>> {
+    let command = std::env::var("POLVO_ACP_COMMAND").ok()?;
+    let argv: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
+    Some(argv).filter(|argv| !argv.is_empty())
+}
+
+/// For tests: a program that stands in for the sandboxes of Polvo's own jobs. It gets a
+/// `<guest>=<host>` for each folder, then `--` and what to run.
+pub fn sandbox_command() -> Option<OsString> {
+    std::env::var_os("POLVO_SANDBOX_COMMAND")
+}
+
+/// Checks the value of `--public-url`: http or https, with a host and nothing after it.
+pub fn parse_public_url(text: &str) -> Result<Url, String> {
+    let url = Url::parse(text).map_err(|err| err.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("use an http or https address, such as https://polvo.example.com".into());
+    }
+    if url.path() != "/" || url.query().is_some() || !url.username().is_empty() {
+        return Err("give the address without a path, such as https://polvo.example.com".into());
+    }
+    Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_url_is_an_address_without_a_path() {
+        assert!(parse_public_url("https://polvo.example.com").is_ok());
+        assert!(parse_public_url("http://10.0.0.2:8080/").is_ok());
+        assert!(parse_public_url("https://polvo.example.com/app").is_err());
+        assert!(parse_public_url("ftp://polvo.example.com").is_err());
+        assert!(parse_public_url("polvo.example.com").is_err());
+    }
+
+    #[test]
+    fn a_broken_line_in_the_env_file_is_reported_without_its_text() {
+        let data = tempfile::TempDir::new().unwrap();
+        load_env_file(data.path()).unwrap();
+        std::fs::write(data.path().join(".env"), "my secret key\n").unwrap();
+        let error = format!("{:?}", load_env_file(data.path()).unwrap_err());
+        assert!(error.contains(".env has a line"), "{error}");
+        assert!(!error.contains("secret"), "{error}");
+    }
+}

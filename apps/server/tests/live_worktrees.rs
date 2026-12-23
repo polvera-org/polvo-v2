@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use polvo::config::DEFAULT_MODEL;
 use polvo::delegation::{TeammateTurn, start_teammate_turn};
-use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, RoutedRuntime};
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;

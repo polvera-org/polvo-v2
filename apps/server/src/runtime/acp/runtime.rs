@@ -11,6 +11,7 @@ use super::guest::run_sandbox_turn;
 use super::host::run_host_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
 use super::prepare::install_harness;
+use crate::config::acp_command;
 use crate::runtime::crab::session::{SANDBOX_STOP_LIMIT, map_turn_outcome};
 use crate::runtime::crab::{
     CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
@@ -193,7 +194,7 @@ impl AcpRuntime {
             None,
             &req.text,
         );
-        let host_argv = host_override_argv();
+        let host_argv = acp_command();
         let cwd = match &prepared.space_root {
             Some(root) if host_argv.is_some() => root.to_string_lossy().to_string(),
             _ => prepared.env.sandbox.default_cwd.clone(),
@@ -264,11 +265,16 @@ impl AcpRuntime {
         env: &mut TurnEnvironment,
     ) -> anyhow::Result<impl SandboxSpawner + use<>> {
         let services = self.crab.services();
-        let data_dir = &services.context("live services are required")?.data_dir;
+        let services = services.context("live services are required")?;
+        let data_dir = &services.data_dir;
         // An install always runs to its end, so that two never write to the same folder.
         let (dir, name) = (data_dir.clone(), harness.to_string());
         tokio::spawn(async move { install_harness(&dir, &name).await }).await??;
         add_harness(data_dir, harness, &mut env.sandbox)?;
+        if harness == "claude" {
+            let limit = u64::from(services.claude_command_limit_minutes) * 60_000;
+            env.sandbox.set("BASH_MAX_TIMEOUT_MS", limit.to_string());
+        }
         self.crab.sandbox_spawner(env).await
     }
 }
@@ -285,7 +291,7 @@ pub async fn attach_run_tools(
     let host_dir = tools_root(&svc.data_dir);
     // Another sandbox may be reading it.
     atomic_write(&host_dir.join(MCP_SCRIPT), include_bytes!("polvo_mcp.py")).ok()?;
-    let dir = if host_override_argv().is_none() {
+    let dir = if acp_command().is_none() {
         PathBuf::from(GUEST_TOOLS)
     } else {
         host_dir
@@ -301,10 +307,4 @@ pub async fn attach_run_tools(
             { "name": "POLVO_TOOLS_HANDLE", "value": handle }
         ]
     }]))
-}
-
-fn host_override_argv() -> Option<Vec<String>> {
-    let raw = std::env::var("POLVO_ACP_COMMAND").ok()?;
-    let argv: Vec<String> = raw.split_whitespace().map(ToOwned::to_owned).collect();
-    if argv.is_empty() { None } else { Some(argv) }
 }

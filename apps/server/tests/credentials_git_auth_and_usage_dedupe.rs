@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use http::StatusCode;
+use polvo::config::DEFAULT_MODEL;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest,
 };
@@ -225,7 +226,7 @@ async fn live_project_edit_usage_dedupe_and_cleanup() {
         )
         .unwrap();
 
-    let cfg = CrabRuntimeConfig::from_env(data_dir.clone()).expect("SUBQ_API_KEY + crabd required");
+    let cfg = CrabRuntimeConfig::new(data_dir.clone(), DEFAULT_MODEL.to_string());
 
     let rt = CrabRuntime::new(cfg).expect("CrabRuntime init");
     let (tx, mut rx) = mpsc::channel(128);

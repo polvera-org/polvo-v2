@@ -39,12 +39,13 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `sandbox` | Starts every sandbox, with Sandcrab on Docker. |
 | `events` | `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
+| `config` | Every setting: flags, environment variables and the `.env` file. |
 
 ## The dependency rule
 
 A module uses only the modules after it in this list:
 
-`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types`
+`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor sandbox events types config`
 
 `scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
 
@@ -87,7 +88,8 @@ The server ends the stream of a page that falls behind, and all streams when it 
 | A check or change of files in a space | `spaces/` |
 | Something every agent finds in its sandbox | `runtime/crab/environment.rs` |
 | Something that happens before, during or after a turn | `turns.rs` |
-| Setup at startup and command-line flags | `main.rs` |
+| A setting | `config.rs` |
+| Setup at startup | `main.rs` |
 | A part of the page that shows live data | A hook with `useSpaceData`, as in `domains/overview/useSpaceUsage.ts` |
 | A part of the page | `apps/web/src/domains/<subject>/` |
 | A button, input or other control | `apps/web/src/ui/` |

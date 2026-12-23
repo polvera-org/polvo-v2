@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod chat_folders;
+pub mod config;
 pub mod delegation;
 pub mod events;
 pub mod http;
