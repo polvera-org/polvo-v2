@@ -1,6 +1,7 @@
 mod support;
 
 use http::StatusCode;
+use polvo::spaces::git::git_run;
 use polvo::types::SpaceDetailResponse;
 use support::Server;
 use tempfile::TempDir;
@@ -96,6 +97,63 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
         .find(|agent| agent.id.as_str() == ada_id)
         .unwrap();
     assert!(cloned_ada.profile_id.is_none());
+}
+
+#[tokio::test]
+async fn an_agent_that_leaves_a_space_leaves_the_delegates_lists_too() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+    let agents = format!("/api/v1/spaces/{}/agents", one.id);
+    for name in ["Ada", "Milo"] {
+        let new_agent = serde_json::json!({ "name": name });
+        let (status, body) = h.http("POST", &agents, Some(new_agent)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let ada = format!("{agents}/ada");
+    let milo_asks_both = serde_json::json!({ "delegates": ["ada", "polvo"] });
+    let share = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let unshare = serde_json::json!({ "space_ids": [one.id] });
+    for (method, uri, body) in [
+        ("PATCH", &format!("{agents}/milo"), Some(milo_asks_both)),
+        ("PATCH", &ada, Some(share)),
+        ("PATCH", &ada, Some(unshare)),
+        ("DELETE", &ada, None),
+    ] {
+        let (status, body) = h.http(method, uri, body).await;
+        assert_eq!(status, StatusCode::OK, "{method} {uri}: {body}");
+    }
+
+    for (space, folder, expected) in [
+        (
+            &one,
+            "one",
+            vec![("polvo", vec!["milo"]), ("milo", vec!["polvo"])],
+        ),
+        (&two, "two", vec![("polvo", vec![])]),
+    ] {
+        let uri = format!("/api/v1/spaces/{}", space.id);
+        let (_, body) = h.http("GET", &uri, None).await;
+        let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
+        let delegates: Vec<(&str, Vec<&str>)> = space
+            .agents
+            .iter()
+            .map(|a| {
+                (
+                    a.id.as_str(),
+                    a.delegates.iter().map(|d| d.as_str()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(delegates, expected);
+        assert!(space.diagnostics.is_empty(), "{:?}", space.diagnostics);
+        let unsaved = git_run(
+            &tmp.path().join(folder),
+            &["status", "--porcelain", "agents"],
+        );
+        assert_eq!(unsaved.unwrap(), "", "the checkpoint holds every change");
+    }
 }
 
 #[tokio::test]
