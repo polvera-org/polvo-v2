@@ -628,6 +628,13 @@ async fn a_saved_workflow_is_read_from_its_file() {
         fx.refused("polvo", main, json!({ "name": "large" })),
         "workflows/large.yaml is not text, or is larger than 2 MiB"
     );
+    // A workflow is a page of text: a long one of odd shape would keep the parser busy.
+    let long = format!("# {}\n{example}", "x".repeat(64 * 1024));
+    std::fs::write(folder.join("long.yaml"), long).unwrap();
+    assert_eq!(
+        fx.refused("polvo", main, json!({ "name": "long" })),
+        "workflows/long.yaml is larger than 64 KiB"
+    );
     std::fs::write(folder.join("bytes.yaml"), [0xff, 0, 1]).unwrap();
     assert_eq!(
         fx.refused("polvo", main, json!({ "name": "bytes" })),

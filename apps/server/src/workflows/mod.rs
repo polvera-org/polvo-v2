@@ -48,6 +48,7 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
 };
 
 const STORE_FILE: &str = "workflows.sqlite3";
+const MAX_WORKFLOW_BYTES: usize = 64 * 1024;
 
 /// Builds the engine of a server and shows `turns` the way to it. The engine lives as long as
 /// what this returns.
@@ -89,7 +90,13 @@ pub async fn resume(turns: &Turns) -> Result<()> {
         return Ok(());
     };
     deliver_ends(turns, None);
-    Ok(engine.recover().await?)
+    engine.recover().await.with_context(|| {
+        format!(
+            "failed to take up the workflow runs in {STORE_FILE}, in the data folder. If the file \
+             is damaged, move it away and start again: the workflow runs in it are lost, the \
+             chats are not"
+        )
+    })
 }
 
 /// The chat that started a run and its space, or `None` when the chat is gone.
@@ -169,6 +176,10 @@ fn saved_workflow(space_id: &SpaceId, root: &Path, name: &str) -> Result<Workflo
     let text = read
         .text
         .with_context(|| format!("workflows/{file} is not text, or is larger than 2 MiB"))?;
+    // A workflow is a page of text. A large one of odd shape keeps the parser busy for long.
+    if text.len() > MAX_WORKFLOW_BYTES {
+        bail!("workflows/{file} is larger than 64 KiB");
+    }
     let mut workflow = Workflow::from_yaml(&text)?;
     workflow.name = name.to_string();
     Ok(workflow)

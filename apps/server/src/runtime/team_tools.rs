@@ -96,7 +96,7 @@ pub(super) fn delegate_in_turn(delegate: &Delegate, task: DelegatedTask<'_>) -> 
 pub(super) fn run_workflow() -> Tool {
     Tool {
         name: "run_workflow",
-        description: "Start a workflow: several steps for teammates, each started when the steps it depends on are done. It runs the saved file workflows/<name>.yaml: write the file first. Returns at once; one message arrives in this chat when the run has ended. Main agent only.",
+        description: "Start a workflow: several steps for teammates, each started when the steps it depends on are done. It runs the saved file workflows/<name>.yaml: write the file first, and show it to the owner before you run it. Returns at once; one message arrives in this chat when the run has ended. Main agent only.",
         main_agent_only: true,
         input_schema: json!({
             "type": "object",
