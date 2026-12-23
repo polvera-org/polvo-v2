@@ -195,12 +195,11 @@ async fn deleting_an_agent_leaves_other_uncommitted_files_out() {
 
     delete(&space, "agents/ada").await;
 
-    let committed = files_in_commit(repo, "HEAD");
-    assert!(!committed.is_empty());
-    assert!(
-        committed.iter().all(|f| f.starts_with("agents/ada/")),
-        "{committed:?}"
-    );
+    let (ada, others): (Vec<_>, Vec<_>) = files_in_commit(repo, "HEAD")
+        .into_iter()
+        .partition(|f| f.starts_with("agents/ada/"));
+    assert!(!ada.is_empty());
+    assert_eq!(others, vec!["agents/polvo/agent.yaml"], "ada left its list");
     assert_eq!(status(repo), "?? wiki/unfinished.md\n");
 }
 
