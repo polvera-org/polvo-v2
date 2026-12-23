@@ -147,7 +147,7 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. The e2e tests need two browsers, Chromium and WebKit (for the phone screen): install them once with `npx playwright install --with-deps chromium webkit`. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
 
 ```sh
 cargo test -p polvo --lib sandbox -- --ignored
