@@ -4,8 +4,8 @@ use crate::types::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Concurrent child-worker cap for the durable scheduler.
-pub const MAX_CONCURRENT_PLAN_WORKERS: usize = 3;
+/// Plan steps that run at once in a space. Each has a sandbox of up to 3 CPUs and 4 GB of memory.
+pub const MAX_CONCURRENT_PLAN_WORKERS: usize = 5;
 /// Maximum UTF-8 bytes of a step's title.
 pub const MAX_TITLE_LEN: usize = 200;
 /// Maximum attempts for one node, including the original claim.

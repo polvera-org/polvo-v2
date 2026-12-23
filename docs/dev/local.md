@@ -104,7 +104,7 @@ On a Mac, Docker shares the folder over a network file system. If an agent and t
 
 ## Turns that overlap
 
-Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to three plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
+Every turn starts right away and works in the live project and wiki folders, with or without uncommitted files. Several chats and up to five plan steps per space can write to the same folder at the same time. Polvo does not clone, merge or push for a turn.
 
 A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run` (and so `/run/media`). If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
 
@@ -147,7 +147,7 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
+That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`, unit tests, and Playwright e2e. The e2e tests need two browsers, Chromium and WebKit (for the phone screen): install them once with `npx playwright install --with-deps chromium webkit`. Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
 
 ```sh
 cargo test -p polvo --lib sandbox -- --ignored
