@@ -1,11 +1,12 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::types::{ActivityResponse, SpaceId, SpaceUsageSummaryResponse};
+use crate::types::{ActivityResponse, RunId, SpaceId, SpaceUsageSummaryResponse};
 
 pub async fn get_space_usage_handler(
     State(state): State<AppState>,
@@ -33,4 +34,19 @@ pub async fn get_activity_handler(
         Ok(Json(activity.map_err(ApiError::internal)?))
     })
     .await
+}
+
+/// The owner has seen how a turn ended: it no longer waits for him on the Overview.
+pub async fn dismiss_run_handler(
+    State(state): State<AppState>,
+    Path((space_id, run_id)): Path<(SpaceId, RunId)>,
+) -> Result<StatusCode, ApiError> {
+    let found = state.storage.dismiss_run(&space_id, &run_id);
+    if !found.map_err(ApiError::internal)? {
+        return Err(ApiError::not_found(
+            "run_not_found",
+            "The space has no turn with this id that has ended",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }

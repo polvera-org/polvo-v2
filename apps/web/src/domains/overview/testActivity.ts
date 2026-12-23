@@ -25,6 +25,7 @@ export const turn = (run_id: string, started_at: string, ended_at?: string, more
   ended_at,
   outcome: ended_at ? 'succeeded' : undefined,
   limit_reached: false,
+  handled: false,
   ...more,
 })
 export const change = (

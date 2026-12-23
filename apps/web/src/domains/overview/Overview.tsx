@@ -84,7 +84,7 @@ export function Overview({
   openAccount: (provider?: string) => void
 }) {
   const { proposals, proposalsLoading, proposalsFailed, space: current } = useContext(BackendContext)
-  const { activity, activityFailed } = useActivity(spaceId)
+  const { activity, activityFailed, dismiss } = useActivity(spaceId)
   const [tasks, , tasksFailed] = useSpaceData(spaceId, TASK_CHANGES, listTasks)
   const now = useNow()
   const named = useMemo(
@@ -134,7 +134,7 @@ export function Overview({
           failed={activityFailed || tasksFailed || proposalsFailed}
           bones={<NeedsBones rows={rows} />}
         >
-          {needs && <NeedsYou needs={needs} agents={agents} {...links} />}
+          {needs && <NeedsYou needs={needs} agents={agents} dismiss={dismiss} {...links} />}
         </Part>
         <Part
           what="The agents and tasks"

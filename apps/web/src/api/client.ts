@@ -584,6 +584,13 @@ export async function getActivity(spaceId: string, since: Date): Promise<Activit
   return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/activity?${query}`, { method: 'GET' })
 }
 
+/** The owner has seen how a turn ended: it no longer waits for him. */
+export async function dismissRun(spaceId: string, runId: string): Promise<void> {
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/runs/${encodeURIComponent(runId)}/dismiss`, {
+    method: 'POST',
+  })
+}
+
 export async function getSpaceUsage(spaceId: string): Promise<SpaceUsageSummaryResponse> {
   return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/usage`, { method: 'GET' })
 }

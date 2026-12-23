@@ -50,4 +50,7 @@ pub struct Turn {
     pub error_message: Option<String>,
     /// Whether the account or the model had no room left.
     pub limit_reached: bool,
+    /// Whether its end no longer waits for the owner: he dismissed it, or it was work for another
+    /// chat, which has the result.
+    pub handled: bool,
 }

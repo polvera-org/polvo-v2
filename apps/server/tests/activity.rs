@@ -149,6 +149,73 @@ async fn a_turn_cut_off_by_a_restart_ends_at_its_last_sign_of_life() {
 }
 
 #[tokio::test]
+async fn a_stopped_turn_waits_for_the_owner_until_he_dismisses_it() {
+    let fx = Fixture::new(0);
+    let times = ["2026-12-10T10:00:00.000Z", "2026-12-10T10:05:00.000Z"];
+    let failed = Some(RunOutcome::Failed);
+    let (first, thread_id) = run(&fx, failed, None, times);
+    let (open, _) = run(&fx, None, None, [times[0], ""]);
+    let handled = |turns: &[polvo::types::Turn], id: &RunId| {
+        let turn = turns.iter().find(|turn| turn.run_id == *id);
+        turn.unwrap().handled
+    };
+    assert!(!handled(&activity(&fx).await.turns, &first));
+
+    let dismiss = |id: &RunId| format!("/api/v1/spaces/{}/runs/{id}/dismiss", fx.space_id);
+    // A second time changes nothing.
+    for _ in 0..2 {
+        let (status, body) = fx.http("POST", &dismiss(&first), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+    assert!(handled(&activity(&fx).await.turns, &first));
+    // A turn that still runs has no end to dismiss, and another space has no such turn.
+    for uri in [
+        dismiss(&open),
+        format!("/api/v1/spaces/other/runs/{first}/dismiss"),
+    ] {
+        let (status, body) = fx.http("POST", &uri, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["error"]["code"], "run_not_found");
+    }
+
+    // The chat stops again: that turn waits for him anew.
+    let request_id = uuid::Uuid::new_v4().to_string().into();
+    let storage = &fx.storage;
+    let again = storage
+        .enqueue_send(&fx.space_id, "owner", &request_id, &thread_id, "go on", "h")
+        .unwrap()
+        .ack
+        .run_id;
+    storage
+        .record_run_finished(&fx.space_id, &thread_id, &again, RunOutcome::Failed, None)
+        .unwrap();
+    let turns = activity(&fx).await.turns;
+    assert!(handled(&turns, &first));
+    assert!(!handled(&turns, &again));
+}
+
+#[tokio::test]
+async fn a_stopped_turn_for_another_chat_waits_for_the_owner_until_that_chat_has_the_result() {
+    let fx = Fixture::new(0);
+    let times = ["2026-12-10T10:00:00.000Z", "2026-12-10T10:05:00.000Z"];
+    let (parent, parent_thread) = run(&fx, Some(RunOutcome::Succeeded), None, times);
+    let (given, _) = run(&fx, Some(RunOutcome::Failed), None, times);
+    database(&fx)
+        .execute(
+            "UPDATE runs SET parent_thread_id = ?1, parent_run_id = ?2 WHERE id = ?3",
+            params![parent_thread, parent, given],
+        )
+        .unwrap();
+    let handled = |turns: Vec<polvo::types::Turn>| {
+        let turn = turns.into_iter().find(|turn| turn.run_id == given);
+        turn.unwrap().handled
+    };
+    assert!(!handled(activity(&fx).await.turns));
+    fx.storage.mark_result_delivered(&given).unwrap();
+    assert!(handled(activity(&fx).await.turns));
+}
+
+#[tokio::test]
 async fn task_changes_keep_the_older_one_of_a_task_that_is_still_in_doing() {
     let fx = Fixture::new(0);
     let db = database(&fx);

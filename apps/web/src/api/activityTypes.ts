@@ -40,4 +40,6 @@ export interface Turn {
   error_message?: string
   /** Whether the account or the model had no room left. */
   limit_reached: boolean
+  /** Whether its end no longer waits for the owner: he dismissed it, or it was work for another chat, which has the result. */
+  handled: boolean
 }

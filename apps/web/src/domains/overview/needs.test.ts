@@ -15,6 +15,13 @@ describe('stopped chats', () => {
     expect(needs([], { turns: [turn('r3', at(15), at(15, 10), { outcome: 'cancelled' })] })).toEqual([])
   })
 
+  it('hides a stop that is handled, and shows the next stop of that chat', () => {
+    const handled = turn('r1', at(15), at(15, 10), { outcome: 'failed', handled: true })
+    expect(needs([], { turns: [handled] })).toEqual([])
+    const again = turn('r2', at(15, 11), at(15, 12), { outcome: 'failed' })
+    expect(needs([], { turns: [handled, again] })).toMatchObject([{ kind: 'stopped', key: 'r2' }])
+  })
+
   it('says why, and shortens a long error', () => {
     const why = (more: object) => needs([], { turns: [turn('r1', at(15), at(15, 10), more)] })[0]
     expect(why({ outcome: 'interrupted' })).toMatchObject({

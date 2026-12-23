@@ -45,7 +45,8 @@ export function needsOwner(
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id
   // The turns are in order, so the last one of each chat stays.
   const lastTurns = new Map(activity.turns.map((turn) => [turn.thread_id, turn]))
-  const stopped = [...lastTurns.values()].filter(didNotFinish).map((turn): Need => ({
+  const waits = (turn: Turn) => didNotFinish(turn) && !turn.handled
+  const stopped = [...lastTurns.values()].filter(waits).map((turn): Need => ({
     kind: 'stopped',
     key: turn.run_id,
     at: Date.parse(turn.ended_at ?? turn.started_at ?? '') || now,

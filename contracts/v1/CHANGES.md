@@ -114,3 +114,8 @@
 - `?from=<message id>` answers that message and all after it. A page asks this when its stream opens again, with the oldest message it shows. An id that the chat does not have answers the last 10.
 - A run or a tool call can come with two pieces, when its messages are in both. Its id says that it is the same one.
 - `GET /api/v1/spaces/{space_id}` has no `wiki_index` any more, and no longer builds the search index of the wiki. A wiki search builds it when a note was added, changed or removed since the last time (path, size and time of the files), so it also knows a pull and an edit in another program. While qmd reads the changed notes, full-text search answers, with `status` `starting`. `POST …/wiki/reindex` still builds it at once.
+
+## A stopped turn that no longer waits for the owner
+
+- A turn in `GET /api/v1/spaces/{space_id}/activity` has `handled`. It is `true` when the owner dismissed the turn, or when `delegate_task` gave it and the chat that asked has its result. The Overview lists a chat under "Needs you" while its last turn did not finish and is not handled, so a later stop of the same chat shows again.
+- `POST /api/v1/spaces/{space_id}/runs/{run_id}/dismiss` has no body and answers `204`, also a second time. It answers `404 run_not_found` when the space has no such turn or the turn has not ended. No event follows: another open page shows it at its next load.
