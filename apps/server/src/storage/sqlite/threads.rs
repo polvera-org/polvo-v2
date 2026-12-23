@@ -2,14 +2,13 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::json;
 use uuid::Uuid;
 
-use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
+use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId,
-    RunOutcome, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
+    API_VERSION, AgentId, FileSyncRecord, MessageRecord, RunError, RunId, RunRecord, SpaceId,
+    ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
 };
 
 /// How many messages a chat loads at a time.
@@ -27,55 +26,6 @@ pub enum Messages {
 }
 
 impl Storage {
-    pub fn mark_interrupted_on_startup(&self) -> Result<Vec<EventEnvelope>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let tx = conn.unchecked_transaction()?;
-        let now = now_rfc3339();
-
-        let pending: Vec<(RunId, SpaceId, ThreadId)> = {
-            let mut stmt = tx.prepare(
-                "SELECT id, space_id, thread_id FROM runs WHERE status IN ('queued', 'running')",
-            )?;
-            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-            rows.collect::<std::result::Result<_, _>>()?
-        };
-
-        let mut emitted = Vec::new();
-        for (run_id, space_id, thread_id) in pending {
-            tx.execute(
-                "UPDATE runs
-                 SET status = 'interrupted',
-                     outcome = 'interrupted',
-                     error_code = 'server_restarted',
-                     error_message = 'Server restarted while run was active',
-                     finished_at = ?1
-                 WHERE id = ?2",
-                params![now, run_id],
-            )?;
-
-            let data = json!({
-                "outcome": RunOutcome::Interrupted,
-                "error": {
-                    "code": "server_restarted",
-                    "message": "Server restarted while run was active"
-                }
-            });
-            let ev = insert_event_tx(
-                &tx,
-                &space_id,
-                &thread_id,
-                Some(&run_id),
-                "run.finished",
-                &data,
-                &now,
-            )?;
-            emitted.push(ev);
-        }
-
-        tx.commit()?;
-        Ok(emitted)
-    }
-
     /// The whole thread.
     pub fn get_thread_snapshot(
         &self,
