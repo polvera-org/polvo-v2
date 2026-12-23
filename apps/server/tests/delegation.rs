@@ -131,9 +131,13 @@ impl Fixture {
 
     /// The same database after a stop of the server, as `main` opens it.
     fn restarted(&self) -> Turns {
+        self.restarted_replying_after(20)
+    }
+
+    fn restarted_replying_after(&self, ms: u64) -> Turns {
         let storage = Storage::open(&self.services.data_dir.join("polvo.sqlite3")).unwrap();
         storage.mark_interrupted_on_startup().unwrap();
-        let runtime = Arc::new(ScriptedRuntime::new(20));
+        let runtime = Arc::new(ScriptedRuntime::new(ms));
         Turns::new(storage, runtime, TURN_HOOKS, self.services.data_dir.clone())
     }
 }
@@ -370,6 +374,53 @@ async fn a_restart_before_the_result_was_delivered_delivers_it_once() {
 }
 
 #[tokio::test]
+async fn a_restart_between_a_message_and_its_mark_still_delivers_the_later_results() {
+    let fx = Fixture::new(20);
+    for (id, name) in [("ada", "Ada"), ("ben", "Ben"), ("cy", "Cy")] {
+        fx.add_agent(id, name);
+    }
+    let turn = fx.queue_turn(&fx.thread_id, "A long turn");
+    let mut given = Vec::new();
+    for (agent, task) in [("ada", "First"), ("ben", "Second"), ("cy", "Third")] {
+        given.push(fx.delegate(&turn, agent, task));
+        fx.ended(&given[given.len() - 1]).await;
+    }
+
+    // The first result's message is stored and its turn runs when the server stops, before the mark.
+    deliver_results(&fx.restarted_replying_after(60_000), &fx.space_id);
+    assert_eq!((fx.results().len(), fx.owed()), (1, 2));
+    let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    let first = given[0].run_id.as_str();
+    db.execute(
+        "UPDATE runs SET result_delivered_at = NULL WHERE id = ?1",
+        [first],
+    )
+    .unwrap();
+    assert_eq!(fx.owed(), 3);
+
+    // The first one sends no second message and starts no turn, and the chat is free for the rest.
+    deliver_results(&fx.restarted(), &fx.space_id);
+    wait_until(SOON, || fx.replies().len() == 2).await;
+    assert_eq!(fx.owed(), 0);
+    let from: Vec<_> = fx.results().into_iter().map(|m| m.from_thread_id).collect();
+    let expected: Vec<_> = given.into_iter().map(|g| Some(g.thread_id)).collect();
+    assert_eq!(from, expected);
+    let replies = fx.replies();
+    assert!(replies[0].contains("Task: Second"), "{replies:?}");
+    assert!(replies[1].contains("Task: Third"), "{replies:?}");
+}
+
+/// A server that is stopped when the test ends, however it ends.
+struct Server(std::process::Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        _ = self.0.kill();
+        _ = self.0.wait();
+    }
+}
+
+#[tokio::test]
 async fn a_start_of_the_server_delivers_the_results_that_are_owed() {
     let fx = Fixture::new(20);
     fx.add_agent("ada", "Ada");
@@ -382,7 +433,7 @@ async fn a_start_of_the_server_delivers_the_results_that_are_owed() {
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = free.local_addr().unwrap().port();
     drop(free);
-    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_polvo"))
+    let server = std::process::Command::new(env!("CARGO_BIN_EXE_polvo"))
         .args(["serve", "--no-open", "--runtime", "scripted"])
         .args(["--port", &port.to_string(), "--data-dir"])
         .arg(&fx.services.data_dir)
@@ -390,9 +441,9 @@ async fn a_start_of_the_server_delivers_the_results_that_are_owed() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    let server = Server(server);
     wait_until(4 * SOON, || fx.replies().len() == 1).await;
-    server.kill().unwrap();
-    server.wait().unwrap();
+    drop(server);
     assert_eq!(fx.owed(), 0);
     let results = fx.results();
     assert_eq!(results.len(), 1);

@@ -227,6 +227,8 @@ pub fn deliver_results(turns: &Turns, space_id: &SpaceId) {
 }
 
 /// One result starts one turn. Returns whether the chat is busy now, with this turn or another.
+/// A result whose message was already sent before a stop of the server starts none: its turn is
+/// over, so it does not make the chat busy.
 fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool> {
     let storage = &turns.storage;
     let (outcome, text) = result_of(storage, space_id, &owed.run_id)?;
@@ -245,9 +247,10 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
     match storage.enqueue(space_id, "delegation", &request_id, parent, message, &hash) {
         Ok(queued) => {
             storage.mark_result_delivered(&owed.run_id)?;
+            let started = !queued.replayed;
             let prompt = result_prompt(owed, outcome, &text);
             turns.start(space_id, parent, prompt, queued);
-            Ok(true)
+            Ok(started)
         }
         Err(StorageError::RunActive { .. }) => Ok(true),
         // The chat that asked was deleted.
