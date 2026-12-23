@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PlanRunSnapshot } from '../../api/planTypes'
 import type { Flow } from './flow'
-import {
-  flowFromSnapshot,
-  flowPercent,
-  snapshotPercent,
-  viewerStateFromNode,
-} from './planProgress'
+import { flowPercent, planPercent } from './planProgress'
 
 const flow: Flow = {
   title: 'Launch',
@@ -32,110 +26,13 @@ const flow: Flow = {
   ],
 }
 
-function snapshot(partial?: Partial<PlanRunSnapshot>): PlanRunSnapshot {
-  return {
-    v: 1,
-    plan_run_id: 'plan_1',
-    space_id: 's1',
-    operation_id: 'op',
-    dispatcher_agent_id: 'polvo',
-    root_agent_id: 'polvo',
-    ancestry: [],
-    depth: 0,
-    source_path: 'projects/Atlas/plans/launch.plan',
-    source_revision: 'rev-a',
-    graph_revision: 1,
-    status: 'running',
-    created_at: 't0',
-    updated_at: 't1',
-    nodes: [
-      {
-        node_id: 'scope',
-        phase: 'plan',
-        agent_id: 'polvo',
-        title: 'Different title',
-        depends_on: [],
-        state: 'succeeded',
-        child_thread_id: 'thread_scope',
-        depth: 1,
-        ancestry: [],
-      },
-      {
-        node_id: 'build',
-        phase: 'build',
-        agent_id: 'ada',
-        title: 'Build',
-        depends_on: ['scope'],
-        state: 'running',
-        child_thread_id: 'thread_build',
-        depth: 1,
-        ancestry: [],
-      },
-    ],
-    ...partial,
-  }
-}
-
-describe('plan snapshot mapping', () => {
-  it('maps runtime node states onto viewer labels', () => {
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'succeeded' })).toBe('Done')
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'running' })).toBe('Running')
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'blocked' })).toBe('Waiting')
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'ready' })).toBe('Waiting')
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'failed' })).toBe('Failed')
-    expect(viewerStateFromNode({ ...snapshot().nodes[0], state: 'awaiting_input' })).toBe(
-      'Needs input',
-    )
+describe('plan progress', () => {
+  it('is the share of steps that are done', () => {
+    expect(flowPercent(flow)).toBe(0)
+    expect(flowPercent({ ...flow, tasks: [{ ...flow.tasks[0], state: 'Done' }, flow.tasks[1]] })).toBe(50)
   })
 
-  it('takes step states, threads and run status from the snapshot', () => {
-    const mapped = flowFromSnapshot(snapshot())
-    expect(mapped.tasks.map((t) => t.state)).toEqual(['Done', 'Running'])
-    expect(mapped.tasks.map((t) => t.thread)).toEqual(['thread_scope', 'thread_build'])
-    expect(mapped.runId).toBe('plan_1')
-    expect(mapped.status).toBe('running')
-    expect(flowPercent(mapped)).toBe(50)
-    expect(snapshotPercent(snapshot())).toBe(50)
-  })
-
-  it('keeps revision reasons from the live snapshot', () => {
-    const mapped = flowFromSnapshot(
-      snapshot({
-        graph_revision: 2,
-        revisions: [
-          {
-            graph_revision: 2,
-            operation_id: 'rev_1',
-            reason: 'Need a review step',
-            created_at: 't2',
-          },
-        ],
-      }),
-      'Launch',
-    )
-    expect(mapped.revisions).toEqual([{ graphRevision: 2, reason: 'Need a review step' }])
-  })
-
-  it('renders nodes added by a live graph revision', () => {
-    const revised = snapshot({
-      graph_revision: 2,
-      nodes: [
-        ...snapshot().nodes,
-        {
-          node_id: 'diagnose',
-          phase: 'review',
-          agent_id: 'polvo',
-          title: 'Diagnose',
-          depends_on: ['scope'],
-          state: 'ready',
-          depth: 1,
-          ancestry: [],
-        },
-      ],
-    })
-    const mapped = flowFromSnapshot(revised, 'Launch')
-    expect(mapped.graphRevision).toBe(2)
-    expect(mapped.tasks.map((t) => t.id)).toEqual(['scope', 'build', 'diagnose'])
-    expect(mapped.tasks.find((t) => t.id === 'diagnose')?.rank).toBe(1)
+  it('is zero for a plan with no steps', () => {
+    expect(planPercent(0, 0)).toBe(0)
   })
 })

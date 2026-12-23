@@ -27,7 +27,7 @@ export function FileView({
   open,
   loadFile,
   createFile,
-}: Omit<ContentProps, 'item' | 'paneKey' | 'previewPlan'> & { doc: Doc }) {
+}: Omit<ContentProps, 'item' | 'paneKey'> & { doc: Doc }) {
   const backend = useContext(BackendContext)
   const liveSpaceId = backend.status === 'authed' ? (backend.space?.id ?? null) : null
   const view = useFileViewState(doc, save)

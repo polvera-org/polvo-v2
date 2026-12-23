@@ -76,7 +76,7 @@ function SpaceDialogForm({ modal, close, docs, focus, open, createFile, createAg
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
   const clean = value.trim()
-  const file = newFilePath(clean, focus, docs)
+  const file = newFilePath(clean, docs)
 
   async function submit() {
     if (modal === 'New agent' && clean) await createAgent(clean)

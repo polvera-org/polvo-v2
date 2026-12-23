@@ -26,6 +26,15 @@ wrapped, with [a link](https://example.com).
 
 The last words.`
 
+const PLAN = `# Launch
+
+\`\`\`polvo:flow
+steps:
+  - { id: scope, title: Define scope, phase: plan, agent: polvo, status: done }
+  - { id: ship, title: Ship it, agent: polvo, depends_on: [scope], status: doing }
+\`\`\`
+`
+
 let polvo: Polvo
 
 const unsaved = (page: Page) => pane(page, 'note.md').getByTitle('Unsaved changes')
@@ -428,5 +437,22 @@ test.describe.serial('Markdown is edited as a document', () => {
     await openFile(page, 'large.md', large)
     await button(page, 'Edit', 'large.md').click()
     await expect(editor(page, 'large.md')).toHaveValue(large)
+  })
+
+  test('a file with a flow block draws its steps, done and open', async () => {
+    await openFile(page, 'launch.md', PLAN)
+    const plan = pane(page, 'launch.md')
+    await expect(plan.locator('.plan-heading strong')).toHaveText('50%')
+    await expect(plan.getByRole('progressbar', { name: 'Plan completion' })).toHaveAttribute('aria-valuenow', '50')
+
+    await plan.getByRole('button', { name: 'Ship it · Polvo · Running' }).click()
+    const step = page.getByRole('dialog', { name: 'Ship it' })
+    await expect(step.getByRole('button', { name: 'Define scope' })).toHaveAttribute('data-state', 'Done')
+    await expect(step.getByRole('button', { name: 'Chat with Polvo' })).toBeVisible()
+    await step.getByRole('button', { name: 'Close task' }).click()
+
+    // An agent ticks the step off by writing the file.
+    writeFileSync(onDisk('launch.md'), PLAN.replace('status: doing', 'status: done'))
+    await expect(plan.locator('.plan-heading strong')).toHaveText('100%')
   })
 })

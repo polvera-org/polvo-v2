@@ -193,7 +193,6 @@ export function WikiPage({
               item={{ kind: 'file', id: note }}
               paneKey="wiki"
               open={openHere}
-              previewPlan={() => {}}
               threadCreated={() => {}}
             />
           )}

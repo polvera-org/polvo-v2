@@ -12,7 +12,6 @@ export type ContentProps = {
   docs: Doc[]
   save: SaveFile
   open: Open
-  previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   loadFile: (path: string) => Promise<void>
   createFile: (path: string, text?: string) => Promise<unknown>
@@ -49,7 +48,6 @@ export function Content(props: ContentProps) {
       threadId={thread}
       draft={item.draft}
       title={item.title}
-      previewPlan={props.previewPlan}
       threadCreated={props.threadCreated}
       team={{ agents, open: props.open }}
     />

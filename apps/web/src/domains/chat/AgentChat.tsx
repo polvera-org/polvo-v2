@@ -30,7 +30,6 @@ export function AgentChat({
   threadId,
   draft,
   title,
-  previewPlan,
   threadCreated,
   team,
 }: {
@@ -40,7 +39,6 @@ export function AgentChat({
   draft?: string
   /** The title of a new chat. */
   title?: string
-  previewPlan: (path: string) => void
   threadCreated: (thread: string) => void
   team: Team
 }) {
@@ -132,7 +130,6 @@ export function AgentChat({
       agent={agent}
       space={space}
       thread={thread}
-      previewPlan={previewPlan}
       team={team}
     />
   )

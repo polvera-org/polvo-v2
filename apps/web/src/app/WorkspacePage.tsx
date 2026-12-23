@@ -65,10 +65,9 @@ export function WorkspacePage({
               </RailButton>
             </div>
           }
-          renderItem={(item, key, previewPlan, threadCreated) => (
+          renderItem={(item, key, threadCreated) => (
             <Content
               {...content}
-              previewPlan={previewPlan}
               threadCreated={threadCreated}
               item={item}
               paneKey={key}

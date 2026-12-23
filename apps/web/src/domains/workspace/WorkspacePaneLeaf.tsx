@@ -1,9 +1,7 @@
-import type { DragEvent, ReactNode, RefObject } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { DotsSixVerticalIcon, XIcon } from '@phosphor-icons/react'
 import {
   fill,
-  minPreviewPaneWidth,
-  open,
   paneDrag,
   remove,
   select,
@@ -22,31 +20,16 @@ export function pushWorkspacePaneLeaf({
   t,
   n,
   style,
-  w,
-  stageRef,
   stage,
 }: {
   ctx: PaneLayoutHost
   t: Tab
   n: Leaf
   style: { left: string; top: string; width: string; height: string }
-  w: number
-  stageRef: RefObject<HTMLDivElement | null>
   stage: ReactNode[]
 }) {
-  const { state, set, compact, hint, draggingTab, over, dropPane, renderItem, agents, browseFiles } = ctx
+  const { state, set, hint, draggingTab, over, dropPane, renderItem, agents, browseFiles } = ctx
   const selected = t.focus === n.id
-  const previewPlan = (path: string) => {
-    const paneWidth = ((stageRef.current?.clientWidth ?? 0) * w) / 100
-    const beside = !compact && paneWidth >= 2 * minPreviewPaneWidth
-    set(
-      open(
-        select(state, { ...t, focus: n.id }),
-        { kind: 'file', id: path },
-        beside ? 'beside' : 'open',
-      ),
-    )
-  }
   const activate = () => {
     if (!selected) set(select(state, { ...t, focus: n.id }))
   }
@@ -72,7 +55,7 @@ export function pushWorkspacePaneLeaf({
           openChat={(id) => set((prev) => fill(prev, n.id, { kind: 'chat', id }))}
         />
       ) : (
-        renderItem(n.item, n.id, previewPlan, (thread) => set((prev) => setThread(prev, n.id, thread)))
+        renderItem(n.item, n.id, (thread) => set((prev) => setThread(prev, n.id, thread)))
       )}
     </div>,
   )

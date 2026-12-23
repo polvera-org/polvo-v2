@@ -65,8 +65,8 @@
   margin-inline: auto;
   padding-inline: var(--pv-side);
 }
-/* The plan and the proposals under a chat stand in its column. */
-.pv-content .pv-content-scroll > :is(.plan-attachment, .pv-proposal-stack) {
+/* The proposals under a chat stand in its column. */
+.pv-content .pv-content-scroll > .pv-proposal-stack {
   margin-inline: calc(max(0px, (100cqw - var(--pv-column)) / 2) + var(--pv-side));
   margin-bottom: 18px;
 }

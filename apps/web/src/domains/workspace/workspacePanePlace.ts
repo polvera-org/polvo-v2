@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import { screens, type Tab, type Tree } from './tree'
 import type { PaneLayoutHost } from './WorkspacePaneLayout'
 import { pushWorkspacePaneDivider } from './WorkspacePaneDivider'
@@ -6,13 +6,12 @@ import { pushWorkspacePaneLeaf } from './WorkspacePaneLeaf'
 
 export function createPanePlacer(
   ctx: PaneLayoutHost,
-  stageRef: RefObject<HTMLDivElement | null>,
   stage: ReactNode[],
 ) {
   function place(t: Tab, n: Tree, x = 0, y = 0, w = 100, h = 100) {
     const style = { left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` }
     if ('item' in n) {
-      pushWorkspacePaneLeaf({ ctx, t, n, style, w, stageRef, stage })
+      pushWorkspacePaneLeaf({ ctx, t, n, style, stage })
       return
     }
     const v = n.vertical,

@@ -1,7 +1,6 @@
 import type { RefObject } from 'react'
 import type { Agent } from '../../shared/model'
 import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
-import { PlanAttachments } from '../plans/PlanAttachments'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
@@ -16,7 +15,6 @@ export function ChatPaneScroll({
   state,
   activeRun,
   activeRunId,
-  previewPlan,
   team,
   scroll,
   suggest,
@@ -27,7 +25,6 @@ export function ChatPaneScroll({
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
-  previewPlan: (path: string) => void
   team: Team
   scroll: RefObject<HTMLDivElement | null>
   suggest: (prompt: string) => void
@@ -41,16 +38,13 @@ export function ChatPaneScroll({
     <div className="pv-content-scroll" ref={scroll}>
       <ChatContextSummary summary={state.contextSummary} />
       {empty && !proposalCount ? (
-        <>
-          <div className="pv-content-empty">
-            <strong>Ask {agent.name} anything about {space.name}</strong>
-            <span>Or start with this:</span>
-            <Button className="pv-suggestion" onClick={() => suggest(prompt)}>
-              {prompt}
-            </Button>
-          </div>
-          <PlanAttachments threadId={thread.id} preview={previewPlan} />
-        </>
+        <div className="pv-content-empty">
+          <strong>Ask {agent.name} anything about {space.name}</strong>
+          <span>Or start with this:</span>
+          <Button className="pv-suggestion" onClick={() => suggest(prompt)}>
+            {prompt}
+          </Button>
+        </div>
       ) : (
         <>
           {!empty && (
@@ -63,7 +57,6 @@ export function ChatPaneScroll({
               delegations={delegations}
             />
           )}
-          <PlanAttachments threadId={thread.id} preview={previewPlan} />
           <ProposalCards agentId={agent.id} threadId={thread.id} />
         </>
       )}

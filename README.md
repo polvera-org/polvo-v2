@@ -32,7 +32,7 @@ After sign-in, Workspace is home. The left strip leads to Overview, Workspace, W
 - Click an agent or file to open it in a tab, or to go to its tab if it is already open. The + menu offers the five most recent items and global search. Use the space dropdown to switch spaces.
 - Expand an agent with its caret to see up to five recent conversations. **Show more** reveals older threads; **Show less** returns to the latest five. Use the three-dot menu to start a chat or edit the agent.
 - Drop files on a chat, paste an image, or use the paperclip to send files of any type with a message. The agent finds them in `/workspace/attachments`.
-- Choose **View plan** to open a `.plan` file beside the chat or in a tab when space is tight. Inspect a node for dependencies, files and agent chat. Raw shows the entire Markdown document, including the `polvo:flow` YAML block and Mermaid diagram.
+- A Markdown file with one `polvo:flow` block is a plan, such as a task's `plan.md`: the file draws its steps as a graph, done and open, with the percentage done. Nothing runs it; an agent ticks a step off by editing the file. Open a step for its dependencies, its file and the agent's chat. Raw shows the whole Markdown, with the `polvo:flow` YAML block.
 - Drag chats, files and agents into a pane or Shift-click to split. Drag tabs to reorder. Drag a split pane's header to an edge to move it, the middle to swap, or the tab bar to detach it.
 - Use the tab actions menu or right-click a tab to group, rename or split. Drag a divider or the edge of a sidebar to resize; double-click to reset.
 - On a phone, swipe right to open the menu, and in from the right edge to open Files. Swipe back to close.
