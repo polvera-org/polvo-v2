@@ -10,7 +10,8 @@
   display: grid;
   gap: 6px;
   align-content: start;
-  flex: var(--n) 1 0;
+  flex: var(--n) 1 calc(var(--n) * (6.25rem + 8px) - 8px);
+  min-width: 0;
 }
 .limit-group > h3 {
   display: flex;
@@ -30,11 +31,12 @@
 }
 .limit-group > ul {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 14px 8px;
 }
 .limit-group li {
-  flex: 1 1 0;
-  max-width: 112px;
+  flex: 1 0 6.25rem;
+  max-width: 7rem;
 }
 .limit {
   display: grid;

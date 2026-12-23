@@ -448,6 +448,32 @@ test.describe('with two weeks behind it', () => {
     await expect(rows.filter({ hasText: 'studio' })).toContainText('No current reading of its limits.')
     await shots(page, 'overview-limits')
 
+    // Every limit stays in its row, clear of the arrow.
+    const size = page.viewportSize()!
+    for (const width of [320, 390, 470, 600, 700, 768, 920, 980, 1024, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const outside = await rows.evaluateAll((all) =>
+        all.flatMap((row) => {
+          const { left, right } = row.getBoundingClientRect()
+          const arrow = row.querySelector('.overview-caret')?.getBoundingClientRect()
+          if (row.querySelector('.overview-words')!.clientWidth < 100) return ['no room for the name']
+          if (arrow && arrow.right < right - 20) return ['the arrow is not at the end']
+          for (const { children } of row.querySelectorAll('.limit-group > ul')) {
+            const tops = new Set([...children].map((gauge) => gauge.getBoundingClientRect().top))
+            if (children.length === 2 && tops.size > 1) return ['two gauges are not side by side']
+          }
+          return [...row.querySelectorAll('.limit > *')].filter((part) => {
+            const box = part.getBoundingClientRect()
+            const onArrow = arrow && box.right > arrow.left && box.top < arrow.bottom && box.bottom > arrow.top
+            return box.left < left || box.right > right || onArrow
+          }).map((part) => part.textContent)
+        }),
+      )
+      expect(outside, `at ${width} px`).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `at ${width} px`).toBeLessThanOrEqual(width)
+    }
+    await page.setViewportSize(size)
+
     // The limits belong to the row, which opens the account.
     await claude.scrollIntoViewIfNeeded()
     const { x, y } = (await claude.locator('.gauge').first().boundingBox())!

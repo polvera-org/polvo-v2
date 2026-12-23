@@ -14,7 +14,7 @@ impl Storage {
     }
 
     /// Keeps a reading with its account. It replaces the limits that it names; the others stay
-    /// until they reset.
+    /// until they reset, or go now if they do not say when that is.
     pub fn save_limits(&self, provider: &str, alias: &str, read: &[LimitWindow]) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let Some(id) = account_id(&conn, provider, alias)? else {

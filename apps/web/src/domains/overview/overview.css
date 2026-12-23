@@ -448,6 +448,7 @@
   margin-top: 6px;
 }
 .overview-accounts {
+  container-type: inline-size;
   display: grid;
   gap: 14px;
   align-content: start;
@@ -530,6 +531,21 @@
   justify-items: start;
   color: var(--polvo-text-muted);
 }
+/* Three limits side by side need this much next to a name. */
+@container (max-width: 36rem) {
+  /* The words and the limits get the whole width below the name. */
+  .overview-account {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+  .overview-account > :is(p, .limits) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .overview-account > p:empty {
+    display: none;
+  }
+}
 @media (hover: hover) {
   button.overview-row:hover,
   .overview-foot:hover,
@@ -551,17 +567,5 @@
   }
   .overview-accounts > ul {
     margin-top: 0;
-  }
-  /* The words and the limits get the whole width below the name. */
-  .overview-account {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 12px;
-  }
-  .overview-account > :is(p, .limits) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .overview-account > p:empty {
-    display: none;
   }
 }

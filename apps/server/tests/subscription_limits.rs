@@ -183,7 +183,10 @@ async fn a_reading_replaces_the_limits_it_names_and_keeps_the_others_until_they_
         [r#"null "week" 31.0"#, r#""Fable" "week" 14.0"#]
     );
 
-    // Somebody else may have signed in.
-    add_account(storage, "claude", "Work");
-    assert_eq!(limits(&fx).await, json!([]));
+    // Somebody else may have signed in, and a new name for the login changes it for both.
+    for alias in ["Work", "Studio"] {
+        save("Work", &[window(None, LimitPeriod::Week, 31.0, later)]);
+        add_account(storage, "claude", alias);
+        assert_eq!(limits(&fx).await, json!([]));
+    }
 }

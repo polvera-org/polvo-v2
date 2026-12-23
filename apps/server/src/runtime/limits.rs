@@ -363,6 +363,12 @@ mod tests {
             "{error}"
         );
         assert_eq!(saved(&svc), first);
+        // The key of another provider does not go there.
+        svc.storage
+            .upsert_provider_account("openrouter", "Router", &key, None, 0, "USD", None)
+            .unwrap();
+        assert!(ask_opencode_go(&svc, "Router", &url).await.is_err());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
         // A failure counts too.
         assert!(
             read_limits(&svc, &space, "opencode_go", "Go", &url)
