@@ -10,7 +10,7 @@ Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and
 
 ```mermaid
 flowchart TD
-  main --> http --> plans --> turns --> runtime
+  main --> http --> delegation --> plans --> turns --> runtime
   http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
@@ -25,7 +25,8 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | Module | What it does |
 | --- | --- |
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
-| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. A step's task and its result are `teammate` messages, from the chat that sent them; a result also says how the step ended. |
+| `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. |
+| `plans` | Reads `.plan` files, starts their steps, and tells the parent chat when a step ends. Agents have no tool for it any more; only the app starts a `.plan`. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
 | `oauth` | Sign-in to model providers. |
@@ -43,9 +44,9 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http plans turns runtime oauth proposals wiki spaces storage auth vendor sandbox events types`
+`http delegation plans turns runtime oauth proposals wiki spaces storage auth vendor sandbox events types`
 
-`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `plans::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `plans`.
+`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `delegation::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `delegation`.
 
 ## The sandbox of a turn
 

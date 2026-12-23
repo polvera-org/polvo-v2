@@ -8,11 +8,11 @@ mod sqlite;
 use sha2::{Digest, Sha256};
 
 use crate::types::{
-    AgentId, AttemptState, CancelAck, EventEnvelope, MessageRole, RunId, SendAck, ThreadId,
+    AgentId, CancelAck, EventEnvelope, MessageRole, RunId, RunOutcome, SendAck, ThreadId,
 };
 
 pub use secrets::SecretStore;
-pub use sqlite::Storage;
+pub use sqlite::{OwedResult, RunEnd, Storage};
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -36,8 +36,10 @@ pub struct NewMessage<'a> {
     pub role: MessageRole,
     /// The chat that a `teammate` message came from.
     pub from_thread_id: Option<&'a ThreadId>,
-    /// How the step ended, when the message brings its result.
-    pub step_outcome: Option<AttemptState>,
+    /// How the teammate's turn ended, when the message brings its result.
+    pub step_outcome: Option<RunOutcome>,
+    /// The chat and the turn that gave this run to a teammate. Its result goes back to that chat.
+    pub delegated_by: Option<(&'a ThreadId, &'a RunId)>,
     pub text: &'a str,
 }
 

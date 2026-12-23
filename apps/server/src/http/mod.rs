@@ -2,6 +2,7 @@ pub mod agents;
 mod attachments;
 mod context;
 pub mod credentials;
+pub mod delegations;
 mod error;
 pub mod files;
 mod folders;
@@ -67,7 +68,7 @@ impl AppState {
         let turns = Turns::new(
             services.storage.clone(),
             runtime,
-            crate::plans::TURN_HOOKS,
+            crate::delegation::TURN_HOOKS,
             services.data_dir.clone(),
         );
         Self {
@@ -266,6 +267,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .merge(proposal_routes())
         .merge(plan_routes())
+        .route(
+            "/api/v1/spaces/{space_id}/delegations",
+            get(delegations::list_delegations_handler),
+        )
         .route(
             "/api/v1/spaces/{space_id}/commands",
             post(threads::commands_handler),

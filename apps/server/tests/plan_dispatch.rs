@@ -5,12 +5,8 @@ use std::time::{Duration, Instant};
 use http::StatusCode;
 use polvo::plans::dispatch_plan;
 use polvo::plans::parse_plan;
-use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::spaces::schema::sha256_hex;
-use polvo::types::{
-    AttemptState, DispatchPlanRequest, MessageRole, NodeState, PlanRunId, PlanRunSnapshot,
-    PlanState, ThreadId,
-};
+use polvo::types::{DispatchPlanRequest, MessageRole, NodeState, PlanRunSnapshot, ThreadId};
 use serde_json::json;
 use support::{Fixture, node, plan, wait_until};
 
@@ -231,70 +227,6 @@ async fn child_thread_is_an_independent_conversation() {
             .any(|m| m.text.contains("Independent task"))
     );
     assert_ne!(child.thread.id, parent.thread.id);
-}
-
-#[tokio::test]
-async fn two_servers_in_one_process_run_their_own_plans() {
-    let slow = Fixture::new(60_000);
-    let fast = Fixture::new(0);
-    let delegate = |fx: &Fixture| {
-        fx.add_agent("ada", "Ada");
-        let outcome = execute_scoped_tool_with(
-            &fx.space_id,
-            &fx.space_dir,
-            &"polvo".into(),
-            &fx.services.wiki_index,
-            "delegate_task",
-            &json!({ "agent": "ada", "task": "Work" }),
-            ScopedToolExtras {
-                storage: Some(&fx.storage),
-                thread_id: Some(&fx.thread_id),
-                run_id: None,
-                plans: Some(&fx.turns.plan_caller()),
-            },
-        );
-        assert!(!outcome.is_error, "{:?}", outcome.output);
-        PlanRunId::from(outcome.output["plan_run_id"].as_str().unwrap())
-    };
-    let slow_plan = delegate(&slow);
-    let fast_plan = delegate(&fast);
-    wait_until(Duration::from_secs(5), || {
-        fast.snapshot(&fast_plan).status == PlanState::Succeeded
-    })
-    .await;
-    assert_eq!(slow.snapshot(&slow_plan).nodes[0].state, NodeState::Running);
-}
-
-#[tokio::test]
-async fn worker_cannot_submit_plan() {
-    let fx = Fixture::new(20);
-    fx.add_agent("ada", "Ada");
-    let outcome = execute_scoped_tool_with(
-        &fx.space_id,
-        &fx.space_dir,
-        &"ada".into(),
-        &fx.services.wiki_index,
-        "submit_plan",
-        &json!({
-            "operation_id": "op_worker_tool",
-            "nodes": [{
-                "id": "solo",
-                "phase": "build",
-                "agent": "ada",
-                "title": "Nope",
-                "depends_on": []
-            }]
-        }),
-        ScopedToolExtras {
-            storage: Some(&fx.storage),
-            thread_id: Some(&fx.thread_id),
-            run_id: None,
-            plans: Some(&fx.turns.plan_caller()),
-        },
-    );
-    assert!(outcome.is_error);
-    assert_eq!(outcome.output["error"], "main_agent_required");
-    assert!(fx.storage.list_plan_runs(&fx.space_id).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -592,89 +524,6 @@ async fn open_pages_hear_about_every_change_of_a_plan() {
     changes();
     fx.storage.claim_ready_nodes(&fx.space_id, 4).unwrap();
     assert_eq!(changes(), 0);
-}
-
-/// A teammate whose turns fail before they say anything, as one without a model account does.
-struct FailingRuntime;
-
-#[async_trait::async_trait]
-impl polvo::runtime::Runtime for FailingRuntime {
-    async fn run_turn(
-        &self,
-        _req: polvo::runtime::TurnRequest,
-        sink: tokio::sync::mpsc::Sender<polvo::runtime::RuntimeEvent>,
-    ) {
-        let _ = sink.send(polvo::runtime::RuntimeEvent::RunStarted).await;
-        let _ = sink
-            .send(polvo::runtime::RuntimeEvent::RunFinished {
-                outcome: polvo::types::RunOutcome::Failed,
-                error: Some(polvo::types::RunError {
-                    code: "no_account".to_string(),
-                    message: "No account can run this model".to_string(),
-                }),
-            })
-            .await;
-    }
-
-    async fn cancel(&self, _run_id: &polvo::types::RunId) {}
-}
-
-#[tokio::test]
-async fn a_long_task_is_delegated_and_a_failed_step_says_why() {
-    let fx = Fixture::with_runtime(std::sync::Arc::new(FailingRuntime));
-    fx.add_agent("vero", "Vero");
-    let task = format!(
-        "Review the branch.\n{}The end.",
-        "Check every screen. ".repeat(30)
-    );
-    let outcome = execute_scoped_tool_with(
-        &fx.space_id,
-        &fx.space_dir,
-        &"polvo".into(),
-        &fx.services.wiki_index,
-        "delegate_task",
-        &json!({ "agent": "vero", "task": task, "artifact": "wiki/reviews/x.md" }),
-        ScopedToolExtras {
-            storage: Some(&fx.storage),
-            thread_id: Some(&fx.thread_id),
-            run_id: None,
-            plans: Some(&fx.turns.plan_caller()),
-        },
-    );
-    assert!(!outcome.is_error, "{:?}", outcome.output);
-    assert_eq!(outcome.output["nodes"][0]["title"], "Review the branch.");
-    let plan_run_id = PlanRunId::from(outcome.output["plan_run_id"].as_str().unwrap());
-
-    wait_until(Duration::from_secs(5), || {
-        fx.snapshot(&plan_run_id).status == PlanState::Failed
-    })
-    .await;
-    let child = child_threads(&fx.snapshot(&plan_run_id)).remove(0);
-    let prompt = fx
-        .storage
-        .get_thread_snapshot(&fx.space_id, &child)
-        .unwrap();
-    let texts: Vec<&str> = prompt.messages.iter().map(|m| m.text.as_str()).collect();
-    assert!(texts.iter().any(|t| t.contains("The end.")), "{texts:?}");
-    let notes = fx
-        .storage
-        .list_plan_notifications(&fx.space_id, &plan_run_id)
-        .unwrap();
-    assert_eq!(
-        notes[0].payload["summary"],
-        "Error (no_account): No account can run this model"
-    );
-    // The parent's chat shows the result as a failed step, without the plan's run.
-    let result = || {
-        fx.storage
-            .get_thread_snapshot(&fx.space_id, &fx.thread_id)
-            .unwrap()
-            .messages
-            .into_iter()
-            .find(|m| m.role == MessageRole::Teammate)
-    };
-    wait_until(Duration::from_secs(5), || result().is_some()).await;
-    assert_eq!(result().unwrap().step_outcome, Some(AttemptState::Failed));
 }
 
 #[tokio::test]

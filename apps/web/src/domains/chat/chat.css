@@ -194,20 +194,13 @@
   color: var(--text);
 }
 
-/* Work the agent gave to teammates: one card per delegation, one row per step. */
+/* Work a turn gave to teammates: one card, one row per teammate's turn. */
 .pv-delegation {
   margin-top: 8px;
   max-width: var(--pv-measure);
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
-}
-.pv-delegation-head {
-  display: grid;
-  gap: 6px;
-  padding: 9px 12px 4px;
-  font-size: 0.75rem;
-  color: var(--muted);
 }
 .pv-delegation-step {
   display: flex;

@@ -15,7 +15,10 @@ async fn the_main_agent_of_a_new_space_starts_work_without_asking_first() {
         };
         let turn = fx.live_runtime().prepare_turn(&request).await;
         let prompt = turn.unwrap().system_prompt;
-        assert_eq!(prompt.contains("Dispatch work with"), dispatches);
+        assert_eq!(
+            prompt.contains("Give work to a teammate with delegate_task"),
+            dispatches
+        );
         assert!(!prompt.to_lowercase().contains("confirm"), "{prompt}");
     }
 }
@@ -38,8 +41,7 @@ fn scripted_runtime_asks_before_consequential_work_and_honors_just_do_it() {
         "Acknowledged: First live turn. Scripted reply complete."
     );
 
-    let child = scripted_reply_text(
-        "Task `build`: Build page\n\nThis is an independent delegated conversation.",
-    );
+    let child =
+        scripted_reply_text("Build the page\n\nThis is an independent delegated conversation.");
     assert!(child.starts_with("Acknowledged:"));
 }

@@ -128,7 +128,11 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          ALTER TABLE messages DROP COLUMN from_thread_id;
          ALTER TABLE spaces DROP COLUMN task_changes_since;
          DROP INDEX idx_events_tool_started;
-         DROP TABLE task_changes;",
+         DROP TABLE task_changes;
+         DROP INDEX idx_runs_parent;
+         ALTER TABLE runs DROP COLUMN parent_thread_id;
+         ALTER TABLE runs DROP COLUMN parent_run_id;
+         ALTER TABLE runs DROP COLUMN result_delivered_at;",
     )
     .unwrap();
 }

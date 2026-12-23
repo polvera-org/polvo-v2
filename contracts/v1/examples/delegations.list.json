@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "delegations": [
+    {
+      "run_id": "run_review",
+      "thread_id": "thread_review",
+      "agent_id": "vero",
+      "title": "Review the sign-in change",
+      "parent_run_id": "run_1",
+      "status": "succeeded",
+      "outcome": "succeeded"
+    },
+    {
+      "run_id": "run_build",
+      "thread_id": "thread_build",
+      "agent_id": "ada",
+      "title": "Fix what the review found",
+      "parent_run_id": "run_2",
+      "status": "running"
+    }
+  ]
+}

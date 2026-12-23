@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use http::StatusCode;
 use polvo::plans::revise_plan;
-use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::types::{
     InlinePlanNode, NodeId, NodeState, PlanRunId, PlanRunSnapshot, PlanState, RevisePlanRequest,
 };
@@ -405,51 +404,6 @@ async fn http_revise_and_get_snapshot() {
         .map(|n| n["node_id"].as_str().unwrap())
         .collect();
     assert!(ids.contains(&"follow"));
-}
-
-#[tokio::test]
-async fn worker_cannot_revise() {
-    let fx = Fixture::new(400);
-    fx.add_agent("ada", "Ada");
-    let run = fx
-        .dispatch(plan(
-            &fx,
-            "op_worker",
-            vec![node("solo", "ada", "Solo", &[])],
-        ))
-        .unwrap();
-    let outcome = execute_scoped_tool_with(
-        &fx.space_id,
-        &fx.space_dir,
-        &"ada".into(),
-        &fx.services.wiki_index,
-        "revise_plan",
-        &json!({
-            "plan_run_id": run.plan_run_id,
-            "operation_id": "rev_worker",
-            "graph_revision": run.graph_revision,
-            "reason": "Worker rewrite",
-            "nodes": [{
-                "id": "solo",
-                "phase": "build",
-                "agent": "ada",
-                "title": "Solo",
-                "depends_on": []
-            }]
-        }),
-        ScopedToolExtras {
-            storage: Some(&fx.storage),
-            thread_id: Some(&fx.thread_id),
-            run_id: None,
-            plans: Some(&fx.turns.plan_caller()),
-        },
-    );
-    assert!(outcome.is_error);
-    assert_eq!(outcome.output["error"], "main_agent_required");
-    assert_eq!(
-        fx.snapshot(&run.plan_run_id).graph_revision,
-        run.graph_revision
-    );
 }
 
 #[tokio::test]

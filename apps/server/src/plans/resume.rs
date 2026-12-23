@@ -5,7 +5,9 @@ use tracing::error;
 use crate::plans::prompt::compose_parent_resume_prompt;
 use crate::storage::{NewMessage, StorageError, payload_hash};
 use crate::turns::Turns;
-use crate::types::{AttemptState, MessageRole, PendingPlanResume, PlanState, SpaceId, ThreadId};
+use crate::types::{
+    AttemptState, MessageRole, PendingPlanResume, PlanState, RunOutcome, SpaceId, ThreadId,
+};
 
 pub fn drain_parent_resumes(
     turns: &Turns,
@@ -99,7 +101,13 @@ fn resume_one(turns: &Turns, note: &PendingPlanResume) -> Result<()> {
     let message = NewMessage {
         role: MessageRole::Teammate,
         from_thread_id: from_thread_id.as_ref(),
-        step_outcome: Some(outcome),
+        step_outcome: Some(match outcome {
+            AttemptState::Succeeded => RunOutcome::Succeeded,
+            AttemptState::Cancelled => RunOutcome::Cancelled,
+            AttemptState::Interrupted => RunOutcome::Interrupted,
+            _ => RunOutcome::Failed,
+        }),
+        delegated_by: None,
         text: shown,
     };
     match turns.storage.enqueue(

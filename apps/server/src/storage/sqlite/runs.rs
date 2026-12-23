@@ -43,6 +43,7 @@ impl Storage {
             role: MessageRole::User,
             from_thread_id: None,
             step_outcome: None,
+            delegated_by: None,
             text,
         };
         self.enqueue(
@@ -69,6 +70,7 @@ impl Storage {
             role,
             from_thread_id,
             step_outcome,
+            delegated_by,
             text,
         } = message;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -155,9 +157,19 @@ impl Storage {
         )?;
 
         tx.execute(
-            "INSERT INTO runs (id, space_id, thread_id, agent_id, user_message_id, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
-            params![run_id, space_id, thread_id, agent_id, message_id, now],
+            "INSERT INTO runs (id, space_id, thread_id, agent_id, user_message_id, status, created_at,
+                               parent_thread_id, parent_run_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8)",
+            params![
+                run_id,
+                space_id,
+                thread_id,
+                agent_id,
+                message_id,
+                now,
+                delegated_by.map(|(thread, _)| thread),
+                delegated_by.map(|(_, run)| run)
+            ],
         )?;
 
         tx.execute(

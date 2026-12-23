@@ -6,6 +6,7 @@ import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCar
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
 import type { Team } from './Delegations'
+import { useDelegations } from './useDelegations'
 import { Button } from '../../ui/Button'
 
 export function ChatPaneScroll({
@@ -34,6 +35,7 @@ export function ChatPaneScroll({
   // The projects the agent sees in a run, as the context line names them.
   const prompt = firstPrompt(state.contextSummary?.projects[0])
   const proposalCount = useVisibleProposalCount(agent.id, thread.id)
+  const delegations = useDelegations(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
   return (
     <div className="pv-content-scroll" ref={scroll}>
@@ -58,6 +60,7 @@ export function ChatPaneScroll({
               activeRun={activeRun}
               activeRunId={activeRunId ?? null}
               team={team}
+              delegations={delegations}
             />
           )}
           <PlanAttachments threadId={thread.id} preview={previewPlan} />

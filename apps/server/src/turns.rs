@@ -12,12 +12,12 @@ use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::chat_folders::keep_tool_image;
-use crate::runtime::plan_tools::{PlanCall, PlanCaller};
+use crate::runtime::team_tools::{Delegate, DelegatedTask};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{EnqueueSendResult, Storage};
 use crate::types::{
-    EventEnvelope, PlanRunSnapshot, RunError, RunId, RunOutcome, SpaceId, ThreadId, ToolImage,
+    EventEnvelope, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId, ToolImage,
 };
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
@@ -32,11 +32,11 @@ pub struct Turns {
     data_dir: PathBuf,
 }
 
-/// What `plans` does around a turn. `main` passes it in, because plans sit above turns.
+/// What `delegation` does around a turn. `http` passes it in, because delegation sits above turns.
 #[derive(Clone, Copy)]
 pub struct TurnHooks {
     pub after_turn: fn(Turns, FinishedTurn) -> BoxFuture<'static, ()>,
-    pub change_plan: fn(&Turns, PlanCall<'_>) -> Result<PlanRunSnapshot>,
+    pub delegate: fn(&Turns, DelegatedTask<'_>) -> Result<Started>,
 }
 
 pub struct FinishedTurn {
@@ -81,7 +81,7 @@ impl Turns {
             native_session_id: queued.native_session_id,
             project_dir: queued.project_dir,
             readonly_dir: queued.readonly_dir,
-            plans: Some(self.plan_caller()),
+            delegate: Some(self.delegate()),
             ..Default::default()
         };
         tokio::spawn(run_turn(
@@ -92,10 +92,10 @@ impl Turns {
         ));
     }
 
-    /// Lets an agent's tools change plans during a turn.
-    pub fn plan_caller(&self) -> PlanCaller {
+    /// Lets an agent give a task to a teammate during a turn.
+    pub fn delegate(&self) -> Delegate {
         let turns = self.clone();
-        Arc::new(move |call| (turns.hooks.change_plan)(&turns, call))
+        Arc::new(move |task| (turns.hooks.delegate)(&turns, task))
     }
 }
 
@@ -391,7 +391,7 @@ mod tests {
 
         let hooks = TurnHooks {
             after_turn: |_, _| Box::pin(async {}),
-            change_plan: |_, _| anyhow::bail!("this test has no plans"),
+            delegate: |_, _| anyhow::bail!("this test has no teammates"),
         };
         tokio::spawn(run_turn(
             Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),

@@ -1,11 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { createInitialThreadState } from '../../api/reducer'
-import type { MessageRecord, RunOutcome, RunRecord, StepOutcome, ToolRecord } from '../../api/types'
+import type { Delegation, MessageRecord, RunOutcome, RunRecord, ToolRecord } from '../../api/types'
 import type { Agent } from '../../shared/model'
-import type { PlanNodeSnapshot, PlanRunSnapshot } from '../../api/planTypes'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
-import { PlanRunsContext } from '../plans/PlanRunsProvider'
 import { ChatTranscript } from './ChatTranscript'
 
 const team = { agents: [{ id: 'ada', name: 'Ada' }, { id: 'vero', name: 'Vero' }] as Agent[], open: () => {} }
@@ -53,7 +51,7 @@ it('shows the rows and outcome of every run once, with or without an answer', ()
       state={state}
       activeRun={undefined}
       activeRunId={null}
-      team={team}
+      team={team} delegations={[]}
     />,
   )
   const shown = (text: string) => html.split(text).length - 1
@@ -86,7 +84,7 @@ it('shows what the agent said and did in order, and folds the calls between two 
     tools: [tool('r', 'bash', '4'), tool('r', 'Read', '5'), tool('r', 'wiki_search', '7')],
   }
   const html = renderToStaticMarkup(
-    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />,
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />,
   )
   const places = [
     'question',
@@ -107,7 +105,7 @@ it('shows the attached pictures of the owner, and the other files by name', () =
   }
   const state = { ...createInitialThreadState('s 1', 't1'), messages: [sent], runs: [run('r', 'succeeded')] }
   const html = renderToStaticMarkup(
-    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />,
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />,
   )
   expect(html).toContain('<img src="/api/v1/spaces/s%201/threads/t1/attachments/shot.png" alt="shot.png"/>')
   expect(html.split('<img').length - 1).toBe(1)
@@ -134,7 +132,7 @@ it('shows the pictures that tools returned under their line, also when it is fol
         }}
         activeRun={undefined}
         activeRunId={null}
-        team={team}
+        team={team} delegations={[]}
       />,
     )
   const folded = htmlOf([read(1), read(2), read(3, []), read(4)])
@@ -148,36 +146,45 @@ it('shows the pictures that tools returned under their line, also when it is fol
   expect(htmlOf([read(3, [])])).not.toContain('pv-tool-images')
 })
 
-const step = (node_id: string, agent_id: string, state: string, child_thread_id?: string) =>
-  ({ node_id, agent_id, title: `Task ${node_id}`, state, child_thread_id, depends_on: [] }) as unknown as PlanNodeSnapshot
-const delegated = (nodes: PlanNodeSnapshot[]) =>
-  ({
-    plan_run_id: 'p1',
-    parent_thread_id: 'thread',
-    parent_run_id: 'gave',
-    nodes,
-  }) as unknown as PlanRunSnapshot
+const given = (run_id: string, agent_id: string, status: string): Delegation => ({
+  run_id,
+  agent_id,
+  status,
+  thread_id: `chat-${run_id}`,
+  title: `Task ${run_id}`,
+  parent_run_id: 'gave',
+})
 
 it('shows the work given to teammates in the turn that gave it, and how many work now', () => {
   const state = {
     ...createInitialThreadState('space', 'thread'),
-    messages: [message('gave', 'review this', 'user'), message('gave', 'Asked Vero.', 'assistant')],
-    runs: [run('gave', 'succeeded')],
+    messages: [
+      message('gave', 'review this', 'user'),
+      message('gave', 'Asked Vero.', 'assistant'),
+      message('later', 'and now?', 'user'),
+      message('later', 'Still waiting.', 'assistant'),
+    ],
+    runs: [run('gave', 'succeeded'), run('later', 'succeeded')],
     tools: [tool('gave', 'delegate_task')],
   }
-  const runs = [delegated([step('a', 'vero', 'running', 'child'), step('b', 'ada', 'succeeded', 'child2')])]
+  const delegations = [
+    given('a', 'vero', 'running'),
+    given('b', 'vero', 'queued'),
+    given('c', 'ada', 'succeeded'),
+    given('d', 'ada', 'interrupted'),
+  ]
   const html = renderToStaticMarkup(
-    <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs }}>
-      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
-    </PlanRunsContext.Provider>,
+    <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={delegations} />,
   )
-  expect(html).toContain('1 of 2 done')
-  expect(html).toContain('Task a')
-  expect(html).toContain('Working')
-  expect(html.split('Open chat').length - 1).toBe(2)
-  expect(html).toContain('1 teammate working · Vero')
-  // The card sits in the turn that gave the work, after what the agent said.
+  // One card in the turn that gave the work, after what the agent said, with a row for each teammate's turn.
+  expect(html.split('aria-label="Delegated work"').length - 1).toBe(1)
   expect(html.indexOf('Asked Vero.')).toBeLessThan(html.indexOf('Task a'))
+  expect(html.indexOf('Task d')).toBeLessThan(html.indexOf('Still waiting.'))
+  expect(html.split('data-state="Working"').length - 1).toBe(2)
+  expect(html.split('data-state="Done"').length - 1).toBe(1)
+  expect(html.split('data-state="Failed"').length - 1).toBe(1)
+  expect(html.split('Open chat').length - 1).toBe(4)
+  expect(html).toContain('2 teammates working · Vero (2)')
 })
 
 it("shows a result as the teammate's message, not as the owner's", () => {
@@ -192,13 +199,10 @@ it("shows a result as the teammate's message, not as the owner's", () => {
     messages: [result, message('back', 'Vero says it is ready.', 'assistant')],
     runs: [run('back', 'succeeded')],
   }
-  const runs = [delegated([step('a', 'vero', 'succeeded', 'child')])]
   const backend = { space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] } } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs }}>
-        <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
-      </PlanRunsContext.Provider>
+      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[given('a', 'vero', 'succeeded')]} />
     </BackendContext.Provider>,
   )
   expect(html).not.toContain('>You<')
@@ -220,7 +224,7 @@ it("shows a task given by another agent as that agent's message", () => {
   } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
+      <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />
     </BackendContext.Provider>,
   )
   expect(html).not.toContain('>You<')
@@ -228,41 +232,24 @@ it("shows a task given by another agent as that agent's message", () => {
   expect(html).toContain('Open chat')
 })
 
-// The plan list holds only the newest plan runs, so the chat can't rely on it.
-it('tells a result from a task by the message, also when its plan run is not listed', () => {
-  const fromVero = (id: string, step_outcome?: StepOutcome) =>
+it('tells a result from a task by the message alone', () => {
+  const fromVero = (id: string, step_outcome?: RunOutcome) =>
     ({ ...message(id, id, 'assistant'), role: 'teammate', from_thread_id: 'child', step_outcome }) as MessageRecord
   const state = {
     ...createInitialThreadState('space', 'thread'),
-    messages: [fromVero('Done it.', 'succeeded'), fromVero('Could not.', 'failed')],
-    runs: [run('Done it.', 'succeeded'), run('Could not.', 'succeeded')],
+    messages: [fromVero('Done it.', 'succeeded'), fromVero('Could not.', 'failed'), fromVero('Lost it.', 'sandbox_lost')],
+    runs: [run('Done it.', 'succeeded'), run('Could not.', 'succeeded'), run('Lost it.', 'succeeded')],
   }
   const backend = {
     space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] },
   } as unknown as BackendContextValue
   const html = renderToStaticMarkup(
     <BackendContext.Provider value={backend}>
-      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs: [] }}>
-        <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} />
-      </PlanRunsContext.Provider>
+      <ChatTranscript agent={{ id: 'polvo', name: 'Polvo' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} />
     </BackendContext.Provider>,
   )
-  expect(html).toContain('Vero <span>· result</span>')
-  expect(html).toContain('Vero <span>· step failed</span>')
-  expect(html).toContain('data-failed="true"')
-  expect(html.split('Open chat').length - 1).toBe(2)
-
-  // A task from a chat that is itself a step's chat, listed in the plan list, stays a task.
-  const task = { ...fromVero('Review it.'), from_thread_id: 'parent' } as MessageRecord
-  const child = { ...createInitialThreadState('space', 'child'), messages: [task], runs: [run('Review it.', 'succeeded')] }
-  const given = renderToStaticMarkup(
-    <BackendContext.Provider
-      value={{ space: { id: 'space', threads: [{ id: 'parent', agent_id: 'ada' }] } } as unknown as BackendContextValue}
-    >
-      <PlanRunsContext.Provider value={{ live: true, spaceId: 'space', runs: [delegated([step('p', 'ada', 'running', 'parent')])] }}>
-        <ChatTranscript agent={{ id: 'vero', name: 'Vero' } as Agent} state={child} activeRun={undefined} activeRunId={null} team={team} />
-      </PlanRunsContext.Provider>
-    </BackendContext.Provider>,
-  )
-  expect(given).toContain('Ada <span>· task</span>')
+  expect(html.split('Vero <span>· result</span>').length - 1).toBe(1)
+  expect(html.split('Vero <span>· step failed</span>').length - 1).toBe(2)
+  expect(html.split('data-failed="true"').length - 1).toBe(2)
+  expect(html.split('Open chat').length - 1).toBe(3)
 })

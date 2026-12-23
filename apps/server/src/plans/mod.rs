@@ -18,6 +18,7 @@ mod source;
 mod types;
 mod validate;
 
+pub use complete::after_turn;
 pub use control::{
     cancel_plan_run, reconcile_interrupted_plans, retry_plan_node, schedule_spaces_after_restart,
 };
@@ -33,31 +34,6 @@ pub use types::{
 use flow::parse_flow_yaml;
 use markdown::scan_plan_markdown;
 use types::PlanDiagnostic as Diagnostic;
-
-use crate::runtime::plan_tools::{PlanCall, PlanChange};
-use crate::turns::{TurnHooks, Turns};
-use crate::types::PlanRunSnapshot;
-
-/// What plans do when a turn ends, and when an agent changes a plan during its turn.
-pub const TURN_HOOKS: TurnHooks = TurnHooks {
-    after_turn: |turns, turn| Box::pin(complete::after_turn(turns, turn)),
-    change_plan,
-};
-
-fn change_plan(turns: &Turns, call: PlanCall<'_>) -> anyhow::Result<PlanRunSnapshot> {
-    let PlanCall {
-        space_id,
-        space_root,
-        agent_id,
-        change,
-    } = call;
-    match change {
-        PlanChange::Dispatch(req) => dispatch_plan(turns, space_id, space_root, agent_id, &req),
-        PlanChange::Revise { plan_run_id, req } => {
-            revise_plan(turns, space_id, space_root, agent_id, &plan_run_id, &req)
-        }
-    }
-}
 
 /// Parse a `.plan` document. The result always includes diagnostics; `ok()` is
 /// true only when the graph is valid and ready to be stored or later scheduled.
