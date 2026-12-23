@@ -381,6 +381,12 @@ dialog::backdrop {
 .bones {
   animation: fade-in var(--slide-time) 150ms backwards;
 }
+/* With reduced motion nothing moves, but the blink of waiting stays, or a fast answer flashes the bones. */
+@media (prefers-reduced-motion: reduce) {
+  .bones {
+    animation-delay: 150ms !important;
+  }
+}
 .bone {
   display: inline-block;
   max-width: 100%;

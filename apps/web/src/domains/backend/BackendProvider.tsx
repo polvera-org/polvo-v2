@@ -101,7 +101,8 @@ export function BackendProvider({ children }: { children: ReactNode }) {
         ...state,
         projects: state.detail?.projects ?? [],
         proposals: proposals.proposals,
-        proposalsLoading: proposals.proposalsLoading,
+        // Until the space's details are there, nobody knows whether it has proposals to read.
+        proposalsLoading: proposals.proposalsLoading || (!!spaceId && state.detail?.id !== spaceId && !state.detailError),
         proposalsFailed: proposals.proposalsFailed || !!state.detailError,
         replaceProposal: proposals.replaceProposal,
       }}

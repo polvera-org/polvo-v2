@@ -608,6 +608,16 @@ test.describe('with two weeks behind it', () => {
     after[2][3][1] -= note
     expect(after).toEqual(before)
   })
+
+  test('with reduced motion the bones still wait a blink, so a fast answer does not flash them', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const free = await openWaiting(page)
+    const bones = page.locator('.overview .bones')
+    await expect(bones).toHaveCount(4)
+    expect(await bones.first().evaluate((part) => getComputedStyle(part).animationDelay)).toBe('0.15s')
+    for (const name of ['usage', 'tasks', 'activity'] as const) free[name]()
+    await expect(bones).toHaveCount(0)
+  })
 })
 
 test('Polvo asks for the spaces, the open space and the accounts while it connects, and waits for the accounts', async ({
