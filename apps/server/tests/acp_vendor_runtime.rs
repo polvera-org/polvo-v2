@@ -20,9 +20,9 @@ fn guest_argv_uses_pinned_payload_paths() {
 fn vendor_models_fall_back_when_the_agent_still_has_a_crab_model() {
     assert_eq!(
         vendor_model("claude", "subq-savant-latest"),
-        "claude-sonnet-5-5"
+        "claude-sonnet-5-6"
     );
-    for model in ["claude-opus-5-6", "claude-opus-5-5"] {
+    for model in ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5"] {
         assert_eq!(vendor_model("claude", model), model);
     }
     assert_eq!(vendor_model("antigravity", "GPT-5.4"), "gemini-4-neon");

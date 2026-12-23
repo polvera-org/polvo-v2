@@ -20,15 +20,17 @@ describe('model catalog', () => {
   it('keeps Claude models on the Claude harness', () => {
     expect(accountMatchesHarness('Claude', 'claude')).toBe(true)
     expect(accountMatchesHarness('SubQ', 'claude')).toBe(false)
-    expect(catalog(accounts[1]).map((item) => item.id)).toContain('claude-sonnet-5-5')
-    expect(labelForModel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
+    expect(catalog(accounts[1]).map((item) => item.id)).toContain('claude-sonnet-5-6')
+    expect(labelForModel('claude-sonnet-5-6')).toBe('Claude Sonnet 5.6')
   })
 
-  it('offers Opus 5.6 and still names the Opus 5.5 of an older agent', () => {
+  it('offers the 5.6 models and still names the 5.5 ones of an older agent', () => {
     const offered = catalog(accounts[1]).map((item) => item.label)
-    expect(offered).toContain('Claude Opus 5.6')
-    expect(offered).not.toContain('Claude Opus 5.5')
-    expect(labelForModel('claude-opus-5-5')).toBe('Claude Opus 5.5')
+    for (const name of ['Opus', 'Sonnet']) {
+      expect(offered).toContain(`Claude ${name} 5.6`)
+      expect(offered).not.toContain(`Claude ${name} 5.5`)
+      expect(labelForModel(`claude-${name.toLowerCase()}-5-5`)).toBe(`Claude ${name} 5.5`)
+    }
   })
 
   it("offers an API account's own models", () => {
@@ -51,8 +53,8 @@ describe('model catalog', () => {
     expect(harnessForAccount(accounts[0])).toBe('crab')
     expect(harnessForAccount(accounts[1])).toBe('claude')
     expect(harnessForAccount(accounts[2])).toBe('antigravity')
-    expect(fallbackFromSelection({ account: 'claude', model: 'claude-sonnet-5-5' }, accounts)).toEqual({
-      model: 'claude-sonnet-5-5',
+    expect(fallbackFromSelection({ account: 'claude', model: 'claude-sonnet-5-6' }, accounts)).toEqual({
+      model: 'claude-sonnet-5-6',
       account: 'claude',
       harness: 'claude',
     })
