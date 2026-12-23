@@ -1,5 +1,4 @@
 import type { ProposalRecord } from '../../api'
-import { proposalOutcomeLabel, replacementForSuperseded } from './proposalGroups'
 import { ProposalCardDiff } from './ProposalCardDiff'
 import { ProposalCompare } from './ProposalCompare'
 import { useProposalDecision } from './useProposalDecision'
@@ -7,39 +6,32 @@ import { Button } from '../../ui/Button'
 import { Textarea } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 
+/** What a card says for a moment after the owner decided, before it leaves. */
+const DECIDED: Partial<Record<ProposalRecord['state'], string>> = {
+  applied: 'Applied. Identity changes take effect on next launch.',
+  rejected: 'Rejected.',
+  steered: 'Feedback sent.',
+}
+
 export function ProposalCard({
   spaceId,
   proposal,
-  all,
   onUpdated,
   onApplied,
 }: {
   spaceId: string
   proposal: ProposalRecord
-  all: ProposalRecord[]
   onUpdated: (next: ProposalRecord) => void
   onApplied: () => void
 }) {
   const decision = useProposalDecision({ spaceId, proposal, onUpdated, onApplied })
-  const replacement = replacementForSuperseded(proposal, all)
-  const pending = proposal.state === 'pending'
 
-  if (!pending) {
+  if (proposal.state !== 'pending')
     return (
-      <article className="pv-proposal-card" data-state={proposal.state} id={`proposal-${proposal.id}`}>
-        <details className="pv-proposal-resolved">
-          <summary>
-            {proposalOutcomeLabel(proposal.state)}
-            {proposal.reason ? ` · ${proposal.reason}` : ''}
-          </summary>
-          <ResolvedBody proposal={proposal} replacement={replacement} />
-        </details>
-        {proposal.state === 'applied' && (
-          <p className="pv-proposal-note">Identity changes take effect on next launch.</p>
-        )}
-      </article>
+      <p className="pv-proposal-card pv-proposal-decided" data-state={proposal.state} role="status">
+        {DECIDED[proposal.state] ?? 'Replaced by a newer proposal.'}
+      </p>
     )
-  }
 
   return (
     <article className="pv-proposal-card" data-state="pending" id={`proposal-${proposal.id}`}>
@@ -67,31 +59,6 @@ export function ProposalCard({
       )}
       <ProposalPendingActions decision={decision} />
     </article>
-  )
-}
-
-function ResolvedBody({
-  proposal,
-  replacement,
-}: {
-  proposal: ProposalRecord
-  replacement: ProposalRecord | null
-}) {
-  return (
-    <div>
-      {proposal.state === 'steered' && proposal.steer_feedback && (
-        <p className="pv-proposal-note">Feedback: {proposal.steer_feedback}</p>
-      )}
-      {proposal.state === 'superseded' && replacement && (
-        <Button
-          className="pv-proposal-link"
-          onClick={() => document.getElementById(`proposal-${replacement.id}`)?.scrollIntoView()}
-        >
-          Replaced by a newer proposal
-        </Button>
-      )}
-      <ProposalCardDiff files={proposal.files} />
-    </div>
   )
 }
 

@@ -1,9 +1,14 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
+import type { ProposalRecord } from '../../api'
 import { BackendContext } from '../backend/BackendProvider'
 import { groupProposals, proposalsForChat } from './proposalGroups'
 import { ProposalCard } from './ProposalCard'
 import './proposals.css'
 
+/** How long a card says what was decided before it leaves. */
+const DECIDED_MS = 5000
+
+/** The proposals that wait for the owner in a chat. One that he decides says so for a moment, then leaves. */
 export function ProposalCards({
   agentId,
   threadId,
@@ -12,11 +17,18 @@ export function ProposalCards({
   threadId: string
 }) {
   const live = useContext(BackendContext)
+  const [decided, setDecided] = useState<string[]>([])
   const spaceId = live.space?.id
   if (live.status !== 'authed' || !live.gitSpace || !spaceId) return null
-  const visible = proposalsForChat(live.proposals, agentId, threadId)
+  const visible = proposalsForChat(live.proposals, agentId, threadId, decided)
   if (!visible.length) return null
   const groups = groupProposals(visible)
+  const update = (next: ProposalRecord) => {
+    live.replaceProposal(next)
+    if (next.state === 'pending') return
+    setDecided((ids) => [...ids, next.id])
+    setTimeout(() => setDecided((ids) => ids.filter((id) => id !== next.id)), DECIDED_MS)
+  }
 
   return (
     <div className="pv-proposal-stack" aria-label="Identity proposals">
@@ -30,8 +42,7 @@ export function ProposalCards({
               key={proposal.id}
               spaceId={spaceId}
               proposal={proposal}
-              all={live.proposals}
-              onUpdated={live.replaceProposal}
+              onUpdated={update}
               onApplied={() => void live.refresh()}
             />
           ))}
