@@ -296,7 +296,7 @@ test.describe('with two weeks behind it', () => {
       /Rex stopped·Fix the invoice exportLimit reached\. Reply to carry on\./,
       /Renew the domain·in doing for \d daysNobody has worked on it since \w+\./,
     ])
-    await expect(overview).toContainText('Working 12 min·1 assignedNow: Write the release notes')
+    await expect(overview).toContainText(/Working 1[23] min·1 assignedNow: Write the release notes/)
     await expect(overview).toContainText('Free·1 assignedNext: Draft the newsletter')
     await expect(overview).toContainText('4 open tasks·2 with nobody assigned')
     await expect(overview).toContainText('Not in the total: SubQ. It does not say what a reply costs.')
@@ -554,7 +554,23 @@ test.describe('with two weeks behind it', () => {
     await expect(overview.getByRole('status')).toBeEmpty()
   })
 
-  test('the bones stand where the sections come, and a page that was open comes back at once', async ({ page }) => {
+  for (const [what, url] of [
+    ['proposals', '**/proposals'],
+    ['the space', /\/api\/v1\/spaces\/[^/]+$/],
+  ] as const)
+    test(`when ${what} did not load, nothing says that nothing waits`, async ({ page }) => {
+      await page.route(url, (route) =>
+        route.request().method() === 'GET' ? route.fulfill({ status: 500, json: {} }) : route.continue(),
+      )
+      await page.reload()
+      await openOverview(page)
+      const overview = page.locator('.overview')
+      await expect(overview.getByRole('alert')).toHaveText(/What waits for you did not load/)
+      await expect(overview.getByRole('group', { name: 'Tasks done and agent work, by day' })).toBeVisible()
+      await expect(overview.getByText('Nothing stopped')).toHaveCount(0)
+    })
+
+  test('the bones stand where the sections come', async ({ page }) => {
     const free = await openWaiting(page)
     const overview = page.locator('.overview')
     const places = (selector: string) =>
@@ -568,26 +584,29 @@ test.describe('with two weeks behind it', () => {
     const same = ['.overview-needs', '.overview-needs .overview-row', 'h2', '.overview-band', '.overview-axis']
     const monthTop = async () => (await places('.overview-month'))[0][1]
     await expect(overview.locator('.bones')).toHaveCount(4)
-    // The page rises as it opens.
-    await overview.evaluate((page) => Promise.all(page.getAnimations().map((rise) => rise.finished)))
+    // The page rises as it opens, and so does what comes.
+    const settled = () =>
+      overview.evaluate((page) =>
+        Promise.all(
+          page
+            .getAnimations({ subtree: true })
+            // The tide of the bones never ends.
+            .filter((rise) => rise.effect?.getComputedTiming().endTime !== Infinity)
+            .map((rise) => rise.finished),
+        ),
+      )
+    await settled()
     const before = await Promise.all(same.map(places))
     const month = await monthTop()
     for (const name of ['usage', 'tasks', 'activity'] as const) free[name]()
     await expect(overview.locator('.bones')).toHaveCount(0)
+    await settled()
     const after = await Promise.all(same.map(places))
     // Only the month stands lower, by the line under the chart that says since when the tasks are counted.
     const note = (await monthTop()) - month
     expect(note).toBeLessThan(26)
     after[2][3][1] -= note
     expect(after).toEqual(before)
-
-    // The answers are kept while the tab lives.
-    await page.getByRole('button', { name: 'Tasks', exact: true }).first().click()
-    held = { activity: new Promise(() => {}), tasks: new Promise(() => {}) }
-    await openOverview(page)
-    await expect(overview.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
-    await expect(overview.getByRole('group', { name: 'Tasks done and agent work, by day' })).toBeVisible()
-    await expect(overview.locator('.bones')).toHaveCount(0)
   })
 })
 

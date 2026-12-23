@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react'
 import { listenToSpace } from './stream'
 
-/** What each `load` answered last for each space. */
-const answers = new WeakMap<object, Map<string, unknown>>()
-
 /**
  * Loads one part of a space at once, and again when the stream opens and after each event in `kinds`.
- * Until then it gives the last answer of this tab, so a page that opens again does not start empty.
  * A failed load keeps the last data and says so in the third value. `kinds` and `load` must not change between renders.
  */
 export function useSpaceData<T>(
@@ -14,15 +10,13 @@ export function useSpaceData<T>(
   kinds: readonly string[],
   load: (spaceId: string) => Promise<T>,
 ) {
-  const last = () => ((spaceId && answers.get(load)?.get(spaceId)) as T | undefined) ?? null
-  const [data, setData] = useState(last)
+  const [data, setData] = useState<T | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    setData(last)
+    setData(null)
     setFailed(false)
     if (!spaceId) return
-    if (!answers.has(load)) answers.set(load, new Map())
     let stopped = false
     let loading = false
     let changed = false
@@ -35,10 +29,7 @@ export function useSpaceData<T>(
         changed = false
         const next = await load(id).catch(() => null)
         if (stopped) return
-        if (next) {
-          setData(next)
-          answers.get(load)!.set(id, next)
-        }
+        if (next) setData(next)
         setFailed(!next)
       }
       loading = false

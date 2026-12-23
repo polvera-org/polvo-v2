@@ -14,5 +14,10 @@ export function useSpaceProposals(spaceId: string | null) {
     [setProposals],
   )
 
-  return { proposals: proposals ?? NONE, proposalsLoading: !!spaceId && !proposals && !failed, replaceProposal }
+  return {
+    proposals: proposals ?? NONE,
+    proposalsLoading: !!spaceId && !proposals && !failed,
+    proposalsFailed: !proposals && failed,
+    replaceProposal,
+  }
 }

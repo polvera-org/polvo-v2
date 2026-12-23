@@ -83,7 +83,7 @@ export function Overview({
   /** Opens the editor of a provider in Settings, or the list of them. */
   openAccount: (provider?: string) => void
 }) {
-  const { proposals, proposalsLoading, space: current } = useContext(BackendContext)
+  const { proposals, proposalsLoading, proposalsFailed, space: current } = useContext(BackendContext)
   const { activity, activityFailed } = useActivity(spaceId)
   const [tasks, , tasksFailed] = useSpaceData(spaceId, TASK_CHANGES, listTasks)
   const now = useNow()
@@ -109,7 +109,9 @@ export function Overview({
   const links = { now, chatOf, openChat, openTask }
 
   const needs =
-    activity && tasks && !proposalsLoading ? needsOwner({ activity, tasks, proposals, agents }, now) : null
+    activity && tasks && !proposalsLoading && !proposalsFailed
+      ? needsOwner({ activity, tasks, proposals, agents }, now)
+      : null
   // The bones of the next visit take the room of the rows of this one, so that the page below stays where it is.
   const [rows, setRows] = useStored('overview-needs-rows', 0)
   const shown = needs ? Math.min(needs.length, FIRST) : rows
@@ -127,7 +129,11 @@ export function Overview({
         {loading && 'Loading the Overview…'}
       </p>
       <div className="overview-page">
-        <Part what="What waits for you" failed={activityFailed || tasksFailed} bones={<NeedsBones rows={rows} />}>
+        <Part
+          what="What waits for you"
+          failed={activityFailed || tasksFailed || proposalsFailed}
+          bones={<NeedsBones rows={rows} />}
+        >
           {needs && <NeedsYou needs={needs} agents={agents} {...links} />}
         </Part>
         <Part
