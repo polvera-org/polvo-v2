@@ -50,6 +50,16 @@ download() {
   fi
 }
 
+# The download address of this machine's package in the newest release that has one.
+newest_with_asset() {
+  api="https://api.github.com/repos/${REPO}/releases?per_page=20"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$api"
+  else
+    curl -fsSL "$api"
+  fi | grep -o "https://[^\"]*/releases/download/[^\"/]*/${asset}" | head -n 1
+}
+
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/polvo-install-XXXXXX")"
 cleanup() {
   rm -rf "$tmpdir"
@@ -70,9 +80,18 @@ else
     url="https://github.com/${REPO}/releases/download/${tag}/${asset}"
   fi
   echo "Downloading $url"
-  if ! download "$url" "$tarball"; then
+  if ! download "$url" "$tarball" && [ "$VERSION" = "latest" ]; then
+    # A new release gets the package of each system when its build is done. Until this system's
+    # is there, install the newest release that has it.
+    url="$(newest_with_asset || true)"
+    if [ -n "$url" ]; then
+      echo "The latest release has no package for this machine yet."
+      echo "Downloading $url"
+      download "$url" "$tarball" || rm -f "$tarball"
+    fi
+  fi
+  if [ ! -s "$tarball" ]; then
     echo "Could not download $asset." >&2
-    echo "A new release gets the package of each system when its build is done: try again later, or install the release before with: curl ... | POLVO_VERSION=<version> sh" >&2
     echo "If the repository is private, set GITHUB_TOKEN and retry." >&2
     exit 1
   fi
