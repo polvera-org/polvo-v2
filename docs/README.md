@@ -8,5 +8,6 @@ Start here for current development work:
 - [Local development and testing](dev/local.md)
 - [Sandcrab dependency pin and optional sibling override](dev/sandcrab-override.md)
 - [Codebase quality improvements (architecture, naming, testing plan)](plans/codebase-quality-improvements.md)
+- [Extensions: what exists, what others do, what to build first](plans/extensions.md)
 
 Product intent is in the [brief](../BRIEF.md). The plans, handoff and evidence from the first build are kept in [archive/initial-build/](archive/initial-build/). They are history, not the runbook.
