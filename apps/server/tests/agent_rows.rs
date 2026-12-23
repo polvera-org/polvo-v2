@@ -141,7 +141,8 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          DROP INDEX idx_runs_parent;
          ALTER TABLE runs DROP COLUMN parent_thread_id;
          ALTER TABLE runs DROP COLUMN parent_run_id;
-         ALTER TABLE runs DROP COLUMN result_delivered_at;",
+         ALTER TABLE runs DROP COLUMN result_delivered_at;
+         ALTER TABLE runs DROP COLUMN dismissed_at;",
     )
     .unwrap();
 }
