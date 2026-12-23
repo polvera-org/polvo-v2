@@ -37,13 +37,17 @@ fn note_files(wiki_dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     let canon_base = std::fs::canonicalize(wiki_dir)?;
     let mut notes = Vec::new();
-    walk_wiki(&canon_base, &canon_base, &mut notes)?;
+    walk_wiki(&canon_base, &canon_base, &mut notes);
     notes.sort();
     Ok(notes)
 }
 
-fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
-    for path in std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())) {
+/// A folder that cannot be read, or that is deleted meanwhile, is left out.
+fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
@@ -55,7 +59,7 @@ fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) ->
             continue;
         };
         if kind.is_dir() {
-            walk_wiki(canon_base, &path, out)?;
+            walk_wiki(canon_base, &path, out);
         } else if kind.is_file()
             && matches!(
                 path.extension().and_then(|e| e.to_str()),
@@ -70,5 +74,27 @@ fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) ->
             out.push((rel, path));
         }
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_folder_that_cannot_be_read_does_not_hide_the_other_notes() {
+        let wiki = tempfile::tempdir().unwrap();
+        let locked = wiki.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(wiki.path().join("a.md"), "# A\n").unwrap();
+        set_permissions(&locked, Permissions::from_mode(0o000)).unwrap();
+
+        let stamps = note_stamps(wiki.path());
+        let notes = collect_wiki_notes(wiki.path());
+        set_permissions(&locked, Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(stamps.unwrap().len(), 1);
+        assert_eq!(notes.unwrap().len(), 1);
+    }
 }
