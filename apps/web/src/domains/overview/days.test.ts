@@ -76,6 +76,11 @@ describe('tasks done', () => {
     expect(days.map(({ counted }) => counted).indexOf(true)).toBe(7)
   })
 
+  it('counts a task done in the millisecond in which the counting began', () => {
+    const task_changes = [change('a', 'todo', at(10)), change('a', 'done', at(10))]
+    expect(daysOf({ counting_since: at(10), task_changes }).sum.done).toBe(1)
+  })
+
   it('counts no day when Polvo has not looked at the tasks yet, but shows the work', () => {
     const { day } = daysOf({ counting_since: null, turns: [turn('r1', at(14, 9), at(14, 10))] })
     expect(day(14)).toMatchObject({ counted: false, worked: 60 * MINUTE })

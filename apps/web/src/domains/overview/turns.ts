@@ -70,8 +70,9 @@ export function doneTasks({ task_changes, counting_since, turns }: ActivityRespo
     for (const change of changes) {
       if (change.status === 'deleted' && last) done.push({ ...last, deleted: true })
       last = null
-      // Where a task stood when the counting began is not something that happened then.
-      if (change.status === 'done' && change.at !== counting_since)
+      // Where a task stood when the counting began is not something that happened then. A change
+      // after that one did happen, also in the same millisecond.
+      if (change.status === 'done' && (before || change.at !== counting_since))
         last = {
           id: change.task_id,
           title: change.title,
