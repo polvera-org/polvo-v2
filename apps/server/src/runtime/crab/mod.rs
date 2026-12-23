@@ -24,7 +24,7 @@ use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
 use crate::spaces::git::checkpoint_space;
 use crate::storage::{SecretStore, Storage};
-use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome};
+use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome, ThreadId};
 use crate::vendor::ensure_gh;
 use crate::wiki::WikiIndexManager;
 
@@ -223,6 +223,7 @@ impl CrabRuntime {
         &self,
         account_alias: Option<&str>,
         model: &str,
+        thread: &ThreadId,
     ) -> Result<(Arc<dyn LlmClient>, String, String)> {
         if let Some(svc) = &self.services
             && let Some(ProviderAccountSecret {
@@ -237,7 +238,7 @@ impl CrabRuntime {
                 );
             }
             let secret = svc.secrets.decrypt(&encrypted_secret)?;
-            let client = build_provider_client(&provider, &secret, model)?;
+            let client = build_provider_client(&provider, &secret, model, thread)?;
             return Ok((client, provider, alias));
         }
         if let Some(llm) = &self.fallback_llm {
@@ -254,7 +255,11 @@ impl CrabRuntime {
         prepared: context::PreparedSpaceTurn,
     ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
         let (llm, provider, account_alias) = self
-            .resolve_llm(prepared.chosen_alias.as_deref(), &prepared.chosen_model)
+            .resolve_llm(
+                prepared.chosen_alias.as_deref(),
+                &prepared.chosen_model,
+                &req.thread_id,
+            )
             .await?;
 
         let spawner = Arc::new(self.sandbox_spawner(&prepared.env).await?);
