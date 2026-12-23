@@ -27,8 +27,9 @@ pub struct FileWatch {
 }
 
 impl FileWatch {
-    /// Returns at once. Adding the folders can take long on a slow disk, so a thread does it, and
-    /// then reports one change: a file may have changed before its folder was watched.
+    /// Returns at once. Adding the folders can take long on a slow disk, so a thread does it. A
+    /// change before a folder is watched is not reported: a report then would make every page
+    /// load its files twice.
     pub fn start(folders: Vec<PathBuf>) -> Self {
         let changed = Arc::new(Notify::new());
         let (reports, received) = channel();
@@ -97,7 +98,6 @@ fn follow(
     for root in &roots {
         watches.add_shown_folders(root);
     }
-    changed.notify_one();
 
     while let Ok(Some(report)) = received.recv() {
         // After an error, changes may be missing.
@@ -220,17 +220,24 @@ mod tests {
     const SOON: Duration = Duration::from_secs(10);
     const QUIET: Duration = Duration::from_millis(1500);
 
-    /// A watch of a folder with `src` and a hidden `node_modules`, after its first report.
+    /// A watch of a folder with `src` and a hidden `node_modules`, once it reports changes.
     async fn watched() -> (tempfile::TempDir, FileWatch) {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
         let mut watch = FileWatch::start(vec![dir.path().to_path_buf()]);
-        timeout(SOON, watch.changed())
-            .await
-            .expect("no report when the watch was ready");
-        // What the system still says about the folders made above.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let started = Instant::now();
+        loop {
+            assert!(started.elapsed() < SOON, "the watch reports nothing");
+            fs::write(dir.path().join("src/first.md"), "x").unwrap();
+            if timeout(Duration::from_millis(300), watch.changed())
+                .await
+                .is_ok()
+            {
+                break;
+            }
+        }
+        // What the system still says about the folders and the file made above.
         while timeout(Duration::from_millis(700), watch.changed())
             .await
             .is_ok()

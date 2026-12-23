@@ -164,7 +164,7 @@ pub(super) async fn events_handler(
     let rx = state.storage.hub.subscribe(&space_id);
     let storage = state.storage.clone();
     let id = space_id.clone();
-    // The stream does not wait for the watch, which reports one change when it is ready.
+    // The stream does not wait for the watch.
     let watch = move || {
         let mut folders: Vec<PathBuf> = storage.project_folders(&id).into_values().collect();
         folders.push(root.clone());
