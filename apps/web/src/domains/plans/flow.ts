@@ -31,6 +31,9 @@ export type Flow = {
 
 const nonempty = (s: unknown): s is string => typeof s === 'string' && !!s.trim()
 
+const stateOf = (status: unknown): State =>
+  status === 'done' ? 'Done' : status === 'doing' ? 'Running' : 'Waiting'
+
 export function readPlan(doc: Doc): Flow | { error: string } {
   const blocks = fromMarkdown(doc.text).children
   const headings = blocks.filter((b) => b.type === 'heading' && b.depth === 1)
@@ -49,23 +52,36 @@ export function readPlan(doc: Doc): Flow | { error: string } {
 export function readFlow(source: string, title: string): Flow | { error: string } {
   try {
     const flow = parse(source, { maxAliasCount: 0 })
-    if (flow?.version !== 1) return { error: 'Expected flow version: 1.' }
-    if (!Array.isArray(flow.steps) || !flow.steps.length || flow.steps.length > 100)
+    if (!Array.isArray(flow?.steps) || !flow.steps.length || flow.steps.length > 100)
       return { error: 'Provide 1–100 steps.' }
     const pending = new Map<string, Step>()
-    for (const step of flow.steps) {
+    const states = new Map<string, State>()
+    for (const raw of flow.steps) {
+      const step = raw && typeof raw === 'object' ? raw : {}
+      const phase = step.phase ?? 'build'
+      const depends_on = step.depends_on ?? []
       if (
-        !step ||
-        ![step.id, step.title, step.agent].every(nonempty) ||
-        !phases.includes(step.phase) ||
-        !Array.isArray(step.depends_on) ||
-        !step.depends_on.every(nonempty) ||
-        new Set(step.depends_on).size !== step.depends_on.length ||
+        !raw ||
+        ![step.id, step.title].every(nonempty) ||
+        (step.agent != null && !nonempty(step.agent)) ||
+        !phases.includes(phase) ||
+        !Array.isArray(depends_on) ||
+        !depends_on.every(nonempty) ||
+        new Set(depends_on).size !== depends_on.length ||
         [step.detail, step.artifact].some((v) => v != null && !nonempty(v))
       )
         return { error: 'Check each step’s id, title, agent, phase and depends_on list.' }
       if (pending.has(step.id)) return { error: `Duplicate step: ${step.id}` }
-      pending.set(step.id, step)
+      pending.set(step.id, {
+        id: step.id,
+        title: step.title,
+        phase,
+        agent: step.agent ?? '',
+        depends_on,
+        detail: step.detail,
+        artifact: step.artifact,
+      })
+      states.set(step.id, stateOf(step.status))
     }
     const tasks = new Map<string, Task>()
     while (pending.size) {
@@ -74,7 +90,7 @@ export function readFlow(source: string, title: string): Flow | { error: string 
         const parents = step.depends_on.map((key) => tasks.get(key))
         if (!parents.every((p): p is Task => !!p)) continue
         const rank = 1 + Math.max(-1, ...parents.map((p) => p.rank))
-        tasks.set(id, { ...step, rank, state: 'Waiting' })
+        tasks.set(id, { ...step, rank, state: states.get(id) ?? 'Waiting' })
         pending.delete(id)
       }
       if (before === pending.size)
