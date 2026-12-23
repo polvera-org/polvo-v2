@@ -47,6 +47,7 @@ export function labelForModel(model: string) {
     ...CLAUDE_MODELS,
     ...ANTIGRAVITY_MODELS,
     { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
     { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
     { id: 'subq-savant-latest', label: 'SubQ Savant' },
     { id: 'subq-snap-latest', label: 'SubQ Snap' },
