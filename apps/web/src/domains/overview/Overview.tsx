@@ -117,7 +117,12 @@ export function Overview({
           <NotLoaded what="The last 14 days" />
         )}
         {usage && month && accounts ? (
-          <MonthSpend spend={monthSpend(accounts, spaceId, usage)} month={month} openAccount={openAccount} />
+          <MonthSpend
+            spend={monthSpend(accounts, spaceId, usage)}
+            month={month}
+            now={now}
+            openAccount={openAccount}
+          />
         ) : (
           <NotLoaded what="The costs" />
         )}

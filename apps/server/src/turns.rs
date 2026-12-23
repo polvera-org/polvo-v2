@@ -265,6 +265,15 @@ async fn run_turn(
                     error!(error = %err, run_id = %run_id, "failed to persist deduplicated usage record");
                 }
             }
+            RuntimeEvent::LimitsRead {
+                provider,
+                account_alias,
+                windows,
+            } => {
+                if let Err(err) = storage.save_limits(&provider, &account_alias, &windows) {
+                    error!(error = %err, run_id = %run_id, "failed to save the limits of an account");
+                }
+            }
             RuntimeEvent::NativeSessionUpdated { native_session_id } => {
                 if let Err(err) =
                     storage.update_native_session_id(&space_id, &thread_id, &native_session_id)

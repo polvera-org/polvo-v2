@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
+use chrono::Utc;
 use sandcrab_agent::llm::Usage;
 use serde_json::{Value, json};
 
+use crate::runtime::limits::claude_windows;
 use crate::runtime::turn_output::TurnOutput;
 
 /// Turns the `session/update` messages of one turn into events.
@@ -26,6 +28,12 @@ impl Updates {
         match update["sessionUpdate"].as_str() {
             Some("agent_message_chunk") => self.text(update, output).await,
             Some("tool_call" | "tool_call_update") => self.tool(update, output).await,
+            Some("usage_update") => {
+                let windows = claude_windows(update, Utc::now());
+                if !windows.is_empty() {
+                    output.limits(windows).await;
+                }
+            }
             _ => {}
         }
     }

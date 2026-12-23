@@ -40,8 +40,12 @@ export function when(at: number, now: number) {
   const date = new Date(at)
   if (at >= dayStart(now).getTime()) return clock(date)
   if (at >= dayStart(now, -1).getTime()) return `Yesterday ${clock(date)}`
-  return `${name(date, { weekday: 'short' })} ${date.getDate()} ${name(date, { month: 'short' })}`
+  return shortDate(date)
 }
+
+/** `Sun 27 Dec` */
+export const shortDate = (date: Date) =>
+  `${name(date, { weekday: 'short' })} ${date.getDate()} ${name(date, { month: 'short' })}`
 
 /** `Wednesday` in the last week, and `16 December` before that. */
 export function dayName(at: number, now: number) {

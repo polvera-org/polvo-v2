@@ -18,6 +18,23 @@ export interface AccountUsage {
   turns_without_cost: number
 }
 
+/** One limit of a subscription, as its provider last reported it. */
+export interface LimitWindow {
+  /** The models it is for. Missing if it is for all of them. */
+  models?: string
+  period: 'five_hours' | 'week' | 'month'
+  /** 0 to 100. */
+  used_percent: number
+  resets_at?: string
+  read_at: string
+}
+
+export interface AccountLimits {
+  provider: string
+  alias: string
+  windows: LimitWindow[]
+}
+
 /** What a space used since `month_start`, and who works now. */
 export interface SpaceUsageSummaryResponse {
   v: number
@@ -25,6 +42,8 @@ export interface SpaceUsageSummaryResponse {
   month_start: string
   /** The accounts that answered since then. */
   accounts: AccountUsage[]
+  /** The limits of every account that has a reading. */
+  limits: AccountLimits[]
   active_agents: OverviewAgentActivity[]
   waiting_agents: OverviewAgentActivity[]
 }

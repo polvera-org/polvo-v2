@@ -118,6 +118,8 @@ test.describe('with two weeks behind it', () => {
   // What the server answers in these tests, so that one can add to it.
   let turns: object[]
   let tasks: object[]
+  let used: object[]
+  let limits: object[]
   let post: (path: string, data: object) => Promise<{ id: string }>
   let spaceId: string
   const turn = (agent_id: string, thread_id: string, started_at: string, ended_at?: string, more = {}) => ({
@@ -173,6 +175,12 @@ test.describe('with two weeks behind it', () => {
       turn('polvo', main, new Date(now.getTime() - 12 * 60_000).toISOString()),
     ]
     turns = known
+    used = [
+      { provider: 'opencode_go', alias: 'opencode_go', turns: 8, turns_without_cost: 8 },
+      { provider: 'openrouter', alias: 'openrouter', turns: 5, cost_nanousd: 3.4e9, turns_without_cost: 0 },
+      { provider: 'subq', alias: 'subq', turns: 3, turns_without_cost: 3 },
+    ]
+    limits = []
     const change = (task_id: string, title: string, status: string, at: string, more = {}) => ({
       task_id,
       title,
@@ -213,11 +221,8 @@ test.describe('with two weeks behind it', () => {
           v: 1,
           space_id: id,
           month_start,
-          accounts: [
-            { provider: 'opencode_go', alias: 'opencode_go', turns: 8, turns_without_cost: 8 },
-            { provider: 'openrouter', alias: 'openrouter', turns: 5, cost_nanousd: 3.4e9, turns_without_cost: 0 },
-            { provider: 'subq', alias: 'subq', turns: 3, turns_without_cost: 3 },
-          ],
+          accounts: used,
+          limits,
           active_agents: [{ ...by(9), agent_id: 'polvo', task: 'Write it', started_at: known[9].started_at }],
           waiting_agents: [],
         },
@@ -359,5 +364,120 @@ test.describe('with two weeks behind it', () => {
     await expect(needs.getByRole('listitem')).toHaveCount(11)
     await expect(needs.getByRole('button', { name: /^Show all/ })).toHaveCount(0)
     await expect(needs.getByRole('listitem').nth(5).getByRole('button')).toBeFocused()
+  })
+
+  test('shows the limits of each subscription as they are after a turn', async ({ page }) => {
+    const HOUR = 3_600_000
+    /** A limit that has `left` hours to go. */
+    const limit = (period: string, used_percent: number, left?: number, more = {}) => ({
+      period,
+      used_percent,
+      resets_at: left && new Date(now.getTime() + left * HOUR).toISOString(),
+      read_at: now.toISOString(),
+      ...more,
+    })
+    const billed = { billing_space_id: spaceId, currency: 'USD', models: [] }
+    await page.route('**/api/v1/credentials/providers', async (route) => {
+      const { accounts, ...rest } = await (await route.fetch()).json()
+      const own = [
+        ['claude', 'claude', 20_000],
+        ['claude', 'studio', 10_000],
+        ['antigravity', 'antigravity', 2_000],
+        ['chatgpt_siwc', 'chatgpt', 2_000],
+      ].map(([provider, alias, monthly_fee_cents]) => ({ id: alias, provider, alias, monthly_fee_cents, ...billed }))
+      await route.fulfill({ json: { ...rest, accounts: [...accounts, ...own] } })
+    })
+    used.push(
+      { provider: 'claude', alias: 'claude', turns: 52, turns_without_cost: 52 },
+      { provider: 'claude', alias: 'studio', turns: 1, turns_without_cost: 1 },
+    )
+    await page.reload()
+    await openOverview(page)
+    const rows = page.locator('.overview-account')
+    const claude = rows.filter({ hasText: '$200' })
+    await expect(claude).toContainText('No current reading of its limits.')
+    await expect(page.locator('.limit')).toHaveCount(0)
+    await expect(rows.filter({ hasText: 'ChatGPT' })).toContainText('See them at chatgpt.com')
+
+    const gemini = { models: 'Gemini' }
+    const others = { models: 'Claude and GPT' }
+    limits = [
+      {
+        provider: 'claude',
+        alias: 'claude',
+        windows: [
+          limit('five_hours', 80, -1),
+          limit('week', 29, 4.3 * 24),
+          limit('week', 71, 4.3 * 24, { models: 'Fable', read_at: at(2) }),
+        ],
+      },
+      {
+        provider: 'antigravity',
+        alias: 'antigravity',
+        windows: [
+          limit('five_hours', 1.5, 4, gemini),
+          limit('five_hours', 0, 5, others),
+          limit('week', 0.4, 6.5 * 24, gemini),
+          limit('week', 0, undefined, others),
+        ],
+      },
+      {
+        provider: 'opencode_go',
+        alias: 'opencode_go',
+        windows: [limit('five_hours', 82, 0.7), limit('week', 0, 72), limit('month', 100, 25.5 * 24)],
+      },
+    ]
+    // A turn makes the page ask again.
+    await post(`/spaces/${spaceId}/commands`, {
+      v: 1,
+      command: 'send',
+      space_id: spaceId,
+      thread_id: (turns[0] as { thread_id: string }).thread_id,
+      request_id: 'for-the-limits',
+      text: 'Hello',
+    })
+    await expect(claude.locator('.limit')).toHaveText([
+      /^29%WeekNow: day 3 of 7Resets \w{3} \d+ \w{3}$/,
+      /^71%Fable weekAhead of even useNow: day 3 of 7Resets \w{3} \d+ \w{3}Read \w{3} \d+ \w{3}$/,
+    ])
+    await expect(rows.filter({ hasText: 'Antigravity' })).toContainText('$20 a month · no turns')
+    await expect(rows.filter({ hasText: 'Antigravity' }).getByRole('heading')).toHaveText(['Gemini', 'Claude and GPT'])
+    await expect(page.getByRole('img', { name: /^Gemini, week: under 1% used\. Now day 1 of 7/ })).toHaveText(/^<1%Week/)
+    await expect(page.getByRole('img', { name: 'Claude and GPT, week: 0% used.' })).toBeVisible()
+    await expect(page.getByRole('img', { name: /^Month: 100% used\. Limit reached\. Now day 6 of 3\d\. Resets / })).toBeVisible()
+    await expect(rows.filter({ hasText: 'studio' })).toContainText('No current reading of its limits.')
+    await shots(page, 'overview-limits')
+
+    // Every limit stays in its row, clear of the arrow.
+    const size = page.viewportSize()!
+    for (const width of [320, 390, 470, 600, 700, 768, 920, 980, 1024, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const outside = await rows.evaluateAll((all) =>
+        all.flatMap((row) => {
+          const { left, right } = row.getBoundingClientRect()
+          const arrow = row.querySelector('.overview-caret')?.getBoundingClientRect()
+          if (row.querySelector('.overview-words')!.clientWidth < 100) return ['no room for the name']
+          if (arrow && arrow.right < right - 20) return ['the arrow is not at the end']
+          for (const { children } of row.querySelectorAll('.limit-group > ul')) {
+            const tops = new Set([...children].map((gauge) => gauge.getBoundingClientRect().top))
+            if (children.length === 2 && tops.size > 1) return ['two gauges are not side by side']
+          }
+          return [...row.querySelectorAll('.limit > *')].filter((part) => {
+            const box = part.getBoundingClientRect()
+            const onArrow = arrow && box.right > arrow.left && box.top < arrow.bottom && box.bottom > arrow.top
+            return box.left < left || box.right > right || onArrow
+          }).map((part) => part.textContent)
+        }),
+      )
+      expect(outside, `at ${width} px`).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `at ${width} px`).toBeLessThanOrEqual(width)
+    }
+    await page.setViewportSize(size)
+
+    // The limits belong to the row, which opens the account.
+    await claude.scrollIntoViewIfNeeded()
+    const { x, y } = (await claude.locator('.gauge').first().boundingBox())!
+    await page.mouse.click(x + 30, y + 30)
+    await expect(page.getByRole('dialog')).toContainText('Claude')
   })
 })

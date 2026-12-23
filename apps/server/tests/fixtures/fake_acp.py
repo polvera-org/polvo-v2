@@ -132,6 +132,11 @@ for line in lines:
             say("Working")
             while True:
                 send({"id": "x" * 1000, "method": "fs/read_text_file", "params": {}})
+        elif text.endswith("say the limits"):
+            week = {"utilization": 0.29, "resetsAt": 4070908800, "status": "allowed"}
+            limits = {"status": "allowed", "unifiedWindows": {"seven_day": week}}
+            update("usage_update", used=10, size=200, _meta={"_claude/rateLimit": limits})
+            update("usage_update", used=20, size=200)
         elif text == "refuse":
             result["stopReason"] = "refusal"
         elif text == "crash":
