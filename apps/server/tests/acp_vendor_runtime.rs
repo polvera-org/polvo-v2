@@ -24,6 +24,15 @@ fn vendor_models_fall_back_when_the_agent_still_has_a_crab_model() {
     );
     assert_eq!(vendor_model("claude", "claude-opus-5-5"), "claude-opus-5-5");
     assert_eq!(vendor_model("antigravity", "GPT-5.4"), "gemini-4-neon");
+    assert_eq!(
+        vendor_model("antigravity", "gemini-4-carbon"),
+        "gemini-4-carbon"
+    );
+    // Antigravity had this model once and now refuses its name.
+    assert_eq!(
+        vendor_model("antigravity", "gemini-3.8-flash"),
+        "gemini-4-neon"
+    );
 }
 
 #[test]
