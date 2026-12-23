@@ -94,6 +94,8 @@ async fn two_graphs_share_worker_cap_fairly() {
                 node("a2", "ada", "A2", &[]),
                 node("a3", "ada", "A3", &[]),
                 node("a4", "ada", "A4", &[]),
+                node("a5", "ada", "A5", &[]),
+                node("a6", "ada", "A6", &[]),
             ],
         ))
         .unwrap();
@@ -102,7 +104,7 @@ async fn two_graphs_share_worker_cap_fairly() {
         .iter()
         .filter(|n| n.state == NodeState::Running)
         .count();
-    assert_eq!(running_a, 3);
+    assert_eq!(running_a, 5);
     let graph_b = fx
         .dispatch(plan(&fx, "op_fair_b", vec![node("b1", "ada", "B1", &[])]))
         .unwrap();
@@ -123,13 +125,13 @@ async fn two_graphs_share_worker_cap_fairly() {
     let later_a = fx.snapshot(&graph_a.plan_run_id);
     let later_b = fx.snapshot(&graph_b.plan_run_id);
     assert_eq!(fx.node_state(&later_b, &"b1".into()), "running");
-    let a4 = later_a
+    let a6 = later_a
         .nodes
         .iter()
-        .find(|n| n.node_id == "a4".into())
+        .find(|n| n.node_id == "a6".into())
         .unwrap();
-    assert_eq!(a4.state, NodeState::Ready);
-    assert!(a4.child_thread_id.is_none());
+    assert_eq!(a6.state, NodeState::Ready);
+    assert!(a6.child_thread_id.is_none());
 }
 
 #[tokio::test]
@@ -229,6 +231,8 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
                 node("n2", "ada", "N2", &[]),
                 node("n3", "ada", "N3", &[]),
                 node("n4", "ada", "N4", &[]),
+                node("n5", "ada", "N5", &[]),
+                node("n6", "ada", "N6", &[]),
             ],
         ))
         .unwrap();
@@ -238,7 +242,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
         .filter(|n| n.attempt_id.is_some())
         .map(|n| (n.node_id.clone(), n.attempt_id.clone().unwrap()))
         .collect();
-    assert_eq!(claimed.len(), 3);
+    assert_eq!(claimed.len(), 5);
     let ready = run
         .nodes
         .iter()
@@ -262,7 +266,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     let attempts = restarted
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
-    assert_eq!(attempts.len(), 3);
+    assert_eq!(attempts.len(), 5);
     assert!(
         attempts
             .iter()
@@ -294,7 +298,7 @@ async fn restart_does_not_duplicate_claimed_running_attempt() {
     let attempts = restarted
         .list_attempts(&fx.space_id, &run.plan_run_id)
         .unwrap();
-    assert_eq!(attempts.len(), 4);
+    assert_eq!(attempts.len(), 6);
 }
 
 #[tokio::test]
