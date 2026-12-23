@@ -3,7 +3,7 @@
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
-use super::{Storage, now_rfc3339};
+use super::{STARTED_BY_A_TEAMMATE, Storage, now_rfc3339};
 use crate::types::{AgentId, Delegation, RunError, RunId, RunOutcome, SpaceId, ThreadId};
 
 /// A teammate's turn that has ended, whose result its parent chat has not got yet.
@@ -39,12 +39,16 @@ impl Storage {
     /// Whether a teammate was given this chat.
     pub fn is_delegated_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs
-             WHERE space_id = ?1 AND thread_id = ?2 AND parent_thread_id IS NOT NULL)",
-            params![space_id, thread_id],
-            |row| row.get(0),
-        )?)
+        let delegated = conn
+            .query_row(
+                &format!(
+                    "SELECT {STARTED_BY_A_TEAMMATE} FROM threads WHERE space_id = ?1 AND id = ?2"
+                ),
+                params![space_id, thread_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(delegated.unwrap_or(false))
     }
 
     /// Everything a chat gave to teammates, oldest first.

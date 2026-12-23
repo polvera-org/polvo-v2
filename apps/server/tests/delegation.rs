@@ -9,7 +9,7 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, ScopedToolOutcome, execute_scoped_tool_with};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
+use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId, ThreadInfo};
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
 
@@ -682,4 +682,126 @@ async fn two_servers_in_one_process_run_their_own_teammates() {
         slow.state_of(&slow_given),
         RunState::Queued | RunState::Running
     ));
+}
+
+#[tokio::test]
+async fn a_chat_that_a_teammate_started_is_marked_and_the_owners_chats_are_not() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let direct = fx
+        .storage
+        .create_thread(&fx.space_id, &"ada".into(), "Ask Ada")
+        .unwrap();
+    fx.queue_turn(&direct.id, "A question of the owner");
+    let given = fx.delegate(&fx.ended_turn(), "ada", "Finish me");
+    // The result is a teammate's message in the main chat, but not its first one.
+    wait_until(SOON, || fx.results().len() == 1).await;
+
+    let delegated = |threads: Vec<ThreadInfo>| {
+        let mut ids: Vec<ThreadId> = threads
+            .into_iter()
+            .filter(|t| t.delegated)
+            .map(|t| t.id)
+            .collect();
+        ids.sort();
+        ids
+    };
+    let listed = fx.storage.list_threads(&fx.space_id).unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(delegated(listed), vec![given.thread_id.clone()]);
+    let space = fx.storage.list_spaces().unwrap();
+    let space = space.into_iter().find(|s| s.id == fx.space_id).unwrap();
+    assert_eq!(delegated(space.threads), vec![given.thread_id.clone()]);
+    let snapshot = |id| fx.storage.get_thread_snapshot(&fx.space_id, id).unwrap();
+    assert!(snapshot(&given.thread_id).thread.delegated);
+    assert!(!snapshot(&direct.id).thread.delegated);
+    assert!(!snapshot(&fx.thread_id).thread.delegated);
+}
+
+/// Until v0.1.7 a plan sent the task of a step as a message of the owner, and `commands` kept
+/// who sent it. Opening such a database makes the task a teammate's message.
+#[test]
+fn the_chat_of_an_old_plan_step_is_marked_when_its_database_is_opened() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = dir.path().join("polvo.sqlite");
+    let (space_id, step, parent) = {
+        let store = Storage::open(&db).unwrap();
+        let (space, _) = store
+            .register_or_open_space(
+                "/tmp/old-plan",
+                "portable-old-plan",
+                "old",
+                &"polvo".into(),
+                "",
+            )
+            .unwrap();
+        let thread = |title| {
+            store
+                .create_thread(&space.id, &"polvo".into(), title)
+                .unwrap()
+                .id
+        };
+        let (step, parent) = (thread("delegate · Fix it"), thread("Ask Polvo"));
+        // What the plan engine did: the task to the step's chat, the result to the chat that asked.
+        let plan = "plan:plan_1";
+        let send = |request: &str, thread_id| {
+            store
+                .enqueue_send(&space.id, plan, &request.into(), thread_id, "text", "hash")
+                .unwrap()
+                .ack
+                .run_id
+        };
+        let owner = store
+            .enqueue_send(&space.id, "owner", &"r1".into(), &parent, "Go", "hash")
+            .unwrap();
+        store
+            .record_run_finished(
+                &space.id,
+                &parent,
+                &owner.ack.run_id,
+                RunOutcome::Succeeded,
+                None,
+            )
+            .unwrap();
+        send("plan:attempt_1", &step);
+        send("plan-resume:attempt_1", &parent);
+        (space.id, step, parent)
+    };
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let roles: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE role = 'user'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(roles, 3);
+        conn.execute(
+            "DELETE FROM schema_migrations
+             WHERE name = '202612231030_tasks_of_old_plans_are_a_teammates_message'",
+            [],
+        )
+        .unwrap();
+    }
+
+    let store = Storage::open(&db).unwrap();
+    let delegated = |id| {
+        store
+            .get_thread_snapshot(&space_id, id)
+            .unwrap()
+            .thread
+            .delegated
+    };
+    assert!(delegated(&step));
+    assert!(!delegated(&parent));
+    // Only the task changed: the result in the chat that asked is as it was.
+    let parent_roles: Vec<MessageRole> = store
+        .get_thread_snapshot(&space_id, &parent)
+        .unwrap()
+        .messages
+        .into_iter()
+        .map(|m| m.role)
+        .collect();
+    assert_eq!(parent_roles, vec![MessageRole::User, MessageRole::User]);
 }

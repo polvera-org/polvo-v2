@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
+use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, EventEnvelope, FileSyncRecord, MessageRecord, RunError, RunId,
@@ -70,8 +70,11 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let thread = conn
             .query_row(
-                "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at
-                 FROM threads WHERE id = ?1 AND space_id = ?2",
+                &format!(
+                    "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at,
+                            {STARTED_BY_A_TEAMMATE}
+                     FROM threads WHERE id = ?1 AND space_id = ?2"
+                ),
                 params![thread_id, space_id],
                 |row| {
                     Ok(ThreadInfo {
@@ -82,6 +85,7 @@ impl Storage {
                         native_session_id: row.get(4)?,
                         created_at: row.get(5)?,
                         updated_at: row.get(6)?,
+                        delegated: row.get(7)?,
                     })
                 },
             )
@@ -286,6 +290,7 @@ impl Storage {
             native_session_id: None,
             created_at: now.clone(),
             updated_at: now,
+            delegated: false,
         })
     }
 
@@ -336,10 +341,11 @@ impl Storage {
 
     pub fn list_threads(&self, space_id: &SpaceId) -> Result<Vec<ThreadInfo>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at
-             FROM threads WHERE space_id = ?1 ORDER BY updated_at DESC, id ASC",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, space_id, agent_id, title, native_session_id, created_at, updated_at,
+                    {STARTED_BY_A_TEAMMATE}
+             FROM threads WHERE space_id = ?1 ORDER BY updated_at DESC, id ASC"
+        ))?;
         let rows = stmt.query_map(params![space_id], |row| {
             Ok(ThreadInfo {
                 id: row.get(0)?,
@@ -349,6 +355,7 @@ impl Storage {
                 native_session_id: row.get(4)?,
                 created_at: row.get(5)?,
                 updated_at: row.get(6)?,
+                delegated: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
