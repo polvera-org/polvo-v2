@@ -1,6 +1,7 @@
 mod activity;
 mod as_text;
 mod credentials;
+mod limits;
 mod messages;
 #[cfg(test)]
 mod migration_name;

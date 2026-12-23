@@ -8,12 +8,15 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
 
-use crate::types::{AgentId, RunError, RunId, RunOutcome, SpaceId, ThreadId, UsageRecord};
+use crate::types::{
+    AgentId, LimitWindow, RunError, RunId, RunOutcome, SpaceId, ThreadId, UsageRecord,
+};
 
 pub mod acp;
 pub mod crab;
 pub mod fallback;
 pub mod handoff;
+pub mod limits;
 pub mod plan_tools;
 pub mod providers;
 pub mod team_tools;
@@ -74,6 +77,12 @@ pub enum RuntimeEvent {
         output_tokens: u64,
     },
     UsageRecorded(Box<UsageRecord>),
+    /// What the provider said about the limits of the account.
+    LimitsRead {
+        provider: String,
+        account_alias: String,
+        windows: Vec<LimitWindow>,
+    },
     NativeSessionUpdated {
         native_session_id: String,
     },

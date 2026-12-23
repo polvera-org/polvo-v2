@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { AccountUsage, ProviderAccountInfo } from '../../api'
 import { accountsFromProviders } from '../credentials/modelAccounts'
+import { terms } from './MonthSpend'
 import { monthSpend } from './spend'
 
 const account = (provider: string, alias: string, fee = 0, billing_space_id = 's1') =>
@@ -18,6 +19,7 @@ const spend = (accounts: ProviderAccountInfo[], usage: AccountUsage[]) =>
     space_id: 's1',
     month_start: '',
     accounts: usage,
+    limits: [],
     active_agents: [],
     waiting_agents: [],
   })
@@ -67,4 +69,24 @@ it('keeps the use of a removed account apart from the accounts that are left', (
 it('does not call the key of the server a removed account, and shows no row for the scripted server', () => {
   const usage = [used('subq', 'env:subq', 2, undefined, 2), used('scripted', 'scripted', 4, 0)]
   expect(spend([], usage).rows.map(({ name, turns }) => [name, turns])).toEqual([['SubQ', 2]])
+})
+
+it('says that another space pays only if one does', () => {
+  const accounts = [account('claude', 'claude', 0, 's2'), account('openrouter', 'router', 0, '')]
+  const { rows } = spend(accounts, [used('claude', 'claude', 2), used('openrouter', 'router', 1)])
+  expect(rows.map((row) => terms(row))).toEqual(['Billed to another space · 2 turns', 'Pay per use · 1 turn'])
+})
+
+it('gives an account the limits that were read for it', () => {
+  const window = { period: 'week' as const, used_percent: 29, read_at: '' }
+  const { rows } = monthSpend(accountsFromProviders([account('claude', 'work'), account('claude', 'home')]), 's1', {
+    v: 1,
+    space_id: 's1',
+    month_start: '',
+    accounts: [],
+    limits: [{ provider: 'claude', alias: 'home', windows: [window] }],
+    active_agents: [],
+    waiting_agents: [],
+  })
+  expect(rows.map(({ limits }) => limits)).toEqual([[], [window]])
 })

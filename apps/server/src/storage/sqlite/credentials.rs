@@ -66,6 +66,7 @@ impl Storage {
         Ok(())
     }
 
+    /// The limits that were read go: the new sign-in can be of another person or plan.
     #[allow(clippy::too_many_arguments)]
     pub fn upsert_provider_account(
         &self,
@@ -90,6 +91,7 @@ impl Storage {
                 monthly_fee_cents = excluded.monthly_fee_cents,
                 currency = excluded.currency,
                 billing_month = excluded.billing_month,
+                metadata_json = excluded.metadata_json,
                 updated_at = excluded.updated_at",
             params![
                 id,

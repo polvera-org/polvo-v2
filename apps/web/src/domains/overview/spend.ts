@@ -1,4 +1,4 @@
-import type { AccountUsage, SpaceUsageSummaryResponse } from '../../api'
+import type { AccountUsage, LimitWindow, SpaceUsageSummaryResponse } from '../../api'
 import type { Account, Provider } from '../credentials/Models'
 import { PROVIDER_NAMES } from '../credentials/modelAccounts'
 import { codingAgent } from '../credentials/providers'
@@ -24,6 +24,8 @@ export type AccountRow = {
   /** In dollars. Missing if no reply said what it cost. */
   cost?: number
   turnsWithoutCost: number
+  /** What the provider last said about its limits. */
+  limits: LimitWindow[]
 }
 
 export type Spend = {
@@ -59,6 +61,9 @@ export function monthSpend(accounts: Account[], spaceId: string, usage: SpaceUsa
     subscription: !!provider && !!SUBSCRIPTIONS[provider],
     turns: 0,
     turnsWithoutCost: 0,
+    limits:
+      usage.limits.find(({ provider: of, alias }) => PROVIDER_NAMES[of] === provider && alias === account?.id)
+        ?.windows ?? [],
   })
   const rows = accounts.map((account) =>
     rowOf(account.provider, nameOf(account.provider, account.name), `${account.provider}/${account.id}`, account),

@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{RuntimeEvent, TurnRequest};
-use crate::types::UsageRecord;
+use crate::types::{LimitWindow, UsageRecord};
 
 /// Reports what an agent does as events of its run. Every harness uses it.
 pub struct TurnOutput<'a> {
@@ -139,6 +139,15 @@ impl<'a> TurnOutput<'a> {
         self.send(RuntimeEvent::RunUsage {
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
+        })
+        .await;
+    }
+
+    pub async fn limits(&self, windows: Vec<LimitWindow>) {
+        self.send(RuntimeEvent::LimitsRead {
+            provider: self.provider.to_string(),
+            account_alias: self.account_alias.to_string(),
+            windows,
         })
         .await;
     }

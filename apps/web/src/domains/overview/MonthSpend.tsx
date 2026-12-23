@@ -1,26 +1,29 @@
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
 import { EDITORS } from '../credentials/providers'
+import { Limits } from './Limits'
+import { gaugesOf } from './limitGauges'
 import type { AccountRow, Spend } from './spend'
 import { capital, count, fee, usd } from './words'
 
 const listOf = new Intl.ListFormat('en')
 
-function terms({ account, billed, subscription, turns }: AccountRow) {
+/** An account that is billed to no space says nothing about it. */
+export function terms({ account, billed, subscription, turns }: AccountRow, withLimits = false) {
   const price = billed && account?.fee ? `${fee(account.fee)} a month` : billed && subscription && 'No fee entered'
-  const elsewhere = account && !billed && 'billed to another space'
-  const parts = [!subscription && 'Pay per use', price, elsewhere, turns > 0 && count(turns, 'turn')]
+  const elsewhere = account?.billingSpace && !billed && 'billed to another space'
+  const parts = [!subscription && 'Pay per use', price, elsewhere, turns > 0 ? count(turns, 'turn') : withLimits && 'no turns']
   const text = parts.filter(Boolean).join(' · ')
   return text && capital(text)
 }
 
-function Name({ row }: { row: AccountRow }) {
+function Name({ row, terms }: { row: AccountRow; terms: string | false }) {
   return (
     <>
       <span className="provider-logo" data-provider={row.provider && EDITORS[row.provider]} />
       <span className="overview-words">
         <span className="overview-name">{row.name}</span>
-        <span className="overview-line">{terms(row)}</span>
+        <span className="overview-line">{terms}</span>
       </span>
     </>
   )
@@ -28,8 +31,7 @@ function Name({ row }: { row: AccountRow }) {
 
 /** What there is to know beyond the fee and the turns. */
 function Detail({ row, month }: { row: AccountRow; month: string }) {
-  const { provider, subscription, turns, cost, turnsWithoutCost } = row
-  if (!turns) return <>No turns in this space in {month}.</>
+  const { provider, account, subscription, turns, cost, turnsWithoutCost } = row
   if (provider === 'ChatGPT')
     return (
       <>
@@ -39,6 +41,8 @@ function Detail({ row, month }: { row: AccountRow; month: string }) {
         </a>
       </>
     )
+  if (!turns) return <>No turns in this space in {month}.</>
+  if (subscription && account) return <>No current reading of its limits.</>
   // What says no cost is named beside the total.
   if (subscription || cost === undefined) return null
   return (
@@ -53,10 +57,12 @@ function Detail({ row, month }: { row: AccountRow; month: string }) {
 export function MonthSpend({
   spend: { fees, payPerUse, rows, silent, partly },
   month,
+  now,
   openAccount,
 }: {
   spend: Spend
   month: string
+  now: number
   openAccount: (provider?: string) => void
 }) {
   return (
@@ -91,26 +97,34 @@ export function MonthSpend({
       <div className="overview-accounts">
         {rows.length > 0 && (
           <ul>
-            {rows.map((row) => (
-              <li key={row.key} className="overview-account">
-                {row.account ? (
-                  <Button
-                    aria-label={`${row.name}, ${terms(row)}. Opens the account in Settings`}
-                    onClick={() => openAccount(row.provider && EDITORS[row.provider])}
-                  >
-                    <Name row={row} />
-                  </Button>
-                ) : (
-                  <div className="overview-plain">
-                    <Name row={row} />
-                  </div>
-                )}
-                <p>
-                  <Detail row={row} month={month} />
-                </p>
-                {row.account && <CaretRightIcon className="overview-caret" weight="bold" />}
-              </li>
-            ))}
+            {rows.map((row) => {
+              const gauges = gaugesOf(row.limits, now)
+              const line = terms(row, gauges.length > 0)
+              return (
+                <li key={row.key} className="overview-account">
+                  {row.account ? (
+                    <Button
+                      aria-label={`${row.name}, ${line}. Opens the account in Settings`}
+                      onClick={() => openAccount(row.provider && EDITORS[row.provider])}
+                    >
+                      <Name row={row} terms={line} />
+                    </Button>
+                  ) : (
+                    <div className="overview-plain">
+                      <Name row={row} terms={line} />
+                    </div>
+                  )}
+                  {gauges.length > 0 ? (
+                    <Limits gauges={gauges} />
+                  ) : (
+                    <p>
+                      <Detail row={row} month={month} />
+                    </p>
+                  )}
+                  {row.account && <CaretRightIcon className="overview-caret" weight="bold" />}
+                </li>
+              )
+            })}
           </ul>
         )}
         {!rows.some(({ billed }) => billed) && (

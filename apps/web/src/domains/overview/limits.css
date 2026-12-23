@@ -1,0 +1,131 @@
+/* A click goes to the button of the row, which lies below the gauges. */
+.limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  min-width: 0;
+  pointer-events: none;
+}
+.limit-group {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  flex: var(--n) 1 0;
+}
+.limit-group > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--polvo-text-muted);
+}
+.limit-group > h3::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.limit-group > ul {
+  display: flex;
+  gap: 8px;
+}
+.limit-group li {
+  flex: 1 1 0;
+  max-width: 112px;
+}
+.limit {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.gauge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+}
+.gauge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.gauge-track,
+.gauge-used {
+  fill: none;
+  stroke-width: 6;
+}
+/* See-through, so that it stays visible on a row under the pointer. */
+.gauge-track {
+  stroke: color-mix(in srgb, var(--text) 10%, transparent);
+  stroke-linecap: round;
+}
+.gauge-used {
+  stroke: var(--text);
+}
+.gauge-start {
+  fill: var(--text);
+}
+.gauge-now {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.gauge-now-cut {
+  stroke: var(--surface);
+  stroke-width: 6;
+}
+.gauge-value {
+  position: relative;
+  font-size: 0.875rem;
+  font-weight: 610;
+  font-variant-numeric: var(--polvo-numeric);
+  line-height: 1;
+  letter-spacing: var(--polvo-heading-tracking-sm);
+}
+.limit-name {
+  margin-top: 1px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.limit-line {
+  font-size: 0.6875rem;
+  font-variant-numeric: var(--polvo-numeric);
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--polvo-text-muted);
+}
+.limit-line + .limit-line {
+  color: var(--muted);
+}
+.limit[data-state='untouched'] :is(.gauge-value, .limit-name) {
+  font-weight: 400;
+  color: var(--polvo-text-muted);
+}
+.limit[data-state='untouched'] .gauge-value {
+  color: var(--muted);
+}
+.limit[data-state='ahead'] .limit-name + .limit-line {
+  font-weight: 560;
+  color: var(--text);
+}
+.limit[data-state='reached'] .gauge-used {
+  stroke: var(--polvo-flame);
+  stroke-linecap: round;
+}
+.limit[data-state='reached'] .gauge-start {
+  fill: var(--polvo-flame);
+}
+.limit[data-state='reached'] .gauge-value {
+  font-size: 0.75rem;
+}
+.limit[data-state='reached'] .limit-name + .limit-line {
+  font-weight: 610;
+  color: var(--polvo-danger);
+}

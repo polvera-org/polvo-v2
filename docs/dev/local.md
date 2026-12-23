@@ -41,7 +41,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
 5. Ask Polvo to plan consequential work. By default it asks for confirmation; `just do it` dispatches immediately.
 6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
-7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, and what this month costs.
+7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, what this month costs, and how much of each subscription is used.
 
 Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.
 
@@ -172,7 +172,7 @@ Release packaging and the Linux/macOS CI workflows are documented in [install.md
 
 - The first vendor turn downloads the Claude adapter, Claude Code, and Antigravity into the Polvo data directory. That install runs in a sandbox and needs the network.
 - A sandbox holds 16 mounts. Polvo uses up to 6, so an agent can have about 10 projects.
-- Overview lists the accounts billed to the space and the others that it used, removed ones too, but cannot yet show how much of a subscription is used. Costs are what the replies said they cost, and it names the providers that do not say. Fees are the ones entered in Settings. Tasks count from the day Polvo first looked at the tasks of the space.
+- Overview lists the accounts billed to the space and the others that it used, removed ones too. It shows the limits of Claude Code, OpenCode Go and Antigravity as they were after the last turn in Polvo, so use elsewhere shows only after the next one. ChatGPT does not report its limits. Costs are what the replies said they cost, and it names the providers that do not say. Fees are the ones entered in Settings. Tasks count from the day Polvo first looked at the tasks of the space.
 - Cross-space membership is stored as explicit local profile links. Sharing copies identity only. A clone never auto-links, even when agent folders match.
 - A packaged macOS Apple Silicon install, restart, reconnect, and uninstall rehearsal passed on this machine. Linux release artifacts are produced by CI and were not rehearsed locally.
 - A clean-machine hub journey and a live disposable-remote PAT push are still unverified.

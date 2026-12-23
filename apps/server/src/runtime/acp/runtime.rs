@@ -16,6 +16,7 @@ use crate::runtime::crab::{
     CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
 };
 use crate::runtime::handoff::maybe_handoff_prompt;
+use crate::runtime::limits::read_limits_after_turn;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::schema::{atomic_write, normalize_harness};
@@ -209,37 +210,48 @@ impl AcpRuntime {
         };
         let account_alias = prepared.chosen_alias.as_deref().unwrap_or(&harness);
         let mut output = TurnOutput::new(req, &harness, account_alias, sink);
-        if let Some(argv) = host_argv {
-            return run_host_turn(&argv, &turn, cancel, &mut output).await;
+        let outcome = match host_argv {
+            Some(argv) => run_host_turn(&argv, &turn, cancel, &mut output).await,
+            None => {
+                let env = &mut prepared.env;
+                self.run_in_sandbox(&harness, env, &turn, cancel, &mut output, sandbox_stopped)
+                    .await
+            }
+        };
+        if let Some(svc) = self.crab.services() {
+            read_limits_after_turn(svc, &req.space_id, &harness, account_alias);
         }
+        outcome
+    }
 
-        let argv = guest_argv(&harness).ok_or_else(|| {
+    async fn run_in_sandbox(
+        &self,
+        harness: &str,
+        env: &mut TurnEnvironment,
+        turn: &AcpTurn<'_>,
+        cancel: &mut watch::Receiver<bool>,
+        output: &mut TurnOutput<'_>,
+        sandbox_stopped: &mut bool,
+    ) -> anyhow::Result<TurnOutcome> {
+        let argv = guest_argv(harness).ok_or_else(|| {
             anyhow::anyhow!("no ACP launch command is configured for harness {harness}")
         })?;
-        let env = &mut prepared.env;
         let spawner = tokio::select! {
             biased;
             () = cancelled(cancel) => return Ok(TurnOutcome::Interrupted),
-            spawner = self.prepare_sandbox(&harness, env) => spawner?,
+            spawner = self.prepare_sandbox(harness, env) => spawner?,
         };
         let sandbox = spawner
             .spawn()
             .await
             .map_err(|err| anyhow::anyhow!("the sandbox of {harness} did not start: {err}"))?;
-        let outcome = run_sandbox_turn(
-            &sandbox,
-            &argv,
-            &env.sandbox.variables,
-            &turn,
-            cancel,
-            &mut output,
-        )
-        .await;
+        let variables = &env.sandbox.variables;
+        let outcome = run_sandbox_turn(&sandbox, &argv, variables, turn, cancel, output).await;
         *sandbox_stopped = match tokio::time::timeout(SANDBOX_STOP_LIMIT, sandbox.destroy()).await {
             Ok(Ok(_)) => true,
             stopped => {
                 let error = stopped.map(|result| result.err());
-                warn!(run_id = %req.run_id, ?error, "the sandbox may still be running");
+                warn!(harness, ?error, "the sandbox may still be running");
                 false
             }
         };

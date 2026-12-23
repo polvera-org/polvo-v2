@@ -25,6 +25,7 @@ const types: Record<string, string> = {
   'event.agent_files.synced.json': 'EventEnvelope<AgentFilesSyncedData>',
   'event.agents.changed.json': 'EventEnvelope<null>',
   'event.files.changed.json': 'EventEnvelope<null>',
+  'event.limits.changed.json': 'EventEnvelope<null>',
   'event.message.completed.json': 'EventEnvelope<MessageCompletedData>',
   'event.message.created.json': 'EventEnvelope<MessageCreatedData>',
   'event.message.delta.json': 'EventEnvelope<MessageDeltaData>',

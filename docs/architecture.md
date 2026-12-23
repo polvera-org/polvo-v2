@@ -61,6 +61,8 @@ Polvo's own tools run on the host. Crab calls them directly. Claude Code and Ant
 
 Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. The usage of their turn comes with its result; when a turn of Claude Code ends without one, Polvo records what its replies had reported until then. A picture that a tool returns is kept in `tool-images/<chat>` of the data folder (`chat_folders.rs`), and its event only names it. Polvo allows every permission they ask for.
 
+The limits of a subscription are kept with its account, in `metadata_json`. Claude Code reports them during a turn. OpenCode Go and Antigravity are asked after one, at most every five minutes, in `runtime/limits.rs`; the turn does not wait for the answer, and a failure keeps the last reading. A new reading replaces only the limits it names, because Claude Code names those of the model in use.
+
 ## The event stream
 
 Each tab of the web app has one event stream, for the space on screen. `openSpaceStream` in `api/stream.ts` opens it, and opens it again a second after a failure. The server sends only what happens while a stream is open. So the page loads its data after the stream opens, and again each time it opens:
