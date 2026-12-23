@@ -14,20 +14,9 @@ type Step = {
   detail?: string
   artifact?: string
 }
-export type State = 'Done' | 'Running' | 'Waiting' | 'Needs input' | 'Failed'
-export type Task = Step & { rank: number; state: State; thread?: string }
-export type PlanRevision = {
-  graphRevision: number
-  reason: string
-}
-export type Flow = {
-  title: string
-  tasks: Task[]
-  runId?: string
-  graphRevision?: number
-  status?: string
-  revisions?: PlanRevision[]
-}
+export type State = 'Done' | 'Running' | 'Waiting'
+export type Task = Step & { rank: number; state: State }
+export type Flow = { title: string; tasks: Task[] }
 
 const nonempty = (s: unknown): s is string => typeof s === 'string' && !!s.trim()
 
@@ -47,8 +36,7 @@ export function readPlan(doc: Doc): Flow | { error: string } {
   return readFlow(block.value, title)
 }
 
-// Viewer diagnostics only. Rust must independently validate the graph, agent IDs
-// and launch authority before execution, using shared valid/invalid fixtures.
+// Nothing runs a plan: this is the only reader of the format.
 export function readFlow(source: string, title: string): Flow | { error: string } {
   try {
     const flow = parse(source, { maxAliasCount: 0 })

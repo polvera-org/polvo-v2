@@ -27,7 +27,6 @@ export type WorkspaceProps = {
   renderItem: (
     item: Item,
     key: string,
-    previewPlan: (path: string) => void,
     threadCreated: (thread: string) => void,
   ) => ReactNode
   onFocus: (item: Item | null) => void

@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Item } from '../../shared/model'
 
-export type Mode = 'open' | 'split' | 'new' | 'beside'
+export type Mode = 'open' | 'split' | 'new'
 export const maxPanes = 8
-export const minPreviewPaneWidth = 320
 export type Leaf = { id: string; item: Item }
 export type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
 export type Tree = Leaf | Branch
@@ -126,7 +125,7 @@ export function open(s: Layout, item: Item, mode: Mode): Layout {
   const active = current(s)
   const target = active && focused(active)
   if (target?.item.kind === 'pick' && mode !== 'new') return fill(s, target.id, item)
-  if (mode === 'open' || mode === 'beside') {
+  if (mode === 'open') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
       const hit = [focused(tab), ...leaves(tab.root)].find(
@@ -135,7 +134,7 @@ export function open(s: Layout, item: Item, mode: Mode): Layout {
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
-  return (mode === 'split' || mode === 'beside') && active && leaves(active.root).length < maxPanes
+  return mode === 'split' && active && leaves(active.root).length < maxPanes
     ? split(s, active, focused(active), leaf(item), 'right')
     : insert(s, tabFor(leaf(item, mode === 'new')))
 }

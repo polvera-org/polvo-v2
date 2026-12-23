@@ -40,7 +40,7 @@ Data lives outside the Git space, in the platform Polvo data directory unless yo
 3. Attach a project folder from Settings if you want the agent to edit real files.
 4. Chat in Workspace. Direct file edits save immediately. Identity changes to `SOUL.md` or `agent.yaml` appear as proposal cards.
 5. Ask Polvo to plan bigger work. A live agent starts at once. The scripted server first asks for the outcome, unless you say `just do it`. A line `delegate to <agent id>: <task>` in a message makes the scripted agent give that task to a teammate, as a live agent does with `delegate_task`.
-6. Open **View plan** to watch child conversations, stop or retry a step, and inspect revision history.
+6. A delegation shows as a card in the chat: one row for each teammate, with **Open chat**. A task's `plan.md` draws its steps as a graph; nothing runs it.
 7. Open Overview to see what waits for you, what each agent does, the tasks done and the agent work of the last 14 days, what this month costs, and how much of each subscription is used.
 
 Once the browser is signed in to a live or scripted server, Overview and Workspace use that space’s real records.

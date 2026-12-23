@@ -2,7 +2,6 @@ import { ChatCircleIcon, FileTextIcon, XIcon } from '@phosphor-icons/react'
 import type { Task } from './flow'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { Avatar } from '../../shared/Avatar'
-import { PlanRetryButton } from './PlanRunActions'
 import { WorkPlanIndicator } from './WorkPlanIndicator'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
@@ -15,9 +14,6 @@ export function WorkPlanTaskDialog({
   docs,
   open,
   onSelect,
-  runId,
-  graphRevision,
-  status,
 }: {
   selected?: Task
   close: () => void
@@ -26,9 +22,6 @@ export function WorkPlanTaskDialog({
   docs: Doc[]
   open: Open
   onSelect: (task: Task) => void
-  runId?: string
-  graphRevision?: number
-  status?: string
 }) {
   const current = selected ? (tasks.find((task) => task.id === selected.id) ?? selected) : undefined
   return (
@@ -48,9 +41,6 @@ export function WorkPlanTaskDialog({
             docs={docs}
             open={open}
             onSelect={onSelect}
-            runId={runId}
-            graphRevision={graphRevision}
-            status={status}
             close={close}
           />
         )}
@@ -66,9 +56,6 @@ function TaskDetails({
   docs,
   open,
   onSelect,
-  runId,
-  graphRevision,
-  status,
   close,
 }: {
   selected: Task
@@ -77,9 +64,6 @@ function TaskDetails({
   docs: Doc[]
   open: Open
   onSelect: (task: Task) => void
-  runId?: string
-  graphRevision?: number
-  status?: string
   close: () => void
 }) {
   const agent = agents.find((a) => a.id === selected.agent)
@@ -109,13 +93,6 @@ function TaskDetails({
         </div>
       )}
       <footer>
-        <PlanRetryButton
-          runId={runId}
-          nodeId={selected.id}
-          graphRevision={graphRevision}
-          failed={selected.state === 'Failed'}
-          runStatus={status}
-        />
         {artifact && (
           <Button
             onClick={() => {
@@ -131,16 +108,11 @@ function TaskDetails({
           <Button
             onClick={() => {
               close()
-              open(
-                selected.thread
-                  ? { kind: 'chat', id: selected.agent, thread: selected.thread }
-                  : { kind: 'chat', id: selected.agent },
-                Boolean(selected.thread),
-              )
+              open({ kind: 'chat', id: selected.agent })
             }}
           >
             <ChatCircleIcon size={15} />
-            {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
+            Chat with {agent?.name ?? selected.agent}
           </Button>
         )}
       </footer>

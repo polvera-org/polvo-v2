@@ -4,8 +4,6 @@ import type { Agent, Doc, Open } from '../../shared/model'
 import { workPlanLayout } from './workPlanLayout'
 import { WorkPlanFlowMap } from './WorkPlanFlowMap'
 import { WorkPlanTaskDialog } from './WorkPlanTaskDialog'
-import { PlanStopButton } from './PlanRunActions'
-import { PlanRevisionHistory } from './PlanRevisionHistory'
 import { completedPhases } from './completedPhases'
 import './work-plan.css'
 
@@ -13,7 +11,6 @@ function sameTask(a: Task, b: Task) {
   return (
     a.id === b.id &&
     a.state === b.state &&
-    a.thread === b.thread &&
     a.title === b.title &&
     a.detail === b.detail &&
     a.agent === b.agent
@@ -22,17 +19,7 @@ function sameTask(a: Task, b: Task) {
 
 type Props = { docs: Doc[]; agents: Agent[]; open: Open }
 
-export function WorkPlan({
-  title,
-  tasks,
-  agents,
-  docs,
-  open,
-  runId,
-  graphRevision,
-  status,
-  revisions,
-}: Props & Flow) {
+export function WorkPlan({ title, tasks, agents, docs, open }: Props & Flow) {
   const [folded, fold] = useState<string[]>([])
   const seenDone = useRef<string[]>([])
   const [selected, select] = useState<Task>()
@@ -51,8 +38,6 @@ export function WorkPlan({
   }, [tasks])
   return (
     <section className="pv-content-plan" aria-label={title}>
-      <PlanStopButton runId={runId} status={status} />
-      <PlanRevisionHistory graphRevision={graphRevision} revisions={revisions} />
       <WorkPlanFlowMap
         lines={lines}
         paths={paths}
@@ -71,9 +56,6 @@ export function WorkPlan({
         docs={docs}
         open={open}
         onSelect={select}
-        runId={runId}
-        graphRevision={graphRevision}
-        status={status}
       />
     </section>
   )

@@ -2,7 +2,6 @@
   container-type: inline-size;
   overflow-wrap: anywhere;
 }
-.plan-attachment,
 .plan-heading {
   display: grid;
   align-items: center;
@@ -13,43 +12,6 @@
   font-size: 1.125rem;
   letter-spacing: -0.03em;
   color: var(--accent);
-}
-.plan-attachment {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  max-width: 465px;
-  margin-top: 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 12px;
-  overflow-wrap: anywhere;
-}
-.plan-symbol,
-.plan-attachment button {
-  background: var(--tint);
-  color: var(--accent);
-  border-radius: 11px;
-  padding: 7px;
-}
-.plan-caption {
-  display: grid;
-  gap: 4px;
-  font-size: 0.8125rem;
-}
-.plan-caption small {
-  font-size: 0.71875rem;
-  color: var(--muted);
-}
-.plan-attachment button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 9px 11px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.plan-attachment button:hover {
-  background: color-mix(in srgb, var(--sky) 24%, transparent);
 }
 .plan-diagram {
   display: block;
@@ -64,14 +26,6 @@
   filter: invert(1) hue-rotate(180deg);
 }
 @container (max-width:450px) {
-  .plan-attachment {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .plan-attachment button {
-    grid-row: 3;
-    grid-column: 1/-1;
-    min-height: 38px;
-  }
   .pv-content .plan-heading h1 {
     font-size: 1.375rem;
   }
@@ -203,10 +157,6 @@ button.flow-phase:hover {
   border: 1px solid var(--muted);
   border-radius: 50%;
 }
-[data-state='Needs input'] .flow-dot {
-  background: #f4c21a;
-  border: none;
-}
 [data-state='Failed'] .flow-dot {
   background: #e45757;
   border: none;
@@ -251,26 +201,6 @@ button.flow-phase:hover {
 }
 .flow-detail button:hover {
   text-decoration: underline;
-}
-.plan-updated {
-  display: grid;
-  gap: 4px;
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--tint);
-  color: var(--accent);
-  font-size: 0.8125rem;
-}
-.plan-updated span,
-.plan-revisions {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-.plan-revisions {
-  margin: 4px 0 0;
-  padding-left: 18px;
 }
 .flow-error {
   padding: 15px;

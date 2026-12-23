@@ -23,7 +23,7 @@ export const PlanViewContext = createContext<PlanViewValue>({
   open: () => {},
 })
 
-export function Progress({ value }: { value: number }) {
+function Progress({ value }: { value: number }) {
   return (
     <div
       className="pv-content-progress"

@@ -36,7 +36,6 @@ export type PaneLayoutHost = {
   renderItem: (
     item: Item,
     key: string,
-    previewPlan: (path: string) => void,
     threadCreated: (thread: string) => void,
   ) => ReactNode
 }
@@ -60,7 +59,7 @@ export function useWorkspacePaneLayout(given: Omit<PaneLayoutHost, 'freshPanes' 
   const stageRef = useRef<HTMLDivElement>(null)
   const stage: ReactNode[] = []
   const tabView = workspacePaneTabView({ ...host, active: host.active })
-  const { layoutPanes: runLayout } = createPanePlacer(host, stageRef, stage)
+  const { layoutPanes: runLayout } = createPanePlacer(host, stage)
   function layoutPanes() {
     runLayout(host.active, host.compact)
   }

@@ -27,13 +27,11 @@ export function ChatPane({
   agent,
   space,
   thread,
-  previewPlan,
   team,
 }: {
   agent: Agent
   space: SpaceInfo
   thread: ThreadInfo
-  previewPlan: (path: string) => void
   team: Team
 }) {
   const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError } =
@@ -234,7 +232,6 @@ export function ChatPane({
         state={state}
         activeRun={activeRun}
         activeRunId={activeRunId ?? null}
-        previewPlan={previewPlan}
         team={team}
         scroll={scroll}
         suggest={(prompt) => {
