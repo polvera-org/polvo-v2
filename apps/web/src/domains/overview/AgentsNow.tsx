@@ -9,7 +9,7 @@ import { count, duration } from './words'
 
 function State({ row, now }: { row: AgentRow; now: number }) {
   if (row.state === 'free') return <>Free</>
-  if (row.state === 'waiting') return <span className="overview-waiting">Waiting for a plan</span>
+  if (row.state === 'waiting') return <span className="overview-waiting">Waiting for a teammate</span>
   const time = row.since === undefined ? 0 : now - row.since
   return <span className="overview-working">Working{time >= 60_000 && ` ${duration(time)}`}</span>
 }
@@ -51,7 +51,7 @@ export function AgentsNow({
               <span className="overview-line">
                 <State row={row} now={now} />
                 <Dot />
-                {row.state === 'waiting' ? row.plan : row.assigned ? `${row.assigned} assigned` : 'nothing assigned'}
+                {row.state === 'waiting' ? row.task : row.assigned ? `${row.assigned} assigned` : 'nothing assigned'}
               </span>
               {what && (
                 <span className="overview-line">

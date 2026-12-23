@@ -10,7 +10,7 @@ export type AgentRow = {
   thread?: string
 } & (
   | { state: 'working'; since?: number; now: string }
-  | { state: 'waiting'; plan: string }
+  | { state: 'waiting'; task: string }
   | { state: 'free'; next?: string }
 )
 
@@ -34,7 +34,7 @@ export function agentRows(
         return { ...row, state: 'working', since, now: title ?? active.task, thread: active.thread_id }
       }
       const waiting = usage.waiting_agents.find(({ agent_id }) => agent_id === agent.id)
-      if (waiting) return { ...row, state: 'waiting', plan: waiting.task, thread: waiting.thread_id || undefined }
+      if (waiting) return { ...row, state: 'waiting', task: waiting.task, thread: waiting.thread_id || undefined }
       // The list is in the order of priority.
       return { ...row, state: 'free', next: mine.find(({ status }) => status === 'todo')?.title }
     })
