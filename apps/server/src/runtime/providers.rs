@@ -4,13 +4,15 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use sandcrab_agent::llm::openai_chat::{OpenAiChatClient, OpenAiChatConfig};
 use sandcrab_agent::llm::provider::{
-    OPENAI_BASE_URL, OPENCODE_GO_BASE_URL, OPENROUTER_BASE_URL, SUBQ_BASE_URL, Secret, StaticKey,
-    TokenSource,
+    OPENAI_BASE_URL, OPENCODE_GO_BASE_URL, OPENCODE_SESSION_HEADER, OPENROUTER_BASE_URL,
+    SUBQ_BASE_URL, Secret, StaticKey, TokenSource,
 };
 use sandcrab_agent::llm::siwc::{Issuer, SiwcAuth};
 use sandcrab_agent::llm::{LlmClient, NoopSink, Request, anthropic, opencode_go};
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::types::ThreadId;
 
 pub const ALLOWLISTED_API_PROVIDERS: &[&str] = &[
     "subq",
@@ -127,10 +129,12 @@ fn parse_models(body: &Value) -> Vec<ListedModel> {
 
 /// Build an explicit `LlmClient` for a specific bound provider account.
 /// Never silently falls back to another provider or to a key of the environment.
+/// `thread` is the conversation: OpenCode Go refuses a request that does not name one.
 pub fn build_provider_client(
     provider: &str,
     secret_or_path: &str,
     model: &str,
+    thread: &ThreadId,
 ) -> Result<Arc<dyn LlmClient>> {
     let trimmed = secret_or_path.trim();
     if trimmed.is_empty() {
@@ -162,17 +166,10 @@ pub fn build_provider_client(
                 OpenAiChatClient::new(cfg).context("failed to initialize OpenRouter client")?,
             ))
         }
-        "opencode_go" => {
-            let mut cfg = OpenAiChatConfig::new(OPENCODE_GO_BASE_URL, model.to_string());
-            cfg.provider = "opencode-go".to_string();
-            cfg.token = Some(Arc::new(StaticKey::new(
-                Secret::new(trimmed.to_string()),
-                "polvo:opencode_go",
-            )));
-            Ok(Arc::new(
-                OpenAiChatClient::new(cfg).context("failed to initialize OpenCode Go client")?,
-            ))
-        }
+        "opencode_go" => Ok(Arc::new(
+            OpenAiChatClient::new(opencode_go_config(trimmed, model, thread))
+                .context("failed to initialize OpenCode Go client")?,
+        )),
         "openai" => {
             let mut cfg = OpenAiChatConfig::new(OPENAI_BASE_URL, model.to_string());
             cfg.provider = "openai".to_string();
@@ -205,6 +202,18 @@ pub fn build_provider_client(
     }
 }
 
+fn opencode_go_config(key: &str, model: &str, thread: &ThreadId) -> OpenAiChatConfig {
+    let mut cfg = OpenAiChatConfig::new(OPENCODE_GO_BASE_URL, model.to_string());
+    cfg.provider = "opencode-go".to_string();
+    cfg.token = Some(Arc::new(StaticKey::new(
+        Secret::new(key.to_string()),
+        "polvo:opencode_go",
+    )));
+    cfg.extra_headers
+        .push((OPENCODE_SESSION_HEADER.to_string(), thread.to_string()));
+    cfg
+}
+
 /// Sends the smallest request an API account allows, to show that its key and model work.
 /// A coding-agent login has no such call: its vendor login is the check.
 pub async fn check_provider(provider: &str, secret_or_path: &str, model: &str) -> Result<()> {
@@ -214,7 +223,8 @@ pub async fn check_provider(provider: &str, secret_or_path: &str, model: &str) -
     if model.trim().is_empty() {
         bail!("name a model to check");
     }
-    let client = build_provider_client(provider, secret_or_path, model)?;
+    let client =
+        build_provider_client(provider, secret_or_path, model, &"credential_check".into())?;
     let messages = [serde_json::json!({
         "role": "user",
         "content": [{ "type": "text", "text": "Reply with OK." }],
@@ -317,6 +327,14 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("sign in again"), "{err}");
+    }
+
+    #[test]
+    fn opencode_go_is_told_which_conversation_a_request_belongs_to() {
+        let thread = "thr_1".into();
+        let cfg = opencode_go_config("key", "kimi-k3.1-pro", &thread);
+        let session = ("x-opencode-session".to_string(), "thr_1".to_string());
+        assert_eq!(cfg.extra_headers, [session]);
     }
 
     #[tokio::test]

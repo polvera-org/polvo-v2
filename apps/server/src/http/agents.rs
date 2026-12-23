@@ -216,13 +216,13 @@ pub async fn delete_agent_handler(
 ) -> ApiResult<Value> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
-        delete_agent_dir(&space.root, &agent_id)?;
+        let changed = delete_agent_dir(&space.root, &agent_id)?;
         unlink_deleted_agent(&state.storage, &space.id, &agent_id);
         let _ = checkpoint_space(
             &space.root,
             "user",
             &format!("Remove agent {agent_id}"),
-            Some(&[format!("agents/{agent_id}").as_str()]),
+            Some(&changed.iter().map(String::as_str).collect::<Vec<_>>()),
         );
         Ok(json!({ "v": API_VERSION, "deleted": agent_id }))
     })

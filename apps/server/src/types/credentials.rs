@@ -21,7 +21,7 @@ pub fn default_models(provider: &str) -> &'static [&'static str] {
             "deepseek/deepseek-v4.1-flash-1214",
         ],
         "subq" => &["subq-savant-latest", "subq-snap-latest"],
-        "openai" | "chatgpt_siwc" => &["gpt-6.3-astra", "gpt-6-luna"],
+        "openai" | "chatgpt_siwc" => &["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
         "anthropic" => &["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"],
         _ => &[],
     }
