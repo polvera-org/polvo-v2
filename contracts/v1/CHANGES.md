@@ -33,6 +33,7 @@
 - `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
 - A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
 - `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
+- A thread has `delegated`, in the space list, the space detail, the answer of `POST …/threads` and the snapshot: `true` when a teammate started the chat with a task, so its first message has the `role` `teammate`. The web app leaves such a chat out of the agent's list of chats. A chat without messages, or one the owner started, has `false`.
 - `DELETE /api/v1/spaces/{space_id}/threads/{thread_id}` — delete a chat: its messages, runs, events, attached files and `/tmp`. Answers `204`. Refuses the main chat of an agent (the thread titled `Main`) with `409 main_chat_protected`, and a chat whose turn has not ended with `409 run_active`; stop the turn first.
 - `POST /api/v1/spaces/{space_id}/agents` — stage and publish a new agent directory (`agent.yaml`, `SOUL.md`, `MEMORY.md`).
 - `PATCH /api/v1/spaces/{space_id}/agents/{agent_id}` — update agent config / SOUL with revision check and Git checkpoint.

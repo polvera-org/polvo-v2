@@ -65,3 +65,57 @@ test('work given to teammates shows in the turn that gave it, and their results 
     await polvo.stop()
   }
 })
+
+test('the main chat of an agent that only has a teammate\'s chat is a new one', async ({ page }) => {
+  const polvo = await startPolvo(4295, 0)
+  try {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    const space = `${polvo.url}/api/v1/spaces/${spaces[0].id}`
+    const added = await page.request.post(`${space}/agents`, {
+      headers: { Origin: polvo.url },
+      data: { name: 'Vero', role: 'Helps' },
+    })
+    expect(added.ok()).toBe(true)
+    await page.reload()
+    const polvoChat = page.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(polvoChat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await polvoChat.getByRole('textbox', { name: 'Message Polvo' }).fill('delegate to vero: Vero task')
+    await polvoChat.getByRole('button', { name: 'Send message' }).click()
+    await expect(polvoChat.getByLabel('Delegated work').locator('[data-state="Done"]')).toHaveCount(1, {
+      timeout: 20_000,
+    })
+
+    // The owner never opened Vero: the only chat Vero has is the one Polvo started.
+    const listed = page.getByRole('list', { name: 'Vero chats' })
+    if (!(await listed.isVisible())) await page.getByRole('button', { name: 'Vero: show chats' }).click()
+    await listed.getByRole('button', { name: 'Main chat' }).click()
+    const chat = page.getByRole('region', { name: 'Chat with Vero' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await expect(chat.locator('.pv-teammate')).toHaveCount(0)
+    await expect(chat.getByText('Vero task')).toHaveCount(0)
+
+    await chat.getByRole('textbox', { name: 'Message Vero' }).fill('Hello Vero')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(chat.getByText('Hello Vero').first()).toBeVisible({ timeout: 10_000 })
+
+    // What the owner wrote is in a new chat "Main", and the teammate's chat has only its task.
+    type Thread = { id: string; agent_id: string; title: string; delegated: boolean }
+    const detail = await (await page.request.get(space)).json()
+    const veros: Thread[] = detail.threads.filter((thread: Thread) => thread.agent_id.endsWith('vero'))
+    expect(veros.map((thread) => [thread.title, thread.delegated]).sort()).toEqual([
+      ['Main', false],
+      ['Vero task', true],
+    ])
+    const roles = async (thread: Thread) => {
+      const snapshot = await (await page.request.get(`${space}/threads/${thread.id}`)).json()
+      return snapshot.messages.map((message: { role: string }) => message.role)
+    }
+    expect(await roles(veros.find((thread) => thread.delegated)!)).toEqual(['teammate', 'assistant'])
+    expect(await roles(veros.find((thread) => !thread.delegated)!)).toContain('user')
+  } finally {
+    await polvo.stop()
+  }
+})
