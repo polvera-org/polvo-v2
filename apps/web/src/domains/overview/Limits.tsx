@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { Bone } from '../../ui/Bone'
 import type { LimitGauge } from './limitGauges'
 import './limits.css'
 
@@ -41,6 +42,35 @@ function Gauge({ used, passed, value }: LimitGauge) {
       </svg>
       <span className="gauge-value">{value}</span>
     </span>
+  )
+}
+
+/** Three limits that are still to come: their open bars, a name and a line. */
+export function LimitBones({ at }: { at: number }) {
+  return (
+    <div className="limits">
+      <div className="limit-group" style={{ '--n': 3 } as CSSProperties}>
+        <ul>
+          {[0, 1, 2].map((n) => (
+            <li key={n}>
+              <div className="limit" style={{ '--at': at + n * 0.1 } as CSSProperties}>
+                <span className="gauge">
+                  <svg viewBox="0 0 60 60">
+                    <path className="gauge-track tide" d={ARC} />
+                  </svg>
+                </span>
+                <span className="limit-name">
+                  <Bone width="3.5rem" at={at + n * 0.1} />
+                </span>
+                <span className="limit-line">
+                  <Bone width="4.75rem" at={at + n * 0.1} />
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   )
 }
 
