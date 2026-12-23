@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use polvo::delegation::{TURN_HOOKS, TeammateTurn, start_teammate_turn};
+use polvo::delegation::{TeammateTurn, start_teammate_turn};
 use polvo::runtime::crab::DEFAULT_MODEL;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, RoutedRuntime};
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
 use polvo::turns::Turns;
 use polvo::types::RunState;
+use polvo::workflows::TURN_HOOKS;
 use serde_json::json;
 use support::Fixture;
 
@@ -89,11 +90,12 @@ async fn live_parallel_teammates_work_in_worktrees_and_merge_them() {
             agent: &agent.into(),
             task: &task,
             artifact: None,
-            parent: (&fx.thread_id, &"run_parent".into()),
+            from_thread_id: &fx.thread_id,
+            parent: Some((&fx.thread_id, &"run_parent".into())),
+            request_id: &format!("test:{id}").into(),
         };
-        start_teammate_turn(&turns, &fx.space_id, turn)
-            .unwrap()
-            .thread_id
+        let started = start_teammate_turn(&turns, &fx.space_id, turn);
+        started.unwrap().unwrap().thread_id
     });
 
     let seen = worktrees_until_done(&fx, &app).await;

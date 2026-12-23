@@ -9,6 +9,7 @@ mod protocol;
 mod spaces;
 mod states;
 mod tasks;
+mod workflows;
 
 pub use activity::*;
 pub use credentials::*;
@@ -21,3 +22,4 @@ pub use protocol::*;
 pub use spaces::*;
 pub use states::*;
 pub use tasks::*;
+pub use workflows::*;

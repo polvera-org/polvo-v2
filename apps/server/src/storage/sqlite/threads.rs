@@ -277,8 +277,8 @@ impl Storage {
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
         let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
-        // The oldest, which is also the one the web app opens when a space has two.
         // The oldest, when a space already has two.
+        let existing = tx
             .query_row(
                 &format!(
                     "SELECT id, title, native_session_id, created_at, updated_at,

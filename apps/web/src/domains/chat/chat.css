@@ -244,10 +244,34 @@
 .pv-delegation-step[data-state='Failed'] .pv-delegation-state {
   color: var(--polvo-danger);
 }
+.pv-delegation-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.pv-delegation-actions:empty {
+  display: none;
+}
 .pv-delegation-open {
   flex: none;
   padding: 4px 9px;
   font-size: 0.75rem;
+}
+/* A workflow run: the same card with a head, which names the run and stops it. */
+.pv-workflow-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+.pv-workflow-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.pv-delegation > .pv-error {
+  margin: 0 12px 10px;
 }
 @container (max-width: 430px) {
   .pv-delegation-step {
@@ -259,7 +283,7 @@
   .pv-delegation-state {
     margin-left: 34px;
   }
-  .pv-delegation-step .pv-delegation-open {
+  .pv-delegation-step .pv-delegation-actions {
     margin-left: auto;
   }
 }

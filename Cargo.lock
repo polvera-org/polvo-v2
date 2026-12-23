@@ -1591,6 +1591,7 @@ dependencies = [
  "rust-embed",
  "sandcrab-agent",
  "sandcrab-sdk",
+ "sandcrab-workflow",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -2035,8 +2036,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-agent"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2068,8 +2069,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-archive"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "flate2",
  "globset",
@@ -2080,8 +2081,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-backend-docker"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "async-trait",
  "bollard",
@@ -2096,8 +2097,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-backend-libkrun"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "async-trait",
  "libloading",
@@ -2116,8 +2117,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-core"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2136,8 +2137,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-protocol"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "schemars",
  "serde",
@@ -2148,8 +2149,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-rootfs"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "chrono",
  "clap",
@@ -2164,8 +2165,8 @@ dependencies = [
 
 [[package]]
 name = "sandcrab-sdk"
-version = "0.5.2"
-source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.2#9b325737ccb71dc64008263ebc39ffa8b3ebc7c6"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2176,6 +2177,23 @@ dependencies = [
  "sandcrab-protocol",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sandcrab-workflow"
+version = "0.5.3"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.3#c7997f8d59ab586e2b82a23c49e2da25803a621b"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_yaml",
  "thiserror",
  "tokio",
  "tracing",

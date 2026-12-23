@@ -15,6 +15,9 @@ import {
   type CancelCommand,
   type Delegation,
   type DelegationsResponse,
+  type WorkflowRun,
+  type WorkflowRunResponse,
+  type WorkflowRunsResponse,
   type FileListResponse,
   type FileReadResponse,
   type FileSaveResponse,
@@ -546,6 +549,28 @@ export async function listDelegations(spaceId: string, parentThreadId: string): 
   const query = new URLSearchParams({ parent_thread_id: parentThreadId })
   const path = `/api/v1/spaces/${encodeURIComponent(spaceId)}/delegations?${query}`
   return (await requestJson<DelegationsResponse>(path, { method: 'GET' })).delegations
+}
+
+/** Every workflow run that a chat started, oldest first. */
+export async function listWorkflowRuns(spaceId: string, originThreadId: string): Promise<WorkflowRun[]> {
+  const query = new URLSearchParams({ origin_thread_id: originThreadId })
+  const path = `/api/v1/spaces/${encodeURIComponent(spaceId)}/workflows/runs?${query}`
+  return (await requestJson<WorkflowRunsResponse>(path, { method: 'GET' })).runs
+}
+
+const workflowRunPath = (spaceId: string, runId: string) =>
+  `/api/v1/spaces/${encodeURIComponent(spaceId)}/workflows/runs/${encodeURIComponent(runId)}`
+
+/** Stops a run. The answer says `stopping` if its steps had not all stopped in time. */
+export async function stopWorkflowRun(spaceId: string, runId: string): Promise<WorkflowRun> {
+  const path = `${workflowRunPath(spaceId, runId)}/cancel`
+  return (await requestJson<WorkflowRunResponse>(path, { method: 'POST' })).run
+}
+
+/** Tries a failed or stopped step again. */
+export async function retryWorkflowStep(spaceId: string, runId: string, stepId: string): Promise<WorkflowRun> {
+  const path = `${workflowRunPath(spaceId, runId)}/steps/${encodeURIComponent(stepId)}/retry`
+  return (await requestJson<WorkflowRunResponse>(path, { method: 'POST' })).run
 }
 
 export async function getActivity(spaceId: string, since: Date): Promise<ActivityResponse> {

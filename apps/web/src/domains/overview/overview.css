@@ -18,7 +18,12 @@
   max-width: 1040px;
   margin: 0 auto;
 }
-.overview-page > * {
+/* A section that came after its bones stands in a box of its own, which the grid does not see. */
+.overview-part {
+  display: contents;
+}
+.overview-page > *,
+.overview-part > * {
   min-width: 0;
 }
 .overview-wide {
@@ -47,16 +52,11 @@
   font-weight: 400;
   color: var(--muted);
 }
-.overview-loading,
 .overview-failed,
 .overview-calm {
   font-size: 0.875rem;
   line-height: 1.45;
   color: var(--polvo-text-muted);
-}
-.overview-loading {
-  max-width: 1040px;
-  margin: 0 auto;
 }
 .overview-failed b {
   color: var(--polvo-danger);
@@ -319,6 +319,18 @@
   border-radius: 3px 3px 0 0;
   transition: opacity var(--polvo-duration-fast);
 }
+/* The bars of the bones rise and sink with the tide. */
+[data-bar='bone'] {
+  background: var(--bone);
+  transform-origin: bottom;
+  animation: overview-swell var(--tide-time) ease-in-out calc(var(--at) * var(--tide-width)) infinite;
+}
+@keyframes overview-swell {
+  40% {
+    transform: scaleY(0.6);
+    opacity: 0.6;
+  }
+}
 [data-bar='done'] {
   background: var(--text);
 }
@@ -546,6 +558,23 @@
     display: none;
   }
 }
+/* What comes where bones stood: the words rise into place, and the bars grow from their line.
+   The titles and the dates stood there already, and stay. */
+[data-arrives='true'] > section:not(.overview-month) > :not(h2, .overview-chart),
+[data-arrives='true'] > .overview-month > :first-child > :not(h2),
+[data-arrives='true'] :is(h2 > *, .overview-chart > .overview-caption, .overview-value, .overview-accounts) {
+  animation: enter var(--slide-time) var(--ease) backwards;
+}
+[data-arrives='true'] [data-bar] {
+  transform-origin: bottom;
+  animation: overview-grow var(--slide-time) var(--ease) backwards;
+}
+@keyframes overview-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
 @media (hover: hover) {
   button.overview-row:hover,
   .overview-foot:hover,

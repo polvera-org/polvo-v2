@@ -75,7 +75,7 @@ fn live(fx: &Fixture) -> (Turns, PathBuf) {
     let turns = Turns::new(
         fx.storage.clone(),
         Arc::new(RoutedRuntime::new(fx.live_runtime())),
-        polvo::delegation::TURN_HOOKS,
+        polvo::workflows::TURN_HOOKS,
         fx.services.data_dir.clone(),
     );
     let login = fx.services.data_dir.join("oauth/antigravity");

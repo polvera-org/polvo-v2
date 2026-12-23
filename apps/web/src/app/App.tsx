@@ -14,6 +14,8 @@ export function App() {
   const backend = useContext(BackendContext)
   // Until the owner picks one, the screens follow the system.
   const [theme, changeTheme] = useStored<Theme>('theme', 'system')
+  // Asked for while Polvo still connects, so that a space does not wait for them once more.
+  const accounts = useModelAccounts(backend.status === 'checking' || backend.status === 'authed')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -31,12 +33,16 @@ export function App() {
   if (backend.status === 'absent') return <BackendUnavailable />
   if (backend.status === 'unauthed') return <SignInScreen />
 
-  return <AuthedApp theme={theme} changeTheme={changeTheme} />
+  return <AuthedApp {...accounts} theme={theme} changeTheme={changeTheme} />
 }
 
-function AuthedApp({ theme, changeTheme }: { theme: Theme; changeTheme: (theme: Theme) => void }) {
+function AuthedApp({
+  accounts,
+  ready: accountsReady,
+  theme,
+  changeTheme,
+}: ReturnType<typeof useModelAccounts> & { theme: Theme; changeTheme: (theme: Theme) => void }) {
   const backend = useContext(BackendContext)
-  const { accounts, ready: accountsReady } = useModelAccounts()
   // An owner with no space gets the first run. The space it creates keeps it open until Finish.
   const [firstRun, setFirstRun] = useState(false)
   const liveSpaces = backend.spaces.map((s) => ({ id: s.id, name: s.name }))

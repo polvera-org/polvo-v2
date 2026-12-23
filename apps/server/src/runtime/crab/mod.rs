@@ -146,13 +146,18 @@ pub(crate) async fn save_turn_files(
     let index = svc.wiki_index.clone();
     let (space_id, agent_id) = (req.space_id.clone(), req.agent_id.clone());
     let committed = tokio::task::spawn_blocking(move || {
-        let tasks = Some(&["tasks"][..]);
-        let tasks = checkpoint_space(&space_root, agent_id.as_str(), "Update tasks", tasks);
+        let tasks = Some(&["tasks", "workflows"][..]);
+        let tasks = checkpoint_space(
+            &space_root,
+            agent_id.as_str(),
+            "Update tasks and workflows",
+            tasks,
+        );
         commit_wiki_changes(&index, &space_id, &space_root, &agent_id).and(tasks)
     })
     .await;
     if let Err(err) = committed.map_err(Into::into).flatten() {
-        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki or the tasks were not committed and indexed");
+        tracing::warn!(run_id = %req.run_id, error = %err, "changes of the wiki, the tasks or the workflows were not committed and indexed");
     }
 }
 

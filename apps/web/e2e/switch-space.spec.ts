@@ -78,3 +78,60 @@ test('signing out while the space is loading again leads to the sign-in page', a
   await page.waitForTimeout(500)
   await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
 })
+
+test('the space chosen while Polvo asks again stays open', async ({ page }) => {
+  await page.goto(polvo.url)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+  const [left, chosen] = spaces as { id: string; name: string }[]
+  await page.evaluate((id) => localStorage.setItem('pv2.live-space', JSON.stringify(id)), left.id)
+  await page.reload()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByLabel('Space name')).toHaveValue(left.name)
+
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  const asked = page.waitForRequest('**/api/v1/health')
+  await page.route('**/api/v1/health', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByLabel('Space name').fill('Left')
+  await page.getByLabel('Space name').press('Enter')
+  await asked
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button(left.name).click()
+  await page.getByRole('menuitem', { name: chosen.name }).or(button(chosen.name)).first().click()
+  await expect(button(chosen.name)).toBeVisible()
+
+  const answered = page.waitForResponse('**/api/v1/health')
+  answer()
+  await (await answered).finished()
+  // Time for the page to use the late answer, if it does.
+  await page.waitForTimeout(500)
+  await expect(button(chosen.name)).toBeVisible()
+  await expect(button('Left')).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pv2.live-space')!))).toBe(chosen.id)
+})
+
+test('accounts that were refused before the sign-in do not open the app without them', async ({ page }) => {
+  const answers: (() => void)[] = []
+  await page.route('**/credentials/providers', async (route) => {
+    const early = answers.length === 0
+    await new Promise<void>((answer) => answers.push(answer))
+    await (early ? route.fulfill({ status: 401, json: {} }) : route.continue())
+  })
+  await page.goto(polvo.url)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('status')).toHaveText('Loading accounts…')
+  await expect.poll(() => answers.length).toBe(2)
+  answers[0]()
+  // Time for the page to use the late answer, if it does.
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('status')).toHaveText('Loading accounts…')
+  answers[1]()
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+})

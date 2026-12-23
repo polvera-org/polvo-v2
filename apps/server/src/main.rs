@@ -249,11 +249,13 @@ async fn serve(args: ServeArgs, launched_bare: bool) -> Result<()> {
         }
     };
     let hub = storage.hub.clone();
-    let state = AppState::new(auth, services, runtime, runtime_mode);
+    let state = AppState::new(auth, services, runtime, runtime_mode)?;
     // A teammate's turn that ended, or that the restart cut off, still owes its result.
     for space in storage.list_spaces()? {
         polvo::delegation::deliver_results(&state.turns, &space.id);
     }
+    // A workflow run that ended unheard is told; one that was going is taken up again.
+    polvo::workflows::resume(&state.turns).await?;
 
     std::thread::spawn({
         let (data_dir, storage) = (data_dir.clone(), storage.clone());

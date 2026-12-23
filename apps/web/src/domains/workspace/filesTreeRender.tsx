@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
   projects: 'Projects',
   wiki: 'Wiki',
   tasks: 'Tasks',
+  workflows: 'Workflows',
   skills: 'Skills',
   agents: 'Agents',
 }

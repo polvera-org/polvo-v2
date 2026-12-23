@@ -711,13 +711,8 @@ async fn a_turn_that_cannot_start_leaves_no_working_copy() {
         thread_id: fx.thread_id.clone(),
         run_id: "run".into(),
         text: "hello".to_string(),
-        native_session_id: None,
         project_dir: fx.space_dir.to_string_lossy().to_string(),
-        readonly_dir: String::new(),
-        harness_override: None,
-        model_override: None,
-        account_override: None,
-        delegate: None,
+        ..Default::default()
     };
     fx.live_runtime().run_turn(request, sink).await;
     let mut last = None;
