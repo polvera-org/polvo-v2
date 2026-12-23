@@ -346,7 +346,7 @@ pub fn preview_rename(wiki_dir: &Path, old_rel: &str, new_rel: &str) -> Result<V
         .unwrap_or(new_rel);
 
     let mut patches = Vec::new();
-    let notes = crate::wiki::index::collect_wiki_notes(wiki_dir)?;
+    let notes = crate::wiki::notes::collect_wiki_notes(wiki_dir)?;
     for note in notes {
         let mut updated = note.body.clone();
         // Replace [[old_stem]] / [[old_stem|...]] / [[old_stem#...]] and (old_rel)

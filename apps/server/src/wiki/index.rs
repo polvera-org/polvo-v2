@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -11,11 +10,9 @@ use crate::types::{
     API_VERSION, SpaceId, WikiGraphNote, WikiGraphResponse, WikiIndexSummary, WikiLinksResponse,
     WikiSearchBackend, WikiSearchHit, WikiSearchResponse, WikiSearchState,
 };
-use crate::wiki::links::{ParsedNote, parse_markdown_note, resolve_links};
+use crate::wiki::links::resolve_links;
+use crate::wiki::notes::{NoteStamps, collect_wiki_notes, note_stamps};
 use crate::wiki::qmd::Qmd;
-
-/// The path, size and time of each note. A wiki whose notes changed has another one.
-type NoteStamps = Vec<(PathBuf, u64, Option<SystemTime>)>;
 
 /// The notes that the index of a space was built from, since Polvo started.
 type Indexed = Arc<Mutex<Option<NoteStamps>>>;
@@ -334,69 +331,6 @@ impl WikiIndexManager {
     }
 }
 
-pub fn collect_wiki_notes(wiki_dir: &Path) -> Result<Vec<ParsedNote>> {
-    let mut notes = Vec::new();
-    for (path, file) in note_files(wiki_dir)? {
-        if let Ok(text) = std::fs::read_to_string(file) {
-            notes.push(parse_markdown_note(&path, &text));
-        }
-    }
-    Ok(notes)
-}
-
-fn note_stamps(wiki_dir: &Path) -> Result<NoteStamps> {
-    let files = note_files(wiki_dir)?.into_iter();
-    Ok(files
-        .filter_map(|(_, file)| {
-            let about = std::fs::metadata(&file).ok()?;
-            Some((file, about.len(), about.modified().ok()))
-        })
-        .collect())
-}
-
-/// The notes of a wiki, each with its path in the wiki and its file, in the order of the paths.
-fn note_files(wiki_dir: &Path) -> Result<Vec<(String, PathBuf)>> {
-    if !wiki_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let canon_base = std::fs::canonicalize(wiki_dir)?;
-    let mut notes = Vec::new();
-    walk_wiki(&canon_base, &canon_base, &mut notes)?;
-    notes.sort();
-    Ok(notes)
-}
-
-fn walk_wiki(canon_base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
-    for path in std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())) {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        // A link inside the wiki leads to notes that are found anyway, and could lead in a circle.
-        let Ok(kind) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if kind.is_dir() {
-            walk_wiki(canon_base, &path, out)?;
-        } else if kind.is_file()
-            && matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("md" | "markdown")
-            )
-        {
-            let rel = path
-                .strip_prefix(canon_base)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push((rel, path));
-        }
-    }
-    Ok(())
-}
-
 /// Build a compact wiki map for agent launch prompts (never injects the entire wiki).
 pub fn compact_wiki_map(wiki_dir: &Path, max_notes: usize) -> Result<String> {
     let notes = collect_wiki_notes(wiki_dir)?;
@@ -473,35 +407,6 @@ fn extract_best_snippet(body: &str, query: &str) -> (Option<String>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_search_knows_the_notes_that_changed_without_polvo() {
-        let dir = tempfile::tempdir().unwrap();
-        let wiki = dir.path().join("wiki");
-        std::fs::create_dir_all(&wiki).unwrap();
-        let write = |name: &str, text: &str| std::fs::write(wiki.join(name), text).unwrap();
-        write("old.md", "# Deploy\n\nDeploy with the zebra script.\n");
-        write("keep.md", "# Keep\n\nThe zebra stays here.\n");
-        let manager = WikiIndexManager::new(dir.path().join("data"));
-        let space = SpaceId::from("s1");
-        let found = |query: &str| {
-            let answer = manager.search(&space, &wiki, query, 10).unwrap();
-            let mut hits: Vec<_> = answer.hits.into_iter().map(|hit| hit.path).collect();
-            hits.sort();
-            hits
-        };
-        assert_eq!(found("zebra"), ["wiki/keep.md", "wiki/old.md"]);
-
-        // What a pull, an editor or the shell of an agent does.
-        std::fs::remove_file(wiki.join("old.md")).unwrap();
-        write(
-            "new.md",
-            "# New deploy\n\nDeploy with the zebra pipeline.\n",
-        );
-        write("keep.md", "# Keep\n\nThe giraffe is here now.\n");
-        assert_eq!(found("zebra"), ["wiki/new.md"]);
-        assert_eq!(found("giraffe"), ["wiki/keep.md"]);
-    }
 
     #[test]
     fn a_search_builds_the_index_only_when_a_note_changed() {

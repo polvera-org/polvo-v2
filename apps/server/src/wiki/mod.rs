@@ -1,5 +1,6 @@
 pub mod index;
 pub mod links;
+mod notes;
 pub mod qmd;
 pub mod rename;
 

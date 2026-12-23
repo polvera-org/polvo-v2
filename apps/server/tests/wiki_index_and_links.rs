@@ -249,3 +249,32 @@ fn a_link_that_leads_in_a_circle_does_not_stop_the_wiki() {
     let map = compact_wiki_map(dir.path(), 10).unwrap();
     assert_eq!(map.matches("wiki/a.md").count(), 1, "{map}");
 }
+
+#[test]
+fn a_search_knows_the_notes_that_changed_without_polvo() {
+    let dir = TempDir::new().unwrap();
+    let wiki = dir.path().join("wiki");
+    std::fs::create_dir_all(&wiki).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(wiki.join(name), text).unwrap();
+    write("old.md", "# Deploy\n\nDeploy with the zebra script.\n");
+    write("keep.md", "# Keep\n\nThe zebra stays here.\n");
+    let manager = WikiIndexManager::new(dir.path().join("data"));
+    let space = "s1".into();
+    let found = |query: &str| {
+        let answer = manager.search(&space, &wiki, query, 10).unwrap();
+        let mut hits: Vec<_> = answer.hits.into_iter().map(|hit| hit.path).collect();
+        hits.sort();
+        hits
+    };
+    assert_eq!(found("zebra"), ["wiki/keep.md", "wiki/old.md"]);
+
+    // What a pull, an editor or the shell of an agent does.
+    std::fs::remove_file(wiki.join("old.md")).unwrap();
+    write(
+        "new.md",
+        "# New deploy\n\nDeploy with the zebra pipeline.\n",
+    );
+    write("keep.md", "# Keep\n\nThe giraffe is here now.\n");
+    assert_eq!(found("zebra"), ["wiki/new.md"]);
+    assert_eq!(found("giraffe"), ["wiki/keep.md"]);
+}
