@@ -443,6 +443,13 @@ time.task-meta {
   margin: 14px var(--text-side) 4px;
 }
 
+/* The task's plan.md, under the description. */
+.task-plan {
+  padding: 0 var(--text-side) 24px;
+}
+.pv-content .task-plan .pv-content-markdown {
+  padding: 0;
+}
 .task-files {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

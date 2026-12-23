@@ -84,12 +84,14 @@ function TaskDetails({
 }) {
   const agent = agents.find((a) => a.id === selected.agent)
   const artifact = docs.find((d) => d.path === selected.artifact)
+  const blocked = selected.depends_on.some((id) => tasks.find((t) => t.id === id)?.state !== 'Done')
   return (
     <>
       <div className="flow-owner" data-state={selected.state}>
         {agent && <Avatar agent={agent} size={30} />}
-        {agent?.name ?? selected.agent} · {selected.phase} <WorkPlanIndicator state={selected.state} />
-        {selected.state === 'Waiting' ? 'Waiting on dependencies' : selected.state}
+        {[agent?.name ?? selected.agent, selected.phase].filter(Boolean).join(' · ')}{' '}
+        <WorkPlanIndicator state={selected.state} />
+        {selected.state !== 'Waiting' ? selected.state : blocked ? 'Waiting on dependencies' : 'Not started'}
       </div>
       {selected.detail && <p>{selected.detail}</p>}
       {selected.depends_on.length > 0 && (
@@ -125,20 +127,22 @@ function TaskDetails({
             {artifact.path.split('/').at(-1)}
           </Button>
         )}
-        <Button
-          onClick={() => {
-            close()
-            open(
-              selected.thread
-                ? { kind: 'chat', id: selected.agent, thread: selected.thread }
-                : { kind: 'chat', id: selected.agent },
-              Boolean(selected.thread),
-            )
-          }}
-        >
-          <ChatCircleIcon size={15} />
-          {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
-        </Button>
+        {selected.agent && (
+          <Button
+            onClick={() => {
+              close()
+              open(
+                selected.thread
+                  ? { kind: 'chat', id: selected.agent, thread: selected.thread }
+                  : { kind: 'chat', id: selected.agent },
+                Boolean(selected.thread),
+              )
+            }}
+          >
+            <ChatCircleIcon size={15} />
+            {selected.thread ? 'Open conversation' : `Chat with ${agent?.name ?? selected.agent}`}
+          </Button>
+        )}
       </footer>
     </>
   )

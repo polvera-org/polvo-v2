@@ -62,7 +62,7 @@ export function WorkPlanFlowMap({
               ) : (
                 row.map((t) => {
                   const a = owner(t)
-                  const label = `${t.title} · ${a?.name ?? t.agent} · ${t.state}`
+                  const label = [t.title, a?.name ?? t.agent, t.state].filter(Boolean).join(' · ')
                   return (
                     <div key={t.id} className="flow-cell">
                       {!uniform && <span className="flow-phase">{t.phase}</span>}
