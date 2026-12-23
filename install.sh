@@ -57,7 +57,7 @@ newest_with_asset() {
     curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$api"
   else
     curl -fsSL "$api"
-  fi | grep -o "https://[^\"]*/releases/download/[^\"/]*/${asset}" | head -n 1
+  fi | grep -o "\"browser_download_url\": *\"[^\"]*/${asset}\"" | head -n 1 | cut -d '"' -f 4
 }
 
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/polvo-install-XXXXXX")"
@@ -80,12 +80,14 @@ else
     url="https://github.com/${REPO}/releases/download/${tag}/${asset}"
   fi
   echo "Downloading $url"
-  if ! download "$url" "$tarball" && [ "$VERSION" = "latest" ]; then
+  # A download that broke halfway leaves a part of the file: it is no package.
+  download "$url" "$tarball" || rm -f "$tarball"
+  if [ ! -s "$tarball" ] && [ "$VERSION" = "latest" ]; then
     # A new release gets the package of each system when its build is done. Until this system's
     # is there, install the newest release that has it.
     url="$(newest_with_asset || true)"
     if [ -n "$url" ]; then
-      echo "The latest release has no package for this machine yet."
+      echo "Could not get it from the latest release, which may not have this machine's package yet."
       echo "Downloading $url"
       download "$url" "$tarball" || rm -f "$tarball"
     fi

@@ -48,7 +48,7 @@ jobs:
 
       # Each system adds its own files when it is built, so a macOS runner that comes late does not
       # hold back the Linux package. The first one creates the release together with its files (gh
-      # publishes it only after the upload), and the other finds it there and adds its own.
+      # publishes it only after the upload), and the other adds its own to that release.
       - name: Add the files to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
