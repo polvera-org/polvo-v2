@@ -44,9 +44,12 @@ export function OlderMessages({
           </Button>
         </>
       ) : (
-        <>
-          <CircleNotchIcon size={14} /> Loading older messages…
-        </>
+        // Empty until they load, so a reader who is not at the top is told nothing.
+        older === 'loading' && (
+          <>
+            <CircleNotchIcon size={14} /> Loading older messages…
+          </>
+        )
       )}
     </div>
   )
