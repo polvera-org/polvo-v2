@@ -1,4 +1,5 @@
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// The models an API account offers until its owner picks others. A coding-agent login has none:
@@ -203,13 +204,46 @@ pub struct AccountUsage {
     pub turns_without_cost: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// How long a limit runs before it starts again, the shortest first.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitPeriod {
+    FiveHours,
+    Week,
+    Month,
+}
+
+/// One limit of a subscription, as its provider last reported it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LimitWindow {
+    /// The models it is for. Missing if it is for all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<String>,
+    pub period: LimitPeriod,
+    /// 0 to 100.
+    pub used_percent: f64,
+    /// Missing if the provider names no time, as for a limit that was never used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<DateTime<Utc>>,
+    pub read_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AccountLimits {
+    pub provider: String,
+    pub alias: String,
+    pub windows: Vec<LimitWindow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpaceUsageSummaryResponse {
     pub v: u32,
     pub space_id: SpaceId,
     pub month_start: String,
     /// The accounts that answered since then.
     pub accounts: Vec<AccountUsage>,
+    /// The limits of every account that has a reading, also of those the space did not use.
+    pub limits: Vec<AccountLimits>,
     pub active_agents: Vec<OverviewAgentActivity>,
     pub waiting_agents: Vec<OverviewAgentActivity>,
 }

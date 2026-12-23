@@ -17,6 +17,7 @@ pub fn load_space_usage_summary(
         v: API_VERSION,
         space_id: space_id.clone(),
         accounts: load_account_usage(conn, space_id, &month_start)?,
+        limits: super::limits::load_limits(conn)?,
         month_start,
         active_agents,
         waiting_agents,

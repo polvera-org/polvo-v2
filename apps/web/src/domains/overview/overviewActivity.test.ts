@@ -19,6 +19,7 @@ describe('applyActivity', () => {
       space_id: 's1',
       month_start: '2026-12-01T00:00:00.000Z',
       accounts: [],
+      limits: [],
       active_agents: [
         {
           agent_id: 'milo',

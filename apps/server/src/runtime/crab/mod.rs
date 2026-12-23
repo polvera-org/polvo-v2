@@ -16,6 +16,7 @@ use sandcrab_agent::{AgentBuilder, SessionOptions};
 use tokio::sync::{mpsc, watch};
 
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
+use crate::runtime::limits::{LimitReads, read_limits_after_turn};
 use crate::runtime::providers::build_provider_client;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
@@ -39,6 +40,7 @@ pub struct CrabRuntimeServices {
     pub workcopies_dir: PathBuf,
     pub data_dir: PathBuf,
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
+    pub limit_reads: LimitReads,
 }
 
 impl CrabRuntimeServices {
@@ -54,6 +56,7 @@ impl CrabRuntimeServices {
             workcopies_dir,
             data_dir,
             tools_bridge: None,
+            limit_reads: LimitReads::default(),
         })
     }
 }
@@ -377,6 +380,9 @@ impl CrabRuntime {
         if !result.sandbox_stopped {
             let _ = handle.close();
             result.sandbox_stopped = session::wait_for_stop(&mut events, &ctx.spawner).await;
+        }
+        if let Some(svc) = &self.services {
+            read_limits_after_turn(svc, &req.space_id, &ctx.provider, &ctx.account_alias);
         }
         result
     }

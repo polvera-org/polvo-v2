@@ -6,6 +6,16 @@
     { "provider": "claude", "alias": "claude", "turns": 41, "turns_without_cost": 41 },
     { "provider": "openrouter", "alias": "primary", "turns": 5, "cost_nanousd": 3400000000, "turns_without_cost": 0 }
   ],
+  "limits": [
+    {
+      "provider": "claude",
+      "alias": "claude",
+      "windows": [
+        { "period": "week", "used_percent": 29, "resets_at": "2026-12-27T06:00:00Z", "read_at": "2026-12-19T12:00:00Z" },
+        { "models": "Fable", "period": "week", "used_percent": 0.4, "read_at": "2026-12-19T12:00:00Z" }
+      ]
+    }
+  ],
   "active_agents": [
     {
       "agent_id": "polvo",

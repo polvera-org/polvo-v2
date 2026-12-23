@@ -66,6 +66,8 @@ impl Storage {
         Ok(())
     }
 
+    /// The limits that were read for the provider go: the new sign-in can be of another person or
+    /// plan, and the accounts of a coding agent share one login.
     #[allow(clippy::too_many_arguments)]
     pub fn upsert_provider_account(
         &self,
@@ -80,6 +82,11 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let now = now_rfc3339();
         let id = format!("acct_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        conn.execute(
+            "UPDATE provider_accounts SET metadata_json = json_remove(metadata_json, '$.limits')
+             WHERE provider = ?1",
+            params![provider],
+        )?;
         conn.execute(
             "INSERT INTO provider_accounts
                 (id, provider, alias, encrypted_secret, billing_space_id, monthly_fee_cents, currency, billing_month, created_at, updated_at)
