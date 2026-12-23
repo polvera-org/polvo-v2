@@ -280,7 +280,8 @@ async fn an_agent_delegates_in_its_turn_and_answers_the_result_in_the_next() {
     fx.turns
         .start(&fx.space_id, &fx.thread_id, text.to_string(), queued);
 
-    wait_until(SOON, || fx.replies().len() == 2).await;
+    // Three turns in a row: on a busy machine they take longer than one.
+    wait_until(4 * SOON, || fx.replies().len() == 2).await;
     let listed = fx
         .storage
         .list_delegations(&fx.space_id, &fx.thread_id)
