@@ -1,4 +1,7 @@
 /* Logs: the turns on the left, one of them as a line of time on the right. */
+.logs-list {
+  container-type: inline-size;
+}
 .logs-hidden {
   position: absolute;
   width: 1px;
@@ -57,11 +60,20 @@ button.logs-row[aria-current] {
   gap: 2px;
   min-width: 0;
 }
-.logs-name,
-.logs-line {
+.logs-name {
   overflow: hidden;
   line-height: 1.4;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What has no room goes to a second line, so that no number is cut. */
+.logs-line {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.4em;
+  line-height: 1.4;
+}
+.logs-line > span {
   white-space: nowrap;
 }
 .logs-first {
@@ -72,7 +84,7 @@ button.logs-row[aria-current] {
 .logs-name {
   flex: 1;
 }
-.logs-name > span {
+.logs-name > bdi {
   margin-left: 3px;
 }
 .logs-line,
@@ -84,9 +96,18 @@ button.logs-row[aria-current] {
 .logs-first > time {
   flex: none;
 }
-.logs-line > span + span::before {
+.logs-line > span:not(:last-child)::after {
   content: '·';
-  margin: 0 0.4em;
+  margin-left: 0.4em;
+}
+@container (max-width: 250px) {
+  .logs-line {
+    column-gap: 0.25em;
+    font-size: 0.6875rem;
+  }
+  .logs-line > span:not(:last-child)::after {
+    margin-left: 0.25em;
+  }
 }
 .logs-state[data-tone='failed'] {
   color: var(--polvo-danger);
@@ -175,6 +196,9 @@ button.logs-row[aria-current] {
   color: var(--polvo-text-muted);
   font-size: inherit;
 }
+.trace-facts dd > span {
+  white-space: nowrap;
+}
 .trace-note {
   margin-top: 14px;
   color: var(--polvo-text-muted);
@@ -189,25 +213,31 @@ button.logs-row[aria-current] {
   min-width: 0;
 }
 .trace-error p {
-  margin: 2px 0 4px;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+.trace-error p + * {
+  margin-top: 3px;
+}
+.trace-error .trace-text {
+  max-width: none;
+  font-size: inherit;
 }
 .trace-error code,
 .trace-hint code {
   font: 0.75rem var(--polvo-font-mono);
 }
 .trace-error code {
+  margin-left: 4px;
   color: var(--muted);
 }
 
 /* When, a mark on the line, and what happened. */
 .trace-page {
-  --time: 2.9rem;
+  --time: 3rem;
 }
 /* After an hour a time has more figures. */
 .trace-page:has(> [data-hours]) {
-  --time: 3.7rem;
+  --time: 4rem;
 }
 .trace-entries {
   margin-top: 24px;
@@ -268,7 +298,7 @@ button.logs-row[aria-current] {
   font-size: 0.8125rem;
   line-height: 24px;
 }
-.trace-who span {
+.trace-who > bdi {
   color: var(--polvo-text-muted);
   overflow-wrap: anywhere;
 }
@@ -348,7 +378,7 @@ button.logs-row[aria-current] {
 }
 @container (max-width: 520px) {
   .trace-page {
-    --time: 2.1rem;
+    --time: 2.7rem;
     padding: 18px 16px 40px;
   }
   .trace-facts {

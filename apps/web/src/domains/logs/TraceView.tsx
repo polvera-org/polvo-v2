@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { ChatCircleIcon } from '@phosphor-icons/react'
-import type { RunTrace, ThreadInfo } from '../../api'
+import type { RunRecord, RunTrace, ThreadInfo } from '../../api'
 import { DetailBar, PageEmpty } from '../../app/SidePage'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent, Open } from '../../shared/model'
@@ -10,11 +10,12 @@ import { chatInfo } from '../chat/chatInfo'
 import { took } from '../chat/toolWords'
 import { useNow } from '../overview/useNow'
 import { RailButton } from '../workspace/sidebarShared'
-import { entriesOf, traceTime, usedBy } from './timeline'
+import { LongText, Names } from './text'
+import { entriesOf, traceTime } from './timeline'
 import { TraceEntry } from './TraceEntry'
 import { TurnState } from './TurnState'
 import { useTrace } from './useTrace'
-import { costWords, dayAndClock, leftOutWords, tokens } from './words'
+import { costWords, dayAndClock, leftOutWords, tokens, whyStopped } from './words'
 
 /** One turn: how it ended and what it used, then all that happened in it, in the order of time. */
 export function TraceView({
@@ -75,8 +76,12 @@ export function TraceView({
         {found && (
           <>
             {agent && <Avatar agent={agent} size={22} />}
-            <strong>{agent?.name ?? found.turn.agent_id}</strong>
-            <small>{chat.title}</small>
+            <strong>
+              <bdi>{agent?.name ?? found.turn.agent_id}</bdi>
+            </strong>
+            <small>
+              <bdi>{chat.title}</bdi>
+            </small>
           </>
         )}
       </DetailBar>
@@ -131,11 +136,9 @@ function Trace({
 }) {
   const now = useNow()
   const entries = useMemo(() => entriesOf(trace), [trace])
-  const { turn, tools, left_out } = trace
+  const { turn, tools, used, left_out } = trace
   const start = Date.parse(turn.started_at ?? turn.created_at)
   const waited = start - Date.parse(turn.created_at)
-  const used = usedBy(trace)
-  const models = [...new Set(trace.usage.map(({ model }) => model))]
   const failedTools = tools.filter(({ is_error }) => is_error).length
   const leftOut = leftOutWords(left_out)
   const hours = (entries.at(-1)?.at ?? start) - start >= 3_600_000
@@ -163,7 +166,19 @@ function Trace({
             <div>
               <dt>Tokens</dt>
               <dd>
-                {tokens(used.input)} <small>in,</small> {tokens(used.output)} <small>out</small>
+                {tokens(used.input_tokens)} <small>in</small>
+                {used.cache_read_tokens > 0 && (
+                  <>
+                    {' '}
+                    <span>
+                      <small>({tokens(used.cache_read_tokens)} from cache)</small>
+                    </span>
+                  </>
+                )}
+                <small>,</small>{' '}
+                <span>
+                  {tokens(used.output_tokens)} <small>out</small>
+                </span>
               </dd>
             </div>
             <div>
@@ -171,24 +186,15 @@ function Trace({
               <dd>{costWords(used)}</dd>
             </div>
             <div>
-              <dt>{models.length > 1 ? 'Models' : 'Model'}</dt>
-              <dd>{models.join(', ')}</dd>
+              <dt>{used.models.length > 1 ? 'Models' : 'Model'}</dt>
+              <dd>
+                <Names names={used.models} />
+              </dd>
             </div>
           </>
         )}
       </dl>
-      {turn.outcome === 'interrupted' && (
-        <p className="trace-note">Polvo restarted during this turn. Its time is counted until the last sign of it.</p>
-      )}
-      {turn.error && (
-        <div className="pv-error trace-error">
-          <div>
-            <strong>Why it stopped</strong>
-            <p>{turn.error.message}</p>
-            <code>{turn.error.code}</code>
-          </div>
-        </div>
-      )}
+      {turn.error && <WhyItStopped error={turn.error} />}
       {leftOut && (
         <p className="trace-note">
           This turn is long, so its log has the last 500 entries of each kind. Not shown from before: {leftOut}.
@@ -209,6 +215,24 @@ function Trace({
         ))}
       </ol>
     </>
+  )
+}
+
+function WhyItStopped({ error }: { error: NonNullable<RunRecord['error']> }) {
+  const { words, more } = whyStopped(error)
+  return (
+    <div className="pv-error trace-error">
+      <div>
+        <p>
+          <strong>Why it stopped</strong>{' '}
+          <code>
+            <bdi>{error.code}</bdi>
+          </code>
+        </p>
+        {words && <p>{words}</p>}
+        {more && <LongText text={more} />}
+      </div>
+    </div>
   )
 }
 

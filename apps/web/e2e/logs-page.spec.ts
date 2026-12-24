@@ -28,7 +28,7 @@ test.describe.serial('Logs', () => {
     await nav(page).getByRole('button', { name: 'Logs' }).click()
     await expect(page).toHaveTitle(/^Logs · /)
     await expect(page.getByText('No turns yet', { exact: true })).toBeVisible()
-    await expect(page.getByText(/^Polvo keeps every turn until you delete its chat/)).toBeVisible()
+    await expect(page.getByText(/^Polvo keeps every turn: .* main chat cannot be deleted\.$/)).toBeVisible()
   })
 
   test('a turn in the chat leads to its trace, with the turn it gave to a teammate', async () => {
@@ -88,7 +88,57 @@ test.describe.serial('Logs', () => {
     await expect(title(page)).toHaveText(/^Done in /)
   })
 
+  test('older turns take the focus of the button that showed them', async () => {
+    await page.route(/\/activity\?/, async (route) => {
+      const answer = await (await route.fetch()).json()
+      const at = (n: number) => new Date(Date.now() - (150 - n) * 60_000).toISOString()
+      const turns = Array.from({ length: 150 }, (_, n) => ({
+        ...answer.turns[0],
+        run_id: `run_${n}`,
+        started_at: at(n),
+        ended_at: at(n),
+      }))
+      await route.fulfill({ json: { ...answer, turns } })
+    })
+    await page.reload()
+    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await expect(rows(page)).toHaveCount(100)
+    await page.getByRole('button', { name: 'Show older turns' }).press('Enter')
+    await expect(rows(page)).toHaveCount(150)
+    await expect(rows(page).nth(100)).toBeFocused()
+    await page.unroute(/\/activity\?/)
+    await page.reload()
+    await nav(page).getByRole('button', { name: 'Logs' }).click()
+  })
+
+  test('a long turn that failed says its whole cost and why it stopped, and stays in its place', async () => {
+    await page.route(TRACE, async (route) => {
+      const trace = await (await route.fetch()).json()
+      const code = 'x'.repeat(200)
+      const error = { code, message: `\u202Ereversed ${'long '.repeat(600)}` }
+      const used = { ...trace.used, models: ['\u202Eone', 'two'], cost_nanousd: 6_200_000_000, estimated: false, without_cost: 0 }
+      const turn = { ...trace.turn, outcome: 'failed', status: 'failed', error }
+      await route.fulfill({ json: { ...trace, turn, used, left_out: { ...trace.left_out, usage: 120 } } })
+    })
+    await rows(page).first().click()
+    await expect(turn(page)).toContainText('Cost$6.20Models')
+    await expect(turn(page)).toContainText('Not shown from before: 120 answers of a model.')
+    const why = turn(page).locator('.trace-error')
+    await expect(why.getByRole('button', { name: 'Show all' })).toBeVisible()
+    expect((await why.boundingBox())!.height).toBeLessThan(400)
+    for (const width of [390, 800, 1300]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await page.locator('.trace').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
+    // The name that turns its own direction stays before the one after it.
+    const models = turn(page).locator('.trace-facts bdi')
+    expect((await models.nth(0).boundingBox())!.x).toBeLessThan((await models.nth(1).boundingBox())!.x)
+    await page.unroute(TRACE)
+    await page.keyboard.press('Escape')
+  })
+
   test('on a phone the turn fills the screen, and Back leads to its row', async () => {
+    await rows(page).first().click()
     await page.setViewportSize({ width: 390, height: 844 })
     const back = turn(page).getByRole('button', { name: 'Back to turns' })
     await expect(rows(page).first()).toBeHidden()

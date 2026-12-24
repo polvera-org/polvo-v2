@@ -64,8 +64,8 @@ export function LogsPage({
       }
       foot={
         <p className="page-note logs-kept">
-          Polvo keeps every turn until you delete its chat: the messages, each tool call with its input and result, and
-          the tokens and cost. Long tool texts are saved shortened.
+          Polvo keeps every turn: its messages, tool calls, tokens and cost. Long tool texts are saved shortened.
+          Deleting a chat deletes its turns but keeps their tokens and cost. An agent’s main chat cannot be deleted.
         </p>
       }
     >

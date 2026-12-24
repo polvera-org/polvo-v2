@@ -9,9 +9,10 @@ import { splitAttachments } from '../chat/attachmentLinks'
 import { TOOL_ICONS } from '../chat/ToolCalls'
 import { inputLines, kindOf, took, toolTime, toolWords } from '../chat/toolWords'
 import { count } from '../overview/words'
+import { LongText, Names } from './text'
 import { workedFor, type Entry } from './timeline'
 import { TurnState } from './TurnState'
-import { firstPart, priceWords, sinceStart, usageWords } from './words'
+import { priceWords, sinceStart, usageWords } from './words'
 
 type Shared = {
   /** The turn has ended. */
@@ -27,10 +28,15 @@ type Shared = {
 export function TraceEntry({ entry, start, ...shared }: Shared & { entry: Entry; start: number }) {
   const { mark, body } = partsOf(entry, shared)
   const at = new Date(entry.at)
+  const after = Math.max(0, entry.at - start)
   return (
     <li className="trace-entry">
-      <time className="trace-time" dateTime={at.toISOString()} title={at.toLocaleTimeString()}>
-        {sinceStart(entry.at - start)}
+      <time
+        className="trace-time"
+        dateTime={at.toISOString()}
+        title={`${at.toLocaleTimeString()}, ${took(after)} after the start`}
+      >
+        {sinceStart(after)}
       </time>
       <span className="trace-mark" aria-hidden>
         {mark}
@@ -62,7 +68,10 @@ function partsOf(entry: Entry, shared: Shared): { mark: ReactNode; body: ReactNo
         mark: <SparkleIcon size={15} />,
         body: (
           <p className="trace-usage">
-            <b>{entry.usage.model}</b> <span>{usageWords(entry.usage)}</span> <span>{priceWords(entry.usage)}</span>
+            <b>
+              <bdi>{entry.usage.model}</bdi>
+            </b>{' '}
+            <span>{usageWords(entry.usage)}</span> <span>{priceWords(entry.usage)}</span>
           </p>
         ),
       }
@@ -97,10 +106,17 @@ function Message({ message, name, what }: { message: TraceMessage; name: string;
   return (
     <>
       <p className="trace-who">
-        <b>{name}</b> {what && <span>{what}</span>}
+        <b>
+          <bdi>{name}</bdi>
+        </b>{' '}
+        {what && <bdi>{what}</bdi>}
       </p>
       {text && <LongText text={text} />}
-      {names.length > 0 && <p className="trace-hint">With {names.join(', ')}</p>}
+      {names.length > 0 && (
+        <p className="trace-hint">
+          With <Names names={names} />
+        </p>
+      )}
       {message.cut && <Cut>The rest of this text is not shown: the turn is too long to load whole.</Cut>}
     </>
   )
@@ -112,7 +128,7 @@ function Tool({ tool, over }: { tool: TraceToolCall; over: boolean }) {
   return (
     <>
       <Button className="pv-tool" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="pv-tool-words">{toolWords(tool)}</span>
+        <bdi className="pv-tool-words">{toolWords(tool)}</bdi>
         {tool.is_error && <span className="pv-tool-failed">Failed</span>}
         {tool.cut && <span className="trace-cut-tag">Cut</span>}
         <span className="pv-tool-meta">{time}</span>
@@ -130,7 +146,10 @@ function ToolDetails({ tool, over }: { tool: TraceToolCall; over: boolean }) {
   return (
     <div ref={fadeIn} className="trace-details">
       <p className="trace-hint">
-        <code>{tool.name}</code> at {new Date(tool.started_at).toLocaleTimeString()}
+        <code>
+          <bdi>{tool.name}</bdi>
+        </code>{' '}
+        at {new Date(tool.started_at).toLocaleTimeString()}
       </p>
       <h2>Input</h2>
       {input ? <LongText text={input} code /> : <p className="trace-hint">{noInput ? 'Not shown.' : 'None.'}</p>}
@@ -163,7 +182,10 @@ function TeammateTurn({ turn, name, show }: { turn: TraceTeammateTurn; name: str
   return (
     <Button className="pv-tool" data-turn={turn.id} onClick={() => show(turn.id)}>
       <span className="pv-tool-words">
-        <b>{name}</b> {turn.title}
+        <b>
+          <bdi>{name}</bdi>
+        </b>{' '}
+        <bdi>{turn.title}</bdi>
       </span>
       <span className="pv-tool-meta trace-given">
         <TurnState turn={turn} />
@@ -171,23 +193,5 @@ function TeammateTurn({ turn, name, show }: { turn: TraceTeammateTurn; name: str
       </span>
       <CaretRightIcon className="pv-tool-caret" size={12} />
     </Button>
-  )
-}
-
-/** Plain text, of which a long one shows its first lines and the rest when asked. */
-function LongText({ text, code = false }: { text: string; code?: boolean }) {
-  const [whole, setWhole] = useState(false)
-  const first = firstPart(text)
-  return (
-    <>
-      <div className={code ? 'trace-code' : 'trace-text'} data-folded={(first !== null && !whole) || undefined}>
-        {whole ? text : (first ?? text)}
-      </div>
-      {first !== null && (
-        <Button variant="link" className="trace-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>
-          {whole ? 'Show less' : 'Show all'}
-        </Button>
-      )}
-    </>
   )
 }

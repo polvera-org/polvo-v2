@@ -1,6 +1,5 @@
-import type { RunOutcome, RunTrace, TraceUsage } from '../../api'
+import type { RunOutcome, RunRecord, RunTrace, TraceUsage, TraceUsed } from '../../api'
 import { clock, count, dayStart, shortDate, usd } from '../overview/words'
-import type { Used } from './timeline'
 
 const OUTCOMES: Record<RunOutcome, string> = {
   succeeded: 'Done',
@@ -29,10 +28,36 @@ export function money(nanousd: number): string {
 }
 
 /** What a turn cost, with what is not sure about it. */
-export function costWords({ nanousd, estimated, withoutCost }: Used) {
-  if (nanousd === undefined) return 'Not reported'
-  const known = estimated ? `about ${money(nanousd)}, estimated` : money(nanousd)
-  return withoutCost ? `${known}, without ${count(withoutCost, 'answer')} that came with no price` : known
+export function costWords({ cost_nanousd, estimated, without_cost }: TraceUsed) {
+  if (cost_nanousd === undefined) return 'Not reported'
+  const known = estimated ? `about ${money(cost_nanousd)}, estimated` : money(cost_nanousd)
+  return without_cost ? `${known}, without ${count(without_cost, 'answer')} that came with no price` : known
+}
+
+/**
+ * Why a turn stopped, for the codes whose message is in the words of a program. The other codes of Polvo (such as
+ * `max_turns`, `budget_exceeded` or `network_off`) have a message in plain words, which the chat shows too.
+ */
+const WHY: Record<string, string> = {
+  server_restarted: 'Polvo restarted during this turn. Its time is counted until the last sign of it.',
+  sandbox_lost: 'The sandbox was lost while the agent worked.',
+  sandbox_unavailable: 'The sandbox of the agent did not start.',
+  acp_unavailable: 'The program that runs this agent did not start.',
+  session_open_failed: 'The agent’s session could not be opened.',
+  engine_stopped: 'The agent stopped before it got the message.',
+  runtime_stopped: 'The agent stopped without saying how the turn ended.',
+  invalid_space: 'The turn could not start with the settings of this space.',
+  turn_failed: 'The model stopped with an error.',
+  context_full: 'The chat is too long for the model to read.',
+  loop_detected: 'The agent was going in circles: it repeated the same step with the same result.',
+}
+
+/** Why a turn stopped: in plain words if Polvo has them, and what else is known. One of the two can be missing. */
+export function whyStopped({ code, message }: NonNullable<RunRecord['error']>) {
+  // The words say this already. What can follow it, about an action, they do not.
+  const more = code === 'server_restarted' ? message.replace('Server restarted while run was active', '') : message
+  const words = WHY[code] ?? (more.trim() ? undefined : 'It did not say why.')
+  return { words, more: more.trim() }
 }
 
 /** What one answer of a model used, such as `1.8K tokens in (1.2K from cache), 210 out`. */
@@ -58,12 +83,12 @@ export function dayOf(at: number, now: number) {
 
 export const dayAndClock = (at: number, now: number) => `${dayOf(at, now)} ${clock(new Date(at))}`
 
-/** How far into the turn something happened: `0:07`, or `1:02:07` after an hour. */
+/** How far into the turn something happened: `+0:07`, or `+1:02:07` after an hour. The sign tells it from a clock. */
 export function sinceStart(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   const two = (n: number) => String(n).padStart(2, '0')
   const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60]
-  return `${hours ? `${hours}:${two(minutes)}` : minutes}:${two(seconds % 60)}`
+  return `+${hours ? `${hours}:${two(minutes)}` : minutes}:${two(seconds % 60)}`
 }
 
 /** What a trace had no room for, such as `120 tool calls and 3 messages`. Empty if it holds all. */

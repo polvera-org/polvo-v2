@@ -40,29 +40,3 @@ export function traceTime({ turn, messages, tools }: RunTrace): number | undefin
   const signs = [...messages.map(({ updated_at }) => updated_at), ...tools.map(({ started_at }) => started_at)]
   return Math.max(start, ...signs.map((at) => Date.parse(at))) - start
 }
-
-export type Used = {
-  /** What went in, with what came from the cache. */
-  input: number
-  output: number
-  /** Missing if no answer said what it cost. */
-  nanousd?: number
-  /** Some of the cost is worked out from a price list, not said by the provider. */
-  estimated: boolean
-  /** The answers that came with no price. */
-  withoutCost: number
-}
-
-/** What a turn used. Null if nothing is known, as for one that no model has answered yet. */
-export function usedBy({ usage, turn, left_out }: RunTrace): Used | null {
-  if (!usage.length) return null
-  const priced = usage.filter(({ cost_nanousd }) => cost_nanousd !== undefined)
-  const sum = (of: (one: TraceUsage) => number) => usage.reduce((all, one) => all + of(one), 0)
-  return {
-    input: Math.max(sum((one) => one.input_tokens), left_out.usage ? (turn.input_tokens ?? 0) : 0),
-    output: Math.max(sum((one) => one.output_tokens), left_out.usage ? (turn.output_tokens ?? 0) : 0),
-    nanousd: priced.length ? sum((one) => one.cost_nanousd ?? 0) : undefined,
-    estimated: priced.some(({ cost_provenance }) => cost_provenance === 'estimated'),
-    withoutCost: usage.length - priced.length + left_out.usage,
-  }
-}

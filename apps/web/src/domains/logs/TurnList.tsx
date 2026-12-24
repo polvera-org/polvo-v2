@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { Turn } from '../../api'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
@@ -38,6 +39,18 @@ export function TurnList({
   show: (runId: string) => void
 }) {
   const now = useNow()
+  const list = useRef<HTMLDivElement>(null)
+  /** The last turn that showed when older ones were asked for. */
+  const lastBefore = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    if (!lastBefore.current || loadingOlder) return
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-turn]') ?? [])]
+    const firstNew = rows[rows.findIndex((row) => row.dataset.turn === lastBefore.current) + 1]
+    lastBefore.current = undefined
+    // The button is further down now, or gone. Who went elsewhere meanwhile stays there.
+    const at = document.activeElement
+    if (!at || at === document.body || at.closest('.logs-older')) firstNew?.focus()
+  }, [loadingOlder])
   if (!turns)
     return failed ? (
       <div className="logs-failed" role="alert">
@@ -52,7 +65,7 @@ export function TurnList({
   if (!turns.length) return <p className="page-note">No turns yet.</p>
   const days = groupBy(turns, (turn) => dayOf(timeOf(turn) ?? now, now))
   return (
-    <div className="logs-list">
+    <div className="logs-list" ref={list}>
       {[...days].map(([day, turns]) => (
         <section key={day} aria-label={day}>
           <h2>{day}</h2>
@@ -73,7 +86,10 @@ export function TurnList({
                     <span className="logs-words">
                       <span className="logs-first">
                         <span className="logs-name">
-                          <b>{agent?.name ?? turn.agent_id}</b> <span>{chatOf(turn.thread_id).title}</span>
+                          <b>
+                            <bdi>{agent?.name ?? turn.agent_id}</bdi>
+                          </b>{' '}
+                          <bdi>{chatOf(turn.thread_id).title}</bdi>
                         </span>
                         {at !== undefined && <time dateTime={new Date(at).toISOString()}>{clock(new Date(at))}</time>}
                       </span>
@@ -95,8 +111,14 @@ export function TurnList({
           {failed && loadingOlder && 'Older turns did not load. '}
           <Button
             variant="link"
-            disabled={loadingOlder && !failed}
-            onClick={failed && loadingOlder ? reload : showOlder}
+            // Not `disabled`, which would take the focus away.
+            aria-disabled={(loadingOlder && !failed) || undefined}
+            onClick={() => {
+              if (!loadingOlder) {
+                lastBefore.current = turns.at(-1)?.run_id
+                showOlder()
+              } else if (failed) reload()
+            }}
           >
             {!loadingOlder ? 'Show older turns' : failed ? 'Try again' : 'Loading older turns…'}
           </Button>

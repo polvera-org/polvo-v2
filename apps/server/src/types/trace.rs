@@ -16,6 +16,9 @@ pub struct RunTrace {
     /// The oldest first. One for each answer of a model, or one for a whole turn, as the harness
     /// reports it.
     pub usage: Vec<TraceUsage>,
+    /// What the whole turn used, with the usage that is left out. Missing if none is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used: Option<TraceUsed>,
     /// The turns that this one gave to teammates, oldest first. Each has a trace of its own.
     pub teammate_turns: Vec<TraceTeammateTurn>,
     /// How many earlier entries of each list are not in the answer, which has a bound.
@@ -54,6 +57,24 @@ pub struct TraceUsage {
     pub cost_nanousd: Option<i64>,
     pub cost_provenance: CostProvenance,
     pub at: String,
+}
+
+/// The sum of all usage records of a turn.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TraceUsed {
+    /// Each model once, in the order they were first used.
+    pub models: Vec<String>,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    /// The sum of the costs that are known. Missing if none is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_nanousd: Option<i64>,
+    /// Some of the cost is estimated, not reported by the provider.
+    pub estimated: bool,
+    /// How many records have no cost.
+    pub without_cost: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
