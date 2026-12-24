@@ -1,4 +1,5 @@
-.extension-page h3:focus {
+/* They take the focus when a button is gone, for a screen reader to go on from; they are not controls. */
+.extension-page :is(h2, h3, .event-text):focus {
   outline: none;
 }
 /* A heading with the text that belongs to it. */
@@ -78,23 +79,45 @@
   display: flex;
   gap: 11px;
 }
+/* All of it is in sight, whatever its length: the owner approves what they see. */
 .event-file {
-  max-height: 280px;
   margin: 0;
   padding: 12px 14px;
-  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--bg);
   font: 0.75rem/1.6 var(--polvo-font-mono);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.event-file:focus-visible {
-  outline: 2px solid var(--sky);
+.event-text {
+  scroll-margin-top: 14px;
+}
+.event-shared {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  line-height: 1.55;
 }
 .event-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
+}
+/* The name of an event can be long. */
+.event-buttons > button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.event-ask {
+  display: grid;
+  gap: 9px;
+  margin-top: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
 }
 .prefs .event-failure {
   color: var(--polvo-danger);
@@ -113,8 +136,13 @@
 .event-senders li + li {
   border-top: 1px solid var(--line);
 }
+/* The ID can be a stranger's text too: tall accents are cut off, and one that reads right to left stays left. */
 .event-senders bdi {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
   font-weight: 560;
+  line-height: 1.55;
 }
 /* A stranger's text: it stays in its place whatever it holds. */
 .event-preview {
@@ -125,9 +153,11 @@
   unicode-bidi: isolate;
   color: var(--muted);
 }
+.extension-page .pref-group > form {
+  margin-top: 0;
+}
 .extension-page .event-add {
   gap: 7px;
-  margin-top: 0;
 }
 .event-add-row {
   display: flex;

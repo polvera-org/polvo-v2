@@ -54,6 +54,7 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
         key={extension.id}
         spaceId={spaceId}
         extension={extension}
+        extensions={extensions ?? []}
         agents={agents}
         files={files}
         saved={(next) => setExtensions((all) => all?.map((e) => (e.id === next.id ? next : e)))}

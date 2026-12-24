@@ -1,3 +1,10 @@
+/* Not a block: a copy of the text would get an empty line after every line. */
+.code-line {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 100%;
+  vertical-align: top;
+}
 /* Colour only: a weight or a slant would move the text when the colours arrive. */
 .hljs-comment,
 .hljs-quote,

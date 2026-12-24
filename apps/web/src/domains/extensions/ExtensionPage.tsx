@@ -29,6 +29,7 @@ import { ExtensionState } from './ExtensionState'
 export function ExtensionPage({
   spaceId,
   extension,
+  extensions,
   agents,
   files,
   saved,
@@ -37,6 +38,8 @@ export function ExtensionPage({
 }: {
   spaceId: string
   extension: ExtensionInfo
+  /** All of them, for their names. */
+  extensions: ExtensionInfo[]
   agents: Agent[]
   files: Doc[]
   saved: (next: ExtensionInfo) => void
@@ -70,6 +73,13 @@ export function ExtensionPage({
   }, [removing])
 
   const connected = extension.state === 'connected'
+  // A new connection puts the events above the fields: the page goes to its top, where they start.
+  const title = useRef<HTMLHeadingElement>(null)
+  const before = useRef(connected)
+  useEffect(() => {
+    if (connected && !before.current) title.current?.focus()
+    before.current = connected
+  }, [connected])
   const fields = extension.credentials.length + extension.settings.length
   // An extension or a connection that cannot be read has no fields: there is nothing to fill in.
   const fillable = !extension.error || fields > 0
@@ -100,6 +110,68 @@ export function ExtensionPage({
     }
   }
 
+  const events = extension.events.length > 0 && (
+    <ExtensionEvents
+      spaceId={spaceId}
+      extension={extension}
+      extensions={extensions}
+      agents={agents}
+      files={files}
+    />
+  )
+  // Under the events the fields are a section of their own.
+  const below = connected && !!events
+  const connection = fillable && (
+    <section className={below ? 'stack pref-group' : undefined}>
+      {below && <h3>Connection</h3>}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        {extension.credentials.map((field) => (
+          <SecretField
+            key={field.key}
+            label={field.label}
+            hint={field.help}
+            required={false}
+            readOnly={busy}
+            value={draft.credentials[field.key] ?? ''}
+            placeholder={field.set ? 'Saved. Type a new one to replace it.' : ''}
+            onChange={(value) => type({ ...draft, credentials: { ...draft.credentials, [field.key]: value } })}
+          />
+        ))}
+        {extension.settings.map((field) => (
+          <Field label={field.label} key={field.key}>
+            <Input
+              autoComplete="off"
+              readOnly={busy}
+              value={draft.settings[field.key] ?? field.value}
+              onChange={(event) =>
+                type({ ...draft, settings: { ...draft.settings, [field.key]: event.target.value } })
+              }
+            />
+            {field.help && <small>{field.help}</small>}
+          </Field>
+        ))}
+        {extension.credentials.length > 0 && (
+          <small>Polvo keeps a secret encrypted and never shows it again.</small>
+        )}
+        <div className="extension-save">
+          <Button type="submit" variant="primary" disabled={busy || !canSave(extension, draft)}>
+            {connected ? 'Save' : 'Connect'}
+          </Button>
+          {said ? (
+            <span role={said.ok ? 'status' : 'alert'}>{said.text}</span>
+          ) : (
+            missing > 0 && <span>{missing === 1 ? 'One secret is' : 'Every secret is'} needed first.</span>
+          )}
+        </div>
+      </form>
+    </section>
+  )
+
   return (
     <div className="extension-page">
       <Button ref={back} variant="quiet" className="extension-back" onClick={close}>
@@ -108,7 +180,9 @@ export function ExtensionPage({
       </Button>
       <header className="extension-title">
         <PuzzlePieceIcon size={26} />
-        <h2>{extension.title}</h2>
+        <h2 ref={title} tabIndex={-1}>
+          {extension.title}
+        </h2>
         <ExtensionState extension={extension} />
       </header>
       {extension.error && (
@@ -116,53 +190,8 @@ export function ExtensionPage({
           {extension.error}
         </p>
       )}
-      {fillable && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            void save()
-          }}
-        >
-          {extension.credentials.map((field) => (
-            <SecretField
-              key={field.key}
-              label={field.label}
-              hint={field.help}
-              required={false}
-              readOnly={busy}
-              value={draft.credentials[field.key] ?? ''}
-              placeholder={field.set ? 'Saved. Type a new one to replace it.' : ''}
-              onChange={(value) => type({ ...draft, credentials: { ...draft.credentials, [field.key]: value } })}
-            />
-          ))}
-          {extension.settings.map((field) => (
-            <Field label={field.label} key={field.key}>
-              <Input
-                autoComplete="off"
-                readOnly={busy}
-                value={draft.settings[field.key] ?? field.value}
-                onChange={(event) =>
-                  type({ ...draft, settings: { ...draft.settings, [field.key]: event.target.value } })
-                }
-              />
-              {field.help && <small>{field.help}</small>}
-            </Field>
-          ))}
-          {extension.credentials.length > 0 && (
-            <small>Polvo keeps a secret encrypted and never shows it again.</small>
-          )}
-          <div className="extension-save">
-            <Button type="submit" variant="primary" disabled={busy || !canSave(extension, draft)}>
-              {connected ? 'Save' : 'Connect'}
-            </Button>
-            {said ? (
-              <span role={said.ok ? 'status' : 'alert'}>{said.text}</span>
-            ) : (
-              missing > 0 && <span>{missing === 1 ? 'One secret is' : 'Every secret is'} needed first.</span>
-            )}
-          </div>
-        </form>
-      )}
+      {connected && events}
+      {connection}
       {extension.actions.length > 0 && (
         <section className="stack pref-group">
           <h3>Actions</h3>
@@ -177,9 +206,7 @@ export function ExtensionPage({
           </ul>
         </section>
       )}
-      {extension.events.length > 0 && (
-        <ExtensionEvents spaceId={spaceId} extension={extension} agents={agents} files={files} />
-      )}
+      {!connected && events}
       {connected && (
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>

@@ -14,6 +14,7 @@ type Picks = Omit<NonNullable<EventDraft['turnOn']>, 'event'>
 export function EventWorkflows({
   spaceId,
   extensionId,
+  extensions,
   event,
   on,
   workflows,
@@ -24,6 +25,7 @@ export function EventWorkflows({
 }: {
   spaceId: string
   extensionId: string
+  extensions: ExtensionInfo[]
   event: ExtensionInfo['events'][number]
   on: EventSubscription[]
   workflows: string[]
@@ -65,6 +67,7 @@ export function EventWorkflows({
           key={subscription.workflow}
           spaceId={spaceId}
           extensionId={extensionId}
+          extensions={extensions}
           subscription={subscription}
           agents={agents}
           events={events}
@@ -99,6 +102,7 @@ export function EventWorkflows({
               key={`${picked}/${draft.agent}`}
               spaceId={spaceId}
               extensionId={extensionId}
+              extensions={extensions}
               event={event.name}
               workflow={picked}
               agentId={draft.agent}
@@ -124,12 +128,14 @@ export function EventWorkflows({
 function Subscription({
   spaceId,
   extensionId,
+  extensions,
   subscription: { event, workflow, agent_id, state, error },
   agents,
   events,
 }: {
   spaceId: string
   extensionId: string
+  extensions: ExtensionInfo[]
   subscription: EventSubscription
   agents: Agent[]
   events: Rules
@@ -169,14 +175,14 @@ function Subscription({
       )}
       {state === 'unusable' && (
         <p className="extension-error" role="status">
-          <b>This workflow cannot run, so the event does not start it.</b> {error}
+          <b>The event does not start this workflow, because it cannot run:</b> {error}
         </p>
       )}
       {state === 'changed' && (
         <div className="extension-error event-changed" role="status">
           <span>
-            <b>The file of this workflow changed after you approved it.</b> The event does not start it until you read
-            it again.
+            <b>This workflow, or one of its agents, changed after you approved it.</b> The event does not start it
+            until you read it again and approve it.
           </span>
           <Button ref={opener} variant="primary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>
             Review
@@ -188,6 +194,7 @@ function Subscription({
           <WorkflowReview
             spaceId={spaceId}
             extensionId={extensionId}
+            extensions={extensions}
             event={event}
             workflow={workflow}
             agentId={agent_id}

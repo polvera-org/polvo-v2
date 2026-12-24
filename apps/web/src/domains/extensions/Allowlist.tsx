@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { XIcon } from '@phosphor-icons/react'
 import { allowSender, removeSender, setOpenToEveryone, type EventRules, type ExtensionInfo } from '../../api'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Switch } from '../../ui/Switch'
+import { fadeIn } from '../../ui/enter'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { When } from './ExtensionEvents'
 import type { Rules } from './useEventRules'
@@ -24,16 +25,19 @@ export function Allowlist({
   rules: EventRules
 }) {
   const [sender, setSender] = useState(() => eventDraftOf(spaceId, id).sender ?? '')
-  const [failure, setFailure] = useState<string>()
+  const [failure, setFailure] = useState<{ text: string; refused: boolean }>()
   const [all, showAll] = useState(false)
+  const [asking, ask] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const allowed = rules.senders.filter((s) => s.allowed)
   const refused = rules.senders.filter((s) => !s.allowed)
   const open = rules.open_to_everyone
 
-  async function send(request: () => Promise<EventRules>) {
+  /** `refused`: for one of the refused senders, so what went wrong shows with them. */
+  async function send(request: () => Promise<EventRules>, refused = false) {
     setFailure(undefined)
     const failed = await change(request)
-    setFailure(failed?.message)
+    setFailure(failed && { text: failed.message, refused })
     return !failed
   }
   const type = (text: string) => {
@@ -50,14 +54,21 @@ export function Allowlist({
     if (added) setSender('')
   }
 
+  // The question goes away with its buttons, so the focus goes back to the switch first.
+  const answered = () => {
+    toggle.current?.focus()
+    ask(false)
+  }
+
   return (
     <section className="stack pref-group">
       <h3 tabIndex={-1}>Who may start work</h3>
       <p>
         {open
-          ? 'Everyone may. The list still counts for the events that always need it.'
+          ? `Everyone who can send an event through ${title}, on this list or not.`
           : 'Only the people on this list. Polvo ignores the events of everyone else.'}
       </p>
+      <strong>On the list</strong>
       {allowed.length ? (
         <ul className="event-senders" aria-label="People who may start work">
           {allowed.map((s) => (
@@ -78,7 +89,7 @@ export function Allowlist({
           ))}
         </ul>
       ) : (
-        <p>{open ? 'The list is empty.' : 'The list is empty, so nobody can start work yet.'}</p>
+        <p>{open ? 'Nobody yet.' : 'Nobody yet, so nobody can start work.'}</p>
       )}
       <form
         className="event-add"
@@ -107,30 +118,68 @@ export function Allowlist({
           write once: they then show up below, with an Allow button.
         </small>
       </form>
-      {failure && (
-        <p className="event-failure" role="alert">
-          {failure}
-        </p>
-      )}
+      {failure && !failure.refused && <Failure text={failure.text} />}
       <div className="event-note">
         <div className="pref-heading event-open">
           <strong id="event-open">Open to everyone</strong>
           <Switch
+            ref={toggle}
             aria-labelledby="event-open"
             aria-describedby="event-open-hint"
             checked={open}
             disabled={busy}
-            change={(next) => void send(() => setOpenToEveryone(spaceId, id, next))}
+            change={(next) => (next ? ask(!asking) : void send(() => setOpenToEveryone(spaceId, id, false)))}
           />
         </div>
         <p id="event-open-hint">
-          Anyone who can write to your agents in {title} can start work, also people you do not know. Some events
-          always need the list, such as a direct message or a channel shared with another company.
+          {open
+            ? `Now anyone who can send an event through ${title} can start work, also people you do not know. Switched off, only the people on the list can.`
+            : `Now only the people on the list can start work. Switched on, anyone who can send an event through ${title} can, also people you do not know.`}{' '}
+          Some events need the list in any case: {title} decides which.
         </p>
+        {asking && !open && (
+          <div
+            className="event-ask"
+            role="group"
+            aria-labelledby="event-ask"
+            aria-describedby="event-ask-hint"
+            ref={fadeIn}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') answered()
+            }}
+          >
+            <strong id="event-ask">Let everyone start work?</strong>
+            <p id="event-ask-hint">
+              Strangers can then start every workflow that is on, and talk its agents into anything they are able to
+              do. Switching it off later does not undo what they did.
+            </p>
+            <div className="event-buttons">
+              <Button variant="quiet" autoFocus onClick={answered}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  answered()
+                  void send(() => setOpenToEveryone(spaceId, id, true))
+                }}
+              >
+                Open to everyone
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
       {refused.length > 0 && (
         <div className="event-note">
           <strong>Refused lately</strong>
+          <p id="event-refused">
+            They were not on the list, so their event started nothing. Allow puts a person on the list: from then on
+            they can start every workflow that is on. The refused message stays refused. What it says is no proof of
+            who sent it, so check the ID in {title}.
+          </p>
+          {failure?.refused && <Failure text={failure.text} />}
           <ul className="event-senders" aria-label="Refused lately">
             {(all ? refused : refused.slice(0, FEW)).map((s) => (
               <li key={s.id}>
@@ -148,8 +197,9 @@ export function Allowlist({
                 <Button
                   variant="quiet"
                   aria-label={`Allow ${s.id}`}
+                  aria-describedby="event-refused"
                   disabled={busy}
-                  onClick={() => void send(() => allowSender(spaceId, id, s.id))}
+                  onClick={() => void send(() => allowSender(spaceId, id, s.id), true)}
                 >
                   Allow
                 </Button>
@@ -168,3 +218,9 @@ export function Allowlist({
     </section>
   )
 }
+
+const Failure = ({ text }: { text: string }) => (
+  <p className="event-failure" role="alert">
+    {text}
+  </p>
+)

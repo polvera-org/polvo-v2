@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { approveWorkflow, PolvoApiError, reviewWorkflow, type WorkflowReview as Review } from '../../api'
+import { flushSync } from 'react-dom'
+import { approveWorkflow, PolvoApiError, reviewWorkflow, type ExtensionInfo, type WorkflowReview as Review } from '../../api'
 import { Avatar } from '../../shared/Avatar'
 import { Code } from '../../shared/Code'
 import type { Agent } from '../../shared/model'
@@ -15,6 +16,7 @@ import type { Rules } from './useEventRules'
 export function WorkflowReview({
   spaceId,
   extensionId,
+  extensions,
   event,
   workflow,
   agentId,
@@ -26,18 +28,21 @@ export function WorkflowReview({
 }: {
   spaceId: string
   extensionId: string
+  extensions: ExtensionInfo[]
   event: string
   workflow: string
   agentId: string
   agents: Agent[]
   events: Rules
-  /** The button that approves. */
+  /** What the button that approves does, before the name of the event. */
   approve: string
   done: () => void
   cancel: () => void
 }) {
   const [review, setReview] = useState<Review>()
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<{ refused: boolean; text: string }>()
+  /** The text is not the one that the owner began to read. */
+  const [changed, setChanged] = useState(false)
   const [failure, setFailure] = useState<string>()
   const last = useRef(0)
   const load = useCallback(async () => {
@@ -48,7 +53,11 @@ export function WorkflowReview({
       const next = await reviewWorkflow(spaceId, extensionId, event, workflow, agentId)
       if (mine === last.current) setReview(next)
     } catch (err) {
-      if (mine === last.current) setError(err instanceof Error ? err.message : 'Polvo did not answer.')
+      if (mine === last.current) {
+        // Polvo read the workflow and refuses it, or there was no answer about it at all.
+        const refused = err instanceof PolvoApiError && err.mapped.status === 400
+        setError({ refused, text: err instanceof Error ? err.message : 'Polvo did not answer.' })
+      }
     }
   }, [spaceId, extensionId, event, workflow, agentId])
   useEffect(() => {
@@ -56,23 +65,51 @@ export function WorkflowReview({
     return () => void last.current++
   }, [load])
 
+  const root = useRef<HTMLDivElement>(null)
+  // A reload takes away the button that asked for it: the focus then goes to what came.
+  const text = useRef<HTMLElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
+  const reloading = useRef(false)
+  useEffect(() => {
+    if (!reloading.current || (!review && !error)) return
+    reloading.current = false
+    if (document.activeElement !== document.body) return
+    const next = text.current ?? retry.current
+    next?.focus({ preventScroll: true })
+    next?.scrollIntoView({ block: review ? 'start' : 'nearest' })
+  }, [review, error])
+  const reload = () => {
+    reloading.current = true
+    return load()
+  }
+
   async function send(sha256: string) {
     setFailure(undefined)
+    setChanged(false)
     const failed = await events.change(() =>
       approveWorkflow(spaceId, extensionId, event, workflow, { agent_id: agentId, sha256 }),
     )
-    if (!failed) return done()
+    if (!failed) {
+      // The review is taller than the screen: without it the page would stand far below its event.
+      const card = root.current?.closest('.event')
+      flushSync(done)
+      card?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     if (failed instanceof PolvoApiError && failed.mapped.code === 'workflow_changed') {
-      setFailure('The file changed while you read it, so nothing was approved. This is the new text.')
-      await load()
+      setChanged(true)
+      await reload()
     } else setFailure(failed.message)
   }
 
   return (
-    <div className="stack event-review">
+    <div className="stack event-review" ref={root}>
       {error && (
         <p className="event-failure" role="alert">
-          <b>{workflow} cannot be turned on.</b> {error}
+          <b>
+            {error.refused ? `${workflow} cannot be turned on:` : `The review of ${workflow} could not be loaded.`}
+          </b>{' '}
+          {error.text}
         </p>
       )}
       {!review && !error && (
@@ -84,18 +121,31 @@ export function WorkflowReview({
       )}
       {review && (
         <div className="stack" ref={fadeIn}>
-          <Reach review={review} agents={agents} />
+          <Reach review={review} agents={agents} extensions={extensions} />
           <div className="event-note">
-            <strong>What it does</strong>
-            <pre className="event-file" tabIndex={0} role="region" aria-label={`workflows/${workflow}.yaml`}>
-              <Code text={review.text} language="yaml" />
+            <strong className="event-text" ref={text} tabIndex={-1}>
+              What it does
+            </strong>
+            {changed && (
+              <p className="event-failure" role="alert">
+                The file changed while you read it, so nothing was approved. This is the new text.
+              </p>
+            )}
+            <pre className="event-file" role="region" aria-label={`workflows/${workflow}.yaml`}>
+              <Code text={review.text} language="yaml" hang />
             </pre>
             <small>
-              You approve exactly this text. If a person or an agent changes the file, the event no longer starts it
-              until you approve it again.
+              You approve exactly this text. If a person or an agent changes it, or an agent makes one of its agents
+              anew, the event no longer starts it until you approve it again.
             </small>
           </div>
         </div>
+      )}
+      {review && (
+        <p>
+          The event <code>{event}</code> will start <b>{workflow}</b> in a chat with{' '}
+          <b>{agents.find(({ id }) => id === agentId)?.name ?? agentId}</b>.
+        </p>
       )}
       {failure && (
         <p className="event-failure" role="alert">
@@ -104,12 +154,12 @@ export function WorkflowReview({
       )}
       <div className="event-buttons">
         {error ? (
-          <Button variant="primary" onClick={() => void load()}>
+          <Button ref={retry} variant="primary" onClick={() => void reload()}>
             Try again
           </Button>
         ) : (
           <Button variant="primary" disabled={!review || events.busy} onClick={() => review && void send(review.sha256)}>
-            {approve}
+            {approve} for {event}
           </Button>
         )}
         <Button variant="quiet" onClick={cancel}>
@@ -122,13 +172,16 @@ export function WorkflowReview({
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function Reach({ review, agents }: { review: Review; agents: Agent[] }) {
-  const { network, git_host, extensions } = review
+function Reach({ review, agents, extensions }: { review: Review; agents: Agent[]; extensions: ExtensionInfo[] }) {
+  const { network, git_host } = review
+  const connected = review.extensions.map((id) => extensions.find((e) => e.id === id)?.title ?? id)
   const shared = [
-    'the wiki, the tasks and the workflows of this space',
+    'its own files, and the wiki, the tasks and the workflows of this space',
+    'the home folder that all agents of this space share, with every tool and login that one of them left there',
+    'the login of the model account that it runs on',
     ...(network ? ['the internet'] : []),
     ...(git_host ? [`your Git account at ${git_host}`] : []),
-    ...(extensions.length ? [`the actions of ${list.format(extensions)}`] : []),
+    ...(connected.length ? [`the actions of ${list.format(connected)}`] : []),
   ]
   return (
     <div className="stack">
@@ -156,9 +209,14 @@ function Reach({ review, agents }: { review: Review; agents: Agent[] }) {
           )
         })}
       </ul>
-      <p>
-        {review.agents.length > 1 ? 'Each of them' : 'It'} also has its own files, {list.format(shared)}.
-      </p>
+      <div className="event-note">
+        <p>{review.agents.length > 1 ? 'Each of them also has:' : 'It also has:'}</p>
+        <ul className="event-shared">
+          {shared.map((what) => (
+            <li key={what}>{what}</li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }

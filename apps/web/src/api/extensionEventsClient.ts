@@ -1,6 +1,9 @@
 import { requestJson } from './client'
 
-/** `changed`: the file is not the one that was approved. `unusable`: it, or something it needs, is gone. */
+/**
+ * `changed`: the file is not the one that was approved, or an agent of it was made anew. `unusable`: it cannot
+ * run, or it holds a character that does not show.
+ */
 export type SubscriptionState = 'approved' | 'changed' | 'unusable'
 
 /** A workflow that is on for an event. Only an `approved` one starts. */
@@ -81,8 +84,11 @@ export const approveWorkflow = (
 export const turnWorkflowOff = (spaceId: string, id: string, event: string, workflow: string) =>
   requestJson<EventRules>(url(spaceId, id, 'events', event, 'workflows', workflow), { method: 'DELETE' })
 
-export const allowSender = (spaceId: string, id: string, sender: string) =>
-  requestJson<EventRules>(url(spaceId, id, 'allowlist', sender), { method: 'PUT' })
+export async function allowSender(spaceId: string, id: string, sender: string) {
+  // A browser reads these in an address as "this folder" and "the one above", also when they are encoded.
+  if (sender === '.' || sender === '..') throw new Error(`“${sender}” cannot be allowed: it is not a usable ID.`)
+  return requestJson<EventRules>(url(spaceId, id, 'allowlist', sender), { method: 'PUT' })
+}
 
 export const removeSender = (spaceId: string, id: string, sender: string) =>
   requestJson<EventRules>(url(spaceId, id, 'allowlist', sender), { method: 'DELETE' })

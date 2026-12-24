@@ -10,7 +10,7 @@ import { EventWorkflows } from './EventWorkflows'
 import { useEventRules } from './useEventRules'
 import './events.css'
 
-type Props = { spaceId: string; extension: ExtensionInfo; agents: Agent[]; files: Doc[] }
+type Props = { spaceId: string; extension: ExtensionInfo; extensions: ExtensionInfo[]; agents: Agent[]; files: Doc[] }
 
 /** What an extension can receive, which workflows that starts, and who may start them. */
 export function ExtensionEvents(props: Props) {
@@ -31,7 +31,7 @@ export function ExtensionEvents(props: Props) {
   )
 }
 
-function ConnectedEvents({ spaceId, extension, agents, files }: Props) {
+function ConnectedEvents({ spaceId, extension, extensions, agents, files }: Props) {
   const events = useEventRules(spaceId, extension.id)
   const { rules, error, load } = events
   const [turnOn, setTurnOn] = useState(() => eventDraftOf(spaceId, extension.id).turnOn)
@@ -49,13 +49,6 @@ function ConnectedEvents({ spaceId, extension, agents, files }: Props) {
         <h3 tabIndex={-1}>Events</h3>
         <p>What can happen in {extension.title}. An event starts work here only if you turn a workflow on for it.</p>
         {rules && <Status rules={rules} />}
-        <div className="event-note event-address">
-          <strong>Webhook address</strong>
-          <p>
-            Not available yet: this version of Polvo cannot receive events. You can already prepare everything
-            below. The address to give to {extension.title} will be here.
-          </p>
-        </div>
         {!rules && error && (
           <div className="extension-failed" role="alert">
             <p>
@@ -90,6 +83,7 @@ function ConnectedEvents({ spaceId, extension, agents, files }: Props) {
               key={event.name}
               spaceId={spaceId}
               extensionId={extension.id}
+              extensions={extensions}
               event={event}
               on={rules.subscriptions.filter((on) => on.event === event.name)}
               // Nothing new can be turned on for an event that is gone.
@@ -104,6 +98,13 @@ function ConnectedEvents({ spaceId, extension, agents, files }: Props) {
               }}
             />
           ))}
+        <div className="event-note event-address">
+          <strong>Webhook address</strong>
+          <p>
+            Not available yet: this version of Polvo cannot receive events. You can already prepare everything
+            here. The address to give to {extension.title} will be here.
+          </p>
+        </div>
       </section>
       {rules && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
     </>
