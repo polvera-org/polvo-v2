@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sandcrab_agent::catalog::unwrap_tool_call;
+use sandcrab_agent::engine::budget::limit_of;
 use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
 use tracing::{info, warn};
@@ -17,11 +18,13 @@ use crate::types::{RunError, RunOutcome};
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
 pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
-/// Model requests in one turn. Long tasks need many; Sandcrab alone stops after 100.
+/// Model requests in one Crab turn. Long tasks need many; Sandcrab alone stops after 100.
 pub const MAX_MODEL_STEPS: u32 = 1000;
 /// How long one turn may work. Sandcrab only stops a turn that repeats the very same round, so
 /// this is what ends one that goes in wider circles.
 pub const TURN_TIME_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
+
+const KEPT: &str = "Its work so far is kept: send a message to go on.";
 
 #[derive(Clone)]
 pub struct TurnExecutionContext {
@@ -266,9 +269,7 @@ pub fn map_turn_outcome(
             RunOutcome::Failed,
             Some(RunError {
                 code: "max_turns".to_string(),
-                message: format!(
-                    "The agent stopped after {MAX_MODEL_STEPS} model steps in one turn. Its work so far is kept: send a message to go on."
-                ),
+                message: format!("The agent reached the limit of model steps in one turn. {KEPT}"),
             }),
         ),
         TurnOutcome::Refused => (
@@ -289,7 +290,14 @@ pub fn map_turn_outcome(
             RunOutcome::Failed,
             Some(RunError {
                 code: "budget_exceeded".to_string(),
-                message: msg,
+                message: if limit_of(&msg) == Some("wall_time") {
+                    format!(
+                        "The agent worked for {} hours in one turn, which is the limit. {KEPT}",
+                        TURN_TIME_LIMIT.as_secs() / 3600
+                    )
+                } else {
+                    msg
+                },
             }),
         ),
         TurnOutcome::LoopDetected(msg) => (
@@ -313,4 +321,31 @@ fn detect_sandbox_transport_loss(output: &Value) -> Option<String> {
         return Some(message.to_string());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use sandcrab_agent::engine::TurnOutcome;
+
+    use super::map_turn_outcome;
+
+    #[test]
+    fn a_turn_stopped_for_its_length_says_so_in_plain_words() {
+        let wall = "wall_time: this prompt has run for 21600 s (the cap is 21600 s)";
+        let (_, error) = map_turn_outcome(TurnOutcome::BudgetExceeded(wall.into()), None);
+        let error = error.unwrap();
+        assert!(error.is_own_stop());
+        assert_eq!(
+            error.message,
+            "The agent worked for 6 hours in one turn, which is the limit. Its work so far is kept: send a message to go on."
+        );
+        // Every harness has its own number of steps, so none is named.
+        let (_, error) = map_turn_outcome(TurnOutcome::MaxTurns, None);
+        assert_eq!(
+            error.unwrap().message,
+            "The agent reached the limit of model steps in one turn. Its work so far is kept: send a message to go on."
+        );
+        let (_, error) = map_turn_outcome(TurnOutcome::BudgetExceeded("retries: 20".into()), None);
+        assert_eq!(error.unwrap().message, "retries: 20");
+    }
 }

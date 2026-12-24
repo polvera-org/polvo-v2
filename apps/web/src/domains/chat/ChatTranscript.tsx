@@ -107,7 +107,8 @@ function Turn({
     state.tools.filter((t) => t.run_id === runId),
   )
   const files = fileItemsForRun(state.fileSyncs, runId)
-  const outcome = state.runs.find((r) => r.id === runId)?.outcome
+  const run = state.runs.find((r) => r.id === runId)
+  const outcome = run?.outcome
   const failure = outcome !== 'succeeded' && outcome
   return (
     <>
@@ -162,6 +163,7 @@ function Turn({
                 {failure}
               </span>
             )}
+            {failure && run?.error?.message && <p className="pv-run-why">{run.error.message}</p>}
           </div>
         </div>
       )}
