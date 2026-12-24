@@ -242,6 +242,7 @@ pub(super) async fn events_handler(
             authenticate(&login.0, &login.1).ok()?;
             if event.kind == "projects.changed" {
                 files = watch();
+                files.report_when_ready();
             }
             Some((Event::default().json_data(event), (rx, files, login)))
         }

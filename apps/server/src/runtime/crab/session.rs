@@ -282,8 +282,9 @@ pub fn map_turn_outcome(
             RunOutcome::SandboxLost,
             Some(RunError {
                 code: "sandbox_lost".to_string(),
+                // Sandcrab also ends a turn this way when the sandbox could not start.
                 message: format!(
-                    "Sandbox was lost during execution: {msg}. Verify Docker is running and retry; Polvo never falls back to running commands on the host."
+                    "The agent could not use its sandbox: {msg}. Its work so far is kept: check that Docker is running, then send a message to go on."
                 ),
             }),
         ),
@@ -337,7 +338,7 @@ pub fn map_turn_outcome(
             RunOutcome::Failed,
             Some(RunError {
                 code: "loop_detected".to_string(),
-                message: msg,
+                message: format!("The agent was going in circles: {msg}. {KEPT}"),
             }),
         ),
     }
@@ -380,5 +381,33 @@ mod tests {
         );
         let (_, error) = map_turn_outcome(TurnOutcome::BudgetExceeded("retries: 20".into()), None);
         assert_eq!(error.unwrap().message, "retries: 20");
+    }
+
+    #[test]
+    fn a_loop_is_explained_once_with_what_happened() {
+        let round = "the same tool call (bash) with the same input returned the same result 8 times in a row";
+        let (_, error) = map_turn_outcome(TurnOutcome::LoopDetected(round.into()), None);
+        let error = error.unwrap();
+        assert!(error.is_own_stop());
+        assert_eq!(
+            error.message,
+            "The agent was going in circles: the same tool call (bash) with the same input returned the same result 8 times in a row. Its work so far is kept: send a message to go on."
+        );
+    }
+
+    #[test]
+    fn a_sandbox_that_never_started_is_not_called_lost() {
+        for why in [
+            "failed to start the sandbox: backend `docker` failed: client error (Connect)",
+            "the sandbox has been destroyed",
+        ] {
+            let (_, error) = map_turn_outcome(TurnOutcome::SandboxLost(why.into()), None);
+            assert_eq!(
+                error.unwrap().message,
+                format!(
+                    "The agent could not use its sandbox: {why}. Its work so far is kept: check that Docker is running, then send a message to go on."
+                )
+            );
+        }
     }
 }

@@ -86,6 +86,27 @@ async fn pages_hear_changes_in_a_project_attached_after_they_opened() {
     expect_change(&mut stream, "a new file in the new project").await;
 }
 
+/// The watch of the stream is replaced then. The old one is in the pause after a report, so it
+/// still holds that of the note, and the new one starts after the note was written.
+#[tokio::test]
+async fn a_change_just_before_a_project_is_attached_is_not_missed() {
+    let fx = Fixture::new(0);
+    let mut stream = open_quiet_stream(&fx).await;
+    std::fs::write(fx.space_dir.join("wiki/first.md"), "first\n").unwrap();
+    let first = stream.next(LIVE).await.unwrap().unwrap();
+    assert_eq!(first.kind, "files.changed");
+    std::fs::write(fx.space_dir.join("wiki/note.md"), "note\n").unwrap();
+    add_project(&fx).await;
+
+    let mut kinds = Vec::new();
+    while let Ok(Some(event)) = stream.next(QUIET).await {
+        kinds.push(event.kind);
+    }
+    let attached = kinds.iter().position(|kind| kind == "projects.changed");
+    let after = &kinds[attached.expect("the project was not reported")..];
+    assert!(after.contains(&"files.changed".to_string()), "{kinds:?}");
+}
+
 #[tokio::test]
 async fn pages_hear_nothing_when_files_are_read_or_hidden() {
     let fx = Fixture::new(0);

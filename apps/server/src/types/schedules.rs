@@ -99,12 +99,18 @@ fn seconds(offset: Offset) -> TimeDelta {
 /// zone data gets the copy in the binary. That copy also has every name: the zone folder has files
 /// that are no zone, such as `localtime`, and Debian leaves out older names that browsers still
 /// give, such as `Asia/Calcutta`. For those it knows the name of today.
-fn find_zone(name: &str) -> Option<(String, TimeZone)> {
+fn find_zone(name: &str, system: &TimeZoneDatabase) -> Option<(String, TimeZone)> {
     let named = TimeZoneDatabase::bundled().get(name).ok()?;
     let name = named.iana_name()?;
-    let system = jiff::tz::db();
-    let rules =
-        (system.get(name)).or_else(|_| system.get(named.primary_iana_name().unwrap_or(name)));
+    let name_of_today = match name {
+        // jiff keeps these as they are. In the IANA database they are links to a place.
+        "EST5EDT" => "America/New_York",
+        "CST6CDT" => "America/Chicago",
+        "MST7MDT" => "America/Denver",
+        "PST8PDT" => "America/Los_Angeles",
+        _ => named.primary_iana_name().unwrap_or(name),
+    };
+    let rules = system.get(name).or_else(|_| system.get(name_of_today));
     Some((name.to_string(), rules.ok()?))
 }
 
@@ -122,8 +128,13 @@ impl TryFrom<ScheduleTimeText> for ScheduleTime {
         }
         let at = NaiveTime::parse_from_str(&text.at, "%H:%M")
             .map_err(|_| format!("`{}` is not a time: write it as 08:00", text.at))?;
-        let (zone_name, zone) = find_zone(&text.zone).ok_or_else(|| {
-            let zone = &text.zone;
+        let zone = &text.zone;
+        if zone.starts_with(['+', '-']) {
+            return Err(format!(
+                "`{zone}` is an offset, which does not follow daylight saving time: choose the name of a place, such as Europe/Lisbon"
+            ));
+        }
+        let (zone_name, zone) = find_zone(zone, jiff::tz::db()).ok_or_else(|| {
             format!("This computer knows no time zone `{zone}`: use one such as Europe/Lisbon")
         })?;
         Ok(Self {
@@ -355,36 +366,39 @@ mod tests {
         }
     }
 
-    /// 08:00 on 2027-01-15 in zones whose rules changed in 2026.
-    const NEW_RULES: [(&str, &str); 5] = [
-        ("America/Vancouver", "2027-01-15T15:00:00Z"),
-        ("America/Edmonton", "2027-01-15T14:00:00Z"),
-        ("America/Winnipeg", "2027-01-15T13:00:00Z"),
-        ("America/Havana", "2027-01-15T12:00:00Z"),
-        ("Africa/Casablanca", "2027-01-15T08:00:00Z"),
-    ];
-
     #[test]
     fn the_copy_in_the_binary_has_the_rules_of_2026() {
-        for (zone, next) in NEW_RULES {
+        for (zone, next) in [
+            ("America/Vancouver", "2027-01-15T15:00:00Z"),
+            ("America/Edmonton", "2027-01-15T14:00:00Z"),
+            ("America/Winnipeg", "2027-01-15T13:00:00Z"),
+            ("America/Havana", "2027-01-15T12:00:00Z"),
+            ("Africa/Casablanca", "2027-01-15T08:00:00Z"),
+        ] {
             follow(DAILY, "08:00", zone, "2027-01-15T00:00:00Z", &[next]);
         }
     }
 
-    /// This one reads the zone data of the computer, so it says nothing when that is too old.
+    /// In a zone folder where every file has the rules of Tokyo, which no zone here has in truth.
     #[test]
-    fn the_rules_are_the_ones_of_the_system() {
-        let version = std::fs::read_to_string("/usr/share/zoneinfo/tzdata.zi")
-            .ok()
-            .and_then(|text| Some(text.lines().next()?.strip_prefix("# version ")?.to_string()));
-        if version.as_deref() < Some("2026f") {
-            eprintln!("skipped: needs the zone data 2026f in the system, which has {version:?}");
-            return;
-        }
-        for (zone, next) in NEW_RULES {
-            let time = time(DAILY, "08:00", zone).unwrap();
-            let now = "2027-01-15T00:00:00Z".parse().unwrap();
-            assert_eq!(time.next_after(now), next.parse::<DateTime<Utc>>().unwrap());
+    fn the_rules_of_the_system_win_also_for_an_older_name() {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, file) in [
+            ("America/Vancouver", "America/Vancouver"),
+            ("Asia/Calcutta", "Asia/Kolkata"),
+            ("EST5EDT", "America/New_York"),
+            ("CST6CDT", "America/Chicago"),
+            ("MST7MDT", "America/Denver"),
+            ("PST8PDT", "America/Los_Angeles"),
+        ] {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::copy("/usr/share/zoneinfo/Asia/Tokyo", file).unwrap();
+            let system = TimeZoneDatabase::from_dir(folder.path()).unwrap();
+            let (found, rules) = find_zone(name, &system).unwrap();
+            assert_eq!(found, name);
+            let offset = rules.to_offset(jiff::Timestamp::UNIX_EPOCH);
+            assert_eq!(offset, jiff::tz::offset(9), "{name}");
         }
     }
 
@@ -403,6 +417,10 @@ mod tests {
             (&["mon"], "08:00", "posixrules", "`posixrules`"),
             (&["mon"], "08:00", "../../etc/localtime", "`../../etc"),
             (&["mon"], "08:00", "Etc/Unknown", "`Etc/Unknown`"),
+            // An offset has no rule for daylight saving time, so the schedule would drift by an
+            // hour when the clocks change.
+            (&["mon"], "08:00", "+05:30", "choose the name of a place"),
+            (&["mon"], "08:00", "-08:00", "choose the name of a place"),
         ] {
             let why = time(days, at, zone).unwrap_err();
             assert!(why.contains(part), "{why}");
