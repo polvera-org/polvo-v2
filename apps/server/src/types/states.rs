@@ -68,6 +68,12 @@ state_types! {
         Interrupted = "interrupted"
         SandboxLost = "sandbox_lost"
     }
+    /// Where the cost of a model's answer comes from. `unknown` has no cost.
+    CostProvenance {
+        Reported = "reported"
+        Estimated = "estimated"
+        Unknown = "unknown"
+    }
     /// How far the work on a saved webhook request is.
     ReceivedEventState {
         Received = "received"
