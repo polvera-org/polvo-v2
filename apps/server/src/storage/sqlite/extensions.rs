@@ -1,6 +1,8 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use rand::RngCore;
+
 use super::{Storage, now_rfc3339};
 use crate::types::{ExtensionId, SpaceId, StoredExtensionConnection};
 
@@ -11,6 +13,9 @@ impl Storage {
     /// The read, `change` and the write are one transaction on the connection that writes, so no
     /// other change and no removal comes between them: two changes do not lose one, and a
     /// change never writes back what a removal took away.
+    ///
+    /// A new connection gets the random token of its webhook path. A change keeps it, so the
+    /// address that the owner gave to the service stays good until the connection is removed.
     pub fn change_extension_connection<E: From<anyhow::Error>>(
         &self,
         space_id: &SpaceId,
@@ -23,8 +28,9 @@ impl Storage {
         let connection = change(before)?;
         tx.execute(
             "INSERT INTO extension_connections
-                (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at,
+                 webhook_token)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
              ON CONFLICT(space_id, extension_id) DO UPDATE SET
                 settings_json = excluded.settings_json,
                 encrypted_credentials = excluded.encrypted_credentials,
@@ -34,7 +40,8 @@ impl Storage {
                 extension_id.as_str(),
                 connection.settings_json,
                 connection.encrypted_credentials,
-                now_rfc3339()
+                now_rfc3339(),
+                new_webhook_token()
             ],
         )
         .map_err(anyhow::Error::from)?;
@@ -50,6 +57,45 @@ impl Storage {
     ) -> Result<Option<StoredExtensionConnection>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         saved(&conn, space_id, extension_id)
+    }
+
+    /// The token of the extension's webhook path in the space, if it is connected there.
+    pub fn webhook_token(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+    ) -> Result<Option<String>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        conn.query_row(
+            "SELECT webhook_token FROM extension_connections
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// The connection whose webhook path has this token: its space, its extension and its row.
+    pub fn connection_of_webhook(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SpaceId, String, StoredExtensionConnection)>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        conn.query_row(
+            "SELECT space_id, extension_id, settings_json, encrypted_credentials
+             FROM extension_connections WHERE webhook_token = ?1",
+            params![token],
+            |row| {
+                let connection = StoredExtensionConnection {
+                    settings_json: row.get(2)?,
+                    encrypted_credentials: row.get(3)?,
+                };
+                Ok((row.get::<_, String>(0)?.into(), row.get(1)?, connection))
+            },
+        )
+        .optional()
+        .map_err(Into::into)
     }
 
     /// The extensions that the space has connected, also one whose folder is gone.
@@ -96,6 +142,13 @@ impl Storage {
         )?;
         Ok(found)
     }
+}
+
+/// 256 random bits as text: too many to guess, and safe in a path.
+fn new_webhook_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
 }
 
 fn saved(
