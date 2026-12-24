@@ -232,6 +232,78 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
 }
 
 #[tokio::test]
+async fn a_connection_whose_extension_is_gone_is_listed_and_can_be_removed() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    install(&fx, "zulip", "api: 0\ntitle: Zulip");
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let extensions = fx.services.data_dir.join("extensions");
+    std::fs::remove_dir_all(extensions.join("slack")).unwrap();
+
+    // The secrets are still saved, so the owner sees the connection, in its place by id.
+    assert_eq!(
+        list(&fx).await,
+        json!([
+            {
+                "id": "slack", "title": "slack", "state": "connected",
+                "credentials": [], "settings": [], "actions": [],
+                "error": "there is no extension slack",
+            },
+            {
+                "id": "zulip", "title": "Zulip", "state": "not_connected",
+                "credentials": [], "settings": [], "actions": [],
+            },
+        ])
+    );
+    let (status, _) = call(&fx, "DELETE", "/slack", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list(&fx).await.as_array().unwrap().len(), 1);
+    let slack_id = "slack".parse().unwrap();
+    let stored = fx.storage.extension_connection(&fx.space_id, &slack_id);
+    assert!(stored.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_extension_behind_a_link_is_listed_with_the_reason_and_not_connected() {
+    let fx = Fixture::new(0);
+    let outside = fx.tmp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("extension.yaml"), "api: 0\ntitle: Outside").unwrap();
+    let extensions = fx.services.data_dir.join("extensions");
+    std::fs::create_dir_all(&extensions).unwrap();
+    std::os::unix::fs::symlink(&outside, extensions.join("linked")).unwrap();
+    std::os::unix::fs::symlink(extensions.join("nowhere"), extensions.join("dangling")).unwrap();
+    std::fs::write(extensions.join("notes"), "a file, not an extension").unwrap();
+
+    let listed = list(&fx).await;
+    let said: Vec<_> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|extension| (&extension["title"], &extension["error"]))
+        .collect();
+    let link = |id: &str| {
+        json!(format!(
+            "extension {id}: the folder is a link, and Polvo follows none in extensions/"
+        ))
+    };
+    assert_eq!(
+        said,
+        [
+            (&json!("dangling"), &link("dangling")),
+            (&json!("linked"), &link("linked")),
+        ]
+    );
+    let answer = refused(&fx, "PUT", "/linked", json!({})).await;
+    assert_eq!(
+        answer,
+        (StatusCode::BAD_REQUEST, "invalid_extension".to_string())
+    );
+}
+
+#[tokio::test]
 async fn no_sandbox_of_an_agent_holds_an_extension_or_its_secrets() {
     let fx = Fixture::new(0);
     install_slack(&fx);

@@ -54,6 +54,15 @@ impl Storage {
         .map_err(Into::into)
     }
 
+    /// The extensions that the space has connected, also one whose folder is gone.
+    pub fn connected_extensions(&self, space_id: &SpaceId) -> Result<Vec<String>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let mut rows =
+            conn.prepare("SELECT extension_id FROM extension_connections WHERE space_id = ?1")?;
+        let ids = rows.query_map(params![space_id], |row| row.get(0))?;
+        ids.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
     /// Removes the connection and with it the secrets. False if there was none.
     pub fn delete_extension_connection(
         &self,

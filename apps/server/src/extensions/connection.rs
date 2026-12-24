@@ -1,13 +1,14 @@
 //! What a space gave to connect an extension.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::{Field, Manifest};
 
 /// The values of a space for one extension, by the keys of the manifest. Text only.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Connection {
     #[serde(default)]
@@ -15,6 +16,16 @@ pub struct Connection {
     /// The secrets. Polvo keeps them encrypted and never sends them to the page.
     #[serde(default)]
     pub credentials: BTreeMap<String, String>,
+}
+
+/// Without the secrets, so that a log of a connection never holds one.
+impl fmt::Debug for Connection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Connection")
+            .field("settings", &self.settings)
+            .field("credentials", &self.credentials.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 /// The connection after the owner sent `sent`, for a first time (`before` is none) or as a
@@ -126,6 +137,16 @@ mod tests {
         // The secret cannot be taken away from a connection: remove the connection for that.
         let no_token = sent(&[], &[("bot_token", "")]);
         assert!(connect(&slack(), Some(before), no_token).is_err());
+    }
+
+    #[test]
+    fn the_debug_text_names_the_secrets_and_does_not_hold_them() {
+        let text = format!(
+            "{:?}",
+            sent(&[("channel", "C1")], &[("bot_token", "xoxb-1")])
+        );
+        assert!(text.contains("C1") && text.contains("bot_token"), "{text}");
+        assert!(!text.contains("xoxb-1"), "{text}");
     }
 
     #[test]

@@ -15,12 +15,26 @@ use crate::types::{
 };
 
 /// Every installed extension, with what this space saved for it. No secret is in the answer.
+///
+/// An extension that the space connected and whose folder is gone is listed too, with the
+/// reason: its secrets are still here, and the owner must see them to remove them.
 pub async fn list_extensions_handler(
     State(state): State<AppState>,
     space: Space,
 ) -> ApiResult<Value> {
     let extensions = blocking(move || {
-        let found = installed(&state.data_dir).map_err(ApiError::internal)?;
+        let mut found = installed(&state.data_dir).map_err(ApiError::internal)?;
+        let connected = state.storage.connected_extensions(&space.id);
+        for id in connected.map_err(ApiError::internal)? {
+            // Every saved id was one when it was saved.
+            if let Ok(id) = id.parse::<ExtensionId>()
+                && !found.iter().any(|(listed, _)| *listed == id)
+            {
+                let missing = load(&state.data_dir, &id);
+                found.push((id, missing));
+            }
+        }
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
         Ok(found
             .into_iter()
             .map(|(id, extension)| info(&state, &space.id, id, extension))

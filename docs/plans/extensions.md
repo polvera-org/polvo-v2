@@ -133,7 +133,7 @@ settings:
   - { key: channel, label: Default channel }
 ```
 
-The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A space is connected when it has given every credential; a setting may stay empty. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets.
+The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A space is connected when it has given every credential; a setting may stay empty. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets. When the folder of a connected extension is gone, the page still lists the connection, so that the owner can remove it.
 
 ### Page in the left strip
 
