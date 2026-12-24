@@ -12,6 +12,12 @@ export function readNoteLink(inner: string): { name: string; href: string; words
   }
 }
 
+/**
+ * If the name in `[[…]]` is an address and so no note: `//host`, `scheme://`, `mailto:` or `tel:`. `ADR:12` is a name.
+ * `is_address_in_note_link` in the server's `links.rs` is the same rule. Change them together.
+ */
+export const isAddress = (name: string) => /^(?:(?:[a-z\d+.-]{2,}:)?\/\/|(?:mailto|tel):(?! ))/i.test(name)
+
 /** Puts a note link in place of what was typed to find the note. */
 export const putNoteLink = (editor: Editor, inner: string, { from, to }: { from: number; to: number }) =>
   editor

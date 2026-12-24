@@ -134,10 +134,10 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i + 1 < bytes.len() {
-        if bytes[i] == b'['
-            && bytes[i + 1] == b'['
-            && let Some(end_rel) = line[i + 2..].find("]]")
-        {
+        if bytes[i] == b'[' && bytes[i + 1] == b'[' {
+            let Some(end_rel) = line[i + 2..].find("]]") else {
+                return;
+            };
             let inner = &line[i + 2..i + 2 + end_rel];
             if !inner.trim().is_empty() {
                 let (target_part, alias) = match inner.split_once('|') {
@@ -153,7 +153,7 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
                 } else {
                     alias.to_string()
                 };
-                if !raw_target.is_empty() && !is_address(&raw_target) {
+                if !raw_target.is_empty() && !is_address_in_note_link(&raw_target) {
                     out.push(ParsedLink {
                         raw_target,
                         display_text: display,
@@ -169,30 +169,32 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
     }
 }
 
+/// Reads each part of the line a fixed number of times, however many brackets stay open: a link that is
+/// read is passed over, one that holds another ends at that one, and after one that never ends nothing can.
 fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
+    if !line.contains("](") {
+        return;
+    }
     let line = &pictures_as_words(line);
+    let pairs = bracket_pairs(line);
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'['
-            && (i == 0 || bytes[i - 1] != b'[')
-            && let Some(close_bracket) = line[i + 1..].find("](")
-        {
-            let label = &line[i + 1..i + 1 + close_bracket];
-            let after = i + 1 + close_bracket + 2;
-            if let Some(close_paren) = closing_paren(&line[after..]) {
-                let dest = link_destination(&line[after..after + close_paren]);
-                let is_address = is_address(dest);
-                // Another link stands where the address should, as in `[S]([name](url))`.
-                // That inner link is the real one, so read on from here.
-                if !is_address && dest.contains("](") {
-                    i = after;
-                    continue;
-                }
-                if !is_address && !dest.starts_with('#') && !dest.ends_with('/') {
-                    let (raw_target, heading) = match dest.split_once('#') {
+        if bytes[i] != b'[' || (i > 0 && bytes[i - 1] == b'[') {
+            i += 1;
+            continue;
+        }
+        let Some(close_bracket) = line[i + 1..].find("](") else {
+            return;
+        };
+        let label = &line[i + 1..i + 1 + close_bracket];
+        let after = i + 1 + close_bracket + 2;
+        match read_address(line, after, &pairs) {
+            Address::Closed { address, end } => {
+                if !is_address(address) && !address.starts_with('#') && !address.ends_with('/') {
+                    let (raw_target, heading) = match address.split_once('#') {
                         Some((t, h)) => (decode(t.trim()), Some(decode(h.trim()))),
-                        None => (decode(dest), None),
+                        None => (decode(address), None),
                     };
                     if !raw_target.is_empty() {
                         out.push(ParsedLink {
@@ -203,96 +205,156 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
                         });
                     }
                 }
-                i = after + close_paren + 1;
-                continue;
+                i = end;
             }
+            // That inner link is the real one, so read on from here.
+            Address::HoldsLink => i = after,
+            Address::Open => return,
         }
-        i += 1;
     }
 }
 
 /// Puts the words of each picture in its place: it is no link, but it can stand in the words of one.
 fn pictures_as_words(line: &str) -> String {
+    let pairs = bracket_pairs(line);
     let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(start) = rest.find("![") {
-        out.push_str(&rest[..start]);
-        let inside = &rest[start + 2..];
-        let picture = inside.split_once("](").and_then(|(words, address)| {
-            let end = closing_paren(address)?;
-            (!words.contains('[')).then(|| (words, &address[end + 1..]))
-        });
-        match picture {
-            Some((words, after)) => {
-                out.push_str(words);
-                rest = after;
-            }
-            None => {
-                out.push_str("![");
-                rest = inside;
-            }
-        }
-    }
-    out + rest
-}
-
-/// Where the round brackets of a link end, from the text after the `(`. Brackets in `<…>`, in a
-/// quoted title or in pairs are part of the link. When they do not add up, it ends at the first `)`.
-fn closing_paren(text: &str) -> Option<usize> {
-    let address = text.trim_start();
-    let start = match address.strip_prefix('<').and_then(|rest| rest.find('>')) {
-        Some(end) => text.len() - address.len() + 1 + end,
-        None => 0,
-    };
-    let mut depth = 0;
-    let mut quote = None;
-    let mut before = ' ';
-    for (i, c) in text[start..].char_indices() {
-        match c {
-            _ if quote.is_some() => {
-                if quote == Some(c) && before != '\\' {
-                    quote = None;
+    let mut done = 0;
+    while let Some(start) = line[done..].find("![") {
+        let words = done + start + 2;
+        out.push_str(&line[done..words - 2]);
+        done = words;
+        // The words end at the first `](`, and hold no other bracket that opens.
+        let words_end = line[words..]
+            .match_indices(['[', ']'])
+            .map(|(i, _)| words + i)
+            .find(|&i| line[i..].starts_with('[') || line[i..].starts_with("]("))
+            .filter(|&i| line[i..].starts_with(']'));
+        if let Some(words_end) = words_end {
+            match read_address(line, words_end + 2, &pairs) {
+                Address::Closed { end, .. } => {
+                    out.push_str(&line[words..words_end]);
+                    done = end;
+                    continue;
+                }
+                Address::HoldsLink => {}
+                Address::Open => {
+                    out.push_str("![");
+                    break;
                 }
             }
-            '"' | '\'' if before == ' ' => quote = Some(c),
-            '(' => depth += 1,
-            ')' if depth == 0 => return Some(start + i),
-            ')' => depth -= 1,
+        }
+        out.push_str("![");
+    }
+    out + &line[done..]
+}
+
+/// For each `(` in the line, by its place, where the `)` of the same pair is.
+fn bracket_pairs(line: &str) -> Vec<Option<usize>> {
+    let mut pairs = vec![None; line.len()];
+    let mut open = Vec::new();
+    for (i, byte) in line.bytes().enumerate() {
+        match byte {
+            b'(' => open.push(i),
+            b')' => {
+                if let Some(start) = open.pop() {
+                    pairs[start] = Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs
+}
+
+/// What stands in the round brackets of a Markdown link.
+enum Address<'a> {
+    /// The address, without `<…>` or a title, and the place after the `)`.
+    Closed { address: &'a str, end: usize },
+    /// Another link stands where the address should, as in `[S]([name](url))`.
+    HoldsLink,
+    /// No `)` follows.
+    Open,
+}
+
+/// Reads the round brackets of a link, from the place `after` their `(`. They end where they add up, or
+/// else at the first `)`. Those in `<…>` or in a title do not count.
+fn read_address<'a>(line: &'a str, after: usize, pairs: &[Option<usize>]) -> Address<'a> {
+    let start = line.len() - line[after..].trim_start().len();
+    let in_angles = line[start..].strip_prefix('<').and_then(|rest| {
+        let end = rest.find(['<', '>'])?;
+        rest[end..].starts_with('>').then(|| &rest[..end])
+    });
+    let is_web = is_address(&line[start..]);
+    if !is_web && in_angles.is_some_and(|address| address.contains("](")) {
+        return Address::HoldsLink;
+    }
+    let from = start + in_angles.map_or(0, |address| address.len() + 2);
+    let closed = |address_end: usize, bracket: usize| Address::Closed {
+        address: in_angles.unwrap_or(&line[start..address_end]).trim(),
+        end: bracket + 1,
+    };
+    let pair = pairs[after - 1].filter(|_| in_angles.is_none());
+    // The first quote that is no title, and where it closes.
+    let mut quote = None;
+    let mut before = '(';
+    for (i, c) in line[from..].char_indices() {
+        let i = from + i;
+        match c {
+            '"' | '\'' if before == ' ' => {
+                let close = closing_quote(line, i);
+                let rest = line.get(close + 1..).unwrap_or("").trim_start();
+                if rest.starts_with(')') {
+                    return closed(i, line.len() - rest.len());
+                }
+                quote = quote.or(Some((i, close)));
+            }
+            ']' if !is_web && in_angles.is_none() && line[i..].starts_with("](") => {
+                return Address::HoldsLink;
+            }
+            ')' if pair.is_none_or(|pair| pair == i) => {
+                // A title that was never closed is not part of the address either.
+                let unclosed = quote.filter(|&(_, close)| close > i);
+                return closed(unclosed.map_or(i, |(open, _)| open), i);
+            }
             _ => {}
         }
         before = c;
     }
-    text[start..].find(')').map(|i| start + i)
+    Address::Open
 }
 
-/// The address in the round brackets of a Markdown link, without `<…>` or a title.
-fn link_destination(inner: &str) -> &str {
-    let inner = inner.trim();
-    if let Some((dest, _)) = inner
-        .strip_prefix('<')
-        .and_then(|rest| rest.split_once('>'))
-    {
-        return dest.trim();
-    }
-    // Quotes with more text after them are no title.
-    let title = ['"', '\'']
-        .into_iter()
-        .filter(|&quote| inner.ends_with(quote))
-        .find_map(|quote| inner.find(&format!(" {quote}")));
-    inner[..title.unwrap_or(inner.len())].trim()
+/// Where the quote that opens at `open` closes, or the end of the line.
+fn closing_quote(line: &str, open: usize) -> usize {
+    let bytes = line.as_bytes();
+    (open + 1..bytes.len())
+        .find(|&i| bytes[i] == bytes[open] && bytes[i - 1] != b'\\')
+        .unwrap_or(bytes.len())
 }
 
 /// `https:`, `mailto:`, `//host` and the like: an address, not a note. A name can have a colon with
-/// a space after it, as in `Decision: use SQLite`.
+/// a space after it, as in `Decision: use SQLite`. The `<` before an address does not count: it is still
+/// there when the address has a `<` too, as in `<https://a.b/\<id\>>`.
 fn is_address(target: &str) -> bool {
-    target.starts_with("//")
-        || target.split_once(':').is_some_and(|(scheme, rest)| {
-            scheme.len() > 1
-                && !rest.starts_with(' ')
-                && scheme
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    let target = target.trim_start_matches(['<', ' ']);
+    target.starts_with("//") || split_scheme(target).is_some()
+}
+
+/// Between `[[` and `]]` stands a name, and `ADR:12` is one: only `//host`, `scheme://`, `mailto:` and
+/// `tel:` are addresses there. `isAddress` in the web app's `noteLink.ts` is the same rule. Change them together.
+fn is_address_in_note_link(name: &str) -> bool {
+    name.starts_with("//")
+        || split_scheme(name).is_some_and(|(scheme, rest)| {
+            rest.starts_with("//")
+                || scheme.eq_ignore_ascii_case("mailto")
+                || scheme.eq_ignore_ascii_case("tel")
         })
+}
+
+fn split_scheme(target: &str) -> Option<(&str, &str)> {
+    let end =
+        target.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))?;
+    let rest = target[end..].strip_prefix(':')?;
+    (end > 1 && !rest.starts_with(' ')).then(|| (&target[..end], rest))
 }
 
 fn decode(text: &str) -> String {
