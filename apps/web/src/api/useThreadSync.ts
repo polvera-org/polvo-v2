@@ -25,7 +25,8 @@ export function useThreadSync(
       const mine = ++run
       dispatch({ type: 'loading' })
       try {
-        const oldest = state.current.messages[0]?.id
+        // In a chat that never loaded, the oldest is only the first that arrived live.
+        const oldest = state.current.thread ? state.current.messages[0]?.id : undefined
         const snapshot = await getThreadSnapshot(space, thread, oldest ? { from: oldest } : {})
         if (mine === run) dispatch({ type: 'snapshot.loaded', snapshot })
       } catch (err) {

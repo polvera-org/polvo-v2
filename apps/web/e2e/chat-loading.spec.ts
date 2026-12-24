@@ -88,6 +88,54 @@ test.describe.serial('A chat that is loading', () => {
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
   })
 
+  test('offers to try again until a load works, also after a live reply', async () => {
+    // Here the pill lies over the chat, so the chat keeps its size when the pill goes.
+    await page.setViewportSize({ width: 390, height: 844 })
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    const send = chatPane.getByRole('button', { name: 'Send message' })
+    // Higher than the pane, so that it matters where the reader is after the load.
+    await composer.fill(`Long turn\n\n${'A line\n\n'.repeat(30)}`)
+    await send.click()
+    await expect(chatPane.getByText('Acknowledged: Long turn')).toBeVisible({ timeout: 10_000 })
+
+    let loads = 0
+    await page.route(MESSAGES, (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      loads++
+      return route.fulfill({ status: 500, body: '' })
+    })
+    await page.reload()
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await composer.fill('Live turn')
+    await send.click()
+    const reply = chatPane.getByText('Acknowledged: Live turn')
+    await expect(reply).toBeVisible({ timeout: 10_000 })
+    await composer.fill('Typed while it failed')
+
+    // It fails once more: the reply and the button stay.
+    const again = chatPane.getByRole('status').getByRole('button', { name: 'Try again' })
+    const before = loads
+    await again.click()
+    await expect.poll(() => loads).toBe(before + 1)
+    await expect(again).toBeVisible()
+    await expect(reply).toBeVisible()
+    if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded-live-reply.png') })
+
+    await page.unroute(MESSAGES)
+    const load = page.waitForRequest(MESSAGES)
+    await again.click()
+    // It asks for the newest messages, not only for those since the reply.
+    expect((await load).url()).not.toContain('from=')
+    await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeAttached({ timeout: 10_000 })
+    await expect(again).toHaveCount(0)
+    // The reader is still at the end, where the reply is.
+    await expect(reply).toHaveCount(1)
+    await expect(reply).toBeInViewport()
+    await expect(composer).toHaveValue('Typed while it failed')
+    await composer.fill('')
+  })
+
   // Until a load says so, nobody knows that the chat has no message from outside.
   test('loads no image of a live reply before its messages came', async () => {
     const image = 'https://images.example/chart.svg'

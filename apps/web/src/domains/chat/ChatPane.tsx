@@ -70,10 +70,10 @@ export function ChatPane({
   const isBusy = Boolean(activeRunId) || isSending
 
   useEffect(() => {
-    // Only what is new at the end brings the reader down, not older messages above.
+    // What is new at the end brings the reader down. Older messages above do not, but a reader at the end stays there.
     const last = state.messages.at(-1)
     const sig = `${last?.id} ${last?.text.length}`
-    if (sig !== newest.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+    if ((sig !== newest.current || atBottom.current) && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
     newest.current = sig
   }, [state.messages])
 
@@ -189,8 +189,17 @@ export function ChatPane({
 
   const paused = !isBusy && isQueueHeld(state) && !state.queued.some((item) => sendingQueued.includes(item.id))
 
+  // Until the first answer of the server, nobody knows whether the chat has messages. The chat itself says so then.
+  const unknown = !state.messages.length && !activeRunId && !state.thread
+  const failed = state.status === 'error' && !unknown
   const lost =
-    state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null
+    state.status === 'reconnecting'
+      ? 'Reconnecting…'
+      : state.status === 'loading' && !unknown
+        ? 'Loading the conversation…'
+        : failed
+          ? 'Some messages did not load'
+          : null
 
   return (
     <section
@@ -212,6 +221,11 @@ export function ChatPane({
         <span className="pv-status" role="status">
           <span className="pv-dot" />
           {lost}
+          {failed && (
+            <Button variant="link" onClick={reload}>
+              Try again
+            </Button>
+          )}
         </span>
       )}
       <ChatPaneScroll
@@ -221,6 +235,7 @@ export function ChatPane({
         state={state}
         activeRun={activeRun}
         activeRunId={activeRunId ?? null}
+        unknown={unknown}
         team={team}
         scroll={scroll}
         showOlder={showOlder}

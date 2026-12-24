@@ -18,6 +18,7 @@ export function ChatPaneScroll({
   state,
   activeRun,
   activeRunId,
+  unknown,
   team,
   scroll,
   showOlder,
@@ -30,6 +31,8 @@ export function ChatPaneScroll({
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
+  /** There is nothing to show, and no load has said that the chat is empty. */
+  unknown: boolean
   team: Team
   scroll: RefObject<HTMLDivElement | null>
   showOlder: () => void
@@ -42,8 +45,6 @@ export function ChatPaneScroll({
   const delegations = useDelegations(space.id, thread.id)
   const workflowRuns = useWorkflowRuns(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
-  // Until the first answer of the server, nobody knows whether the chat has messages.
-  const unknown = empty && !state.thread
   return (
     <div className="pv-content-scroll" ref={scroll}>
       <ChatContextSummary summary={state.contextSummary} />
