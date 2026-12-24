@@ -7,6 +7,8 @@
 
 mod action;
 mod connection;
+mod receive;
+mod signature;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,10 +16,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
-use crate::types::{ActionName, ExtensionId};
+use crate::types::{ActionName, EventName, ExtensionId};
 
 pub use action::{ActionCall, ActionOutcome, run_action};
 pub use connection::{Connection, ConnectionError, needed, save_connection, saved_connection};
+pub use receive::{ReceiveInput, ReceivedEvent, run_receive};
+pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.
 pub const API: u64 = 0;
@@ -41,6 +45,46 @@ pub struct Manifest {
     /// By the part of the name after the dot: `post` is `slack.post`.
     #[serde(default)]
     pub actions: BTreeMap<String, ActionProgram>,
+    /// How Polvo checks incoming webhooks before running `receive`.
+    pub webhook: Option<WebhookConfig>,
+    /// Events this extension can emit, by the part of the name after the dot: `mention` is
+    /// `slack.mention`.
+    #[serde(default)]
+    pub events: BTreeMap<String, EventSpec>,
+    /// The program that turns a verified webhook into an event or `null`.
+    pub receive: Option<ReceiveProgram>,
+}
+
+/// How Polvo checks signed webhooks for an extension.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookConfig {
+    /// The signature scheme that Polvo checks in the core.
+    pub signing: WebhookSigning,
+    /// The key of the credential in `credentials` that holds the signing secret.
+    pub secret: String,
+}
+
+/// A webhook signature scheme that Polvo checks in the core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum WebhookSigning {
+    /// Slack Events API v0: HMAC-SHA256 over `v0:<timestamp>:<raw body>`, within five minutes.
+    #[serde(rename = "slack-v0")]
+    SlackV0,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventSpec {
+    /// What the owner reads before turning the event on.
+    pub description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiveProgram {
+    /// The program and its arguments, started in the extension's folder: `[python3, receive.py]`.
+    pub run: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,6 +217,40 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
             bail!("action {name}: `description` and `run` must not be empty");
         }
     }
+    if manifest.webhook.is_some() || !manifest.events.is_empty() || manifest.receive.is_some() {
+        let Some(webhook) = manifest.webhook.as_ref() else {
+            bail!("`webhook` is needed to receive events");
+        };
+        let Some(receive) = manifest.receive.as_ref() else {
+            bail!("`receive` is needed to receive events");
+        };
+        if manifest.events.is_empty() {
+            bail!("`events` must name at least one event");
+        }
+        if !manifest
+            .credentials
+            .iter()
+            .any(|field| field.key == webhook.secret)
+        {
+            bail!(
+                "`webhook.secret`: `{}` is not in `credentials`",
+                webhook.secret
+            );
+        }
+        for (event, spec) in &manifest.events {
+            let name = EventName::of(id, event).map_err(|err| anyhow!(err))?;
+            if spec.description.trim().is_empty() {
+                bail!("event {name}: `description` must not be empty");
+            }
+        }
+        let no_program = receive
+            .run
+            .first()
+            .is_none_or(|first| first.trim().is_empty());
+        if no_program {
+            bail!("`receive.run` must not be empty");
+        }
+    }
     Ok(manifest)
 }
 
@@ -249,6 +327,125 @@ mod tests {
         assert_eq!(name.to_string(), "cal-com.book-2");
         for bad in ["slack", "slack.", ".post", "slack.post.now", "../x.post"] {
             assert!(bad.parse::<ActionName>().is_err(), "{bad}");
+        }
+        let event: EventName = "cal-com.booking-2".parse().unwrap();
+        assert_eq!(event.extension.as_str(), "cal-com");
+        assert_eq!(event.event(), "booking-2");
+        assert_eq!(event.to_string(), "cal-com.booking-2");
+        for bad in [
+            "slack",
+            "slack.",
+            ".mention",
+            "slack.mention.now",
+            "slack.Mention",
+            "slack.a_b",
+            "../x.mention",
+        ] {
+            assert!(bad.parse::<EventName>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_names_its_webhook_events_and_receive() {
+        let text = "\
+api: 0
+title: Slack
+credentials:
+  - { key: signing_secret, label: Signing secret }
+webhook:
+  signing: slack-v0
+  secret: signing_secret
+events:
+  mention:
+    description: Someone mentions the bot
+receive:
+  run: [python3, receive.py]
+";
+        let manifest = read_manifest(&"slack".parse().unwrap(), text).unwrap();
+        assert_eq!(
+            manifest.webhook,
+            Some(WebhookConfig {
+                signing: WebhookSigning::SlackV0,
+                secret: "signing_secret".into(),
+            })
+        );
+        assert_eq!(
+            manifest.events["mention"].description,
+            "Someone mentions the bot"
+        );
+        assert_eq!(
+            manifest.receive.as_ref().unwrap().run,
+            ["python3", "receive.py"]
+        );
+
+        let base = "api: 0\ntitle: Slack\ncredentials: [{ key: signing_secret, label: Secret }]\n";
+        let valid_webhook = "webhook: { signing: slack-v0, secret: signing_secret }\n";
+        let valid_events = "events: { mention: { description: Mention } }\n";
+        let valid_receive = "receive: { run: [python3, receive.py] }\n";
+        for (yaml, why) in [
+            (
+                format!("{base}{valid_webhook}{valid_events}"),
+                "`receive` is needed",
+            ),
+            (
+                format!("{base}{valid_events}{valid_receive}"),
+                "`webhook` is needed",
+            ),
+            (
+                format!("{base}{valid_webhook}{valid_receive}"),
+                "at least one event",
+            ),
+            (
+                format!(
+                    "{base}webhook: {{ signing: slack-v0, secret: other }}\n{valid_events}{valid_receive}"
+                ),
+                "is not in `credentials`",
+            ),
+            (
+                format!(
+                    "{base}webhook: {{ signing: linear, secret: signing_secret }}\n{valid_events}{valid_receive}"
+                ),
+                "unknown variant `linear`",
+            ),
+            (
+                format!(
+                    "{base}webhook: {{ signing: slack-v0, secret: signing_secret, header: x }}\n{valid_events}{valid_receive}"
+                ),
+                "unknown field `header`",
+            ),
+            (
+                format!(
+                    "{base}{valid_webhook}events: {{ Bad_Event: {{ description: x }} }}\n{valid_receive}"
+                ),
+                "Bad_Event",
+            ),
+            (
+                format!(
+                    "{base}{valid_webhook}events: {{ mention: {{ description: ' ' }} }}\n{valid_receive}"
+                ),
+                "slack.mention",
+            ),
+            (
+                format!(
+                    "{base}{valid_webhook}events: {{ mention: {{ description: x, extra: 1 }} }}\n{valid_receive}"
+                ),
+                "unknown field `extra`",
+            ),
+            (
+                format!("{base}{valid_webhook}{valid_events}receive: {{ run: [] }}\n"),
+                "`receive.run` must not be empty",
+            ),
+            (
+                format!("{base}{valid_webhook}{valid_events}receive: {{ run: [''] }}\n"),
+                "`receive.run` must not be empty",
+            ),
+            (
+                format!("{base}{valid_webhook}{valid_events}receive: {{ run: [x], timeout: 5 }}\n"),
+                "unknown field `timeout`",
+            ),
+        ] {
+            let err = refused(&yaml);
+            assert!(err.contains(why), "{yaml}\n--- error: {err}");
         }
     }
 }

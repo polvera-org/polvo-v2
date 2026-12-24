@@ -1,10 +1,13 @@
-//! Actions of extensions in the real sandbox. The other tests of actions use a stand-in.
+//! Actions and `receive` of extensions in the real sandbox. The other tests use a stand-in.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use polvo::extensions::{ActionCall, ActionOutcome, run_action};
+use polvo::extensions::{
+    ActionCall, ActionOutcome, ReceiveInput, ReceivedEvent, run_action, run_receive,
+};
 use serde_json::json;
 
 const IN_ITS_FOLDER: &str = r#"
@@ -40,6 +43,27 @@ fn install(data_dir: &Path, run: &[&str], script: &str) {
 
 async fn say(data_dir: &Path, network: bool, call: &ActionCall) -> Result<ActionOutcome, String> {
     let ran = run_action(data_dir, network, &"echo.say".parse().unwrap(), call).await;
+    ran.map_err(|err| format!("{err:#}"))
+}
+
+/// Makes `script` the `receive` program of the `echo` extension, started by `run`.
+fn install_receive(data_dir: &Path, run: &[&str], script: &str) {
+    let dir = data_dir.join("extensions/echo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({
+        "api": 0,
+        "title": "Echo",
+        "credentials": [{ "key": "signing_secret", "label": "Signing secret" }],
+        "webhook": { "signing": "slack-v0", "secret": "signing_secret" },
+        "events": { "ping": { "description": "Pings" } },
+        "receive": { "run": run },
+    });
+    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("receive.sh"), script).unwrap();
+}
+
+async fn recv(data_dir: &Path, input: &ReceiveInput) -> Result<Option<ReceivedEvent>, String> {
+    let ran = run_receive(data_dir, &"echo".parse().unwrap(), input).await;
     ran.map_err(|err| format!("{err:#}"))
 }
 
@@ -129,4 +153,98 @@ async fn an_action_runs_in_a_sandbox_that_holds_only_its_folder_and_is_gone_afte
     assert!(error.contains("ran longer than 60 seconds"), "{error}");
     expect_no_sandbox_left(&before, "the time limit").await;
     println!("ok: stopped after a minute");
+
+    // `receive`: starts in `/extension` read-only, gets only `{ headers, body }`, returns a
+    // declared event or `null`.
+    let receive_in_folder = r#"
+[ "$(pwd)" = /extension ] || { echo "it started in $(pwd)" >&2; exit 1; }
+[ -f extension.yaml ] || { echo "it cannot read its folder" >&2; exit 1; }
+if touch written 2>/dev/null; then echo "it can write to its folder" >&2; exit 1; fi
+exec python3 -c '
+import json, sys
+req = json.load(sys.stdin)
+assert sorted(req.keys()) == ["body", "headers"], req.keys()
+if req["body"] == "drop":
+    print("null")
+else:
+    print(json.dumps({
+        "event": "echo.ping",
+        "id": "Ev1",
+        "conversation": "C1:1",
+        "from": "U1",
+        "text": req["body"],
+        "data": {"header": req["headers"].get("x-test")},
+    }))
+'
+"#;
+    install_receive(&data_dir, &["sh", "receive.sh"], receive_in_folder);
+    let event = recv(
+        &data_dir,
+        &ReceiveInput {
+            headers: BTreeMap::from([("x-test".to_string(), "ok".to_string())]),
+            body: "hello".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(event.event.to_string(), "echo.ping");
+    assert_eq!(event.text, "hello");
+    assert_eq!(event.data, json!({ "header": "ok" }));
+    assert!(!event.restricted);
+    assert!(!data_dir.join("extensions/echo/written").exists());
+    let dropped = recv(
+        &data_dir,
+        &ReceiveInput {
+            headers: BTreeMap::new(),
+            body: "drop".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(dropped, None);
+    expect_no_sandbox_left(&before, "receive normal end").await;
+    println!("ok: receive in /extension, read-only, gets headers and body, null drops");
+
+    // `receive` always runs with the network off.
+    let receive_network = r#"
+python3 - <<'END'
+import json, socket
+try:
+    socket.create_connection(("1.1.1.1", 443), 5).close()
+    net = True
+except OSError:
+    net = False
+print(json.dumps({
+    "event": "echo.ping",
+    "id": "EvNet",
+    "conversation": "C1:1",
+    "from": "U1",
+    "text": "",
+    "data": {"network": net},
+}))
+END
+"#;
+    install_receive(&data_dir, &["sh", "receive.sh"], receive_network);
+    let net_event = recv(&data_dir, &ReceiveInput::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(net_event.data, json!({ "network": false }));
+    expect_no_sandbox_left(&before, "receive network check").await;
+    println!("ok: receive has no network");
+
+    // `receive` stops after 64 KiB of stdout, even on an endless flood.
+    install_receive(&data_dir, &["sh", "receive.sh"], "cat /dev/zero");
+    let error = recv(&data_dir, &ReceiveInput::default()).await.unwrap_err();
+    assert!(error.contains("more than 64 KiB"), "{error}");
+    expect_no_sandbox_left(&before, "receive too much output").await;
+    println!("ok: receive stopped after 64 KiB");
+
+    // `receive` stops after 15 seconds.
+    install_receive(&data_dir, &["sh", "receive.sh"], "sleep 600");
+    let error = recv(&data_dir, &ReceiveInput::default()).await.unwrap_err();
+    assert!(error.contains("ran longer than 15 seconds"), "{error}");
+    expect_no_sandbox_left(&before, "receive time limit").await;
+    println!("ok: receive stopped after 15 seconds");
 }
