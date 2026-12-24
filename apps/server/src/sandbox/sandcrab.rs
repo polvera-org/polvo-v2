@@ -1,14 +1,17 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
-    ResourceOverrides, Sandbox, SandboxConfig, Sandcrab,
+    ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab,
 };
 use tokio::net::TcpStream;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
+use tracing::warn;
 
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
 use crate::config;
@@ -16,6 +19,7 @@ use crate::config;
 const MEMORY_MB: u64 = 4096;
 // Sandcrab's default is 2, which slows test suites to a crawl; the host has room for more.
 const VCPUS: u32 = 3;
+const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
@@ -26,9 +30,18 @@ pub struct SpaceSandboxSpawner {
     pub(super) config: SandboxConfig,
     /// Held while a sandbox starts.
     starting: Mutex<()>,
+    /// The signal of the turn that the sandbox is for. A turn tries a start that failed once
+    /// more, unless it was stopped. Polvo's own jobs have no turn and no second try: whoever
+    /// asked for one asks again, and an action must start in the time that its call has.
+    turn: Option<watch::Receiver<bool>>,
 }
 
 impl SpaceSandboxSpawner {
+    pub(crate) fn for_turn(mut self, cancel: &watch::Receiver<bool>) -> Self {
+        self.turn = Some(cancel.clone());
+        self
+    }
+
     /// Ends every sandbox it started. `Ok` means that they are gone, also one that was still
     /// starting. Nothing may ask for a new one after this.
     pub(crate) async fn stop(&self) -> Result<()> {
@@ -41,11 +54,12 @@ impl SpaceSandboxSpawner {
 impl SandboxSpawner for SpaceSandboxSpawner {
     async fn spawn(&self) -> Result<Sandbox, String> {
         let _starting = self.starting.lock().await;
-        let sandbox = self
-            .sandcrab
-            .spawn(self.config.clone())
-            .await
-            .map_err(|e| format!("failed to start the sandbox: {e}"))?;
+        let start = || self.sandcrab.spawn(self.config.clone());
+        let started = match &self.turn {
+            Some(cancel) => start_twice(start, cancel.clone()).await,
+            None => start().await,
+        };
+        let sandbox = started.map_err(|e| format!("failed to start the sandbox: {e}"))?;
         if !self.config.forwards.is_empty() {
             sandbox
                 .serve_forwards_with(|port| TcpStream::connect(("127.0.0.1", port)))
@@ -53,6 +67,28 @@ impl SandboxSpawner for SpaceSandboxSpawner {
         }
         Ok(sandbox)
     }
+}
+
+/// Docker can miss its time limit when the disk is busy. Nothing has run in the sandbox yet, so it
+/// can start again. A stop of the turn ends the wait, and nothing starts after it.
+async fn start_twice<T, F>(
+    start: impl Fn() -> F,
+    mut cancel: watch::Receiver<bool>,
+) -> Result<T, SandboxError>
+where
+    F: Future<Output = Result<T, SandboxError>>,
+{
+    let error = match start().await {
+        Err(error @ (SandboxError::Backend { .. } | SandboxError::Unavailable(_))) => error,
+        ended => return ended,
+    };
+    warn!(%error, "the sandbox did not start");
+    let stop = cancel.wait_for(|stopped| *stopped);
+    let stopped = tokio::time::timeout(START_AGAIN_AFTER, stop).await.is_ok();
+    if stopped {
+        return Err(error);
+    }
+    start().await
 }
 
 /// The Sandcrab of this machine. Every sandbox of Polvo starts here.
@@ -156,6 +192,7 @@ impl SandcrabInstall {
             sandcrab: self.open(data_dir, folders)?,
             config,
             starting: Mutex::default(),
+            turn: None,
         })
     }
 
@@ -164,5 +201,59 @@ impl SandcrabInstall {
         let sandcrab = self.open(data_dir, Vec::new())?;
         sandcrab.reap_orphans(ReapScope::Owned).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::{START_AGAIN_AFTER, SandboxError, start_twice};
+    use tokio::sync::watch;
+    use tokio::time::Instant;
+
+    fn docker_is_down() -> SandboxError {
+        SandboxError::Unavailable("Docker is down".to_string())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_failed_is_tried_once_more() {
+        let (_turn, cancel) = watch::channel(false);
+        let tries = Cell::new(0);
+        let start = |works_at: u32| {
+            tries.set(tries.get() + 1);
+            let works = tries.get() == works_at;
+            async move { works.then_some(()).ok_or_else(docker_is_down) }
+        };
+        assert!(start_twice(|| start(2), cancel.clone()).await.is_ok());
+        assert_eq!(tries.replace(0), 2);
+        assert!(start_twice(|| start(3), cancel.clone()).await.is_err());
+        assert_eq!(tries.replace(0), 2);
+
+        // A wrong configuration stays wrong.
+        let wrong = || {
+            tries.set(tries.get() + 1);
+            async { Err::<(), _>(SandboxError::InvalidConfig("a bad name".to_string())) }
+        };
+        assert!(start_twice(wrong, cancel).await.is_err());
+        assert_eq!(tries.get(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_ends_the_wait_and_starts_nothing() {
+        let (turn, cancel) = watch::channel(false);
+        let tries = Cell::new(0);
+        let start = || {
+            tries.set(tries.get() + 1);
+            async { Err::<(), _>(docker_is_down()) }
+        };
+        let began = Instant::now();
+        let stop = async {
+            tokio::time::sleep(START_AGAIN_AFTER / 5).await;
+            turn.send_replace(true);
+        };
+        let (started, ()) = tokio::join!(start_twice(start, cancel), stop);
+        assert!(started.is_err());
+        assert_eq!((tries.get(), began.elapsed()), (1, START_AGAIN_AFTER / 5));
     }
 }

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, anyhow};
 use async_trait::async_trait;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use tokio::sync::{mpsc, watch};
@@ -158,10 +158,6 @@ impl AcpRuntime {
         }
         self.run_harness(req, prepared, cancel, sink, sandbox_stopped)
             .await
-            .map_err(|err| RunError {
-                code: "acp_unavailable".to_string(),
-                message: format!("{err:#}"),
-            })
     }
 
     async fn run_harness(
@@ -171,7 +167,7 @@ impl AcpRuntime {
         cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
         sandbox_stopped: &mut bool,
-    ) -> anyhow::Result<TurnOutcome> {
+    ) -> Result<TurnOutcome, RunError> {
         let harness = prepared
             .space_root
             .as_ref()
@@ -189,13 +185,15 @@ impl AcpRuntime {
             append_vendor_tools(&mut system_prompt);
         }
         let mcp_servers = tools.unwrap_or_else(|| serde_json::json!([]));
-        let text_with_history = maybe_handoff_prompt(
-            self.crab.services().map(|s| &s.storage),
-            &req.space_id,
-            &req.thread_id,
-            None,
-            &req.text,
-        );
+        let text = |session: Option<&str>| {
+            maybe_handoff_prompt(
+                self.crab.services().map(|s| &s.storage),
+                &req.space_id,
+                &req.thread_id,
+                session,
+                &req.text,
+            )
+        };
         let host_argv = acp_command();
         let cwd = match &prepared.space_root {
             Some(root) if host_argv.is_some() => root.to_string_lossy().to_string(),
@@ -204,8 +202,7 @@ impl AcpRuntime {
         let turn = AcpTurn {
             cwd: &cwd,
             system_prompt: &system_prompt,
-            text: &req.text,
-            text_with_history: &text_with_history,
+            text: &text,
             resume_session: req.native_session_id.as_deref(),
             model: &model,
             mcp_servers: &mcp_servers,
@@ -213,7 +210,9 @@ impl AcpRuntime {
         let account_alias = prepared.chosen_alias.as_deref().unwrap_or(&harness);
         let mut output = TurnOutput::new(req, &harness, account_alias, sink);
         let outcome = match host_argv {
-            Some(argv) => run_host_turn(&argv, &turn, cancel, &mut output).await,
+            Some(argv) => run_host_turn(&argv, &turn, cancel, &mut output)
+                .await
+                .map_err(|err| run_error("acp_unavailable", &err)),
             None => {
                 let env = &mut prepared.env;
                 self.run_in_sandbox(&harness, env, &turn, cancel, &mut output, sandbox_stopped)
@@ -234,19 +233,23 @@ impl AcpRuntime {
         cancel: &mut watch::Receiver<bool>,
         output: &mut TurnOutput<'_>,
         sandbox_stopped: &mut bool,
-    ) -> anyhow::Result<TurnOutcome> {
+    ) -> Result<TurnOutcome, RunError> {
         let argv = guest_argv(harness).ok_or_else(|| {
-            anyhow::anyhow!("no ACP launch command is configured for harness {harness}")
+            let err = anyhow!("no ACP launch command is configured for harness {harness}");
+            run_error("acp_unavailable", &err)
         })?;
+        // As with Crab: whatever fails before there is a sandbox, the agent has got nothing.
+        let not_started = |err| run_error("sandbox_unavailable", &err);
+        let signal = cancel.clone();
         let spawner = tokio::select! {
             biased;
             () = cancelled(cancel) => return Ok(TurnOutcome::Interrupted),
-            spawner = self.prepare_sandbox(harness, env) => spawner?,
+            spawner = self.prepare_sandbox(harness, env, &signal) => spawner.map_err(not_started)?,
         };
         let sandbox = spawner
             .spawn()
             .await
-            .map_err(|err| anyhow::anyhow!("the sandbox of {harness} did not start: {err}"))?;
+            .map_err(|err| not_started(anyhow!("the sandbox of {harness} did not start: {err}")))?;
         let variables = &env.sandbox.variables;
         let outcome = run_sandbox_turn(&sandbox, &argv, variables, turn, cancel, output).await;
         *sandbox_stopped = match tokio::time::timeout(SANDBOX_STOP_LIMIT, sandbox.destroy()).await {
@@ -257,7 +260,7 @@ impl AcpRuntime {
                 false
             }
         };
-        outcome
+        outcome.map_err(|err| run_error("acp_unavailable", &err))
     }
 
     /// A cancelled run stops waiting for this.
@@ -265,6 +268,7 @@ impl AcpRuntime {
         &self,
         harness: &str,
         env: &mut TurnEnvironment,
+        cancel: &watch::Receiver<bool>,
     ) -> anyhow::Result<impl SandboxSpawner + use<>> {
         let services = self.crab.services();
         let services = services.context("live services are required")?;
@@ -277,7 +281,14 @@ impl AcpRuntime {
             let limit = u64::from(services.claude_command_limit_minutes) * 60_000;
             env.sandbox.set("BASH_MAX_TIMEOUT_MS", limit.to_string());
         }
-        self.crab.sandbox_spawner(env).await
+        self.crab.sandbox_spawner(env, cancel).await
+    }
+}
+
+fn run_error(code: &str, err: &anyhow::Error) -> RunError {
+    RunError {
+        code: code.to_string(),
+        message: format!("{err:#}"),
     }
 }
 

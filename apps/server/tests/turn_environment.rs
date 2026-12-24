@@ -9,6 +9,7 @@ use std::time::Duration;
 use polvo::chat_folders::attachments;
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
+use polvo::runtime::handoff::maybe_handoff_prompt;
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, RuntimeEvent,
@@ -509,6 +510,72 @@ async fn an_agent_stopped_for_its_length_is_not_tried_again_and_keeps_its_sessio
     assert!(events.recv().await.is_none());
 }
 
+/// The first model refuses the message. The second one never gets it: its sandbox does not start.
+struct RefusesThenCannotStart;
+
+#[async_trait::async_trait]
+impl Runtime for RefusesThenCannotStart {
+    async fn run_turn(&self, req: TurnRequest, sink: tokio::sync::mpsc::Sender<RuntimeEvent>) {
+        let first = req.model_override.unwrap() == "first-model";
+        let code = if first {
+            "refused"
+        } else {
+            "sandbox_unavailable"
+        };
+        let end = RuntimeEvent::RunFinished {
+            outcome: RunOutcome::Failed,
+            error: Some(RunError {
+                code: code.into(),
+                message: "why".into(),
+            }),
+        };
+        sink.send(end).await.unwrap();
+    }
+
+    async fn cancel(&self, _run_id: &RunId) {}
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_message_is_not_brought_again_when_the_fallback_cannot_start() {
+    let fx = Fixture::new(0);
+    send(
+        &fx,
+        "PATCH",
+        "/agents/polvo",
+        json!({
+            "model": "first-model",
+            "use_default_model": false,
+            "fallbacks": [{ "harness": "crab", "model": "second-model" }],
+        }),
+    )
+    .await;
+    let (space, thread) = (&fx.space_id, &fx.thread_id);
+    let queue = |text: &str| {
+        let sent = (fx.storage).enqueue_send(space, "owner", &text.into(), thread, text, text);
+        sent.unwrap().ack.run_id
+    };
+    let run = queue("refuse this");
+    let runtime = FallbackRuntime::new(Arc::new(RefusesThenCannotStart), fx.storage.clone());
+    let (sink, mut events) = tokio::sync::mpsc::channel(64);
+    runtime.run_turn(request(&fx, run.as_str()), sink).await;
+    let mut end = None;
+    while let Some(event) = events.recv().await {
+        if let RuntimeEvent::RunFinished { outcome, error } = event {
+            end = Some((outcome, error));
+        }
+    }
+    let (outcome, error) = end.unwrap();
+    assert_eq!(error.as_ref().unwrap().code, "refused");
+    (fx.storage)
+        .record_run_finished(space, thread, &run, outcome, error)
+        .unwrap();
+
+    queue("and now?");
+    let session = Some("session");
+    let prompt = maybe_handoff_prompt(Some(&fx.storage), space, thread, session, "and now?");
+    assert_eq!(prompt, "and now?");
+}
+
 async fn bash(sandbox: &Sandbox, command: &str) -> String {
     let result = sandbox.bash(command).await.unwrap();
     assert_eq!(result.exit_code, Some(0), "{command}: {result:?}");
@@ -527,7 +594,8 @@ fn docker_runtime(services: CrabRuntimeServices) -> CrabRuntime {
 }
 
 async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawner, Sandbox) {
-    let spawner = crab.sandbox_spawner(env).await.unwrap();
+    let (_turn, cancel) = tokio::sync::watch::channel(false);
+    let spawner = crab.sandbox_spawner(env, &cancel).await.unwrap();
     let sandbox = spawner.spawn().await.unwrap();
     (spawner, sandbox)
 }
@@ -681,8 +749,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         let acp_turn = AcpTurn {
             cwd: &turn.env.sandbox.default_cwd,
             system_prompt: "system",
-            text,
-            text_with_history: text,
+            text: &|_| text.to_string(),
             resume_session: None,
             model: "test",
             mcp_servers: &json!([]),

@@ -196,6 +196,20 @@ impl RunError {
         )
     }
 
+    /// Whether the turn ended before the agent got its message, as when the sandbox did not start.
+    /// A later turn then brings that message. Never one that the model or its provider answered:
+    /// the message may be why the turn failed, and would make every later one fail too.
+    pub fn is_before_the_message(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "invalid_space"
+                | "network_off"
+                | "sandbox_unavailable"
+                | "session_open_failed"
+                | "engine_stopped"
+        ) && !self.message.contains(NOT_TRIED_AGAIN)
+    }
+
     /// Whether the account or the model had no room left.
     pub fn is_limit(&self) -> bool {
         let text = format!("{} {}", self.code, self.message).to_ascii_lowercase();
