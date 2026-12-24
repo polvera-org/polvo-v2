@@ -36,8 +36,8 @@ impl fmt::Debug for Connection {
 /// change. One rule for every value: a key that was not sent stays as it was, and an empty
 /// text removes it. So a page changes a setting without knowing the secrets.
 ///
-/// Refuses a key that the manifest does not have, and a connection without one of its
-/// credentials.
+/// Refuses a key that the manifest does not have, and a connection without a credential that
+/// is `needed`.
 fn connect(
     manifest: &Manifest,
     before: Option<Connection>,
@@ -59,9 +59,11 @@ fn connect(
 }
 
 /// `<label> is needed` for the first credential of the manifest that is not in `credentials`.
-/// A space is connected when it has given every one, and a manifest can gain one after that.
+/// A space is connected when it has given every one but the secret of the webhook, and a
+/// manifest can gain one after that.
 pub fn needed(manifest: &Manifest, credentials: &BTreeMap<String, String>) -> Option<String> {
-    let missing = |field: &&Field| !credentials.contains_key(&field.key);
+    let missing =
+        |field: &&Field| !manifest.is_optional(field) && !credentials.contains_key(&field.key);
     let field = manifest.credentials.iter().find(missing)?;
     Some(format!("{} is needed", field.label))
 }
@@ -107,7 +109,7 @@ pub fn saved_connection(
 
 /// What the space saved to connect the extension of `name`, if the action can run with it now.
 /// One rule for everyone who runs an action for a space, the `action` step and the `run_action`
-/// tool: the extension is connected, its connection is readable and has every credential, and
+/// tool: the extension is connected, its connection is readable and has every credential that is `needed`, and
 /// the extension has the action.
 pub fn connection_for(
     storage: &Storage,
