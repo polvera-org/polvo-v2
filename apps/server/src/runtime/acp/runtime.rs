@@ -189,13 +189,16 @@ impl AcpRuntime {
             append_vendor_tools(&mut system_prompt);
         }
         let mcp_servers = tools.unwrap_or_else(|| serde_json::json!([]));
-        let text_with_history = maybe_handoff_prompt(
-            self.crab.services().map(|s| &s.storage),
-            &req.space_id,
-            &req.thread_id,
-            None,
-            &req.text,
-        );
+        let resume_session = req.native_session_id.as_deref();
+        let prompt = |session| {
+            maybe_handoff_prompt(
+                self.crab.services().map(|s| &s.storage),
+                &req.space_id,
+                &req.thread_id,
+                session,
+                &req.text,
+            )
+        };
         let host_argv = acp_command();
         let cwd = match &prepared.space_root {
             Some(root) if host_argv.is_some() => root.to_string_lossy().to_string(),
@@ -204,9 +207,9 @@ impl AcpRuntime {
         let turn = AcpTurn {
             cwd: &cwd,
             system_prompt: &system_prompt,
-            text: &req.text,
-            text_with_history: &text_with_history,
-            resume_session: req.native_session_id.as_deref(),
+            text: &prompt(resume_session),
+            text_with_history: &prompt(None),
+            resume_session,
             model: &model,
             mcp_servers: &mcp_servers,
         };

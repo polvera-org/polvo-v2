@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
-    ResourceOverrides, Sandbox, SandboxConfig, Sandcrab,
+    ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab,
 };
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
+use tracing::warn;
 
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
 use crate::config;
@@ -16,6 +18,7 @@ use crate::config;
 const MEMORY_MB: u64 = 4096;
 // Sandcrab's default is 2, which slows test suites to a crawl; the host has room for more.
 const VCPUS: u32 = 3;
+const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
@@ -41,11 +44,15 @@ impl SpaceSandboxSpawner {
 impl SandboxSpawner for SpaceSandboxSpawner {
     async fn spawn(&self) -> Result<Sandbox, String> {
         let _starting = self.starting.lock().await;
-        let sandbox = self
-            .sandcrab
-            .spawn(self.config.clone())
-            .await
-            .map_err(|e| format!("failed to start the sandbox: {e}"))?;
+        let mut started = self.sandcrab.spawn(self.config.clone()).await;
+        // Docker can miss its time limit when the disk is busy. Nothing has run yet.
+        if let Err(error @ (SandboxError::Backend { .. } | SandboxError::Unavailable(_))) = &started
+        {
+            warn!(%error, "the sandbox did not start and is tried once more");
+            tokio::time::sleep(START_AGAIN_AFTER).await;
+            started = self.sandcrab.spawn(self.config.clone()).await;
+        }
+        let sandbox = started.map_err(|e| format!("failed to start the sandbox: {e}"))?;
         if !self.config.forwards.is_empty() {
             sandbox
                 .serve_forwards_with(|port| TcpStream::connect(("127.0.0.1", port)))
