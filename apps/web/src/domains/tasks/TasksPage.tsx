@@ -15,7 +15,7 @@ import { NotAdded, NotSaved, Saving } from './TaskErrors'
 import { taskButton } from './TaskItem'
 import { TaskList } from './TaskList'
 import { TaskView } from './TaskView'
-import { taskPath, useTasks } from './useTasks'
+import { taskPath, type useTasks } from './useTasks'
 import './tasks.css'
 
 /** Text that was typed and is not saved yet, by task. */
@@ -58,7 +58,7 @@ export function TasksPage({
   startChat,
   save,
   loadFile,
-  createFile,
+  tasks: taskList,
 }: {
   frame: PageFrame
   spaceId: string
@@ -70,12 +70,11 @@ export function TasksPage({
   open: Open
   /** Opens a new chat with a title, and a text in its field. */
   startChat: (agent: string, draft: string, title: string) => void
-} & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
+  tasks: ReturnType<typeof useTasks>
+} & Pick<ContentProps, 'save' | 'loadFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, assign, rename, remove } = useTasks(spaceId, docs, {
-    save,
-    createFile,
-  })
+  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, assign, rename, remove } =
+    taskList
   const [chosen, choose] = useStored<'list' | 'board' | null>('tasks-view', null)
   // The one that a phone shows of the board.
   const [column, setColumn] = useStored<TaskStatus>('tasks-column', 'todo')

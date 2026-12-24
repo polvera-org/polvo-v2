@@ -21,6 +21,25 @@ const middle = async (page: Page, title: string) => {
   const { x, y, width, height } = (await card(page, title).boundingBox())!
   return [x + width / 2, y + height / 2] as const
 }
+const foot = async (page: Page, status: Status) => {
+  const { x, y, width, height } = (await column(page, status).boundingBox())!
+  return [x + width / 2, y + height - 60] as const
+}
+const saving = (page: Page) => page.getByRole('status').filter({ hasText: 'Saving…' })
+/** Holds the first save of a file until it is let go. */
+async function holdSave(page: Page) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route('**/api/v1/spaces/*/file', async (route) => {
+    if (first && route.request().method() !== 'GET') {
+      first = false
+      await held
+    }
+    await route.continue()
+  })
+  return () => release()
+}
 /** Picks a card up and holds it over a place on the screen. */
 async function carry(page: Page, title: string, x: number, y: number) {
   await page.mouse.move(...(await middle(page, title)))
@@ -74,14 +93,10 @@ test('a card goes to an empty column, and to the top of done', async ({ page }) 
   write('a', 'Alpha', 'todo', 1000)
   write('b', 'Beta', 'done', null)
   await expect(cards(page, 'done')).toHaveText(['Beta'])
-  const at = async (status: Status) => {
-    const { x, y, width, height } = (await column(page, status).boundingBox())!
-    return [x + width / 2, y + height - 60] as const
-  }
-  await carry(page, 'Alpha', ...(await at('doing')))
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
   await page.mouse.up()
   await expect.poll(() => read('a')).toBe(text('Alpha', 'doing', 1000))
-  await carry(page, 'Alpha', ...(await at('done')))
+  await carry(page, 'Alpha', ...(await foot(page, 'done')))
   await page.mouse.up()
   await expect(cards(page, 'done')).toHaveText(['Alpha', 'Beta'])
   await expect.poll(() => read('a')).toBe(text('Alpha', 'done', null))
@@ -168,6 +183,8 @@ test('a long column scrolls at its edge', async ({ page }) => {
 })
 
 test('many quick drags leave the files as the board is', async ({ page }) => {
+  // Each move is saved after the one before it, and a busy machine takes a while for twenty.
+  test.slow()
   await seeded(page)
   const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']
   const middles = await Promise.all(
@@ -186,25 +203,71 @@ test('many quick drags leave the files as the board is', async ({ page }) => {
     done: (await cards(page, 'done').allTextContents()).sort(),
   })
   const shown = await board()
-  await expect
-    .poll(() => {
-      const tasks = Object.values(files()).map((file) => ({
-        title: /^# (.*)/m.exec(file)![1],
-        status: /status: (.*)/.exec(file)![1],
-        order: Number(/order: (.*)/.exec(file)?.[1]),
-      }))
-      const of = (status: Status) =>
-        tasks
-          .filter((task) => task.status === status)
-          .sort((a, b) => a.order - b.order)
-          .map(({ title }) => title)
-      return { todo: of('todo'), doing: of('doing'), done: of('done').sort() }
-    })
-    .toEqual(shown)
+  await expect(saving(page)).toHaveCount(0, { timeout: 60_000 })
+  const saved = () => {
+    const tasks = Object.values(files()).map((file) => ({
+      title: /^# (.*)/m.exec(file)![1],
+      status: /status: (.*)/.exec(file)![1],
+      order: Number(/order: (.*)/.exec(file)?.[1]),
+    }))
+    const of = (status: Status) =>
+      tasks
+        .filter((task) => task.status === status)
+        .sort((a, b) => a.order - b.order)
+        .map(({ title }) => title)
+    return { todo: of('todo'), doing: of('doing'), done: of('done').sort() }
+  }
+  expect(saved()).toEqual(shown)
   await page.reload()
   await openTasks(page)
   await expect(cards(page, 'todo')).toHaveText(shown.todo)
   await expect(cards(page, 'doing')).toHaveText(shown.doing)
+})
+
+test('a move waits for the ones before it, also after the page was left', async ({ page }) => {
+  await seeded(page)
+  const release = await holdSave(page)
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  await carry(page, 'Beta', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
+  await openTasks(page)
+  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha', 'Beta'])
+  await expect(saving(page)).toBeVisible()
+  await carry(page, 'Beta', ...(await foot(page, 'done')))
+  await page.mouse.up()
+  // Time for a save that does not wait.
+  await page.waitForTimeout(500)
+  release()
+  await expect(saving(page)).toHaveCount(0)
+  expect(read('a')).toBe(text('Alpha', 'doing', 3000))
+  expect(read('b')).toBe(text('Beta', 'done', null))
+})
+
+test('the browser asks before a reload that would lose a move', async ({ page }) => {
+  await seeded(page)
+  const release = await holdSave(page)
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  // Also when another page is shown.
+  await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
+  const asked = page.waitForEvent('dialog')
+  void page.evaluate(() => location.reload())
+  const dialog = await asked
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  release()
+  await expect.poll(() => read('a')).toBe(text('Alpha', 'doing', 3000))
+  await openTasks(page)
+  await expect(saving(page)).toHaveCount(0)
+  // Nothing is left to lose: a question now would fail the test.
+  page.on('dialog', (dialog) => {
+    throw new Error(`Asked: ${dialog.type()}`)
+  })
+  await page.reload()
+  await openTasks(page)
+  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha'])
 })
 
 test('the keyboard moves cards, and the focus goes with them', async ({ page }) => {

@@ -8,6 +8,7 @@ import { Settings, type Section, type Theme } from '../domains/settings/Settings
 import { listSkills, type Skill } from '../domains/skills/skill'
 import { useSkillActions } from '../domains/skills/useSkillActions'
 import { TasksPage } from '../domains/tasks/TasksPage'
+import { useTasks } from '../domains/tasks/useTasks'
 import { WikiPage } from '../domains/wiki/WikiPage'
 import { Roster } from '../domains/workspace/Roster'
 import { RailButton } from '../domains/workspace/sidebarShared'
@@ -55,6 +56,8 @@ export function SpaceApp({
     refresh: space.refresh,
   })
   const name = spaces.find((s) => s.id === current)!.name
+  // Here, so that changes still on their way are known on every page.
+  const tasks = useTasks(current, docs, space)
 
   const [page, setPage] = useState<Page>('Workspace')
   const [section, setSection] = useState<Section>('Space')
@@ -261,6 +264,7 @@ export function SpaceApp({
                 <TasksPage
                   frame={frame}
                   spaceId={current}
+                  tasks={tasks}
                   agents={agents}
                   docs={docs}
                   current={task}
@@ -269,7 +273,6 @@ export function SpaceApp({
                   startChat={(id, draft, title) => open({ kind: 'chat', id, draft, title }, false, true)}
                   save={space.save}
                   loadFile={space.loadFile}
-                  createFile={space.createFile}
                 />
               )}
               {page === 'Wiki' && (

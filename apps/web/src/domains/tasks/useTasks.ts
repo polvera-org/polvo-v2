@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteTask, listTasks, PolvoApiError, useSpaceData, type TaskStatus, type TaskSummary } from '../../api'
 import type { Doc, SaveFile } from '../../shared/model'
 import { readSpaceDoc } from '../files/spaceFiles'
@@ -16,6 +16,8 @@ export const commentsPath = (id: string) => `${taskFolder(id)}comments.jsonl`
 /**
  * The tasks of a space, and the ways to change them. A change shows at once, and is then saved. If that fails,
  * the list goes back to what is saved.
+ *
+ * Changes are saved one after another, so there must be one of these for as long as the space is shown.
  */
 export function useTasks(
   spaceId: string,
@@ -47,6 +49,14 @@ export function useTasks(
   const [tasks, setTasks] = useSpaceData(spaceId, changes, load)
   const shown = useRef<TaskSummary[]>([])
   shown.current = tasks ?? []
+
+  // What is not saved yet is gone with the page, so the browser asks first.
+  useEffect(() => {
+    if (!saving) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [saving])
 
   // One change at a time, so the last one wins.
   const queue = useRef(Promise.resolve())
