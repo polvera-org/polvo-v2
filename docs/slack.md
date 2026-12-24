@@ -53,10 +53,14 @@ What `receive.py` makes of a message:
 
 | In Slack | Event | Conversation | Always by the allowlist (`restricted`) |
 | --- | --- | --- | --- |
-| Someone mentions the bot in a channel | `slack.mention` | One for each thread. A mention outside a thread starts one | Only if the channel is shared with another company, or if Slack does not say that it is not |
+| Someone mentions the bot in a channel | `slack.mention` | One for each thread. A mention outside a thread starts one | Yes, unless Slack says all of this: it is a public channel, it is not shared with another company, and the sender is of this workspace |
 | Someone writes a direct message to the bot | `slack.dm` | One for each direct-message channel | Yes |
 
-- **Dropped:** messages of bots, also the bot's own, edits, deletions, and every other message with a `subtype` of Slack. A message with a file can have one (`file_share`), and is then dropped with its text.
+- **A mention in a group direct message** counts as a mention in a channel, and is `restricted`. So is one in a private channel, because Slack's documentation does not say for sure how to tell the two apart. Slack's examples of a mention do not name the kind of channel at all. If the real ones do not either, every mention is `restricted`, and only people on the allowlist can start work.
+- **Taken:** a new message of a person, also one with files (`file_share`) and a reply in a thread that is also sent to the conversation (`thread_broadcast`).
+- **Dropped:** messages of bots, also the bot's own, edits, deletions, and every message with another `subtype` of Slack.
+- **Files** are not read. A last line of the text tells the agent how many were attached, also when there is no other text.
+- **A text over about 60 KB** (some 20,000 Chinese or Japanese characters) is cut, and a last line tells the agent so.
 - **The text** is without the mention of the bot. The rest is as Slack writes it: `<@U0123ABCD>` for another person, and `&lt;` for `<`.
 - **The `data`** names where to answer: `channel`, and `thread` for a mention or a message in a thread.
 - **The `id`** is Slack's `event_id`, so that a message which Slack sends twice can be known.

@@ -31,6 +31,7 @@ fn request(event: Value) -> Value {
     })
 }
 
+/// As in Slack's documentation, which shows no `channel_type`.
 fn mention() -> Value {
     request(json!({
         "type": "app_mention",
@@ -100,7 +101,7 @@ async fn a_mention_is_an_event_without_the_mention_of_the_bot() {
             from: "U061F7AUR".into(),
             text: "is it everything a river should be?".into(),
             data: json!({ "channel": "C123ABC456", "thread": "1515449522.000016" }),
-            restricted: false,
+            restricted: true,
         }
     );
 
@@ -200,7 +201,7 @@ async fn edits_deletions_and_other_subtypes_are_dropped() {
         "message_changed",
         "message_deleted",
         "channel_join",
-        "file_share",
+        "a_new_one",
     ] {
         let message = with(direct_message(), json!({ "subtype": subtype }));
         assert_eq!(received(&message).await, None, "{subtype}");
@@ -208,6 +209,69 @@ async fn edits_deletions_and_other_subtypes_are_dropped() {
 
     let edited = json!({ "edited": { "user": "U061F7AUR", "ts": "1515449600.000000" } });
     assert_eq!(received(&with(mention(), edited)).await, None);
+}
+
+#[tokio::test]
+async fn a_thread_reply_also_sent_to_the_conversation_is_a_message() {
+    let reply = json!({
+        "subtype": "thread_broadcast",
+        "ts": "1355517600.000009",
+        "thread_ts": "1355517523.000005",
+        "root": { "type": "message", "text": "The first message", "ts": "1355517523.000005" },
+    });
+    let event = received(&with(direct_message(), reply.clone())).await;
+    let event = event.unwrap();
+    assert_eq!(event.text, "Hello hello can you hear me?");
+    assert_eq!(event.conversation, "D024BE91L");
+    assert_eq!(event.data["thread"], "1355517523.000005");
+    assert!(received(&with(mention(), reply.clone())).await.is_some());
+
+    // A bot can send one too.
+    let bot = with(direct_message(), reply);
+    let bot = with(bot, json!({ "bot_id": "B123ABC456" }));
+    assert_eq!(received(&bot).await, None);
+}
+
+#[tokio::test]
+async fn a_message_with_files_is_its_text_and_how_many_there_are() {
+    let files = json!({ "files": [{ "id": "F0RDC39U1" }, { "id": "F0RDC39U2" }] });
+    // Slack's page names the subtype, and its example has none.
+    for subtype in [json!(null), json!("file_share")] {
+        let message = with(direct_message(), files.clone());
+        let message = with(message, json!({ "subtype": subtype }));
+        assert_eq!(
+            received(&message).await.unwrap().text,
+            "Hello hello can you hear me?\n\n(Files attached: 2. Polvo cannot read them.)"
+        );
+        let only_files = with(message, json!({ "text": "" }));
+        assert_eq!(
+            received(&only_files).await.unwrap().text.trim(),
+            "(Files attached: 2. Polvo cannot read them.)"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_text_too_long_for_the_answer_is_cut_and_says_so() {
+    const CUT: &str = "\n\n(The message was longer. Polvo cut the rest.)";
+    // Three bytes, four bytes, and what JSON writes as two or six.
+    for unit in ["好", "🐙", "\"\n", "\u{1}a"] {
+        let sent = unit.repeat(40_000);
+        let files = json!([{ "id": "F0RDC39U1" }]);
+        let message = with(direct_message(), json!({ "text": sent, "files": files }));
+        let text = received(&message).await.unwrap().text;
+        let text = text
+            .strip_suffix("\n\n(Files attached: 1. Polvo cannot read them.)")
+            .unwrap();
+        let kept = text.strip_suffix(CUT).unwrap();
+        // Polvo takes the control characters out after `receive`.
+        assert!(sent.replace('\u{1}', "").starts_with(kept), "{unit:?}");
+        assert!(kept.len() > 7_000, "{unit:?}: {}", kept.len());
+    }
+
+    let fits = "好".repeat(20_000);
+    let message = with(direct_message(), json!({ "text": fits }));
+    assert_eq!(received(&message).await.unwrap().text, fits);
 }
 
 #[tokio::test]
@@ -222,6 +286,14 @@ async fn a_message_that_is_neither_a_mention_nor_direct_is_dropped() {
 
 #[tokio::test]
 async fn a_mention_is_restricted_unless_slack_says_the_channel_is_the_workspaces_own() {
+    let mention = || with(mention(), json!({ "channel_type": "channel" }));
+    assert!(!received(&mention()).await.unwrap().restricted);
+    let mut unnamed = mention();
+    unnamed["event"]
+        .as_object_mut()
+        .unwrap()
+        .remove("channel_type");
+    let of_type = |kind: &str| with(mention(), json!({ "channel_type": kind }));
     let mut shared = mention();
     shared["is_ext_shared_channel"] = json!(true);
     let mut unsaid = mention();
@@ -233,6 +305,9 @@ async fn a_mention_is_restricted_unless_slack_says_the_channel_is_the_workspaces
     no_team["event"].as_object_mut().unwrap().remove("team");
     let of_another = |key: &str| with(mention(), json!({ key: "T999OTHER" }));
     for (why, payload) in [
+        ("no channel_type", unnamed),
+        ("a group direct message", of_type("mpim")),
+        ("maybe a group direct message", of_type("group")),
         ("shared", shared),
         ("not said", unsaid),
         ("no team", no_team),
