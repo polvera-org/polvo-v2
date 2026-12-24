@@ -26,6 +26,8 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 
 An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). The owner turns a workflow on for an event. Such a run belongs to the chat that the agent has for the conversation: the first message starts it, and the next ones go on in it. Its input is the event. Only a workflow that the owner approved for that event starts.
 
+Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for a task that moved to done. (Nothing raises it yet.) The owner turns a workflow on for it in the same way, and all of this section holds for its runs too.
+
 ```yaml
 - id: answer
   type: agent_turn

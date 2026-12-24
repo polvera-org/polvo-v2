@@ -118,10 +118,26 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|(id, _)| id.to_string());
-        assert_eq!(names.collect::<Vec<_>>(), ["my-slack", "slack"]);
+        assert_eq!(names.collect::<Vec<_>>(), ["my-slack", "polvo", "slack"]);
         // Nothing else stays behind: not the old folder, and not where the new one was written.
         let extensions = tmp.path().join("extensions");
-        assert_eq!(std::fs::read_dir(extensions).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(extensions).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_folder_named_polvo_that_someone_made_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("extensions/polvo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mine = "api: 0\ntitle: Mine\nactions: { a: { description: A, run: [a] } }";
+        std::fs::write(dir.join("extension.yaml"), mine).unwrap();
+        write_built_in(tmp.path()).unwrap();
+        let manifest = load(tmp.path(), &"polvo".parse().unwrap())
+            .unwrap()
+            .manifest;
+        assert_eq!(manifest.title, "Polvo");
+        assert!(manifest.actions.is_empty());
+        assert_eq!(manifest.events.keys().collect::<Vec<_>>(), ["task-done"]);
     }
 
     #[cfg(unix)]

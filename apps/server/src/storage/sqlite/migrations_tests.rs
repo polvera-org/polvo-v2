@@ -199,7 +199,7 @@ fn a_connection_from_before_webhooks_gets_its_own_token() {
     apply_missing(&conn, MIGRATIONS).unwrap();
 
     let tokens: Vec<String> = conn
-        .prepare("SELECT webhook_token FROM extension_connections")
+        .prepare("SELECT webhook_token FROM extension_connections WHERE extension_id <> 'polvo'")
         .unwrap()
         .query_map([], |r| r.get(0))
         .unwrap()
@@ -398,4 +398,42 @@ fn migration_file_names_need_a_utc_timestamp_and_a_description() {
     ] {
         assert!(parse_migration_file_name(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_space_from_before_polvos_own_events_gets_their_connection() {
+    let at = MIGRATIONS
+        .iter()
+        .position(|m| m.name.ends_with("_connect_polvos_own_extension"))
+        .unwrap();
+    let conn = connect();
+    apply_missing(&conn, &MIGRATIONS[..at]).unwrap();
+    let space = |id: &str| {
+        let sql = "INSERT INTO spaces (id, name, project_dir, readonly_dir, created_at)
+                   VALUES (?1, ?1, '', '', '')";
+        conn.execute(sql, [id]).unwrap();
+    };
+    space("old");
+    // What the space gave to a folder that someone named `polvo`.
+    conn.execute(
+        "INSERT INTO extension_connections
+            (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at)
+         VALUES ('old', 'polvo', '{}', 'v1:secret', '', '')",
+        [],
+    )
+    .unwrap();
+    apply_missing(&conn, &MIGRATIONS[at..]).unwrap();
+    space("new");
+    let rows: Vec<(String, String, bool, Option<String>)> = conn
+        .prepare(
+            "SELECT space_id, encrypted_credentials, open_to_everyone, webhook_token
+             FROM extension_connections WHERE extension_id = 'polvo' ORDER BY space_id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let own = |space: &str| (space.to_string(), String::new(), true, None);
+    assert_eq!(rows, [own("new"), own("old")]);
 }

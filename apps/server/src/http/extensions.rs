@@ -55,6 +55,7 @@ pub async fn connect_extension_handler(
     Json(sent): Json<Connection>,
 ) -> ApiResult<ExtensionInfo> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     blocking(move || {
         let extension = readable(&state, &id)?;
         save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
@@ -72,6 +73,7 @@ pub async fn disconnect_extension_handler(
     Path((_, id)): Path<(SpaceId, String)>,
 ) -> ApiResult<Value> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     let removed = state
         .storage
         .delete_extension_connection(&space.id, &id)
@@ -85,6 +87,18 @@ pub async fn disconnect_extension_handler(
 pub(super) fn readable(state: &AppState, id: &ExtensionId) -> Result<Extension, ApiError> {
     load(&state.data_dir, id)
         .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))
+}
+
+/// Whether the connection is the owner's to change or remove. That of Polvo's own extension holds
+/// nothing they gave, and without it Polvo's events would have no place.
+fn check_owners(id: &ExtensionId) -> Result<(), ApiError> {
+    match id.is_polvo() {
+        true => Err(ApiError::conflict(
+            "always_connected",
+            "Polvo's own events are part of every space. Turn their workflows off instead",
+        )),
+        false => Ok(()),
+    }
 }
 
 pub(super) fn not_connected() -> ApiError {
