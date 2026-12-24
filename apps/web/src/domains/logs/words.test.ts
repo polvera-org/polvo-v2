@@ -24,6 +24,21 @@ it('says why a turn stopped in plain words, with what else is known', () => {
   // These are plain already, and are the words that the chat shows.
   const limit = 'The agent reached the limit of model steps in one turn.'
   expect(whyStopped({ code: 'max_turns', message: limit })).toEqual({ words: undefined, more: limit })
+  const loop = 'The agent was going in circles: the same tool call returned the same result 8 times in a row.'
+  expect(whyStopped({ code: 'loop_detected', message: loop })).toEqual({ words: undefined, more: loop })
+  const noSandbox = 'The agent could not use its sandbox: failed to start the sandbox. Its work so far is kept.'
+  expect(whyStopped({ code: 'sandbox_lost', message: noSandbox })).toEqual({ words: undefined, more: noSandbox })
+  // Older turns have only the words of the program.
+  const oldLoop = 'the same tool call returned the same result 8 times in a row'
+  expect(whyStopped({ code: 'loop_detected', message: oldLoop })).toEqual({
+    words: 'The agent was going in circles.',
+    more: oldLoop,
+  })
+  const oldLost = 'Sandbox was lost during execution: gone. Verify Docker is running and retry.'
+  expect(whyStopped({ code: 'sandbox_lost', message: oldLost })).toEqual({
+    words: 'The agent could not use its sandbox.',
+    more: oldLost,
+  })
   expect(whyStopped({ code: 'new_code', message: '' })).toEqual({ words: 'It did not say why.', more: '' })
   // A restart is said once, and what it may have cut off stays.
   const restart = 'Server restarted while run was active'

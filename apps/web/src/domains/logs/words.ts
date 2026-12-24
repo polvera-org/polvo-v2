@@ -40,7 +40,6 @@ export function costWords({ cost_nanousd, estimated, without_cost }: TraceUsed) 
  */
 const WHY: Record<string, string> = {
   server_restarted: 'Polvo restarted during this turn. Its time is counted until the last sign of it.',
-  sandbox_lost: 'The sandbox was lost while the agent worked.',
   sandbox_unavailable: 'The sandbox of the agent did not start.',
   acp_unavailable: 'The program that runs this agent did not start.',
   session_open_failed: 'The agent’s session could not be opened.',
@@ -49,7 +48,9 @@ const WHY: Record<string, string> = {
   invalid_space: 'The turn could not start with the settings of this space.',
   turn_failed: 'The model stopped with an error.',
   context_full: 'The chat is too long for the model to read.',
-  loop_detected: 'The agent was going in circles: it repeated the same step with the same result.',
+  // The message starts with these words itself, except in turns stored by v0.1.15 or older.
+  loop_detected: 'The agent was going in circles.',
+  sandbox_lost: 'The agent could not use its sandbox.',
 }
 
 /** Why a turn stopped: in plain words if Polvo has them, and what else is known. One of the two can be missing. */
@@ -57,7 +58,8 @@ export function whyStopped({ code, message }: NonNullable<RunRecord['error']>) {
   // The words say this already. What can follow it, about an action, they do not.
   const more = code === 'server_restarted' ? message.replace('Server restarted while run was active', '') : message
   const words = WHY[code] ?? (more.trim() ? undefined : 'It did not say why.')
-  return { words, more: more.trim() }
+  const saysItself = words && more.startsWith(words.replace(/\.$/, ':'))
+  return { words: saysItself ? undefined : words, more: more.trim() }
 }
 
 /** What one answer of a model used, such as `1.8K tokens in (1.2K from cache), 210 out`. */
