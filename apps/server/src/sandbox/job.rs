@@ -25,7 +25,7 @@ enum Host {
     StandIn(PathBuf),
 }
 
-/// A program in a [`JobSandbox`]. Dropping it stops the program.
+/// A program in a [`JobSandbox`]. Dropping it stops the program, a moment later: `stop` waits.
 pub(crate) struct Program {
     /// Dropping it closes the stdin of the program.
     pub(crate) input: Option<UnboundedSender<String>>,
@@ -134,6 +134,15 @@ impl Program {
             success: false,
             error: err.to_string(),
         })
+    }
+
+    /// Stops the program if it still runs. It has been told to end when this returns.
+    pub(crate) async fn stop(mut self) {
+        // One that has ended may have been asked for its end already, and is asked only once.
+        if !self.end.is_finished() {
+            self.end.abort();
+            let _ = (&mut self.end).await;
+        }
     }
 }
 

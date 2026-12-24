@@ -5,7 +5,7 @@ use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 
 use super::action::action_of;
 use super::agent_turn::{AgentTurnWith, request_of};
-use super::{ACTION, AGENT_TURN, origin_of};
+use super::{ACTION, AGENT_TURN, origin_of, skip_reason};
 use crate::delegation::title_of;
 use crate::storage::Storage;
 use crate::turns::Turns;
@@ -76,6 +76,7 @@ fn view(
             kind: def.kind.clone(),
             depends_on: def.depends_on.clone(),
             state: step.state,
+            skip_reason: skip_reason(run, def, step),
             title,
             agent_id: with.map(|with| with.agent.without_space(space_id)),
             thread_id: turn.map(|turn| turn.thread_id),

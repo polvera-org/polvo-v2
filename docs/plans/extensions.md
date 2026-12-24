@@ -85,7 +85,7 @@ So `slack.post` can answer a Slack thread, and can also post to a fixed channel 
 
 Each call runs in a fresh sandbox with the extension's own folder (read-only), its data folder, its credentials, and nothing else of the space. It has the Python and Node of the image, the network setting of the space, one minute, and 1 MiB of output. At most two actions run at once in the server; the others wait. Polvo masks the extension's secrets in what it prints: it reads the JSON first and then masks every text, key and number in it, and it masks an error before it keeps its end. A secret of fewer than 4 characters is not masked. Polvo follows no link at `extensions/<id>` or at its `extension.yaml`, so nothing outside `extensions/` is read or given to a program.
 
-**An action is never repeated by itself.** An `action` step takes no `retry`. If Polvo restarts in the middle of one, the step fails and says that it may already have run, and the owner decides: Retry on the card runs it again. Otherwise one answer could be posted twice.
+**An action is never repeated by itself.** An `action` step takes no `retry`. If Polvo restarts in the middle of one, the step fails and says that it may already have run, and the owner decides: Retry on the card runs it again. Otherwise one answer could be posted twice. A step is written down as started when its sandbox is up and its program starts, not while it waits, so a restart before that runs it. Stop on the card is over when the action's sandbox is gone, so a Retry after it never runs beside the one that was stopped.
 
 ### Events
 

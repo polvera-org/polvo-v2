@@ -9,7 +9,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tracing::error;
 
-use super::origin_of;
+use super::{START_OMITTED, origin_of};
 use crate::delegation::{
     MAX_RESULT_CHARS, TURN_GONE, TeammateTurn, result_of, result_text, start_teammate_turn,
 };
@@ -166,7 +166,7 @@ pub(super) fn task_of(task: &str, ctx: &StepContext) -> String {
     }
     for (step, output) in &ctx.outputs {
         if !output.trim().is_empty() {
-            let output = result_text(None, output.trim(), MAX_RESULT_CHARS);
+            let output = result_text(None, output.trim(), MAX_RESULT_CHARS, START_OMITTED);
             text.push_str(&format!("\n\nResult of {step}:\n{output}"));
         }
     }

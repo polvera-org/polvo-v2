@@ -6,8 +6,8 @@ use anyhow::{Result, bail};
 use sandcrab_workflow::{RunFilter, RunRecord, RunState, StepState};
 use tracing::error;
 
-use super::origin_of;
-use crate::delegation::{MAX_RESULT_CHARS, result_text};
+use super::{AGENT_TURN, START_OMITTED, origin_of, skip_reason};
+use crate::delegation::{self, MAX_RESULT_CHARS, result_text};
 use crate::storage::{NewMessage, StorageError, TEAMMATE_CALLER, payload_hash};
 use crate::turns::Turns;
 use crate::types::{MessageRole, RunOutcome, ThreadId};
@@ -97,8 +97,8 @@ fn said(text: &Option<String>) -> Option<&str> {
 /// The first line of what the agent reads when a run it started has ended.
 pub const END_PROMPT: &str = "A workflow you started has ended.";
 
-/// What the chat reads: how the run and each step ended, why a step failed, and what the last
-/// steps said. A last step is a done step that no done step depends on.
+/// What the chat reads: how the run and each step ended, why a step skipped itself, why a step
+/// failed, and what the last steps said. A last step is a done step that no done step depends on.
 pub(super) fn end_text(run: &RunRecord) -> String {
     // As the card says it: a cancelled run or step was stopped.
     let word = |state: &'static str| {
@@ -110,9 +110,12 @@ pub(super) fn end_text(run: &RunRecord) -> String {
     };
     let name = &run.workflow.name;
     let mut text = format!("Workflow {name}: {}\n", word(run.state.as_str()));
-    for step in &run.steps {
+    for (def, step) in run.workflow.steps.iter().zip(&run.steps) {
         let state = word(step.state.as_str());
         text.push_str(&format!("\n- {}: {state}", step.id));
+        if let Some(reason) = skip_reason(run, def, step) {
+            text.push_str(&format!(": {reason}"));
+        }
     }
     let done: HashSet<_> = run
         .steps
@@ -128,18 +131,25 @@ pub(super) fn end_text(run: &RunRecord) -> String {
             .iter()
             .any(|later| done.contains(&later.id) && later.depends_on.contains(&def.id));
         match step.state {
-            StepState::Failed => {
-                parts.extend(said(&step.error).map(|e| (format!("{} failed", step.id), e)))
-            }
+            StepState::Failed => parts.extend(
+                said(&step.error).map(|e| (format!("{} failed", step.id), e, START_OMITTED)),
+            ),
             StepState::Done if is_last => {
-                parts.extend(said(&step.output).map(|o| (format!("Result of {}", step.id), o)))
+                // A teammate's whole reply is in its chat. An action has none.
+                let omitted = match def.kind.as_str() {
+                    AGENT_TURN => delegation::START_OMITTED,
+                    _ => START_OMITTED,
+                };
+                let title = format!("Result of {}", step.id);
+                parts.extend(said(&step.output).map(|o| (title, o, omitted)))
             }
             _ => {}
         }
     }
     let room = MAX_RESULT_CHARS / parts.len().max(1);
-    for (title, part) in parts {
-        text.push_str(&format!("\n\n{title}:\n{}", result_text(None, part, room)));
+    for (title, part, omitted) in parts {
+        let part = result_text(None, part, room, omitted);
+        text.push_str(&format!("\n\n{title}:\n{part}"));
     }
     text
 }

@@ -1,8 +1,9 @@
 //! Actions of extensions, in a stand-in for the sandbox that runs the program on the host.
 
+use std::future::pending;
 use std::path::Path;
 
-use polvo::extensions::{ActionCall, ActionOutcome, action_slot, run_action};
+use polvo::extensions::{ActionCall, ActionOutcome, run_action};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -29,7 +30,7 @@ fn extension(script: &str) -> TempDir {
 
 async fn say(data_dir: &Path, call: &ActionCall) -> Result<ActionOutcome, String> {
     let name = "echo.say".parse().unwrap();
-    let ran = run_action(data_dir, false, &name, call, action_slot().await).await;
+    let ran = run_action(data_dir, false, &name, call, || Ok(()), pending()).await;
     ran.map_err(|err| format!("{err:#}"))
 }
 
@@ -217,7 +218,8 @@ async fn an_action_or_an_extension_that_is_not_there_is_named() {
                 false,
                 &name,
                 &ActionCall::default(),
-                action_slot().await,
+                || Ok(()),
+                pending(),
             )
             .await;
             ran.unwrap_err().to_string()

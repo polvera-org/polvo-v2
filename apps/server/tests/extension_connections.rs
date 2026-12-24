@@ -341,7 +341,8 @@ actions:
         false,
         &name,
         &call_of_the_space,
-        polvo::extensions::action_slot().await,
+        || Ok(()),
+        std::future::pending(),
     );
     assert_eq!(
         ran.await.unwrap_err().to_string(),

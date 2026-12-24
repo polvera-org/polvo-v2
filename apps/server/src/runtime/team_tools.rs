@@ -102,7 +102,7 @@ pub(super) fn run_workflow() -> Tool {
             "type": "object",
             "properties": {
                 "name": { "type": "string", "description": "The saved workflow: the file workflows/<name>.yaml" },
-                "input": { "description": "What this run is about. Every agent_turn step reads it under its task." }
+                "input": { "description": "What this run is about. Every agent_turn step reads it under its task, and an action step without an input of its own gets it as its input. At most 64 KiB." }
             },
             "required": ["name"]
         }),
