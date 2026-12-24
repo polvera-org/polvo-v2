@@ -182,8 +182,9 @@ fn readable(output: &Value) -> String {
     }
     if output["stdout"].is_string() || output["stderr"].is_string() {
         let streams = [&output["stdout"], &output["stderr"]];
-        let texts = streams.map(|text| text.as_str().unwrap_or_default().trim_end());
-        return cut(texts.join("\n").trim_matches('\n'));
+        // Each is cut on its own, so a long one does not hide the end of the other.
+        let texts = streams.map(|text| cut(text.as_str().unwrap_or_default().trim_end()));
+        return texts.join("\n").trim_matches('\n').to_string();
     }
     for key in ["diff", "content", "output"] {
         if let Some(text) = output[key].as_str() {
@@ -313,8 +314,37 @@ mod tests {
                 text.trim_end_matches('\'').ends_with(error),
                 "{output}: {text}"
             );
-            assert!(text.contains("\n[characters left out: "), "{output}");
-            assert!(text.chars().count() < TEXT_LIMIT + 50, "{output}");
+            // One mark for each text that was cut: a command has two.
+            let cuts = text.matches("\n[characters left out: ").count();
+            assert!(cuts > 0, "{output}");
+            assert!(text.chars().count() < cuts * (TEXT_LIMIT + 50), "{output}");
+        }
+    }
+
+    #[test]
+    fn each_stream_of_a_command_is_cut_on_its_own() {
+        let failed = "test result: FAILED. 1 passed; 1 failed";
+        // As `cargo test` answers: compile lines on stderr, failures on stdout.
+        for (out, err) in [(3_500, 3_000), (6_000, 2_600)] {
+            let stdout = format!("{}\n{failed}", "o".repeat(out));
+            let stderr = format!("{}\nerror: test failed", "e".repeat(err));
+            let text = readable(&json!({ "exit_code": 101, "stdout": stdout, "stderr": stderr }));
+            assert_eq!(text, format!("{}\n{}", cut(&stdout), cut(&stderr)));
+            assert!(text.contains(failed), "{out} and {err}: {text}");
+            assert!(text.ends_with("error: test failed"), "{out} and {err}");
+        }
+    }
+
+    #[test]
+    fn a_command_with_one_stream_reads_as_that_stream() {
+        let long = format!("{}the end", "a".repeat(TEXT_LIMIT));
+        for output in [
+            json!({ "stdout": long, "stderr": "" }),
+            json!({ "stdout": "", "stderr": long }),
+            json!({ "stdout": long }),
+            json!({ "stderr": long }),
+        ] {
+            assert_eq!(readable(&output), cut(&long), "{output}");
         }
     }
 
