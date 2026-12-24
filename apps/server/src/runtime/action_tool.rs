@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::future::pending;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::crab::cancelled;
-use super::tools::{Tool, err_out, ok_out, string_field};
+use super::tools::{Tool, err_out, ok_out};
 use crate::extensions::{
     ActionCall, ActionOutcome, connected_actions, connection_for, run_action as run,
 };
@@ -18,10 +19,15 @@ use crate::spaces::schema::load_and_validate_space;
 use crate::types::ActionName;
 
 /// How long a call waits for its place among the actions that run at once, and for its sandbox.
-/// With the action's own minute, a call answers long before a harness gives up on a tool:
-/// Sandcrab after 300 seconds, and the proxy of the other two a little earlier. A call that
-/// waited this long has started nothing, so the agent can safely call again.
+/// A call that waited this long has started nothing, so the agent can safely call again.
 const START_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long a call of a Polvo tool may take, on every harness. The shortest wait of a harness
+/// for a tool is Antigravity's 180 seconds (Sandcrab waits 300), so the MCP proxy gives up
+/// here, a little before, and the bridge then stops the call. The longest tool fits in it:
+/// `run_action` waits `START_LIMIT`, runs the action's minute and stops its sandbox. Calls of
+/// one turn run side by side on every harness, so each has this time for itself.
+pub const TOOL_CALL_LIMIT: Duration = Duration::from_secs(170);
 
 pub(super) fn run_action() -> Tool {
     Tool {
@@ -37,19 +43,35 @@ pub(super) fn run_action() -> Tool {
         }),
         run: |call| {
             let extras = &call.extras;
-            let (Some(storage), Some(secrets), Some(data_dir), Some(stopped)) = (
+            let (Some(storage), Some(secrets), Some(data_dir), Some(stopped), Some(ran)) = (
                 extras.storage,
                 extras.secrets,
                 extras.data_dir,
                 extras.stopped,
+                extras.ran_an_action,
             ) else {
                 return err_out("runtime_unavailable", "An action needs a turn of a chat");
             };
-            let Some(name) = string_field(call.input, "action") else {
+            let name = match call.input.get("action") {
+                Some(Value::String(name)) => name.trim(),
+                None | Some(Value::Null) => "",
+                Some(_) => {
+                    return err_out(
+                        "action_failed",
+                        "`action` is the name of one action, as text: `extension.action`",
+                    );
+                }
+            };
+            if name.is_empty() {
                 return match connected_actions(storage, secrets, data_dir, call.space_id) {
                     Ok(actions) => ok_out(json!({ "ok": true, "actions": actions })),
                     Err(err) => err_out("action_failed", &format!("{err:#}")),
                 };
+            }
+            let turn = InTurn {
+                stopped,
+                ran_an_action: ran,
+                start_limit: START_LIMIT,
             };
             let ran = || {
                 let name: ActionName = name.parse().map_err(anyhow::Error::msg)?;
@@ -66,15 +88,7 @@ pub(super) fn run_action() -> Tool {
                 let server = tokio::runtime::Handle::try_current()
                     .context("an action needs the server's runtime")?;
                 let network = space.space_yaml.network;
-                let call = &action_call;
-                server.block_on(run_in_turn(
-                    data_dir,
-                    network,
-                    &name,
-                    call,
-                    stopped,
-                    START_LIMIT,
-                ))
+                server.block_on(run_in_turn(data_dir, network, &name, &action_call, turn))
             };
             match ran() {
                 Ok(ActionOutcome::Done(answer)) => ok_out(json!({ "ok": true, "answer": answer })),
@@ -85,18 +99,31 @@ pub(super) fn run_action() -> Tool {
     }
 }
 
-/// Runs the action until it ends, the turn is cancelled or over, or it has waited `start_limit`
-/// without starting. In every case its program and its sandbox are gone when this returns.
+/// What a call of an action has of its turn.
+#[derive(Clone, Copy)]
+pub struct InTurn<'a> {
+    /// Turns true or closes when the call must stop: the turn was cancelled or is over, or
+    /// nobody waits for the answer any more.
+    pub stopped: &'a watch::Receiver<bool>,
+    /// Set when the program starts: from then on the turn is not tried again by itself.
+    pub ran_an_action: &'a AtomicBool,
+    /// How long the call may wait to start.
+    pub start_limit: Duration,
+}
+
+/// Runs the action until it ends, the turn is cancelled or over, or it has waited
+/// `turn.start_limit` without starting. In every case its program and its sandbox are gone
+/// when this returns.
 pub async fn run_in_turn(
     data_dir: &Path,
     network: bool,
     name: &ActionName,
     call: &ActionCall,
-    turn_stopped: &watch::Receiver<bool>,
-    start_limit: Duration,
+    turn: InTurn<'_>,
 ) -> Result<ActionOutcome> {
+    let start_limit = turn.start_limit;
     let (started, waited_too_long) = (Cell::new(false), Cell::new(false));
-    let mut turn_stopped = turn_stopped.clone();
+    let mut turn_stopped = turn.stopped.clone();
     let stopped = async {
         let too_long = async {
             tokio::time::sleep(start_limit).await;
@@ -106,20 +133,23 @@ pub async fn run_in_turn(
             }
             waited_too_long.set(true);
         };
+        // A stop goes first, so that a call that was stopped never says it waited too long.
         tokio::select! {
+            biased;
             () = cancelled(&mut turn_stopped) => {}
             () = too_long => {}
         }
     };
     let mark_started = || {
         started.set(true);
+        turn.ran_an_action.store(true, Ordering::Relaxed);
         Ok(())
     };
     let ran = run(data_dir, network, name, call, mark_started, stopped).await;
     if waited_too_long.get() {
         bail!(
-            "{name} did not start: other actions ran, and it waited {} seconds for its turn. \
-             Nothing was run, so you can call it again",
+            "{name} did not start: it waited {} seconds for its turn among the actions that \
+             run, and for its sandbox. Nothing was run, so you can call it again",
             start_limit.as_secs()
         );
     }

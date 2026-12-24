@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -29,6 +30,8 @@ pub struct ScopedToolExtras<'a> {
     /// Turns true when the turn is cancelled, and closes when the turn is over. A tool that
     /// waits stops then.
     pub stopped: Option<&'a watch::Receiver<bool>>,
+    /// Set when the program of an action starts, so that its turn is not tried again.
+    pub ran_an_action: Option<&'a AtomicBool>,
 }
 
 /// What the tools use of the server, the same for every turn.
@@ -134,6 +137,7 @@ pub(super) fn execute_turn_tool(
         secrets: Some(services.secrets),
         data_dir: Some(services.data_dir),
         stopped: Some(stopped),
+        ran_an_action: Some(&turn.ran_an_action),
     };
     execute_scoped_tool_with(
         &turn.space_id,
