@@ -19,7 +19,7 @@ use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{CreateAgentRequest, EventEnvelope, SpaceId, ThreadId};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::error::Elapsed;
 use tower::ServiceExt;
@@ -241,4 +241,41 @@ pub async fn wait_until(timeout: Duration, mut reached: impl FnMut() -> bool) {
 pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
     static PLACES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     PLACES.lock().await
+}
+
+/// Installs the extension `echo` in the data folder: its action `say` is `script` for `sh`, run
+/// by a stand-in for the sandbox. It wants one secret and may have a channel.
+pub fn install_echo(fx: &Fixture, script: &str) {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake_action_sandbox.sh"
+    );
+    // SAFETY: every test of this process sets the same value, and no other test starts a sandbox.
+    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
+    let dir = fx.services.data_dir.join("extensions/echo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({
+        "api": 0,
+        "title": "Echo",
+        "credentials": [{ "key": "token", "label": "Token" }],
+        "settings": [{ "key": "channel", "label": "Channel" }],
+        "actions": { "say": { "description": "Says it", "run": ["sh", "say.sh"] } },
+    });
+    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("say.sh"), script).unwrap();
+}
+
+pub const ECHO_TOKEN: &str = "tok-made-up-secret";
+
+/// The space connects `echo`, or with `false` removes the connection.
+pub async fn connect_echo(fx: &Fixture, connect: bool) {
+    let uri = format!("/api/v1/spaces/{}/extensions/echo", fx.space_id);
+    let (status, body) = if connect {
+        let sent =
+            json!({ "credentials": { "token": ECHO_TOKEN }, "settings": { "channel": "C1" } });
+        fx.http("PUT", &uri, Some(sent)).await
+    } else {
+        fx.http("DELETE", &uri, None).await
+    };
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

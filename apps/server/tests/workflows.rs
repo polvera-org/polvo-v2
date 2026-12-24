@@ -14,7 +14,7 @@ use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, Thre
 use polvo::workflows::{self, TURN_HOOKS};
 use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
 use serde_json::{Value, json};
-use support::{Fixture, the_action_places, wait_until};
+use support::{Fixture, connect_echo, install_echo, the_action_places, wait_until};
 use tokio::sync::mpsc::Sender;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -542,7 +542,7 @@ async fn only_the_main_agent_starts_a_workflow_and_only_for_its_delegates() {
     );
     assert_eq!(
         fx.refused("polvo", main, json!({ "name": "bad" })),
-        "step a: missing field `task`"
+        "step a: a step needs an `agent` and a `task`, or `chat: origin`"
     );
     fx.save_workflow("unknown", json!([{ "id": "a", "type": "send_mail" }]));
     assert_eq!(
@@ -933,43 +933,6 @@ async fn a_damaged_file_of_older_runs_stops_the_start_and_says_what_to_move_away
     assert!(said.contains("not a database"), "{said}");
     // Nothing was put in its place: the file is the owner's to look at.
     assert!(std::fs::read(&file).unwrap().starts_with(b"This is not"));
-}
-
-/// Installs the extension `echo` in the data folder: its action `say` is `script` for `sh`, run
-/// by a stand-in for the sandbox. It wants one secret and may have a channel.
-fn install_echo(fx: &Fixture, script: &str) {
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/fake_action_sandbox.sh"
-    );
-    // SAFETY: every test of this process sets the same value, and no other test starts a sandbox.
-    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
-    let dir = fx.services.data_dir.join("extensions/echo");
-    std::fs::create_dir_all(&dir).unwrap();
-    let manifest = json!({
-        "api": 0,
-        "title": "Echo",
-        "credentials": [{ "key": "token", "label": "Token" }],
-        "settings": [{ "key": "channel", "label": "Channel" }],
-        "actions": { "say": { "description": "Says it", "run": ["sh", "say.sh"] } },
-    });
-    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("say.sh"), script).unwrap();
-}
-
-const ECHO_TOKEN: &str = "tok-made-up-secret";
-
-/// The space connects `echo`, or with `false` removes the connection.
-async fn connect_echo(fx: &Fixture, connect: bool) {
-    let uri = format!("/api/v1/spaces/{}/extensions/echo", fx.space_id);
-    let (status, body) = if connect {
-        let sent =
-            json!({ "credentials": { "token": ECHO_TOKEN }, "settings": { "channel": "C1" } });
-        fx.http("PUT", &uri, Some(sent)).await
-    } else {
-        fx.http("DELETE", &uri, None).await
-    };
-    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 fn say(id: &str, depends_on: &[&str]) -> Value {

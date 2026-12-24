@@ -89,6 +89,7 @@ async fn live_parallel_teammates_work_in_worktrees_and_merge_them() {
         let turn = TeammateTurn {
             agent: &agent.into(),
             task: &task,
+            outside: None,
             artifact: None,
             from_thread_id: &fx.thread_id,
             parent: Some((&fx.thread_id, &"run_parent".into())),

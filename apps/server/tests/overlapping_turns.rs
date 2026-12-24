@@ -278,6 +278,7 @@ async fn two_turns_of_one_teammate_overlap_with_uncommitted_files() {
         let turn = TeammateTurn {
             agent: &"ada".into(),
             task,
+            outside: None,
             artifact: None,
             from_thread_id: &parent,
             parent: Some((&parent, &"run_parent".into())),

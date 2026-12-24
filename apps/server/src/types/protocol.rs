@@ -147,7 +147,8 @@ pub struct MessageRecord {
     /// How the teammate's turn ended whose result a `teammate` message brings. `None` for a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_outcome: Option<RunOutcome>,
-    /// Where an `outside` message came from.
+    /// Where an `outside` message came from. Also on the task of a workflow step whose run an
+    /// event started: it holds that event's text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<OutsideSource>,
     pub text: String,

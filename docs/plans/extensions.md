@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and for events the manifest keys `webhook`, `events` and `receive`, the check of a signature, and running `receive` in its sandbox. No agent can call an action and nothing calls `receive` yet: there is no webhook route and no settings page.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and for events the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, and a workflow run that an event starts, with `chat: origin` and a silent end. No agent can call an action and nothing calls `receive` or starts such a run yet: there is no webhook route and no settings page.
 
 ## Decision
 
@@ -76,7 +76,7 @@ An action gets one JSON object on stdin and answers with JSON:
 | Key | What it holds |
 | --- | --- |
 | `input` | What the agent passed, or the step's `input`. Without one it is empty: what the run was started with is never the input |
-| `event` | What started the run, if an event did |
+| `event` | The event that started the run, if one did |
 | `results` | The output of the steps before it |
 | `settings` | The extension's settings in this space |
 | `credentials` | The extension's secrets in this space |
@@ -147,7 +147,7 @@ Slack does not need one, so it comes later.
 - **An extension's files are not the owner.** An icon or page opened at its own address gets the `sandbox` header that attachments already have.
 - **No sandbox of an agent mounts `extensions/`.** An agent can write an extension, but only as a proposal that the owner accepts.
 - **The owner turns on each event.** Agents can write workflow files, so Polvo approves the exact content. If the file changes, events wait and Polvo asks again.
-- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat with such a message cannot delegate, start a workflow or create an agent, also after the owner replies in it: its agent is not told of those tools, and a call is refused. Each turn that such a message starts tells the agent the service, the sender, and that it is not from the owner.
+- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat with such a message, or with a task about one, cannot delegate, start a workflow or create an agent, also after the owner replies in it: its agent is not told of those tools, and a call is refused. Each turn that such a message starts tells the agent the service, the sender, and that it is not from the owner.
 - **An event starts only so much work.** The limit on teammates at work in a space holds for events too. Each extension also has a limit per hour: over it, events pause and the settings page says so. This ends a loop between two bots.
 - **The space is the boundary.** Every agent in a space can use the actions connected there. An agent that strangers can write to can be talked into anything it is able to do, and can write to its memory and the wiki. It gets its own space, with few credentials and no private projects. The screen that turns an event on lists what the agent can reach.
 

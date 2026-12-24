@@ -78,12 +78,29 @@ impl Turns {
         text: String,
         queued: EnqueueSendResult,
     ) {
+        self.start_with_task(space_id, thread_id, None, text, queued);
+    }
+
+    /// As [`Turns::start`], for a text from outside that comes with a task of a workflow. The
+    /// task stands before the text and outside its mark: the owner approved it.
+    pub fn start_with_task(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        task: Option<&str>,
+        text: String,
+        queued: EnqueueSendResult,
+    ) {
         if queued.replayed {
             return;
         }
         // Every harness gets it marked, also in a session that goes on: none has a role for it.
         let text = match &queued.source {
             Some(source) => outside_prompt(source, &text),
+            None => text,
+        };
+        let text = match task {
+            Some(task) => format!("{}\n\n{text}", task.trim()),
             None => text,
         };
         let req = TurnRequest {

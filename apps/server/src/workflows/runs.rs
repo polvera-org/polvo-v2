@@ -1,17 +1,17 @@
-//! What the app shows of the runs that a chat started.
+//! What the app shows of the runs that belong to a chat.
 
 use anyhow::Result;
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 
 use super::action::action_of;
 use super::agent_turn::{AgentTurnWith, request_of};
-use super::{ACTION, AGENT_TURN, origin_of, skip_reason};
+use super::{ACTION, AGENT_TURN, event_of, event_origin, origin_of, skip_reason};
 use crate::delegation::title_of;
 use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::types::{SpaceId, ThreadId, WorkflowRunView, WorkflowStepView};
 
-/// The runs that a chat started, oldest first, as the app draws them.
+/// The runs that a chat started and those of its events, oldest first, as the app draws them.
 pub fn runs_of(
     turns: &Turns,
     space_id: &SpaceId,
@@ -20,18 +20,22 @@ pub fn runs_of(
     let Some(engine) = turns.workflows() else {
         return Ok(Vec::new());
     };
-    let of_chat = RunFilter {
-        origin: Some(origin.to_string()),
-        ..RunFilter::default()
-    };
-    let mut runs = engine.runs(&of_chat)?;
+    let mut runs = Vec::new();
+    for origin in [origin.to_string(), event_origin(origin)] {
+        let of_chat = RunFilter {
+            origin: Some(origin),
+            ..RunFilter::default()
+        };
+        runs.extend(engine.runs(&of_chat)?);
+    }
     runs.reverse();
+    runs.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     runs.iter()
         .map(|run| view(&turns.storage, space_id, origin, run))
         .collect()
 }
 
-/// One run, if a chat of this space started it.
+/// One run, if it belongs to a chat of this space.
 pub fn run_of(turns: &Turns, space_id: &SpaceId, id: &RunId) -> Result<Option<WorkflowRunView>> {
     let engine = turns.workflows();
     let Some(run) = engine.map(|e| e.run(id)).transpose()?.flatten() else {
@@ -53,6 +57,8 @@ fn view(
     run: &RunRecord,
 ) -> Result<WorkflowRunView> {
     let mut steps = Vec::new();
+    // The turn that places the card.
+    let mut parent_run_id = None;
     for (def, step) in run.workflow.steps.iter().zip(&run.steps) {
         let with = AgentTurnWith::read(def)
             .ok()
@@ -65,11 +71,23 @@ fn view(
             }
             _ => None,
         };
-        // A teammate's step is named by its task, an action step by its action.
-        let title = match &with {
-            Some(with) => Some(title_of(&with.task)),
-            None if def.kind == ACTION => action_of(def).ok().map(|(name, _)| name.to_string()),
-            None => None,
+        // A step of `chat: origin` has its turn in this chat. The run came with it, so the card
+        // stands there and not at the turn before.
+        if let Some(turn) = turn.as_ref().filter(|turn| turn.thread_id == *origin) {
+            parent_run_id.get_or_insert_with(|| turn.run_id.clone());
+        }
+        // A turn is named by its task, or by the message that it answers; an action step by its
+        // action. A turn of this chat has no agent to name.
+        let (agent, title) = match with {
+            Some(AgentTurnWith::Teammate { agent, task, .. }) => (Some(agent), Some(task)),
+            Some(AgentTurnWith::Origin { task }) => {
+                let event = event_of(run.origin.as_deref(), &run.input).ok().flatten();
+                (None, task.or(event.map(|event| event.text)))
+            }
+            None if def.kind == ACTION => {
+                (None, action_of(def).ok().map(|(name, _)| name.to_string()))
+            }
+            None => (None, None),
         };
         steps.push(WorkflowStepView {
             id: step.id.clone(),
@@ -77,8 +95,8 @@ fn view(
             depends_on: def.depends_on.clone(),
             state: step.state,
             skip_reason: skip_reason(run, def, step),
-            title,
-            agent_id: with.map(|with| with.agent.without_space(space_id)),
+            title: title.map(|t| title_of(&t)).filter(|t| !t.is_empty()),
+            agent_id: agent.map(|agent| agent.without_space(space_id)),
             thread_id: turn.map(|turn| turn.thread_id),
         });
     }
@@ -86,7 +104,10 @@ fn view(
         id: run.id.clone(),
         name: run.workflow.name.clone(),
         state: run.state,
-        parent_run_id: storage.turn_at(origin, &run.created_at)?,
+        parent_run_id: match parent_run_id {
+            Some(turn) => Some(turn),
+            None => storage.turn_at(origin, &run.created_at)?,
+        },
         stopping: false,
         created_at: run.created_at.clone(),
         steps,
