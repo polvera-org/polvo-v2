@@ -34,6 +34,7 @@ pub(super) fn run_action() -> Tool {
         name: "run_action",
         description: "Run an action of an extension that this space connected, such as slack.post. Without `action` it lists the actions, each with its description. Returns what the action answered, when it has ended: that can take two minutes. An action is never run a second time for you: after an error that says it may already have had its effect, check before you call it again.",
         main_agent_only: false,
+        in_outside_chats: false,
         input_schema: json!({
             "type": "object",
             "properties": {

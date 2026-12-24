@@ -1,6 +1,6 @@
 use crate::types::{
-    AgentId, MessageRole, QueuedMessageId, RequestId, RunId, RunOutcome, RunState, SpaceId,
-    ThreadId,
+    AgentId, ExtensionId, MessageRole, QueuedMessageId, RequestId, RunId, RunOutcome, RunState,
+    SpaceId, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -125,6 +125,15 @@ pub struct SpacesResponse {
     pub spaces: Vec<SpaceInfo>,
 }
 
+/// Where a message from outside Polvo came from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OutsideSource {
+    /// The extension that received it.
+    pub service: ExtensionId,
+    /// The sender's id in that service, as the extension's `receive` gave it.
+    pub sender: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageRecord {
     pub id: String,
@@ -139,6 +148,9 @@ pub struct MessageRecord {
     /// How the teammate's turn ended whose result a `teammate` message brings. `None` for a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_outcome: Option<RunOutcome>,
+    /// Where an `outside` message came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<OutsideSource>,
     pub text: String,
     pub status: String,
     pub created_at: String,

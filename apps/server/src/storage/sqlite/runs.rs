@@ -108,6 +108,7 @@ impl Storage {
             from_thread_id: None,
             step_outcome: None,
             delegated_by: None,
+            source: None,
             text,
         };
         self.enqueue(
@@ -228,6 +229,7 @@ pub(super) fn enqueue_tx(
         from_thread_id,
         step_outcome,
         delegated_by,
+        source,
         text,
     } = message;
     // Check thread exists in this space first (prevents leaking cross-space info).
@@ -270,6 +272,7 @@ pub(super) fn enqueue_tx(
             readonly_dir,
             agent_id,
             native_session_id,
+            source: None,
         });
     }
 
@@ -294,8 +297,8 @@ pub(super) fn enqueue_tx(
     tx.execute(
         "INSERT INTO messages
              (id, space_id, thread_id, run_id, role, from_thread_id, step_outcome, text, status,
-              created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9)",
+              created_at, updated_at, source_service, source_sender)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9, ?10, ?11)",
         params![
             message_id,
             space_id,
@@ -305,7 +308,9 @@ pub(super) fn enqueue_tx(
             from_thread_id,
             step_outcome,
             text,
-            now
+            now,
+            source.map(|s| &s.service),
+            source.map(|s| &s.sender)
         ],
     )?;
 
@@ -341,6 +346,7 @@ pub(super) fn enqueue_tx(
             "role": role,
             "from_thread_id": from_thread_id,
             "step_outcome": step_outcome,
+            "source": source,
             "text": text,
             "status": "completed"
         }),
@@ -383,5 +389,6 @@ pub(super) fn enqueue_tx(
         readonly_dir,
         agent_id,
         native_session_id,
+        source: source.cloned(),
     })
 }

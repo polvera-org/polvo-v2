@@ -1,4 +1,4 @@
-import { CircleNotchIcon } from '@phosphor-icons/react'
+import { CircleNotchIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
@@ -134,6 +134,11 @@ function Turn({
           )
         })}
       {messages
+        .filter((m) => m.role === 'outside')
+        .map((message) => (
+          <OutsideMessage key={message.id} message={message} />
+        ))}
+      {messages
         .filter((m) => m.role === 'teammate')
         .map((message) => (
           <TeammateMessage key={message.id} message={message} team={team} />
@@ -168,6 +173,25 @@ function Turn({
         </div>
       )}
     </>
+  )
+}
+
+/** What a person outside Polvo wrote, through an extension. It names the service and the sender,
+ *  sits on the agent's side, and is shown as plain text: it is not the owner's, and not trusted. */
+function OutsideMessage({ message }: { message: MessageRecord }) {
+  const source = message.source
+  return (
+    <div className="pv-content-agent-message pv-outside">
+      <PuzzlePieceIcon size={24} />
+      <div className="pv-content-agent-copy">
+        <div className="pv-content-byline">
+          <b>{source?.service ?? 'Outside'}</b> {source && <span>· {source.sender}</span>}
+        </div>
+        <div className="pv-content-bubble">
+          <p>{message.text}</p>
+        </div>
+      </div>
+    </div>
   )
 }
 

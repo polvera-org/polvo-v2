@@ -88,8 +88,15 @@ export interface SpacesResponse {
   spaces: SpaceInfo[]
 }
 
-/** `teammate`: a task that another agent's chat gave, or the result that a teammate brings back. */
-export type MessageRole = 'user' | 'assistant' | 'teammate'
+/** `teammate`: a task that another agent's chat gave, or the result that a teammate brings back.
+ *  `outside`: what a person outside Polvo wrote, through an extension. Never the owner's. */
+export type MessageRole = 'user' | 'assistant' | 'teammate' | 'outside'
+
+/** Where an `outside` message came from: the extension, and the sender's id in that service. */
+export interface OutsideSource {
+  service: string
+  sender: string
+}
 
 export interface MessageRecord {
   id: string
@@ -101,6 +108,7 @@ export interface MessageRecord {
   from_thread_id?: string
   /** How the teammate's turn ended whose result a `teammate` message brings. None for a task. */
   step_outcome?: RunOutcome
+  source?: OutsideSource
   text: string
   status: string
   created_at: string
@@ -311,6 +319,7 @@ export interface MessageCreatedData {
   role: MessageRole
   from_thread_id?: string | null
   step_outcome?: RunOutcome | null
+  source?: OutsideSource | null
   text: string
   status: string
 }

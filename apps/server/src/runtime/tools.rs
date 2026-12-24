@@ -56,6 +56,8 @@ pub(super) struct Tool {
     pub name: &'static str,
     pub description: &'static str,
     pub main_agent_only: bool,
+    /// Whether the agent still has it in a chat with a message from outside Polvo.
+    pub in_outside_chats: bool,
     pub input_schema: Value,
     pub run: fn(&ToolCall<'_>) -> ScopedToolOutcome,
 }
@@ -71,11 +73,27 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// The tools an agent is told about, in the form that models and the MCP proxy expect.
-pub fn tool_definitions(is_main_agent: bool) -> Vec<Value> {
+/// Whether a chat holds a message from outside Polvo. Its agent has only the tools marked
+/// `in_outside_chats`: it creates no agent, gives no task, starts no workflow and runs no
+/// action. A chat that cannot be read counts as one.
+fn is_outside_chat(
+    storage: Option<&Storage>,
+    space_id: &SpaceId,
+    thread_id: Option<&ThreadId>,
+) -> bool {
+    let (Some(storage), Some(thread_id)) = (storage, thread_id) else {
+        return false;
+    };
+    storage.is_outside_chat(space_id, thread_id).unwrap_or(true)
+}
+
+/// The tools the agent of a turn is told about, in the form that models and the MCP proxy expect.
+pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bool) -> Vec<Value> {
+    let outside = is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
     tools()
         .into_iter()
         .filter(|tool| is_main_agent || !tool.main_agent_only)
+        .filter(|tool| !outside || tool.in_outside_chats)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -107,6 +125,12 @@ pub fn execute_scoped_tool_with(
         return err_out(
             "main_agent_required",
             &format!("Only the main agent can call {tool_name}"),
+        );
+    }
+    if !tool.in_outside_chats && is_outside_chat(extras.storage, space_id, extras.thread_id) {
+        return err_out(
+            "outside_chat",
+            &format!("A chat with a message from outside cannot call {tool_name}"),
         );
     }
     (tool.run)(&ToolCall {
@@ -155,6 +179,7 @@ fn wiki_search() -> Tool {
         name: "wiki_search",
         description: "Search the space's shared Markdown wiki. `backend` says which search ran: `qmd` finds notes by meaning, `sqlite_fts` by their words; `status` says why qmd did not answer.",
         main_agent_only: false,
+        in_outside_chats: true,
         input_schema: json!({
             "type": "object",
             "properties": {

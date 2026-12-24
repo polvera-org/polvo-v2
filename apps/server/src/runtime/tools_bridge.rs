@@ -148,7 +148,8 @@ async fn list_tools(State(bridge): State<ToolsBridge>, Path(handle): Path<String
         &grant.turn.space_id,
         &grant.turn.agent_id,
     );
-    Json(json!({ "tools": tool_definitions(is_main) })).into_response()
+    let tools = tool_definitions(&bridge.storage, &grant.turn, is_main);
+    Json(json!({ "tools": tools })).into_response()
 }
 
 async fn call_tool(

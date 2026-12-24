@@ -55,6 +55,7 @@ impl Storage {
             from_thread_id: None,
             step_outcome: None,
             delegated_by: None,
+            source: None,
             text,
         };
         let sent = enqueue_tx(
@@ -188,6 +189,7 @@ impl Storage {
             from_thread_id: None,
             step_outcome: None,
             delegated_by: None,
+            source: None,
             text: &text,
         };
         let request_id = format!("queue:{}", first.id).into();
