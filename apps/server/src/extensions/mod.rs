@@ -6,6 +6,7 @@
 //! of an agent mounts `extensions/`.
 
 mod action;
+mod connection;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use crate::types::{ActionName, ExtensionId};
 
 pub use action::{ActionCall, ActionOutcome, MAX_OUTPUT_BYTES, TIME_LIMIT, run_action};
+pub use connection::{Connection, connect};
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.
 pub const API: u64 = 0;
@@ -29,6 +31,13 @@ const MANIFEST_FILE: &str = "extension.yaml";
 pub struct Manifest {
     pub api: u64,
     pub title: String,
+    /// The secrets that a space gives to connect the extension, such as a bot token. A
+    /// connection has all of them.
+    #[serde(default)]
+    pub credentials: Vec<Field>,
+    /// Plain text that a space may set, such as a channel. Each may stay empty.
+    #[serde(default)]
+    pub settings: Vec<Field>,
     /// By the part of the name after the dot: `post` is `slack.post`.
     #[serde(default)]
     pub actions: BTreeMap<String, ActionProgram>,
@@ -41,6 +50,17 @@ pub struct ActionProgram {
     pub description: String,
     /// The program and its arguments, started in the extension's folder: `[python3, actions/post.py]`.
     pub run: Vec<String>,
+}
+
+/// One thing the owner fills in to connect the extension. Its list says what it is: a secret
+/// under `credentials`, plain text under `settings`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    /// The key of the value in what an action reads: lowercase letters, digits and `_`.
+    pub key: String,
+    /// What the settings page calls it.
+    pub label: String,
 }
 
 /// An extension as it is on disk now.
@@ -67,6 +87,30 @@ pub fn load(data_dir: &Path, id: &ExtensionId) -> Result<Extension> {
     Ok(Extension { id, dir, manifest })
 }
 
+/// Every folder in `extensions/` whose name can be an id, by id. One that cannot be read comes
+/// with the reason, so that the owner sees it.
+pub fn installed(data_dir: &Path) -> Result<Vec<(ExtensionId, Result<Extension>)>> {
+    let dir = data_dir.join(EXTENSIONS_DIR);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err).with_context(|| format!("failed to read {}", dir.display())),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some(Ok(id)) = name.to_str().map(str::parse::<ExtensionId>)
+            && entry.path().is_dir()
+        {
+            let extension = load(data_dir, &id);
+            found.push((id, extension));
+        }
+    }
+    found.sort_by(|(a, _), (b, _)| a.cmp(b));
+    Ok(found)
+}
+
 fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
     let yaml: serde_yaml::Value = serde_yaml::from_str(text)?;
     // The version first: under another one, the other keys may mean something else.
@@ -81,6 +125,24 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
     let manifest: Manifest = serde_yaml::from_value(yaml)?;
     if manifest.title.trim().is_empty() {
         bail!("`title` must not be empty");
+    }
+    for (list, fields) in [
+        ("credentials", &manifest.credentials),
+        ("settings", &manifest.settings),
+    ] {
+        for (at, field) in fields.iter().enumerate() {
+            let key = &field.key;
+            let is_key = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+            if key.is_empty() || !key.bytes().all(is_key) {
+                bail!("`{list}`: `{key}` is not a key: use lowercase letters, digits and _");
+            }
+            if fields[..at].iter().any(|other| other.key == *key) {
+                bail!("`{list}` has the key `{key}` twice");
+            }
+            if field.label.trim().is_empty() {
+                bail!("`{list}`: `{key}` needs a `label`");
+            }
+        }
     }
     for (action, program) in &manifest.actions {
         let name = ActionName::of(id, action).map_err(|err| anyhow!(err))?;
@@ -123,6 +185,33 @@ mod tests {
         assert!(refused(&action("post: { description: Post, run: [] }")).contains("slack.post"));
         assert!(refused(&action("Post_It: { description: Post, run: [x] }")).contains("Post_It"));
         assert!(refused("api: 0\ntitle: ' '").contains("title"));
+    }
+
+    #[test]
+    fn a_manifest_lists_the_fields_of_a_connection() {
+        let text = "api: 0\ntitle: Slack\ncredentials:\n  - { key: bot_token, label: Bot token }\nsettings:\n  - { key: channel, label: Channel }\n";
+        let manifest = read_manifest(&"slack".parse().unwrap(), text).unwrap();
+        assert_eq!(manifest.credentials[0].key, "bot_token");
+        assert_eq!(manifest.settings[0].label, "Channel");
+
+        let fields = |list: &str, body: &str| format!("api: 0\ntitle: Slack\n{list}: [{body}]");
+        let token = "{ key: bot_token, label: Bot token }";
+        for (text, why) in [
+            (
+                fields("credentials", "{ key: Bot-Token, label: x }"),
+                "Bot-Token",
+            ),
+            (fields("settings", "{ key: '', label: x }"), "is not a key"),
+            (fields("credentials", &format!("{token}, {token}")), "twice"),
+            (fields("settings", "{ key: channel, label: ' ' }"), "label"),
+            (fields("settings", "{ key: channel }"), "label"),
+            (
+                fields("settings", "{ key: a, label: b, type: secret }"),
+                "type",
+            ),
+        ] {
+            assert!(refused(&text).contains(why), "{text}: {}", refused(&text));
+        }
     }
 
     #[test]

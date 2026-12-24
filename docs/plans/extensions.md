@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, and running one action in its sandbox (`apps/server/src/extensions`). Nothing calls an action yet.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), and connecting an extension in a space over HTTP. Nothing calls an action yet, and there is no settings page.
 
 ## Decision
 
@@ -125,6 +125,15 @@ Polvo's own database stays closed to extensions: it holds every space, and its t
 ### Settings page
 
 Every extension gets a page in Settings. The manifest lists the fields (text and secret; more kinds when one is needed) and Polvo draws them with its own components, so they look right in both themes and need no code. The page also shows which events are on, the allowlist, the last event and the last error.
+
+```yaml
+credentials:
+  - { key: bot_token, label: Bot token }
+settings:
+  - { key: channel, label: Default channel }
+```
+
+The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A space is connected when it has given every credential; a setting may stay empty. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets.
 
 ### Page in the left strip
 

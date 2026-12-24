@@ -4,6 +4,7 @@ mod context;
 pub mod credentials;
 pub mod delegations;
 mod error;
+mod extensions;
 pub mod files;
 mod folders;
 mod health;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 
 use crate::auth::AuthService;
 use crate::oauth::OAuthHub;
@@ -256,6 +257,15 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/credentials/services/{id}",
             delete(credentials::delete_service_credential_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/extensions",
+            get(extensions::list_extensions_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/extensions/{extension_id}",
+            put(extensions::connect_extension_handler)
+                .delete(extensions::disconnect_extension_handler),
         )
         .route(
             "/api/v1/spaces/{space_id}/git-auth",
