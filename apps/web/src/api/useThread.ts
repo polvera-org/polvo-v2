@@ -6,7 +6,9 @@ import {
   threadReducer,
   type ThreadState,
 } from './reducer'
-import { drafts, useThreadActions } from './useThreadActions'
+import type { QueuedMessage } from './types'
+import { readChatDraft } from './chatDrafts'
+import { useThreadActions } from './useThreadActions'
 import { useThreadSync } from './useThreadSync'
 
 export interface UseThreadResult {
@@ -16,6 +18,10 @@ export interface UseThreadResult {
   isCancelling: boolean
   setDraft: (draft: string) => void
   send: (text: string, compose: (text: string) => Promise<string>) => Promise<boolean>
+  /** Sends all that waits now, with what `compose` makes as its last message. The agent is stopped first. */
+  sendQueued: (compose?: () => Promise<string>) => Promise<boolean>
+  /** Takes a waiting message out and gives it back, or nothing if it was just sent. */
+  takeQueued: (id: string) => Promise<QueuedMessage | null>
   cancel: (runIdOverride?: string) => Promise<boolean>
   clearError: () => void
   /**
@@ -31,7 +37,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   const [state, dispatch] = useReducer(
     threadReducer,
     { spaceId: spaceId ?? '', threadId: threadId ?? '' },
-    ({ spaceId: s, threadId: t }) => ({ ...createInitialThreadState(s, t), draft: drafts.get(t) ?? '' }),
+    ({ spaceId: s, threadId: t }) => ({ ...createInitialThreadState(s, t), draft: readChatDraft(t) }),
   )
   const [isSending, setIsSending] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
@@ -55,7 +61,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     [spaceId, threadId],
   )
 
-  const { setDraft, clearError, send, cancel } = useThreadActions({
+  const { setDraft, clearError, send, sendQueued, takeQueued, cancel } = useThreadActions({
     spaceId,
     threadId,
     dispatch,
@@ -73,6 +79,8 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     isCancelling,
     setDraft,
     send,
+    sendQueued,
+    takeQueued,
     cancel,
     clearError,
     loadOlder,

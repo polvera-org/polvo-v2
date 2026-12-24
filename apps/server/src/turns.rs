@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -36,6 +36,9 @@ pub struct Turns {
     /// workflows and a workflow step starts turns: the engine holds the turns, and the turns only
     /// know the way to the engine, which is gone with whoever opened it.
     workflows: Arc<OnceLock<Weak<Engine>>>,
+    /// The chats whose queued messages the owner asked to send now: the end of the turn that was
+    /// stopped for it sends them, though it did not succeed. See `message_queue`.
+    pub(crate) send_now: Arc<Mutex<HashSet<ThreadId>>>,
 }
 
 /// What `workflows` and `delegation` do around a turn. `http` passes it in, because they sit
@@ -67,6 +70,7 @@ impl Turns {
             hooks,
             data_dir,
             workflows: Arc::default(),
+            send_now: Arc::default(),
         }
     }
 
