@@ -173,9 +173,14 @@ fn events_of(
     let rules = rules
         .map_err(ApiError::internal)?
         .ok_or_else(not_connected)?;
+    let token = state.storage.webhook_token(&space.id, id);
+    let token = token
+        .map_err(ApiError::internal)?
+        .ok_or_else(not_connected)?;
     Ok(Json(ExtensionEventsResponse {
         v: API_VERSION,
         subscriptions: subscriptions_of(state, space, &rules),
+        webhook_url: state.auth.webhook_url(&token),
         rules,
     }))
 }
