@@ -42,6 +42,11 @@ export function ChatPane({
   const { files, add, remove } = useAttachments(thread.id)
   // The messages that the owner asked to send now. They stay until the stopped turn has ended.
   const [sendingQueued, setSendingQueued] = useState<string[]>([])
+  // A page that lost the server cannot know that the stopped turn ended: after a restart the
+  // server has forgotten the request, and the messages wait for the owner again.
+  useEffect(() => {
+    if (state.status !== 'connected') setSendingQueued([])
+  }, [state.status])
   const atBottom = useRef(true)
   // Scrolled up by more than half a screen: a button leads back to the newest message.
   const [far, setFar] = useState(false)

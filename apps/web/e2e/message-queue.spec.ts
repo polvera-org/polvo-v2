@@ -258,3 +258,49 @@ test('queued messages are on the server: a reload keeps them, and they are sent 
     await polvo.stop()
   }
 })
+
+test('a queued message taken back to edit is still in the composer after the page is loaded again', async ({
+  page,
+}) => {
+  const polvo = await startPolvo(4262, 3_000, '--dev-space', 's1')
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(page, polvo)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const queue = chat.getByRole('region', { name: 'Queued messages' })
+    const drafts = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('polvo:chat-draft')).length)
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+
+    await composer.fill('First')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toBeVisible({ timeout: 5_000 })
+    expect(await drafts()).toBe(0)
+    const chooser = page.waitForEvent('filechooser')
+    await chat.getByRole('button', { name: 'Attach files' }).click()
+    await (await chooser).setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('n') }])
+    await composer.fill('Second')
+    await chat.getByRole('button', { name: 'Queue message' }).click()
+    await expect(queue.getByRole('listitem')).toHaveText(['Second1 file'])
+
+    // Edit takes the message off the server. From then on it is only in this browser, which
+    // keeps it: a phone may drop the tab while the owner looks at another app.
+    await queue.getByRole('button', { name: 'Edit queued message: Second' }).click()
+    await expect(queue).toHaveCount(0)
+    await expect(composer).toHaveValue('Second')
+    await page.reload()
+    await expect(composer).toHaveValue('Second', { timeout: 10_000 })
+    await expect(chat.locator('form').getByRole('listitem')).toHaveText('notes.txt')
+    await expect(queue).toHaveCount(0)
+
+    // Sent with its file, it leaves nothing behind in the browser.
+    await composer.fill('Second, edited')
+    await chat.getByRole('button', { name: 'Queue message' }).click()
+    await expect(queue.getByRole('listitem')).toHaveText(['Second, edited1 file'])
+    await expect(composer).toHaveValue('')
+    expect(await drafts()).toBe(0)
+  } finally {
+    await polvo.stop()
+  }
+})

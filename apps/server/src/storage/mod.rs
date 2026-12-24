@@ -58,11 +58,8 @@ pub struct EnqueueSendResult {
 pub enum Sent {
     /// The chat was free: the message started a run.
     Started(EnqueueSendResult),
-    /// The chat was busy: the message waits. `event` is absent when the request was answered before.
-    Queued {
-        ack: QueuedAck,
-        event: Option<EventEnvelope>,
-    },
+    /// The chat was busy: the message waits.
+    Queued(QueuedAck),
 }
 
 #[derive(Debug)]

@@ -31,7 +31,11 @@ pub fn deliver_to(turns: &Turns, space_id: &SpaceId, thread_id: &ThreadId) -> Op
     if let Err(StorageError::RunActive { run_id }) = sent {
         return Some(run_id);
     }
-    asked().remove(thread_id);
+    // Only the call that saw the mark takes it away: a late end of an older turn would take the
+    // mark of a newer one.
+    if now {
+        asked().remove(thread_id);
+    }
     match sent {
         Ok(Some((text, queued))) => turns.start(space_id, thread_id, text, queued),
         Ok(None) => {}

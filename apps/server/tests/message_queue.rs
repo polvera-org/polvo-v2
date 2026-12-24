@@ -6,7 +6,7 @@ use std::time::Duration;
 use http::StatusCode;
 use polvo::message_queue;
 use polvo::runtime::ScriptedRuntime;
-use polvo::storage::Storage;
+use polvo::storage::{Sent, Storage};
 use polvo::turns::Turns;
 use polvo::types::{MessageRole, RunOutcome, ThreadId};
 use polvo::workflows::TURN_HOOKS;
@@ -168,8 +168,70 @@ async fn send_now_with_nothing_waiting_leaves_the_agent_at_work() {
         .http("POST", &format!("{}/queue/send", fx.chat()), None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    // A blank text is no message: nothing waits, so the agent is not stopped for it.
+    let (status, _) = fx
+        .http(
+            "POST",
+            &format!("{}/queue/send", fx.chat()),
+            Some(json!({ "text": " \n" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(fx.queued().await.is_empty());
     fx.free().await;
     assert_eq!(fx.last_outcome(), Some(RunOutcome::Succeeded));
+    assert_eq!(fx.said(), (vec!["First".to_string()], 1));
+}
+
+#[tokio::test]
+async fn send_now_in_a_chat_that_is_not_there_says_so() {
+    let fx = Fixture::new(20);
+    let uri = format!("/api/v1/spaces/{}/threads/nowhere/queue/send", fx.space_id);
+    for body in [None, Some(json!({ "text": "Hello" }))] {
+        let (status, error) = fx.http("POST", &uri, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["error"]["code"], "thread_not_found", "{error}");
+    }
+}
+
+#[tokio::test]
+async fn open_pages_are_told_of_each_change_in_the_order_of_the_changes() {
+    let fx = Fixture::new(20);
+    let mut told = fx.storage.hub.subscribe(&fx.space_id);
+    let run_id = a_turn_and_a_waiting_message(&fx);
+    fx.storage
+        .record_run_finished(
+            &fx.space_id,
+            &fx.thread_id,
+            &run_id,
+            RunOutcome::Succeeded,
+            None,
+        )
+        .unwrap();
+    // The queue is sent, and before its turn has run a line the owner sends one more message.
+    let sent = fx.storage.send_queue(&fx.space_id, &fx.thread_id, false);
+    assert!(sent.unwrap().unwrap().1.events.is_empty());
+    let next = fx.storage.send_or_queue(
+        &fx.space_id,
+        "owner",
+        &"q2".into(),
+        &fx.thread_id,
+        "Next",
+        "h2",
+    );
+    assert!(matches!(next.unwrap(), Sent::Queued(_)));
+
+    let mut cursors = Vec::new();
+    let mut waiting = Vec::new();
+    while let Ok(event) = told.try_recv() {
+        cursors.push(event.cursor);
+        if event.kind == "queue.changed" {
+            waiting.push(event.data["queued"].as_array().unwrap().len());
+        }
+    }
+    // The empty queue is told before the message that came after it, not when the turn starts.
+    assert_eq!(waiting, [1, 0, 1]);
+    assert!(cursors.is_sorted(), "{cursors:?}");
 }
 
 #[tokio::test]
@@ -218,7 +280,7 @@ fn a_turn_and_a_waiting_message(fx: &Fixture) -> polvo::types::RunId {
         )
         .unwrap();
     storage
-        .queue_message(&fx.space_id, &fx.thread_id, "Second")
+        .queue_message(&fx.space_id, &fx.thread_id, Some("Second"))
         .unwrap();
     turn.ack.run_id
 }
@@ -265,7 +327,7 @@ async fn what_waits_goes_with_its_chat() {
         .unwrap()
         .id;
     fx.storage
-        .queue_message(&fx.space_id, &other, "Later")
+        .queue_message(&fx.space_id, &other, Some("Later"))
         .unwrap();
     assert_eq!(
         fx.storage.threads_with_queue(&fx.space_id).unwrap(),

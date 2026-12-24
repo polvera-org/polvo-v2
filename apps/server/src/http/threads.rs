@@ -143,12 +143,7 @@ pub(super) async fn commands_handler(
                     Ok(Json(ack).into_response())
                 }
                 // The agent works: the message waits, and the end of the turn sends it.
-                Sent::Queued { ack, event } => {
-                    if let Some(event) = event {
-                        state.storage.hub.publish(event);
-                    }
-                    Ok(Json(ack).into_response())
-                }
+                Sent::Queued(ack) => Ok(Json(ack).into_response()),
             }
         }
         CommandRequest::Cancel {
@@ -176,19 +171,18 @@ pub(super) async fn remove_queued_handler(
         .storage
         .remove_queued(&space_id, &thread_id, &id)
         .map_err(|_| ApiError::internal("Failed to remove the queued message"))?;
-    let (removed, event) = removed.ok_or_else(|| {
+    let removed = removed.ok_or_else(|| {
         ApiError::not_found(
             "queued_message_not_found",
             "This message does not wait any more: it was sent or removed",
         )
     })?;
-    state.storage.hub.publish(event);
     Ok(Json(removed))
 }
 
 #[derive(Deserialize)]
 pub(super) struct SendQueueNow {
-    /// One more message, which joins the others as the last.
+    /// One more message, which joins the others as the last. A blank one is none.
     text: Option<String>,
 }
 
@@ -207,13 +201,11 @@ pub(super) async fn send_queue_handler(
                 .text
         }
     };
-    if let Some(text) = more {
-        let event = state
-            .storage
-            .queue_message(&space_id, &thread_id, &text)
-            .map_err(|e| ApiError::storage(e, "Failed to queue the message"))?;
-        state.storage.hub.publish(event);
-    }
+    let more = more.as_deref().filter(|text| !text.trim().is_empty());
+    state
+        .storage
+        .queue_message(&space_id, &thread_id, more)
+        .map_err(|e| ApiError::storage(e, "Failed to queue the message"))?;
     message_queue::send_now(&state.turns, &space_id, &thread_id).await;
     Ok(StatusCode::NO_CONTENT)
 }

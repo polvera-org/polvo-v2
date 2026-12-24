@@ -816,7 +816,7 @@ async fn what_the_owner_queued_goes_before_a_teammates_result() {
     let given = fx.delegate(&turn, "ada", "Finish me");
     fx.ended(&given).await;
     fx.storage
-        .queue_message(&fx.space_id, &fx.thread_id, "Wait, one more thing")
+        .queue_message(&fx.space_id, &fx.thread_id, Some("Wait, one more thing"))
         .unwrap();
 
     // The end of the parent's turn: the owner's words start the next turn, and the result the
