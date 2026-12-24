@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentId, FileSyncRecord, MessageRecord, RunError, RunId, RunRecord, SpaceId,
-    ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
+    API_VERSION, AgentId, ExtensionId, FileSyncRecord, MessageRecord, OutsideSource, RunError,
+    RunId, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
 };
 
 /// How many messages a chat loads at a time.
@@ -106,7 +106,7 @@ impl Storage {
         let mut messages = {
             let mut stmt = conn.prepare(
                 "SELECT id, space_id, thread_id, run_id, role, text, status, created_at, updated_at,
-                        from_thread_id, step_outcome, rowid
+                        from_thread_id, step_outcome, source_service, source_sender, rowid
                  FROM messages WHERE space_id = ?1 AND thread_id = ?2
                    AND (?3 IS NULL OR (created_at, rowid) >= (?3, ?4))
                    AND (?5 IS NULL OR (created_at, rowid) < (?5, ?6))
@@ -129,8 +129,12 @@ impl Storage {
                         updated_at: row.get(8)?,
                         from_thread_id: row.get(9)?,
                         step_outcome: row.get(10)?,
+                        source: row
+                            .get::<_, Option<ExtensionId>>(11)?
+                            .zip(row.get(12)?)
+                            .map(|(service, sender)| OutsideSource { service, sender }),
                     };
-                    Ok((message, row.get::<_, i64>(11)?))
+                    Ok((message, row.get::<_, i64>(13)?))
                 },
             )?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?

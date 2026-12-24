@@ -59,6 +59,7 @@ fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
         from_thread_id: None,
         step_outcome: Some(outcome),
         delegated_by: None,
+        source: None,
         text: &text,
     };
     // One request per end: after a crash between the message and the mark, this sends no second

@@ -94,6 +94,7 @@ impl Storage {
             from_thread_id: None,
             step_outcome: None,
             delegated_by: None,
+            source: None,
             text,
         };
         self.enqueue(
@@ -121,6 +122,7 @@ impl Storage {
             from_thread_id,
             step_outcome,
             delegated_by,
+            source,
             text,
         } = message;
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -167,6 +169,7 @@ impl Storage {
                 readonly_dir,
                 agent_id,
                 native_session_id,
+                source: None,
             });
         }
 
@@ -191,8 +194,8 @@ impl Storage {
         tx.execute(
             "INSERT INTO messages
                  (id, space_id, thread_id, run_id, role, from_thread_id, step_outcome, text, status,
-                  created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9)",
+                  created_at, updated_at, source_service, source_sender)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9, ?10, ?11)",
             params![
                 message_id,
                 space_id,
@@ -202,7 +205,9 @@ impl Storage {
                 from_thread_id,
                 step_outcome,
                 text,
-                now
+                now,
+                source.map(|s| &s.service),
+                source.map(|s| &s.sender)
             ],
         )?;
 
@@ -238,6 +243,7 @@ impl Storage {
                 "role": role,
                 "from_thread_id": from_thread_id,
                 "step_outcome": step_outcome,
+                "source": source,
                 "text": text,
                 "status": "completed"
             }),
@@ -282,6 +288,7 @@ impl Storage {
             readonly_dir,
             agent_id,
             native_session_id,
+            source: source.cloned(),
         })
     }
 

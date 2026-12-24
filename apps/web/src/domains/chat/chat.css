@@ -296,8 +296,28 @@
   }
 }
 
+/* A message from outside Polvo: the service and the sender, then what they wrote. */
+.pv-outside > svg {
+  margin: 2px auto 0;
+  color: var(--muted);
+}
+.pv-outside .pv-content-byline {
+  overflow-wrap: anywhere;
+}
+.pv-outside .pv-content-byline b {
+  font-weight: inherit;
+  text-transform: capitalize;
+}
+.pv-outside .pv-content-bubble {
+  width: fit-content;
+  max-width: min(100%, 500px);
+  margin-top: 3px;
+  border-radius: 5px 18px 18px 18px;
+}
+
 /* A teammate's result: its message, on the agent's side of the chat. */
-.pv-teammate .pv-content-byline span {
+.pv-teammate .pv-content-byline span,
+.pv-outside .pv-content-byline span {
   font-weight: 450;
   color: var(--muted);
 }

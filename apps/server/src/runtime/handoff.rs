@@ -1,5 +1,5 @@
 use crate::storage::Storage;
-use crate::types::{MessageRole, SpaceId, ThreadId};
+use crate::types::{MessageRecord, MessageRole, SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
@@ -24,20 +24,39 @@ pub fn maybe_handoff_prompt(
         .iter()
         .filter(|m| !m.text.trim().is_empty())
         .collect();
-    // The current message, the owner's or a teammate's result, comes last in the prompt. An attempt
-    // with another model may have replied to it.
-    if let Some(current) = prior.iter().rposition(|m| m.role != MessageRole::Assistant) {
-        prior.remove(current);
+    // The current message, the owner's, a teammate's result or one from outside, comes last in the
+    // prompt. An attempt with another model may have replied to it.
+    let mut label = "Current user message";
+    if let Some(current) = prior.iter().rposition(|m| m.role != MessageRole::Assistant)
+        && prior.remove(current).role != MessageRole::User
+    {
+        label = "Current message";
     }
     if prior.is_empty() {
         return user_text.to_string();
     }
-    let history: Vec<(&str, &str)> = prior
+    let writers: Vec<String> = prior.iter().map(|m| writer_of(m)).collect();
+    let history: Vec<(&str, &str)> = writers
         .iter()
-        .map(|m| (m.role.as_str(), m.text.trim()))
+        .zip(&prior)
+        .map(|(writer, m)| (writer.as_str(), m.text.trim()))
         .collect();
     let summary = render_history(&history, MAX_HANDOFF_CHARS);
-    format!("{summary}\nCurrent user message:\n{user_text}")
+    format!("{summary}\n{label}:\n{user_text}")
+}
+
+/// Who wrote a message of the history. One from outside names its service and its sender, so that
+/// no later model takes it for the owner's.
+fn writer_of(message: &MessageRecord) -> String {
+    match &message.source {
+        Some(source) => format!(
+            "{} ({}, {}, not the owner)",
+            message.role.as_str(),
+            source.service,
+            source.sender
+        ),
+        None => message.role.as_str().to_string(),
+    }
 }
 
 const HANDOFF_HEADER: &str = "Continue from this conversation summary. Visible history stays in Polvo; native session state was reset after a harness or session change.\n\n";
@@ -94,7 +113,7 @@ mod tests {
         HANDOFF_HEADER, OMITTED_MARKER, compact_tail, maybe_handoff_prompt, render_history,
     };
     use crate::storage::{NewMessage, Storage};
-    use crate::types::{MessageRole, RunOutcome};
+    use crate::types::{MessageRole, OutsideSource, RunOutcome};
 
     #[test]
     fn compact_tail_keeps_the_end() {
@@ -278,6 +297,7 @@ mod tests {
                     from_thread_id: None,
                     step_outcome: Some(RunOutcome::Succeeded),
                     delegated_by: None,
+                    source: None,
                     text: "resultado",
                 },
                 "h2",
@@ -290,7 +310,7 @@ mod tests {
         assert_eq!(
             prompt("o prompt do resultado"),
             format!(
-                "{HANDOFF_HEADER}user: pergunta\nassistant: delegado\n\nCurrent user message:\no prompt do resultado"
+                "{HANDOFF_HEADER}user: pergunta\nassistant: delegado\n\nCurrent message:\no prompt do resultado"
             )
         );
 
@@ -306,5 +326,51 @@ mod tests {
             )
             .unwrap();
         assert!(prompt("e agora?").contains("teammate: resultado\n"));
+    }
+    #[test]
+    fn a_message_from_outside_is_never_shown_as_the_owners() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (space, thread_id) = storage.upsert_dev_space("demo", "", "").unwrap();
+        let source = OutsideSource {
+            service: "slack".parse().unwrap(),
+            sender: "U123".to_string(),
+        };
+        let from_outside = |request: &str, text: &str| {
+            let message = NewMessage {
+                role: MessageRole::Outside,
+                from_thread_id: None,
+                step_outcome: None,
+                delegated_by: None,
+                source: Some(&source),
+                text,
+            };
+            let request = request.into();
+            storage
+                .enqueue(&space.id, "extension", &request, &thread_id, message, text)
+                .unwrap()
+        };
+        let prompt = |current: &str| {
+            maybe_handoff_prompt(Some(&storage), &space.id, &thread_id, None, current)
+        };
+
+        let first = from_outside("e1", "primeiro pedido");
+        storage
+            .record_assistant_message_created(
+                &space.id,
+                &thread_id,
+                &first.ack.run_id,
+                "a1",
+                "feito",
+            )
+            .unwrap();
+        storage.mark_interrupted_on_startup().unwrap();
+        from_outside("e2", "segundo pedido");
+
+        assert_eq!(
+            prompt("o prompt do segundo pedido"),
+            format!(
+                "{HANDOFF_HEADER}outside (slack, U123, not the owner): primeiro pedido\nassistant: feito\n\nCurrent message:\no prompt do segundo pedido"
+            )
+        );
     }
 }

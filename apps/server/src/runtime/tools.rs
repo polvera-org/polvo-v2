@@ -51,11 +51,27 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// The tools an agent is told about, in the form that models and the MCP proxy expect.
-pub fn tool_definitions(is_main_agent: bool) -> Vec<Value> {
+/// Whether a chat holds a message from outside Polvo. Its agent has none of the main agent's
+/// tools: it creates no agent, gives no task and starts no workflow. A chat that cannot be read
+/// counts as one.
+fn is_outside_chat(
+    storage: Option<&Storage>,
+    space_id: &SpaceId,
+    thread_id: Option<&ThreadId>,
+) -> bool {
+    let (Some(storage), Some(thread_id)) = (storage, thread_id) else {
+        return false;
+    };
+    storage.is_outside_chat(space_id, thread_id).unwrap_or(true)
+}
+
+/// The tools the agent of a turn is told about, in the form that models and the MCP proxy expect.
+pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bool) -> Vec<Value> {
+    let main_agent_tools =
+        is_main_agent && !is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
     tools()
         .into_iter()
-        .filter(|tool| is_main_agent || !tool.main_agent_only)
+        .filter(|tool| main_agent_tools || !tool.main_agent_only)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -85,6 +101,12 @@ pub fn execute_scoped_tool_with(
         return err_out(
             "main_agent_required",
             &format!("Only the main agent can call {tool_name}"),
+        );
+    }
+    if tool.main_agent_only && is_outside_chat(extras.storage, space_id, extras.thread_id) {
+        return err_out(
+            "outside_chat",
+            &format!("A chat with a message from outside cannot call {tool_name}"),
         );
     }
     (tool.run)(&ToolCall {

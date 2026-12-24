@@ -336,3 +336,21 @@ it('shows the end of a workflow run as a message of the workflow', () => {
   expect(htmlOf('cancelled')).toContain('Workflow <span>· stopped</span>')
   expect(htmlOf('succeeded')).not.toContain('Open chat')
 })
+
+it('shows a message from outside with its service and sender, never as the owner\'s', () => {
+  const sent = {
+    ...message('r', 'o', 'user'),
+    role: 'outside',
+    source: { service: 'slack', sender: 'U123' },
+    text: 'Please **review** the release',
+  } as MessageRecord
+  const state = { ...createInitialThreadState('s', 't'), messages: [sent], runs: [run('r', 'succeeded')] }
+  const html = renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
+  )
+  expect(html).toContain('<b>slack</b> <span>· U123</span>')
+  // As it was written: what comes from outside is not laid out as Markdown.
+  expect(html).toContain('<p>Please **review** the release</p>')
+  expect(html).not.toContain('You')
+  expect(html).not.toContain('pv-content-user')
+})

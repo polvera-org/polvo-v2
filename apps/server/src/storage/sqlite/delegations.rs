@@ -30,14 +30,15 @@ pub struct RunEnd {
 }
 
 impl Storage {
-    /// The turns of a space that started with a task from another chat and have not ended,
-    /// whether `delegate_task` or a workflow step gave it.
+    /// The turns of a space that the owner did not start and that have not ended: those that
+    /// started with a task from another chat, whether `delegate_task` or a workflow step gave it,
+    /// and those that a message from outside started.
     pub fn count_active_teammate_turns(&self, space_id: &SpaceId) -> Result<usize> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM runs r JOIN messages m ON m.id = r.user_message_id
              WHERE r.space_id = ?1 AND r.outcome IS NULL
-               AND m.role = 'teammate' AND m.step_outcome IS NULL",
+               AND (m.role = 'outside' OR (m.role = 'teammate' AND m.step_outcome IS NULL))",
             params![space_id],
             |row| row.get(0),
         )?;
@@ -51,6 +52,19 @@ impl Storage {
             "SELECT EXISTS (SELECT 1 FROM messages
              WHERE space_id = ?1 AND thread_id = ?2
                AND role = 'teammate' AND step_outcome IS NULL)",
+            params![space_id, thread_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Whether a chat holds a message from outside Polvo. Its agent then acts for nobody but
+    /// itself: it gives no task, starts no workflow and creates no agent. A reply of the owner
+    /// in that chat changes nothing, since the text from outside is still there.
+    pub fn is_outside_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages
+             WHERE space_id = ?1 AND thread_id = ?2 AND role = 'outside')",
             params![space_id, thread_id],
             |row| row.get(0),
         )?)

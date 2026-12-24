@@ -157,6 +157,9 @@ fn changed(turns: &Turns, run: &RunRecord) {
 
 /// What `run_workflow` does: reads the saved workflow, checks who asks whom, then starts the run.
 fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
+    if (turns.storage).is_outside_chat(call.space_id, call.thread_id)? {
+        bail!("a chat with a message from outside cannot start a workflow");
+    }
     let engine = turns.workflows();
     let engine = engine.context("this server runs no workflows")?;
     let storage = &turns.storage;

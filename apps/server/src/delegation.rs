@@ -52,6 +52,9 @@ pub struct TeammateTurn<'a> {
 /// What `delegate_task` does: checks who asks whom, then starts the teammate's turn.
 pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     let storage = &turns.storage;
+    if storage.is_outside_chat(task.space_id, task.thread_id)? {
+        bail!("a chat with a message from outside cannot delegate");
+    }
     let space = storage
         .get_space(task.space_id)?
         .context("space not found")?;
@@ -127,6 +130,7 @@ pub fn start_teammate_turn(
         from_thread_id: Some(turn.from_thread_id),
         step_outcome: None,
         delegated_by: turn.parent,
+        source: None,
         text: &prompt,
     };
     let queued = storage
@@ -259,6 +263,7 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
         from_thread_id: Some(&owed.thread_id),
         step_outcome: Some(outcome),
         delegated_by: None,
+        source: None,
         text: &text,
     };
     // One request per run: after a crash between the message and the mark, this sends no second one.
