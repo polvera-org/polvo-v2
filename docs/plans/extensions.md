@@ -207,6 +207,15 @@ What people may want to change is the method, not the folder. So:
 
 Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. It becomes the first extension page, because it tests the frame with real data.
 
+`GET /api/v1/spaces/{space_id}/runs/{run_id}/trace` is that endpoint ([the contract](../../contracts/v1/CHANGES.md), [an example](../../contracts/v1/examples/trace.json)). It records nothing: it reads the turn, its messages, its tool calls, its usage records and the turns it gave to teammates, and there is no switch. What a trace holds depends on the harness:
+
+| Harness | Usage | Tool calls |
+| --- | --- | --- |
+| Crab | One record for each answer of a model | With input and output |
+| Claude Code, Antigravity | Mostly one record for a whole turn | With input and output, under the names the harness gives them |
+
+Long texts of a tool call were cut when they were saved, and the reply is kept as whole messages, not as the pieces that streamed. A record of usage has the time its answer ended and no start.
+
 Two parts of #18 cannot be met as written: tool calls are always saved, because the chat needs them, and Claude Code and Antigravity mostly report usage once per turn, not per model call.
 
 ## What we learned from other tools

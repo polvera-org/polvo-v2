@@ -19,6 +19,7 @@ mod runs;
 mod spaces;
 mod task_changes;
 mod threads;
+mod trace;
 mod usage;
 mod usage_summary;
 

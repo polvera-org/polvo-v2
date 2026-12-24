@@ -11,6 +11,7 @@ mod protocol;
 mod spaces;
 mod states;
 mod tasks;
+mod trace;
 mod workflows;
 
 pub use activity::*;
@@ -26,4 +27,5 @@ pub use protocol::*;
 pub use spaces::*;
 pub use states::*;
 pub use tasks::*;
+pub use trace::*;
 pub use workflows::*;

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::delegations::read_outside_service;
@@ -118,26 +118,7 @@ impl Storage {
                 params![
                     space_id, thread_id, first_at, first_row, end_at, end_row, count
                 ],
-                |row| {
-                    let message = MessageRecord {
-                        id: row.get(0)?,
-                        space_id: row.get(1)?,
-                        thread_id: row.get(2)?,
-                        run_id: row.get(3)?,
-                        role: row.get(4)?,
-                        text: row.get(5)?,
-                        status: row.get(6)?,
-                        created_at: row.get(7)?,
-                        updated_at: row.get(8)?,
-                        from_thread_id: row.get(9)?,
-                        step_outcome: row.get(10)?,
-                        source: row
-                            .get::<_, Option<ExtensionId>>(11)?
-                            .zip(row.get(12)?)
-                            .map(|(service, sender)| OutsideSource { service, sender }),
-                    };
-                    Ok((message, row.get::<_, i64>(13)?))
-                },
+                |row| Ok((message_from_row(row)?, row.get::<_, i64>(13)?)),
             )?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
@@ -170,28 +151,7 @@ impl Storage {
                    AND (?4 IS NULL OR created_at < ?4)
                  ORDER BY created_at ASC, rowid ASC",
             )?;
-            let rows = stmt.query_map(params![space_id, thread_id, since, until], |row| {
-                let error_code: Option<String> = row.get(7)?;
-                let error_msg: Option<String> = row.get(8)?;
-                Ok(RunRecord {
-                    id: row.get(0)?,
-                    space_id: row.get(1)?,
-                    thread_id: row.get(2)?,
-                    agent_id: row.get(3)?,
-                    user_message_id: row.get(4)?,
-                    status: row.get(5)?,
-                    outcome: row.get(6)?,
-                    error: match (error_code, error_msg) {
-                        (Some(code), Some(message)) => Some(RunError { code, message }),
-                        _ => None,
-                    },
-                    input_tokens: row.get::<_, Option<i64>>(9)?.map(|v| v as u64),
-                    output_tokens: row.get::<_, Option<i64>>(10)?.map(|v| v as u64),
-                    created_at: row.get(11)?,
-                    started_at: row.get(12)?,
-                    finished_at: row.get(13)?,
-                })
-            })?;
+            let rows = stmt.query_map(params![space_id, thread_id, since, until], run_from_row)?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
 
@@ -207,52 +167,11 @@ impl Storage {
                         WHERE space_id = ?1 AND thread_id = ?2 AND created_at < ?4))
                  ORDER BY cursor ASC",
             )?;
-            let rows = stmt.query_map(params![space_id, thread_id, since, until], |row| {
-                Ok((
-                    row.get::<_, Option<RunId>>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })?;
-            let mut tools: Vec<ToolRecord> = Vec::new();
-            let mut places: HashMap<String, usize> = HashMap::new();
-            for row in rows {
-                let (run_id, kind, data_json, at) = row?;
-                let mut data: serde_json::Value =
-                    serde_json::from_str(&data_json).unwrap_or_default();
-                let Some(id) = data["tool_call_id"].as_str().map(ToOwned::to_owned) else {
-                    continue;
-                };
-                let known = places.get(&id).map(|place| &mut tools[*place]);
-                match (kind.as_str(), known) {
-                    // The rest of an input can arrive after the call started.
-                    ("tool.started", Some(tool)) => tool.input = data["input"].take(),
-                    ("tool.started", None) => {
-                        places.insert(id.clone(), tools.len());
-                        tools.push(ToolRecord {
-                            tool_call_id: id,
-                            run_id: run_id.unwrap_or_default(),
-                            name: data["name"].as_str().unwrap_or_default().to_string(),
-                            input: data["input"].take(),
-                            output: None,
-                            is_error: None,
-                            images: Vec::new(),
-                            started_at: at,
-                            finished_at: None,
-                        });
-                    }
-                    (_, Some(tool)) => {
-                        tool.output = data["output"].as_str().map(ToOwned::to_owned);
-                        tool.is_error = data["is_error"].as_bool();
-                        tool.images =
-                            serde_json::from_value(data["images"].take()).unwrap_or_default();
-                        tool.finished_at = Some(at);
-                    }
-                    (_, None) => {}
-                }
-            }
-            tools
+            let rows = stmt.query_map(
+                params![space_id, thread_id, since, until],
+                tool_event_from_row,
+            )?;
+            fold_tool_calls(rows)?
         };
         if let Some(until) = &until {
             tools.retain(|tool| tool.started_at < *until);
@@ -427,6 +346,104 @@ impl Storage {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
+}
+
+/// A message from `id, space_id, thread_id, run_id, role, text, status, created_at, updated_at,
+/// from_thread_id, step_outcome, source_service, source_sender`.
+pub(super) fn message_from_row(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
+    Ok(MessageRecord {
+        id: row.get(0)?,
+        space_id: row.get(1)?,
+        thread_id: row.get(2)?,
+        run_id: row.get(3)?,
+        role: row.get(4)?,
+        text: row.get(5)?,
+        status: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+        from_thread_id: row.get(9)?,
+        step_outcome: row.get(10)?,
+        source: row
+            .get::<_, Option<ExtensionId>>(11)?
+            .zip(row.get(12)?)
+            .map(|(service, sender)| OutsideSource { service, sender }),
+    })
+}
+
+/// A run from `id, space_id, thread_id, agent_id, user_message_id, status, outcome, error_code,
+/// error_message, input_tokens, output_tokens, created_at, started_at, finished_at`.
+pub(super) fn run_from_row(row: &Row<'_>) -> rusqlite::Result<RunRecord> {
+    let error_code: Option<String> = row.get(7)?;
+    let error_msg: Option<String> = row.get(8)?;
+    Ok(RunRecord {
+        id: row.get(0)?,
+        space_id: row.get(1)?,
+        thread_id: row.get(2)?,
+        agent_id: row.get(3)?,
+        user_message_id: row.get(4)?,
+        status: row.get(5)?,
+        outcome: row.get(6)?,
+        error: match (error_code, error_msg) {
+            (Some(code), Some(message)) => Some(RunError { code, message }),
+            _ => None,
+        },
+        input_tokens: row.get::<_, Option<i64>>(9)?.map(|v| v as u64),
+        output_tokens: row.get::<_, Option<i64>>(10)?.map(|v| v as u64),
+        created_at: row.get(11)?,
+        started_at: row.get(12)?,
+        finished_at: row.get(13)?,
+    })
+}
+
+/// A `tool.started` or `tool.finished` event: its run, kind, data and time.
+pub(super) type ToolEvent = (Option<RunId>, String, String, String);
+
+/// A [`ToolEvent`] from `run_id, kind, data_json, created_at`.
+pub(super) fn tool_event_from_row(row: &Row<'_>) -> rusqlite::Result<ToolEvent> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+}
+
+/// The tool calls that the events tell of, in the order they started. The events come in the
+/// order of their cursor.
+pub(super) fn fold_tool_calls(
+    events: impl Iterator<Item = rusqlite::Result<ToolEvent>>,
+) -> rusqlite::Result<Vec<ToolRecord>> {
+    let mut tools: Vec<ToolRecord> = Vec::new();
+    let mut places: HashMap<String, usize> = HashMap::new();
+    for event in events {
+        let (run_id, kind, data_json, at) = event?;
+        let mut data: serde_json::Value = serde_json::from_str(&data_json).unwrap_or_default();
+        let Some(id) = data["tool_call_id"].as_str().map(ToOwned::to_owned) else {
+            continue;
+        };
+        let known = places.get(&id).map(|place| &mut tools[*place]);
+        match (kind.as_str(), known) {
+            // The rest of an input can arrive after the call started.
+            ("tool.started", Some(tool)) => tool.input = data["input"].take(),
+            ("tool.started", None) => {
+                places.insert(id.clone(), tools.len());
+                tools.push(ToolRecord {
+                    tool_call_id: id,
+                    run_id: run_id.unwrap_or_default(),
+                    name: data["name"].as_str().unwrap_or_default().to_string(),
+                    input: data["input"].take(),
+                    output: None,
+                    is_error: None,
+                    images: Vec::new(),
+                    started_at: at,
+                    finished_at: None,
+                });
+            }
+            (_, Some(tool)) => {
+                tool.output = data["output"].as_str().map(ToOwned::to_owned);
+                tool.is_error = data["is_error"].as_bool();
+                tool.images = serde_json::from_value(data["images"].take()).unwrap_or_default();
+                tool.finished_at = Some(at);
+            }
+            (_, None) => {}
+        }
+    }
+    Ok(tools)
 }
 
 pub(super) fn insert_thread(
