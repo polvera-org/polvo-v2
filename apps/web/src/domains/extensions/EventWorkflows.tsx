@@ -1,0 +1,214 @@
+import { useRef, useState } from 'react'
+import { PlusIcon } from '@phosphor-icons/react'
+import { turnWorkflowOff, type EventSubscription, type ExtensionInfo } from '../../api'
+import type { Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
+import { SearchSelect } from '../../ui/SearchSelect'
+import type { EventDraft } from './drafts'
+import type { Rules } from './useEventRules'
+import { WorkflowReview } from './WorkflowReview'
+
+type Picks = Omit<NonNullable<EventDraft['turnOn']>, 'event'>
+
+/** One event with the workflows that are on for it, and the way to turn on another. */
+export function EventWorkflows({
+  spaceId,
+  extensionId,
+  extensions,
+  event,
+  on,
+  workflows,
+  agents,
+  events,
+  draft,
+  setDraft,
+}: {
+  spaceId: string
+  extensionId: string
+  extensions: ExtensionInfo[]
+  event: ExtensionInfo['events'][number]
+  on: EventSubscription[]
+  workflows: string[]
+  agents: Agent[]
+  events: Rules
+  /** The workflow that the owner is about to turn on. */
+  draft: Picks | undefined
+  setDraft: (draft: Picks | undefined) => void
+}) {
+  const opener = useRef<HTMLButtonElement>(null)
+  const off = workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
+  const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
+  return (
+    <div className="event" role="group" aria-label={event.description}>
+      <div className="event-head">
+        <span className="pref-copy">
+          <strong>{event.description}</strong>
+          <small>
+            <code>{event.name}</code>
+            {!on.length && ' · starts nothing'}
+          </small>
+        </span>
+        {off.length > 0 && (
+          <Button
+            ref={opener}
+            variant="quiet"
+            aria-expanded={!!draft}
+            onClick={() =>
+              setDraft(draft ? undefined : { workflow: off.length === 1 ? off[0] : '', agent: agents[0].id })
+            }
+          >
+            <PlusIcon />
+            {on.length ? 'Turn on another' : 'Turn on a workflow'}
+          </Button>
+        )}
+      </div>
+      {on.map((subscription) => (
+        <Subscription
+          key={subscription.workflow}
+          spaceId={spaceId}
+          extensionId={extensionId}
+          extensions={extensions}
+          subscription={subscription}
+          agents={agents}
+          events={events}
+        />
+      ))}
+      {draft && off.length > 0 && (
+        <div className="event-panel">
+          <div className="event-picks">
+            <div className="stack">
+              <strong>Workflow</strong>
+              <SearchSelect
+                label="Choose a workflow"
+                value={picked}
+                options={off.map((name) => ({ value: name, label: name }))}
+                change={(workflow) => setDraft({ ...draft, workflow })}
+              />
+              <small>What the event starts.</small>
+            </div>
+            <div className="stack">
+              <strong>Agent</strong>
+              <SearchSelect
+                label="Choose an agent"
+                value={draft.agent}
+                options={agents.map(({ id, name }) => ({ value: id, label: name }))}
+                change={(agent) => setDraft({ ...draft, agent })}
+              />
+              <small>Whose chat the event goes to.</small>
+            </div>
+          </div>
+          {picked ? (
+            <WorkflowReview
+              key={`${picked}/${draft.agent}`}
+              spaceId={spaceId}
+              extensionId={extensionId}
+              extensions={extensions}
+              event={event.name}
+              workflow={picked}
+              agentId={draft.agent}
+              agents={agents}
+              events={events}
+              approve="Turn on"
+              done={() => setDraft(undefined)}
+              cancel={() => {
+                setDraft(undefined)
+                opener.current?.focus()
+              }}
+            />
+          ) : (
+            <p>Choose a workflow to see what it does and what it can reach. Nothing is on before you say so.</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A workflow that is on. One that cannot start says why. */
+function Subscription({
+  spaceId,
+  extensionId,
+  extensions,
+  subscription: { event, workflow, agent_id, state, error },
+  agents,
+  events,
+}: {
+  spaceId: string
+  extensionId: string
+  extensions: ExtensionInfo[]
+  subscription: EventSubscription
+  agents: Agent[]
+  events: Rules
+}) {
+  const [reviewing, setReviewing] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const opener = useRef<HTMLButtonElement>(null)
+  const agent = agents.find(({ id }) => id === agent_id)?.name ?? agent_id
+  const stuck = state !== 'approved'
+  return (
+    <div className="event-on">
+      <div className="event-row">
+        <span className="pref-copy">
+          <strong>{workflow}</strong>
+          <small>in a chat with {agent}</small>
+        </span>
+        <span className={`extension-state ${stuck ? 'extension-stuck' : 'connection-ok'}`}>
+          {state === 'approved' ? 'On' : state === 'changed' ? 'Waits for you' : 'Cannot run'}
+        </span>
+        <Button
+          variant="quiet"
+          aria-label={`Turn off ${workflow}`}
+          disabled={events.busy}
+          onClick={async () => {
+            setFailure(undefined)
+            const failed = await events.change(() => turnWorkflowOff(spaceId, extensionId, event, workflow))
+            setFailure(failed?.message)
+          }}
+        >
+          Turn off
+        </Button>
+      </div>
+      {failure && (
+        <p className="event-failure" role="alert">
+          {failure}
+        </p>
+      )}
+      {state === 'unusable' && (
+        <p className="extension-error" role="status">
+          <b>The event does not start this workflow, because it cannot run:</b> {error}
+        </p>
+      )}
+      {state === 'changed' && (
+        <div className="extension-error event-changed" role="status">
+          <span>
+            <b>This workflow, or one of its agents, changed after you approved it.</b> The event does not start it
+            until you read it again and approve it.
+          </span>
+          <Button ref={opener} variant="primary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>
+            Review
+          </Button>
+        </div>
+      )}
+      {state === 'changed' && reviewing && (
+        <div className="event-panel">
+          <WorkflowReview
+            spaceId={spaceId}
+            extensionId={extensionId}
+            extensions={extensions}
+            event={event}
+            workflow={workflow}
+            agentId={agent_id}
+            agents={agents}
+            events={events}
+            approve="Approve"
+            done={() => setReviewing(false)}
+            cancel={() => {
+              setReviewing(false)
+              opener.current?.focus()
+            }}
+          />
+        </div>
+      )}
+    </div>
+  )
+}

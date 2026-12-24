@@ -58,8 +58,10 @@
   overflow-wrap: anywhere;
   flex: 1;
 }
-.prefs .extension-error {
+.extension-title + .extension-error {
   margin-top: 14px;
+}
+.prefs .extension-error {
   padding: 11px 13px;
   border-radius: 9px;
   background: color-mix(in srgb, #f3ba20 12%, var(--surface));
