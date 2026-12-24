@@ -62,12 +62,10 @@ receive: { run: [sh, receive.sh] }
     save("1", "first");
     save("2", "broken");
     tokio::spawn(dispatch_events(fx.turns.clone()));
-    wait_until(SOON, || rules().last_error.is_some()).await;
-    let error = rules().last_error.unwrap();
-    assert!(
-        error.contains("could not run, and will be tried again"),
-        "{error}"
-    );
+    wait_until(SOON, || rules().waiting_error.is_some()).await;
+    let error = rules().waiting_error.unwrap();
+    assert!(error.contains("receive could not run: "), "{error}");
+    assert_eq!(rules().last_error, None, "nothing failed");
     // Another look, and still no sandbox.
     save("3", "third");
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -84,4 +82,5 @@ receive: { run: [sh, receive.sh] }
     wait_until(SOON, || saved() == [(); 3].map(|()| row("done", ""))).await;
     let error = rules().last_error.unwrap();
     assert!(error.ends_with("receive failed: cannot read it"), "{error}");
+    assert_eq!(rules().waiting_error, None, "nothing waits any more");
 }

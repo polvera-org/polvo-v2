@@ -75,7 +75,13 @@ async fn read(turns: &Turns, request: SavedRequest) -> Result<bool> {
         headers: serde_json::from_str(&request.headers_json)?,
         body: request.body,
     };
-    let event = match run_receive(turns.data_dir(), extension_id, &input).await {
+    let read = run_receive(turns.data_dir(), extension_id, &input).await;
+    if let Err(ReceiveError::NotRun(why)) = &read {
+        storage.note_waiting(request.id, Some(why))?;
+        return Ok(false);
+    }
+    storage.note_waiting(request.id, None)?;
+    let event = match read {
         Ok(Some(event)) => event,
         Ok(None) => {
             storage.finish_event(request.id)?;
@@ -83,9 +89,6 @@ async fn read(turns: &Turns, request: SavedRequest) -> Result<bool> {
         }
         Err(err) => {
             storage.note_event_error(space_id, extension_id, &err.to_string())?;
-            if matches!(err, ReceiveError::NotRun(_)) {
-                return Ok(false);
-            }
             storage.note_event(space_id, extension_id)?;
             storage.finish_event(request.id)?;
             return Ok(true);
@@ -133,16 +136,17 @@ fn start_next_runs(turns: &Turns) -> Result<()> {
                 continue;
             }
             match start_next_run(turns, &saved, &event) {
-                Ok(true) => {
-                    went_on = true;
-                    running = engine.runs(&unfinished)?;
+                Ok(did) => {
+                    turns.storage.note_waiting(saved.id, None)?;
+                    if did {
+                        went_on = true;
+                        running = engine.runs(&unfinished)?;
+                    }
                 }
-                Ok(false) => {}
                 // The event waits: the next look tries again.
                 Err(err) => {
                     let error = format!("{} could not start its workflow: {err:#}", event.event);
-                    let extension = &event.event.extension;
-                    (turns.storage).note_event_error(&saved.space_id, extension, &error)?;
+                    turns.storage.note_waiting(saved.id, Some(&error))?;
                 }
             }
         }
@@ -226,8 +230,11 @@ fn start_next_run(turns: &Turns, saved: &AcceptedEvent, event: &ReceivedEvent) -
         storage.finish_event(saved.id)?;
         return Ok(true);
     }
-    // Before the start: the run may fail at once, and that error must stay.
-    storage.clear_event_error(space_id, extension_id)?;
+    // Before the start: the run may fail at once, and that error must stay. So must the error of
+    // an earlier workflow of this event.
+    if started.is_empty() {
+        storage.clear_event_error(space_id, extension_id)?;
+    }
     start_from_event(turns, approved, event)?;
     storage.note_event_run(saved.id, &subscription.workflow)?;
     Ok(true)

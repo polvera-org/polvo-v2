@@ -144,20 +144,23 @@ function Status({ rules }: { rules: EventRules }) {
           Too many started work within an hour. This keeps two bots from answering each other without end.
         </p>
       )}
-      {rules.last_error && (
+      {rules.waiting_error && (
         <p className="extension-error" role="status">
-          <b>The last event failed.</b> {rules.last_error}
+          <b>An event is waiting. Polvo tries it again every minute.</b> {rules.waiting_error}
         </p>
       )}
-      <p>
-        {rules.last_event_at ? (
-          <>
-            Last event: <When at={rules.last_event_at} />
-          </>
-        ) : (
-          'No event has come yet.'
-        )}
-      </p>
+      {rules.last_error && (
+        <p className="extension-error" role="status">
+          <b>Last error:</b> {rules.last_error}
+        </p>
+      )}
+      {rules.last_event_at ? (
+        <p>
+          Last event: <When at={rules.last_event_at} />
+        </p>
+      ) : (
+        !rules.waiting_error && <p>No event has come yet.</p>
+      )}
     </>
   )
 }

@@ -5,6 +5,8 @@ ALTER TABLE received_events ADD COLUMN state TEXT NOT NULL DEFAULT 'received';
 -- The service's id of the event. The service signs a retry anew but keeps this.
 ALTER TABLE received_events ADD COLUMN event_id TEXT;
 ALTER TABLE received_events ADD COLUMN event_json TEXT; -- of an accepted one: what `receive` made
+-- Why it still waits, when Polvo tried to go on with it and could not.
+ALTER TABLE received_events ADD COLUMN waiting_error TEXT;
 CREATE UNIQUE INDEX idx_received_events_event_id
     ON received_events(space_id, extension_id, event_id);
 CREATE INDEX idx_received_events_to_do ON received_events(state, id) WHERE state <> 'done';

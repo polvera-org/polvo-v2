@@ -153,6 +153,26 @@ receive: { run: [python3, receive.py] }
         named(&self.runs())
     }
 
+    /// How many turns of teammates hold a place in the space.
+    fn at_work(&self) -> usize {
+        let count = (self.fx.storage).count_active_teammate_turns(&self.fx.space_id);
+        count.unwrap()
+    }
+
+    /// The owner's agent gives a teammate a task, which takes a place.
+    fn delegate(&self) {
+        let task = DelegatedTask {
+            space_id: &self.fx.space_id,
+            thread_id: &self.fx.thread_id,
+            run_id: &"owner-run".into(),
+            caller: &"polvo".into(),
+            agent: &"polvo".into(),
+            task: "The owner's own work",
+            artifact: None,
+        };
+        (TURN_HOOKS.delegate)(&self.fx.turns, task).unwrap();
+    }
+
     /// The same data folder after a stop of the server, as `main` opens it.
     async fn restarted(&self) -> (Turns, Arc<Engine>, JoinHandle<()>) {
         let data_dir = &self.fx.services.data_dir;
@@ -314,31 +334,30 @@ async fn events_take_two_of_the_five_places_and_the_owners_work_finds_the_others
         let (id, conversation) = (format!("E{n}"), format!("C1:{n}"));
         slack.send(&event(&id, &conversation, "U1")).await;
     }
-    let fx = &slack.fx;
-    let at_work = || {
-        let count = fx.storage.count_active_teammate_turns(&fx.space_id);
-        count.unwrap()
-    };
     wait_until(SOON, || slack.states() == ["accepted"; 10]).await;
-    wait_until(SOON, || at_work() == MAX_OUTSIDE_TURNS).await;
+    wait_until(SOON, || slack.at_work() == MAX_OUTSIDE_TURNS).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(at_work(), MAX_OUTSIDE_TURNS);
+    assert_eq!(slack.at_work(), MAX_OUTSIDE_TURNS);
     // The others are not started, so they are still checked before they are.
     assert_eq!(slack.runs().len(), MAX_OUTSIDE_TURNS);
 
     for _ in MAX_OUTSIDE_TURNS..MAX_ACTIVE_TEAMMATE_TURNS {
-        let task = DelegatedTask {
-            space_id: &fx.space_id,
-            thread_id: &fx.thread_id,
-            run_id: &"owner-run".into(),
-            caller: &"polvo".into(),
-            agent: &"polvo".into(),
-            task: "The owner's own work",
-            artifact: None,
-        };
-        (TURN_HOOKS.delegate)(&fx.turns, task).unwrap();
+        slack.delegate();
     }
-    assert_eq!(at_work(), MAX_ACTIVE_TEAMMATE_TURNS);
+    assert_eq!(slack.at_work(), MAX_ACTIVE_TEAMMATE_TURNS);
+}
+
+#[tokio::test]
+async fn a_turn_for_an_event_waits_while_the_owners_work_has_all_five_places() {
+    let slack = Slack::new(60_000).await;
+    for _ in 0..MAX_ACTIVE_TEAMMATE_TURNS {
+        slack.delegate();
+    }
+    slack.dispatch();
+    slack.send(&event("E1", "C1:1", "U1")).await;
+    wait_until(SOON, || slack.runs().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(slack.at_work(), MAX_ACTIVE_TEAMMATE_TURNS);
 }
 
 #[tokio::test]
@@ -425,6 +444,24 @@ async fn what_fails_shows_in_the_settings_and_holds_nothing() {
     slack.all_done(3).await;
     assert_eq!(slack.runs()[1].state, RunState::Done);
     assert_eq!(slack.status().await["last_error"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_second_workflow_of_an_event_leaves_the_error_of_the_first() {
+    let slack = Slack::new(5).await;
+    install_echo(&slack.fx, "echo 'the wire is cut' >&2; exit 1");
+    connect_echo(&slack.fx, true).await;
+    let look = "steps: [{ id: look, type: action, with: { action: echo.say } }]";
+    slack.turn_on("answer", look).await;
+    slack.turn_on("log", ANSWER).await;
+    slack.dispatch();
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.all_done(1).await;
+    let states: Vec<_> = slack.runs().iter().map(|run| run.state).collect();
+    assert_eq!(states, [RunState::Failed, RunState::Done]);
+    let error = slack.status().await["last_error"].clone();
+    let error = error.as_str().unwrap();
+    assert!(error.contains("the wire is cut"), "{error}");
 }
 
 #[tokio::test]

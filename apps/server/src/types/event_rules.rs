@@ -124,8 +124,10 @@ pub struct EventRules {
     /// Allowed senders by id, then refused ones, the last one first.
     pub senders: Vec<SenderInfo>,
     pub last_event_at: Option<String>,
-    /// Why the last event failed, if it did.
+    /// Why an event failed, until another one starts a run.
     pub last_error: Option<String>,
+    /// Why the oldest event that Polvo could not go on with still waits. It is tried again.
+    pub waiting_error: Option<String>,
     /// Set while events are paused, because too many started work within an hour.
     pub paused_until: Option<String>,
 }

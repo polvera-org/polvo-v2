@@ -110,7 +110,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
     );
     let closed = json!({
         "v": 1, "subscriptions": [], "open_to_everyone": false, "senders": [],
-        "last_event_at": null, "last_error": null, "paused_until": null,
+        "last_event_at": null, "last_error": null, "waiting_error": null, "paused_until": null,
     });
     assert_eq!(ok(&fx, "GET", "/events", None).await, closed);
 

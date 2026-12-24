@@ -132,8 +132,7 @@ pub async fn run_receive(
     let (printed, declared) = match output_of(data_dir, id, input).await {
         Ok(output) => output,
         Err(err) => {
-            let error =
-                format!("extension {id} receive could not run, and will be tried again: {err:#}");
+            let error = format!("extension {id} receive could not run: {err:#}");
             return Err(ReceiveError::NotRun(bounded_error(&error)));
         }
     };

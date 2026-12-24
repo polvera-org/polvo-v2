@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { PASSWORD, shots, signIn, SIZES, startPolvo, type Polvo } from './polvo'
@@ -97,14 +98,20 @@ const headings = (page: Page) => page.locator('.extension-page h3').allTextConte
 
 test.describe.configure({ mode: 'serial' })
 
+// What runs `receive` here is the stand-in of the server tests, not a sandbox. Without the link none can start.
+const sandboxDir = mkdtempSync(join(tmpdir(), 'polvo-sandbox-'))
+const sandbox = join(sandboxDir, 'sandbox')
+const linkSandbox = () => symlinkSync(resolve('apps/server/tests/fixtures/fake_action_sandbox.sh'), sandbox)
+
 test.beforeAll(async () => {
-  // What runs `receive` here is the stand-in of the server tests, not a sandbox.
-  process.env.POLVO_SANDBOX_COMMAND = resolve('apps/server/tests/fixtures/fake_action_sandbox.sh')
+  linkSandbox()
+  process.env.POLVO_SANDBOX_COMMAND = sandbox
   polvo = await startPolvo(4307, 40)
 })
 test.afterAll(async () => {
   delete process.env.POLVO_SANDBOX_COMMAND
   await polvo?.stop()
+  rmSync(sandboxDir, { recursive: true, force: true })
 })
 
 test('an extension lists its events, and a space without a workflow says what is missing', async ({ page }) => {
@@ -320,7 +327,7 @@ test('the owner decides who may start work, and sees how the last event went', a
               paused_until = '${new Date(Date.now() + 1_800_000).toISOString()}'`)
   await openDemo(page)
   await expect(page.getByText('Events are paused until')).toBeVisible()
-  await expect(page.getByText('KeyError: ts')).toBeVisible()
+  await expect(page.getByText('Last error: receive.py ended with an error: KeyError: ts')).toBeVisible()
   await expect(page.getByText('Last event:')).toBeVisible()
   await look(page, 'events-paused-and-failed', 'Events')
   const refused = page.getByRole('list', { name: 'Refused lately' })
@@ -467,4 +474,26 @@ test('events show by themselves, and never put another person under the pointer'
   await allow('FAY').click()
   await expect(ids).toHaveText(['EVE', 'ANN', 'DAN', 'BOB'])
   expect(await allowed()).toMatchObject([{ id: 'CAT' }, { id: 'FAY' }])
+})
+
+test('an event that only waits is not called failed, and the page says so until it went through', async ({ page }) => {
+  sql(`DELETE FROM extension_senders`)
+  connection(`last_event_at = NULL, last_error = NULL, paused_until = NULL`)
+  await openDemo(page)
+  await expect(page.getByText('No event has come yet.')).toBeVisible()
+  rmSync(sandbox)
+  await arrive('ANN', 'hello')
+  const waiting = page.getByText('An event is waiting.')
+  await expect(waiting).toBeVisible()
+  await expect(page.getByText('extension demo receive could not run:')).toBeVisible()
+  await expect(page.getByText('Last error:')).toHaveCount(0)
+  await expect(page.getByText('No event has come yet.')).toHaveCount(0)
+  await look(page, 'event-waiting', 'Events')
+
+  // The sandbox starts again, and the next event wakes Polvo. Both are refused, so no run clears anything.
+  linkSandbox()
+  await arrive('BOB', 'hello')
+  await expect(page.getByRole('list', { name: 'Refused lately' }).locator('bdi')).toHaveText(['BOB', 'ANN'])
+  await expect(waiting).toHaveCount(0)
+  await expect(page.getByText('Last event:')).toBeVisible()
 })

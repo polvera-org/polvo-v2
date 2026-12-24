@@ -6,7 +6,7 @@ credentials:
     help: "It starts with xoxb-. Slack shows it under OAuth & Permissions, once the app is installed with the scope chat:write."
   - key: signing_secret
     label: Signing secret
-    help: "Optional: posting works without it. It is for receiving messages from Slack, which Polvo does not do yet. Slack shows it under Basic Information, App Credentials."
+    help: "Needed to receive messages from Slack. Posting works without it. Slack shows it under Basic Information, App Credentials."
 settings:
   - key: channel
     label: Default channel
