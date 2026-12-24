@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and the `run_action` tool of the agents. There is no settings page yet.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and for events the manifest keys `webhook`, `events` and `receive`, the check of a signature, and running `receive` in its sandbox. Nothing calls `receive` yet: there is no webhook route and no settings page.
 
 ## Decision
 
@@ -96,8 +96,8 @@ Each call runs in a fresh sandbox with the extension's own folder (read-only), i
 
 ### Events
 
-1. **The core checks and saves.** The manifest says where the signature is and what is signed; the core fixes the rest for everyone: HMAC-SHA256 over the raw body, sent within the last five minutes. Then it saves the event and answers. Slack waits 3 seconds and Linear 5, so nothing else happens before the answer. A service's setup challenge is echoed as plain text, also only after the check.
-2. **`receive` translates.** This program runs in a sandbox with no credentials and no network. It turns the service's message into `{event, id, conversation, from, text, data}`, or into nothing. Only it knows what a Slack thread is.
+1. **The core checks and saves.** The manifest names a signing scheme and the credential that holds the secret (`webhook: { signing: slack-v0, secret: signing_secret }`). The core knows each scheme: where the signature and the time are, what is signed, and the service's setup challenge. For `slack-v0` that is HMAC-SHA256 over `v0:<time>:<raw body>`, sent within the last five minutes. A second service adds a scheme to the core, not a way to describe one in a manifest. Then it saves the event and answers. Slack waits 3 seconds and Linear 5, so nothing else happens before the answer. A service's setup challenge is echoed as plain text, also only after the check.
+2. **`receive` translates.** This program runs in a sandbox with no credentials and no network, for at most 15 seconds and 64 KiB of output. It reads `{ headers, body }` on stdin, the checked request, and turns it into one JSON object `{event, id, conversation, from, text, data, restricted}`, or into `null` for nothing. `data` and `restricted` may be left out; `restricted` is then false. Only it knows what a Slack thread is. Its output is a stranger's: the core refuses an unknown key, an event that the manifest does not declare, and an `id`, `conversation` or `from` that is empty, longer than 256 characters, or holds a control or an invisible character. It removes control characters other than new lines and tabs from `text`, and an error of `receive` is kept as at most 400 characters without them.
 3. **The core decides.** It drops repeats, checks who may start work, and starts the workflow.
 
 One conversation runs one message at a time, in the order they came. What was saved and not started before a restart starts after it.
@@ -135,12 +135,12 @@ Every extension gets a page in Settings. The manifest lists the fields (text and
 
 ```yaml
 credentials:
-  - { key: bot_token, label: Bot token }
+  - { key: bot_token, label: Bot token, help: "It starts with xoxb-. Slack shows it under OAuth & Permissions." }
 settings:
   - { key: channel, label: Default channel }
 ```
 
-The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A space is connected when it has given every credential; a setting may stay empty. When a newer manifest asks for one more, the page says which is needed, and no action runs until the owner gives it. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets. When the folder of a connected extension is gone, the page still lists the connection, so that the owner can remove it.
+The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A field may have `help`, one line that the page shows under it. A space is connected when it has given every credential; a setting may stay empty. When a newer manifest asks for one more, the page says which is needed, and no action runs until the owner gives it. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets. When the folder of a connected extension is gone, the page still lists the connection, so that the owner can remove it.
 
 ### Page in the left strip
 

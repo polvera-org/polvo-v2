@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CubeIcon,
   CrownSimpleIcon,
   UsersIcon,
   SparkleIcon,
   KeyIcon,
+  PuzzlePieceIcon,
   SunIcon,
   LockIcon,
 } from '@phosphor-icons/react'
@@ -13,6 +14,7 @@ import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
 import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
+import { Extensions } from '../extensions/Extensions'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
 import { AccountSettings } from './AccountSettings'
@@ -27,6 +29,7 @@ const sections = [
   ['Agents', UsersIcon],
   ['Skills', SparkleIcon],
   ['Credentials', KeyIcon],
+  ['Extensions', PuzzlePieceIcon],
   ['Appearance', SunIcon],
   ['Account', LockIcon],
 ] as const
@@ -64,6 +67,11 @@ export function Settings(props: SettingsProps) {
   const { agents, update, section, choose, current, files, open, skills, saveSkill } = props
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const [gitOpen, setGitOpen] = useState(false)
+  // On a phone the sections are one row that scrolls: a section that is chosen comes into view, once.
+  const chosen = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [section])
   return (
     <div className="settings">
       <Sidebar as="nav" name="settings" width={218} min={150} max={320} aria-label="Settings sections">
@@ -72,6 +80,7 @@ export function Settings(props: SettingsProps) {
             key={s}
             className={section === s ? 'chosen' : ''}
             aria-current={section === s ? 'page' : undefined}
+            ref={section === s ? chosen : undefined}
             onClick={() => choose(s)}
           >
             <Icon size={19} />
@@ -145,6 +154,7 @@ export function Settings(props: SettingsProps) {
               providerOpened={props.providerOpened}
             />
           )}
+          {section === 'Extensions' && <Extensions key={current} spaceId={current} />}
           {section === 'Appearance' && (
             <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
           )}

@@ -1,17 +1,23 @@
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+
+/** The one field for a secret. The browser neither fills a saved password into it nor offers to save it as one. */
 export function SecretField({
   label,
   value,
   onChange,
   hint,
   required = true,
+  placeholder = label,
+  readOnly = false,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
-  hint: string
+  hint?: string
   required?: boolean
+  placeholder?: string
+  readOnly?: boolean
 }) {
   return (
     <Field label={label}>
@@ -19,12 +25,15 @@ export function SecretField({
         aria-label={label}
         type="password"
         autoComplete="new-password"
+        data-1p-ignore
+        data-lpignore="true"
         required={required}
+        readOnly={readOnly}
         value={value}
-        placeholder={label}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
-      <small>{hint}</small>
+      {hint && <small>{hint}</small>}
     </Field>
   )
 }
