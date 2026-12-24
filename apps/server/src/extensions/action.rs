@@ -17,7 +17,7 @@ use crate::types::ActionName;
 /// How long an action may run.
 const TIME_LIMIT: Duration = Duration::from_secs(60);
 /// How much an action may print.
-pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 /// Where the action finds its extension's folder. It starts there.
 const GUEST_DIR: &str = "/extension";
 /// How much of the error of a failed action is kept: its end.
@@ -128,11 +128,12 @@ async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Resul
     }
     let end = program.end().await;
     if !end.success {
-        // All that is left of its stderr: `error_text` masks it before it cuts it.
-        match end.error.trim() {
-            "" => bail!("it ended with an error and said nothing"),
-            error => bail!("{error}"),
+        // All that is left of its stderr, whole: `error_text` must see how long it was before
+        // it masks, trims and cuts it.
+        if end.error.trim().is_empty() {
+            bail!("it ended with an error and said nothing");
         }
+        bail!("{}", end.error);
     }
     String::from_utf8(printed).context("it printed text that is not UTF-8")
 }
@@ -162,11 +163,13 @@ fn mask_json(answer: Value, secrets: &[&str]) -> Value {
     }
 }
 
-/// What is kept of an error: masked, and then its last characters.
+/// What is kept of an error: masked, then without the space around it, and then its last
+/// characters.
 ///
 /// A long error may have lost its start before it came here: the sandbox keeps only the end of
 /// stderr. Such a cut can go through a secret, so the end of a secret at the start of a long
-/// error is masked too.
+/// error is masked too. Long is measured before the trim: the space at the end of stderr counts
+/// for the cut of the sandbox.
 fn error_text(error: &str, secrets: &[&str]) -> String {
     let mut found = places(error, secrets);
     if error.chars().count() > MAX_ERROR_CHARS {
@@ -181,6 +184,7 @@ fn error_text(error: &str, secrets: &[&str]) -> String {
         found.extend(longest.map(|len| (0, len)));
     }
     let masked = masked_at(error, found);
+    let masked = masked.trim();
     let start = masked.char_indices().rev().nth(MAX_ERROR_CHARS - 1);
     masked[start.map_or(0, |(at, _)| at)..].to_string()
 }
@@ -288,7 +292,10 @@ mod tests {
         // The sandbox already cut it, through the secret, and the rest is short after masking.
         let cut_before = format!("-secret {}", "xoxb-secret ".repeat(40));
         let kept = error_text(&cut_before, &secrets);
-        assert_eq!(kept, format!("*** {}", "*** ".repeat(40)));
+        assert_eq!(kept, format!("***{}", " ***".repeat(40)));
+        // The same cut, and so much space after it that little is left when it is trimmed.
+        let cut_before = format!("-secret is wrong{}", "\n".repeat(MAX_ERROR_CHARS));
+        assert_eq!(error_text(&cut_before, &secrets), "*** is wrong");
         // A short error is whole: its start is no end of a secret.
         assert_eq!(error_text("-secret is wrong", &secrets), "-secret is wrong");
     }

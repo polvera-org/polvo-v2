@@ -68,7 +68,7 @@ pub fn read_task(text: &str) -> Task {
 
 /// The lines between the first `---` and the next one, and the text after them. An empty line after
 /// the first `---` makes it a rule in the text.
-fn split_frontmatter(text: &str) -> (&str, &str) {
+pub(crate) fn split_frontmatter(text: &str) -> (&str, &str) {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     let first = lines.next().unwrap_or_default();

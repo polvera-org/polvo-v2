@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use polvo::extensions::{ActionCall, ActionOutcome, MAX_OUTPUT_BYTES, run_action};
+use polvo::extensions::{ActionCall, ActionOutcome, run_action};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -190,7 +190,8 @@ async fn an_answer_that_is_not_json_or_is_too_long_fails() {
         "echo.say failed: it ended with an error and said nothing"
     );
 
-    let tmp = extension(&format!("head -c {} /dev/zero", MAX_OUTPUT_BYTES + 1));
+    // It never ends by itself: the limit has to stop it.
+    let tmp = extension("exec cat /dev/zero");
     let error = say(tmp.path(), &ActionCall::default()).await.unwrap_err();
     assert!(error.contains("more than 1 MiB"), "{error}");
 }

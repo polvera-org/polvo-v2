@@ -6,6 +6,7 @@ use sandcrab_sdk::MountMode;
 use crate::chat_folders::GUEST_ATTACHMENTS;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
+use crate::spaces::tasks::split_frontmatter;
 use crate::types::{AgentDetail, AgentId, OwnerProfile};
 use crate::wiki::compact_wiki_map;
 
@@ -153,9 +154,53 @@ pub fn append_tasks(prompt: &mut String, agent_id: &AgentId) {
 }
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.
-pub fn append_own_files(prompt: &mut String, unsaved: Option<&str>) {
+pub fn append_own_files(prompt: &mut String, self_dir: &Path, unsaved: Option<&str>) {
     add(prompt, text!("own-files"), &[]);
+    append_text(prompt, &skills(self_dir));
     append_text(prompt, unsaved.unwrap_or_default());
+}
+
+/// The agent's skills, each with the `description` at the top of its SKILL.md. The agent's own
+/// folder holds exactly the skills it is assigned.
+fn skills(self_dir: &Path) -> String {
+    let Ok(folders) = std::fs::read_dir(self_dir.join("skills")) else {
+        return String::new();
+    };
+    let mut skills: Vec<(String, Option<String>)> = folders
+        .flatten()
+        .filter_map(|folder| {
+            let text = std::fs::read(folder.path().join("SKILL.md")).ok()?;
+            let name = folder.file_name().to_string_lossy().into_owned();
+            Some((name, skill_description(&String::from_utf8_lossy(&text))))
+        })
+        .collect();
+    if skills.is_empty() {
+        return String::new();
+    }
+    skills.sort();
+    let skills: Vec<String> = skills
+        .into_iter()
+        .map(|(name, description)| match description {
+            Some(description) => format!("- {name}: {description}"),
+            None => format!("- {name}"),
+        })
+        .collect();
+    format!(
+        "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n{}",
+        skills.join("\n")
+    )
+}
+
+/// On one line, and short: an agent writes its own skills, and this is in every prompt.
+fn skill_description(skill_md: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Top {
+        description: Option<String>,
+    }
+    let top: Top = serde_yaml::from_str(split_frontmatter(skill_md).0).ok()?;
+    let words: Vec<&str> = top.description.as_deref()?.split_whitespace().collect();
+    let description: String = words.join(" ").chars().take(300).collect();
+    (!description.is_empty()).then_some(description)
 }
 
 /// Tells the agent what its settings name but this turn does not have.
@@ -206,7 +251,7 @@ pub fn append_vendor_tools(prompt: &mut String) {
 
 #[cfg(test)]
 mod tests {
-    use super::add;
+    use super::{add, append_own_files};
 
     fn filled(text: &str, values: &[(&str, &str)]) -> String {
         let mut prompt = "Before.\n".to_string();
@@ -238,6 +283,36 @@ mod tests {
             filled("{{soul}} {{name}}", &values),
             "Before.\n\nWrite {{name}}\nand }} as they are. Ada"
         );
+    }
+
+    #[test]
+    fn the_prompt_lists_each_skill_with_its_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = |name: &str, text: &str| {
+            let folder = dir.path().join("skills").join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SKILL.md"), text).unwrap();
+        };
+        let mut none = String::new();
+        append_own_files(&mut none, dir.path(), None);
+        assert!(!none.contains("Your skills"));
+
+        skill(
+            "slack",
+            "---\nname: Slack\ndescription: >-\n  Post to Slack,\n  and read a thread.\n---\n# Slack\n",
+        );
+        std::fs::create_dir_all(dir.path().join("skills/notes")).unwrap();
+        std::fs::write(
+            dir.path().join("skills/notes/SKILL.md"),
+            b"# Notes\nNot UTF-8: \xe9.\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("skills/empty")).unwrap();
+        let mut prompt = String::new();
+        append_own_files(&mut prompt, dir.path(), Some("Unsaved."));
+        assert!(prompt.ends_with(
+            "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n- notes\n- slack: Post to Slack, and read a thread.\n\nUnsaved."
+        ));
     }
 
     #[test]
