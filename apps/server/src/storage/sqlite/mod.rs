@@ -11,6 +11,7 @@ mod migrations;
 mod profiles;
 mod proposal_notices;
 mod proposals;
+mod received_events;
 mod runs;
 mod spaces;
 mod task_changes;
