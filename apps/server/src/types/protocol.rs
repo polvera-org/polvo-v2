@@ -151,6 +151,15 @@ pub struct RunError {
 }
 
 impl RunError {
+    /// Whether the agent was stopped for how long it worked, or for going in circles. Another try
+    /// or another model would do the same again, and the work so far is in the session.
+    pub fn is_own_stop(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "max_turns" | "budget_exceeded" | "loop_detected"
+        )
+    }
+
     /// Whether the account or the model had no room left.
     pub fn is_limit(&self) -> bool {
         let text = format!("{} {}", self.code, self.message).to_ascii_lowercase();

@@ -304,7 +304,7 @@ async fn stage_self_working_copy(
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
                 None
             });
-            append_own_files(&mut out.system_prompt, unsaved.as_deref());
+            append_own_files(&mut out.system_prompt, &copy.self_dir(), unsaved.as_deref());
             out.working_copy = Some(copy);
         }
         Err(err) => {
