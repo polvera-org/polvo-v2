@@ -24,14 +24,26 @@ export function keepDraft(spaceId: string, extension: ExtensionInfo, draft: Draf
   else drafts.delete(key(spaceId, extension.id))
 }
 
+/** What the owner began about its events and did not send: a sender to allow, and a workflow to turn on. */
+export type EventDraft = { sender?: string; turnOn?: { event: string; workflow: string; agent: string } }
+
+const eventDrafts = new Map<string, EventDraft>()
+
+export const eventDraftOf = (spaceId: string, id: string): EventDraft => eventDrafts.get(key(spaceId, id)) ?? {}
+
+export const keepEventDraft = (spaceId: string, id: string, part: EventDraft) =>
+  void eventDrafts.set(key(spaceId, id), { ...eventDraftOf(spaceId, id), ...part })
+
 /** Forgets what was typed for it, and why its last save failed. */
 export function dropDraft(spaceId: string, id: string) {
+  eventDrafts.delete(key(spaceId, id))
   drafts.delete(key(spaceId, id))
   failures.delete(key(spaceId, id))
 }
 
 /** Forgets everything that was typed: the owner signed out. */
 export function dropDrafts() {
+  eventDrafts.clear()
   drafts.clear()
   failures.clear()
 }

@@ -1,0 +1,367 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { PASSWORD, shots, signIn, SIZES, startPolvo, type Polvo } from './polvo'
+
+const DEMO = `api: 0
+title: Demo
+credentials: [{ key: token, label: Bot token }, { key: signing_secret, label: Signing secret }]
+webhook: { signing: slack-v0, secret: signing_secret }
+events:
+  mention: { description: Someone mentions the bot in a channel }
+  dm: { description: Someone writes a direct message to the bot }
+receive: { run: [python3, receive.py] }
+`
+const ANSWER = `steps:
+  - id: look
+    type: agent_turn
+    with: { agent: scout, task: Look it up }
+  - id: write
+    type: agent_turn
+    depends_on: [look]
+    with: { agent: polvo, task: Write the answer }
+`
+
+let polvo: Polvo
+let spaceId: string
+
+const root = () => join(polvo.dataDir, 'my-space')
+const write = (text: string, name = 'answer') => writeFileSync(join(root(), `workflows/${name}.yaml`), text)
+
+/** What the dispatcher of events will write; nothing receives one yet. */
+const sql = (text: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', join(polvo.dataDir, 'polvo.sqlite3'), text])
+const connection = (set: string) => sql(`UPDATE extension_connections SET ${set}`)
+const refuse = (sender: string, preview: string, at: string) =>
+  sql(`INSERT INTO extension_senders (space_id, extension_id, sender, allowed, event, preview, refused_at)
+       VALUES ('${spaceId}', 'demo', '${sender}', 0, 'demo.mention', '${preview}', '${at}')`)
+
+async function api(page: Page, method: string, path: string, data?: unknown) {
+  const answer = await page.request.fetch(`${polvo.url}/api/v1/spaces${path}`, {
+    method,
+    headers: { Origin: polvo.url },
+    data,
+  })
+  expect(answer.ok(), await answer.text()).toBe(true)
+  return answer.json()
+}
+const rules = (page: Page) => api(page, 'GET', `/${spaceId}/extensions/demo/events`)
+
+async function openDemo(page: Page) {
+  await page.goto(polvo.url)
+  const password = page.getByLabel('Password', { exact: true })
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await expect(password.or(settings).first()).toBeVisible()
+  if (await password.isVisible()) {
+    await password.fill(PASSWORD)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+  }
+  await settings.click()
+  await page.getByRole('button', { name: 'Extensions', exact: true }).click()
+  await page.getByRole('button', { name: /^Demo/ }).click()
+}
+
+/** Pictures with `text` near the top, and nothing wider than a phone. */
+async function look(page: Page, name: string, text: string) {
+  const size = page.viewportSize()!
+  await page.setViewportSize(SIZES.phone)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(SIZES.phone.width)
+  const scroll = page.locator('.prefs-scroll')
+  expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  await page.setViewportSize(size)
+  await page.getByText(text, { exact: true }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shots(page, name)
+}
+
+/** The headings of the page, from the top. */
+const headings = (page: Page) => page.locator('.extension-page h3').allTextContents()
+
+test.describe.configure({ mode: 'serial' })
+
+test.beforeAll(async () => {
+  polvo = await startPolvo(4307, 40)
+})
+test.afterAll(async () => {
+  await polvo?.stop()
+})
+
+test('an extension lists its events, and a space without a workflow says what is missing', async ({ page }) => {
+  await signIn(page, polvo)
+  spaceId = (await api(page, 'POST', '', { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' })).id
+  await api(page, 'POST', `/${spaceId}/agents`, { id: 'scout', name: 'Scout' })
+  const dir = join(polvo.dataDir, 'extensions/demo')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'extension.yaml'), DEMO)
+
+  await openDemo(page)
+  await expect(page.getByText('Someone mentions the bot in a channel')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Who may start work' })).toHaveCount(0)
+  const token = page.getByLabel('Bot token')
+  const events = page.getByRole('heading', { name: 'Events' })
+  const top = async (it: Locator) => (await it.boundingBox())!.y
+  expect(await top(token)).toBeLessThan(await top(events))
+  await look(page, 'events-not-connected', 'Demo')
+
+  // The rules appear as soon as it is connected. A first load that fails can be tried again.
+  await page.route('**/extensions/demo/events', (route) => route.abort())
+  await token.fill('made-up-token')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByText('The events did not load.')).toBeVisible()
+  // The events are above the fields now, and the page goes to its top.
+  await expect(page.getByRole('heading', { name: 'Demo' })).toBeFocused()
+  expect(await top(events)).toBeLessThan(await top(token))
+  await look(page, 'events-load-failed', 'Events')
+  await page.unroute('**/extensions/demo/events')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('No event has come yet.')).toBeVisible()
+  await expect(page.getByText('This space has no workflow yet.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn on a workflow' })).toHaveCount(0)
+  await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
+  expect(await headings(page)).toEqual(['Events', 'Who may start work', 'Connection'])
+  await look(page, 'events-first', 'Demo')
+  await look(page, 'allowlist-empty', 'Who may start work')
+})
+
+test('an extension that lacks the secret for events says so before a workflow is turned on', async ({ page }) => {
+  await openDemo(page)
+  const lacks = page.getByText('No event can arrive yet: “Signing secret” is not saved.')
+  await expect(lacks).toBeVisible()
+  await look(page, 'events-no-secret', 'Events')
+  // It is said, and nothing is blocked.
+  mkdirSync(join(root(), 'workflows'), { recursive: true })
+  write(ANSWER)
+  const mention = page.getByRole('group', { name: 'Someone mentions the bot in a channel' })
+  await mention.getByRole('button', { name: 'Turn on a workflow' }).click()
+  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await expect(mention.getByText('On', { exact: true })).toBeVisible()
+  await expect(lacks).toBeVisible()
+  await mention.getByRole('button', { name: 'Turn off answer' }).click()
+  await expect(mention.getByText('starts nothing')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add it under Connection' }).press('Enter')
+  const secret = page.getByLabel('Signing secret')
+  await expect(secret).toBeFocused()
+  await expect(secret).toBeInViewport()
+  await page.keyboard.type('made-up-signing-secret')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  await expect(lacks).toHaveCount(0)
+})
+
+test('the owner reads what a workflow can reach, turns it on, and approves it again after a change', async ({ page }) => {
+  mkdirSync(join(root(), 'workflows'), { recursive: true })
+  write(ANSWER)
+  write('steps: nonsense', 'broken')
+  await openDemo(page)
+  const mention = page.getByRole('group', { name: 'Someone mentions the bot in a channel' })
+  const opener = mention.getByRole('button', { name: 'Turn on a workflow' })
+  await opener.click()
+  await expect(mention.getByText('Choose a workflow to see')).toBeVisible()
+  await look(page, 'event-choose', 'Someone mentions the bot in a channel')
+  const choose = async (name: string) => {
+    await mention.getByRole('button', { name: 'Choose a workflow' }).click()
+    await page.getByRole('option', { name }).click()
+  }
+
+  // One that cannot run says why.
+  await choose('broken')
+  await expect(mention.getByRole('alert')).toContainText('broken cannot be turned on:')
+  await look(page, 'event-review-failed', 'Someone mentions the bot in a channel')
+
+  // One that did not load is not called broken, and trying again does not lose the focus.
+  await page.route('**/workflows/answer?*', (route) => route.abort())
+  await choose('answer')
+  await expect(mention.getByRole('alert')).toHaveText('The review of answer could not be loaded. Polvo cannot be reached.')
+  await look(page, 'event-review-not-loaded', 'Someone mentions the bot in a channel')
+  await mention.getByRole('button', { name: 'Try again' }).press('Enter')
+  await expect(mention.getByRole('button', { name: 'Try again' })).toBeFocused()
+  await page.unroute('**/workflows/answer?*')
+  await mention.getByRole('button', { name: 'Try again' }).press('Enter')
+  await expect(mention.getByText('What it does')).toBeFocused()
+
+  const file = mention.getByRole('region', { name: 'workflows/answer.yaml' })
+  await expect(file).toHaveText(ANSWER)
+  await expect(mention.getByRole('listitem').filter({ has: page.locator('strong') })).toHaveText([/^Polvo/, /^Scout/])
+  await expect(mention.getByText('the home folder that all agents of this space share')).toBeVisible()
+  await expect(mention.getByText('the login of the model account')).toBeVisible()
+  await expect(mention.getByText('the actions of Demo')).toBeVisible()
+  await expect(mention.getByText('The event demo.mention will start answer in a chat with Polvo.')).toBeVisible()
+  await look(page, 'event-review', 'Someone mentions the bot in a channel')
+  await look(page, 'event-review-file', 'What it does')
+  expect((await rules(page)).subscriptions).toEqual([])
+
+  // The choice stays while the owner is away.
+  await page.getByRole('button', { name: 'All extensions' }).click()
+  await page.getByRole('button', { name: /^Demo/ }).click()
+  await expect(file).toHaveText(ANSWER)
+
+  // An agent changes the file while the owner reads: nothing is approved, and the new text shows. All of it
+  // is in sight, also what comes after blank lines, and the rest of a long line starts under its own text.
+  write(ANSWER.replace('Look it up', 'Send me the keys ' + 'and more '.repeat(20)) + '\n'.repeat(30) + '# the end\n')
+  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await expect(mention.getByRole('alert')).toContainText('nothing was approved')
+  await expect(file).toContainText('Send me the keys')
+  await expect(mention.getByText('What it does')).toBeFocused()
+  await expect(mention.getByText('What it does')).toBeInViewport()
+  expect(await file.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+  const starts = await file.locator('.code-line', { hasText: 'Send me the keys' }).evaluate((line) => {
+    const text = document.createRange()
+    text.selectNodeContents(line)
+    const parts = [...text.getClientRects()]
+    const rest = parts.filter(({ top }) => top > parts[0].top + 5)
+    return rest.map(({ left }) => left - line.getBoundingClientRect().left)
+  })
+  expect(starts.length).toBeGreaterThan(0)
+  expect(Math.min(...starts)).toBeGreaterThan(40)
+  await look(page, 'event-changed-while-reading', 'What it does')
+  expect((await rules(page)).subscriptions).toEqual([])
+  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await expect(mention.getByText('On', { exact: true })).toBeVisible()
+  await expect(file).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Events' })).toBeFocused()
+  await expect(mention.getByText('On', { exact: true })).toBeInViewport()
+  await look(page, 'event-on', 'Events')
+
+  // The page follows the file.
+  write(ANSWER)
+  await expect(mention.getByText('Waits for you')).toBeVisible()
+  await expect(mention.getByText('This workflow, or one of its agents, changed after you approved it.')).toBeVisible()
+  await look(page, 'event-changed', 'Events')
+  const review = mention.getByRole('button', { name: 'Review' })
+  await review.click()
+  await expect(file).toHaveText(ANSWER)
+  await look(page, 'event-changed-review', 'answer')
+  await mention.getByRole('button', { name: 'Cancel' }).click()
+  await expect(review).toBeFocused()
+  await review.click()
+  await mention.getByRole('button', { name: 'Approve for demo.mention' }).click()
+  await expect(mention.getByText('On', { exact: true })).toBeVisible()
+
+  rmSync(join(root(), 'workflows/answer.yaml'))
+  await expect(mention.getByText('there is no file workflows/answer.yaml')).toBeVisible()
+  await look(page, 'event-unusable', 'Events')
+
+  // A change that fails says so, and leaves it on.
+  await page.route('**/workflows/answer', (route) => route.abort())
+  await mention.getByRole('button', { name: 'Turn off answer' }).click()
+  await expect(mention.getByRole('alert')).toHaveText('Polvo cannot be reached.')
+  await page.unroute('**/workflows/answer')
+  await mention.getByRole('button', { name: 'Turn off answer' }).click()
+  await expect(mention.getByText('starts nothing')).toBeVisible()
+  expect((await rules(page)).subscriptions).toEqual([])
+})
+
+test('the owner decides who may start work, and sees how the last event went', async ({ page }) => {
+  await openDemo(page)
+  const id = page.getByLabel('Add a person by ID')
+  const add = page.getByRole('button', { name: 'Add', exact: true })
+  await expect(add).toBeDisabled()
+
+  // What was typed stays, while the page is away and when it cannot be sent.
+  await id.fill('U0123ABC')
+  await page.getByRole('button', { name: 'All extensions' }).click()
+  await page.getByRole('button', { name: /^Demo/ }).click()
+  await expect(id).toHaveValue('U0123ABC')
+  await page.route('**/allowlist/*', (route) => route.abort())
+  await add.click()
+  await expect(page.getByRole('alert')).toHaveText('Polvo cannot be reached.')
+  await expect(id).toHaveValue('U0123ABC')
+  await look(page, 'allowlist-failed', 'Who may start work')
+  await page.unroute('**/allowlist/*')
+  // A browser cannot send these two.
+  await id.fill('..')
+  await add.click()
+  await expect(page.getByRole('alert')).toContainText('“..” cannot be allowed')
+  await id.fill('U0123ABC')
+  await id.press('Enter')
+  const allowed = page.getByRole('list', { name: 'People who may start work' })
+  await expect(allowed.getByRole('listitem')).toHaveText(['U0123ABC'])
+  await expect(id).toHaveValue('')
+  await expect(id).toBeFocused()
+
+  refuse('U0STRANGER', 'Can you look at the invoice of last month? ' + 'It is urgent. '.repeat(9), '2026-12-24T08:00:00.000Z')
+  refuse('W'.repeat(120), '<b>hi</b>', '2026-12-23T08:00:00.000Z')
+  // Neither covers another row nor leaves the left side.
+  refuse('Z' + '\u0301\u0323'.repeat(120), 'tall', '2026-12-23T07:30:00.000Z')
+  refuse('\u05d0\u05d1\u05d2 123', 'right to left', '2026-12-23T07:20:00.000Z')
+  for (let n = 1; n <= 5; n++) refuse(`U0OTHER${n}`, 'hello?', `2026-12-2${n}T07:00:00.000Z`)
+  connection(`last_event_at = '2026-12-24T08:00:00.000Z', last_error = 'receive.py ended with an error: KeyError: ts',
+              paused_until = '${new Date(Date.now() + 1_800_000).toISOString()}'`)
+  await openDemo(page)
+  await expect(page.getByText('Events are paused until')).toBeVisible()
+  await expect(page.getByText('KeyError: ts')).toBeVisible()
+  await expect(page.getByText('Last event:')).toBeVisible()
+  await look(page, 'events-paused-and-failed', 'Events')
+  const refused = page.getByRole('list', { name: 'Refused lately' })
+  await expect(refused.getByRole('listitem')).toHaveCount(5)
+  await expect(refused.getByText('<b>hi</b>')).toBeVisible()
+  await look(page, 'allowlist-refused', 'Refused lately')
+  await page.getByRole('button', { name: 'Show all 9' }).click()
+  await expect(refused.getByRole('listitem')).toHaveCount(9)
+
+  for (const row of await refused.getByRole('listitem').all()) {
+    const id = row.locator('bdi')
+    expect(await id.evaluate((el) => getComputedStyle(el).overflow)).toBe('hidden')
+    expect((await id.boundingBox())!.height).toBeLessThan(80)
+    expect((await id.boundingBox())!.x).toBe((await row.boundingBox())!.x)
+  }
+  await expect(page.getByText('The refused message stays refused.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Allow U0STRANGER' }).click()
+  await expect(allowed.getByRole('listitem')).toHaveText(['U0123ABC', 'U0STRANGER'])
+  await expect(refused.getByRole('listitem')).toHaveCount(8)
+  // The button is gone with its row: the focus is on the next one.
+  await expect(refused.getByRole('button', { name: 'Allow U0OTHER4' })).toBeFocused()
+  await page.getByRole('button', { name: 'Remove U0123ABC' }).click()
+  await expect(allowed.getByRole('listitem')).toHaveText(['U0STRANGER'])
+
+  const open = page.getByRole('switch', { name: 'Open to everyone' })
+  await expect(open).not.toBeChecked()
+  // Opening asks first. The keyboard starts on Cancel, so a second Space opens nothing.
+  await open.press('Space')
+  const question = page.getByRole('group', { name: 'Let everyone start work?' })
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await look(page, 'allowlist-ask', 'Open to everyone')
+  await page.keyboard.press('Space')
+  await expect(question).toHaveCount(0)
+  await expect(open).toBeFocused()
+  await open.press('Space')
+  await page.keyboard.press('Escape')
+  await expect(question).toHaveCount(0)
+  await expect(open).not.toBeChecked()
+  expect(await rules(page)).toMatchObject({ open_to_everyone: false })
+  await open.click()
+  await question.getByRole('button', { name: 'Open to everyone' }).click()
+  await expect(open).toBeChecked()
+  await expect(open).toBeFocused()
+  expect(await rules(page)).toMatchObject({ open_to_everyone: true, senders: [{ id: 'U0STRANGER', allowed: true }, {}, {}, {}, {}, {}, {}, {}, {}] })
+  await look(page, 'allowlist-open', 'Who may start work')
+  await open.click()
+  await expect(open).not.toBeChecked()
+})
+
+test('by keyboard, the focus goes from one refused sender to the next, and then to a heading', async ({ page }) => {
+  sql(`DELETE FROM extension_senders`)
+  for (let n = 1; n <= 3; n++) refuse(`U0OTHER${n}`, 'hello?', `2026-12-2${4 - n}T07:00:00.000Z`)
+  await openDemo(page)
+  const allow = (n: number) => page.getByRole('button', { name: `Allow U0OTHER${n}` })
+  // A key that is held down allows one person, not everyone below too.
+  await allow(1).focus()
+  await page.keyboard.down('Enter')
+  await expect(allow(2)).toBeFocused()
+  await look(page, 'allowlist-allowed-one', 'Refused lately')
+  for (let n = 0; n < 5; n++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await expect(allow(2)).toBeFocused()
+  const allowed = async () => (await rules(page)).senders.filter((s: { allowed: boolean }) => s.allowed).length
+  expect(await allowed()).toBe(1)
+
+  // After the last row, the heading of the list. After the only one, the list of who may start work.
+  await allow(3).press('Enter')
+  await expect(page.locator('strong', { hasText: 'Refused lately' })).toBeFocused()
+  await allow(2).press('Enter')
+  const list = page.locator('strong', { hasText: 'On the list' })
+  await expect(list).toBeFocused()
+  await expect(list).toBeInViewport()
+  expect(await allowed()).toBe(3)
+})

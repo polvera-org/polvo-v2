@@ -1,8 +1,10 @@
+import type { Ref } from 'react'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 
 /** The one field for a secret. The browser neither fills a saved password into it nor offers to save it as one. */
 export function SecretField({
+  ref,
   label,
   value,
   onChange,
@@ -11,6 +13,8 @@ export function SecretField({
   placeholder = label,
   readOnly = false,
 }: {
+  /** The input itself, to put the focus there. */
+  ref?: Ref<HTMLInputElement>
   label: string
   value: string
   onChange: (value: string) => void
@@ -22,6 +26,7 @@ export function SecretField({
   return (
     <Field label={label}>
       <Input
+        ref={ref}
         aria-label={label}
         type="password"
         autoComplete="new-password"

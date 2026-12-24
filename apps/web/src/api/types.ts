@@ -626,6 +626,8 @@ export interface ExtensionInfo {
   credentials: (ExtensionFieldInfo & { set: boolean; optional: boolean })[]
   settings: (ExtensionFieldInfo & { value: string })[]
   actions: { name: string; description: string }[]
+  /** What it can receive, which the owner can turn a workflow on for. */
+  events: { name: string; description: string }[]
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
   error?: string
 }
