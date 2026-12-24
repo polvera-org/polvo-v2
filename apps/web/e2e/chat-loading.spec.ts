@@ -1,0 +1,90 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+
+const SHOT_DIR = process.env.POLVO_E2E_SHOTS
+const MESSAGES = /\/api\/v1\/spaces\/[^/]+\/threads\/[^/?]+(\?.*)?$/
+
+test.describe.serial('A chat that is loading', () => {
+  let polvo: Polvo
+  let context: BrowserContext
+  let page: Page
+
+  test.beforeAll(async ({ browser }) => {
+    polvo = await startPolvo(4299, 20)
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    page = await context.newPage()
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    await chatPane.getByRole('textbox', { name: 'Message Polvo' }).fill('Loading turn')
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test.afterAll(async () => {
+    await context?.close()
+    await polvo?.stop()
+  })
+
+  const sizes = [
+    [1280, 800, 'light'],
+    [390, 844, 'dark'],
+  ] as const
+  for (const [width, height, theme] of sizes) {
+    test(`shows that it is loading, never the empty chat (${width}px, ${theme})`, async () => {
+      await page.setViewportSize({ width, height })
+      let arrive = () => {}
+      const held = new Promise<void>((resolve) => (arrive = resolve))
+      await page.route(MESSAGES, async (route) => {
+        if (route.request().method() === 'GET') await held
+        await route.continue()
+      })
+      await page.reload()
+      await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
+      const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+      const loading = chatPane.getByRole('status').filter({ hasText: 'Loading the conversation' })
+      await expect(loading).toBeAttached()
+      await expect(chatPane.locator('.pv-chat-bones')).toBeVisible()
+      await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
+      // The message box is ready meanwhile.
+      await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toBeEditable()
+      const scroller = await chatPane.locator('.pv-content-scroll').evaluate((el) => ({
+        wide: el.scrollWidth - el.clientWidth,
+        high: el.scrollHeight - el.clientHeight,
+      }))
+      expect(scroller).toEqual({ wide: 0, high: 0 })
+      if (SHOT_DIR) {
+        mkdirSync(SHOT_DIR, { recursive: true })
+        await page.waitForTimeout(600)
+        await page.screenshot({ path: join(SHOT_DIR, `chat-loading-${width}-${theme}.png`) })
+      }
+
+      arrive()
+      await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
+      await expect(loading).toHaveCount(0)
+      await page.unroute(MESSAGES)
+    })
+  }
+
+  test('says so when the messages did not come', async () => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.route(MESSAGES, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 500, body: '' }) : route.continue(),
+    )
+    await page.reload()
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
+    if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded.png') })
+
+    // What was typed meanwhile stays: the page is not loaded again, only the chat.
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await composer.fill('Typed while it failed')
+    await page.unroute(MESSAGES)
+    await chatPane.getByRole('button', { name: 'Try again' }).click()
+    await expect(composer).toHaveValue('Typed while it failed')
+    await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
+  })
+})

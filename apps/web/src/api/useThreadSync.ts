@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type Dispatch, type RefObject } from 'react'
 import { getThreadSnapshot } from './client'
 import { mapUnknownError } from './errors'
 import type { ThreadAction, ThreadState } from './reducer'
@@ -7,14 +7,15 @@ import { listenToSpace } from './stream'
 /**
  * Loads the thread each time the stream opens: its last messages, or after a break all from the
  * oldest one on the page, so that none is missing between them. The reducer holds events until the
- * snapshot is there.
+ * snapshot is there. It gives back a function that loads the thread once more, for after a load that failed.
  */
 export function useThreadSync(
   spaceId: string | null,
   threadId: string | null,
   dispatch: Dispatch<ThreadAction>,
   state: RefObject<ThreadState>,
-) {
+): () => void {
+  const again = useRef(() => {})
   useEffect(() => {
     if (!spaceId || !threadId) return
     // Numbers the loads, so that only the answer to the last one counts.
@@ -32,6 +33,7 @@ export function useThreadSync(
       }
     }
 
+    again.current = () => void load(spaceId, threadId)
     dispatch({ type: 'loading' })
     const unlisten = listenToSpace(spaceId, {
       open: () => void load(spaceId, threadId),
@@ -43,7 +45,9 @@ export function useThreadSync(
     })
     return () => {
       run += 1
+      again.current = () => {}
       unlisten()
     }
   }, [spaceId, threadId, dispatch, state])
+  return useCallback(() => again.current(), [])
 }

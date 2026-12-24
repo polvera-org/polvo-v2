@@ -192,7 +192,7 @@
     transform: rotate(360deg);
   }
 }
-.pv-content .pv-content-scroll:has(> .pv-content-empty) {
+.pv-content .pv-content-scroll:has(> :is(.pv-content-empty, .pv-chat-bones)) {
   display: flex;
   flex-direction: column;
 }
@@ -207,6 +207,19 @@
   text-align: center;
   color: var(--muted);
   font-size: 0.8125rem;
+}
+/* Said to a screen reader, which the bones are hidden from. */
+.pv-content .pv-chat-loading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* At the foot, where the newest messages come. */
+.pv-content .pv-chat-bones {
+  margin-top: auto;
 }
 .pv-content .pv-content-empty strong {
   color: var(--text);
