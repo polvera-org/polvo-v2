@@ -39,13 +39,14 @@ export interface ThreadState {
   contextSummary: ThreadSnapshot['context_summary']
   draft: string
   status: ConnectionStatus
+  /** Why something that the owner did failed. A load that fails is the status `error`. */
   error: MappedApiError | null
 }
 
 export type ThreadAction =
   | { type: 'loading' }
   | { type: 'snapshot.loaded'; snapshot: ThreadSnapshot }
-  | { type: 'snapshot.failed'; error: MappedApiError }
+  | { type: 'snapshot.failed' }
   | { type: 'older.loading' }
   /** The messages before the one with the id `before`. */
   | { type: 'older.loaded'; before: string; page: ThreadSnapshot }
@@ -93,9 +94,9 @@ export function threadReducer(
     case 'loading':
       return {
         ...state,
-        status: state.thread ? 'reconnecting' : 'loading',
+        // After a load that failed, the owner asked for this one: the connection is there.
+        status: state.thread && state.status !== 'error' ? 'reconnecting' : 'loading',
         held: [],
-        error: null,
       }
 
     case 'snapshot.loaded': {
@@ -125,7 +126,7 @@ export function threadReducer(
 
     // Events then apply to what the chat shows, as they arrive. One from outside can be among those that were missed.
     case 'snapshot.failed': {
-      const failed: ThreadState = { ...state, held: null, outside: true, status: 'error', error: action.error }
+      const failed: ThreadState = { ...state, held: null, outside: true, status: 'error' }
       return (state.held ?? []).reduce(applyThreadEvent, failed)
     }
 
