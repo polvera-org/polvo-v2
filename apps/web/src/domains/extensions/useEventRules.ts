@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getEventRules, listenToSpace, type EventRules } from '../../api'
 import { alone, changing } from './drafts'
 
-/** They can change whether a workflow that is on can still start. */
-const CHANGES = ['files.changed', 'agents.changed']
+/** The first two can change whether a workflow that is on can still start. The last says that an event came. */
+const CHANGES = ['files.changed', 'agents.changed', 'extensions.changed']
 
 export type Rules = {
   rules: EventRules | undefined
@@ -11,8 +11,11 @@ export type Rules = {
   error: string | undefined
   load: () => Promise<void>
   busy: boolean
-  /** Sends one change and shows its answer. Gives back why it failed, if it did. */
-  change: (request: () => Promise<EventRules>) => Promise<Error | undefined>
+  /**
+   * Sends one change and shows its answer. Gives back why it failed, if it did. `next` finds what gets the
+   * focus when the button that asked is gone; without it that is the heading of its section.
+   */
+  change: (request: () => Promise<EventRules>, next?: () => HTMLElement | null | undefined) => Promise<Error | undefined>
 }
 
 const errorOf = (err: unknown) => (err instanceof Error ? err : new Error('Polvo did not answer.'))
@@ -50,21 +53,27 @@ export function useEventRules(spaceId: string, id: string): Rules {
     })
   }, [spaceId, load])
 
-  // A change can take away the button that asked for it: the focus then goes to the heading of its section.
-  const asked = useRef<{ from: HTMLElement; heading?: HTMLElement | null }>(undefined)
+  // A change can take away the button that asked for it: the focus then goes on from there.
+  const asked = useRef<{ from: HTMLElement; heading?: HTMLElement | null; next?: () => HTMLElement | null | undefined }>(
+    undefined,
+  )
   useEffect(() => {
     if (busy || !asked.current) return
-    const { from, heading } = asked.current
+    const { from, heading, next } = asked.current
     asked.current = undefined
-    if (document.activeElement === document.body) (from.isConnected ? from : heading)?.focus({ preventScroll: true })
+    if (document.activeElement !== document.body) return
+    if (next && !from.isConnected) next()?.focus()
+    else (from.isConnected ? from : heading)?.focus({ preventScroll: true })
   }, [busy])
 
-  async function change(request: () => Promise<EventRules>) {
+  async function change(request: () => Promise<EventRules>, next?: () => HTMLElement | null | undefined) {
     const sent = alone(spaceId, lock, request)
     if (!sent) return new Error('Polvo is still saving the last change. Try again in a moment.')
     last.current++
     const from = document.activeElement
-    if (from instanceof HTMLElement) asked.current = { from, heading: from.closest('section')?.querySelector('h3') }
+    if (from instanceof HTMLElement) {
+      asked.current = { from, heading: from.closest('section')?.querySelector('h3'), next }
+    }
     setBusy(true)
     try {
       setRules(await sent)

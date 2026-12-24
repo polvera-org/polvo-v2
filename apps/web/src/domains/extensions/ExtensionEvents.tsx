@@ -10,7 +10,15 @@ import { EventWorkflows } from './EventWorkflows'
 import { useEventRules } from './useEventRules'
 import './events.css'
 
-type Props = { spaceId: string; extension: ExtensionInfo; extensions: ExtensionInfo[]; agents: Agent[]; files: Doc[] }
+type Props = {
+  spaceId: string
+  extension: ExtensionInfo
+  extensions: ExtensionInfo[]
+  agents: Agent[]
+  files: Doc[]
+  /** Goes to the field of the secret that events need. */
+  addSecret: () => void
+}
 
 /** What an extension can receive, which workflows that starts, and who may start them. */
 export function ExtensionEvents(props: Props) {
@@ -31,11 +39,13 @@ export function ExtensionEvents(props: Props) {
   )
 }
 
-function ConnectedEvents({ spaceId, extension, extensions, agents, files }: Props) {
+function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSecret }: Props) {
   const events = useEventRules(spaceId, extension.id)
   const { rules, error, load } = events
   const [turnOn, setTurnOn] = useState(() => eventDraftOf(spaceId, extension.id).turnOn)
   const workflows = files.flatMap(({ path }) => /^workflows\/([\w-]+)\.yaml$/.exec(path)?.[1] ?? [])
+  // The one secret that a connection can lack is the one that webhooks are signed with.
+  const unsigned = extension.credentials.find((field) => field.optional && !field.set)
   // A newer extension can lack an event that a workflow is still on for: it is listed, to turn that off.
   const names = new Set(extension.events.map((event) => event.name))
   const gone = [...new Set(rules?.subscriptions.map((on) => on.event))].filter((name) => !names.has(name))
@@ -48,6 +58,17 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files }: Prop
       <section className="stack pref-group">
         <h3 tabIndex={-1}>Events</h3>
         <p>What can happen in {extension.title}. An event starts work here only if you turn a workflow on for it.</p>
+        {unsigned && (
+          <div className="extension-error event-changed">
+            <span>
+              <b>No event can arrive yet: “{unsigned.label}” is not saved.</b> Polvo needs it to check that an event
+              really comes from {extension.title}. A workflow that you turn on starts nothing until then.
+            </span>
+            <Button variant="quiet" onClick={addSecret}>
+              Add it under Connection
+            </Button>
+          </div>
+        )}
         {rules && <Status rules={rules} />}
         {!rules && error && (
           <div className="extension-failed" role="alert">

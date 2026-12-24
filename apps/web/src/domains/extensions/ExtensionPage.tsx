@@ -110,6 +110,8 @@ export function ExtensionPage({
     }
   }
 
+  // The one secret that a connection can lack. Events need it, and they lead to its field.
+  const optional = useRef<HTMLInputElement>(null)
   const events = extension.events.length > 0 && (
     <ExtensionEvents
       spaceId={spaceId}
@@ -117,6 +119,7 @@ export function ExtensionPage({
       extensions={extensions}
       agents={agents}
       files={files}
+      addSecret={() => optional.current?.focus()}
     />
   )
   // Under the events the fields are a section of their own.
@@ -133,6 +136,7 @@ export function ExtensionPage({
         {extension.credentials.map((field) => (
           <SecretField
             key={field.key}
+            ref={field.optional ? optional : undefined}
             label={field.label}
             hint={field.help}
             required={false}

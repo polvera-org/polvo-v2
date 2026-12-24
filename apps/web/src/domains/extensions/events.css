@@ -1,5 +1,5 @@
 /* They take the focus when a button is gone, for a screen reader to go on from; they are not controls. */
-.extension-page :is(h2, h3, .event-text):focus {
+.extension-page :is(h2, h3, strong):focus {
   outline: none;
 }
 /* A heading with the text that belongs to it. */

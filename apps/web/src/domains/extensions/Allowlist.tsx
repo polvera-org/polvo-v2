@@ -29,15 +29,20 @@ export function Allowlist({
   const [all, showAll] = useState(false)
   const [asking, ask] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
+  const onList = useRef<HTMLElement>(null)
+  const lately = useRef<HTMLElement>(null)
+  const strangers = useRef<HTMLUListElement>(null)
   const allowed = rules.senders.filter((s) => s.allowed)
   const refused = rules.senders.filter((s) => !s.allowed)
   const open = rules.open_to_everyone
 
-  /** `refused`: for one of the refused senders, so what went wrong shows with them. */
-  async function send(request: () => Promise<EventRules>, refused = false) {
+  /** `row`: of one of the refused senders, so what went wrong shows with them, and the focus stays there. */
+  async function send(request: () => Promise<EventRules>, row?: number) {
     setFailure(undefined)
-    const failed = await change(request)
-    setFailure(failed && { text: failed.message, refused })
+    // The next one has moved up into the row. After the last one, the heading.
+    const next = () => strangers.current?.children[row!]?.querySelector('button') ?? lately.current ?? onList.current
+    const failed = await change(request, row === undefined ? undefined : next)
+    setFailure(failed && { text: failed.message, refused: row !== undefined })
     return !failed
   }
   const type = (text: string) => {
@@ -68,7 +73,9 @@ export function Allowlist({
           ? `Everyone who can send an event through ${title}, on this list or not.`
           : 'Only the people on this list. Polvo ignores the events of everyone else.'}
       </p>
-      <strong>On the list</strong>
+      <strong ref={onList} tabIndex={-1}>
+        On the list
+      </strong>
       {allowed.length ? (
         <ul className="event-senders" aria-label="People who may start work">
           {allowed.map((s) => (
@@ -173,15 +180,17 @@ export function Allowlist({
       </div>
       {refused.length > 0 && (
         <div className="event-note">
-          <strong>Refused lately</strong>
+          <strong ref={lately} tabIndex={-1}>
+            Refused lately
+          </strong>
           <p id="event-refused">
             They were not on the list, so their event started nothing. Allow puts a person on the list: from then on
             they can start every workflow that is on. The refused message stays refused. What it says is no proof of
             who sent it, so check the ID in {title}.
           </p>
           {failure?.refused && <Failure text={failure.text} />}
-          <ul className="event-senders" aria-label="Refused lately">
-            {(all ? refused : refused.slice(0, FEW)).map((s) => (
+          <ul ref={strangers} className="event-senders" aria-label="Refused lately">
+            {(all ? refused : refused.slice(0, FEW)).map((s, row) => (
               <li key={s.id}>
                 <span className="pref-copy">
                   <bdi>{s.id}</bdi>
@@ -199,7 +208,11 @@ export function Allowlist({
                   aria-label={`Allow ${s.id}`}
                   aria-describedby="event-refused"
                   disabled={busy}
-                  onClick={() => void send(() => allowSender(spaceId, id, s.id), true)}
+                  // The focus goes on to the next stranger: a key that is held down allows one, not all.
+                  onKeyDown={(e) => {
+                    if (e.repeat && e.key === 'Enter') e.preventDefault()
+                  }}
+                  onClick={() => void send(() => allowSender(spaceId, id, s.id), row)}
                 >
                   Allow
                 </Button>
