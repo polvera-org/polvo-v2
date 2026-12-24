@@ -11,6 +11,18 @@
   padding: 12px 14px;
   border: 1px dashed var(--line);
   border-radius: 11px;
+  min-width: 0;
+}
+.event-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.event-url code {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .event {
   display: grid;

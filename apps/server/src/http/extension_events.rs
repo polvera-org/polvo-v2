@@ -173,6 +173,10 @@ fn events_of(
     let rules = rules
         .map_err(ApiError::internal)?
         .ok_or_else(not_connected)?;
+    let token = state.storage.webhook_token(&space.id, id);
+    let token = token
+        .map_err(ApiError::internal)?
+        .ok_or_else(not_connected)?;
     let subscriptions = rules.subscriptions.iter().map(|subscription| {
         let approved = approved_workflow(&state.turns, &space.id, &space.root, subscription);
         let (state, error) = match approved {
@@ -191,6 +195,7 @@ fn events_of(
     Ok(Json(ExtensionEventsResponse {
         v: API_VERSION,
         subscriptions: subscriptions.collect(),
+        webhook_url: state.auth.webhook_url(&token),
         rules,
     }))
 }

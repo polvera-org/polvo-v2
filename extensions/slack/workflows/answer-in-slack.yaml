@@ -1,0 +1,21 @@
+# Answers a message in Slack where it came from: in its thread, or in the direct message.
+# Copy this file into the folder workflows/ of a space that connected Slack. Then turn it on for
+# slack.mention, slack.dm or both, in Settings > Extensions > Slack.
+description: An agent answers a message in Slack, in its thread or direct message.
+steps:
+  - id: answer
+    type: agent_turn
+    with:
+      # The chat of the Slack thread, or of the direct message: the agent remembers what was said
+      # there. Its agent is the one you choose when you turn the workflow on.
+      chat: origin
+      task: >-
+        Answer this message from Slack. Your last message is posted there as it is, so write it for
+        the person who asked, with the point first. In a channel, everyone there can read it.
+  - id: reply
+    type: action
+    depends_on: [answer]
+    with:
+      action: slack.post
+      # The text is the answer. It names no channel, so it goes where the message came from.
+      input: { result: answer }

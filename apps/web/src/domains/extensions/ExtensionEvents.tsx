@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { EventRules, ExtensionInfo } from '../../api'
 import type { Agent, Doc } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
+import { CopyButton } from '../../ui/CopyButton'
 import { when } from '../overview/words'
 import { Allowlist } from './Allowlist'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { EventWorkflows } from './EventWorkflows'
 import { useEventRules } from './useEventRules'
 import './events.css'
+
+const SLACK_GUIDE = 'https://github.com/polvera-org/polvo-v2/blob/main/docs/slack.md#receive-messages'
 
 type Props = {
   spaceId: string
@@ -119,16 +122,46 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
               }}
             />
           ))}
-        <div className="event-note event-address">
-          <strong>Webhook address</strong>
-          <p>
-            Polvo receives the events that {extension.title} sends to the webhook address of this space. This page
-            does not show that address yet.
-          </p>
-        </div>
+        {rules && <WebhookAddress extension={extension} url={rules.webhook_url} />}
       </section>
       {rules && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
     </>
+  )
+}
+
+/** The address that the owner gives to the service, or what to set to get one. */
+function WebhookAddress({ extension, url }: { extension: ExtensionInfo; url: string | null }) {
+  const address = useRef<HTMLElement>(null)
+  return (
+    <div className="event-note event-address">
+      <strong>Webhook address</strong>
+      {url ? (
+        <>
+          <div className="event-url">
+            <code ref={address}>{url}</code>
+            <CopyButton label="Copy the webhook address" text={() => url} source={() => address.current!} />
+          </div>
+          <p>
+            Give it to {extension.title}, which sends the events of this space there. Keep it to yourself otherwise:
+            anyone who knows it can send requests to Polvo, which refuses those that {extension.title} did not sign.
+          </p>
+        </>
+      ) : (
+        <p>
+          <b>Polvo has no public address, so {extension.title} cannot reach it.</b> Start Polvo with{' '}
+          <code>--public-url</code> and its HTTPS address, such as <code>https://polvo.example.com</code>, or set{' '}
+          <code>POLVO_PUBLIC_URL</code>. The webhook address then shows here.
+        </p>
+      )}
+      {extension.id === 'slack' && (
+        <p>
+          <a className="link" href={SLACK_GUIDE} target="_blank" rel="noopener noreferrer">
+            How to receive messages from Slack
+          </a>
+          , with a workflow to copy.
+        </p>
+      )}
+    </div>
   )
 }
 

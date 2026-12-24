@@ -55,6 +55,6 @@ A step posts the result of the step before it:
     input: { result: answer }
 ```
 
-Always write `input`, with `result` as the id of the step to post. It takes `channel` and `thread` here too. When the step before it said nothing, the post is skipped.
+Always write `input`, with `result` as the id of the step to post. It takes `channel` and `thread` here too. In a run that a message in Slack started, leave both out: the post then answers where the message came from. When the step before it said nothing, the post is skipped.
 
 If a long text failed in the middle, Retry of the step posts the first parts a second time. Post what is missing with `run_action` instead.
