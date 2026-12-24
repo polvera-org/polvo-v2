@@ -1,6 +1,18 @@
 import { expect, it } from 'vitest'
 import type { Day } from '../../api'
-import { daysText, nextTime, readTime, sameTime, timeHint, timeText, typedTime, zoneChoices, zoneText } from './scheduleWords'
+import {
+  changedIn,
+  daysText,
+  formOf,
+  nextTime,
+  readTime,
+  sameTime,
+  timeHint,
+  timeText,
+  typedTime,
+  zoneChoices,
+  zoneText,
+} from './scheduleWords'
 
 const days = (text: string) => text.split(' ') as Day[]
 
@@ -48,6 +60,9 @@ it.each([
   ['noon', '12:00'],
   ['Midnight', '00:00'],
   ['８：１５', '08:15'],
+  // Marks that nobody sees, from a copied text.
+  ['8pm\u200e', '20:00'],
+  ['\ufeff8:\u200b15', '08:15'],
 ])('reads the time %s as %s', (text, time) => expect(readTime(text)).toBe(time))
 
 it.each(['', ' ', '24', '24:00', '8:60', '13 pm', '0 am', '8:1', '-8', '8:', '8:155', '12345', 'morning', 'am', 'constructor'])(
@@ -62,10 +77,23 @@ it('reads back every minute that it puts in the field', () => {
   }
 })
 
+it('keeps what was changed in a form, and takes the rest from what is saved', () => {
+  const before = { days: days('mon'), at: '09:00', zone: 'Asia/Calcutta' }
+  const after = { days: days('sat sun'), at: '17:00', zone: 'Europe/Lisbon' }
+  expect(changedIn(formOf(before, {}), before)).toEqual({})
+  expect(changedIn({ ...formOf(before, {}), zone: 'Asia/Kolkata' }, before)).toEqual({})
+  expect(formOf(after, {})).toEqual({ ...after, at: typedTime('17:00') })
+  const changed = changedIn({ ...formOf(before, {}), at: '8p' }, before)
+  expect(changed).toEqual({ at: '8p' })
+  expect(formOf(after, changed)).toEqual({ ...after, at: '8p' })
+})
+
 it('says how it reads what was typed', () => {
   expect(timeHint('12')).toBe(`Read as ${timeText('12:00')}, noon.`)
   expect(timeHint('12am')).toBe(`Read as ${timeText('00:00')}, midnight.`)
   expect(timeHint('8pm')).toBe(`Read as ${timeText('20:00')}.`)
+  expect(timeHint('\u200e')).toMatch(/^Type a time/)
+  expect(timeHint('8:6x\u200e')).toContain('“8:6x” is not a time.')
   expect(timeHint('8:6x')).toContain('“8:6x” is not a time.')
   expect(timeHint(typedTime('08:00'))).toMatch(/^Any time/)
 })

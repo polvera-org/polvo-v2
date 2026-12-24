@@ -23,6 +23,9 @@ export const timeText = (at: string) =>
 
 export const timeOfSchedule = ({ days, at }: ScheduleTime) => `${daysText(days)} at ${timeText(at)}`
 
+/** What was typed, without the marks that nobody sees and that a copied text can hold. */
+const visible = (text: string) => text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim()
+
 const WORDS: Record<string, string> = { noon: '12:00', midnight: '00:00' }
 
 /**
@@ -31,7 +34,7 @@ const WORDS: Record<string, string> = { noon: '12:00', midnight: '00:00' }
  */
 export function readTime(text: string): string | undefined {
   // A Japanese keyboard types wide digits.
-  const plain = text.normalize('NFKC').trim().toLowerCase()
+  const plain = visible(text.normalize('NFKC')).toLowerCase()
   if (Object.hasOwn(WORDS, plain)) return WORDS[plain]
   const typed = /^(\d{1,2})(?:\s*[:.h]?\s*(\d{2}))?\s*(?:h|([ap])\.?\s?(?:m\.?)?)?$/.exec(plain)
   if (!typed) return undefined
@@ -55,8 +58,8 @@ export function typedTime(at: string) {
 /** What the field says under what was typed: how Polvo reads it, before anything is saved. */
 export function timeHint(text: string) {
   const at = readTime(text)
-  if (!text.trim()) return 'Type a time, such as 8:15 or 8\u00a0pm.'
-  if (!at) return `“${text.trim()}” is not a time. Type one such as 8:15 or 8\u00a0pm.`
+  if (!visible(text)) return 'Type a time, such as 8:15 or 8\u00a0pm.'
+  if (!at) return `“${visible(text)}” is not a time. Type one such as 8:15 or 8\u00a0pm.`
   if (text === typedTime(at)) return 'Any time, such as 8:15 or 8\u00a0pm.'
   const word = Object.keys(WORDS).find((name) => WORDS[name] === at)
   return `Read as ${timeText(at)}${word ? `, ${word}` : ''}.`
@@ -83,6 +86,23 @@ export const currentZone = (zone: string) => RENAMED[zone] ?? zone
 
 export const sameTime = (a: ScheduleTime, b: ScheduleTime) =>
   a.at === b.at && currentZone(a.zone) === currentZone(b.zone) && a.days.join() === b.days.join()
+
+/** The form of a schedule: what is saved, with what the owner changed. `at` is text, as it stands in the field. */
+export const formOf = (saved: ScheduleTime, changed: Partial<ScheduleTime>): ScheduleTime => ({
+  days: saved.days,
+  at: typedTime(saved.at),
+  zone: saved.zone,
+  ...changed,
+})
+
+/** What differs in the form from what is saved. The rest of the form follows what other windows save. */
+export function changedIn(form: ScheduleTime, saved: ScheduleTime): Partial<ScheduleTime> {
+  return {
+    ...(form.days.join() !== saved.days.join() && { days: form.days }),
+    ...(form.at !== typedTime(saved.at) && { at: form.at }),
+    ...(currentZone(form.zone) !== currentZone(saved.zone) && { zone: form.zone }),
+  }
+}
 
 export const browserZone = () => currentZone(Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC')
 

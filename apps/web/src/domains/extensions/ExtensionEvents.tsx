@@ -47,7 +47,7 @@ export function ExtensionEvents(props: Props) {
 function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSecret }: Props) {
   const events = useEventRules(spaceId, extension.id)
   const { rules, error, load } = events
-  const schedules = useSchedules(spaceId, extension.has_schedules)
+  const schedules = useSchedules(spaceId, extension.has_schedules, events)
   const [turnOn, setTurnOn] = useState(() => eventDraftOf(spaceId, extension.id).turnOn)
   const workflows = files.flatMap(({ path }) => /^workflows\/([\w-]+)\.yaml$/.exec(path)?.[1] ?? [])
   // The one secret that a connection can lack is the one that webhooks are signed with.

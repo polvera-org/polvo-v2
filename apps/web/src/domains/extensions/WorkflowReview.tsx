@@ -37,7 +37,7 @@ export function WorkflowReview({
   agentId: string
   agents: Agent[]
   events: Rules
-  /** What the button that approves does, before the name of the event. */
+  /** What the button that approves does. What it is for stands in words above it, where a long text wraps. */
   approve: string
   done: () => void
   cancel: () => void
@@ -167,7 +167,7 @@ export function WorkflowReview({
           </Button>
         ) : (
           <Button variant="primary" disabled={!review || events.busy} onClick={() => review && void send(review.sha256)}>
-            {approve} for {schedule?.replace(/^Every/, 'every') ?? event}
+            {approve} for this {schedule ? 'schedule' : 'event'}
           </Button>
         )}
         <Button variant="quiet" onClick={cancel}>

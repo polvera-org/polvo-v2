@@ -28,8 +28,11 @@ export function keepDraft(spaceId: string, extension: ExtensionInfo, draft: Draf
 export type EventDraft = {
   sender?: string
   turnOn?: { event: string; workflow: string; agent: string }
-  /** The new times by the id of the schedule, and that of one to add under `new`. `at` is as the owner typed it. */
-  schedules?: Record<string, ScheduleTime>
+  /**
+   * The open forms by the id of the schedule, and that of one to add under `new`: only what the owner changed.
+   * `at` is as they typed it.
+   */
+  schedules?: Record<string, Partial<ScheduleTime>>
 }
 
 const eventDrafts = new Map<string, EventDraft>()

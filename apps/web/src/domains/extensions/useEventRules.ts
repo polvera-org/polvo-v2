@@ -29,8 +29,14 @@ export function useEventRules(spaceId: string, id: string): Rules {
 }
 
 /** The schedules of the space, or none for an extension that has no schedules. */
-export function useSchedules(spaceId: string, has: boolean): Followed<Schedule[]> {
-  const get = useCallback(async () => (has ? listSchedules(spaceId) : []), [spaceId, has])
+export function useSchedules(spaceId: string, has: boolean, { load }: Rules): Followed<Schedule[]> {
+  const get = useCallback(async () => {
+    if (!has) return []
+    const schedules = await listSchedules(spaceId)
+    // A schedule goes together with its rules. Without this the page could show the rules of one that is gone.
+    await load()
+    return schedules
+  }, [spaceId, has, load])
   return useFollowed(spaceId, 'schedules', get)
 }
 

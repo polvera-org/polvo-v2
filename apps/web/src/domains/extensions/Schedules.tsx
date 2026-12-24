@@ -17,7 +17,16 @@ import { ConfirmRemoval } from './ConfirmRemoval'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { NotYet } from './notYet'
 import { ScheduleForm } from './ScheduleForm'
-import { browserZone, daysText, nextTime, sameTime, timeOfSchedule, typedTime, zoneText } from './scheduleWords'
+import {
+  browserZone,
+  changedIn,
+  daysText,
+  formOf,
+  nextTime,
+  sameTime,
+  timeOfSchedule,
+  zoneText,
+} from './scheduleWords'
 import type { Followed, Rules } from './useEventRules'
 import './schedules.css'
 
@@ -26,6 +35,7 @@ export type ScheduleParts = { schedule: string; details: ReactNode; menu: ReactN
 
 /** The draft of a schedule to add; the others have the id of theirs. */
 const NEW = 'new'
+const newTime = (): ScheduleTime => ({ days: [...DAYS], at: '08:00', zone: browserZone() })
 
 /** The schedules of the space. Each is an event, so `card` shows it with the workflows that are on for it. */
 export function Schedules({
@@ -54,16 +64,16 @@ export function Schedules({
   // The form that the owner just opened takes the focus. One that was open when the page came does not.
   const opened = useRef<string>(undefined)
 
-  const setDraft = (key: string, draft: ScheduleTime | undefined) => {
+  const setDraft = (key: string, draft: Partial<ScheduleTime> | undefined) => {
     // What is kept, not `drafts`: a save can end long after this was drawn.
     const { [key]: _, ...others } = eventDraftOf(spaceId, extensionId).schedules ?? {}
     const next = draft ? { ...others, [key]: draft } : others
     setDrafts(next)
     keepEventDraft(spaceId, extensionId, { schedules: next })
   }
-  const begin = (key: string, time: ScheduleTime) => {
+  const begin = (key: string) => {
     opened.current = key
-    setDraft(key, time)
+    setDraft(key, drafts[key] ?? {})
   }
   const menuOf = (id: number) => cards.current?.querySelector<HTMLElement>(`[data-schedule="${id}"]`)
 
@@ -174,7 +184,7 @@ export function Schedules({
                       {
                         name: 'Change',
                         icon: <PencilSimpleIcon />,
-                        run: () => begin(key, drafts[key] ?? { ...schedule, at: typedTime(schedule.at) }),
+                        run: () => begin(key),
                       },
                       { name: 'Remove', icon: <TrashIcon />, run: () => setRemoving(schedule) },
                     ]}
@@ -192,8 +202,8 @@ export function Schedules({
                     {drafts[key] && (
                       <div className="event-panel">
                         <ScheduleForm
-                          time={drafts[key]}
-                          type={(time) => setDraft(key, time)}
+                          time={formOf(schedule, drafts[key])}
+                          type={(time) => setDraft(key, changedIn(time, schedule))}
                           action="Save"
                           busy={busy}
                           focus={opened.current === key}
@@ -212,8 +222,8 @@ export function Schedules({
       {saved && drafts[NEW] && (
         <div className="event" role="group" aria-label="New schedule">
           <ScheduleForm
-            time={drafts[NEW]}
-            type={(time) => setDraft(NEW, time)}
+            time={formOf(newTime(), drafts[NEW])}
+            type={(time) => setDraft(NEW, changedIn(time, newTime()))}
             action="Add schedule"
             busy={busy}
             focus={opened.current === NEW}
@@ -231,7 +241,7 @@ export function Schedules({
           <Button
             ref={adder}
             variant={saved.length ? 'quiet' : 'primary'}
-            onClick={() => begin(NEW, { days: [...DAYS], at: typedTime('08:00'), zone: browserZone() })}
+            onClick={() => begin(NEW)}
           >
             <PlusIcon />
             Add a schedule
@@ -253,19 +263,21 @@ export function Schedules({
 }
 
 /** In place of the card of a schedule that is gone: what was chosen for it is not lost without a word. */
-function Gone({ draft: { days, at, zone }, dismiss }: { draft: ScheduleTime; dismiss: () => void }) {
+function Gone({ draft: { days, at, zone }, dismiss }: { draft: Partial<ScheduleTime>; dismiss: () => void }) {
   const button = useRef<HTMLButtonElement>(null)
   // The card took the focus with it when the owner was in it.
   useEffect(() => {
     if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
   }, [])
-  const chosen = [days.length > 0 && daysText(days), at, zoneText(zone)].filter(Boolean).join(', ')
+  const chosen = [days?.length && daysText(days), at, zone && zoneText(zone)].filter(Boolean).join(', ')
   return (
     <div className="event">
       <div className="event-head">
         <span className="pref-copy" role="alert">
           <strong>This schedule was removed</strong>
-          <small>Someone removed it in another window, so what you chose here was not saved: {chosen}.</small>
+          <small>
+            Someone removed it in another window{chosen && `, so what you changed here was not saved: ${chosen}`}.
+          </small>
         </span>
         <Button ref={button} variant="quiet" onClick={dismiss}>
           Dismiss
