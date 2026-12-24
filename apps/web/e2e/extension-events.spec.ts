@@ -174,7 +174,20 @@ test('with a public address, the owner copies the webhook address', async ({ pag
   await page.getByRole('button', { name: 'Copy the webhook address' }).click()
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address)
+  await expect(page.getByText('This address is not HTTPS.')).toHaveCount(0)
   await look(page, 'events-address', 'Webhook address')
+})
+
+test('an address without HTTPS is shown with a warning', async ({ page }) => {
+  const address = `http://10.0.0.2:8080/webhooks/${'0123456789abcdef'.repeat(4)}`
+  await page.route('**/extensions/demo/events', async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), webhook_url: address } })
+  })
+  await openDemo(page)
+  await expect(page.getByText(address, { exact: true })).toBeVisible()
+  await expect(page.getByText('This address is not HTTPS.')).toBeVisible()
+  await look(page, 'events-address-http', 'Webhook address')
 })
 
 test('an extension that lacks the secret for events says so before a workflow is turned on', async ({ page }) => {

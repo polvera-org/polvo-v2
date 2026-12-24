@@ -6,11 +6,12 @@ What it reads of the call (docs/slack.md has the same list):
   input.result   Without `text`: the id of the step whose result is posted. Without both, the
                  result of the one step that this step depends on.
   input.channel  Where: a channel id such as C0123ABCD. Without it, the channel of the message
-                 that started the run, and without such a message, the setting `channel`.
+                 in Slack that started the run, and without such a message, the setting `channel`.
   input.thread   The `ts` of the message to answer, as text. Without it, and without
                  `channel`, the thread of the message that started the run, if it has one.
                  Else a new message.
-  event.data     `channel` and `thread` of that message, as receive.py wrote them.
+  event.data     `channel` and `thread` of that message, as receive.py wrote them. Read only
+                 when `event.event` starts with `slack.`: elsewhere these words mean other things.
 
 It answers {"ok": true, "channel": <id>, "ts": <of the first message>, "parts": <how many>},
 or {"skip": <why>} when there is no text.
@@ -137,9 +138,9 @@ def main():
         return
     channel, thread = stripped(given.get("channel")), given.get("thread")
     if not channel:
-        origin = (call.get("event") or {}).get("data")
-        # An event of another extension can have any data.
-        origin = origin if isinstance(origin, dict) else {}
+        event = call.get("event") or {}
+        ours = event.get("event", "").startswith("slack.")
+        origin = (event.get("data") if ours else None) or {}
         channel = origin.get("channel") or stripped(settings.get("channel"))
         # A thread is one of its channel: it never goes with a channel that the input names.
         if thread is None:

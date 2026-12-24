@@ -19,9 +19,19 @@ async fn post(
     post_as(TOKEN, input, results, settings, Value::Null).await
 }
 
-/// In a run that an event with this `data` started.
+/// In a run that a mention with this `data` started.
 async fn post_for(data: Value, input: Value, settings: Value) -> Result<ActionOutcome, String> {
-    let event = json!({ "event": "slack.mention", "data": data });
+    post_after("slack.mention", data, input, settings).await
+}
+
+/// In a run that this event started.
+async fn post_after(
+    event: &str,
+    data: Value,
+    input: Value,
+    settings: Value,
+) -> Result<ActionOutcome, String> {
+    let event = json!({ "event": event, "data": data });
     post_as(TOKEN, input, &[("answer", "Done.")], settings, event).await
 }
 
@@ -173,12 +183,32 @@ async fn in_a_run_of_an_event_it_answers_where_the_message_came_from() {
         .unwrap();
     assert_eq!(threads("C-EV-OTHER"), [Value::Null]);
     assert!(sent_to("C-EV-LEFT").is_empty());
+}
 
-    // An event of another extension that names no channel leaves the one of the settings.
-    for data in [Value::Null, json!(["C-EV-LEFT"]), json!({ "issue": 7 })] {
-        post_for(data, Value::Null, settings.clone()).await.unwrap();
+#[tokio::test]
+async fn an_event_of_another_extension_does_not_say_where_to_post() {
+    let settings = json!({ "channel": "C-FOREIGN-DEFAULT" });
+    for (event, data) in [
+        (
+            "mail.received",
+            json!({ "channel": "C-FOREIGN", "thread": "5.5" }),
+        ),
+        (
+            "slackbot.mention",
+            json!({ "channel": "C-FOREIGN", "thread": "5.5" }),
+        ),
+        ("mail.received", json!({ "channel": 7, "thread": 5.5 })),
+        ("mail.received", json!(["C-FOREIGN"])),
+        ("mail.received", Value::Null),
+    ] {
+        post_after(event, data, Value::Null, settings.clone())
+            .await
+            .unwrap();
     }
-    assert_eq!(threads("C-EV-DEFAULT"), vec![Value::Null; 3]);
+    assert!(sent_to("C-FOREIGN").is_empty());
+    let sent = sent_to("C-FOREIGN-DEFAULT");
+    assert_eq!(sent.len(), 5);
+    assert!(sent.iter().all(|message| message["thread_ts"].is_null()));
 }
 
 #[tokio::test]

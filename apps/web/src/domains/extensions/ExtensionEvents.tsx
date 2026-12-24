@@ -141,6 +141,12 @@ function WebhookAddress({ extension, url }: { extension: ExtensionInfo; url: str
             <code ref={address}>{url}</code>
             <CopyButton label="Copy the webhook address" text={() => url} source={() => address.current!} />
           </div>
+          {!url.startsWith('https:') && (
+            <p>
+              <b>This address is not HTTPS. Slack, like most services, takes only HTTPS.</b> Start Polvo with an{' '}
+              <code>https://</code> address as <code>--public-url</code> or <code>POLVO_PUBLIC_URL</code>.
+            </p>
+          )}
           <p>
             Give it to {extension.title}, which sends the events of this space there. Keep it to yourself otherwise:
             anyone who knows it can send requests to Polvo, which refuses those that {extension.title} did not sign.
