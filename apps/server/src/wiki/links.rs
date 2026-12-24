@@ -153,7 +153,7 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
                 } else {
                     alias.to_string()
                 };
-                if !raw_target.is_empty() {
+                if !raw_target.is_empty() && !is_address(&raw_target) {
                     out.push(ParsedLink {
                         raw_target,
                         display_text: display,
@@ -170,22 +170,26 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
 }
 
 fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
+    let line = &pictures_as_words(line);
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'['
-            && (i == 0 || bytes[i - 1] != b'!' && bytes[i - 1] != b'[')
+            && (i == 0 || bytes[i - 1] != b'[')
             && let Some(close_bracket) = line[i + 1..].find("](")
         {
             let label = &line[i + 1..i + 1 + close_bracket];
             let after = i + 1 + close_bracket + 2;
-            if let Some(close_paren) = line[after..].find(')') {
+            if let Some(close_paren) = closing_paren(&line[after..]) {
                 let dest = link_destination(&line[after..after + close_paren]);
-                if !dest.is_empty()
-                    && !dest.starts_with('#')
-                    && !dest.ends_with('/')
-                    && !has_scheme(dest)
-                {
+                let is_address = is_address(dest);
+                // Another link stands where the address should, as in `[S]([name](url))`.
+                // That inner link is the real one, so read on from here.
+                if !is_address && dest.contains("](") {
+                    i = after;
+                    continue;
+                }
+                if !is_address && !dest.starts_with('#') && !dest.ends_with('/') {
                     let (raw_target, heading) = match dest.split_once('#') {
                         Some((t, h)) => (decode(t.trim()), Some(decode(h.trim()))),
                         None => (decode(dest), None),
@@ -207,6 +211,60 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
     }
 }
 
+/// Puts the words of each picture in its place: it is no link, but it can stand in the words of one.
+fn pictures_as_words(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(start) = rest.find("![") {
+        out.push_str(&rest[..start]);
+        let inside = &rest[start + 2..];
+        let picture = inside.split_once("](").and_then(|(words, address)| {
+            let end = closing_paren(address)?;
+            (!words.contains('[')).then(|| (words, &address[end + 1..]))
+        });
+        match picture {
+            Some((words, after)) => {
+                out.push_str(words);
+                rest = after;
+            }
+            None => {
+                out.push_str("![");
+                rest = inside;
+            }
+        }
+    }
+    out + rest
+}
+
+/// Where the round brackets of a link end, from the text after the `(`. Brackets in `<…>`, in a
+/// quoted title or in pairs are part of the link. When they do not add up, it ends at the first `)`.
+fn closing_paren(text: &str) -> Option<usize> {
+    let address = text.trim_start();
+    let start = match address.strip_prefix('<').and_then(|rest| rest.find('>')) {
+        Some(end) => text.len() - address.len() + 1 + end,
+        None => 0,
+    };
+    let mut depth = 0;
+    let mut quote = None;
+    let mut before = ' ';
+    for (i, c) in text[start..].char_indices() {
+        match c {
+            _ if quote.is_some() => {
+                if quote == Some(c) && before != '\\' {
+                    quote = None;
+                }
+            }
+            '"' | '\'' if before == ' ' => quote = Some(c),
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(start + i),
+            ')' => depth -= 1,
+            _ => {}
+        }
+        before = c;
+    }
+    text[start..].find(')').map(|i| start + i)
+}
+
 /// The address in the round brackets of a Markdown link, without `<…>` or a title.
 fn link_destination(inner: &str) -> &str {
     let inner = inner.trim();
@@ -216,21 +274,25 @@ fn link_destination(inner: &str) -> &str {
     {
         return dest.trim();
     }
-    let end = [" \"", " '"]
-        .iter()
-        .filter_map(|quote| inner.find(quote))
-        .min();
-    inner[..end.unwrap_or(inner.len())].trim()
+    // Quotes with more text after them are no title.
+    let title = ['"', '\'']
+        .into_iter()
+        .filter(|&quote| inner.ends_with(quote))
+        .find_map(|quote| inner.find(&format!(" {quote}")));
+    inner[..title.unwrap_or(inner.len())].trim()
 }
 
-/// `https:`, `mailto:`, `tel:` and the like: an address, not a file.
-fn has_scheme(dest: &str) -> bool {
-    dest.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.len() > 1
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    })
+/// `https:`, `mailto:`, `//host` and the like: an address, not a note. A name can have a colon with
+/// a space after it, as in `Decision: use SQLite`.
+fn is_address(target: &str) -> bool {
+    target.starts_with("//")
+        || target.split_once(':').is_some_and(|(scheme, rest)| {
+            scheme.len() > 1
+                && !rest.starts_with(' ')
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        })
 }
 
 fn decode(text: &str) -> String {

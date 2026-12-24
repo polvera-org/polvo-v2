@@ -400,7 +400,7 @@ it('loads no image in a chat with text from outside, and shows its address as a 
   expect(html).toContain(`${words('x')} ${image} ${image}`)
   expect(html).toContain(`${shownAddress('//evil.example/q')}</a>`)
   // An address that would run something is no link.
-  expect(htmlOf([reply('![z](javascript:alert(1))')], true)).toContain('<a href="" ')
+  expect(htmlOf([reply('![z](javascript:alert(1))')], true)).not.toContain('<a ')
 
   expect(htmlOf([message('r', 'u', 'user'), reply(`![Chart](${address})`)], false)).toContain(`<img src="${address}" alt="Chart"/>`)
 })

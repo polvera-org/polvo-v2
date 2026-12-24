@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import { Code } from '../../shared/Code'
+import { WebLink } from '../../shared/markdown/WebLink'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { readFlow, type Flow } from './flow'
 import { flowPercent } from './planProgress'
@@ -90,7 +91,7 @@ function PlanPre({
 
 function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
   const { links, docs, open } = useContext(PlanViewContext)
-  if (!links) return <a href={href}>{children}</a>
+  if (!links) return <WebLink href={href}>{children}</WebLink>
   return (
     <NoteLink href={href} links={links} docs={docs} open={open}>
       {children}
