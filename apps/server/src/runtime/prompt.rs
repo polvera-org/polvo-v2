@@ -166,21 +166,25 @@ fn skills(self_dir: &Path) -> String {
     let Ok(folders) = std::fs::read_dir(self_dir.join("skills")) else {
         return String::new();
     };
-    let mut skills: Vec<String> = folders
+    let mut skills: Vec<(String, Option<String>)> = folders
         .flatten()
         .filter_map(|folder| {
-            let text = std::fs::read_to_string(folder.path().join("SKILL.md")).ok()?;
+            let text = std::fs::read(folder.path().join("SKILL.md")).ok()?;
             let name = folder.file_name().to_string_lossy().into_owned();
-            Some(match skill_description(&text) {
-                Some(description) => format!("- {name}: {description}"),
-                None => format!("- {name}"),
-            })
+            Some((name, skill_description(&String::from_utf8_lossy(&text))))
         })
         .collect();
     if skills.is_empty() {
         return String::new();
     }
     skills.sort();
+    let skills: Vec<String> = skills
+        .into_iter()
+        .map(|(name, description)| match description {
+            Some(description) => format!("- {name}: {description}"),
+            None => format!("- {name}"),
+        })
+        .collect();
     format!(
         "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n{}",
         skills.join("\n")
@@ -297,7 +301,12 @@ mod tests {
             "slack",
             "---\nname: Slack\ndescription: >-\n  Post to Slack,\n  and read a thread.\n---\n# Slack\n",
         );
-        skill("notes", "# Notes\nNo description.\n");
+        std::fs::create_dir_all(dir.path().join("skills/notes")).unwrap();
+        std::fs::write(
+            dir.path().join("skills/notes/SKILL.md"),
+            b"# Notes\nNot UTF-8: \xe9.\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.path().join("skills/empty")).unwrap();
         let mut prompt = String::new();
         append_own_files(&mut prompt, dir.path(), Some("Unsaved."));
