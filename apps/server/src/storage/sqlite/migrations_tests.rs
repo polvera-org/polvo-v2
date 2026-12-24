@@ -181,6 +181,36 @@ fn a_git_account_keeps_only_its_host() {
 }
 
 #[test]
+fn a_connection_from_before_webhooks_gets_its_own_token() {
+    let conn = connect();
+    let before = MIGRATIONS
+        .iter()
+        .position(|m| m.name == "202612240642_webhook_tokens_and_received_events")
+        .unwrap();
+    apply_missing(&conn, &MIGRATIONS[..before]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO spaces (id, name, project_dir, readonly_dir, created_at)
+         VALUES ('s', 'Space', '', '', 'now');
+         INSERT INTO extension_connections VALUES ('s', 'slack', '{}', 'x', 'now', 'now');
+         INSERT INTO extension_connections VALUES ('s', 'linear', '{}', 'x', 'now', 'now');",
+    )
+    .unwrap();
+
+    apply_missing(&conn, MIGRATIONS).unwrap();
+
+    let tokens: Vec<String> = conn
+        .prepare("SELECT webhook_token FROM extension_connections")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(tokens.len(), 2);
+    assert!(tokens.iter().all(|token| token.len() == 64), "{tokens:?}");
+    assert_ne!(tokens[0], tokens[1]);
+}
+
+#[test]
 fn every_numbered_version_upgrades_to_the_fresh_schema() {
     let expected = schema(&fresh());
     for version in 0..=NUMBERED_MIGRATIONS.len() {
