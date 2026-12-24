@@ -214,6 +214,8 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     }
     // A workflow run that ended unheard is told; one that was going is taken up again.
     polvo::workflows::resume(&state.turns).await?;
+    // After it: a run that goes on keeps its conversation busy.
+    tokio::spawn(polvo::workflows::dispatch_events(state.turns.clone()));
 
     std::thread::spawn({
         let (data_dir, storage) = (data_dir.clone(), storage.clone());

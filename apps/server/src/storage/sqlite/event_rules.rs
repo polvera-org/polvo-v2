@@ -11,13 +11,14 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    AgentId, EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent, SenderId,
-    SenderInfo, SpaceId, WorkflowName, one_line,
+    AgentId, EventEnvelope, EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent,
+    SenderId, SenderInfo, SpaceId, WorkflowName, one_line,
 };
 
 /// How many refused senders a connection keeps, the last ones. Strangers write these rows.
 const MAX_REFUSED_SENDERS: usize = 50;
 const MAX_PREVIEW_CHARS: usize = 200;
+const MAX_ERROR_CHARS: usize = 400;
 
 impl Storage {
     /// Everything that is saved about the events of an extension. None when the space has not
@@ -264,24 +265,47 @@ impl Storage {
             params![space_id, extension_id, MAX_REFUSED_SENDERS],
         )?;
         tx.commit()?;
+        self.announce_events(space_id);
         Ok(())
     }
 
-    /// Notes that an event came now, and why it failed if it did. An event that did not fail
-    /// clears the error of the one before.
-    pub fn note_event(
+    /// Notes that an event came now. The error of the one before is cleared.
+    pub fn note_event(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE extension_connections SET last_event_at = ?3, last_error = NULL
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), now_rfc3339()],
+        )?;
+        self.announce_events(space_id);
+        Ok(())
+    }
+
+    /// Notes why the last event failed: `receive`, or a run that it started. A step's error can
+    /// hold a stranger's text, so it is kept as one line of bounded length.
+    pub fn note_event_error(
         &self,
         space_id: &SpaceId,
         extension_id: &ExtensionId,
-        error: Option<&str>,
+        error: &str,
     ) -> Result<()> {
+        let error: String = one_line(error).chars().take(MAX_ERROR_CHARS).collect();
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        conn.execute(
-            "UPDATE extension_connections SET last_event_at = ?3, last_error = ?4
-             WHERE space_id = ?1 AND extension_id = ?2",
-            params![space_id, extension_id.as_str(), now_rfc3339(), error],
+        let changed = conn.execute(
+            "UPDATE extension_connections SET last_error = ?3
+             WHERE space_id = ?1 AND extension_id = ?2 AND last_error IS NOT ?3",
+            params![space_id, extension_id.as_str(), error],
         )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
         Ok(())
+    }
+
+    /// Tells the open pages that the status or the refused senders of an extension changed.
+    fn announce_events(&self, space_id: &SpaceId) {
+        let event = EventEnvelope::change(space_id, "extensions.changed");
+        self.hub.publish(event);
     }
 
     /// Notes that the events of an extension are paused until then.
@@ -299,6 +323,7 @@ impl Storage {
              WHERE space_id = ?1 AND extension_id = ?2",
             params![space_id, extension_id.as_str(), until],
         )?;
+        self.announce_events(space_id);
         Ok(())
     }
 }

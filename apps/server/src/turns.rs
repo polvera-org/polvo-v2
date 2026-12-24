@@ -8,7 +8,7 @@ use anyhow::Result;
 use futures_util::future::BoxFuture;
 use sandcrab_workflow::Engine;
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{error, warn};
@@ -40,6 +40,9 @@ pub struct Turns {
     /// The chats whose queued messages the owner asked to send now: the end of the turn that was
     /// stopped for it sends them, though it did not succeed. See `message_queue`.
     pub(crate) send_now: Arc<Mutex<HashSet<ThreadId>>>,
+    /// Woken when there may be work for the events of extensions: a webhook saved one, the run of
+    /// one ended, or the owner changed what they start. See `workflows::dispatch_events`.
+    pub events_due: Arc<Notify>,
 }
 
 /// What `workflows` and `delegation` do around a turn. `http` passes it in, because they sit
@@ -72,6 +75,7 @@ impl Turns {
             data_dir,
             workflows: Arc::default(),
             send_now: Arc::default(),
+            events_due: Arc::default(),
         }
     }
 

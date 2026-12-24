@@ -24,7 +24,7 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 
 ## A run that an event starts
 
-An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). Nothing in Polvo calls this yet. Such a run belongs to the chat that the agent has for the conversation: the first message starts it, and the next ones go on in it. Its input is the event. Only a workflow that the owner approved for that event starts.
+An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). The owner turns a workflow on for an event. Such a run belongs to the chat that the agent has for the conversation: the first message starts it, and the next ones go on in it. Its input is the event. Only a workflow that the owner approved for that event starts.
 
 ```yaml
 - id: answer
@@ -37,7 +37,9 @@ An event of an extension, such as a mention in Slack, can start a workflow ([the
 - With `chat: origin` the step's turn runs in the chat that the event started, so a second message of the conversation goes on in it. The chat shows the message as it came, from before the run starts. The agent reads the `task`, if there is one, then the message and the results of the steps in `depends_on`, marked as from outside. `agent` and `artifact` are refused, and so is `chat: origin` in a workflow that `run_workflow` starts.
 - The step takes one of the five places, and waits while the chat is busy.
 - Any other `agent_turn` step works as before, in a new chat. It gets the event under its task, marked as from outside, and its agent cannot delegate, start a workflow, run an action or create an agent there either.
-- The end of the run is silent: no message and no turn. The next event starts its own run.
+- The end of the run is silent: no message and no turn. When it failed, the settings of the extension say why, until the next event comes.
+- One run at a time in a conversation: every workflow that is on for the first message, in the order of their names, then those for the next message. A failed run holds nothing. A workflow that is not what the owner approved does: its event and the later ones of that conversation wait until it is approved again or turned off.
+- The events of an extension start at most 60 runs an hour in a space. An event over that is dropped, and the settings say until when.
 - The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the message.
 - Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again. So does the step of a second workflow for the same event with the same agent.
 

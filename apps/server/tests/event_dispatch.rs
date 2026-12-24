@@ -1,0 +1,480 @@
+//! From a signed webhook request to a workflow run: who may start one, in which order the runs
+//! of a conversation go, and what a restart and the limit per hour do.
+
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use chrono::{TimeDelta, Utc};
+use http::StatusCode;
+use polvo::delegation::MAX_ACTIVE_TEAMMATE_TURNS;
+use polvo::extensions::ReceivedEvent;
+use polvo::runtime::ScriptedRuntime;
+use polvo::storage::Storage;
+use polvo::turns::Turns;
+use polvo::types::ThreadId;
+use polvo::workflows::{
+    self, MAX_EVENT_RUNS_PER_HOUR, TURN_HOOKS, approved_workflow, dispatch_events,
+};
+use rusqlite::Connection;
+use sandcrab_workflow::{Engine, RunFilter, RunRecord, RunState};
+use serde_json::{Value, json};
+use support::{Fixture, connect_echo, install_echo, signature, signed_request, wait_until};
+use tokio::task::JoinHandle;
+use tower::ServiceExt;
+
+const SOON: Duration = Duration::from_secs(10);
+const SECRET: &str = "made-up-signing-secret";
+const ANSWER: &str = "steps: [{ id: answer, type: agent_turn, with: { chat: origin } }]";
+
+/// The event `id` in a conversation. The body of a request is what `receive` answers.
+fn event(id: &str, conversation: &str, from: &str) -> Value {
+    json!({
+        "event": "slack.mention", "id": id, "conversation": conversation, "from": from,
+        "text": format!("Text of {id}"), "data": { "channel": "C1" },
+    })
+}
+
+struct Slack {
+    fx: Fixture,
+    path: String,
+}
+
+impl Slack {
+    /// A space that connected Slack, allowed U1 and turned `answer` on for a mention. Nothing
+    /// works on its events until [`Slack::dispatch`].
+    async fn new(delay_ms: u64) -> Self {
+        let fx = Fixture::new(delay_ms);
+        // Its extension stays unused by most tests, and the stand-in for the sandbox is set.
+        install_echo(&fx, "cat");
+        let dir = fx.services.data_dir.join("extensions/slack");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = "api: 0
+title: Slack
+credentials: [{ key: secret, label: Signing secret }]
+webhook: { signing: slack-v0, secret: secret }
+events: { mention: { description: Someone mentions the bot } }
+receive: { run: [python3, receive.py] }
+";
+        std::fs::write(dir.join("extension.yaml"), manifest).unwrap();
+        let receive = "import json, sys\nprint(json.load(sys.stdin)['body'])\n";
+        std::fs::write(dir.join("receive.py"), receive).unwrap();
+        let slack = Self {
+            fx,
+            path: String::new(),
+        };
+        let secret = json!({ "credentials": { "secret": SECRET } });
+        slack.call("PUT", "", Some(secret)).await;
+        let storage = &slack.fx.storage;
+        let token = storage.webhook_token(&slack.fx.space_id, &"slack".parse().unwrap());
+        let path = format!("/webhooks/{}", token.unwrap().unwrap());
+        slack.call("PUT", "/allowlist/U1", None).await;
+        slack.turn_on("answer", ANSWER).await;
+        Self { path, ..slack }
+    }
+
+    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Value {
+        let uri = format!("/api/v1/spaces/{}/extensions/slack{path}", self.fx.space_id);
+        let (status, answer) = self.fx.http(method, &uri, body).await;
+        assert_eq!(status, StatusCode::OK, "{method} {path}: {answer}");
+        answer
+    }
+
+    fn write(&self, workflow: &str, text: &str) {
+        let dir = self.fx.space_dir.join("workflows");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{workflow}.yaml")), text).unwrap();
+    }
+
+    /// The owner reads the file and approves it.
+    async fn approve(&self, workflow: &str) {
+        let path = format!("/events/slack.mention/workflows/{workflow}");
+        let read = self
+            .call("GET", &format!("{path}?agent_id=polvo"), None)
+            .await;
+        let body = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
+        self.call("PUT", &path, Some(body)).await;
+    }
+
+    async fn turn_on(&self, workflow: &str, text: &str) {
+        self.write(workflow, text);
+        self.approve(workflow).await;
+    }
+
+    async fn status(&self) -> Value {
+        self.call("GET", "/events", None).await
+    }
+
+    /// Slack sends a request that it signed `ago` seconds ago.
+    async fn send_signed(&self, body: &str, ago: i64) {
+        let time = Utc::now().timestamp() - ago;
+        let signed = signature(SECRET, time, body.as_bytes());
+        let request = signed_request(&self.path, time, &signed, Body::from(body.to_string()));
+        let answer = self.fx.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+    }
+
+    async fn send(&self, event: &Value) {
+        self.send_signed(&event.to_string(), 0).await;
+    }
+
+    fn dispatch(&self) -> JoinHandle<()> {
+        tokio::spawn(dispatch_events(self.fx.turns.clone()))
+    }
+
+    fn db(&self) -> Connection {
+        Connection::open(self.fx.services.data_dir.join("polvo.sqlite3")).unwrap()
+    }
+
+    /// The states of the saved requests, in the order they came.
+    fn states(&self) -> Vec<String> {
+        let db = self.db();
+        let mut rows = db
+            .prepare("SELECT state FROM received_events ORDER BY id")
+            .unwrap();
+        let rows = rows.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    async fn all_done(&self, count: usize) {
+        wait_until(SOON, || self.states() == vec!["done"; count]).await;
+    }
+
+    /// The runs in the order they started.
+    fn runs(&self) -> Vec<RunRecord> {
+        runs_in(&self.fx.turns.workflows().unwrap())
+    }
+
+    /// The workflow and the event of each run, in the order they started.
+    fn started(&self) -> Vec<String> {
+        named(&self.runs())
+    }
+
+    /// The same data folder after a stop of the server, as `main` opens it.
+    async fn restarted(&self) -> (Turns, Arc<Engine>, JoinHandle<()>) {
+        let data_dir = &self.fx.services.data_dir;
+        let storage = Storage::open(&data_dir.join("polvo.sqlite3")).unwrap();
+        storage.mark_interrupted_on_startup().unwrap();
+        let runtime = Arc::new(ScriptedRuntime::new(5));
+        let turns = Turns::new(storage, runtime, TURN_HOOKS, data_dir.clone());
+        let engine = workflows::open(&turns, data_dir).unwrap();
+        workflows::resume(&turns).await.unwrap();
+        let worker = tokio::spawn(dispatch_events(turns.clone()));
+        (turns, engine, worker)
+    }
+}
+
+fn runs_in(engine: &Engine) -> Vec<RunRecord> {
+    let mut runs = engine.runs(&RunFilter::default()).unwrap();
+    runs.reverse();
+    runs
+}
+
+fn named(runs: &[RunRecord]) -> Vec<String> {
+    let name = |run: &RunRecord| {
+        let event = run.input["id"].as_str().unwrap();
+        format!("{} {event}", run.workflow.name)
+    };
+    runs.iter().map(name).collect()
+}
+
+fn chat_of(run: &RunRecord) -> ThreadId {
+    let origin = run.origin.as_ref().unwrap();
+    origin.strip_prefix("event:").unwrap().into()
+}
+
+#[tokio::test]
+async fn a_message_gets_its_run_once_and_the_next_one_goes_on_in_its_chat() {
+    let slack = Slack::new(5).await;
+    connect_echo(&slack.fx, true).await;
+    let reply = "steps:
+  - { id: answer, type: agent_turn, with: { chat: origin } }
+  - { id: reply, type: action, depends_on: [answer], with: { action: echo.say } }
+";
+    slack.turn_on("answer", reply).await;
+    let mut stream = slack.fx.open_stream(&slack.fx.space_id).await;
+    slack.dispatch();
+
+    let first = event("E1", "C1:17", "U1");
+    slack.send(&first).await;
+    slack.all_done(1).await;
+    let run = slack.runs().remove(0);
+    assert_eq!(run.state, RunState::Done);
+    let read: Value = serde_json::from_str(run.steps[1].output.as_ref().unwrap()).unwrap();
+    assert_eq!(read["event"]["data"], json!({ "channel": "C1" }));
+    let status = slack.status().await;
+    assert!(status["last_event_at"].is_string());
+    assert_eq!(status["last_error"], Value::Null);
+    // An open settings page is told.
+    loop {
+        let told = stream.next(SOON).await.unwrap().unwrap();
+        if told.kind == "extensions.changed" {
+            break;
+        }
+    }
+
+    // Slack's own retry is signed anew. What a bot said, `receive` answers with null.
+    slack.send_signed(&first.to_string(), 60).await;
+    slack.send_signed("null", 0).await;
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    slack.all_done(4).await;
+    assert_eq!(slack.started(), ["answer E1", "answer E2"]);
+    let runs = slack.runs();
+    assert_eq!(chat_of(&runs[0]), chat_of(&runs[1]));
+
+    // What was said stays in the chat only.
+    let kept: i64 = slack
+        .db()
+        .query_row(
+            "SELECT COUNT(*) FROM received_events WHERE body <> '' OR event_json IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 0);
+}
+
+#[tokio::test]
+async fn who_is_not_allowed_starts_nothing_and_shows_in_the_settings() {
+    let slack = Slack::new(5).await;
+    slack.dispatch();
+    slack.send(&event("E1", "C1:17", "U2")).await;
+    slack.all_done(1).await;
+    let refused = slack.status().await["senders"][1].clone();
+    assert_eq!(refused["id"], "U2");
+    assert_eq!(refused["refused"]["preview"], "Text of E1");
+    assert!(slack.runs().is_empty());
+
+    // Open to everyone, but not for a restricted event.
+    let open = json!({ "open_to_everyone": true });
+    slack.call("PATCH", "/events", Some(open)).await;
+    let mut restricted = event("E2", "C1:18", "U3");
+    restricted["restricted"] = json!(true);
+    slack.send(&restricted).await;
+    slack.send(&event("E3", "C1:19", "U2")).await;
+    slack.all_done(3).await;
+    assert_eq!(slack.started(), ["answer E3"]);
+    // The owner's chat and the one of E3: a refused message starts no chat.
+    let threads = slack.fx.storage.list_threads(&slack.fx.space_id).unwrap();
+    assert_eq!(threads.len(), 2);
+}
+
+#[tokio::test]
+async fn a_conversation_runs_every_workflow_of_a_message_before_the_next_message() {
+    let slack = Slack::new(20).await;
+    slack.turn_on("log", ANSWER).await;
+    for id in ["E1", "E2", "E3"] {
+        slack.send(&event(id, "C1:17", "U1")).await;
+    }
+    slack.dispatch();
+    slack.all_done(3).await;
+    assert_eq!(
+        slack.started(),
+        [
+            "answer E1",
+            "log E1",
+            "answer E2",
+            "log E2",
+            "answer E3",
+            "log E3"
+        ]
+    );
+    let runs = slack.runs();
+    for pair in runs.windows(2) {
+        assert!(Some(&pair[1].created_at) >= pair[0].finished_at.as_ref());
+    }
+}
+
+#[tokio::test]
+async fn a_busy_conversation_does_not_hold_another_one_and_five_work_at_once() {
+    let slack = Slack::new(60_000).await;
+    slack.dispatch();
+    slack.send(&event("again", "C1:0", "U1")).await;
+    for n in 0..=MAX_ACTIVE_TEAMMATE_TURNS {
+        slack
+            .send(&event(&format!("E{n}"), &format!("C1:{n}"), "U1"))
+            .await;
+    }
+    // One run for each conversation: E0 waits behind `again`.
+    let conversations = MAX_ACTIVE_TEAMMATE_TURNS + 1;
+    wait_until(SOON, || slack.runs().len() == conversations).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(slack.runs().len(), conversations);
+    assert!(!slack.started().contains(&"answer E0".to_string()));
+    let at_work = slack
+        .fx
+        .storage
+        .count_active_teammate_turns(&slack.fx.space_id);
+    assert_eq!(at_work.unwrap(), MAX_ACTIVE_TEAMMATE_TURNS);
+}
+
+#[tokio::test]
+async fn events_wait_while_a_workflow_is_not_what_the_owner_approved() {
+    let slack = Slack::new(5).await;
+    slack.write("answer", &format!("{ANSWER}\n"));
+    slack.dispatch();
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    wait_until(SOON, || slack.states() == ["accepted"; 2]).await;
+    let status = slack.status().await;
+    assert_eq!(status["subscriptions"][0]["state"], "changed");
+    assert!(slack.runs().is_empty());
+    slack.approve("answer").await;
+    slack.all_done(2).await;
+    assert_eq!(slack.started(), ["answer E1", "answer E2"]);
+
+    // A file that is gone holds them too, until the owner turns the workflow off.
+    std::fs::remove_file(slack.fx.space_dir.join("workflows/answer.yaml")).unwrap();
+    slack.send(&event("E3", "C1:17", "U1")).await;
+    wait_until(SOON, || slack.states().last().unwrap() == "accepted").await;
+    let path = "/events/slack.mention/workflows/answer";
+    slack.call("DELETE", path, None).await;
+    slack.all_done(3).await;
+    assert_eq!(slack.runs().len(), 2);
+}
+
+#[tokio::test]
+async fn what_fails_shows_in_the_settings_and_holds_nothing() {
+    let slack = Slack::new(5).await;
+    slack.dispatch();
+    slack.send_signed("not an event", 0).await;
+    slack.all_done(1).await;
+    let error = slack.status().await["last_error"].clone();
+    let error = error.as_str().unwrap();
+    assert!(error.contains("receive did not answer"), "{error}");
+
+    // A run that fails before its turn in the chat.
+    install_echo(&slack.fx, "echo 'the wire is cut' >&2; exit 1");
+    connect_echo(&slack.fx, true).await;
+    let look = "steps:
+  - { id: look, type: action, with: { action: echo.say } }
+  - { id: answer, type: agent_turn, depends_on: [look], with: { chat: origin } }
+";
+    slack.turn_on("answer", look).await;
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.all_done(2).await;
+    let error = slack.status().await["last_error"].clone();
+    let error = error.as_str().unwrap();
+    let start = "answer failed at the step look: ";
+    assert!(error.starts_with(start), "{error}");
+    assert!(error.contains("the wire is cut"), "{error}");
+
+    slack.turn_on("answer", ANSWER).await;
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    slack.all_done(3).await;
+    assert_eq!(slack.runs()[1].state, RunState::Done);
+    assert_eq!(slack.status().await["last_error"], Value::Null);
+}
+
+#[tokio::test]
+async fn over_the_limit_per_hour_events_are_dropped_and_the_settings_say_so() {
+    let slack = Slack::new(5).await;
+    let worker = slack.dispatch();
+    slack.send(&event("E0", "C1:0", "U1")).await;
+    slack.all_done(1).await;
+    // As if the runs of this hour had started a while ago, one of them just before the others.
+    let started = |minutes| {
+        let at = Utc::now() - TimeDelta::minutes(minutes);
+        at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    };
+    let db = slack.db();
+    for n in 1..MAX_EVENT_RUNS_PER_HOUR {
+        let at = started(if n == 1 { 50 } else { 20 });
+        let row = (format!("w{n}"), at);
+        db.execute(
+            "INSERT INTO event_runs SELECT id, ?1, ?2 FROM received_events",
+            row,
+        )
+        .unwrap();
+    }
+    slack.send(&event("E1", "C1:1", "U1")).await;
+    slack.all_done(2).await;
+    assert_eq!(slack.started(), ["answer E0"]);
+    let status = slack.status().await;
+    let until = status["paused_until"].as_str().unwrap();
+    let until = chrono::DateTime::parse_from_rfc3339(until).unwrap();
+    let minutes = (until.to_utc() - Utc::now()).num_minutes();
+    assert!((8..=10).contains(&minutes), "{minutes}");
+    assert_eq!(
+        status["last_error"],
+        "60 runs started within an hour, so slack.mention did not start answer"
+    );
+
+    // The first of them is more than an hour old: there is room for one.
+    db.execute(
+        "UPDATE event_runs SET started_at = ?1 WHERE workflow = 'w1'",
+        [started(61)],
+    )
+    .unwrap();
+    slack.send(&event("E2", "C1:2", "U1")).await;
+    slack.send(&event("E3", "C1:3", "U1")).await;
+    slack.all_done(4).await;
+    assert_eq!(slack.started(), ["answer E0", "answer E2"]);
+    worker.abort();
+}
+
+#[tokio::test]
+async fn a_restart_starts_what_was_saved_and_nothing_twice() {
+    let slack = Slack::new(60_000).await;
+    let worker = slack.dispatch();
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    wait_until(SOON, || slack.states() == ["accepted"; 2]).await;
+    wait_until(SOON, || slack.runs().len() == 1).await;
+    // The server stops while E1's turn runs. E3 was saved, and `receive` has not read it.
+    worker.abort();
+    let _ = worker.await;
+    slack.send(&event("E3", "C1:17", "U1")).await;
+    assert_eq!(slack.states(), ["accepted", "accepted", "received"]);
+
+    let (_turns, engine, worker) = slack.restarted().await;
+    slack.all_done(3).await;
+    let runs = runs_in(&engine);
+    assert_eq!(named(&runs), ["answer E1", "answer E2", "answer E3"]);
+    // The turn that was cut off is not run again by itself.
+    let states: Vec<_> = runs.iter().map(|run| run.state).collect();
+    assert_eq!(states, [RunState::Failed, RunState::Done, RunState::Done]);
+    worker.abort();
+}
+
+#[tokio::test]
+async fn a_stop_between_a_start_and_its_note_does_not_start_the_run_twice() {
+    let slack = Slack::new(5).await;
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    let fx = &slack.fx;
+    // The run started, and the server stopped before it wrote that down.
+    let rules = (fx.storage).event_rules(&fx.space_id, &"slack".parse().unwrap());
+    let subscription = rules.unwrap().unwrap().subscriptions.remove(0);
+    let approved = approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription);
+    let mut read = event("E1", "C1:17", "U1");
+    read["restricted"] = json!(false);
+    let read: ReceivedEvent = serde_json::from_value(read).unwrap();
+    workflows::start_from_event(&fx.turns, approved.unwrap(), &read).unwrap();
+
+    slack.dispatch();
+    slack.all_done(1).await;
+    assert_eq!(slack.started(), ["answer E1"]);
+    assert_eq!(slack.runs()[0].state, RunState::Done);
+}
+
+#[tokio::test]
+async fn a_done_event_is_forgotten_after_two_days_and_a_waiting_one_stays() {
+    let slack = Slack::new(5).await;
+    let worker = slack.dispatch();
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.all_done(1).await;
+    slack.write("answer", "steps: []");
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    wait_until(SOON, || slack.states() == ["done", "accepted"]).await;
+    worker.abort();
+    let _ = worker.await;
+
+    let old = (Utc::now() - TimeDelta::days(3)).to_rfc3339();
+    let db = slack.db();
+    db.execute("UPDATE received_events SET received_at = ?1", [old])
+        .unwrap();
+    slack.dispatch();
+    wait_until(SOON, || slack.states() == ["accepted"]).await;
+}

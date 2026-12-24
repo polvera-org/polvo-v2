@@ -41,7 +41,7 @@ use saved::{MAX_WORKFLOW_BYTES, saved_workflow};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
-pub use events::start_from_event;
+pub use events::{MAX_EVENT_RUNS_PER_HOUR, dispatch_events, start_from_event};
 pub use runs::{run_of, runs_of};
 
 /// An agent's turn as a step. A teammate's: `with: { agent, task, artifact? }`. In the chat of
@@ -153,6 +153,9 @@ fn changed(turns: &Turns, run: &RunRecord) {
     // Also when the chat is gone: the run is then marked as told, and not looked at again.
     if let (true, Some(origin)) = (run.state != RunState::Running, &run.origin) {
         deliver_ends(turns, Some(origin));
+        if is_event_run(Some(origin)) {
+            turns.events_due.notify_one();
+        }
     }
 }
 

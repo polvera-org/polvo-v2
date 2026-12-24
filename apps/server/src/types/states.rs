@@ -58,6 +58,12 @@ state_types! {
         Interrupted = "interrupted"
         SandboxLost = "sandbox_lost"
     }
+    /// How far the work on a saved webhook request is.
+    ReceivedEventState {
+        Received = "received"
+        Accepted = "accepted"
+        Done = "done"
+    }
     /// Which search answered a wiki search.
     WikiSearchBackend {
         Qmd = "qmd"

@@ -1,8 +1,12 @@
+//! The webhook requests that were saved, and what became of them.
+
 use anyhow::Result;
-use rusqlite::params;
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::{OptionalExtension, params};
 
 use super::{Storage, now_rfc3339};
-use crate::types::{ExtensionId, SpaceId};
+use crate::storage::{AcceptedEvent, SavedRequest};
+use crate::types::{ExtensionId, ReceivedEventId, ReceivedEventState, SpaceId, WorkflowName};
 
 impl Storage {
     /// Saves a webhook request whose signature was checked, for `receive` to read later.
@@ -32,4 +36,141 @@ impl Storage {
         )?;
         Ok(added == 1)
     }
+
+    /// The oldest request that `receive` has not read yet.
+    pub fn next_unread_request(&self) -> Result<Option<SavedRequest>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let request = conn
+            .query_row(
+                "SELECT id, space_id, extension_id, headers_json, body FROM received_events
+                 WHERE state = 'received' ORDER BY id LIMIT 1",
+                [],
+                |row| {
+                    Ok(SavedRequest {
+                        id: ReceivedEventId(row.get(0)?),
+                        space_id: row.get(1)?,
+                        extension_id: row.get(2)?,
+                        headers_json: row.get(3)?,
+                        body: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(request)
+    }
+
+    /// Notes the service's id of the event in a request. False when another request brought the
+    /// same event before.
+    pub fn claim_event(&self, id: ReceivedEventId, event_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let claimed = conn.execute(
+            "UPDATE OR IGNORE received_events SET event_id = ?2 WHERE id = ?1",
+            params![id.0, event_id],
+        )?;
+        Ok(claimed == 1)
+    }
+
+    /// The event may start work: its workflows have to run.
+    pub fn accept_event(&self, id: ReceivedEventId, event_json: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE received_events SET state = ?2, event_json = ?3, headers_json = '{}', body = ''
+             WHERE id = ?1",
+            params![id.0, ReceivedEventState::Accepted, event_json],
+        )?;
+        Ok(())
+    }
+
+    /// Nothing is left to do for an event. What it said is not kept here.
+    pub fn finish_event(&self, id: ReceivedEventId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE received_events
+             SET state = ?2, event_json = NULL, headers_json = '{}', body = '' WHERE id = ?1",
+            params![id.0, ReceivedEventState::Done],
+        )?;
+        Ok(())
+    }
+
+    /// The oldest accepted event of each conversation: the others wait behind it.
+    pub fn first_events_of_conversations(&self) -> Result<Vec<AcceptedEvent>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, space_id, event_json FROM received_events WHERE id IN (
+                SELECT MIN(id) FROM received_events WHERE state = 'accepted'
+                GROUP BY space_id, extension_id, json_extract(event_json, '$.conversation'))
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(AcceptedEvent {
+                id: ReceivedEventId(row.get(0)?),
+                space_id: row.get(1)?,
+                event_json: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The names of the workflows that were started for an event.
+    pub fn workflows_started_for(&self, id: ReceivedEventId) -> Result<Vec<String>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare("SELECT workflow FROM event_runs WHERE received_event = ?1")?;
+        let rows = stmt.query_map([id.0], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn note_event_run(&self, id: ReceivedEventId, workflow: &WorkflowName) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        // Nothing when the connection was removed meanwhile, and the event with it.
+        conn.execute(
+            "INSERT INTO event_runs (received_event, workflow, started_at)
+             SELECT id, ?2, ?3 FROM received_events WHERE id = ?1",
+            params![id.0, workflow.as_str(), now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// When the `count`th last run that events of an extension started was started, if there were
+    /// so many after `since`.
+    pub fn start_of_event_run(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        count: usize,
+        since: DateTime<Utc>,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let started: Option<String> = conn
+            .query_row(
+                "SELECT r.started_at FROM event_runs r
+                 JOIN received_events e ON e.id = r.received_event
+                 WHERE e.space_id = ?1 AND e.extension_id = ?2 AND r.started_at > ?3
+                 ORDER BY r.started_at DESC LIMIT 1 OFFSET ?4",
+                params![
+                    space_id,
+                    extension_id,
+                    as_text(since),
+                    count.saturating_sub(1)
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let started = started.map(|at| DateTime::parse_from_rfc3339(&at));
+        Ok(started.transpose()?.map(|at| at.to_utc()))
+    }
+
+    /// Deletes the events that are done and came before then.
+    pub fn delete_done_events(&self, before: DateTime<Utc>) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "DELETE FROM received_events WHERE state = ?1 AND received_at < ?2",
+            params![ReceivedEventState::Done, as_text(before)],
+        )?;
+        Ok(())
+    }
+}
+
+/// As `now_rfc3339` writes it, so that the two compare as text.
+fn as_text(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }

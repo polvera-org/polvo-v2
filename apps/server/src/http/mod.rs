@@ -57,8 +57,6 @@ pub struct AppState {
     /// The workflow engine. It lives as long as the server.
     pub workflows: Arc<sandcrab_workflow::Engine>,
     pub stopping_workflows: workflows::StoppingRuns,
-    /// Woken when a webhook saved an event, for whoever reads the saved events.
-    pub event_received: Arc<tokio::sync::Notify>,
 }
 
 impl AppState {
@@ -93,7 +91,6 @@ impl AppState {
             runtime_mode: runtime_mode.to_string(),
             workflows,
             stopping_workflows: Default::default(),
-            event_received: Default::default(),
         })
     }
 }

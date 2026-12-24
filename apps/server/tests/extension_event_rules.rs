@@ -394,12 +394,17 @@ async fn the_list_starts_closed_and_only_the_owner_opens_it() {
 async fn the_status_says_when_an_event_came_failed_and_paused() {
     let fx = connected().await;
     let slack = mention().extension;
-    let note = |error| fx.storage.note_event(&fx.space_id, &slack, error).unwrap();
-    note(Some("receive failed"));
+    let came = || fx.storage.note_event(&fx.space_id, &slack).unwrap();
+    came();
+    let long = format!("receive\nfailed {}", "x".repeat(1_000));
+    let failed = fx.storage.note_event_error(&fx.space_id, &slack, &long);
+    failed.unwrap();
     let status = ok(&fx, "GET", "/events", None).await;
     assert!(status["last_event_at"].is_string());
-    assert_eq!(status["last_error"], "receive failed");
-    note(None);
+    let error = status["last_error"].as_str().unwrap();
+    assert!(error.starts_with("receive failed x"), "{error}");
+    assert_eq!(error.len(), 400);
+    came();
     let status = ok(&fx, "GET", "/events", None).await;
     assert_eq!(status["last_error"], Value::Null);
 

@@ -108,6 +108,8 @@ async fn approve_workflow_handler(
         let storage = &state.storage;
         let agents: Vec<AgentId> = now.agents.into_iter().map(|agent| agent.id).collect();
         connected(storage.save_event_subscription(&space.id, &subscription, &agents))?;
+        // Events may have waited for this.
+        state.turns.events_due.notify_one();
         events_of(&state, &space, &subscription.event.extension)
     })
     .await
@@ -125,6 +127,8 @@ async fn turn_workflow_off_handler(
         storage
             .delete_event_subscription(&space.id, &event, &workflow)
             .map_err(ApiError::internal)?;
+        // Or for this one, which no longer holds their conversation.
+        state.turns.events_due.notify_one();
         events_of(&state, &space, &event.extension)
     })
     .await

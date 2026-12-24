@@ -148,6 +148,7 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          DROP TABLE extension_connections;
          DROP TABLE started_action_steps;
          DROP TABLE queued_messages;
+         DROP TABLE event_runs;
          DROP TABLE received_events;
          DROP INDEX idx_threads_conversation;
          ALTER TABLE threads DROP COLUMN service;
