@@ -2,7 +2,7 @@
 //! and its result goes back to that chat. One that a workflow step gave has not.
 
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
@@ -86,17 +86,7 @@ impl Storage {
         thread_id: &ThreadId,
     ) -> Result<Option<String>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let service = conn
-            .query_row(
-                "SELECT COALESCE(source_service, 'outside Polvo') FROM messages
-                 WHERE space_id = ?1 AND thread_id = ?2
-                   AND (role = 'outside' OR source_service IS NOT NULL)
-                 ORDER BY rowid LIMIT 1",
-                params![space_id, thread_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(service)
+        Ok(read_outside_service(&conn, space_id, thread_id)?)
     }
 
     /// The teammate's turn that an earlier request with this id started, if its chat is still there.
@@ -243,4 +233,21 @@ impl Storage {
             reply: reply.unwrap_or_default(),
         }))
     }
+}
+
+/// See [`Storage::outside_service`].
+pub(super) fn read_outside_service(
+    conn: &Connection,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT COALESCE(source_service, 'outside Polvo') FROM messages
+         WHERE space_id = ?1 AND thread_id = ?2
+           AND (role = 'outside' OR source_service IS NOT NULL)
+         ORDER BY rowid LIMIT 1",
+        params![space_id, thread_id],
+        |row| row.get(0),
+    )
+    .optional()
 }

@@ -287,13 +287,18 @@ impl Storage {
         Ok(())
     }
 
-    /// Forgets the last error, because an event that was accepted starts its first run.
-    pub fn clear_event_error(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+    /// Forgets the last error if it still is `old`, because a later event started its first run.
+    pub fn clear_event_error(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        old: &str,
+    ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let changed = conn.execute(
             "UPDATE extension_connections SET last_error = NULL
-             WHERE space_id = ?1 AND extension_id = ?2 AND last_error IS NOT NULL",
-            params![space_id, extension_id.as_str()],
+             WHERE space_id = ?1 AND extension_id = ?2 AND last_error = ?3",
+            params![space_id, extension_id.as_str(), old],
         )?;
         if changed == 1 {
             self.announce_events(space_id);

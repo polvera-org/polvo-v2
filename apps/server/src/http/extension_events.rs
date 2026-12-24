@@ -12,7 +12,7 @@ use crate::http::extensions::{extension_id, not_connected, readable};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
-    API_VERSION, AgentId, ApproveWorkflowRequest, EventName, EventSubscription,
+    API_VERSION, AgentId, ApproveWorkflowRequest, EventName, EventRules, EventSubscription,
     ExtensionEventsResponse, ExtensionId, OpenToEveryoneRequest, SenderId, SpaceId,
     SubscriptionInfo, SubscriptionState, WorkflowName, WorkflowReview,
 };
@@ -177,6 +177,31 @@ fn events_of(
     let token = token
         .map_err(ApiError::internal)?
         .ok_or_else(not_connected)?;
+    Ok(Json(ExtensionEventsResponse {
+        v: API_VERSION,
+        subscriptions: subscriptions_of(state, space, &rules),
+        webhook_url: state.auth.webhook_url(&token),
+        rules,
+    }))
+}
+
+/// Whether an event of an extension cannot start its workflow now: one that is on is not what the
+/// owner approved or cannot run, or an event waits. False for an extension that is not connected.
+pub(super) fn are_events_stuck(
+    state: &AppState,
+    space: &Space,
+    id: &ExtensionId,
+) -> anyhow::Result<bool> {
+    let rules = state.storage.event_rules(&space.id, id)?;
+    Ok(rules.is_some_and(|rules| {
+        rules.waiting_error.is_some()
+            || subscriptions_of(state, space, &rules)
+                .iter()
+                .any(|on| on.state != SubscriptionState::Approved)
+    }))
+}
+
+fn subscriptions_of(state: &AppState, space: &Space, rules: &EventRules) -> Vec<SubscriptionInfo> {
     let subscriptions = rules.subscriptions.iter().map(|subscription| {
         let approved = approved_workflow(&state.turns, &space.id, &space.root, subscription);
         let (state, error) = match approved {
@@ -192,12 +217,7 @@ fn events_of(
             error,
         }
     });
-    Ok(Json(ExtensionEventsResponse {
-        v: API_VERSION,
-        subscriptions: subscriptions.collect(),
-        webhook_url: state.auth.webhook_url(&token),
-        rules,
-    }))
+    subscriptions.collect()
 }
 
 fn reviewed(

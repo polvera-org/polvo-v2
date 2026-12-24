@@ -466,6 +466,44 @@ async fn a_second_workflow_of_an_event_leaves_the_error_of_the_first() {
 }
 
 #[tokio::test]
+async fn a_run_that_cannot_be_saved_leaves_the_last_error_until_it_starts() {
+    let slack = Slack::new(5).await;
+    slack.dispatch();
+    slack.send_signed("not an event", 0).await;
+    slack.all_done(1).await;
+    let error = slack.status().await["last_error"].clone();
+    assert!(error.is_string());
+    let trigger = "CREATE TRIGGER fault BEFORE INSERT ON workflow_runs
+                   BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    slack.db().execute_batch(trigger).unwrap();
+
+    let waiting = || {
+        let sql = "SELECT count(*) FROM received_events WHERE waiting_error LIKE '%disk is full%'";
+        let count: usize = slack.db().query_row(sql, [], |row| row.get(0)).unwrap();
+        count
+    };
+    for (count, id) in [(1, "E1"), (2, "E2")] {
+        slack.send(&event(id, &format!("C1:{id}"), "U1")).await;
+        wait_until(SOON, || waiting() == count).await;
+        assert_eq!(slack.status().await["last_error"], error);
+    }
+    let stuck = async || {
+        let uri = format!("/api/v1/spaces/{}/extensions", slack.fx.space_id);
+        let (_, list) = slack.fx.http("GET", &uri, None).await;
+        let extensions = list["extensions"].as_array().unwrap().clone();
+        let of_slack = extensions.into_iter().find(|e| e["id"] == "slack");
+        of_slack.unwrap()["events_stuck"].as_bool().unwrap()
+    };
+    assert!(stuck().await);
+
+    slack.db().execute_batch("DROP TRIGGER fault").unwrap();
+    slack.send(&event("E3", "C1:E3", "U1")).await;
+    slack.all_done(4).await;
+    assert_eq!(slack.status().await["last_error"], Value::Null);
+    assert!(!stuck().await);
+}
+
+#[tokio::test]
 async fn a_message_that_starts_nothing_leaves_the_last_error() {
     let slack = Slack::new(5).await;
     slack.dispatch();

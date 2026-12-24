@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
-import { listExtensions, type ExtensionInfo } from '../../api'
+import { listenToSpace, listExtensions, type ExtensionInfo } from '../../api'
 import type { Agent, Doc } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { changeOf, draftOf, failureOf, settled } from './drafts'
 import { ExtensionPage } from './ExtensionPage'
 import { ExtensionState } from './ExtensionState'
+import { CHANGES } from './useEventRules'
 import './extensions.css'
 
 /** The extensions that are installed, with what this space connected, and the page of the one that is open. */
@@ -17,37 +18,53 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
   const [open, setOpen] = useState<string>()
   const [left, setLeft] = useState<string>()
 
+  // The last request that may show its answer: an older one can answer later.
+  const last = useRef(0)
   const load = useCallback(async () => {
+    const mine = ++last.current
     setError(undefined)
     try {
       // A save that still runs ends first, so the list never shows what it is about to change.
       await settled()
-      setExtensions((await listExtensions(spaceId)).extensions)
+      const { extensions } = await listExtensions(spaceId)
+      if (mine === last.current) setExtensions(extensions)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Polvo did not answer.')
+      if (mine === last.current) setError(err instanceof Error ? err.message : 'Polvo did not answer.')
     }
   }, [spaceId])
+  const extension = extensions?.find((e) => e.id === open)
+  // The list follows what can hold an event, and is read again when a page closes. A page follows it itself.
+  const listed = !extension
   useEffect(() => {
+    if (!listed) return
+    // Also for one that is gone, so that its page does not open by itself if it comes back.
+    setOpen(undefined)
     void load()
-  }, [load])
+    const stop = listenToSpace(spaceId, {
+      open: () => void load(),
+      event: (event) => {
+        if (CHANGES.includes(event.kind)) void load()
+      },
+    })
+    return () => {
+      stop()
+      // What was asked before a page opened does not undo what is saved there.
+      last.current++
+    }
+  }, [load, listed, spaceId])
 
   // The row of the one that was left is gone with its connection: the focus goes to the top of the list.
   const intro = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (left && extensions && !extensions.some((e) => e.id === left)) intro.current?.focus()
+    if (!left || !extensions || extensions.some((e) => e.id === left)) return
+    intro.current?.focus()
+    setLeft(undefined)
   }, [left, extensions])
-
-  // A save can end after its page closed: the list is drawn again then, so its row says how it ended.
-  const [, redraw] = useReducer((times: number) => times + 1, 0)
-  useEffect(() => {
-    if (!open) void settled().then(redraw)
-  }, [open])
 
   const close = () => {
     setLeft(open)
     setOpen(undefined)
   }
-  const extension = extensions?.find((e) => e.id === open)
   if (extension)
     return (
       <ExtensionPage
@@ -102,9 +119,15 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
               <PuzzlePieceIcon size={20} />
               <span className="pref-copy">
                 <strong>{e.title}</strong>
-                <small>{failureOf(spaceId, e.id) ?? e.error ?? (e.actions.map((a) => a.name).join(', ') || 'No actions')}</small>
+                <small>
+                  {failureOf(spaceId, e.id) ??
+                    e.error ??
+                    (e.events_stuck
+                      ? 'An event cannot start its workflow now.'
+                      : e.actions.map((a) => a.name).join(', ') || 'No actions')}
+                </small>
               </span>
-              <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} />
+              <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} stuck={e.events_stuck} />
               <CaretRightIcon />
             </Button>
           ))}

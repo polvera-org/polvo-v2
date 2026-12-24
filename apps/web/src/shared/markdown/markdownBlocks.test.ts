@@ -215,5 +215,6 @@ describe('blocks side by side', () => {
         editor.view.dispatch(closeHistory(editor.state.tr.delete(doc.child(0).nodeSize, doc.child(0).nodeSize + doc.child(1).nodeSize)))
         expect(shown(edit(save()).editor.state.doc), `${name}\n${save()}`).toBe(shown(editor.state.doc))
       }
-  })
+    // 81 documents, each opened up to three times: more than the usual 5 s on a busy machine.
+  }, 30_000)
 })

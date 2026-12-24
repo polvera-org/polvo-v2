@@ -488,6 +488,12 @@ test('events show by themselves, and never put another person under the pointer'
   await arrive('FAY', 'six')
   await expect(ids).toHaveText(['FAY', 'EVE', 'ANN', 'DAN', 'BOB'])
   await expect(page.locator('body')).toHaveAttribute('data-tapped', 'yes')
+  // The row that was tapped says so in place of its last line, so nothing moves again. Then it is as before.
+  const tapped = page.getByRole('listitem').filter({ hasText: 'The list just moved. Press Allow again.' })
+  await expect(tapped).toHaveCount(1)
+  const height = (await tapped.boundingBox())!.height
+  await expect(tapped).toHaveCount(0, { timeout: 6_000 })
+  expect((await page.getByRole('list', { name: 'Refused lately' }).getByRole('listitem').first().boundingBox())!.height).toBe(height)
   await page.waitForTimeout(600)
   // The same when something above the list grows.
   await page.evaluate(async () => {
@@ -526,4 +532,52 @@ test('an event that only waits is not called failed, and the page says so until 
   await expect(page.getByRole('list', { name: 'Refused lately' }).locator('bdi')).toHaveText(['BOB', 'ANN'])
   await expect(waiting).toHaveCount(0)
   await expect(page.getByText('Last event:')).toBeVisible()
+})
+
+test('a workflow that cannot start says which others wait for it, and the list marks the extension', async ({ page }) => {
+  sql(`DELETE FROM extension_senders`)
+  write(ANSWER)
+  write(ANSWER, 'log')
+  await openDemo(page)
+  const approve = async (name: string) => {
+    const path = `/${spaceId}/extensions/demo/events/demo.mention/workflows/${name}`
+    const { sha256 } = await api(page, 'GET', `${path}?agent_id=polvo`)
+    await api(page, 'PUT', path, { agent_id: 'polvo', sha256 })
+  }
+  await approve('answer')
+  await approve('log')
+  await openDemo(page)
+  const mention = page.getByRole('group', { name: 'Someone mentions the bot in a channel' })
+  await expect(mention.getByText('On', { exact: true })).toHaveCount(2)
+
+  // The first one holds the second from its first message on.
+  write(ANSWER + '# changed\n')
+  await expect(mention.getByText('Waits for answer, which has to run first.')).toBeVisible()
+  await expect(mention.getByText('Waiting', { exact: true })).toBeVisible()
+  await expect(mention.getByText('On', { exact: true })).toHaveCount(0)
+  await look(page, 'event-held', 'Events')
+
+  // The list says it without a visit, and follows the file.
+  await page.getByRole('button', { name: 'All extensions' }).click()
+  const row = page.getByRole('button', { name: /^Demo/ })
+  await expect(row).toContainText('Needs attention')
+  await expect(row).toContainText('An event cannot start its workflow now.')
+  await shots(page, 'extensions-list-stuck')
+  await approve('answer')
+  write(ANSWER + '# changed\n', 'log')
+  await expect(row).toContainText('Needs attention')
+  write(ANSWER, 'log')
+  await expect(row).toContainText('Connected')
+
+  // The second one holds the first after one more message.
+  write(ANSWER + '# changed\n', 'log')
+  await expect(row).toContainText('Needs attention')
+  await row.click()
+  await expect(mention.getByText('Runs for one more message of a conversation. The next ones wait for log.')).toBeVisible()
+  await expect(mention.getByText('On', { exact: true })).toHaveCount(1)
+  await look(page, 'event-held-after-one', 'Events')
+  await approve('log')
+  // What the page changed shows in the list when the owner goes back.
+  await page.getByRole('button', { name: 'All extensions' }).click()
+  await expect(row).toContainText('Connected')
 })

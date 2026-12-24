@@ -230,13 +230,13 @@ fn start_next_run(turns: &Turns, saved: &AcceptedEvent, event: &ReceivedEvent) -
         storage.finish_event(saved.id)?;
         return Ok(true);
     }
-    // Before the start: the run may fail at once, and that error must stay. So must the error of
-    // an earlier workflow of this event.
-    if started.is_empty() {
-        storage.clear_event_error(space_id, extension_id)?;
-    }
     start_from_event(turns, approved, event)?;
     storage.note_event_run(saved.id, &subscription.workflow)?;
+    // Only what was there before the start: the run may have failed at once. The error of an
+    // earlier workflow of this event stays too.
+    if let (true, Some(old)) = (started.is_empty(), &rules.last_error) {
+        storage.clear_event_error(space_id, extension_id, old)?;
+    }
     Ok(true)
 }
 

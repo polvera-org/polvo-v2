@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { XIcon } from '@phosphor-icons/react'
 import { allowSender, removeSender, setOpenToEveryone, type EventRules, type ExtensionInfo } from '../../api'
 import { Button } from '../../ui/Button'
@@ -36,10 +36,18 @@ export function Allowlist({
   // The newest first, but strangers write these rows while the owner reads them.
   const { shown: refused, list: strangers, hits } = useRowsInPlace(rules.senders.filter((s) => !s.allowed), busy)
   const open = rules.open_to_everyone
+  // The one whose Allow did not count, because the row had just moved. It says so for a moment.
+  const [moved, setMoved] = useState<string>()
+  useEffect(() => {
+    if (!moved) return
+    const over = setTimeout(() => setMoved(undefined), 4000)
+    return () => clearTimeout(over)
+  }, [moved])
 
   /** `row`: of one of the refused senders, so what went wrong shows with them, and the focus stays there. */
   async function send(request: () => Promise<EventRules>, row?: number) {
     setFailure(undefined)
+    setMoved(undefined)
     // The next one has moved up into the row. After the last one, the heading.
     const next = () => strangers.ref.current?.children[row!]?.querySelector('button') ?? lately.current ?? onList.current
     const failed = await change(request, row === undefined ? undefined : next)
@@ -195,13 +203,18 @@ export function Allowlist({
               <li key={s.id}>
                 <span className="pref-copy">
                   <bdi>{s.id}</bdi>
-                  {s.refused && (
-                    <>
-                      <q className="event-preview">{s.refused.preview}</q>
+                  {s.refused && <q className="event-preview">{s.refused.preview}</q>}
+                  {moved === s.id ? (
+                    // In the place of the line below, so that no row moves again.
+                    <small role="status" ref={fadeIn}>
+                      The list just moved. Press Allow again.
+                    </small>
+                  ) : (
+                    s.refused && (
                       <small>
                         <code>{s.refused.event}</code> · <When at={s.refused.at} />
                       </small>
-                    </>
+                    )
                   )}
                 </span>
                 <Button
@@ -215,6 +228,7 @@ export function Allowlist({
                   }}
                   onClick={(e) => {
                     if (hits(s.id, e)) void send(() => allowSender(spaceId, id, s.id), row)
+                    else setMoved(s.id)
                   }}
                 >
                   Allow

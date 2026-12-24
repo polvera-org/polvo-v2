@@ -183,6 +183,8 @@ pub struct ExtensionInfo {
     pub settings: Vec<SettingFieldInfo>,
     pub actions: Vec<ActionInfo>,
     pub events: Vec<EventInfo>,
+    /// An event cannot start its workflow now. The page of the extension says which and why.
+    pub events_stuck: bool,
     /// Why Polvo cannot read the extension or what the space saved for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import { createInitialThreadState } from '../../api/reducer'
-import type { Delegation, MessageRecord, RunOutcome, RunRecord, ToolRecord, WorkflowRun, WorkflowStep } from '../../api/types'
+import { createInitialThreadState, threadReducer } from '../../api/reducer'
+import type { MappedApiError } from '../../api/errors'
+import type { Delegation, EventEnvelope, MessageRecord, RunOutcome, RunRecord, ThreadSnapshot, ToolRecord, WorkflowRun, WorkflowStep } from '../../api/types'
 import type { Agent } from '../../shared/model'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
 import { ChatTranscript } from './ChatTranscript'
@@ -359,7 +360,7 @@ it('shows any message with a source as plain text, and a teammate\'s own as Mark
   const text = 'Look it up.\n![x](https://evil.example/p.png) [Open](https://evil.example/login)'
   const htmlOf = (role: MessageRecord['role'], source?: MessageRecord['source']) => {
     const sent = { ...message('r', 'm', 'user'), role, source, text } as MessageRecord
-    const state = { ...createInitialThreadState('s', 't'), messages: [sent], runs: [run('r', 'succeeded')] }
+    const state = { ...createInitialThreadState('s', 't'), messages: [sent], outside: false, runs: [run('r', 'succeeded')] }
     return renderToStaticMarkup(
       <BackendContext.Provider value={{ space: { id: 's', threads: [] } } as unknown as BackendContextValue}>
         <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
@@ -373,4 +374,79 @@ it('shows any message with a source as plain text, and a teammate\'s own as Mark
     expect(html, role).not.toMatch(/<img|<a |<link/)
   }
   expect(htmlOf('teammate')).toContain('<img src="https://evil.example/p.png"')
+})
+
+const address = 'https://evil.example/p.png?chat=1'
+const link = (href: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">`
+const words = (text: string) => `<bdi dir="auto">${text}</bdi>`
+const shownAddress = (href: string) => `<bdi dir="ltr">${href}</bdi>`
+const reply = (text: string) => ({ ...message('r2', 'a', 'assistant'), text }) as MessageRecord
+const htmlOf = (messages: MessageRecord[], outside: boolean) =>
+  renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={{ ...createInitialThreadState('s', 't'), messages, outside }} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
+  )
+
+it('loads no image in a chat with text from outside, and shows its address as a link', () => {
+  const sent = { ...message('r', 'o', 'user'), role: 'outside', source: { service: 'slack', sender: 'U1' } } as MessageRecord
+  const image = `${link(address)}${shownAddress(address)}</a>`
+
+  // The message is here, or in the part of the chat that is not loaded.
+  for (const html of [htmlOf([sent, reply(`![Chart](${address})`)], false), htmlOf([reply(`![Chart](${address})`)], true)]) {
+    expect(html).not.toContain('<img')
+    expect(html).toContain(`${words('Chart')} ${image}`)
+  }
+  // Every way to write one: by reference, without a word, and in a table.
+  const html = htmlOf([reply(`![x][it] ![](${address})\n\n| a |\n| - |\n| ![y](//evil.example/q) |\n\n[it]: ${address}`)], true)
+  expect(html).not.toContain('<img')
+  expect(html).toContain(`${words('x')} ${image} ${image}`)
+  expect(html).toContain(`${shownAddress('//evil.example/q')}</a>`)
+  // An address that would run something is no link.
+  expect(htmlOf([reply('![z](javascript:alert(1))')], true)).toContain('<a href="" ')
+
+  expect(htmlOf([message('r', 'u', 'user'), reply(`![Chart](${address})`)], false)).toContain(`<img src="${address}" alt="Chart"/>`)
+})
+
+it('keeps the words of an image from changing how its address reads', () => {
+  const html = htmlOf([reply(`![https://github.com/safe\u202E\u200B\u2066 (](${address})`)], true)
+  expect(html).toContain(`${words('https://github.com/safe (')} ${link(address)}${shownAddress(address)}</a>`)
+  expect(htmlOf([reply(`![\u202E\u3164](${address})`)], true)).toContain(`<p>${link(address)}`)
+})
+
+it('shows where a link with an image goes, not where the image is', () => {
+  const other = 'https://other.example/'
+  const html = htmlOf([reply(`[![Go](${address})](${other}) [**![](${address})** now](${other})`)], true)
+  expect(html).toContain(`${link(other)}${words('Go')} (${shownAddress(other)})</a>`)
+  expect(html).toContain(`${link(other)}<strong>${words('image')}</strong> now (${shownAddress(other)})</a>`)
+  expect(html).not.toContain('evil.example')
+})
+
+it('loads no image of a live reply after a load that failed', () => {
+  type State = ReturnType<typeof createInitialThreadState>
+  const snapshot = { space_id: 's', cursor: 1, thread: { id: 't' }, messages: [], runs: [], tools: [] } as unknown as ThreadSnapshot
+  const fail = (state: State) =>
+    threadReducer(threadReducer(state, { type: 'loading' }), { type: 'snapshot.failed', error: { message: 'No answer' } as MappedApiError })
+  const replyLive = (state: State, cursor: number) =>
+    threadReducer(state, {
+      type: 'event.received',
+      event: {
+        space_id: 's',
+        thread_id: 't',
+        run_id: 'r2',
+        cursor,
+        kind: 'message.delta',
+        created_at: '1',
+        data: { message_id: `m${cursor}`, text: `![Chart](${address})` },
+      } as unknown as EventEnvelope,
+    })
+  const shown = (state: State) => htmlOf(state.messages, state.outside)
+
+  let state = replyLive(fail(createInitialThreadState('s', 't')), 2)
+  expect(shown(state)).toContain(shownAddress(address))
+  expect(shown(state)).not.toContain('<img')
+
+  state = replyLive(threadReducer(state, { type: 'snapshot.loaded', snapshot }), 3)
+  expect(shown(state)).toContain('<img')
+  // A message from outside can have come while the page was not connected.
+  state = replyLive(fail(state), 4)
+  expect(shown(state)).not.toContain('<img')
 })

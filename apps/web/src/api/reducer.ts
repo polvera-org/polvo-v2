@@ -27,6 +27,8 @@ export interface ThreadState {
   /** The last messages of the thread. A reader who scrolls up gets the ones before. */
   messages: MessageRecord[]
   older: OlderMessages
+  /** The thread holds text from outside Polvo, maybe in a message that is not here. True until a load says it does not. */
+  outside: boolean
   runs: RunRecord[]
   tools: ToolRecord[]
   fileSyncs: FileSyncRecord[]
@@ -63,6 +65,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     thread: null,
     messages: [],
     older: 'none',
+    outside: true,
     runs: [],
     tools: [],
     fileSyncs: [],
@@ -107,6 +110,7 @@ export function threadReducer(
         thread: snapshot.thread,
         messages: snapshot.messages,
         older: state.older === 'loading' ? 'loading' : snapshot.has_older ? 'more' : 'none',
+        outside: snapshot.outside ?? false,
         runs: snapshot.runs,
         tools: snapshot.tools,
         fileSyncs: snapshot.file_syncs ?? [],
@@ -119,9 +123,9 @@ export function threadReducer(
       return (state.held ?? []).reduce(applyThreadEvent, loaded)
     }
 
-    // Events then apply to what the chat shows, as they arrive.
+    // Events then apply to what the chat shows, as they arrive. One from outside can be among those that were missed.
     case 'snapshot.failed': {
-      const failed: ThreadState = { ...state, held: null, status: 'error', error: action.error }
+      const failed: ThreadState = { ...state, held: null, outside: true, status: 'error', error: action.error }
       return (state.held ?? []).reduce(applyThreadEvent, failed)
     }
 

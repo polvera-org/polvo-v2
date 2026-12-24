@@ -87,4 +87,29 @@ test.describe.serial('A chat that is loading', () => {
     await expect(composer).toHaveValue('Typed while it failed')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
   })
+
+  // Until a load says so, nobody knows that the chat has no message from outside.
+  test('loads no image of a live reply before its messages came', async () => {
+    const image = 'https://images.example/chart.svg'
+    let asked = 0
+    await page.route(image, (route) => {
+      asked++
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' })
+    })
+    await page.route(MESSAGES, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 500, body: '' }) : route.continue(),
+    )
+    await page.reload()
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await chatPane.getByRole('textbox', { name: 'Message Polvo' }).fill(`![Chart](${image})`)
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    await expect(chatPane.getByRole('link', { name: image })).toBeVisible({ timeout: 10_000 })
+    expect(asked).toBe(0)
+
+    await page.unroute(MESSAGES)
+    await page.reload()
+    await expect(chatPane.getByRole('img', { name: 'Chart' })).toBeVisible({ timeout: 10_000 })
+    expect(asked).toBe(1)
+  })
 })

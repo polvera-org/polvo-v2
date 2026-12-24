@@ -86,7 +86,7 @@ export function StepRow({
 
 /** A message from another agent's chat: the task it gives this one, or the result of a task it did.
  *  It sits on the agent's side of the chat, as it is not the owner's. */
-export function TeammateMessage({ message, team }: { message: MessageRecord; team: Team }) {
+export function TeammateMessage({ message, team, outside }: { message: MessageRecord; team: Team; outside: boolean }) {
   const { space } = useContext(BackendContext)
   const [whole, setWhole] = useState(false)
   const from = message.from_thread_id
@@ -106,7 +106,7 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
           {agent?.name ?? (from ? 'A teammate' : 'Workflow')} <span>· {what}</span>
         </div>
         <div className={long && !whole ? 'pv-teammate-text folded' : 'pv-teammate-text'}>
-          <MessageText message={message} />
+          <MessageText message={message} outside={outside} />
         </div>
         <div className="pv-teammate-actions">
           {long && (
