@@ -3,6 +3,7 @@ pub mod chat_folders;
 pub mod config;
 pub mod delegation;
 pub mod events;
+pub mod extensions;
 pub mod http;
 pub mod oauth;
 pub mod proposals;

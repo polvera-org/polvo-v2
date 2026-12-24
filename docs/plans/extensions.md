@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan: nothing here is built yet.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, and running one action in its sandbox (`apps/server/src/extensions`). Nothing calls an action yet.
 
 ## Decision
 
@@ -79,10 +79,11 @@ An action gets one JSON object on stdin and answers with JSON:
 | `event` | What started the run, if an event did |
 | `results` | The output of the steps before it |
 | `settings` | The extension's settings in this space |
+| `credentials` | The extension's secrets in this space |
 
 So `slack.post` can answer a Slack thread, and can also post to a fixed channel after a Linear event. An action may answer `skip` with a reason, which is enough for "only when…" without a filter language. Programs ignore keys they do not know, so Polvo can add some later.
 
-Each call runs in a fresh sandbox with the extension's own folder (read-only), its data folder, its credentials, and nothing else of the space. It has the Python and Node of the image, the network setting of the space, one minute, and 1 MiB of output. Polvo masks the extension's secrets in what it prints.
+Each call runs in a fresh sandbox with the extension's own folder (read-only), its data folder, its credentials, and nothing else of the space. It has the Python and Node of the image, the network setting of the space, one minute, and 1 MiB of output. Polvo masks the extension's secrets in what it prints: it reads the JSON first and then masks every text, key and number in it, and it masks an error before it keeps its end. A secret of fewer than 4 characters is not masked. Polvo follows no link at `extensions/<id>` or at its `extension.yaml`, so nothing outside `extensions/` is read or given to a program.
 
 **An action is never repeated by itself.** If Polvo restarts in the middle of one, the step fails and says that it may already have run, and the owner decides about a retry. Otherwise one answer could be posted twice.
 
