@@ -90,6 +90,14 @@
 .pv-file-detail {
   flex-basis: 100%;
 }
+/* Why a turn failed, in the words of the server. */
+.pv-content .pv-content-agent-copy > .pv-run-why {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .pv-run-outcome {
   display: inline-flex;
   align-items: center;

@@ -39,7 +39,7 @@ it('shows the rows and outcome of every run once, with or without an answer', ()
     runs: [
       run('long', 'cancelled'),
       run('silent', 'succeeded'),
-      run('failed', 'failed'),
+      { ...run('failed', 'failed'), error: { code: 'max_turns', message: 'It reached the limit.' } },
       run('plain', 'succeeded'),
     ],
     tools: [tool('long'), tool('silent')],
@@ -63,6 +63,7 @@ it('shows the rows and outcome of every run once, with or without an answer', ()
     'Tool silent',
     'data-outcome="cancelled"',
     'data-outcome="failed"',
+    '<p class="pv-run-why">It reached the limit.</p>',
   ]) {
     expect(shown(text), text).toBe(1)
   }
