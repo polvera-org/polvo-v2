@@ -29,6 +29,8 @@ export interface EventSender {
 /** What the owner decided about the events of an extension, and how the last one went. */
 export interface EventRules {
   subscriptions: EventSubscription[]
+  /** Where the service sends its events. Null when Polvo has no public address. */
+  webhook_url: string | null
   open_to_everyone: boolean
   /** The allowed ones by id, then the refused ones, the last one first. */
   senders: EventSender[]

@@ -1,6 +1,8 @@
 //! The fixture that the test files share. Each file uses a part of it.
 #![allow(dead_code)]
 
+pub mod fake_slack;
+
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

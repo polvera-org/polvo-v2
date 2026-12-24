@@ -5,8 +5,12 @@ What it reads of the call (docs/slack.md has the same list):
   input.text     What to post, as Markdown.
   input.result   Without `text`: the id of the step whose result is posted. Without both, the
                  result of the one step that this step depends on.
-  input.channel  Where: a channel id such as C0123ABCD. Without it, the setting `channel`.
-  input.thread   The `ts` of the message to answer, as text. Without it, a new message.
+  input.channel  Where: a channel id such as C0123ABCD. Without it, the channel of the message
+                 that started the run, and without such a message, the setting `channel`.
+  input.thread   The `ts` of the message to answer, as text. Without it, and without
+                 `channel`, the thread of the message that started the run, if it has one.
+                 Else a new message.
+  event.data     `channel` and `thread` of that message, as receive.py wrote them.
 
 It answers {"ok": true, "channel": <id>, "ts": <of the first message>, "parts": <how many>},
 or {"skip": <why>} when there is no text.
@@ -131,10 +135,17 @@ def main():
     if not parts:
         print(json.dumps({"skip": "there is no text to post"}))
         return
-    channel = stripped(given.get("channel")) or stripped(settings.get("channel"))
+    channel, thread = stripped(given.get("channel")), given.get("thread")
+    if not channel:
+        origin = (call.get("event") or {}).get("data")
+        # An event of another extension can have any data.
+        origin = origin if isinstance(origin, dict) else {}
+        channel = origin.get("channel") or stripped(settings.get("channel"))
+        # A thread is one of its channel: it never goes with a channel that the input names.
+        if thread is None:
+            thread = origin.get("thread")
     if not isinstance(channel, str):
         fail("No channel: pass `channel`, or set the default channel in the settings of Slack.")
-    thread = given.get("thread")
     # As a number, the last digits of a `ts` would be lost.
     if thread is not None and not isinstance(thread, str):
         fail('`thread` must be the `ts` of a message as text, such as "1712345678.123456".')

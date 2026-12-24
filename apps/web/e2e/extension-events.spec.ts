@@ -156,8 +156,25 @@ test('an extension lists its events, and a space without a workflow says what is
   await expect(page.getByRole('button', { name: 'Turn on a workflow' })).toHaveCount(0)
   await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
   expect(await headings(page)).toEqual(['Events', 'Who may start work', 'Connection'])
+  await expect(page.getByText('Polvo has no public address, so Demo cannot reach it.')).toBeVisible()
   await look(page, 'events-first', 'Demo')
+  await look(page, 'events-no-address', 'Webhook address')
   await look(page, 'allowlist-empty', 'Who may start work')
+})
+
+test('with a public address, the owner copies the webhook address', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const address = `https://polvo.example.com/webhooks/${'0123456789abcdef'.repeat(4)}`
+  await page.route('**/extensions/demo/events', async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), webhook_url: address } })
+  })
+  await openDemo(page)
+  await expect(page.getByText(address, { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Copy the webhook address' }).click()
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address)
+  await look(page, 'events-address', 'Webhook address')
 })
 
 test('an extension that lacks the secret for events says so before a workflow is turned on', async ({ page }) => {
