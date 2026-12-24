@@ -106,6 +106,25 @@ test.describe.serial('Logs', () => {
     await page.getByRole('button', { name: 'Show older turns' }).press('Enter')
     await expect(rows(page)).toHaveCount(150)
     await expect(rows(page).nth(100)).toBeFocused()
+
+    // Who scrolls up while they load is left there.
+    await page.reload()
+    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await expect(rows(page)).toHaveCount(100)
+    let load = () => {}
+    const loading = new Promise<void>((done) => (load = done))
+    await page.route(/\/activity\?/, async (route) => {
+      await loading
+      await route.fallback()
+    })
+    await page.getByRole('button', { name: 'Show older turns' }).click()
+    await expect(page.getByRole('button', { name: 'Loading older turns…' })).toBeFocused()
+    await rows(page).first().scrollIntoViewIfNeeded()
+    await expect(rows(page).first()).toBeInViewport()
+    load()
+    await expect(rows(page)).toHaveCount(150)
+    await expect(rows(page).first()).toBeInViewport()
+    await expect(rows(page).nth(100)).not.toBeFocused()
     await page.unroute(/\/activity\?/)
     await page.reload()
     await nav(page).getByRole('button', { name: 'Logs' }).click()
