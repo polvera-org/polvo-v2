@@ -9,7 +9,6 @@ import { Button } from '../../ui/Button'
 import { chatInfo } from '../chat/chatInfo'
 import { took } from '../chat/toolWords'
 import { useNow } from '../overview/useNow'
-import { count } from '../overview/words'
 import { RailButton } from '../workspace/sidebarShared'
 import { entriesOf, traceTime, usedBy } from './timeline'
 import { TraceEntry } from './TraceEntry'
@@ -190,6 +189,11 @@ function Trace({
           </div>
         </div>
       )}
+      {leftOut && (
+        <p className="trace-note">
+          This turn is long, so its log has the last 500 entries of each kind. Not shown from before: {leftOut}.
+        </p>
+      )}
       <ol className="trace-entries" data-hours={hours || undefined} aria-label="What happened">
         {entries.map((entry) => (
           <TraceEntry
@@ -204,11 +208,6 @@ function Trace({
           />
         ))}
       </ol>
-      {leftOut && (
-        <p className="trace-note trace-left-out">
-          Not shown: {leftOut}. This turn is long, and a log has the first {count(500, 'entry', 'entries')} of each kind.
-        </p>
-      )}
     </>
   )
 }

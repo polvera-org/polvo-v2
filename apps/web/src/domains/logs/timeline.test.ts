@@ -38,8 +38,6 @@ it('counts the time of a turn that a restart cut off until its last sign', () =>
   const turn = { ...trace().turn, outcome: 'interrupted' as const, started_at: at(0), finished_at: at(50) }
   const cutOff = trace({ turn, messages: [message('a', 1, { updated_at: at(4) })], tools: [tool('b', 9)] })
   expect(traceTime(cutOff)).toBe(9_000)
-  // The last ones are missing, so their time is too.
-  expect(traceTime({ ...cutOff, left_out: { ...nothingLeftOut, tools: 1 } })).toBeUndefined()
   expect(workedFor(turn)).toBeUndefined()
   expect(traceTime({ ...cutOff, turn: { ...turn, outcome: 'failed' } })).toBe(50_000)
   expect(traceTime({ ...cutOff, turn: { ...turn, outcome: undefined, finished_at: undefined } })).toBeUndefined()

@@ -33,10 +33,9 @@ export function workedFor({ outcome, started_at, finished_at }: RunRecord): numb
 }
 
 /** The same for the turn of a trace, which also has the last sign of one that a restart cut off. */
-export function traceTime({ turn, messages, tools, left_out }: RunTrace): number | undefined {
+export function traceTime({ turn, messages, tools }: RunTrace): number | undefined {
   if (turn.outcome !== 'interrupted') return workedFor(turn)
-  // What was left out came last.
-  if (!turn.started_at || left_out.messages || left_out.tools) return undefined
+  if (!turn.started_at) return undefined
   const start = Date.parse(turn.started_at)
   const signs = [...messages.map(({ updated_at }) => updated_at), ...tools.map(({ started_at }) => started_at)]
   return Math.max(start, ...signs.map((at) => Date.parse(at))) - start

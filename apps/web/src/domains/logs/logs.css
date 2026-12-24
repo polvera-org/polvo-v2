@@ -346,9 +346,6 @@ button.logs-row[aria-current] {
 .trace-cut-tag {
   flex: none;
 }
-.trace-left-out {
-  padding-left: calc(var(--time) + 42px);
-}
 @container (max-width: 520px) {
   .trace-page {
     --time: 2.1rem;
@@ -364,9 +361,6 @@ button.logs-row[aria-current] {
   }
   .trace-entry::before {
     left: calc(var(--time) + 18.5px);
-  }
-  .trace-left-out {
-    padding-left: 0;
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
