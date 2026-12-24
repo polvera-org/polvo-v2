@@ -1,17 +1,19 @@
 mod support;
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use http::StatusCode;
 use polvo::message_queue;
-use polvo::runtime::ScriptedRuntime;
+use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
 use polvo::storage::{Sent, Storage};
 use polvo::turns::Turns;
-use polvo::types::{MessageRole, RunOutcome, ThreadId};
+use polvo::types::{MessageRole, RunId, RunOutcome, ThreadId};
 use polvo::workflows::TURN_HOOKS;
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
+use tokio::sync::mpsc::Sender;
 
 const SOON: Duration = Duration::from_secs(5);
 
@@ -129,6 +131,44 @@ async fn after_a_stop_the_queue_waits_until_the_owner_sends_it() {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(fx.said().0, ["First", "Second"]);
+    assert!(fx.queued().await.is_empty());
+}
+
+/// Every turn runs an action and then fails.
+struct ActsAndFails;
+
+#[async_trait::async_trait]
+impl Runtime for ActsAndFails {
+    async fn run_turn(&self, req: TurnRequest, sink: Sender<RuntimeEvent>) {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        req.ran_an_action.store(true, Ordering::Relaxed);
+        let (outcome, error) = (RunOutcome::Failed, None);
+        let _ = sink
+            .send(RuntimeEvent::RunFinished { outcome, error })
+            .await;
+    }
+
+    async fn cancel(&self, _: &RunId) {}
+}
+
+/// An action is never repeated by itself. What waits behind the failed turn starts no turn, and
+/// when the owner sends it, the agent gets the owner's new words and not the old ones again.
+#[tokio::test]
+async fn the_queue_does_not_run_a_turn_again_in_which_an_action_ran() {
+    let fx = Fixture::with_runtime(Arc::new(ActsAndFails));
+    fx.say("q1", "First").await;
+    fx.say("q2", "Second").await;
+    fx.free().await;
+    message_queue::deliver(&fx.turns, &fx.space_id);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(fx.said(), (vec!["First".to_string()], 1));
+    assert_eq!(fx.queued().await, ["Second"]);
+
+    let send = format!("{}/queue/send", fx.chat());
+    fx.http("POST", &send, None).await;
+    fx.free().await;
+    let said = vec!["First".to_string(), "Second".to_string()];
+    assert_eq!(fx.said(), (said, 2));
     assert!(fx.queued().await.is_empty());
 }
 
