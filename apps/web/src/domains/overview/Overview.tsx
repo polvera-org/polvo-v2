@@ -1,8 +1,9 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { listTasks, useSpaceData, type SpaceUsageSummaryResponse, type ThreadInfo } from '../../api'
+import { listTasks, useSpaceData, type SpaceUsageSummaryResponse } from '../../api'
 import { useStored, type Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { useListedThreads } from '../backend/useListedThreads'
+import { chatInfo } from '../chat/chatInfo'
 import type { Account } from '../credentials/Models'
 import { agentRows } from './agentRows'
 import { AgentsNow } from './AgentsNow'
@@ -16,9 +17,6 @@ import { useActivity } from './useActivity'
 import { useNow } from './useNow'
 import { monthName } from './words'
 import './overview.css'
-
-/** A chat as the page names it, and the thread that opens it. Only a chat that nothing names is the main one. */
-export type ChatInfo = { title: string; thread?: string }
 
 const TASK_CHANGES = ['files.changed', 'tasks.changed']
 
@@ -96,16 +94,7 @@ export function Overview({
     [activity, usage, proposals],
   )
   useListedThreads(named)
-  const chatOf = (id?: string): ChatInfo => {
-    const thread = current?.threads.find((thread) => thread.id === id)
-    // Until the list has it, the chat still opens by its own id.
-    if (!thread) return { title: 'Chat', thread: id }
-    // Another chat may have this title too, and the first one is the main chat.
-    const isMain = (other: ThreadInfo) => other.title === 'Main' && other.agent_id === thread.agent_id
-    return current?.threads.find(isMain) === thread
-      ? { title: 'Main chat', thread: 'main' }
-      : { title: thread.title, thread: thread.id }
-  }
+  const chatOf = (id?: string) => chatInfo(current?.threads, id)
   const links = { now, chatOf, openChat, openTask }
 
   const needs =

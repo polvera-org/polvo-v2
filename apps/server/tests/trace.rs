@@ -202,6 +202,12 @@ async fn a_failed_turn_says_why_and_keeps_what_it_did() {
     assert_eq!(models, ["model-1", "model-2"]);
     assert_eq!(read.usage[0].cost_provenance, CostProvenance::Unknown);
     assert!(body["usage"][0].get("cost_nanousd").is_none(), "{body}");
+    let used = read.used.unwrap();
+    assert_eq!(used.models, models);
+    assert_eq!((used.input_tokens, used.output_tokens), (3, 2));
+    assert_eq!((used.cache_read_tokens, used.cache_write_tokens), (4, 6));
+    assert_eq!((used.cost_nanousd, used.without_cost), (None, 2));
+    assert!(body["used"].get("cost_nanousd").is_none(), "{body}");
 }
 
 #[tokio::test]
@@ -219,7 +225,7 @@ async fn a_turn_that_a_restart_cut_off_has_its_open_tool_call() {
     assert_eq!(read.turn.outcome, Some(RunOutcome::Interrupted));
     assert_eq!(read.turn.error.unwrap().code, "server_restarted");
     assert_eq!(read.tools[0].call.finished_at, None);
-    assert!(read.usage.is_empty());
+    assert!(read.usage.is_empty() && read.used.is_none());
 }
 
 #[tokio::test]
@@ -290,8 +296,14 @@ async fn a_long_turn_keeps_its_end_and_says_what_it_left_out() {
             output_tokens: 1,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
-            cost_nanousd: None,
-            cost_provenance: "unknown".to_string(),
+            // The first one, which is left out, is the only estimate. The last one has no price.
+            cost_nanousd: (!failed).then_some(10_000_000),
+            cost_provenance: match number {
+                0 => "estimated",
+                500 => "unknown",
+                _ => "reported",
+            }
+            .to_string(),
             created_at: format!("2026-12-24T10:00:00.{number:03}Z"),
         };
         fx.storage.record_usage_deduped(&usage).unwrap();
@@ -303,6 +315,13 @@ async fn a_long_turn_keeps_its_end_and_says_what_it_left_out() {
     assert_eq!((read.usage.len(), read.left_out.usage), (500, 1));
     assert_eq!(read.usage[0].model, "model-1");
     assert_eq!(read.usage[499].model, "model-500");
+    // The sum is of the whole turn, not of the part that is here.
+    let used = read.used.unwrap();
+    assert_eq!(used.models.len(), 501);
+    assert_eq!((used.input_tokens, used.output_tokens), (501, 501));
+    assert_eq!(used.cost_nanousd, Some(5_000_000_000));
+    assert!(used.estimated);
+    assert_eq!(used.without_cost, 1);
     // The call that failed is whole. The room is used up before the earliest calls, which keep
     // their name and times.
     let last = &read.tools[499];

@@ -77,6 +77,16 @@
       "at": "2026-12-24T10:00:06.000Z"
     }
   ],
+  "used": {
+    "models": ["example-model"],
+    "input_tokens": 1800,
+    "output_tokens": 210,
+    "cache_read_tokens": 1200,
+    "cache_write_tokens": 0,
+    "cost_nanousd": 4200000,
+    "estimated": false,
+    "without_cost": 0
+  },
   "teammate_turns": [
     {
       "title": "Review the branch.",

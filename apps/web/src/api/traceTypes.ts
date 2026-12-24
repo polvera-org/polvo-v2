@@ -11,6 +11,8 @@ export interface RunTrace {
   tools: TraceToolCall[]
   /** Oldest first: one for each answer of a model, or one for the whole turn, as the harness reports it. */
   usage: TraceUsage[]
+  /** What the whole turn used, with the usage that is left out. Missing if none is known. */
+  used?: TraceUsed
   /** The turns that this one gave to teammates, oldest first. Each has a trace of its own. */
   teammate_turns: TraceTeammateTurn[]
   /** How many earlier entries of each list are not in the answer, which has a bound. */
@@ -41,6 +43,22 @@ export interface TraceUsage {
   cost_provenance: CostProvenance
   /** When the answer had ended. There is no start. */
   at: string
+}
+
+/** The sum of all usage of a turn. */
+export interface TraceUsed {
+  /** Each model once, in the order they were first used. */
+  models: string[]
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  /** The sum of the costs that are known. Missing if none is. */
+  cost_nanousd?: number
+  /** Some of the cost is estimated, not reported by the provider. */
+  estimated: boolean
+  /** How many answers came with no cost. */
+  without_cost: number
 }
 
 export interface TraceTeammateTurn extends RunRecord {

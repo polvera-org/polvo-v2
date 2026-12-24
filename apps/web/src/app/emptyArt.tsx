@@ -50,3 +50,21 @@ export function WikiArt() {
     </Art>
   )
 }
+
+/** Logs: what happened in a turn, one thing after the other. */
+export function LogsArt() {
+  return (
+    <Art>
+      <path className="ea-link" d="M66 42v84" />
+      <circle className="ea-lagoon" cx="66" cy="40" r="13" />
+      <rect className="ea-paper" x="92" y="26" width="104" height="28" rx="9" />
+      <rect className="ea-ink-rule" x="104" y="37" width="62" height="6" rx="3" />
+      <circle className="ea-paper" cx="66" cy="84" r="9" />
+      <rect className="ea-paper" x="92" y="70" width="84" height="28" rx="9" />
+      <rect className="ea-rule" x="104" y="81.5" width="46" height="5" rx="2.5" />
+      <circle className="ea-paper" cx="66" cy="126" r="9" />
+      <rect className="ea-paper" x="92" y="112" width="96" height="24" rx="9" />
+      <rect className="ea-rule" x="104" y="121.5" width="58" height="5" rx="2.5" />
+    </Art>
+  )
+}
