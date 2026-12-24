@@ -1,0 +1,210 @@
+# Extensions
+
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan: nothing here is built yet.
+
+## Decision
+
+**Build a small extension system, on top of workflows, and shape it with a real one: Slack.**
+
+An extension is a folder. It brings what is specific to one service: skills, actions, events, settings and, later, a page. The core brings what they all share: receiving an event, running an action in the sandbox, and one screen to connect and turn things on.
+
+Why now:
+
+- **People ask for it.** The first requests are for Slack, Linear, Cal.com and Chatwoot. Slack comes first. Cal.com and Chatwoot are the check that the format is general. Linear waits, because Polvo has its own tasks.
+- **Builders want to change their tools** in ways that should not be our work or part of the core. A small core that people can extend is a large part of why pi, DeepSeek Harness and Hermes Agent are popular.
+- **Workflows already do the hard part:** steps, retry, cancel and recovery after a restart.
+
+## How it works
+
+| Direction | Example | How |
+| --- | --- | --- |
+| Service to agent | Someone mentions the bot in Slack | An **event** starts a workflow. Its step is an agent's turn. |
+| Agent to service | The agent creates a Linear issue | An **action**: a program that an agent can call, and that a workflow can run as a step |
+
+One action is written once and used both ways. An agent calls it when it decides to. A workflow runs it when it must always happen, such as posting the answer back to the thread.
+
+```yaml
+# workflows/answer-in-slack.yaml
+steps:
+  - id: answer
+    type: agent_turn
+    with: { chat: origin }
+  - id: reply
+    type: action
+    depends_on: [answer]
+    with: { action: slack.post }
+```
+
+The file does not say what starts it. The owner does, in the settings: this event, this workflow, this agent. Several workflows may listen to one event, and each gets its own run.
+
+### What workflows have, and what is missing
+
+All of it is in Polvo. Sandcrab does not change.
+
+| Piece | Today | Missing |
+| --- | --- | --- |
+| Start from an event | The engine takes any input | Polvo starts the run with the event as its input |
+| A run that no chat started | `agent_turn` finds its space through the chat that started the run, and fails without one | An event's run belongs to the chat of its conversation, or to a new one |
+| A conversation | A step always starts a new chat | `chat: origin` runs the turn in that chat, so a second message in a thread continues it |
+| The end of a run | The chat that started it gets a message and one more turn | The end of an event's run starts no turn |
+| Actions as steps | Step types are fixed when the server starts | One step type, `action`, for every action |
+| Actions as tools | Polvo's tool list is fixed in Rust | One tool, `run_action`, the same on all three harnesses. Without a name it lists the actions of the space. |
+| Long answers | A step's output is cut to its last 12,000 characters | An action gets the whole reply |
+
+## The folder
+
+```
+extensions/slack/
+  extension.yaml     api, title, icon, credentials, settings, webhook, events, actions
+  skills/slack/      how an agent uses the service well
+  receive.py         turns the service's message into an event
+  actions/           one small program per action
+  workflows/         examples to start from
+  page/              optional, later
+```
+
+- **Every part is optional.** An extension may bring only a skill, or only an action.
+- **Names.** The id of an extension is its folder name: lowercase letters, digits and `-`. Its events and actions are `slack.mention` and `slack.post`.
+- **Version.** The manifest starts with `api: 0`, which may still change. It becomes `1` when the format is fixed. Polvo refuses a version or a key that it does not know.
+- **Where it is.** `extensions/` is in Polvo's data folder, once for the whole install. Each space connects an extension for itself, with its own credentials.
+- **Icon:** a name from our icon library, or an SVG file in the folder.
+
+### Actions
+
+An action gets one JSON object on stdin and answers with JSON:
+
+| Key | What it holds |
+| --- | --- |
+| `input` | What the agent passed, or the step's `input` |
+| `event` | What started the run, if an event did |
+| `results` | The output of the steps before it |
+| `settings` | The extension's settings in this space |
+
+So `slack.post` can answer a Slack thread, and can also post to a fixed channel after a Linear event. An action may answer `skip` with a reason, which is enough for "only when…" without a filter language. Programs ignore keys they do not know, so Polvo can add some later.
+
+Each call runs in a fresh sandbox with the extension's own folder (read-only), its data folder, its credentials, and nothing else of the space. It has the Python and Node of the image, the network setting of the space, one minute, and 1 MiB of output. Polvo masks the extension's secrets in what it prints.
+
+**An action is never repeated by itself.** If Polvo restarts in the middle of one, the step fails and says that it may already have run, and the owner decides about a retry. Otherwise one answer could be posted twice.
+
+### Events
+
+1. **The core checks and saves.** The manifest says where the signature is and what is signed; the core fixes the rest for everyone: HMAC-SHA256 over the raw body, sent within the last five minutes. Then it saves the event and answers. Slack waits 3 seconds and Linear 5, so nothing else happens before the answer. A service's setup challenge is echoed as plain text, also only after the check.
+2. **`receive` translates.** This program runs in a sandbox with no credentials and no network. It turns the service's message into `{event, id, conversation, from, text, data}`, or into nothing. Only it knows what a Slack thread is.
+3. **The core decides.** It drops repeats, checks who may start work, and starts the workflow.
+
+One conversation runs one message at a time, in the order they came. What was saved and not started before a restart starts after it.
+
+### Who may start work
+
+One rule in the core, for every extension. An event names its sender. It starts work only if:
+
+- the sender is on the allowlist of that extension in that space, or
+- the owner opened the extension to everyone, and `receive` did not mark this event as `restricted`.
+
+An event from a service that names no sender starts nothing. The list holds ids, not names, because people can change their names. It starts empty and is kept in the database, where no agent can change it. People who were refused appear in the settings with an **Allow** button, so nobody has to look up an id.
+
+For Slack that gives:
+
+| Where | Who gets an answer |
+| --- | --- |
+| A channel, when the agent is mentioned | People on the allowlist, or everyone if the owner opens it |
+| A channel shared with another company | People on the allowlist, always |
+| A direct message | People on the allowlist, always |
+
+The agent answers by itself, with no draft to approve. In a channel every message must mention it, also inside a thread. Following a thread without that would mean receiving every message of every channel the bot is in.
+
+**The list decides who starts work, not whose words the agent reads.** An allowed person can ask about a thread, a file or a link that a stranger wrote.
+
+### Data
+
+An extension that needs to remember something asks for it (`data: true`). It then gets a folder of its own for each space, in Polvo's data folder, that only its own actions see, one at a time. A SQLite file is the usual choice; Polvo never opens it. Removing the extension from a space removes the folder. Many extensions need none.
+
+Polvo's own database stays closed to extensions: it holds every space, and its tables would become an API that we could no longer change.
+
+### Settings page
+
+Every extension gets a page in Settings. The manifest lists the fields (text and secret; more kinds when one is needed) and Polvo draws them with its own components, so they look right in both themes and need no code. The page also shows which events are on, the allowlist, the last event and the last error.
+
+### Page in the left strip
+
+An extension can add its own page and icon to the left strip. It is a static page in a sandboxed frame without the owner's session, the way MCP Apps and VS Code do it. Polvo gives it the theme colours and read-only data of one space through a few messages, with the same JSON as Polvo's own API.
+
+Slack does not need one, so it comes later.
+
+## The security line
+
+- **Extension code runs in the sandbox.** Never in the server, and never as a script in the app's own page: a script there acts as the signed-in owner in every space.
+- **An extension's files are not the owner.** An icon or page opened at its own address gets the `sandbox` header that attachments already have.
+- **No sandbox of an agent mounts `extensions/`.** An agent can write an extension, but only as a proposal that the owner accepts.
+- **The owner turns on each event.** Agents can write workflow files, so Polvo approves the exact content. If the file changes, events wait and Polvo asks again.
+- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat that such a message started cannot delegate or start a workflow.
+- **An event starts only so much work.** The limit on teammates at work in a space holds for events too. Each extension also has a limit per hour: over it, events pause and the settings page says so. This ends a loop between two bots.
+- **The space is the boundary.** Every agent in a space can use the actions connected there. An agent that strangers can write to can be talked into anything it is able to do, and can write to its memory and the wiki. It gets its own space, with few credentials and no private projects. The screen that turns an event on lists what the agent can reach.
+
+## First steps
+
+Each step is something people can use.
+
+1. **Agents know their skills.** Put the name and description of each assigned skill in the prompt. Today an agent is told to read a skill before a task it covers, but not which skills it has. Extensions bring skills, so this comes first.
+2. **Actions.** The folder, credentials, the settings page, `run_action` and the `action` step. Agents and workflows can post to Slack. No public address is needed yet.
+3. **Slack events.** Workflow runs are already in Polvo's main database (#143), so events, runs and chats are saved together. An answer to a mention or a direct message, one chat per thread, and the allowlist. The owner pastes a bot token and a signing secret; there is no OAuth.
+4. **Schedules, then Polvo's own events,** start workflows by the same path: every morning, a turn that ended, a task that moved. They are part of the core and need no extension: the owner picks the time or the event, the workflow and the agent. A turn that a workflow started raises no event, so a workflow cannot start itself again and again.
+5. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. A second real extension comes first, as the test: Cal.com or Chatwoot.
+6. **Pages,** with Logs as the first one.
+
+Events arrive by webhook only, so Polvo needs a public address. Slack's Socket Mode, which works without one, is a second way to receive events and is left out.
+
+### Later: Linear
+
+Polvo has its own tasks, so Linear waits until someone needs it. The format already fits it, on paper:
+
+- An issue given to an agent arrives as an *agent session*: one session is one conversation, so one chat.
+- Linear wants a first sign of life within 10 seconds, so the workflow starts with an action that says "reading the issue".
+- An app token can be had from an id and a secret alone, and lasts 30 days. Linear's docs describe that for automation, not for agents, so first try by hand whether such an app can be given an issue. If not, Polvo needs an OAuth login for it.
+
+### Known limits
+
+- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button.
+- A person cannot stop work from Slack, only in Polvo.
+- A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 5.
+- Old runs are kept.
+
+## The wiki stays in the core
+
+The wiki is how the team shares what it knows. Every agent's prompt has its map, every sandbox mounts it, and links, search and tasks use it. As an extension it would need to reach deep into the server, and an API that wide is what this plan avoids. DeepSeek Harness shows where "everything is a plugin" leads.
+
+What people may want to change is the method, not the folder. So:
+
+- **How agents keep the wiki** (when to write a note, how to structure it) can move from the built-in prompt to a skill that a space can replace. This is where other methods for an LLM wiki fit.
+- **The graph** can become an extension page once pages exist, if someone wants a different one.
+- **Search by meaning** is already optional.
+
+## Logs
+
+Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. It becomes the first extension page, because it tests the frame with real data.
+
+Two parts of #18 cannot be met as written: tool calls are always saved, because the chat needs them, and Claude Code and Antigravity mostly report usage once per turn, not per model call.
+
+## What we learned from other tools
+
+Read in source on 2026-12-23: [pi](https://github.com/earendil-works/pi) at `de096f31c70a`, [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) at `e018ed8b99ec`, [Hermes Agent](https://github.com/NousResearch/hermes-agent) at `7cc97ea7350a`. Claude Code, MCP Apps, OpenCode, VS Code and Obsidian from their docs.
+
+| | An extension is | It runs | What it cost |
+| --- | --- | --- | --- |
+| pi (terminal) | One TypeScript file | Inside pi, with all rights | About 55 breaking changes in its changelog |
+| Pi Roam (pi's web app) | A folder with `plugin.json`; parts found by name | Split between server, worker and page | 45 built-in plugins, 28,000 lines of docs |
+| DeepSeek Harness | An npm package with a YAML patch | Inside the server and the main page | 318 upgrade guides in about four months; a plugin can override the sandbox settings |
+| Hermes Agent | A folder with `plugin.yaml` and Python | Inside the agent and the main page | About 35,800 lines of plugin code; 3,300 catalog entries reviewed by hand |
+| Claude Code | A folder; parts found by name | Hooks are separate programs that get JSON on stdin | A large surface, but hooks do not depend on a language |
+
+- **Copy:** a folder with a small manifest; programs that speak JSON; an agent that can write its own extension.
+- **Avoid:** code inside the server or the page, a wide API, and a fixed format before real use.
+
+## Not building
+
+- A marketplace, installs from npm, signing or a scanner. Folders and Git are enough until strangers share extensions.
+- Hooks inside the agent loop. Polvo runs three harnesses and owns one of them.
+- Extension points for harnesses and model providers.
+- MCP servers as extensions, for now. Sandcrab's MCP client runs in the Polvo process, so it would ignore a space whose network is off.
+- A filter or template language in workflows, extensions that depend on each other, and roles or groups for who may start work.
+- An API for extensions to change Polvo's data.
