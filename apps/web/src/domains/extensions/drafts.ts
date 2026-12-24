@@ -18,15 +18,45 @@ export const draftOf = (spaceId: string, id: string): Draft =>
  */
 export function keepDraft(spaceId: string, extension: ExtensionInfo, draft: Draft) {
   const { credentials = {}, settings = {} } = changeOf(extension, draft)
+  failures.delete(key(spaceId, extension.id))
   if (Object.keys(credentials).length + Object.keys(settings).length)
     drafts.set(key(spaceId, extension.id), { credentials, settings })
-  else dropDraft(spaceId, extension.id)
+  else drafts.delete(key(spaceId, extension.id))
 }
 
-export const dropDraft = (spaceId: string, id: string) => void drafts.delete(key(spaceId, id))
+/** Forgets what was typed for it, and why its last save failed. */
+export function dropDraft(spaceId: string, id: string) {
+  drafts.delete(key(spaceId, id))
+  failures.delete(key(spaceId, id))
+}
 
 /** Forgets everything that was typed: the owner signed out. */
-export const dropDrafts = () => drafts.clear()
+export function dropDrafts() {
+  drafts.clear()
+  failures.clear()
+}
+
+/**
+ * What was sent is saved, so it is no longer a draft. What was typed after it was sent stays one: a field
+ * leaves the draft only when it still has the text that was sent.
+ */
+function dropSent(spaceId: string, id: string, sent: ExtensionConnection) {
+  const typed = drafts.get(key(spaceId, id))
+  if (!typed) return
+  const newer = (fields: Record<string, string>, saved: Record<string, string> = {}) =>
+    Object.fromEntries(Object.entries(fields).filter(([field, text]) => saved[field] !== text))
+  const credentials = newer(typed.credentials, sent.credentials)
+  const settings = newer(typed.settings, sent.settings)
+  if (Object.keys(credentials).length + Object.keys(settings).length)
+    drafts.set(key(spaceId, id), { credentials, settings })
+  else drafts.delete(key(spaceId, id))
+}
+
+// Why the last save of a draft failed. The page that started it may be gone, so the next one says it.
+const failures = new Map<string, string>()
+
+/** Why the last save of its draft failed, until the owner types, saves again or signs out. */
+export const failureOf = (spaceId: string, id: string) => failures.get(key(spaceId, id))
 
 /**
  * What a save sends: the secrets that were typed, and the settings that differ from what is saved. Nothing
@@ -73,10 +103,19 @@ export function alone<T>(spaceId: string, id: string, request: () => Promise<T>)
   return answer
 }
 
+/**
+ * The request that still changes its connection, if any: it ends when the request ends, and never fails. A
+ * page that opens meanwhile waits for it, and then reads the draft again.
+ */
+export const changing = (spaceId: string, id: string) => running.get(key(spaceId, id))
+
 /** Ends when no such request runs. The list is read after it, so it never shows what a save is about to change. */
 export const settled = async () => void (await Promise.all(running.values()))
 
-/** Saves the draft, when it can be saved and nothing else runs. What was sent is then no longer a draft. */
+/**
+ * Saves the draft, when it can be saved and nothing else runs. What was sent is then no longer a draft; if
+ * it fails, the draft stays and the reason is kept with it.
+ */
 export function saveDraft(
   spaceId: string,
   extension: ExtensionInfo,
@@ -85,8 +124,16 @@ export function saveDraft(
 ): Promise<ExtensionInfo> | undefined {
   if (!canSave(extension, draft)) return undefined
   return alone(spaceId, extension.id, async () => {
-    const next = await send(changeOf(extension, draft))
-    dropDraft(spaceId, extension.id)
-    return next
+    const at = key(spaceId, extension.id)
+    const change = changeOf(extension, draft)
+    failures.delete(at)
+    try {
+      const next = await send(change)
+      dropSent(spaceId, extension.id, change)
+      return next
+    } catch (err) {
+      failures.set(at, err instanceof Error ? err.message : 'Polvo did not answer.')
+      throw err
+    }
   })
 }

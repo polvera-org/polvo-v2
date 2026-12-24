@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { listExtensions, type ExtensionInfo } from '../../api'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
-import { changeOf, draftOf, settled } from './drafts'
+import { changeOf, draftOf, failureOf, settled } from './drafts'
 import { ExtensionPage } from './ExtensionPage'
 import { ExtensionState } from './ExtensionState'
 import './extensions.css'
@@ -35,6 +35,12 @@ export function Extensions({ spaceId }: { spaceId: string }) {
   useEffect(() => {
     if (left && extensions && !extensions.some((e) => e.id === left)) intro.current?.focus()
   }, [left, extensions])
+
+  // A save can end after its page closed: the list is drawn again then, so its row says how it ended.
+  const [, redraw] = useReducer((times: number) => times + 1, 0)
+  useEffect(() => {
+    if (!open) void settled().then(redraw)
+  }, [open])
 
   const close = () => {
     setLeft(open)
@@ -92,7 +98,7 @@ export function Extensions({ spaceId }: { spaceId: string }) {
               <PuzzlePieceIcon size={20} />
               <span className="pref-copy">
                 <strong>{e.title}</strong>
-                <small>{e.error ?? (e.actions.map((a) => a.name).join(', ') || 'No actions')}</small>
+                <small>{failureOf(spaceId, e.id) ?? e.error ?? (e.actions.map((a) => a.name).join(', ') || 'No actions')}</small>
               </span>
               <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} />
               <CaretRightIcon />

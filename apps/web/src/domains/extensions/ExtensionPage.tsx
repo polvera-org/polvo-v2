@@ -6,7 +6,18 @@ import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
 import { SecretField } from '../credentials/SecretField'
-import { alone, canSave, changeOf, draftOf, dropDraft, keepDraft, saveDraft, type Draft } from './drafts'
+import {
+  alone,
+  canSave,
+  changeOf,
+  changing,
+  draftOf,
+  dropDraft,
+  failureOf,
+  keepDraft,
+  saveDraft,
+  type Draft,
+} from './drafts'
 import { ExtensionState } from './ExtensionState'
 
 /**
@@ -28,8 +39,22 @@ export function ExtensionPage({
   close: () => void
 }) {
   const [draft, setDraft] = useState(() => draftOf(spaceId, extension.id))
-  const [busy, setBusy] = useState(false)
-  const [said, say] = useState<{ ok: boolean; text: string }>()
+  // Why the last save failed, also when the page that started it is gone.
+  const failure = () => {
+    const text = failureOf(spaceId, extension.id)
+    return text === undefined ? undefined : { ok: false, text }
+  }
+  const [busy, setBusy] = useState(() => !!changing(spaceId, extension.id))
+  const [said, say] = useState(failure)
+  // A change that an earlier page started still runs: this one waits for it, then shows what is left of the
+  // draft. So a secret that was just saved leaves its field, and nothing is typed over a running save.
+  useEffect(() => {
+    void changing(spaceId, extension.id)?.then(() => {
+      setDraft(draftOf(spaceId, extension.id))
+      say(failure())
+      setBusy(false)
+    })
+  }, [spaceId, extension.id])
   const [removing, setRemoving] = useState(false)
   const back = useRef<HTMLButtonElement>(null)
   useEffect(() => back.current?.focus(), [])
@@ -61,9 +86,9 @@ export function ExtensionPage({
       setDraft(draftOf(spaceId, extension.id))
       saved(next)
       say({ ok: true, text: connected ? 'Saved.' : 'Connected.' })
-    } catch (err) {
+    } catch {
       // What was typed stays in the fields.
-      say({ ok: false, text: err instanceof Error ? err.message : 'Polvo did not answer.' })
+      say(failure())
     } finally {
       setBusy(false)
     }

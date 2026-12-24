@@ -149,8 +149,63 @@ test('a space connects, changes one field, keeps what was typed, and removes the
     settings: [{ value: 'C2' }, { value: 'Polvo' }],
   })
 
-  // A save that fails says so and keeps what was typed.
+  // A slow save, and the owner leaves the page and opens it again before it ends: the page waits for it.
   const extensionUrl = `**/api/v1/spaces/*/extensions/demo`
+  const all = page.getByRole('button', { name: 'All extensions' })
+  let answer = () => {}
+  await page.route(extensionUrl, async (route) => {
+    await new Promise<void>((asked) => (answer = asked))
+    await route.continue()
+  })
+  await field('Token').fill('demo-third-token')
+  await field('Default channel').fill('C3')
+  await save.click()
+  await all.click()
+  await row.click()
+  await expect(field('Token')).toHaveValue('demo-third-token')
+  await expect(save).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Remove connection' })).toBeDisabled()
+  await expect(field('Default channel')).toHaveAttribute('readonly')
+  await shots(page, 'extension-reopened-while-saving')
+  answer()
+  // The secret that was saved leaves its field, and nothing is left to save.
+  await expect(field('Token')).toHaveValue('')
+  await expect(field('Default channel')).toHaveValue('C3')
+  await expect(field('Default channel')).not.toHaveAttribute('readonly')
+  await expect(save).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Remove connection' })).toBeEnabled()
+  // What is typed now is kept, as on any page.
+  await field('Default channel').fill('C4')
+  await all.click()
+  await expect(row).toContainText('Not saved')
+  await row.click()
+  await expect(field('Default channel')).toHaveValue('C4')
+  await field('Default channel').fill('C3')
+  await all.click()
+  await expect(row).toContainText('Connected')
+  expect(await demo(page)).toMatchObject({ settings: [{ value: 'C3' }, { value: 'Polvo' }] })
+  await page.unroute(extensionUrl)
+
+  // A slow save that fails after the owner left: the row says why, and so does the page when it opens again.
+  await page.route(extensionUrl, async (route) => {
+    await new Promise<void>((asked) => (answer = asked))
+    await route.abort()
+  })
+  await row.click()
+  await field('Display name').fill('Squid')
+  await save.click()
+  await all.click()
+  await expect(row).toContainText('Not saved')
+  await expect(row).not.toContainText('Polvo cannot be reached.')
+  answer()
+  await expect(row).toContainText('Polvo cannot be reached.')
+  await shots(page, 'extensions-save-failed-away')
+  await row.click()
+  await expect(page.getByRole('alert')).toHaveText('Polvo cannot be reached.')
+  await expect(field('Display name')).toHaveValue('Squid')
+  await page.unroute(extensionUrl)
+
+  // A save that fails says so and keeps what was typed.
   await page.route(extensionUrl, (route) => route.abort())
   await field('Display name').fill('Octopus')
   await field('Token').fill('demo-second-token')
@@ -168,7 +223,7 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await expect(page.getByRole('status')).toHaveText('Saved.')
   expect(await demo(page)).toMatchObject({
     credentials: [{ set: true }, { set: true }],
-    settings: [{ value: 'C2' }, { value: '' }],
+    settings: [{ value: 'C3' }, { value: '' }],
   })
 
   // Remove asks first.
