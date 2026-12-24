@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan: nothing here is built yet.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, and running one action in its sandbox (`apps/server/src/extensions`). Nothing calls an action yet.
 
 ## Decision
 
@@ -79,6 +79,7 @@ An action gets one JSON object on stdin and answers with JSON:
 | `event` | What started the run, if an event did |
 | `results` | The output of the steps before it |
 | `settings` | The extension's settings in this space |
+| `credentials` | The extension's secrets in this space |
 
 So `slack.post` can answer a Slack thread, and can also post to a fixed channel after a Linear event. An action may answer `skip` with a reason, which is enough for "only when…" without a filter language. Programs ignore keys they do not know, so Polvo can add some later.
 
