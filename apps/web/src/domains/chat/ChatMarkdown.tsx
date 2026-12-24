@@ -2,18 +2,11 @@ import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { MessageRecord } from '../../api/types'
+import { WebLink } from '../../shared/markdown/WebLink'
 import { CodeBlock } from './CodeBlock'
 import './chatMarkdown.css'
 
 const remarkPlugins = [remarkGfm]
-
-function ChatLink({ href, children }: { href?: string; children?: ReactNode }) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  )
-}
 
 function ChatTable({ children }: { children?: ReactNode }) {
   return (
@@ -69,7 +62,7 @@ const imagesAsLinks = () => (tree: Hast) => {
 }
 const withoutImages = [imagesAsLinks]
 
-const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
+const components = { a: WebLink, table: ChatTable, pre: CodeBlock }
 
 /**
  * Kept until its text changes: a long chat is costly to parse again each time a pane or a sidebar moves.
