@@ -20,7 +20,8 @@ use crate::types::{ActionName, EventName, ExtensionId};
 
 pub use action::{ActionCall, ActionOutcome, run_action, runnable_action};
 pub use connection::{
-    Connection, ConnectionError, needed, save_connection, saved_connection, webhook_connection,
+    Connection, ConnectionError, connected_actions, connection_for, needed, save_connection,
+    saved_connection, webhook_connection,
 };
 pub use receive::{ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};

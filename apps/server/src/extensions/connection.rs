@@ -2,12 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::Path;
 
+use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use super::{Extension, Field, Manifest};
+use super::{Extension, Field, Manifest, load, runnable_action};
 use crate::storage::{SecretStore, Storage};
-use crate::types::{ExtensionId, SpaceId, StoredExtensionConnection};
+use crate::types::{ActionInfo, ActionName, ExtensionId, SpaceId, StoredExtensionConnection};
 
 /// The values of a space for one extension, by the keys of the manifest. Text only.
 #[derive(Default, Clone, PartialEq, Eq, Deserialize)]
@@ -101,6 +103,65 @@ pub fn saved_connection(
 ) -> Result<Option<Connection>, ConnectionError> {
     let stored = storage.extension_connection(space_id, id)?;
     stored.map(|stored| read(secrets, id, &stored)).transpose()
+}
+
+/// What the space saved to connect the extension of `name`, if the action can run with it now.
+/// One rule for everyone who runs an action for a space, the `action` step and the `run_action`
+/// tool: the extension is connected, its connection is readable and has every credential, and
+/// the extension has the action.
+pub fn connection_for(
+    storage: &Storage,
+    secrets: &SecretStore,
+    data_dir: &Path,
+    space_id: &SpaceId,
+    name: &ActionName,
+) -> Result<Connection> {
+    let connection = saved_connection(storage, secrets, space_id, &name.extension)
+        .map_err(anyhow::Error::msg)?
+        .with_context(|| {
+            format!(
+                "the extension {} is not connected in this space. The owner connects it in the settings",
+                name.extension
+            )
+        })?;
+    runnable_action(data_dir, name, &connection.credentials)?;
+    Ok(connection)
+}
+
+/// The actions that the space can run now: those of every extension that `connection_for`
+/// would not refuse. An extension that the space cannot use yet has none here, and a call of
+/// one of its actions says why.
+pub fn connected_actions(
+    storage: &Storage,
+    secrets: &SecretStore,
+    data_dir: &Path,
+    space_id: &SpaceId,
+) -> Result<Vec<ActionInfo>> {
+    let mut actions = Vec::new();
+    for id in storage.connected_extensions(space_id)? {
+        // One whose folder is gone, or that cannot be read, has no action to run.
+        let Ok(id) = id.parse::<ExtensionId>() else {
+            continue;
+        };
+        let Ok(extension) = load(data_dir, &id) else {
+            continue;
+        };
+        let Ok(Some(connection)) = saved_connection(storage, secrets, space_id, &extension.id)
+        else {
+            continue;
+        };
+        if needed(&extension.manifest, &connection.credentials).is_some() {
+            continue;
+        }
+        for (action, program) in extension.manifest.actions {
+            if let Ok(name) = ActionName::of(&extension.id, &action) {
+                let description = program.description;
+                actions.push(ActionInfo { name, description });
+            }
+        }
+    }
+    actions.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(actions)
 }
 
 /// The connection whose webhook path has this token, with the secrets readable: its space,

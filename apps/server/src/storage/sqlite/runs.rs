@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{CancelCommandResult, EnqueueSendResult, NewMessage, StorageError};
 use crate::types::{
-    API_VERSION, AgentId, CancelAck, EventEnvelope, MessageRole, RequestId, RunId, RunOutcome,
-    SendAck, SpaceId, ThreadId,
+    API_VERSION, AgentId, CancelAck, EventEnvelope, MessageRole, NOT_TRIED_AGAIN, RequestId, RunId,
+    RunOutcome, SendAck, SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -27,22 +27,36 @@ impl Storage {
 
         let mut emitted = Vec::new();
         for (run_id, space_id, thread_id) in pending {
+            // What the turn knew of its actions went with the server, but its calls are saved.
+            // A harness may name a tool its own way, so the name is looked for in the whole call.
+            let called_an_action: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM events WHERE run_id = ?1
+                 AND kind = 'tool.started' AND data_json LIKE '%run_action%')",
+                params![run_id],
+                |row| row.get(0),
+            )?;
+            let mut message = "Server restarted while run was active".to_string();
+            if called_an_action {
+                message.push_str(&format!(
+                    "\n\nThe turn called an action, which may have had its effect, {NOT_TRIED_AGAIN}"
+                ));
+            }
             tx.execute(
                 "UPDATE runs
                  SET status = 'interrupted',
                      outcome = 'interrupted',
                      error_code = 'server_restarted',
-                     error_message = 'Server restarted while run was active',
+                     error_message = ?3,
                      finished_at = ?1
                  WHERE id = ?2",
-                params![now, run_id],
+                params![now, run_id, message],
             )?;
 
             let data = json!({
                 "outcome": RunOutcome::Interrupted,
                 "error": {
                     "code": "server_restarted",
-                    "message": "Server restarted while run was active"
+                    "message": message
                 }
             });
             let ev = insert_event_tx(

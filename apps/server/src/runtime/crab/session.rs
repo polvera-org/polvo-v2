@@ -1,11 +1,13 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use sandcrab_agent::catalog::unwrap_tool_call;
 use sandcrab_agent::engine::budget::limit_of;
 use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 use crate::runtime::crab::CrabRuntimeServices;
@@ -29,12 +31,13 @@ const KEPT: &str = "Its work so far is kept: send a message to go on.";
 #[derive(Clone)]
 pub struct TurnExecutionContext {
     pub turn: TurnRequest,
+    /// The signal of the turn's run: a tool that waits stops with the turn.
+    pub cancel: watch::Receiver<bool>,
     pub provider: String,
     pub account_alias: String,
     pub served_model: String,
     pub space_root: Option<PathBuf>,
     pub services: Option<CrabRuntimeServices>,
-    pub spawner: Arc<SpaceSandboxSpawner>,
 }
 
 /// How a turn ended, and whether its sandbox is known to have stopped.
@@ -67,8 +70,17 @@ impl TurnResult {
     }
 }
 
+/// A call of a Polvo tool that has returned: its id, its output, and whether that is an error.
+type CallerToolEnd = (String, Value, bool);
+
 struct TurnState<'a> {
     output: TurnOutput<'a>,
+    /// The Polvo tools that are at work. Each runs on a thread of its own, so the calls of one
+    /// round run side by side, and none uses up the time that Sandcrab gives the next.
+    calls: JoinSet<CallerToolEnd>,
+    /// The calls of Polvo tools whose end Sandcrab has not said yet. It says one when it takes
+    /// the answer or gives up on the call. The chat gets only the end that the tool itself had.
+    caller_calls: HashSet<String>,
     last_error: Option<String>,
     sandbox_transport_lost: Option<String>,
 }
@@ -82,7 +94,9 @@ impl TurnState<'_> {
     }
 }
 
-/// Forward events until the turn ends. The session is still open afterwards.
+/// Forward events until the turn ends. The session is still open afterwards. No Polvo tool of
+/// the turn is at work any more then: a cancelled turn stops its actions, and this waits until
+/// they and their sandboxes are gone.
 pub async fn drain_turn_events(
     ctx: &TurnExecutionContext,
     handle: &EngineHandle,
@@ -91,14 +105,25 @@ pub async fn drain_turn_events(
 ) -> TurnResult {
     let mut state = TurnState {
         output,
+        calls: JoinSet::new(),
+        caller_calls: HashSet::new(),
         last_error: None,
         sandbox_transport_lost: None,
     };
     let mut result = None;
-    while result.is_none()
-        && let Some(event) = events.recv().await
-    {
-        result = handle_event(ctx, handle, event.kind, &mut state).await;
+    while result.is_none() {
+        tokio::select! {
+            Some(end) = state.calls.join_next() => {
+                finish_caller_tool(handle, end, &mut state).await;
+            }
+            event = events.recv() => {
+                let Some(event) = event else { break };
+                result = handle_event(ctx, event.kind, &mut state).await;
+            }
+        }
+    }
+    while let Some(end) = state.calls.join_next().await {
+        finish_caller_tool(handle, end, &mut state).await;
     }
     state.output.finish_message().await;
     result.unwrap_or_else(|| state.stopped_early())
@@ -106,7 +131,6 @@ pub async fn drain_turn_events(
 
 async fn handle_event(
     ctx: &TurnExecutionContext,
-    handle: &EngineHandle,
     kind: EventKind,
     state: &mut TurnState<'_>,
 ) -> Option<TurnResult> {
@@ -135,8 +159,22 @@ async fn handle_event(
             state.output.tool_started(&id, &name, &input).await;
         }
         EventKind::ToolCallWaiting { id, name, input } => {
-            dispatch_caller_tool(ctx, handle, &id, &name, &input, &mut state.output).await;
+            state.output.tool_started(&id, &name, &input).await;
+            state.caller_calls.insert(id.clone());
+            let ctx = ctx.clone();
+            state.calls.spawn(async move {
+                // A tool may commit to the space repo, and `run_action` waits for its action.
+                let tool = move || run_caller_tool(&ctx, &name, &input);
+                let (output, is_error) =
+                    tokio::task::spawn_blocking(tool)
+                        .await
+                        .unwrap_or_else(|err| {
+                            (json!({ "ok": false, "output": err.to_string() }), true)
+                        });
+                (id, output, is_error)
+            });
         }
+        EventKind::ToolCallFinished { outcome, .. } if state.caller_calls.remove(&outcome.id) => {}
         EventKind::ToolCallFinished { outcome, .. } => {
             if outcome.is_error
                 && let Some(err_msg) = detect_sandbox_transport_loss(&outcome.output)
@@ -190,31 +228,26 @@ fn run_caller_tool(ctx: &TurnExecutionContext, name: &str, input: &Value) -> (Va
             true,
         );
     };
-    let (storage, wiki_index) = (&svc.storage, &svc.wiki_index);
-    let res = execute_turn_tool(&ctx.turn, space_root, storage, wiki_index, name, input);
+    let (turn, services) = (&ctx.turn, svc.for_tools());
+    let res = execute_turn_tool(turn, space_root, services, &ctx.cancel, name, input);
     (res.output, res.is_error)
 }
 
-async fn dispatch_caller_tool(
-    ctx: &TurnExecutionContext,
+/// Gives the model what a Polvo tool returned. The model does not get it when Sandcrab has
+/// given up on the call or the turn is over; the chat shows it in every case.
+async fn finish_caller_tool(
     handle: &EngineHandle,
-    id: &str,
-    name: &str,
-    input: &Value,
-    turn_output: &mut TurnOutput<'_>,
+    end: Result<CallerToolEnd, tokio::task::JoinError>,
+    state: &mut TurnState<'_>,
 ) {
-    turn_output.tool_started(id, name, input).await;
-
-    // A tool may commit to the space repo.
-    let (tool_ctx, name, input) = (ctx.clone(), name.to_string(), input.clone());
-    let (output, is_error) =
-        tokio::task::spawn_blocking(move || run_caller_tool(&tool_ctx, &name, &input))
-            .await
-            .unwrap_or_else(|err| (json!({ "ok": false, "output": err.to_string() }), true));
-
-    let _ = handle.submit_tool_result(id, output.clone(), is_error);
-    turn_output
-        .tool_finished(id, is_error, &output, Vec::new())
+    // The task only waits for the tool's thread, so it does not fail.
+    let Ok((id, output, is_error)) = end else {
+        return;
+    };
+    let _ = handle.submit_tool_result(&id, output.clone(), is_error);
+    state
+        .output
+        .tool_finished(&id, is_error, &output, Vec::new())
         .await;
 }
 

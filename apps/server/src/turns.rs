@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -146,6 +147,7 @@ async fn run_turn(
     let space_id = req.space_id.clone();
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
+    let ran_an_action = req.ran_an_action.clone();
 
     for event in queued_events {
         hub.publish(event);
@@ -332,6 +334,11 @@ async fn run_turn(
         };
         (RunOutcome::Failed, Some(err))
     });
+    let run_error = if outcome != RunOutcome::Succeeded && ran_an_action.load(Ordering::Relaxed) {
+        Some(RunError::after_an_action(run_error))
+    } else {
+        run_error
+    };
     // All its tool calls are saved by now, and it still counts as active.
     let _ = note_changed_tasks(storage, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
