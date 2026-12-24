@@ -14,12 +14,12 @@ mod end;
 mod event_rules;
 mod origin;
 mod runs;
+mod saved;
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use futures_util::FutureExt;
 use sandcrab_workflow::{
     Condition, Engine, RunFilter, RunId, RunRecord, RunState, SqliteStore, StepDef, StepId,
@@ -30,13 +30,13 @@ use crate::delegation::{self, check_targets};
 use crate::extensions::{ReceivedEvent, connection_for};
 use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
-use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore};
 use crate::turns::{TurnHooks, Turns};
-use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId, WorkflowName};
+use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
 use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
 use origin::{event_of, event_origin, is_event_run, origin_of};
+use saved::{MAX_WORKFLOW_BYTES, saved_workflow};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
@@ -84,7 +84,6 @@ fn skip_reason(run: &RunRecord, def: &StepDef, step: &StepRecord) -> Option<Stri
 
 /// Where v0.1.14 and v0.1.15 kept the runs.
 const OLD_STORE_FILE: &str = "workflows.sqlite3";
-const MAX_WORKFLOW_BYTES: usize = 64 * 1024;
 
 /// Builds the engine of a server and shows `turns` the way to it. The engine lives as long as
 /// what this returns.
@@ -252,46 +251,6 @@ fn check_steps(turns: &Turns, space_id: &SpaceId, workflow: &Workflow) -> Result
         }
     }
     Ok(agents)
-}
-
-/// The file of a workflow, as one read found it.
-struct SavedWorkflow {
-    name: WorkflowName,
-    text: String,
-    /// Of the exact bytes of the file.
-    sha256: String,
-}
-
-impl SavedWorkflow {
-    fn read(&self) -> Result<Workflow> {
-        let mut workflow = Workflow::from_yaml(&self.text)?;
-        workflow.name = self.name.to_string();
-        Ok(workflow)
-    }
-}
-
-/// Reads `workflows/<name>.yaml` of a space: the only way a workflow comes in.
-fn saved_workflow(space_id: &SpaceId, root: &Path, name: &WorkflowName) -> Result<SavedWorkflow> {
-    // Agents write this folder. As for the Files tab: no link out of it, a regular file only,
-    // and not a large one.
-    let file = format!("{name}.yaml");
-    let read =
-        read_file(space_id, root, &HashMap::new(), "workflows", &file).map_err(|e| match e {
-            SpaceFsError::Io(e) => anyhow!("failed to read workflows/{file}: {e}"),
-            _ => anyhow!("there is no file workflows/{file}"),
-        })?;
-    let text = read
-        .text
-        .with_context(|| format!("workflows/{file} is not text, or is larger than 2 MiB"))?;
-    // A workflow is a page of text. A large one of odd shape keeps the parser busy for long.
-    if text.len() > MAX_WORKFLOW_BYTES {
-        bail!("workflows/{file} is larger than 64 KiB");
-    }
-    Ok(SavedWorkflow {
-        name: name.clone(),
-        text,
-        sha256: read.revision,
-    })
 }
 
 #[cfg(test)]

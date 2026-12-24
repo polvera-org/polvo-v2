@@ -5,8 +5,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use sandcrab_workflow::Workflow;
+use serde_json::Value;
 
-use super::{SavedWorkflow, check_steps, saved_workflow};
+use super::check_steps;
+use super::saved::{SavedWorkflow, saved_workflow};
 use crate::spaces::schema::{LoadedSpace, load_and_validate_space};
 use crate::turns::Turns;
 use crate::types::{
@@ -101,6 +103,7 @@ fn check(
 ) -> Result<Checked> {
     check_visible(saved)?;
     let workflow = saved.read()?;
+    check_decoded(saved, &workflow)?;
     let space = load_and_validate_space(root, space_id)?;
     let mut agents: Vec<AgentDetail> = Vec::new();
     let named = check_steps(turns, space_id, &workflow)?;
@@ -140,6 +143,36 @@ fn check_visible(saved: &SavedWorkflow) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The same for the text that the file stands for: in double quotes, YAML turns a code such as
+/// `\U000E0073` into the character itself. The owner sees the code, an agent gets the character.
+fn check_decoded(saved: &SavedWorkflow, workflow: &Workflow) -> Result<()> {
+    if let Some(c) = hidden_in(&serde_json::to_value(workflow)?) {
+        bail!(
+            "workflows/{}.yaml has a code for an invisible character (U+{:04X}). Remove it, so \
+             that you can read all that the agents will read",
+            saved.name,
+            u32::from(c)
+        );
+    }
+    Ok(())
+}
+
+/// The first invisible character in the texts and keys of `value`, other than a new line or a tab.
+fn hidden_in(value: &Value) -> Option<char> {
+    let in_text = |text: &str| {
+        text.chars()
+            .find(|c| is_hidden(*c) && !matches!(c, '\n' | '\t'))
+    };
+    match value {
+        Value::String(text) => in_text(text),
+        Value::Array(items) => items.iter().find_map(hidden_in),
+        Value::Object(fields) => fields
+            .iter()
+            .find_map(|(key, value)| in_text(key).or_else(|| hidden_in(value))),
+        Value::Null | Value::Bool(_) | Value::Number(_) => None,
+    }
 }
 
 fn reach(agent: AgentDetail) -> AgentReach {

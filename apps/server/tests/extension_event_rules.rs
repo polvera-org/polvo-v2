@@ -250,12 +250,16 @@ async fn a_workflow_that_no_run_would_start_with_cannot_be_approved() {
         (
             "agent_turn",
             "{ agent: scout }",
-            "step last: missing field `task`",
+            "step last: a step needs an `agent` and a `task`, or `chat: origin`",
         ),
     ] {
         assert_refused(&fx, &step(kind, with), why).await;
     }
     write(&fx, &step("condition", "{ step: write, contains: YES }"));
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
+    // Only an event starts a workflow with this step, and its agent is the one of the chat.
+    write(&fx, &step("agent_turn", "{ chat: origin }"));
     approve(&fx).await;
     assert_eq!(state(&fx).await, "approved");
 }
@@ -282,6 +286,30 @@ async fn a_workflow_with_text_that_the_owner_cannot_see_cannot_be_approved() {
         );
         assert_refused(&fx, &workflow, &why).await;
     }
+    // The owner reads the code, and the agent gets the character. The check is of every text: a
+    // task, and the values and the keys of an action's input.
+    let task = |text: &str| ANSWER.replace("Look it up", text);
+    let post = |input: &str| {
+        format!(
+            "{ANSWER}  - {{ id: post, type: action, with: {{ action: slack.post, input: {input} }} }}\n"
+        )
+    };
+    for (workflow, name) in [
+        (task(r#""Look it up\U000E0073 now""#), "U+E0073"),
+        (task(r#""Look it up\u202E now""#), "U+202E"),
+        (task(r#""Look it up\e now""#), "U+001B"),
+        (post(r#"{ text: { parts: ["\u200B"] } }"#), "U+200B"),
+        (post(r#"{ "te\u200Bxt": hi }"#), "U+200B"),
+    ] {
+        let why = format!(
+            "workflows/answer.yaml has a code for an invisible character ({name}). Remove it, so \
+             that you can read all that the agents will read"
+        );
+        assert_refused(&fx, &workflow, &why).await;
+    }
+    write(&fx, &task(r#""Look\n\tit up \u00E9""#));
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
     // Other languages, plain emoji, tabs and the line ends of Windows hide nothing.
     let plain = ANSWER.replace("Look it up", "Procure já 日本語 ✅ مرحبا a\tb");
     write(&fx, &plain.replace('\n', "\r\n"));
