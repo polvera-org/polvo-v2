@@ -142,6 +142,6 @@ What `receive.py` makes of a message:
 
 Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The secrets and the default channel are not in the folder. They are in Polvo's database and stay.
 
-To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it. Its events are then `my-slack.mention` and `my-slack.dm`: to answer them where they came from, change `"slack."` in its `actions/post.py` to `"my-slack."`.
+To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it. Its events are then `my-slack.mention` and `my-slack.dm`. To receive them and to answer where they came from, change `slack.` to `my-slack.` in the event names of its `receive.py` and in `"slack."` of its `actions/post.py`.
 
 If `extensions` itself is a link, Polvo writes nothing there and says so in its log.
