@@ -195,6 +195,8 @@ pub struct CredentialFieldInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
     pub set: bool,
+    /// The space can connect without it: it is only for receiving events.
+    pub optional: bool,
 }
 
 #[derive(Debug, Serialize)]

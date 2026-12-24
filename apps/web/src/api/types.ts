@@ -623,7 +623,7 @@ export interface ExtensionInfo {
   /** The id, for an extension that cannot be read. */
   title: string
   state: ExtensionState
-  credentials: (ExtensionFieldInfo & { set: boolean })[]
+  credentials: (ExtensionFieldInfo & { set: boolean; optional: boolean })[]
   settings: (ExtensionFieldInfo & { value: string })[]
   actions: { name: string; description: string }[]
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
