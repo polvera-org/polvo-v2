@@ -315,12 +315,13 @@ for (const away of aways) {
 test('a move that fails after the page was left is undone, and Tasks says so', async ({ page }) => {
   await seeded(page)
   const before = files()
-  await page.route('**/api/v1/spaces/*/file', (route) =>
-    route.request().method() === 'PUT'
-      ? route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full.' } } })
-      : route.continue(),
-  )
-  const release = await holdSave(page)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/spaces/*/file', async (route) => {
+    if (route.request().method() === 'GET') return route.continue()
+    await held
+    await route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full.' } } })
+  })
   await carry(page, 'Alpha', ...(await foot(page, 'doing')))
   await page.mouse.up()
   await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
@@ -329,7 +330,7 @@ test('a move that fails after the page was left is undone, and Tasks says so', a
   await failed
   await openTasks(page)
   const alert = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('alert')
-  await expect(alert).toContainText('Not saved.')
+  await expect(alert).toHaveText('Not saved. The disk is full.')
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
   expect(files()).toEqual(before)
 })
