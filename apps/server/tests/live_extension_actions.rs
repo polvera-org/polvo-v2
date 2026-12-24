@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use polvo::extensions::{ActionCall, ActionOutcome, MAX_OUTPUT_BYTES, run_action};
+use polvo::extensions::{ActionCall, ActionOutcome, run_action};
 use serde_json::json;
 
 const IN_ITS_FOLDER: &str = r#"
@@ -43,9 +43,9 @@ async fn say(data_dir: &Path, network: bool, call: &ActionCall) -> Result<Action
     ran.map_err(|err| format!("{err:#}"))
 }
 
-/// The containers that run now.
+/// The containers that are there now, also one that has stopped and was not removed.
 fn containers() -> Vec<String> {
-    let docker = Command::new("docker").args(["ps", "-q"]).output().unwrap();
+    let docker = Command::new("docker").args(["ps", "-aq"]).output().unwrap();
     assert!(docker.status.success(), "docker ps failed");
     let ids = String::from_utf8(docker.stdout).unwrap();
     let mut ids: Vec<String> = ids.lines().map(str::to_string).collect();
@@ -112,9 +112,8 @@ async fn an_action_runs_in_a_sandbox_that_holds_only_its_folder_and_is_gone_afte
     expect_no_sandbox_left(&before, "a missing program").await;
     println!("ok: a missing program says: {error}");
 
-    // Too much output.
-    let flood = format!("head -c {} /dev/zero", MAX_OUTPUT_BYTES + 1);
-    install(&data_dir, &["sh", "say.sh"], &flood);
+    // Too much output, from a program that never ends by itself: it has to be killed.
+    install(&data_dir, &["sh", "say.sh"], "cat /dev/zero");
     let error = say(&data_dir, false, &ActionCall::default())
         .await
         .unwrap_err();
