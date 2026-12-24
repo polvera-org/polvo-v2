@@ -11,6 +11,7 @@
 mod action;
 mod agent_turn;
 mod end;
+mod origin;
 mod runs;
 
 use std::collections::HashMap;
@@ -29,11 +30,12 @@ use crate::extensions::{ReceivedEvent, connection_for};
 use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
-use crate::storage::{DATABASE_FILE, SecretStore, Storage};
+use crate::storage::{DATABASE_FILE, SecretStore};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
 use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
+use origin::{event_of, event_origin, is_event_run, origin_of};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use runs::{run_of, runs_of};
@@ -133,42 +135,6 @@ fn move_runs(old: &Path, store: &SqliteStore) -> Result<()> {
     }
     std::fs::remove_file(old)?;
     Ok(())
-}
-
-/// Stands before the chat in the `origin` of a run that an event started. The engine keeps
-/// `origin` for us and only Polvo writes it, so no agent can make its run look like one.
-const BY_EVENT: &str = "event:";
-
-/// The `origin` of a run that an event started, which belongs to the chat `thread_id`.
-fn event_origin(thread_id: &ThreadId) -> String {
-    format!("{BY_EVENT}{thread_id}")
-}
-
-/// Whether an event started a run. Its input is then the event.
-fn is_event_run(origin: Option<&str>) -> bool {
-    origin.is_some_and(|origin| origin.starts_with(BY_EVENT))
-}
-
-/// The event that started a run, or `None` when a chat did.
-fn event_of(origin: Option<&str>, input: &serde_json::Value) -> Result<Option<ReceivedEvent>> {
-    if !is_event_run(origin) {
-        return Ok(None);
-    }
-    let event = serde_json::from_value(input.clone());
-    event.context("the event of this run cannot be read")
-}
-
-/// The chat that a run belongs to and its space, or `None` when the chat is gone.
-pub(super) fn origin_of(
-    storage: &Storage,
-    origin: Option<&str>,
-) -> Result<Option<(SpaceId, ThreadId)>> {
-    let Some(origin) = origin else {
-        return Ok(None);
-    };
-    let thread_id = ThreadId::from(origin.strip_prefix(BY_EVENT).unwrap_or(origin));
-    let space_id = storage.space_of_thread(&thread_id)?;
-    Ok(space_id.map(|space_id| (space_id, thread_id)))
 }
 
 /// After every saved change of a run: the open pages load their cards again, and a run that
