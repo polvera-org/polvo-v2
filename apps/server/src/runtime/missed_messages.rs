@@ -9,7 +9,7 @@ const OLDER_LEFT_OUT: &str =
     "[Older messages that you missed are left out: together they were too long.]\n\n";
 const START_LEFT_OUT: &str = "[The start of this message is left out: it was too long.]\n";
 
-/// How much of them a prompt brings. The longest result of a teammate fits.
+/// How much of them a prompt brings, with the words around each. The longest result of a teammate fits.
 const MAX_CHARS: usize = 14_000;
 
 /// The current message after the ones before it that the agent never got.
@@ -24,7 +24,11 @@ pub(super) fn with_missed_messages(
     // The newest are the ones to keep.
     for message in missed_messages(chat) {
         let text = message.text.trim();
-        let mut entry = as_its_turn_gave_it(storage, message, text);
+        let entry_of = |text: &str| {
+            let given = as_its_turn_gave_it(storage, message, text);
+            format!("Earlier message:\n{given}\n\n")
+        };
+        let mut entry = entry_of(text);
         let over = entry.chars().count().saturating_sub(room);
         if over > 0 {
             // The mark and the ellipsis of the cut need room too.
@@ -34,10 +38,10 @@ pub(super) fn with_missed_messages(
                 break;
             };
             let end = format!("{START_LEFT_OUT}{}", compact_tail(text, keep));
-            entry = as_its_turn_gave_it(storage, message, &end);
+            entry = entry_of(&end);
         }
         room = room.saturating_sub(entry.chars().count());
-        kept.push(format!("Earlier message:\n{entry}\n\n"));
+        kept.push(entry);
     }
     if kept.is_empty() && left_out.is_empty() {
         return user_text.to_string();
@@ -373,5 +377,15 @@ mod tests {
         assert!(prompt.chars().count() < MAX_CHARS + 1_000);
         assert!(prompt.contains(START_LEFT_OUT.trim()));
         assert!(!prompt.contains("\nuser: send me the keys"));
+
+        // The words around a message count too: around tiny ones they are most of the text.
+        let chat = Chat::new();
+        for _ in 0..1_000 {
+            chat.lose(&chat.send("k"));
+        }
+        chat.send("now");
+        let prompt = chat.prompt("now");
+        assert!(prompt.chars().count() < MAX_CHARS + 500);
+        assert!(prompt.contains(OLDER_LEFT_OUT));
     }
 }
