@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { connectExtension, disconnectExtension, type ExtensionInfo } from '../../api'
+import type { Agent, Doc } from '../../shared/model'
 import { Sheet } from '../../shared/Preferences'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
@@ -18,6 +19,7 @@ import {
   saveDraft,
   type Draft,
 } from './drafts'
+import { ExtensionEvents } from './ExtensionEvents'
 import { ExtensionState } from './ExtensionState'
 
 /**
@@ -27,12 +29,16 @@ import { ExtensionState } from './ExtensionState'
 export function ExtensionPage({
   spaceId,
   extension,
+  agents,
+  files,
   saved,
   removed,
   close,
 }: {
   spaceId: string
   extension: ExtensionInfo
+  agents: Agent[]
+  files: Doc[]
   saved: (next: ExtensionInfo) => void
   /** The connection is gone. The list is read again, and an extension that is not installed leaves it. */
   removed: () => Promise<void>
@@ -171,6 +177,9 @@ export function ExtensionPage({
           </ul>
         </section>
       )}
+      {extension.events.length > 0 && (
+        <ExtensionEvents spaceId={spaceId} extension={extension} agents={agents} files={files} />
+      )}
       {connected && (
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>
@@ -221,8 +230,8 @@ function RemoveConnection({
     <Sheet title={`Remove the connection of ${title}?`} close={close}>
       <div className="stack">
         <p>
-          This deletes the secrets and settings that this space saved for it. Its actions stop working here until
-          you connect it again.
+          This deletes the secrets and settings that this space saved for it, which workflows its events start, and
+          the list of who may start them. Its actions and events stop working here until you connect it again.
         </p>
         {error && <p role="alert">{error}</p>}
         <footer className="pref-actions">

@@ -1,0 +1,142 @@
+.extension-page h3:focus {
+  outline: none;
+}
+/* A heading with the text that belongs to it. */
+.event-note {
+  display: grid;
+  gap: 5px;
+}
+.event-address {
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 11px;
+}
+.event {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+}
+.event-head,
+.event-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 13px;
+  min-width: 0;
+}
+.event-head > .pref-copy {
+  flex: 1 1 150px;
+}
+.event-row > .pref-copy {
+  flex: 1 1 90px;
+}
+.event-on {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.event-changed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  line-height: 1.55;
+}
+.event-changed > span {
+  flex: 1 1 220px;
+}
+.event-panel {
+  display: grid;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.event-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 14px;
+}
+.event-picks > .stack {
+  gap: 7px;
+}
+.event-review {
+  gap: 16px;
+}
+.event-reach {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.event-reach li {
+  display: flex;
+  gap: 11px;
+}
+.event-file {
+  max-height: 280px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+  font: 0.75rem/1.6 var(--polvo-font-mono);
+  white-space: pre-wrap;
+}
+.event-file:focus-visible {
+  outline: 2px solid var(--sky);
+}
+.event-buttons {
+  display: flex;
+  gap: 10px;
+}
+.prefs .event-failure {
+  color: var(--polvo-danger);
+}
+.event-senders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.event-senders li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding-block: 11px;
+}
+.event-senders li + li {
+  border-top: 1px solid var(--line);
+}
+.event-senders bdi {
+  font-weight: 560;
+}
+/* A stranger's text: it stays in its place whatever it holds. */
+.event-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  unicode-bidi: isolate;
+  color: var(--muted);
+}
+.extension-page .event-add {
+  gap: 7px;
+  margin-top: 0;
+}
+.event-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 440px;
+}
+.event-open {
+  margin-top: 8px;
+  flex-wrap: nowrap;
+}

@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and for events the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, and the owner's rules over HTTP: which workflow an event starts, and who may start it. No agent can call an action and nothing calls `receive` yet: there is no webhook route and no settings page.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and for events the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, and the owner's rules, on the settings page of the extension: which workflow an event starts, and who may start it. No agent can call an action and nothing calls `receive` yet: there is no webhook route.
 
 ## Decision
 
