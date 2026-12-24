@@ -42,7 +42,7 @@ Later, when a message in Slack starts a run, the event will name the channel and
 
 ## Receive messages: not yet
 
-**Nobody gets an answer in Slack yet.** Polvo checks and saves what Slack sends, `receive.py` reads it, and a workflow that is on for the event runs. But `slack.post` does not find the channel and the thread of the message by itself, and the settings page shows neither the events nor the request address, so step 4 cannot be done today. This is what the Slack app will need:
+**Nobody gets an answer in Slack yet.** Polvo checks and saves what Slack sends, `receive.py` reads it, and a workflow that is on for the event runs. But `slack.post` does not find the channel and the thread of the message by itself, and the settings page, which has the events and who may start them, does not show the request address yet, so step 4 cannot be done today. This is what the Slack app will need:
 
 1. In **OAuth & Permissions**, the bot token scopes `app_mentions:read` and `im:history`, beside `chat:write`. Install the app to the workspace again after that.
 2. In **App Home**, the **Messages Tab**, with messages from people allowed. Without it nobody can write to the bot directly.

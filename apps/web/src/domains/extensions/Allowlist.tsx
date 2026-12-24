@@ -8,6 +8,7 @@ import { fadeIn } from '../../ui/enter'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { When } from './ExtensionEvents'
 import type { Rules } from './useEventRules'
+import { useRowsInPlace } from './useRowsInPlace'
 
 /** How many refused senders show at first. The server keeps the last 50. */
 const FEW = 5
@@ -31,16 +32,16 @@ export function Allowlist({
   const toggle = useRef<HTMLButtonElement>(null)
   const onList = useRef<HTMLElement>(null)
   const lately = useRef<HTMLElement>(null)
-  const strangers = useRef<HTMLUListElement>(null)
   const allowed = rules.senders.filter((s) => s.allowed)
-  const refused = rules.senders.filter((s) => !s.allowed)
+  // The newest first, but strangers write these rows while the owner reads them.
+  const { shown: refused, list: strangers, hits } = useRowsInPlace(rules.senders.filter((s) => !s.allowed), busy)
   const open = rules.open_to_everyone
 
   /** `row`: of one of the refused senders, so what went wrong shows with them, and the focus stays there. */
   async function send(request: () => Promise<EventRules>, row?: number) {
     setFailure(undefined)
     // The next one has moved up into the row. After the last one, the heading.
-    const next = () => strangers.current?.children[row!]?.querySelector('button') ?? lately.current ?? onList.current
+    const next = () => strangers.ref.current?.children[row!]?.querySelector('button') ?? lately.current ?? onList.current
     const failed = await change(request, row === undefined ? undefined : next)
     setFailure(failed && { text: failed.message, refused: row !== undefined })
     return !failed
@@ -189,7 +190,7 @@ export function Allowlist({
             who sent it, so check the ID in {title}.
           </p>
           {failure?.refused && <Failure text={failure.text} />}
-          <ul ref={strangers} className="event-senders" aria-label="Refused lately">
+          <ul {...strangers} className="event-senders" aria-label="Refused lately">
             {(all ? refused : refused.slice(0, FEW)).map((s, row) => (
               <li key={s.id}>
                 <span className="pref-copy">
@@ -212,7 +213,9 @@ export function Allowlist({
                   onKeyDown={(e) => {
                     if (e.repeat && e.key === 'Enter') e.preventDefault()
                   }}
-                  onClick={() => void send(() => allowSender(spaceId, id, s.id), row)}
+                  onClick={(e) => {
+                    if (hits(s.id, e)) void send(() => allowSender(spaceId, id, s.id), row)
+                  }}
                 >
                   Allow
                 </Button>

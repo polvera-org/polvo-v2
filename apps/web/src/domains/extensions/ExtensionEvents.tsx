@@ -122,8 +122,8 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
         <div className="event-note event-address">
           <strong>Webhook address</strong>
           <p>
-            Not available yet: this version of Polvo cannot receive events. You can already prepare everything
-            here. The address to give to {extension.title} will be here.
+            Polvo receives the events that {extension.title} sends to the webhook address of this space. This page
+            does not show that address yet.
           </p>
         </div>
       </section>
