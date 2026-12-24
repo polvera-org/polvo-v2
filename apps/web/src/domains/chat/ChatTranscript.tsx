@@ -40,6 +40,8 @@ export function ChatTranscript({
       </div>
     )
   }
+  // One can also come after the chat was loaded.
+  const outside = state.outside || state.messages.some((m) => m.role === 'outside' || m.source)
   // The messages of a run stay together, also when the owner sent the next one meanwhile.
   const turns = new Map<string, MessageRecord[]>()
   for (const message of state.messages) {
@@ -57,6 +59,7 @@ export function ChatTranscript({
           runId={runId}
           messages={messages}
           live={runId === activeRun?.id}
+          outside={outside}
           team={team}
           delegations={delegations.filter((d) => d.parent_run_id === runId)}
           workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId)}
@@ -89,6 +92,7 @@ function Turn({
   runId,
   messages,
   live,
+  outside,
   team,
   delegations,
   workflowRuns,
@@ -98,6 +102,8 @@ function Turn({
   runId: string
   messages: MessageRecord[]
   live: boolean
+  /** The chat holds text from outside Polvo. */
+  outside: boolean
   team: Team
   delegations: Delegation[]
   workflowRuns: WorkflowRun[]
@@ -141,7 +147,7 @@ function Turn({
       {messages
         .filter((m) => m.role === 'teammate')
         .map((message) => (
-          <TeammateMessage key={message.id} message={message} team={team} />
+          <TeammateMessage key={message.id} message={message} team={team} outside={outside} />
         ))}
       {(steps.length > 0 || files.length > 0 || delegations.length > 0 || workflowRuns.length > 0 || failure) && (
         <div className="pv-content-agent-message">
@@ -157,7 +163,7 @@ function Turn({
                   imageSrc={(name) => toolImageUrl(state.spaceId, state.threadId, name)}
                 />
               ) : (
-                <MessageText key={step.id} message={step} />
+                <MessageText key={step.id} message={step} outside={outside} />
               ),
             )}
             <DelegationCards delegations={delegations} team={team} />

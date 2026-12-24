@@ -8,6 +8,7 @@ use crate::extensions::{
     Connection, ConnectionError, Extension, installed, load, needed, save_connection,
     saved_connection,
 };
+use crate::http::extension_events::are_events_stuck;
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -38,7 +39,7 @@ pub async fn list_extensions_handler(
         found.sort_by(|(a, _), (b, _)| a.cmp(b));
         let infos = found
             .into_iter()
-            .map(|(id, extension)| info(&state, &space.id, id, extension));
+            .map(|(id, extension)| info(&state, &space, id, extension));
         infos.collect::<Result<Vec<_>, _>>()
     })
     .await?;
@@ -58,7 +59,7 @@ pub async fn connect_extension_handler(
         let extension = readable(&state, &id)?;
         save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
             .map_err(not_saved)?;
-        Ok(Json(info(&state, &space.id, id, Ok(extension))?))
+        Ok(Json(info(&state, &space, id, Ok(extension))?))
     })
     .await
 }
@@ -107,13 +108,12 @@ fn not_saved(err: ConnectionError) -> ApiError {
 }
 
 fn info(
-    state: &AppState,
-    space_id: &SpaceId,
+    app: &AppState,
+    space: &Space,
     id: ExtensionId,
     extension: anyhow::Result<Extension>,
 ) -> Result<ExtensionInfo, ApiError> {
-    let (connection, error) = match saved_connection(&state.storage, &state.secrets, space_id, &id)
-    {
+    let (connection, error) = match saved_connection(&app.storage, &app.secrets, &space.id, &id) {
         Ok(connection) => (connection, None),
         // It is connected, and the owner is told how to repair it.
         Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
@@ -132,6 +132,7 @@ fn info(
         settings: Vec::new(),
         actions: Vec::new(),
         events: Vec::new(),
+        events_stuck: are_events_stuck(app, space, &id).map_err(ApiError::internal)?,
         error,
         id,
     };

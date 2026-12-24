@@ -30,6 +30,7 @@ const demo = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
   ],
   actions: [],
   events: [],
+  events_stuck: false,
   ...over,
 })
 

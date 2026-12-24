@@ -37,6 +37,8 @@ export function EventWorkflows({
 }) {
   const opener = useRef<HTMLButtonElement>(null)
   const off = workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
+  // All workflows of a message run in this order before the next message, so one that cannot start holds the others.
+  const stuck = on.findIndex(({ state }) => state !== 'approved')
   const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
   return (
     <div className="event" role="group" aria-label={event.description}>
@@ -62,13 +64,14 @@ export function EventWorkflows({
           </Button>
         )}
       </div>
-      {on.map((subscription) => (
+      {on.map((subscription, at) => (
         <Subscription
           key={subscription.workflow}
           spaceId={spaceId}
           extensionId={extensionId}
           extensions={extensions}
           subscription={subscription}
+          heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
           agents={agents}
           events={events}
         />
@@ -130,6 +133,7 @@ function Subscription({
   extensionId,
   extensions,
   subscription: { event, workflow, agent_id, state, error },
+  heldBy,
   agents,
   events,
 }: {
@@ -137,6 +141,8 @@ function Subscription({
   extensionId: string
   extensions: ExtensionInfo[]
   subscription: EventSubscription
+  /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
+  heldBy: { workflow: string; first: boolean } | undefined
   agents: Agent[]
   events: Rules
 }) {
@@ -152,8 +158,8 @@ function Subscription({
           <strong>{workflow}</strong>
           <small>in a chat with {agent}</small>
         </span>
-        <span className={`extension-state ${stuck ? 'extension-stuck' : 'connection-ok'}`}>
-          {state === 'approved' ? 'On' : state === 'changed' ? 'Waits for you' : 'Cannot run'}
+        <span className={`extension-state ${stuck || heldBy?.first ? 'extension-stuck' : 'connection-ok'}`}>
+          {heldBy?.first ? 'Waiting' : state === 'approved' ? 'On' : state === 'changed' ? 'Waits for you' : 'Cannot run'}
         </span>
         <Button
           variant="quiet"
@@ -168,6 +174,19 @@ function Subscription({
           Turn off
         </Button>
       </div>
+      {heldBy && (
+        <small role="status">
+          {heldBy.first ? (
+            <>
+              Waits for <b>{heldBy.workflow}</b>, which has to run first.
+            </>
+          ) : (
+            <>
+              Runs for one more message of a conversation. The next ones wait for <b>{heldBy.workflow}</b>.
+            </>
+          )}
+        </small>
+      )}
       {failure && (
         <p className="event-failure" role="alert">
           {failure}

@@ -4,6 +4,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use super::delegations::read_outside_service;
 use super::queued_messages::list_queued;
 use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
 use crate::storage::StorageError;
@@ -284,6 +285,7 @@ impl Storage {
             thread,
             messages,
             has_older,
+            outside: read_outside_service(&conn, space_id, thread_id)?.is_some(),
             runs,
             tools,
             file_syncs,

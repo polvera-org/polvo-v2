@@ -3,7 +3,7 @@ import { getEventRules, listenToSpace, type EventRules } from '../../api'
 import { alone, changing } from './drafts'
 
 /** The first two can change whether a workflow that is on can still start. The last says that an event came. */
-const CHANGES = ['files.changed', 'agents.changed', 'extensions.changed']
+export const CHANGES = ['files.changed', 'agents.changed', 'extensions.changed']
 
 export type Rules = {
   rules: EventRules | undefined

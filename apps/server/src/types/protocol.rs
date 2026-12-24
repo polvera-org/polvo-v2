@@ -295,6 +295,9 @@ pub struct ThreadSnapshot {
     /// The thread has messages before these.
     #[serde(default)]
     pub has_older: bool,
+    /// The thread holds text from outside Polvo, in these messages or in others.
+    #[serde(default)]
+    pub outside: bool,
     pub runs: Vec<RunRecord>,
     pub tools: Vec<ToolRecord>,
     #[serde(default)]

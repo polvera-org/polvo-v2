@@ -122,3 +122,10 @@ it('says that a load failed, and loads again', () => {
   state = threadReducer(state, { type: 'older.loaded', before: 'm3', page: older })
   expect(ids(state)).toEqual(['m1', 'm2', 'm3', 'm4'])
 })
+
+it('remembers that the chat holds text from outside, also in a message that is not loaded', () => {
+  const load = (outside?: boolean) =>
+    threadReducer(createInitialThreadState('s', 't'), { type: 'snapshot.loaded', snapshot: snapshot({ outside }) })
+  expect(load(true).outside).toBe(true)
+  expect(load().outside).toBe(false)
+})

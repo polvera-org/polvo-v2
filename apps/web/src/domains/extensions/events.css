@@ -144,6 +144,10 @@
   font-weight: 560;
   line-height: 1.55;
 }
+/* Says that a click on this row did not count. */
+.prefs .event-senders [role='status'] {
+  color: var(--text);
+}
 /* A stranger's text: it stays in its place whatever it holds. */
 .event-preview {
   display: -webkit-box;

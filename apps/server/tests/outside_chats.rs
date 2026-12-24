@@ -227,3 +227,32 @@ fn a_turn_from_outside_counts_as_a_teammates_turn_until_it_ends() {
     fx.end_turn(&chat, &queued);
     assert_eq!(working().unwrap(), 0);
 }
+
+#[tokio::test]
+async fn a_chat_says_that_it_holds_text_from_outside_also_when_that_is_not_loaded() {
+    let fx = Fixture::new(60_000);
+    let (chat, _) = fx.outside_chat("Please review the release");
+    let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    for n in 10..25 {
+        db.execute(
+            "INSERT INTO messages (id, space_id, thread_id, role, text, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'assistant', 'Hi', 'completed', ?4, ?4)",
+            rusqlite::params![
+                format!("m{n}"),
+                fx.space_id,
+                chat,
+                format!("2100-01-01T00:00:{n}.000Z")
+            ],
+        )
+        .unwrap();
+    }
+    let load = async |chat: &ThreadId| {
+        let uri = format!("/api/v1/spaces/{}/threads/{chat}", fx.space_id);
+        fx.http("GET", &uri, None).await.1
+    };
+    let loaded = load(&chat).await;
+    let messages = loaded["messages"].as_array().unwrap();
+    assert!(messages.iter().all(|m| m["role"] == "assistant"));
+    assert_eq!(loaded["outside"], true);
+    assert_eq!(load(&fx.thread_id).await["outside"], false);
+}

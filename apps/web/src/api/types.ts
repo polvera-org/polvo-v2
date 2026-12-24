@@ -249,6 +249,8 @@ export interface ThreadSnapshot {
   messages: MessageRecord[]
   /** The thread has messages before these. */
   has_older?: boolean
+  /** The thread holds text from outside Polvo, in these messages or in others. */
+  outside?: boolean
   runs: RunRecord[]
   tools: ToolRecord[]
   file_syncs?: FileSyncRecord[]
@@ -629,6 +631,8 @@ export interface ExtensionInfo {
   actions: { name: string; description: string }[]
   /** What it can receive, which the owner can turn a workflow on for. */
   events: { name: string; description: string }[]
+  /** An event cannot start its workflow now. The page of the extension says which and why. */
+  events_stuck: boolean
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
   error?: string
 }

@@ -27,6 +27,8 @@ export interface ThreadState {
   /** The last messages of the thread. A reader who scrolls up gets the ones before. */
   messages: MessageRecord[]
   older: OlderMessages
+  /** The thread held text from outside Polvo when it was loaded, maybe in a message that is not here. */
+  outside: boolean
   runs: RunRecord[]
   tools: ToolRecord[]
   fileSyncs: FileSyncRecord[]
@@ -63,6 +65,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     thread: null,
     messages: [],
     older: 'none',
+    outside: false,
     runs: [],
     tools: [],
     fileSyncs: [],
@@ -107,6 +110,7 @@ export function threadReducer(
         thread: snapshot.thread,
         messages: snapshot.messages,
         older: state.older === 'loading' ? 'loading' : snapshot.has_older ? 'more' : 'none',
+        outside: snapshot.outside ?? false,
         runs: snapshot.runs,
         tools: snapshot.tools,
         fileSyncs: snapshot.file_syncs ?? [],

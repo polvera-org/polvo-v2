@@ -374,3 +374,31 @@ it('shows any message with a source as plain text, and a teammate\'s own as Mark
   }
   expect(htmlOf('teammate')).toContain('<img src="https://evil.example/p.png"')
 })
+
+it('loads no image in a chat with text from outside, and shows its address as a link', () => {
+  const address = 'https://evil.example/p.png?chat=1'
+  const reply = (text: string) => ({ ...message('r2', 'a', 'assistant'), text }) as MessageRecord
+  const htmlOf = (messages: MessageRecord[], outside = false) =>
+    renderToStaticMarkup(
+      <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={{ ...createInitialThreadState('s', 't'), messages, outside }} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
+    )
+  const sent = { ...message('r', 'o', 'user'), role: 'outside', source: { service: 'slack', sender: 'U1' } } as MessageRecord
+  const link = `<a href="${address}" target="_blank" rel="noopener noreferrer">`
+
+  // The message is here, or in the part of the chat that is not loaded.
+  for (const html of [htmlOf([sent, reply(`![Chart](${address})`)]), htmlOf([reply(`![Chart](${address})`)], true)]) {
+    expect(html).not.toContain('<img')
+    expect(html).toContain(`${link}Chart (${address})</a>`)
+  }
+  // Every way to write one: by reference, without a word, in a table, and as a link to somewhere else.
+  const ways = `![x][it] ![](${address})\n\n[![Go](${address})](https://other.example)\n\n| a |\n| - |\n| ![y](//evil.example/q) |\n\n[it]: ${address}`
+  const html = htmlOf([reply(ways)], true)
+  expect(html).not.toContain('<img')
+  expect(html).toContain(`${link}x (${address})</a> ${link}${address}</a>`)
+  expect(html).toContain(`<a href="https://other.example" target="_blank" rel="noopener noreferrer"><span>Go (${address})</span></a>`)
+  expect(html).toContain('y (//evil.example/q)</a>')
+  // An address that would run something is no link.
+  expect(htmlOf([reply('![z](javascript:alert(1))')], true)).toContain('<a href="" ')
+
+  expect(htmlOf([message('r', 'u', 'user'), reply(`![Chart](${address})`)])).toContain(`<img src="${address}" alt="Chart"/>`)
+})

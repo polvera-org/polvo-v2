@@ -142,14 +142,22 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription)
     };
     assert!(approved().is_ok());
+    // The list says it too, so the owner need not open the page to see it.
+    let stuck = async || {
+        let (_, listed) = fx.http("GET", &uri, None).await;
+        listed["extensions"][0]["events_stuck"].as_bool().unwrap()
+    };
+    assert!(!stuck().await);
     write(&fx, &format!("{ANSWER}\n"));
     assert_eq!(state(&fx).await, "changed");
+    assert!(stuck().await);
     assert!(matches!(approved(), Err(NotApproved::Changed)));
     write(&fx, "not: [a workflow");
     assert_eq!(state(&fx).await, "changed");
     write(&fx, &other);
     assert_eq!(approve(&fx).await["subscriptions"][0]["state"], "approved");
     assert!(approved().is_ok());
+    assert!(!stuck().await);
 
     std::fs::remove_file(fx.space_dir.join("workflows/answer.yaml")).unwrap();
     let gone = ok(&fx, "GET", "/events", None).await;
@@ -159,8 +167,10 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         "there is no file workflows/answer.yaml"
     );
     assert!(matches!(approved(), Err(NotApproved::Unusable(_))));
+    assert!(stuck().await);
 
     assert_eq!(ok(&fx, "DELETE", MENTION, None).await, closed);
+    assert!(!stuck().await);
 }
 
 #[tokio::test]
@@ -432,10 +442,16 @@ async fn the_status_says_when_an_event_came_failed_and_paused() {
     came();
     let status = ok(&fx, "GET", "/events", None).await;
     assert!(status["last_error"].is_string());
-    let cleared = fx.storage.clear_event_error(&fx.space_id, &slack);
-    cleared.unwrap();
-    let status = ok(&fx, "GET", "/events", None).await;
-    assert_eq!(status["last_error"], Value::Null);
+    let last_error = async || ok(&fx, "GET", "/events", None).await["last_error"].take();
+    let clear = |old: &str| {
+        let cleared = fx.storage.clear_event_error(&fx.space_id, &slack, old);
+        cleared.unwrap();
+    };
+    // A run that failed at once has put its own error there by then.
+    clear("another error");
+    assert_eq!(last_error().await, error);
+    clear(error);
+    assert_eq!(last_error().await, Value::Null);
 
     for (minutes, paused) in [(30, true), (-1, false)] {
         let until = Utc::now() + Duration::minutes(minutes);
