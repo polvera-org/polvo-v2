@@ -1,6 +1,6 @@
 //! The schedules of a space: when each one is due. What it starts is in `event_subscriptions`.
 
-use anyhow::{Error, Result};
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use rusqlite::params;
 
@@ -29,7 +29,8 @@ impl Storage {
             schedules.push(Schedule {
                 id,
                 event: id.event(),
-                time: time.try_into().map_err(Error::msg)?,
+                problem: ScheduleTime::try_from(time.clone()).err(),
+                time,
                 next_at: next_at.parse()?,
             });
         }
@@ -60,6 +61,8 @@ impl Storage {
     }
 
     /// False when the space has no such schedule.
+    ///
+    /// The same time again keeps `next_at`: it can be due and not started yet.
     pub fn change_schedule(
         &self,
         space_id: &SpaceId,
@@ -70,7 +73,8 @@ impl Storage {
         let text = ScheduleTimeText::from(time);
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let changed = conn.execute(
-            "UPDATE schedules SET days = ?3, at = ?4, zone = ?5, next_at = ?6
+            "UPDATE schedules SET days = ?3, at = ?4, zone = ?5, next_at =
+                 CASE WHEN days = ?3 AND at = ?4 AND zone = ?5 THEN next_at ELSE ?6 END
              WHERE space_id = ?1 AND id = ?2",
             params![
                 space_id,

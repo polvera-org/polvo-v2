@@ -1,7 +1,8 @@
 //! When the owner wants something to start: days of the week, one time and one zone.
 
-use chrono::{DateTime, NaiveTime, TimeDelta, TimeZone, Utc, Weekday, WeekdaySet};
-use chrono_tz::Tz;
+use chrono::{DateTime, Datelike, NaiveDateTime, NaiveTime, TimeDelta, Timelike, Utc};
+use chrono::{Weekday, WeekdaySet};
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
 use serde::{Deserialize, Serialize};
 
 use crate::types::EventName;
@@ -21,12 +22,13 @@ impl ScheduleId {
 }
 
 /// Some days of the week, at one time of the day in one zone. It has at least one day.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(into = "ScheduleTimeText")]
+#[derive(Debug, Clone)]
 pub struct ScheduleTime {
     days: WeekdaySet,
     at: NaiveTime,
-    zone: Tz,
+    /// As the browser gave it, which can be an older name of the zone.
+    zone_name: String,
+    zone: TimeZone,
 }
 
 /// A [`ScheduleTime`] as the page and the database write it. Nothing in it is checked.
@@ -47,23 +49,63 @@ impl ScheduleTime {
     /// When the clocks go forward over the time, it is the first minute after the gap. When they
     /// go back and the time comes twice, it is the first of the two and never the second.
     pub fn next_after(&self, now: DateTime<Utc>) -> DateTime<Utc> {
-        let today = now.with_timezone(&self.zone).date_naive();
+        let second = jiff::Timestamp::from_second(now.timestamp()).expect("a time of this age");
+        let today = now.naive_utc() + seconds(self.zone.to_offset(second));
         today
+            .date()
             .iter_days()
-            .filter(|day| self.days.contains(chrono::Datelike::weekday(day)))
+            .filter(|day| self.days.contains(day.weekday()))
             .map(|day| self.first_minute_from(day.and_time(self.at)))
             .find(|time| *time > now)
             .expect("a schedule has a day in every week")
     }
 
     /// The local time `time`, or the first minute after it that exists.
-    fn first_minute_from(&self, time: chrono::NaiveDateTime) -> DateTime<Utc> {
+    fn first_minute_from(&self, time: NaiveDateTime) -> DateTime<Utc> {
         (0..)
             .map(|minutes| time + TimeDelta::minutes(minutes))
-            .find_map(|time| self.zone.from_local_datetime(&time).earliest())
+            .find_map(|time| self.first_with_local_time(time))
             .expect("a gap in the local time ends")
-            .to_utc()
     }
+
+    /// None when the clocks skip `time`, and the first of the two when it comes twice.
+    fn first_with_local_time(&self, time: NaiveDateTime) -> Option<DateTime<Utc>> {
+        let civil = jiff::civil::DateTime::new(
+            time.year() as i16,
+            time.month() as i8,
+            time.day() as i8,
+            time.hour() as i8,
+            time.minute() as i8,
+            0,
+            0,
+        )
+        .expect("a date of this age");
+        let offset = match self.zone.to_ambiguous_timestamp(civil).offset() {
+            AmbiguousOffset::Unambiguous { offset } => offset,
+            AmbiguousOffset::Fold { before, .. } => before,
+            AmbiguousOffset::Gap { .. } => return None,
+        };
+        Some((time - seconds(offset)).and_utc())
+    }
+}
+
+fn seconds(offset: Offset) -> TimeDelta {
+    TimeDelta::seconds(offset.seconds().into())
+}
+
+/// The name of a zone as the IANA database writes it, and its rules.
+///
+/// The rules are the ones of the system, which its updates keep current. Only a system without any
+/// zone data gets the copy in the binary. That copy also has every name: the zone folder has files
+/// that are no zone, such as `localtime`, and Debian leaves out older names that browsers still
+/// give, such as `Asia/Calcutta`. For those it knows the name of today.
+fn find_zone(name: &str) -> Option<(String, TimeZone)> {
+    let named = TimeZoneDatabase::bundled().get(name).ok()?;
+    let name = named.iana_name()?;
+    let system = jiff::tz::db();
+    let rules =
+        (system.get(name)).or_else(|_| system.get(named.primary_iana_name().unwrap_or(name)));
+    Some((name.to_string(), rules.ok()?))
 }
 
 impl TryFrom<ScheduleTimeText> for ScheduleTime {
@@ -80,11 +122,16 @@ impl TryFrom<ScheduleTimeText> for ScheduleTime {
         }
         let at = NaiveTime::parse_from_str(&text.at, "%H:%M")
             .map_err(|_| format!("`{}` is not a time: write it as 08:00", text.at))?;
-        let zone = text
-            .zone
-            .parse()
-            .map_err(|_| format!("`{}` is not a time zone such as Europe/Lisbon", text.zone))?;
-        Ok(Self { days, at, zone })
+        let (zone_name, zone) = find_zone(&text.zone).ok_or_else(|| {
+            let zone = &text.zone;
+            format!("This computer knows no time zone `{zone}`: use one such as Europe/Lisbon")
+        })?;
+        Ok(Self {
+            days,
+            at,
+            zone_name,
+            zone,
+        })
     }
 }
 
@@ -94,7 +141,7 @@ impl From<ScheduleTime> for ScheduleTimeText {
         Self {
             days: days.map(|day| day.to_string().to_lowercase()).collect(),
             at: time.at.format("%H:%M").to_string(),
-            zone: time.zone.name().to_string(),
+            zone: time.zone_name,
         }
     }
 }
@@ -105,8 +152,12 @@ pub struct Schedule {
     /// What the owner turns a workflow on for.
     pub event: EventName,
     #[serde(flatten)]
-    pub time: ScheduleTime,
+    pub time: ScheduleTimeText,
     pub next_at: DateTime<Utc>,
+    /// Why it cannot start, such as a zone that this computer does not know. `next_at` then means
+    /// nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// Answer of `GET …/schedules`, and of every change under it.
@@ -132,10 +183,12 @@ mod tests {
         .try_into()
     }
 
-    /// Asserts the times that follow `now`, each asked for at the one before.
+    /// Asserts the times that follow `now`, each asked for at the one before. The zone rules are
+    /// the copy in the binary, so the result does not depend on the zone data of this computer.
     #[track_caller]
     fn follow(days: &[&str], at: &str, zone: &str, now: &str, expected: &[&str]) {
-        let time = time(days, at, zone).unwrap();
+        let mut time = time(days, at, zone).unwrap();
+        time.zone = TimeZoneDatabase::bundled().get(zone).unwrap();
         let mut now: DateTime<Utc> = now.parse().unwrap();
         for expected in expected {
             now = time.next_after(now);
@@ -302,6 +355,39 @@ mod tests {
         }
     }
 
+    /// 08:00 on 2027-01-15 in zones whose rules changed in 2026.
+    const NEW_RULES: [(&str, &str); 5] = [
+        ("America/Vancouver", "2027-01-15T15:00:00Z"),
+        ("America/Edmonton", "2027-01-15T14:00:00Z"),
+        ("America/Winnipeg", "2027-01-15T13:00:00Z"),
+        ("America/Havana", "2027-01-15T12:00:00Z"),
+        ("Africa/Casablanca", "2027-01-15T08:00:00Z"),
+    ];
+
+    #[test]
+    fn the_copy_in_the_binary_has_the_rules_of_2026() {
+        for (zone, next) in NEW_RULES {
+            follow(DAILY, "08:00", zone, "2027-01-15T00:00:00Z", &[next]);
+        }
+    }
+
+    /// This one reads the zone data of the computer, so it says nothing when that is too old.
+    #[test]
+    fn the_rules_are_the_ones_of_the_system() {
+        let version = std::fs::read_to_string("/usr/share/zoneinfo/tzdata.zi")
+            .ok()
+            .and_then(|text| Some(text.lines().next()?.strip_prefix("# version ")?.to_string()));
+        if version.as_deref() < Some("2026f") {
+            eprintln!("skipped: needs the zone data 2026f in the system, which has {version:?}");
+            return;
+        }
+        for (zone, next) in NEW_RULES {
+            let time = time(DAILY, "08:00", zone).unwrap();
+            let now = "2027-01-15T00:00:00Z".parse().unwrap();
+            assert_eq!(time.next_after(now), next.parse::<DateTime<Utc>>().unwrap());
+        }
+    }
+
     #[test]
     fn a_wrong_part_is_refused_with_what_is_wrong() {
         for (days, at, zone, part) in [
@@ -312,6 +398,11 @@ mod tests {
             (&["mon"], "", "UTC", "``"),
             (&["mon"], "08:00", "Europe/Atlantis", "`Europe/Atlantis`"),
             (&["mon"], "08:00", "", "``"),
+            // Files of the zone folder, and a name that jiff takes for UTC.
+            (&["mon"], "08:00", "localtime", "`localtime`"),
+            (&["mon"], "08:00", "posixrules", "`posixrules`"),
+            (&["mon"], "08:00", "../../etc/localtime", "`../../etc"),
+            (&["mon"], "08:00", "Etc/Unknown", "`Etc/Unknown`"),
         ] {
             let why = time(days, at, zone).unwrap_err();
             assert!(why.contains(part), "{why}");
@@ -324,7 +415,8 @@ mod tests {
             .unwrap()
             .into();
         assert_eq!(text.days, ["mon", "sun"]);
-        // An older name of a zone stays as the browser gave it.
+        // An older name of a zone stays as the browser gave it, on Debian too, which has no file
+        // for it.
         assert_eq!(
             (text.at.as_str(), text.zone.as_str()),
             ("08:05", "Asia/Calcutta")

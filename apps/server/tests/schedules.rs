@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use http::{Request, StatusCode, header};
 use polvo::spaces::schema::bootstrap_space;
 use polvo::types::{EventSubscription, ScheduleId, SpaceId, StoredExtensionConnection};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use support::Fixture;
 use tower::ServiceExt;
@@ -86,6 +87,55 @@ async fn a_schedule_is_added_changed_and_removed() {
     // The number of a removed schedule is not used again, or the new one would be its event.
     let next = ok(&fx, "POST", None, Some(weekdays_at("08:00"))).await;
     assert_eq!(next[0]["id"], 2);
+}
+
+fn database(fx: &Fixture) -> Connection {
+    Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap()
+}
+
+#[tokio::test]
+async fn the_same_time_again_does_not_skip_a_run_that_is_due() {
+    let fx = Fixture::new(0);
+    ok(&fx, "POST", None, Some(weekdays_at("08:00"))).await;
+    let due = "2026-01-05T08:00:00.000Z";
+    let set = "UPDATE schedules SET next_at = ?1";
+    database(&fx).execute(set, [due]).unwrap();
+
+    let mut same = weekdays_at("8:00");
+    same["days"].as_array_mut().unwrap().reverse();
+    let saved = ok(&fx, "PUT", Some(1), Some(same)).await;
+    assert_eq!(saved[0]["next_at"], "2026-01-05T08:00:00Z");
+
+    let mut other_days = weekdays_at("08:00");
+    other_days["days"] = json!(["mon"]);
+    let mut other_zone = weekdays_at("08:00");
+    other_zone["zone"] = json!("Asia/Tokyo");
+    for changed in [weekdays_at("08:01"), other_days, other_zone] {
+        ok(&fx, "PUT", Some(1), Some(weekdays_at("08:00"))).await;
+        database(&fx).execute(set, [due]).unwrap();
+        let saved = ok(&fx, "PUT", Some(1), Some(changed)).await;
+        let next: DateTime<Utc> = saved[0]["next_at"].as_str().unwrap().parse().unwrap();
+        assert!(next > Utc::now(), "{saved:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_zone_that_the_computer_lost_is_a_problem_of_that_schedule_only() {
+    let fx = Fixture::new(0);
+    for at in ["08:00", "20:00"] {
+        ok(&fx, "POST", None, Some(weekdays_at(at))).await;
+    }
+    let lost = "UPDATE schedules SET zone = 'Europe/Atlantis' WHERE id = 1";
+    database(&fx).execute(lost, []).unwrap();
+
+    let listed = ok(&fx, "GET", None, None).await;
+    assert_eq!(listed[0]["zone"], "Europe/Atlantis");
+    let problem = listed[0]["problem"].as_str().unwrap();
+    assert!(problem.contains("`Europe/Atlantis`"), "{problem}");
+    assert_eq!(listed[1].get("problem"), None);
+
+    let repaired = ok(&fx, "PUT", Some(1), Some(weekdays_at("08:00"))).await;
+    assert_eq!(repaired[0].get("problem"), None);
 }
 
 #[tokio::test]
