@@ -20,6 +20,7 @@ mod static_assets;
 mod tasks;
 mod threads;
 pub mod usage;
+mod webhooks;
 pub mod wiki;
 pub mod wiki_rename;
 pub mod workflows;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
@@ -55,6 +57,8 @@ pub struct AppState {
     /// The workflow engine. It lives as long as the server.
     pub workflows: Arc<sandcrab_workflow::Engine>,
     pub stopping_workflows: workflows::StoppingRuns,
+    /// Woken when a webhook saved an event, for whoever reads the saved events.
+    pub event_received: Arc<tokio::sync::Notify>,
 }
 
 impl AppState {
@@ -89,6 +93,7 @@ impl AppState {
             runtime_mode: runtime_mode.to_string(),
             workflows,
             stopping_workflows: Default::default(),
+            event_received: Default::default(),
         })
     }
 }
@@ -333,6 +338,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth", get(security::auth_status_handler))
         .route("/api/v1/auth/setup", post(security::setup_handler))
         .route("/api/v1/auth/sign-in", post(security::sign_in_handler))
+        // A service that sends events has no login: the signature of each request is checked.
+        .route(
+            "/webhooks/{token}",
+            post(webhooks::webhook_handler).layer(DefaultBodyLimit::max(webhooks::MAX_BODY_BYTES)),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             security::check_request_source,

@@ -56,22 +56,50 @@ pub fn bounded_key(field: &str, value: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+/// A stranger's text as one line in which nothing is hidden: every hidden character is a space,
+/// and spaces that follow each other are one.
+pub fn one_line(text: &str) -> String {
+    let shown: String = text
+        .chars()
+        .map(|c| if is_hidden(c) { ' ' } else { c })
+        .collect();
+    shown.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A character that a page or a terminal does not show as itself: a control character (NUL, the
 /// start of an escape code, a new line), or one that takes no room or turns the direction of the
-/// text (zero-width characters, the right-to-left override, tags).
+/// text (zero-width characters, the right-to-left override, tags). These are Unicode's format
+/// characters (Cf), its line and paragraph separators, and all that it says to draw as nothing
+/// (Default_Ignorable_Code_Point). An emoji can hold one: a variation selector or a joiner.
 pub fn is_hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
             '\u{00AD}'
+                | '\u{034F}'
+                | '\u{0600}'..='\u{0605}'
                 | '\u{061C}'
-                | '\u{180E}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08E2}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
                 | '\u{200B}'..='\u{200F}'
                 | '\u{2028}'..='\u{202E}'
                 | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
         )
 }
 
@@ -115,7 +143,7 @@ pub struct SenderInfo {
 #[derive(Debug, Serialize)]
 pub struct RefusedEvent {
     pub event: EventName,
-    /// The start of its text, as a stranger wrote it.
+    /// The start of what a stranger wrote, as [`one_line`].
     pub preview: String,
     pub at: String,
 }
@@ -126,9 +154,9 @@ pub struct RefusedEvent {
 pub enum SubscriptionState {
     /// The file is the one that the owner approved, and it can run.
     Approved,
-    /// The file is not the one that the owner approved.
+    /// The file is not the one that the owner approved, or an agent made one of its agents anew.
     Changed,
-    /// The file is gone, or something that it needs is.
+    /// It cannot run, or it holds what the owner could not see.
     Unusable,
 }
 
@@ -153,8 +181,10 @@ pub struct ExtensionEventsResponse {
 }
 
 /// What the owner reads before a workflow is turned on for an event: the file as it is now, and
-/// what it can reach. Every agent also reaches the wiki, the tasks and the workflows of the space,
-/// and its own files.
+/// what it can reach. What every agent reaches is the same each time, so it is not a field: the
+/// wiki, the tasks and the workflows of the space, its own files, the home folder that all agents
+/// of the space share (with every tool and login that one of them left there), and the login of
+/// the model account it runs on.
 #[derive(Debug, Serialize)]
 pub struct WorkflowReview {
     pub v: u32,

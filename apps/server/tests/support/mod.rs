@@ -40,6 +40,7 @@ pub struct Server {
     pub services: CrabRuntimeServices,
     pub storage: Storage,
     pub turns: Turns,
+    pub event_received: Arc<tokio::sync::Notify>,
     pub app: axum::Router,
     pub bearer: String,
 }
@@ -65,6 +66,7 @@ impl Server {
             storage: services.storage.clone(),
             services,
             turns: state.turns.clone(),
+            event_received: state.event_received.clone(),
             app: build_router(state),
             bearer,
         }

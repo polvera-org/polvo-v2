@@ -13,7 +13,10 @@ CREATE TABLE event_subscriptions (
     event TEXT NOT NULL, -- `<extension>.<event>`
     workflow TEXT NOT NULL, -- the file workflows/<workflow>.yaml
     agent_id TEXT NOT NULL, -- whose chat the event goes to
-    approved_sha256 TEXT NOT NULL, -- of the exact bytes of the file that the owner approved
+    -- Of the exact bytes of the file that the owner approved. Empty when the approval ended,
+    -- because an agent made one of `agents` anew.
+    approved_sha256 TEXT NOT NULL,
+    agents TEXT NOT NULL, -- JSON: the ids of all agents of the approved content
     PRIMARY KEY (space_id, extension_id, event, workflow),
     FOREIGN KEY (space_id, extension_id)
         REFERENCES extension_connections(space_id, extension_id) ON DELETE CASCADE
