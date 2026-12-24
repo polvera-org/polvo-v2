@@ -44,6 +44,10 @@ An event of an extension, such as a mention in Slack, can start a workflow ([the
 - The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the message.
 - Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again. So does the step of a second workflow for the same event with the same agent.
 
+### At a time
+
+A schedule is days of the week, one time and one time zone, such as Monday to Friday at 08:00 in `Europe/Lisbon`. It keeps its local time when the clocks change: a time that they skip counts at the end of the gap, and one that comes twice counts once. The zone rules are the ones of the computer that runs Polvo, so the updates of its system keep them current (`tzdata` on Linux); without any there, Polvo uses the copy it was built with. A second time is a second schedule. Each has an event of its own, `polvo.schedule-<id>`. Only the owner makes one, with the routes in [the contract](../../contracts/v1/CHANGES.md); there is no agent tool for it. Not yet: a page for schedules, and the clock that raises their events, so a schedule starts nothing today.
+
 ## An action as a step
 
 ```yaml
