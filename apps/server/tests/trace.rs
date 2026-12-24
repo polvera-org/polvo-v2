@@ -264,33 +264,63 @@ async fn a_trace_is_refused_without_a_login_and_outside_its_space() {
 }
 
 #[tokio::test]
-async fn a_long_turn_is_cut_to_a_bound_and_says_so() {
+async fn a_long_turn_keeps_its_end_and_says_what_it_left_out() {
     let fx = Fixture::new(0);
     let run_id = queue(&fx, "Go");
-    let output = "é".repeat(2_000);
+    let long = "é".repeat(2_000);
+    let failure = format!("error[E0308]: mismatched types\n{long}");
     for number in 0..501 {
         let id = format!("t{number}");
         let started = json!({ "tool_call_id": id, "name": "shell", "input": { "n": number } });
         tool_event(&fx, &run_id, "tool.started", started);
-        let finished = json!({ "tool_call_id": id, "is_error": false, "output": output });
+        let failed = number == 500;
+        let output = if failed { &failure } else { &long };
+        let finished = json!({ "tool_call_id": id, "is_error": failed, "output": output });
         tool_event(&fx, &run_id, "tool.finished", finished);
+        let usage = UsageRecord {
+            dedupe_key: id,
+            space_id: fx.space_id.clone(),
+            agent_id: "polvo".into(),
+            thread_id: fx.thread_id.clone(),
+            run_id: run_id.clone(),
+            provider: "p".to_string(),
+            account_alias: "work".to_string(),
+            served_model: format!("model-{number}"),
+            input_tokens: 1,
+            output_tokens: 1,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_nanousd: None,
+            cost_provenance: "unknown".to_string(),
+            created_at: format!("2026-12-24T10:00:00.{number:03}Z"),
+        };
+        fx.storage.record_usage_deduped(&usage).unwrap();
     }
 
     let (read, body) = trace(&fx, &run_id).await;
-    assert_eq!(read.tools.len(), 500);
-    assert_eq!(read.left_out.tools, 1);
     assert!(body.to_string().len() < 2 * 1024 * 1024);
-    let first = &read.tools[0];
-    assert!(!first.cut);
-    assert_eq!(first.call.output.as_deref(), Some(output.as_str()));
-    // The first calls are whole. What comes after the room is used up keeps its name and times.
+    assert_eq!((read.tools.len(), read.left_out.tools), (500, 1));
+    assert_eq!((read.usage.len(), read.left_out.usage), (500, 1));
+    assert_eq!(read.usage[0].model, "model-1");
+    assert_eq!(read.usage[499].model, "model-500");
+    // The call that failed is whole. The room is used up before the earliest calls, which keep
+    // their name and times.
     let last = &read.tools[499];
-    assert!(last.cut);
-    assert_eq!(last.call.input, Value::Null);
-    assert_eq!(last.call.output.as_deref(), Some("…"));
-    assert!(last.call.finished_at.is_some());
+    assert!(!last.cut);
+    assert_eq!(last.call.input["n"], 500);
+    assert_eq!(last.call.is_error, Some(true));
+    assert_eq!(last.call.output.as_deref(), Some(failure.as_str()));
+    let first = &read.tools[0];
+    assert_eq!(first.call.tool_call_id, "t1");
+    assert!(first.cut);
+    assert_eq!(first.call.input, Value::Null);
+    assert_eq!(first.call.output.as_deref(), Some("…"));
+    assert!(first.call.finished_at.is_some());
+}
 
-    // A message takes its room first, and is cut between two characters.
+#[tokio::test]
+async fn the_message_that_asked_takes_its_room_first() {
+    // A message is cut between two characters, and leaves no room for the tool calls.
     let fx = Fixture::new(0);
     let run_id = queue(&fx, &"é".repeat(600_000));
     let started = json!({ "tool_call_id": "t", "name": "shell", "input": { "a": 1 } });
@@ -299,4 +329,20 @@ async fn a_long_turn_is_cut_to_a_bound_and_says_so() {
     assert!(read.messages[0].cut);
     assert_eq!(read.messages[0].message.text.len(), 1024 * 1024 + "…".len());
     assert!(read.tools[0].cut);
+
+    // It is whole when a newer message does not fit beside it.
+    let fx = Fixture::new(0);
+    let asked = "é".repeat(300_000);
+    let run_id = queue(&fx, &asked);
+    let (space_id, thread_id) = (&fx.space_id, &fx.thread_id);
+    fx.storage
+        .record_assistant_message_created(space_id, thread_id, &run_id, "msg_reply", "")
+        .unwrap();
+    fx.storage
+        .record_message_completed(space_id, thread_id, &run_id, "msg_reply", &asked)
+        .unwrap();
+    let (read, _) = trace(&fx, &run_id).await;
+    assert!(!read.messages[0].cut);
+    assert_eq!(read.messages[0].message.text, asked);
+    assert!(read.messages[1].cut);
 }

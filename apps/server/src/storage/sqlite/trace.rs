@@ -8,7 +8,7 @@ use crate::types::{
     TraceTeammateTurn, TraceToolCall, TraceUsage,
 };
 
-/// How many entries each list of a trace holds at most: the first ones.
+/// How many entries each list of a trace holds at most: the last ones.
 const MOST_ENTRIES: usize = 500;
 /// How many bytes of messages, tool inputs and tool outputs a trace holds at most.
 const MOST_TEXT: usize = 1024 * 1024;
@@ -45,15 +45,16 @@ impl Storage {
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut stmt = conn.prepare(
-            "SELECT run_id, kind, data_json, created_at FROM events
-             WHERE space_id = ?1 AND thread_id = ?2 AND run_id = ?3
-               AND kind IN ('tool.started', 'tool.finished')
+            // One part for each kind, so that each reads the run's own rows from its index.
+            // With `+space_id`, SQLite does not take the space's index instead.
+            "SELECT run_id, kind, data_json, created_at, cursor FROM events
+             WHERE run_id = ?1 AND +space_id = ?2 AND kind = 'tool.started'
+             UNION ALL
+             SELECT run_id, kind, data_json, created_at, cursor FROM events
+             WHERE run_id = ?1 AND +space_id = ?2 AND kind = 'tool.finished'
              ORDER BY cursor",
         )?;
-        let events = stmt.query_map(
-            params![space_id, turn.thread_id, run_id],
-            tool_event_from_row,
-        )?;
+        let events = stmt.query_map(params![run_id, space_id], tool_event_from_row)?;
         let mut tools = fold_tool_calls(events)?;
 
         let mut usage = conn
@@ -61,7 +62,7 @@ impl Storage {
                 "SELECT served_model, provider, account_alias, input_tokens, output_tokens,
                         cache_read_tokens, cache_write_tokens, cost_nanousd, cost_provenance,
                         created_at
-                 FROM usage_records WHERE run_id = ?1 AND space_id = ?2
+                 FROM usage_records WHERE run_id = ?1 AND +space_id = ?2
                  ORDER BY created_at, rowid",
             )?
             .query_map(params![run_id, space_id], |row| {
@@ -86,10 +87,10 @@ impl Storage {
                         r.outcome, r.error_code, r.error_message, r.input_tokens,
                         r.output_tokens, r.created_at, r.started_at, r.finished_at, t.title
                  FROM runs r JOIN threads t ON t.id = r.thread_id
-                 WHERE r.space_id = ?1 AND r.parent_run_id = ?2
+                 WHERE r.space_id = ?1 AND r.parent_thread_id = ?2 AND r.parent_run_id = ?3
                  ORDER BY r.created_at, r.rowid",
             )?
-            .query_map(params![space_id, run_id], |row| {
+            .query_map(params![space_id, turn.thread_id, run_id], |row| {
                 let mut turn: RunRecord = run_from_row(row)?;
                 turn.agent_id = turn.agent_id.without_space(space_id);
                 Ok(TraceTeammateTurn {
@@ -100,22 +101,29 @@ impl Storage {
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let left_out = TraceLeftOut {
-            messages: keep_first(&mut messages),
-            tools: keep_first(&mut tools),
-            usage: keep_first(&mut usage),
-            teammate_turns: keep_first(&mut teammate_turns),
+            messages: keep_last(&mut messages),
+            tools: keep_last(&mut tools),
+            usage: keep_last(&mut usage),
+            teammate_turns: keep_last(&mut teammate_turns),
         };
-        // The messages take their room first: they say what the turn was about.
+        // The end of a turn says how it went, so the newest take their room first. The messages
+        // are before the tool calls, and the one that asked is before the other messages.
         let mut room = MOST_TEXT;
-        let messages = messages
+        let mut messages: Vec<_> = messages
             .into_iter()
-            .map(|mut message| {
-                let cut = fit(&mut message.text, &mut room);
-                TraceMessage { message, cut }
+            .map(|message| TraceMessage {
+                message,
+                cut: false,
             })
             .collect();
-        let tools = tools
+        let mut by_claim: Vec<_> = messages.iter_mut().rev().collect();
+        by_claim.sort_by_key(|entry| entry.message.id != turn.user_message_id);
+        for entry in by_claim {
+            entry.cut = fit(&mut entry.message.text, &mut room);
+        }
+        let mut tools: Vec<_> = tools
             .into_iter()
+            .rev()
             .map(|mut call| {
                 let mut cut = false;
                 let input = call.input.to_string().len();
@@ -131,6 +139,7 @@ impl Storage {
                 TraceToolCall { call, cut }
             })
             .collect();
+        tools.reverse();
 
         Ok(Some(RunTrace {
             v: API_VERSION,
@@ -146,9 +155,9 @@ impl Storage {
 }
 
 /// Drops what is over the most entries, and says how many that were.
-fn keep_first<T>(list: &mut Vec<T>) -> u64 {
+fn keep_last<T>(list: &mut Vec<T>) -> u64 {
     let over = list.len().saturating_sub(MOST_ENTRIES);
-    list.truncate(MOST_ENTRIES);
+    list.drain(..over);
     over as u64
 }
 

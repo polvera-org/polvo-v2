@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::{CostProvenance, MessageRecord, RunRecord, SpaceId, ToolRecord};
 
-/// Answer of `GET …/runs/{run_id}/trace`: what is stored about one turn. Its records are those of
-/// a thread snapshot, so a trace shows nothing that the chat does not.
+/// Answer of `GET …/runs/{run_id}/trace`: what is stored about one turn. Its messages and tool
+/// calls are those of a thread snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RunTrace {
     pub v: u32,
@@ -18,7 +18,7 @@ pub struct RunTrace {
     pub usage: Vec<TraceUsage>,
     /// The turns that this one gave to teammates, oldest first. Each has a trace of its own.
     pub teammate_turns: Vec<TraceTeammateTurn>,
-    /// How many of each list are not in the answer, which has a bound.
+    /// How many earlier entries of each list are not in the answer, which has a bound.
     pub left_out: TraceLeftOut,
 }
 

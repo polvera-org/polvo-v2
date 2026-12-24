@@ -45,22 +45,22 @@
       "tool_call_id": "tool_01",
       "run_id": "run_01",
       "name": "delegate_task",
-      "input": { "agent": "ada", "task": "Review the branch." },
-      "output": "agent: ada\nrun_id: run_02",
+      "input": null,
+      "output": "…",
       "is_error": false,
       "started_at": "2026-12-24T10:00:02.000Z",
-      "finished_at": "2026-12-24T10:00:02.200Z"
+      "finished_at": "2026-12-24T10:00:02.200Z",
+      "cut": true
     },
     {
       "tool_call_id": "tool_02",
       "run_id": "run_01",
       "name": "shell",
-      "input": null,
-      "output": "…",
+      "input": { "command": "cargo test" },
+      "output": "error[E0308]: mismatched types",
       "is_error": true,
       "started_at": "2026-12-24T10:00:03.000Z",
-      "finished_at": "2026-12-24T10:00:04.000Z",
-      "cut": true
+      "finished_at": "2026-12-24T10:00:04.000Z"
     }
   ],
   "usage": [
