@@ -8,6 +8,7 @@ import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
 import { listSkills, type Skill } from '../domains/skills/skill'
 import { useSkillActions } from '../domains/skills/useSkillActions'
+import { TasksNotice } from '../domains/tasks/TasksNotice'
 import { TasksPage } from '../domains/tasks/TasksPage'
 import { useTasks } from '../domains/tasks/useTasks'
 import { WikiPage } from '../domains/wiki/WikiPage'
@@ -57,7 +58,7 @@ export function SpaceApp({
     refresh: space.refresh,
   })
   const name = spaces.find((s) => s.id === current)!.name
-  // Here, so that changes still on their way are known on every page.
+  // Here, so that the list is there on every page, and follows changes that are on their way.
   const tasks = useTasks(current, docs, space)
 
   const [page, setPage] = useState<Page>('Workspace')
@@ -331,13 +332,18 @@ export function SpaceApp({
           )}
           {compact && <PhoneNav page={page} go={go} />}
         </div>
-        {failure && (
+        {failure ? (
           <div className="pv-error app-failure" role="alert">
             <span>{failure}</span>
             <Button aria-label="Dismiss" onClick={() => setFailure('')}>
               <XIcon />
             </Button>
           </div>
+        ) : (
+          // The account page says it itself, where it matters: beside Sign out, which the notice would cover.
+          !(page === 'Settings' && section === 'Account') && (
+            <TasksNotice spaces={spaces} seen={page === 'Tasks' ? current : null} />
+          )
         )}
         <SpaceDialog
           modal={modal}

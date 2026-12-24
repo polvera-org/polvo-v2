@@ -22,10 +22,12 @@ export type TasksProps = {
   openFile: (id: string) => void
   place: PlaceTask
   setStatus: (id: string, status: TaskStatus) => void
+  /** The tasks with a change that waits to be saved. */
+  unsaved: ReadonlySet<string>
 }
 
 /** The tasks by status, first priority first. */
-export function TaskList({ tasks, agents, current, open, openFile, place, setStatus }: TasksProps) {
+export function TaskList({ tasks, agents, current, open, openFile, place, setStatus, unsaved }: TasksProps) {
   const list = useRef<HTMLDivElement>(null)
   const [allDone, showAllDone] = useState(false)
   const moves = useTaskMoves(tasks, place, setStatus)
@@ -51,6 +53,7 @@ export function TaskList({ tasks, agents, current, open, openFile, place, setSta
                   at={at}
                   count={group.length}
                   current={task.id === current}
+                  unsaved={unsaved.has(task.id)}
                   open={open}
                   openFile={openFile}
                   move={moves.move}

@@ -2,6 +2,7 @@ import { useContext, useState, type FormEvent } from 'react'
 import { changePassword, mapUnknownError, signOut } from '../../api'
 import { BackendContext } from '../backend/BackendProvider'
 import { dropDrafts } from '../extensions/drafts'
+import { useUnsavedCount } from '../tasks/taskSaves'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
@@ -34,7 +35,12 @@ export function AccountSettings() {
     }
   }
 
+  // Signing out drops what is not saved, so the first click only says that.
+  const unsaved = useUnsavedCount()
+  const [warned, setWarned] = useState(false)
+
   async function leave() {
+    if (unsaved && !warned) return setWarned(true)
     try {
       await signOut()
     } finally {
@@ -71,9 +77,15 @@ export function AccountSettings() {
       <section className="stack pref-group">
         <strong>Sign out</strong>
         <p>Signs this browser out. Other browsers stay signed in.</p>
+        {warned && unsaved > 0 && (
+          <p role="alert">
+            {unsaved === 1 ? '1 task change is' : `${unsaved} task changes are`} not saved yet. Signing out drops{' '}
+            {unsaved === 1 ? 'it' : 'them'}.
+          </p>
+        )}
         <div>
           <Button variant="quiet" onClick={() => void leave()}>
-            Sign out
+            {warned && unsaved > 0 ? 'Sign out anyway' : 'Sign out'}
           </Button>
         </div>
       </section>

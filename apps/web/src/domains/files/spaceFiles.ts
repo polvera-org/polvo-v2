@@ -2,6 +2,7 @@ import {
   createSpaceFile,
   deleteSpaceFile,
   listSpaceFiles,
+  PolvoApiError,
   readSpaceFile,
   saveSpaceFile,
   type FileEntry,
@@ -52,7 +53,8 @@ export async function saveSpaceDoc(
     }
     return { ok: true, revision: outcome.revision }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Save failed' }
+    const unreachable = err instanceof PolvoApiError && err.mapped.code === 'network_error'
+    return { ok: false, unreachable, error: err instanceof Error ? err.message : 'Save failed' }
   }
 }
 

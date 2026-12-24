@@ -29,7 +29,13 @@ export type Doc = {
 }
 export type FileSaveUiResult =
   | { ok: true; revision: string }
-  | { ok: false; conflict?: { current_revision: string; current_text?: string }; error?: string }
+  | {
+      ok: false
+      conflict?: { current_revision: string; current_text?: string }
+      error?: string
+      /** The server did not answer, so the same save can work later. */
+      unreachable?: boolean
+    }
 /** Saves over `revision`, which is empty for a new file. The server refuses any other revision. */
 export type SaveFile = (path: string, text: string, revision: string) => Promise<FileSaveUiResult>
 export type Space = { id: string; name: string }

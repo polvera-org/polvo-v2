@@ -22,6 +22,7 @@ export function TaskItem({
   at,
   count,
   current,
+  unsaved,
   grip,
   open,
   openFile,
@@ -35,6 +36,8 @@ export function TaskItem({
   count: number
   /** Whether it is the open task. */
   current: boolean
+  /** Whether a change to it waits to be saved. */
+  unsaved: boolean
   /** On a touch screen, its actions are behind a handle that a finger also drags it by. */
   grip?: boolean
   open: (id: string) => void
@@ -79,6 +82,7 @@ export function TaskItem({
         {task.title}
       </Button>
       <div className="task-facts">
+        {unsaved && <span className="task-unsaved">Not saved</span>}
         {task.unknown_status && (
           <Button
             className="task-check"
