@@ -18,6 +18,7 @@ export function WorkflowReview({
   extensionId,
   extensions,
   event,
+  schedule,
   workflow,
   agentId,
   agents,
@@ -30,6 +31,8 @@ export function WorkflowReview({
   extensionId: string
   extensions: ExtensionInfo[]
   event: string
+  /** The schedule in words, when the event is one. */
+  schedule: string | undefined
   workflow: string
   agentId: string
   agents: Agent[]
@@ -148,7 +151,7 @@ export function WorkflowReview({
       )}
       {review && (
         <p>
-          The event <code>{event}</code> will start <b>{workflow}</b> in a chat with{' '}
+          {schedule ? <b>{schedule}</b> : <>The event <code>{event}</code></>} will start <b>{workflow}</b> in a chat with{' '}
           <b>{agents.find(({ id }) => id === agentId)?.name ?? agentId}</b>.
         </p>
       )}
@@ -164,7 +167,7 @@ export function WorkflowReview({
           </Button>
         ) : (
           <Button variant="primary" disabled={!review || events.busy} onClick={() => review && void send(review.sha256)}>
-            {approve} for {event}
+            {approve} for {schedule?.replace(/^Every/, 'every') ?? event}
           </Button>
         )}
         <Button variant="quiet" onClick={cancel}>

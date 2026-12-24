@@ -1,15 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { DAYS, PolvoApiError, type Day, type ScheduleTime } from '../../api'
 import { Button } from '../../ui/Button'
+import { Field } from '../../ui/Field'
+import { Input } from '../../ui/Input'
 import { SearchSelect } from '../../ui/SearchSelect'
-import { browserZone, dayName, readTime, timeText, zones, zoneText } from './scheduleWords'
-
-const choice = (time: string) => ({ value: time, label: timeText(time), keywords: time })
-
-/** Every half hour. Any other time can be typed. */
-const TIMES = Array.from({ length: 48 }, (_, at) =>
-  choice(`${String(at >> 1).padStart(2, '0')}:${at % 2 ? '30' : '00'}`),
-)
+import { browserZone, currentZone, dayName, readTime, timeHint, typedTime, zoneChoices } from './scheduleWords'
 
 /** The days, the time and the zone of a schedule. What is wrong is said at what it is about. */
 export function ScheduleForm({
@@ -21,6 +16,7 @@ export function ScheduleForm({
   save,
   cancel,
 }: {
+  /** `at` is the text in the field. `save` gets it as `HH:MM`. */
   time: ScheduleTime
   type: (time: ScheduleTime) => void
   /** What the button that saves says. */
@@ -31,8 +27,9 @@ export function ScheduleForm({
   save: (time: ScheduleTime) => Promise<Error | undefined>
   cancel: () => void
 }) {
-  const [wrong, setWrong] = useState<{ at: 'days' | 'zone' | 'form'; why: string }>()
+  const [wrong, setWrong] = useState<{ at: 'days' | 'time' | 'zone' | 'form'; why: string }>()
   const days = useRef<HTMLDivElement>(null)
+  const clock = useRef<HTMLInputElement>(null)
   const id = useId()
   useEffect(() => {
     if (focus) days.current?.querySelector('button')?.focus()
@@ -49,9 +46,7 @@ export function ScheduleForm({
         {wrong.why}
       </p>
     )
-  const times = TIMES.some(({ value }) => value === time.at)
-    ? TIMES
-    : [...TIMES, choice(time.at)].sort((a, b) => a.value.localeCompare(b.value))
+  const at = readTime(time.at)
   const mine = browserZone()
 
   return (
@@ -66,7 +61,12 @@ export function ScheduleForm({
           days.current?.querySelector('button')?.focus()
           return
         }
-        const failed = await save(time)
+        if (!at) {
+          setWrong({ at: 'time', why: timeHint(time.at) })
+          clock.current?.focus()
+          return
+        }
+        const failed = await save({ ...time, at })
         if (!failed) return
         // There is a day, and the time is one, so what the server refuses is the zone.
         const refused = failed instanceof PolvoApiError && failed.mapped.code === 'invalid_schedule'
@@ -92,29 +92,30 @@ export function ScheduleForm({
       </div>
       <div className="event-picks">
         <div className="stack">
-          <strong>Time</strong>
-          <SearchSelect
-            label="Choose a time"
-            placeholder="Type any time, such as 8:15"
-            value={time.at}
-            options={times}
-            typed={(text) => {
-              const at = readTime(text)
-              return at && !times.some(({ value }) => value === at) ? choice(at) : undefined
-            }}
-            change={(at) => set({ at })}
-          />
+          <Field label={<strong>Time</strong>}>
+            <Input
+              ref={clock}
+              autoComplete="off"
+              aria-describedby={`${id}-hint`}
+              aria-invalid={wrong?.at === 'time'}
+              value={time.at}
+              onChange={(event) => set({ at: event.target.value })}
+              // What was read takes the place of what was typed.
+              onBlur={() => at && time.at !== typedTime(at) && set({ at: typedTime(at) })}
+            />
+          </Field>
+          <div id={`${id}-hint`}>{problem('time') || <small role="status">{timeHint(time.at)}</small>}</div>
         </div>
         <div className="stack">
           <strong>Time zone</strong>
           <SearchSelect
             label="Choose a time zone"
             placeholder="Search a city, such as Lisbon"
-            value={time.zone}
-            options={zones(time.zone, mine).map((zone) => ({ value: zone, label: zoneText(zone), keywords: zone }))}
+            value={currentZone(time.zone)}
+            options={zoneChoices(time.zone, mine)}
             change={(zone) => set({ zone })}
           />
-          {problem('zone') || (time.zone === mine && <small>The zone of this browser.</small>)}
+          {problem('zone') || (currentZone(time.zone) === mine && <small>The zone of this browser.</small>)}
         </div>
       </div>
       {problem('form')}

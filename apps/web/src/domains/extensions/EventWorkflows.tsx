@@ -16,6 +16,7 @@ export function EventWorkflows({
   extensionId,
   extensions,
   event,
+  schedule,
   details,
   menu,
   children,
@@ -30,6 +31,8 @@ export function EventWorkflows({
   extensionId: string
   extensions: ExtensionInfo[]
   event: ExtensionInfo['events'][number]
+  /** The schedule in words, when the event is one: its own name says nothing to the owner. */
+  schedule?: string
   /** What a schedule adds: when it is due, what can be done with it, and what stands under that. */
   details?: ReactNode
   menu?: ReactNode
@@ -55,10 +58,14 @@ export function EventWorkflows({
         <span className="pref-copy">
           <strong>{event.description}</strong>
           {details}
-          <small>
-            <code>{event.name}</code>
-            {loaded?.length === 0 && ' · starts nothing'}
-          </small>
+          {schedule ? (
+            loaded?.length === 0 && <small>No workflow is on</small>
+          ) : (
+            <small>
+              <code>{event.name}</code>
+              {loaded?.length === 0 && ' · starts nothing'}
+            </small>
+          )}
         </span>
         {off.length > 0 && (
           <Button
@@ -83,6 +90,7 @@ export function EventWorkflows({
           extensionId={extensionId}
           extensions={extensions}
           subscription={subscription}
+          schedule={schedule}
           heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
           agents={agents}
           events={events}
@@ -119,6 +127,7 @@ export function EventWorkflows({
               extensionId={extensionId}
               extensions={extensions}
               event={event.name}
+              schedule={schedule}
               workflow={picked}
               agentId={draft.agent}
               agents={agents}
@@ -145,6 +154,7 @@ function Subscription({
   extensionId,
   extensions,
   subscription: { event, workflow, agent_id, state, error },
+  schedule,
   heldBy,
   agents,
   events,
@@ -153,6 +163,7 @@ function Subscription({
   extensionId: string
   extensions: ExtensionInfo[]
   subscription: EventSubscription
+  schedule: string | undefined
   /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
   heldBy: { workflow: string; first: boolean } | undefined
   agents: Agent[]
@@ -227,6 +238,7 @@ function Subscription({
             extensionId={extensionId}
             extensions={extensions}
             event={event}
+            schedule={schedule}
             workflow={workflow}
             agentId={agent_id}
             agents={agents}

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DotsThreeIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import {
   addSchedule,
@@ -15,13 +15,14 @@ import { Menu } from '../../ui/Menu'
 import { useNow } from '../overview/useNow'
 import { ConfirmRemoval } from './ConfirmRemoval'
 import { eventDraftOf, keepEventDraft } from './drafts'
+import { NotYet } from './notYet'
 import { ScheduleForm } from './ScheduleForm'
-import { browserZone, nextTime, sameTime, timeOfSchedule, zoneText } from './scheduleWords'
+import { browserZone, daysText, nextTime, sameTime, timeOfSchedule, typedTime, zoneText } from './scheduleWords'
 import type { Followed, Rules } from './useEventRules'
 import './schedules.css'
 
 /** What a schedule adds to the card of its event. */
-export type ScheduleParts = { details: ReactNode; menu: ReactNode; children: ReactNode }
+export type ScheduleParts = { schedule: string; details: ReactNode; menu: ReactNode; children: ReactNode }
 
 /** The draft of a schedule to add; the others have the id of theirs. */
 const NEW = 'new'
@@ -66,6 +67,12 @@ export function Schedules({
   }
   const menuOf = (id: number) => cards.current?.querySelector<HTMLElement>(`[data-schedule="${id}"]`)
 
+  /** Nothing was sent: the focus goes back to where the form came from. */
+  const close = (id: number) => {
+    setDraft(`${id}`, undefined)
+    menuOf(id)?.focus()
+  }
+
   const add = async (time: ScheduleTime) => {
     const failed = await change(
       () => addSchedule(spaceId, time),
@@ -76,12 +83,14 @@ export function Schedules({
   }
   const save = async (schedule: Schedule, time: ScheduleTime) => {
     const { id } = schedule
-    const failed = sameTime(schedule, time)
-      ? undefined
-      : await change(
-          () => changeSchedule(spaceId, id, time),
-          () => menuOf(id),
-        )
+    if (sameTime(schedule, time)) {
+      close(id)
+      return
+    }
+    const failed = await change(
+      () => changeSchedule(spaceId, id, time),
+      () => menuOf(id),
+    )
     if (!failed) setDraft(`${id}`, undefined)
     return failed
   }
@@ -89,6 +98,7 @@ export function Schedules({
     const failed = await change(
       async () => {
         const left = await removeSchedule(spaceId, id)
+        setDraft(`${id}`, undefined)
         // Its workflows are off now. Without this the page would show them once more, for an event that is gone.
         await rules.load()
         return left
@@ -96,8 +106,11 @@ export function Schedules({
       () => heading.current,
     )
     if (failed) throw failed
-    setDraft(`${id}`, undefined)
   }
+
+  // Removed somewhere else while the owner changed it here.
+  const gone = Object.keys(drafts).filter((key) => key !== NEW && !saved?.some(({ id }) => `${id}` === key))
+  const ids = [...(saved ?? []).map(({ id }) => id), ...gone.map(Number)].sort((a, b) => a - b)
 
   return (
     <section className="stack pref-group">
@@ -126,14 +139,27 @@ export function Schedules({
           </div>
         </div>
       )}
-      {!!saved?.length && (
+      {saved && ids.length > 0 && (
         <div className="stack" ref={cards}>
-          {saved.map((schedule) => {
-            const key = `${schedule.id}`
+          {ids.map((id) => {
+            const key = `${id}`
+            const schedule = saved.find((one) => one.id === id)
+            if (!schedule)
+              return (
+                <Gone
+                  key={key}
+                  draft={drafts[key]}
+                  dismiss={() => {
+                    setDraft(key, undefined)
+                    heading.current?.focus()
+                  }}
+                />
+              )
             const name = timeOfSchedule(schedule)
             return card(
               { name: schedule.event, description: name },
               {
+                schedule: name,
                 details: (
                   <>
                     <small>Time zone: {zoneText(schedule.zone)}</small>
@@ -145,7 +171,11 @@ export function Schedules({
                     label={`Change or remove: ${name}`}
                     data-schedule={schedule.id}
                     items={[
-                      { name: 'Change', icon: <PencilSimpleIcon />, run: () => begin(key, drafts[key] ?? schedule) },
+                      {
+                        name: 'Change',
+                        icon: <PencilSimpleIcon />,
+                        run: () => begin(key, drafts[key] ?? { ...schedule, at: typedTime(schedule.at) }),
+                      },
                       { name: 'Remove', icon: <TrashIcon />, run: () => setRemoving(schedule) },
                     ]}
                   >
@@ -168,10 +198,7 @@ export function Schedules({
                           busy={busy}
                           focus={opened.current === key}
                           save={(time) => save(schedule, time)}
-                          cancel={() => {
-                            setDraft(key, undefined)
-                            menuOf(schedule.id)?.focus()
-                          }}
+                          cancel={() => close(schedule.id)}
                         />
                       </div>
                     )}
@@ -204,7 +231,7 @@ export function Schedules({
           <Button
             ref={adder}
             variant={saved.length ? 'quiet' : 'primary'}
-            onClick={() => begin(NEW, { days: [...DAYS], at: '08:00', zone: browserZone() })}
+            onClick={() => begin(NEW, { days: [...DAYS], at: typedTime('08:00'), zone: browserZone() })}
           >
             <PlusIcon />
             Add a schedule
@@ -225,12 +252,35 @@ export function Schedules({
   )
 }
 
+/** In place of the card of a schedule that is gone: what was chosen for it is not lost without a word. */
+function Gone({ draft: { days, at, zone }, dismiss }: { draft: ScheduleTime; dismiss: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  // The card took the focus with it when the owner was in it.
+  useEffect(() => {
+    if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
+  }, [])
+  const chosen = [days.length > 0 && daysText(days), at, zoneText(zone)].filter(Boolean).join(', ')
+  return (
+    <div className="event">
+      <div className="event-head">
+        <span className="pref-copy" role="alert">
+          <strong>This schedule was removed</strong>
+          <small>Someone removed it in another window, so what you chose here was not saved: {chosen}.</small>
+        </span>
+        <Button ref={button} variant="quiet" onClick={dismiss}>
+          Dismiss
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function NextTime({ schedule: { next_at, zone }, now }: { schedule: Schedule; now: number }) {
   const at = Date.parse(next_at)
   const { yours, theirs } = nextTime(at, now, zone)
   return (
     <small>
-      {at > now ? 'Next time' : 'Was due'}:{' '}
+      <NotYet /> {at > now ? 'Next time' : 'Was due'}:{' '}
       <time dateTime={next_at}>{theirs ? `${theirs} there, ${yours} where you are` : yours}</time>
     </small>
   )

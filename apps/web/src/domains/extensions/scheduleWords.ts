@@ -23,11 +23,19 @@ export const timeText = (at: string) =>
 
 export const timeOfSchedule = ({ days, at }: ScheduleTime) => `${daysText(days)} at ${timeText(at)}`
 
-/** A time that was typed, such as `8:15`, `815` or `8 pm`, as `HH:MM`. */
+const WORDS: Record<string, string> = { noon: '12:00', midnight: '00:00' }
+
+/**
+ * A time that was typed, such as `8:15`, `815`, `8 pm`, `20h15` or `noon`, as `HH:MM`. Without am or pm it is
+ * on the 24-hour clock, so `12` is noon and `8` is in the morning.
+ */
 export function readTime(text: string): string | undefined {
-  const typed = /^(\d{1,2})(?:[:. ]?(\d{2}))?\s*(?:([ap])\.?m?\.?)?$/i.exec(text.trim())
+  // A Japanese keyboard types wide digits.
+  const plain = text.normalize('NFKC').trim().toLowerCase()
+  if (Object.hasOwn(WORDS, plain)) return WORDS[plain]
+  const typed = /^(\d{1,2})(?:\s*[:.h]?\s*(\d{2}))?\s*(?:h|([ap])\.?\s?(?:m\.?)?)?$/.exec(plain)
   if (!typed) return undefined
-  const half = typed[3]?.toLowerCase()
+  const half = typed[3]
   const minute = Number(typed[2] ?? 0)
   let hour = Number(typed[1])
   if (half) {
@@ -38,15 +46,61 @@ export function readTime(text: string): string | undefined {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }
 
+/** `HH:MM` as it stands in the field: as the browser writes it, unless `readTime` cannot read that back. */
+export function typedTime(at: string) {
+  const text = timeText(at)
+  return readTime(text) === at ? text : at
+}
+
+/** What the field says under what was typed: how Polvo reads it, before anything is saved. */
+export function timeHint(text: string) {
+  const at = readTime(text)
+  if (!text.trim()) return 'Type a time, such as 8:15 or 8\u00a0pm.'
+  if (!at) return `“${text.trim()}” is not a time. Type one such as 8:15 or 8\u00a0pm.`
+  if (text === typedTime(at)) return 'Any time, such as 8:15 or 8\u00a0pm.'
+  const word = Object.keys(WORDS).find((name) => WORDS[name] === at)
+  return `Read as ${timeText(at)}${word ? `, ${word}` : ''}.`
+}
+
+/** The names that a city had before, which some browsers still give. Polvo takes both. */
+const RENAMED: Record<string, string> = {
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Godthab': 'America/Nuuk',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+}
+
+/** The name that a zone has today. */
+export const currentZone = (zone: string) => RENAMED[zone] ?? zone
+
 export const sameTime = (a: ScheduleTime, b: ScheduleTime) =>
-  a.at === b.at && a.zone === b.zone && a.days.join() === b.days.join()
+  a.at === b.at && currentZone(a.zone) === currentZone(b.zone) && a.days.join() === b.days.join()
 
-export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC'
+export const browserZone = () => currentZone(Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC')
 
-export const zoneText = (zone: string) => zone.replaceAll('_', ' ')
+export const zoneText = (zone: string) => currentZone(zone).replaceAll('_', ' ')
 
-/** The zones that the browser knows, and the ones in `also`: the name that is saved can be one that it does not list. */
-export const zones = (...also: string[]) => [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', ...also])].sort()
+/**
+ * The zones to choose from: the ones that the browser knows, and the ones in `also`, because the name that is
+ * saved can be one that it does not list. The search finds a renamed one by both names.
+ */
+export function zoneChoices(...also: string[]) {
+  const names = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', ...also].map(currentZone))
+  const before = Object.fromEntries(Object.entries(RENAMED).map(([old, name]) => [name, old]))
+  return [...names].sort().map((value) => ({
+    value,
+    label: zoneText(value),
+    keywords: before[value] ? `${value} ${before[value]}` : value,
+  }))
+}
 
 /** The day of a moment in a zone, as `2026-12-25`. */
 const dayIn = (at: number, timeZone: string) => new Date(at).toLocaleDateString('en-CA', { timeZone })

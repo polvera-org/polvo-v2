@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Day } from '../../api'
-import { daysText, nextTime, readTime, timeText, zones } from './scheduleWords'
+import { daysText, nextTime, readTime, sameTime, timeHint, timeText, typedTime, zoneChoices, zoneText } from './scheduleWords'
 
 const days = (text: string) => text.split(' ') as Day[]
 
@@ -12,12 +12,62 @@ it('says the days in as few words as they need', () => {
   expect(daysText(days('thu'))).toBe('Thursday')
 })
 
-it('reads a time as people type it', () => {
-  const read = { '8': '08:00', '8:15': '08:15', '815': '08:15', '0815': '08:15', '20.05': '20:05', '8 pm': '20:00' }
-  for (const [text, time] of Object.entries(read)) expect(readTime(text), text).toBe(time)
-  expect(readTime('12am')).toBe('00:00')
-  expect(readTime('12:30 p.m.')).toBe('12:30')
-  for (const text of ['', '24', '8:60', '13 pm', 'noon', '8:1', '-8']) expect(readTime(text), text).toBeUndefined()
+it.each([
+  // On the half hour and off it.
+  ['8', '08:00'],
+  ['8:15', '08:15'],
+  ['815', '08:15'],
+  ['0815', '08:15'],
+  ['800', '08:00'],
+  ['0800', '08:00'],
+  ['8.00', '08:00'],
+  ['8 15', '08:15'],
+  ['2007', '20:07'],
+  ['20.05', '20:05'],
+  ['20h15', '20:15'],
+  ['8h', '08:00'],
+  ['23:59', '23:59'],
+  ['0:00', '00:00'],
+  ['0', '00:00'],
+  // Am and pm.
+  ['8am', '08:00'],
+  ['8pm', '20:00'],
+  ['8 PM', '20:00'],
+  ['8p', '20:00'],
+  ['8 a.m.', '08:00'],
+  ['8:07 p. m.', '20:07'],
+  ['800pm', '20:00'],
+  ['08:00\u202fPM', '20:00'],
+  // Twelve is noon unless it says am.
+  ['12', '12:00'],
+  ['12:30', '12:30'],
+  ['12pm', '12:00'],
+  ['12:30 p.m.', '12:30'],
+  ['12am', '00:00'],
+  ['12:01 am', '00:01'],
+  ['noon', '12:00'],
+  ['Midnight', '00:00'],
+  ['８：１５', '08:15'],
+])('reads the time %s as %s', (text, time) => expect(readTime(text)).toBe(time))
+
+it.each(['', ' ', '24', '24:00', '8:60', '13 pm', '0 am', '8:1', '-8', '8:', '8:155', '12345', 'morning', 'am', 'constructor'])(
+  'does not take "%s" for a time',
+  (text) => expect(readTime(text)).toBeUndefined(),
+)
+
+it('reads back every minute that it puts in the field', () => {
+  for (let minute = 0; minute < 1440; minute++) {
+    const at = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+    expect(readTime(typedTime(at))).toBe(at)
+  }
+})
+
+it('says how it reads what was typed', () => {
+  expect(timeHint('12')).toBe(`Read as ${timeText('12:00')}, noon.`)
+  expect(timeHint('12am')).toBe(`Read as ${timeText('00:00')}, midnight.`)
+  expect(timeHint('8pm')).toBe(`Read as ${timeText('20:00')}.`)
+  expect(timeHint('8:6x')).toContain('“8:6x” is not a time.')
+  expect(timeHint(typedTime('08:00'))).toMatch(/^Any time/)
 })
 
 it('says the next time on the clocks of the owner, and on the ones of the schedule when they differ', () => {
@@ -48,6 +98,19 @@ it('knows tomorrow over a night in which the clocks change', () => {
 })
 
 it('offers a zone that is saved also when the browser does not list it', () => {
-  expect(zones('Europe/Atlantis')).toContain('Europe/Atlantis')
-  expect(zones()).toContain('UTC')
+  const names = zoneChoices('Europe/Atlantis').map(({ value }) => value)
+  expect(names).toContain('Europe/Atlantis')
+  expect(names).toContain('UTC')
+})
+
+it('shows a renamed city once, by its name of today, and finds it by both', () => {
+  const found = (text: string) => zoneChoices('Asia/Calcutta').filter(({ keywords }) => keywords.includes(text))
+  const kolkata = { value: 'Asia/Kolkata', label: 'Asia/Kolkata', keywords: 'Asia/Kolkata Asia/Calcutta' }
+  expect(found('Kolkata')).toEqual([kolkata])
+  expect(found('Calcutta')).toEqual([kolkata])
+  for (const city of ['Kyiv', 'Kathmandu', 'Ho_Chi_Minh', 'Yangon', 'Nuuk']) expect(found(city), city).toHaveLength(1)
+  expect(zoneText('Europe/Kiev')).toBe('Europe/Kyiv')
+  // The other name is no change.
+  const time = { days: days('mon'), at: '08:00' }
+  expect(sameTime({ ...time, zone: 'Europe/Kiev' }, { ...time, zone: 'Europe/Kyiv' })).toBe(true)
 })

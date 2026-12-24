@@ -121,6 +121,22 @@ async fn the_same_time_again_does_not_skip_a_run_that_is_due() {
 }
 
 #[tokio::test]
+async fn the_open_pages_are_told_of_every_change() {
+    let fx = Fixture::new(0);
+    let mut told = fx.storage.hub.subscribe(&fx.space_id);
+    for (method, id, body) in every_route().into_iter().skip(1) {
+        ok(&fx, method, id, body).await;
+        assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");
+        assert!(told.try_recv().is_err(), "{method}: told twice");
+    }
+    // Nothing is left to change.
+    for (method, id, body) in every_route().into_iter().skip(2) {
+        refused(&fx, method, &uri(&fx.space_id, id), body).await;
+    }
+    assert!(told.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn a_zone_that_the_computer_lost_is_a_problem_of_that_schedule_only() {
     let fx = Fixture::new(0);
     for at in ["08:00", "20:00"] {

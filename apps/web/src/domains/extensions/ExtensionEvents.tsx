@@ -8,6 +8,7 @@ import { when } from '../overview/words'
 import { Allowlist } from './Allowlist'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { EventWorkflows } from './EventWorkflows'
+import { NothingStartsYet, NotYet } from './notYet'
 import { Schedules, type ScheduleParts } from './Schedules'
 import { useEventRules, useSchedules } from './useEventRules'
 import './events.css'
@@ -67,6 +68,7 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
       extensionId={extension.id}
       extensions={extensions}
       event={event}
+      details={extension.has_schedules && <small><NotYet /></small>}
       {...schedule}
       on={rules?.subscriptions.filter((on) => on.event === event.name)}
       // Nothing new can be turned on for an event that is gone.
@@ -140,16 +142,6 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
       </section>
       {rules && extension.takes_webhooks && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
     </>
-  )
-}
-
-/** Until Polvo raises its own events. Remove it with the clock that does; nothing else on the page says it. */
-function NothingStartsYet() {
-  return (
-    <p className="extension-error schedule-note" role="note">
-      <b>Nothing on this page starts by itself yet.</b> This version of Polvo keeps your schedules and the workflows
-      you turn on, but does not run them. A later version will.
-    </p>
   )
 }
 

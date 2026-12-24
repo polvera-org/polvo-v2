@@ -96,20 +96,32 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   await expect(form.getByRole('alert')).toHaveText('Pick at least one day.')
   for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])
     await form.getByRole('button', { name: day }).click()
-  await choose(page, form, 'Choose a time', '7:45')
-  await expect(form.getByRole('button', { name: 'Choose a time', exact: true })).toHaveText('07:45')
+  const time = form.getByLabel('Time', { exact: true })
+  // What is no time is said at the field, and nothing is sent.
+  await time.fill('8:6')
+  await time.press('Enter')
+  await expect(form.getByRole('alert')).toHaveText('“8:6” is not a time. Type one such as 8:15 or 8 pm.')
+  await expect(time).toBeFocused()
+  await time.fill('')
+  await time.press('Enter')
+  await expect(form.getByRole('alert')).toHaveText('Type a time, such as 8:15 or 8 pm.')
+  expect(await saved(page)).toEqual([])
+  await time.fill('745')
+  await expect(form.getByText('Read as 07:45.')).toBeVisible()
+  await time.blur()
+  await expect(time).toHaveValue('07:45')
 
   // What was chosen stays while the owner is away.
   await page.getByRole('button', { name: 'All extensions' }).click()
   await expect(page.getByText('Schedules, and what happens in this space')).toBeVisible()
   await page.getByRole('button', { name: /^Polvo/ }).click()
-  await expect(form.getByRole('button', { name: 'Choose a time', exact: true })).toHaveText('07:45')
+  await expect(time).toHaveValue('07:45')
   await expect(form.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false')
 
   await form.getByRole('button', { name: 'Add schedule' }).click()
   const card = page.getByRole('group', { name: 'Monday to Friday at 07:45' })
   await expect(card.getByText('Time zone: America/New York')).toBeVisible()
-  await expect(card.getByText(/^Next time: (today|tomorrow|\w{3} \d+ \w{3}) at 07:45$/)).toBeVisible()
+  await expect(card.getByText(/^Does not run yet\. Next time: (today|tomorrow|\w{3} \d+ \w{3}) at 07:45$/)).toBeVisible()
   await expect(form).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Turn on a workflow' })).toBeFocused()
   expect(await saved(page)).toMatchObject([
@@ -119,13 +131,16 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   await page.keyboard.press('Enter')
   await expect(card.getByText('What it can reach')).toBeVisible()
   await expect(card.getByText('The person who writes it')).toHaveCount(0)
+  await expect(card.getByText('Monday to Friday at 07:45 will start report')).toBeVisible()
+  await expect(card).not.toContainText('polvo.schedule')
   await look(page, 'review', card)
-  await card.getByRole('button', { name: 'Turn on for polvo.schedule-1' }).click()
+  await card.getByRole('button', { name: 'Turn on for Monday to Friday at 07:45' }).click()
   await expect(card.getByText('On', { exact: true })).toBeVisible()
   // It is on for the schedule only, and stands once.
   await expect(page.getByText('On', { exact: true })).toHaveCount(1)
 
   const done = page.getByRole('group', { name: 'A task of this space moved to done.' })
+  await expect(done.getByText('Does not run yet.')).toBeVisible()
   await done.getByRole('button', { name: 'Turn on a workflow' }).click()
   await done.getByRole('button', { name: 'Turn on for polvo.task-done' }).click()
   await expect(done.getByText('On', { exact: true })).toBeVisible()
@@ -148,6 +163,7 @@ test('a schedule is changed, and a save without a change sends nothing', async (
   await look(page, 'change', card)
   await card.getByRole('button', { name: 'Save' }).click()
   await expect(card.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await expect(menu).toBeFocused()
   expect(sent).toEqual([])
   await change()
   await card.getByRole('button', { name: 'Cancel' }).click()
@@ -166,7 +182,7 @@ test('a schedule is changed, and a save without a change sends nothing', async (
   await look(page, 'refused', card)
   await page.unroute('**/schedules/1')
   await card.getByRole('button', { name: 'Save' }).click()
-  await expect(card.getByText(/^Next time: \w{3} \d+ \w{3} at 07:45 there, .* at 17:45 where you are$/)).toBeVisible()
+  await expect(card.getByText(/^Does not run yet\. Next time: \w{3} \d+ \w{3} at 07:45 there, .* at 17:45 where you are$/)).toBeVisible()
   await expect(menu).toBeFocused()
   await expect(card.getByText('On', { exact: true })).toBeVisible()
   await look(page, 'other-zone', page.getByRole('heading', { name: 'Schedules' }))
@@ -201,4 +217,85 @@ test('a schedule with a problem says so, and removing it turns its workflow off'
   expect(await saved(page)).toEqual([])
   const { subscriptions } = await api(page, 'GET', `/${spaceId}/extensions/polvo/events`)
   expect(subscriptions).toMatchObject([{ event: 'polvo.task-done' }])
+})
+
+test('a schedule that another window adds or removes shows here too', async ({ page }) => {
+  await openPolvo(page)
+  await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
+  const time = { days: ['mon'], at: '08:00', zone: 'Asia/Kolkata' }
+  const add = async () => (await api(page, 'POST', `/${spaceId}/schedules`, time)).schedules.at(-1).id
+  const remove = (id: number) => api(page, 'DELETE', `/${spaceId}/schedules/${id}`)
+  const card = page.getByRole('group', { name: 'Monday at 08:00' })
+  const removed = page.getByRole('alert').filter({ hasText: 'This schedule was removed' })
+  const change = async () => {
+    await card.getByRole('button', { name: /^Change or remove/ }).click()
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await card.getByLabel('Time', { exact: true }).fill('9:07 pm')
+  }
+  const first = await add()
+  await expect(card).toBeVisible()
+  await remove(first)
+  await expect(card).toHaveCount(0)
+  await expect(removed).toHaveCount(0)
+
+  // Removed while it is changed here.
+  const second = await add()
+  await change()
+  await remove(second)
+  await expect(removed).toContainText('was not saved: Monday, 9:07 pm, Asia/Kolkata.')
+  await expect(card).toHaveCount(0)
+  const dismiss = page.getByRole('button', { name: 'Dismiss' })
+  await expect(dismiss).toBeFocused()
+  await look(page, 'removed', page.getByRole('heading', { name: 'Schedules' }))
+  await dismiss.press('Enter')
+  await expect(removed).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Schedules' })).toBeFocused()
+
+  // The save is what finds out.
+  const third = await add()
+  await change()
+  await page.route(`**/schedules/${third}`, async (route) => {
+    await remove(third)
+    await route.continue()
+  })
+  await card.getByLabel('Time', { exact: true }).press('Enter')
+  await expect(removed).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await expect(dismiss).toBeFocused()
+  expect(await saved(page)).toEqual([])
+})
+
+test.describe('on a 12-hour clock', () => {
+  test.use({ locale: 'en-US', timezoneId: 'Asia/Kolkata' })
+  test('any time that is typed is read, shown and saved to the minute', async ({ page }) => {
+    await openPolvo(page)
+    await page.getByRole('button', { name: 'Add a schedule' }).click()
+    const form = page.getByRole('group', { name: 'New schedule' })
+    const time = form.getByLabel('Time', { exact: true })
+    await expect(time).toHaveValue(/^08:00\sAM$/)
+    await expect(form.getByRole('button', { name: 'Choose a time zone' })).toHaveText('Asia/Kolkata')
+    for (const [text, read] of [
+      ['8am', /^Read as 08:00\sAM\.$/],
+      ['8pm', /^Read as 08:00\sPM\.$/],
+      ['800', /^Read as 08:00\sAM\.$/],
+      ['20:07', /^Read as 08:07\sPM\.$/],
+      ['12am', /^Read as 12:00\sAM, midnight\.$/],
+      ['12', /^Read as 12:00\sPM, noon\.$/],
+    ] as const) {
+      await time.fill(text)
+      await expect(form.getByRole('status')).toHaveText(read)
+    }
+    await look(page, 'noon', form)
+    // Clicking the button counts what is in the field, as Enter does.
+    for (const [text, at] of [['12', '12:00'], ['8:07pm', '20:07']]) {
+      if (!(await form.isVisible())) await page.getByRole('button', { name: 'Add a schedule' }).click()
+      await time.fill(text)
+      await choose(page, form, 'Choose a time zone', 'kyiv')
+      await expect(form.getByRole('button', { name: 'Choose a time zone' })).toHaveText('Europe/Kyiv')
+      await time.fill(text)
+      await form.getByRole('button', { name: 'Add schedule' }).click()
+      await expect(form).toHaveCount(0)
+      expect((await saved(page)).at(-1)).toMatchObject({ at, zone: 'Europe/Kyiv' })
+    }
+  })
 })
