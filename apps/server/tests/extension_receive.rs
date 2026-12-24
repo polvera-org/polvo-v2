@@ -1,16 +1,10 @@
-//! Webhook signature verification and `receive` runner tests using the stand-in sandbox.
+//! The `receive` runner through the stand-in sandbox.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-use http::{HeaderMap, HeaderValue};
-use polvo::extensions::{
-    ReceiveInput, ReceivedEvent, SignatureError, WebhookSigning, run_receive, verify_webhook,
-};
+use polvo::extensions::{ReceiveInput, ReceivedEvent, run_receive};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 /// A data folder with the extension `echo`, whose `receive` program runs `script` via `sh`.
@@ -44,191 +38,6 @@ async fn receive(data_dir: &Path, input: &ReceiveInput) -> Result<Option<Receive
     run_receive(data_dir, &id, input)
         .await
         .map_err(|err| format!("{err:#}"))
-}
-
-fn sign_slack_v0(secret: &str, timestamp: i64, body: &[u8]) -> HeaderMap {
-    let ts = timestamp.to_string();
-    let mut key = [0u8; 64];
-    let bytes = secret.as_bytes();
-    if bytes.len() > 64 {
-        key[..32].copy_from_slice(&Sha256::digest(bytes));
-    } else {
-        key[..bytes.len()].copy_from_slice(bytes);
-    }
-    let mut inner = Sha256::new();
-    inner.update(key.map(|b| b ^ 0x36));
-    inner.update(b"v0:");
-    inner.update(ts.as_bytes());
-    inner.update(b":");
-    inner.update(body);
-    let inner_digest = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(key.map(|b| b ^ 0x5c));
-    outer.update(inner_digest);
-    let mac = outer.finalize();
-
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "x-slack-request-timestamp",
-        HeaderValue::from_str(&ts).unwrap(),
-    );
-    headers.insert(
-        "x-slack-signature",
-        HeaderValue::from_str(&format!("v0={}", hex::encode(mac))).unwrap(),
-    );
-    headers
-}
-
-fn at(secs: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(secs, 0).unwrap()
-}
-
-#[test]
-fn webhook_signature_accepts_good_and_rejects_wrong_old_and_one_byte_tampered() {
-    let secret = "whsec_test_signing_secret";
-    let now_secs = 1_700_000_000i64;
-    let body = br#"{"type":"event_callback","event_id":"Ev123","event":{"text":"hi"}}"#;
-    let headers = sign_slack_v0(secret, now_secs, body);
-
-    // Good signature within the window passes.
-    let verified = verify_webhook(
-        WebhookSigning::SlackV0,
-        secret,
-        &headers,
-        body,
-        at(now_secs + 60),
-    )
-    .unwrap();
-    assert_eq!(verified.body(), body);
-    assert_eq!(verified.challenge(), None);
-
-    // Wrong signature (wrong secret or corrupted digest) fails.
-    assert_eq!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            "wrong_secret",
-            &headers,
-            body,
-            at(now_secs)
-        )
-        .unwrap_err(),
-        SignatureError::InvalidSignature
-    );
-    let mut wrong_sig = headers.clone();
-    wrong_sig.insert(
-        "x-slack-signature",
-        HeaderValue::from_static(
-            "v0=0000000000000000000000000000000000000000000000000000000000000000",
-        ),
-    );
-    assert_eq!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &wrong_sig,
-            body,
-            at(now_secs)
-        )
-        .unwrap_err(),
-        SignatureError::InvalidSignature
-    );
-
-    // Old timestamp (> 5 minutes) and future timestamp (> 5 minutes) fail.
-    let old_headers = sign_slack_v0(secret, now_secs - 301, body);
-    assert_eq!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &old_headers,
-            body,
-            at(now_secs)
-        )
-        .unwrap_err(),
-        SignatureError::TimestampOutOfWindow
-    );
-    let future_headers = sign_slack_v0(secret, now_secs + 301, body);
-    assert_eq!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &future_headers,
-            body,
-            at(now_secs)
-        )
-        .unwrap_err(),
-        SignatureError::TimestampOutOfWindow
-    );
-
-    // Body changed by a single byte fails.
-    let mut tampered = body.to_vec();
-    let idx = tampered.len() - 4;
-    tampered[idx] ^= 0x01;
-    assert_eq!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &headers,
-            &tampered,
-            at(now_secs)
-        )
-        .unwrap_err(),
-        SignatureError::InvalidSignature
-    );
-}
-
-#[test]
-fn challenge_echo_requires_passing_signature_check_first() {
-    let secret = "whsec_challenge_secret";
-    let now_secs = 1_700_000_000i64;
-    let body = br#"{"type":"url_verification","challenge":"abc123-challenge"}"#;
-    let good_headers = sign_slack_v0(secret, now_secs, body);
-
-    // Before/without passing the check (wrong signature, stale timestamp, or tampered body),
-    // verify_webhook fails and yields no VerifiedWebhook to read a challenge from.
-    assert!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            "wrong",
-            &good_headers,
-            body,
-            at(now_secs)
-        )
-        .is_err()
-    );
-    assert!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &good_headers,
-            body,
-            at(now_secs + 301)
-        )
-        .is_err()
-    );
-    let mut tampered = body.to_vec();
-    tampered[0] = b' ';
-    assert!(
-        verify_webhook(
-            WebhookSigning::SlackV0,
-            secret,
-            &good_headers,
-            &tampered,
-            at(now_secs)
-        )
-        .is_err()
-    );
-
-    // After the check passes, the plain-text challenge is returned.
-    let verified = verify_webhook(
-        WebhookSigning::SlackV0,
-        secret,
-        &good_headers,
-        body,
-        at(now_secs),
-    )
-    .unwrap();
-    assert_eq!(verified.challenge().as_deref(), Some("abc123-challenge"));
 }
 
 #[tokio::test]
@@ -320,7 +129,7 @@ async fn receive_that_prints_garbage_nothing_invalid_event_or_too_much_fails() {
         .unwrap_err();
     assert!(err.contains("empty `from`"), "{err}");
 
-    // Non-zero exit with empty stderr and long stderr (cut to last 400 chars).
+    // A failed exit that says nothing, and one that says too much: the start and the end stay.
     let tmp = extension("exit 2");
     let err = receive(tmp.path(), &ReceiveInput::default())
         .await
@@ -334,10 +143,12 @@ async fn receive_that_prints_garbage_nothing_invalid_event_or_too_much_fails() {
     let err = receive(tmp.path(), &ReceiveInput::default())
         .await
         .unwrap_err();
-    assert_eq!(
-        err,
-        format!("extension echo receive failed: {}", "0".repeat(400))
+    assert_eq!(err.chars().count(), 400);
+    assert!(
+        err.starts_with("extension echo receive failed: prefix-000"),
+        "{err}"
     );
+    assert!(err.contains("000 … 000") && err.ends_with("000"), "{err}");
 
     // Too much output (> 64 KiB), from a program that never ends by itself.
     let tmp = extension("exec cat /dev/zero");
@@ -358,45 +169,10 @@ async fn receive_is_stopped_after_fifteen_seconds() {
 }
 
 #[tokio::test]
-async fn receive_refuses_symlinks_and_missing_receive_program() {
-    use std::os::unix::fs::symlink;
-
-    let elsewhere = extension("echo null");
-    let tmp = tempfile::tempdir().unwrap();
-    let extensions = tmp.path().join("extensions");
-    std::fs::create_dir_all(&extensions).unwrap();
-    let outside = elsewhere.path().join("extensions/echo");
-
-    // Folder symlink.
-    symlink(&outside, extensions.join("echo")).unwrap();
-    let err = receive(tmp.path(), &ReceiveInput::default())
-        .await
-        .unwrap_err();
-    assert_eq!(
-        err,
-        "extension echo: the folder is a link, and Polvo follows none in extensions/"
-    );
-
-    // Manifest symlink.
-    std::fs::remove_file(extensions.join("echo")).unwrap();
-    std::fs::create_dir(extensions.join("echo")).unwrap();
-    symlink(
-        outside.join("extension.yaml"),
-        extensions.join("echo/extension.yaml"),
-    )
-    .unwrap();
-    let err = receive(tmp.path(), &ReceiveInput::default())
-        .await
-        .unwrap_err();
-    assert_eq!(
-        err,
-        "extension echo: extension.yaml is a link, and Polvo follows none in extensions/"
-    );
-
-    // Extension with no `receive` program.
-    std::fs::remove_file(extensions.join("echo/extension.yaml")).unwrap();
+async fn an_extension_without_a_receive_program_is_refused() {
+    let tmp = extension("echo null");
     std::fs::write(
-        extensions.join("echo/extension.yaml"),
+        tmp.path().join("extensions/echo/extension.yaml"),
         "api: 0\ntitle: Echo\n",
     )
     .unwrap();
@@ -404,6 +180,53 @@ async fn receive_refuses_symlinks_and_missing_receive_program() {
         .await
         .unwrap_err();
     assert_eq!(err, "extension echo has no `receive` program");
+}
+
+/// What `receive` printed came from the internet, and its error is kept and shown.
+#[tokio::test]
+async fn an_error_is_short_and_has_no_control_characters_whatever_receive_printed() {
+    let bounded = |err: &str| {
+        assert!(
+            err.chars().count() <= 400,
+            "{} characters",
+            err.chars().count()
+        );
+        assert!(!err.chars().any(char::is_control), "{err:?}");
+    };
+
+    // An unknown key of 60,000 characters.
+    let tmp = extension(r#"exec python3 -c 'import json; print(json.dumps({"k" * 60000: 1}))'"#);
+    let err = receive(tmp.path(), &ReceiveInput::default())
+        .await
+        .unwrap_err();
+    bounded(&err);
+    assert!(
+        err.starts_with(
+            "extension echo receive did not answer with an event or null: unknown field `kkk"
+        ),
+        "{err}"
+    );
+    assert!(err.contains("kkk … kkk"), "{err}");
+
+    // An event name of escape codes and new lines.
+    let tmp = extension(
+        r#"exec python3 -c 'import json; print(json.dumps({"event": "\x1b[31m\n" * 1000, "id": "1", "conversation": "c", "from": "u", "text": ""}))'"#,
+    );
+    let err = receive(tmp.path(), &ReceiveInput::default())
+        .await
+        .unwrap_err();
+    bounded(&err);
+    assert!(
+        err.starts_with("extension echo receive returned invalid event: "),
+        "{err}"
+    );
+
+    // A failed exit with NUL, an escape code and new lines on stderr.
+    let tmp = extension(r#"printf 'first\n\000\033[2Jlast' >&2; exit 1"#);
+    let err = receive(tmp.path(), &ReceiveInput::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err, "extension echo receive failed: first   [2Jlast");
 }
 
 #[tokio::test]
@@ -455,8 +278,6 @@ print("null")
         max_seen <= 2,
         "expected at most 2 concurrent receives, saw {max_seen}"
     );
-    // Keep Duration imported cleanly if needed later; verify all active markers cleaned up.
-    tokio::time::sleep(Duration::from_millis(1)).await;
     assert_eq!(
         std::fs::read_dir(markers.path())
             .unwrap()

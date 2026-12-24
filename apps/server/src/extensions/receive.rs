@@ -3,14 +3,19 @@
 //! Untrusted webhook input crosses into Polvo here, so every piece of output is bounded:
 //! - Stdout is capped at [`MAX_OUTPUT_BYTES`] (64 KiB) before JSON parsing; `text` and `data`
 //!   together fit inside that cap.
-//! - Only `null` (drop) or an object with the exact keys `event`, `id`, `conversation`, `from`,
-//!   `text`, optional `data` and optional `restricted` is accepted. Unknown keys are refused.
+//! - Only `null` (drop) or a JSON object with the exact keys `event`, `id`, `conversation`,
+//!   `from`, `text`, optional `data` and optional `restricted` is accepted. Unknown keys are
+//!   refused, and so is a list of the values in that order.
 //! - `event` must be a valid [`EventName`] belonging to this extension and declared in its
 //!   manifest.
-//! - `id`, `conversation` and `from` are trimmed, non-empty, free of control characters, and at
-//!   most [`MAX_KEY_CHARS`] (256) characters each.
-//! - Stderr on failure is trimmed and cut to its last [`MAX_ERROR_CHARS`] (400) characters.
-//!   No credentials are passed in, so masking does not apply.
+//! - `id`, `conversation` and `from` are trimmed, non-empty, at most [`MAX_KEY_CHARS`] (256)
+//!   characters each, and refused with a control or an invisible character ([`is_hidden`]), so
+//!   that two of them that look the same on a page are the same.
+//! - `text` loses its control characters other than a new line and a tab. It keeps invisible
+//!   characters, because emoji and right-to-left writing need them. `data` is kept as it is.
+//! - Every error has at most [`MAX_ERROR_CHARS`] (400) characters and no control or invisible
+//!   character, whatever `receive` printed: [`bounded_error`] at the one way out of
+//!   [`run_receive`]. No credentials are passed in, so masking does not apply.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -34,8 +39,11 @@ const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_KEY_CHARS: usize = 256;
 /// Where `receive` finds its extension's folder. It starts there.
 const GUEST_DIR: &str = "/extension";
-/// How much of stderr is kept when `receive` fails: its end.
+/// How long an error of [`run_receive`] may be.
 const MAX_ERROR_CHARS: usize = 400;
+/// How much of that is the start of a longer error, which says what failed. The rest is its end,
+/// which holds the last thing the program said.
+const ERROR_START_CHARS: usize = 120;
 /// How many `receive` sandboxes run at once in the whole server, apart from action slots so a
 /// webhook burst cannot starve outgoing actions or exhaust a small host.
 const MAX_RUNNING_RECEIVES: usize = 2;
@@ -62,9 +70,13 @@ pub struct ReceivedEvent {
     pub conversation: String,
     /// Sender id for the allowlist (non-empty, at most 256 characters, no control chars).
     pub from: String,
-    /// Event message text for the agent (may be empty; bounded by the 64 KiB stdout cap).
+    /// Event message text for the agent (may be empty; bounded by the 64 KiB stdout cap). It has
+    /// no control character other than a new line and a tab, so no NUL and no escape code. It is
+    /// still a stranger's text and may hold invisible characters and any markup: escape it
+    /// wherever it is shown.
     pub text: String,
     /// Service-specific data passed to workflow actions (bounded by the 64 KiB stdout cap).
+    /// Nothing inside it is checked or cleaned.
     pub data: Value,
     /// When true, only allowlisted senders may start work even when the extension is open to
     /// everyone.
@@ -94,8 +106,18 @@ struct RawReceivedEvent {
 ///
 /// Returns `Ok(None)` when `receive` answers `null` (drop the webhook), `Ok(Some(event))` when it
 /// answers with a valid declared event, or `Err` on failure, timeout, oversized output, or invalid
-/// output.
+/// output. An error is one sentence that is safe to keep and to show: see [`bounded_error`].
 pub async fn run_receive(
+    data_dir: &Path,
+    id: &ExtensionId,
+    input: &ReceiveInput,
+) -> Result<Option<ReceivedEvent>> {
+    received(data_dir, id, input)
+        .await
+        .map_err(|err| anyhow!(bounded_error(&format!("{err:#}"))))
+}
+
+async fn received(
     data_dir: &Path,
     id: &ExtensionId,
     input: &ReceiveInput,
@@ -122,10 +144,7 @@ pub async fn run_receive(
 
     let printed = match printed {
         Ok(Ok(printed)) => printed,
-        Ok(Err(err)) => bail!(
-            "extension {id} receive failed: {}",
-            trim_error(&format!("{err:#}"))
-        ),
+        Ok(Err(err)) => bail!("extension {id} receive failed: {err:#}"),
         Err(_) => bail!(
             "extension {id} receive ran longer than {} seconds and was stopped",
             TIME_LIMIT.as_secs()
@@ -164,11 +183,13 @@ fn parse_output(
     declared_events: &BTreeMap<String, super::EventSpec>,
     printed: &str,
 ) -> Result<Option<ReceivedEvent>> {
-    let parsed: Option<RawReceivedEvent> = serde_json::from_str(printed)
-        .with_context(|| format!("extension {id} receive did not answer with an event or null"))?;
-    let Some(raw) = parsed else {
+    let not_an_answer = || format!("extension {id} receive did not answer with an event or null");
+    // serde would also read an event from a list of its values, so only `{` starts one.
+    if !printed.trim_start().starts_with('{') {
+        serde_json::from_str::<()>(printed).with_context(not_an_answer)?;
         return Ok(None);
-    };
+    }
+    let raw: RawReceivedEvent = serde_json::from_str(printed).with_context(not_an_answer)?;
     let event: EventName = raw
         .event
         .parse()
@@ -184,7 +205,11 @@ fn parse_output(
         id: event_id,
         conversation,
         from,
-        text: raw.text,
+        text: raw
+            .text
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+            .collect(),
         data: raw.data,
         restricted: raw.restricted,
     }))
@@ -198,16 +223,48 @@ fn bounded_key(id: &ExtensionId, field: &str, value: &str) -> Result<String> {
     if value.chars().count() > MAX_KEY_CHARS {
         bail!("extension {id} receive returned `{field}` longer than {MAX_KEY_CHARS} characters");
     }
-    if value.chars().any(char::is_control) {
-        bail!("extension {id} receive returned control characters in `{field}`");
+    if value.chars().any(is_hidden) {
+        bail!("extension {id} receive returned control or invisible characters in `{field}`");
     }
     Ok(value.to_string())
 }
 
-fn trim_error(error: &str) -> String {
-    let trimmed = error.trim();
-    let start = trimmed.char_indices().rev().nth(MAX_ERROR_CHARS - 1);
-    trimmed[start.map_or(0, |(at, _)| at)..].to_string()
+/// A character that a page or a terminal does not show as itself: a control character (NUL, the
+/// start of an escape code, a new line), or one that takes no room or turns the direction of the
+/// text (zero-width characters, the right-to-left override, tags).
+fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// An error as it leaves [`run_receive`]: every hidden character is a space, and a text longer
+/// than [`MAX_ERROR_CHARS`] keeps its start and its end around ` … `.
+fn bounded_error(error: &str) -> String {
+    let clean: String = error
+        .chars()
+        .map(|c| if is_hidden(c) { ' ' } else { c })
+        .collect();
+    let chars: Vec<char> = clean.trim().chars().collect();
+    if chars.len() <= MAX_ERROR_CHARS {
+        return chars.into_iter().collect();
+    }
+    let end = chars.len() - (MAX_ERROR_CHARS - ERROR_START_CHARS - 3);
+    chars[..ERROR_START_CHARS]
+        .iter()
+        .chain(&[' ', '…', ' '])
+        .chain(&chars[end..])
+        .collect()
 }
 
 #[cfg(test)]
@@ -301,7 +358,27 @@ mod tests {
             ),
             (
                 r#"{"event":"slack.mention","id":"1","conversation":"c","from":"U1\nU2","text":""}"#,
-                "control characters in `from`",
+                "control or invisible characters in `from`",
+            ),
+            (
+                // A right-to-left override and a zero-width space: it would look like `U1`.
+                r#"{"event":"slack.mention","id":"1","conversation":"c","from":"U1\u202e\u200b","text":""}"#,
+                "control or invisible characters in `from`",
+            ),
+            (
+                r#"{"event":"slack.mention","id":"1","conversation":"c\u200d","from":"u","text":""}"#,
+                "control or invisible characters in `conversation`",
+            ),
+            (
+                // The values in the order of the keys are not an event.
+                r#"["slack.mention","1","c","u","hi"]"#,
+                "did not answer with an event or null",
+            ),
+            ("[]", "did not answer with an event or null"),
+            ("null null", "did not answer with an event or null"),
+            (
+                r#"{"event":"slack.mention","id":"1","id":"2","conversation":"c","from":"u","text":""}"#,
+                "duplicate field `id`",
             ),
             (
                 r#"{"event":"slack.mention","id":"1","conversation":"c","from":"u","text":"","extra":1}"#,
@@ -329,8 +406,39 @@ mod tests {
     }
 
     #[test]
-    fn trim_error_keeps_the_last_400_characters() {
-        let long = format!("prefix-{}", "x".repeat(MAX_ERROR_CHARS));
-        assert_eq!(trim_error(&long), "x".repeat(MAX_ERROR_CHARS));
+    fn text_loses_control_characters_but_keeps_lines_tabs_and_invisible_ones() {
+        let id: ExtensionId = "slack".parse().unwrap();
+        let raw = json!({
+            "event": "slack.mention",
+            "id": "1",
+            "conversation": "c",
+            "from": "u",
+            "text": "a\u{0}b\u{1b}[2J\r\n\tc \u{1F468}\u{200D}\u{1F469} \u{202E}d",
+        })
+        .to_string();
+        let event = parse_output(&id, &declared(), &raw).unwrap().unwrap();
+        assert_eq!(
+            event.text,
+            "ab[2J\n\tc \u{1F468}\u{200D}\u{1F469} \u{202E}d"
+        );
+    }
+
+    #[test]
+    fn an_error_is_at_most_400_characters_with_its_start_and_end_and_nothing_hidden() {
+        assert_eq!(bounded_error("  short\n"), "short");
+        assert_eq!(
+            bounded_error("a\u{0}b\u{1b}[31m\nc\u{202E}d"),
+            "a b [31m c d"
+        );
+
+        let exact = "é".repeat(MAX_ERROR_CHARS);
+        assert_eq!(bounded_error(&exact), exact);
+
+        let long = format!("start-{}-end", "é".repeat(60_000));
+        let cut = bounded_error(&long);
+        assert_eq!(cut.chars().count(), MAX_ERROR_CHARS);
+        assert!(cut.starts_with("start-é"), "{cut}");
+        assert!(cut.ends_with("é-end"), "{cut}");
+        assert!(cut.contains("é … é"), "{cut}");
     }
 }
