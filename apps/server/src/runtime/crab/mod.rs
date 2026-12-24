@@ -23,7 +23,7 @@ use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
 use crate::spaces::git::checkpoint_space;
-use crate::storage::{SecretStore, Storage};
+use crate::storage::{DATABASE_FILE, SecretStore, Storage};
 use crate::types::{ProviderAccountSecret, RunError, RunId, RunOutcome, ThreadId};
 use crate::vendor::ensure_gh;
 use crate::wiki::WikiIndexManager;
@@ -50,7 +50,7 @@ impl CrabRuntimeServices {
         let workcopies_dir = data_dir.join("workcopies");
         std::fs::create_dir_all(&workcopies_dir)?;
         Ok(Self {
-            storage: Storage::open(&data_dir.join("polvo.sqlite3"))?,
+            storage: Storage::open(&data_dir.join(DATABASE_FILE))?,
             secrets: SecretStore::open_or_create(&data_dir)?,
             wiki_index: WikiIndexManager::new(data_dir.clone()),
             workcopies_dir,

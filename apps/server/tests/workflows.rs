@@ -12,7 +12,7 @@ use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
 use polvo::workflows::{self, TURN_HOOKS};
-use sandcrab_workflow::Engine;
+use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
 use tokio::sync::mpsc::Sender;
@@ -884,7 +884,40 @@ async fn a_step_whose_turn_is_gone_with_its_chat_fails_and_leaves_no_empty_chat(
 }
 
 #[tokio::test]
-async fn a_damaged_store_stops_the_start_and_says_which_file_to_move_away() {
+async fn the_runs_of_an_older_polvo_move_into_its_database_and_their_file_goes() {
+    let fx = Fixture::new(0);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    for name in ["first", "second"] {
+        let steps = json!([step("build", "ada", "Build it.", &[])]);
+        fx.run_workflow(name, steps, Value::Null);
+        fx.until_states(&["done"]).await;
+    }
+    wait_until(SOON, || fx.ends().len() == 2).await;
+    let before = fx.runs().await;
+    // As v0.1.15 left them: the runs are in a file of their own.
+    let database = fx.services.data_dir.join("polvo.sqlite3");
+    let old = fx.services.data_dir.join("workflows.sqlite3");
+    let runs = SqliteStore::open(&database).unwrap();
+    let runs = runs.list(&RunFilter::default()).unwrap();
+    let old_store = SqliteStore::open(&old).unwrap();
+    for run in runs.iter().rev() {
+        old_store.save(run).unwrap();
+    }
+    drop(old_store);
+    let conn = rusqlite::Connection::open(&database).unwrap();
+    conn.execute_batch("DROP TABLE workflow_steps; DROP TABLE workflow_runs;")
+        .unwrap();
+
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(0))).await;
+    assert_eq!(fx.runs().await, before);
+    assert!(!old.exists());
+    // Told once, before the move.
+    assert_eq!(fx.ends().len(), 2);
+}
+
+#[tokio::test]
+async fn a_damaged_file_of_older_runs_stops_the_start_and_says_what_to_move_away() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("workflows.sqlite3");
     std::fs::write(&file, "This is not a database. ".repeat(100)).unwrap();

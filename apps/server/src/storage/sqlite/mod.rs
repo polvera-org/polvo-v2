@@ -26,7 +26,7 @@ pub use threads::Messages;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use crate::events::EventHub;
 use crate::storage::StorageError;
@@ -50,7 +50,7 @@ const STARTED_BY_A_TEAMMATE: &str = "COALESCE((SELECT m.role = 'teammate' FROM m
 /// Cloneable handle to the database and to the streams that follow it.
 #[derive(Clone)]
 pub struct Storage {
-    /// The one connection that writes.
+    /// The connection that writes.
     conn: Arc<Mutex<Connection>>,
     /// A second connection for the functions that only read, so that they do not wait for a
     /// write. It sees every write that has ended. A database in memory has one connection, and
@@ -64,13 +64,13 @@ impl Storage {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).context("failed to create db parent dir")?;
         }
-        let conn = Connection::open(db_path).context("failed to open sqlite db")?;
+        let mut conn = Connection::open(db_path).context("failed to open sqlite db")?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
         }
-        prepare(&conn)?;
+        prepare(&mut conn)?;
         let reads = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .context("failed to open sqlite db for reading")?;
         reads.busy_timeout(BUSY_TIMEOUT)?;
@@ -82,8 +82,9 @@ impl Storage {
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory().context("failed to open in-memory sqlite db")?;
-        prepare(&conn)?;
+        let mut conn =
+            Connection::open_in_memory().context("failed to open in-memory sqlite db")?;
+        prepare(&mut conn)?;
         let conn = Arc::new(Mutex::new(conn));
         Ok(Self {
             reads: conn.clone(),
@@ -93,6 +94,9 @@ impl Storage {
     }
 }
 
+/// Polvo's database, in the data folder. The workflow engine keeps its runs in it too.
+pub const DATABASE_FILE: &str = "polvo.sqlite3";
+
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// With `synchronous = NORMAL` a commit does not wait for the disk, which on a slow disk takes from
@@ -101,10 +105,12 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// last moments can be missing. The disk is still waited for at a checkpoint, about every 4 MB of
 /// writes, by the commit that reaches it.
 ///
-/// Every write goes through the one `conn`: giving an event its place in a space reads and then
-/// changes a counter, which is only right with one writer.
-fn prepare(conn: &Connection) -> Result<()> {
+/// A transaction is the only writer from its start. The workflow engine writes to the same file
+/// through a connection of its own, and SQLite fails a transaction at once that has read, and
+/// then writes after another connection did. This way one waits for the other.
+fn prepare(conn: &mut Connection) -> Result<()> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
@@ -319,6 +325,34 @@ mod tests {
         assert_eq!(spaces(), 0);
         writer.execute_batch("COMMIT").unwrap();
         assert_eq!(spaces(), 1);
+    }
+
+    #[test]
+    fn a_transaction_that_reads_first_can_still_write_beside_another_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(DATABASE_FILE);
+        let storage = Storage::open(&file).unwrap();
+        let other = Connection::open(&file).unwrap();
+        other.busy_timeout(Duration::ZERO).unwrap();
+        let write = "INSERT INTO agent_profiles (profile_id, display_name, created_at, updated_at)
+                     VALUES (?1, '', '', '')";
+        let count = "SELECT COUNT(*) FROM agent_profiles";
+
+        let conn = storage.conn.lock().unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        let before: i64 = tx.query_row(count, [], |row| row.get(0)).unwrap();
+        // The other writer comes between the read and the write: it has to wait.
+        let refused = other.execute(write, ["other"]).unwrap_err();
+        assert_eq!(
+            refused.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        tx.execute(write, ["ours"]).unwrap();
+        tx.commit().unwrap();
+
+        other.execute(write, ["other"]).unwrap();
+        let after: i64 = conn.query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!((before, after), (0, 2));
     }
 
     #[test]
