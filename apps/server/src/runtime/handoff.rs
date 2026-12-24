@@ -329,6 +329,7 @@ mod tests {
                     step_outcome: Some(RunOutcome::Succeeded),
                     delegated_by: None,
                     source: None,
+                    posted_as: None,
                     text: "resultado",
                 },
                 "h2",
@@ -386,6 +387,7 @@ mod tests {
                 step_outcome: None,
                 delegated_by: None,
                 source: Some(&source),
+                posted_as: None,
                 text,
             };
             let request = request.into();

@@ -46,7 +46,8 @@ pub struct WorkflowRunView {
     /// The name of the workflow's file, without `.yaml`.
     pub name: String,
     pub state: WorkflowRunState,
-    /// The turn of the chat that started the run. It places the card.
+    /// The turn of the chat that started the run. It places the card. For the run of an event
+    /// it is the id of the event's message while that has no turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_run_id: Option<RunId>,
     /// A stop of the run has not returned yet. Until it has, no step is tried again.

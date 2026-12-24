@@ -14,7 +14,7 @@ use crate::delegation::{
     MAX_RESULT_CHARS, OutsideText, OutsideTurn, TURN_GONE, TeammateTurn, result_of, result_text,
     start_outside_turn, start_teammate_turn,
 };
-use crate::storage::Storage;
+use crate::storage::{Storage, outside_message_id};
 use crate::turns::Turns;
 use crate::types::{
     AgentId, EventEnvelope, NOT_TRIED_AGAIN, OutsideSource, RequestId, RunId, RunOutcome, SpaceId,
@@ -192,6 +192,7 @@ impl AgentTurn {
                             source,
                             text: &event.text,
                         },
+                        posted_as: &outside_message_id(&origin, &source.service, &event.id),
                         prompt: &format!("{}{}", event.text, results_of(ctx)),
                         request_id: &request_id,
                     };

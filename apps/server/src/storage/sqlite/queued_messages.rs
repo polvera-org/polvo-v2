@@ -56,6 +56,7 @@ impl Storage {
             step_outcome: None,
             delegated_by: None,
             source: None,
+            posted_as: None,
             text,
         };
         let sent = enqueue_tx(
@@ -164,16 +165,22 @@ impl Storage {
             return Ok(None);
         };
         if !even_after_a_stop {
-            // A run that has not ended has no outcome: `enqueue_tx` says that the chat is busy.
-            let last: Option<Option<RunOutcome>> = tx
+            // What holds the queue is a turn that did not succeed while a message waited. Another
+            // one that succeeded lets it go, but not the turn of a message from outside: the owner
+            // did not ask for it. A run that has not ended has no outcome and counts for neither:
+            // `enqueue_tx` says that the chat is busy.
+            let last: Option<RunOutcome> = tx
                 .query_row(
-                    "SELECT outcome FROM runs WHERE space_id = ?1 AND thread_id = ?2
-                     ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                    params![space_id, thread_id],
+                    "SELECT r.outcome FROM runs r JOIN messages m ON m.id = r.user_message_id
+                     WHERE r.space_id = ?1 AND r.thread_id = ?2
+                       AND ((r.outcome = 'succeeded' AND m.role <> 'outside')
+                         OR (r.outcome <> 'succeeded' AND r.finished_at >= ?3))
+                     ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
+                    params![space_id, thread_id, first.created_at],
                     |row| row.get(0),
                 )
                 .optional()?;
-            if matches!(last, Some(Some(outcome)) if outcome != RunOutcome::Succeeded) {
+            if last.is_some_and(|outcome| outcome != RunOutcome::Succeeded) {
                 return Ok(None);
             }
         }
@@ -190,6 +197,7 @@ impl Storage {
             step_outcome: None,
             delegated_by: None,
             source: None,
+            posted_as: None,
             text: &text,
         };
         let request_id = format!("queue:{}", first.id).into();

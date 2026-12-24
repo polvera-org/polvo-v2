@@ -12,7 +12,9 @@ use crate::types::{
 };
 
 pub use secrets::SecretStore;
-pub use sqlite::{DATABASE_FILE, Messages, OwedResult, RunEnd, Storage, TEAMMATE_CALLER};
+pub use sqlite::{
+    DATABASE_FILE, Messages, OwedResult, RunEnd, Storage, TEAMMATE_CALLER, outside_message_id,
+};
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -42,6 +44,21 @@ pub struct NewMessage<'a> {
     pub delegated_by: Option<(&'a ThreadId, &'a RunId)>,
     /// Where an `outside` message came from, or the text from outside that a task is about.
     pub source: Option<&'a OutsideSource>,
+    /// The id under which an `outside` message is in its chat already. The first run for it takes
+    /// it over; a later one, such as a second try, adds the message again.
+    pub posted_as: Option<&'a str>,
+    pub text: &'a str,
+}
+
+/// What an event brings to the chat of its conversation.
+#[derive(Debug, Clone, Copy)]
+pub struct OutsideMessage<'a> {
+    pub source: &'a OutsideSource,
+    /// The service's key of the conversation.
+    pub conversation: &'a str,
+    pub event_id: &'a str,
+    /// Of the chat, if this is its first message.
+    pub title: &'a str,
     pub text: &'a str,
 }
 

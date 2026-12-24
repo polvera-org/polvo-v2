@@ -38,6 +38,7 @@ impl Fixture {
             step_outcome: None,
             delegated_by: None,
             source: Some(&from_slack()),
+            posted_as: None,
             text,
         };
         let queued = self.storage.enqueue(

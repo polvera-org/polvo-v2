@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, Slack's `receive.py`, and the owner's rules over HTTP (which workflow an event starts, and who may start it), and a workflow run that an event starts, with `chat: origin` and a silent end. Not yet: nothing calls `receive`, so a saved event starts no such run; the settings page shows no events and no allowlist; and an extension's skill does not reach the agents by itself.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, Slack's `receive.py`, the owner's rules over HTTP (which workflow an event starts, and who may start it), and a workflow run that an event starts, with `chat: origin` and a silent end. Not yet: nothing calls `receive`, so a saved event starts no such run; the settings page shows no events and no allowlist; and an extension's skill does not reach the agents by itself.
 
 ## Decision
 
@@ -184,7 +184,7 @@ Polvo has its own tasks, so Linear waits until someone needs it. The format alre
 
 ### Known limits
 
-- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button, except in a new chat when the run ended before its `chat: origin` step: then nothing shows yet, and the event dispatcher has to show it.
+- When a run fails, the Slack thread stays silent. The chat in Polvo shows the message, the error and a Retry button.
 - A person cannot stop work from Slack, only in Polvo.
 - A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 5.
 - Old runs are kept.

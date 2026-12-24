@@ -12,14 +12,15 @@ mod action;
 mod agent_turn;
 mod end;
 mod event_rules;
+mod events;
 mod origin;
 mod runs;
+mod saved;
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use futures_util::FutureExt;
 use sandcrab_workflow::{
     Condition, Engine, RunFilter, RunId, RunRecord, RunState, SqliteStore, StepDef, StepId,
@@ -27,19 +28,20 @@ use sandcrab_workflow::{
 };
 
 use crate::delegation::{self, check_targets};
-use crate::extensions::{ReceivedEvent, connection_for};
+use crate::extensions::connection_for;
 use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
-use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore};
 use crate::turns::{TurnHooks, Turns};
-use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId, WorkflowName};
+use crate::types::{AgentId, EventEnvelope, SpaceId};
 use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
 use origin::{event_of, event_origin, is_event_run, origin_of};
+use saved::{MAX_WORKFLOW_BYTES, saved_workflow};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
+pub use events::start_from_event;
 pub use runs::{run_of, runs_of};
 
 /// An agent's turn as a step. A teammate's: `with: { agent, task, artifact? }`. In the chat of
@@ -84,7 +86,6 @@ fn skip_reason(run: &RunRecord, def: &StepDef, step: &StepRecord) -> Option<Stri
 
 /// Where v0.1.14 and v0.1.15 kept the runs.
 const OLD_STORE_FILE: &str = "workflows.sqlite3";
-const MAX_WORKFLOW_BYTES: usize = 64 * 1024;
 
 /// Builds the engine of a server and shows `turns` the way to it. The engine lives as long as
 /// what this returns.
@@ -190,24 +191,6 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     start_run(&engine, workflow, call.input.clone(), origin)
 }
 
-/// Starts a run for an event, in the chat of its conversation. The caller has checked that the
-/// sender may start work and that `workflow` is what the owner approved; no agent asked for it,
-/// so nobody's `delegates` matter. Whatever the run does, its end starts no turn, and a run that
-/// failed leaves the chat free for the next event.
-pub fn start_from_event(
-    turns: &Turns,
-    thread_id: &ThreadId,
-    workflow: Workflow,
-    event: &ReceivedEvent,
-) -> Result<RunId> {
-    let engine = turns.workflows();
-    let engine = engine.context("this server runs no workflows")?;
-    let chat = turns.storage.space_of_thread(thread_id)?;
-    chat.context("the chat of the event is gone")?;
-    let input = serde_json::to_value(event)?;
-    start_run(&engine, workflow, input, event_origin(thread_id))
-}
-
 fn start_run(
     engine: &Engine,
     workflow: Workflow,
@@ -252,46 +235,6 @@ fn check_steps(turns: &Turns, space_id: &SpaceId, workflow: &Workflow) -> Result
         }
     }
     Ok(agents)
-}
-
-/// The file of a workflow, as one read found it.
-struct SavedWorkflow {
-    name: WorkflowName,
-    text: String,
-    /// Of the exact bytes of the file.
-    sha256: String,
-}
-
-impl SavedWorkflow {
-    fn read(&self) -> Result<Workflow> {
-        let mut workflow = Workflow::from_yaml(&self.text)?;
-        workflow.name = self.name.to_string();
-        Ok(workflow)
-    }
-}
-
-/// Reads `workflows/<name>.yaml` of a space: the only way a workflow comes in.
-fn saved_workflow(space_id: &SpaceId, root: &Path, name: &WorkflowName) -> Result<SavedWorkflow> {
-    // Agents write this folder. As for the Files tab: no link out of it, a regular file only,
-    // and not a large one.
-    let file = format!("{name}.yaml");
-    let read =
-        read_file(space_id, root, &HashMap::new(), "workflows", &file).map_err(|e| match e {
-            SpaceFsError::Io(e) => anyhow!("failed to read workflows/{file}: {e}"),
-            _ => anyhow!("there is no file workflows/{file}"),
-        })?;
-    let text = read
-        .text
-        .with_context(|| format!("workflows/{file} is not text, or is larger than 2 MiB"))?;
-    // A workflow is a page of text. A large one of odd shape keeps the parser busy for long.
-    if text.len() > MAX_WORKFLOW_BYTES {
-        bail!("workflows/{file} is larger than 64 KiB");
-    }
-    Ok(SavedWorkflow {
-        name: name.clone(),
-        text,
-        sha256: read.revision,
-    })
 }
 
 #[cfg(test)]

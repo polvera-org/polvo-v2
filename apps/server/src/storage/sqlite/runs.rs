@@ -109,6 +109,7 @@ impl Storage {
             step_outcome: None,
             delegated_by: None,
             source: None,
+            posted_as: None,
             text,
         };
         self.enqueue(
@@ -230,6 +231,7 @@ pub(super) fn enqueue_tx(
         step_outcome,
         delegated_by,
         source,
+        posted_as,
         text,
     } = message;
     // Check thread exists in this space first (prevents leaking cross-space info).
@@ -291,14 +293,28 @@ pub(super) fn enqueue_tx(
     }
 
     let now = now_rfc3339();
-    let message_id = format!("msg_{}", Uuid::new_v4().simple());
     let run_id: RunId = format!("run_{}", Uuid::new_v4().simple()).into();
+    // It now stands where its turn does: after what was said in the chat while it waited.
+    let taken_over = match posted_as {
+        Some(id) => tx.execute(
+            "UPDATE messages SET run_id = ?1, created_at = ?2, updated_at = ?2
+             WHERE id = ?3 AND thread_id = ?4 AND run_id IS NULL",
+            params![run_id, now, id, thread_id],
+        )?,
+        None => 0,
+    };
+    let message_id = match posted_as {
+        Some(id) if taken_over == 1 => id.to_string(),
+        _ => format!("msg_{}", Uuid::new_v4().simple()),
+    };
 
+    // Nothing to add when it was taken over.
     tx.execute(
         "INSERT INTO messages
              (id, space_id, thread_id, run_id, role, from_thread_id, step_outcome, text, status,
               created_at, updated_at, source_service, source_sender)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9, ?10, ?11)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'completed', ?9, ?9, ?10, ?11)
+         ON CONFLICT(id) DO NOTHING",
         params![
             message_id,
             space_id,

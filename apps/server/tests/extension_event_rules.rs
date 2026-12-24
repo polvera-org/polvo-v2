@@ -141,7 +141,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         let subscription = rules.unwrap().unwrap().subscriptions.remove(0);
         approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription)
     };
-    assert_eq!(approved().unwrap().into_workflow().steps.len(), 2);
+    assert!(approved().is_ok());
     write(&fx, &format!("{ANSWER}\n"));
     assert_eq!(state(&fx).await, "changed");
     assert!(matches!(approved(), Err(NotApproved::Changed)));
@@ -250,12 +250,16 @@ async fn a_workflow_that_no_run_would_start_with_cannot_be_approved() {
         (
             "agent_turn",
             "{ agent: scout }",
-            "step last: missing field `task`",
+            "step last: a step needs an `agent` and a `task`, or `chat: origin`",
         ),
     ] {
         assert_refused(&fx, &step(kind, with), why).await;
     }
     write(&fx, &step("condition", "{ step: write, contains: YES }"));
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
+    // Only an event starts a workflow with this step, and its agent is the one of the chat.
+    write(&fx, &step("agent_turn", "{ chat: origin }"));
     approve(&fx).await;
     assert_eq!(state(&fx).await, "approved");
 }

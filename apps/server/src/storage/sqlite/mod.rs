@@ -1,5 +1,6 @@
 mod activity;
 mod as_text;
+mod conversations;
 mod credentials;
 mod delegations;
 mod event_rules;
@@ -25,6 +26,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+pub use conversations::outside_message_id;
 pub use delegations::{OwedResult, RunEnd, TEAMMATE_CALLER};
 pub use threads::Messages;
 

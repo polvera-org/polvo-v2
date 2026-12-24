@@ -66,6 +66,8 @@ pub struct OutsideTurn<'a> {
     pub task: Option<&'a str>,
     /// The chat shows this.
     pub message: OutsideText<'a>,
+    /// The id of the message, if it is in the chat already.
+    pub posted_as: &'a str,
     /// The agent reads this: the message, and what the steps before said.
     pub prompt: &'a str,
     /// A second start with the same id finds the turn of the first and starts none.
@@ -165,6 +167,7 @@ pub fn start_outside_turn(
             step_outcome: None,
             delegated_by: None,
             source: Some(turn.message.source),
+            posted_as: Some(turn.posted_as),
             text: turn.message.text,
         };
         let queued = match storage.enqueue(
@@ -212,6 +215,7 @@ pub fn start_teammate_turn(
             step_outcome: None,
             delegated_by: turn.parent,
             source: turn.outside.map(|outside| outside.source),
+            posted_as: None,
             text: &text,
         };
         let queued = storage
@@ -352,6 +356,7 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
         step_outcome: Some(outcome),
         delegated_by: None,
         source: None,
+        posted_as: None,
         text: &text,
     };
     // One request per run: after a crash between the message and the mark, this sends no second one.

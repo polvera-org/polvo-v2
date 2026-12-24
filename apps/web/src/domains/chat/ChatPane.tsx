@@ -9,6 +9,7 @@ import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
 import type { Team } from './Delegations'
 import { splitAttachments, uploaded, withAttachments } from './attachmentLinks'
+import { isQueueHeld } from './isQueueHeld'
 import { QueuedMessages } from './QueuedMessages'
 import { useAttachments, type ComposerFile } from './useAttachments'
 import { Button } from '../../ui/Button'
@@ -186,13 +187,7 @@ export function ChatPane({
     void onSubmit()
   }
 
-  // Only a reply that succeeded lets the queue go: after a stop or a failure it waits for the user.
-  const lastOutcome = state.runs.at(-1)?.outcome
-  const paused =
-    !isBusy &&
-    Boolean(lastOutcome) &&
-    lastOutcome !== 'succeeded' &&
-    !state.queued.some((item) => sendingQueued.includes(item.id))
+  const paused = !isBusy && isQueueHeld(state) && !state.queued.some((item) => sendingQueued.includes(item.id))
 
   const lost =
     state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null

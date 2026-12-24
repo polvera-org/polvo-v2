@@ -6,12 +6,13 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use sandcrab_workflow::Workflow;
 
-use super::{SavedWorkflow, check_steps, saved_workflow};
+use super::check_steps;
+use super::saved::{SavedWorkflow, saved_workflow};
 use crate::spaces::schema::{LoadedSpace, load_and_validate_space};
 use crate::turns::Turns;
 use crate::types::{
-    API_VERSION, AgentDetail, AgentId, AgentReach, EventSubscription, SpaceId, WorkflowName,
-    WorkflowReview, is_hidden,
+    API_VERSION, AgentDetail, AgentId, AgentReach, EventName, EventSubscription, SpaceId,
+    WorkflowName, WorkflowReview, is_hidden,
 };
 
 /// Why an event waits instead of starting its workflow.
@@ -32,14 +33,11 @@ pub enum NotApproved {
 /// ```
 #[derive(Debug)]
 pub struct ApprovedWorkflow {
-    workflow: Workflow,
-}
-
-impl ApprovedWorkflow {
-    /// What the engine starts.
-    pub fn into_workflow(self) -> Workflow {
-        self.workflow
-    }
+    pub(super) workflow: Workflow,
+    /// The owner approved it for this event, in this space, with this agent for the chat.
+    pub(super) event: EventName,
+    pub(super) space_id: SpaceId,
+    pub(super) agent_id: AgentId,
 }
 
 /// The workflow of a subscription, if its file still is what the owner approved and it can run
@@ -57,7 +55,12 @@ pub fn approved_workflow(
     }
     let checked = check(turns, space_id, root, &saved, &subscription.agent_id);
     let workflow = checked.map_err(unusable)?.workflow;
-    Ok(ApprovedWorkflow { workflow })
+    Ok(ApprovedWorkflow {
+        workflow,
+        event: subscription.event.clone(),
+        space_id: space_id.clone(),
+        agent_id: subscription.agent_id.clone(),
+    })
 }
 
 /// What the owner reads before a workflow is turned on for an event, with `agent_id` as the agent
