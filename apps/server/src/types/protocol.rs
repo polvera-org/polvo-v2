@@ -150,7 +150,29 @@ pub struct RunError {
     pub message: String,
 }
 
+/// Ends the error of a turn in which an action ran, or may have. Whoever tries a failed turn
+/// again by itself looks for it first: the action may already have had its effect.
+pub const NOT_TRIED_AGAIN: &str =
+    "so Polvo does not try the turn again by itself. Check what the action did before you do.";
+
 impl RunError {
+    /// The error of a turn that did not succeed and in which the program of an action started.
+    pub fn after_an_action(error: Option<Self>) -> Self {
+        let why = format!(
+            "An action ran in this turn and may already have had its effect, {NOT_TRIED_AGAIN}"
+        );
+        match error {
+            Some(Self { code, message }) => Self {
+                code,
+                message: format!("{message}\n\n{why}"),
+            },
+            None => Self {
+                code: "action_ran".to_string(),
+                message: why,
+            },
+        }
+    }
+
     /// Whether the agent was stopped for how long it worked, or for going in circles. Another try
     /// or another model would do the same again, and the work so far is in the session.
     pub fn is_own_stop(&self) -> bool {

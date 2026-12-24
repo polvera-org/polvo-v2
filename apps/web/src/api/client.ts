@@ -33,6 +33,8 @@ import {
   type SendCommand,
   type ServiceCredentialInfo,
   type SpaceDetailResponse,
+  type ExtensionConnection,
+  type ExtensionInfo,
   type SpaceGitAuthInfo,
   type SpaceUsageSummaryResponse,
   type SpacesResponse,
@@ -530,6 +532,28 @@ export async function deleteServiceCredential(spaceId: string, id: string): Prom
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/credentials/services/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   )
+}
+
+export async function listExtensions(spaceId: string): Promise<{ v: number; extensions: ExtensionInfo[] }> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions`, { method: 'GET' })
+}
+
+/** Connects the extension, or changes its connection. */
+export async function connectExtension(
+  spaceId: string,
+  id: string,
+  connection: ExtensionConnection,
+): Promise<ExtensionInfo> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(connection),
+  })
+}
+
+export async function disconnectExtension(spaceId: string, id: string): Promise<void> {
+  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
 }
 
 export async function getSpaceGitAuth(spaceId: string): Promise<SpaceGitAuthInfo> {

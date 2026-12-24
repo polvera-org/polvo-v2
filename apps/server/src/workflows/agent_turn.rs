@@ -15,7 +15,9 @@ use crate::delegation::{
 };
 use crate::storage::Storage;
 use crate::turns::Turns;
-use crate::types::{AgentId, EventEnvelope, RequestId, RunId, RunOutcome, SpaceId};
+use crate::types::{
+    AgentId, EventEnvelope, NOT_TRIED_AGAIN, RequestId, RunId, RunOutcome, SpaceId,
+};
 
 /// A teammate's turn as a step of a workflow. Its output is what the teammate said last, all of
 /// it: an action that depends on the step gets the whole reply.
@@ -52,7 +54,23 @@ impl AgentTurn {
         Self { turns }
     }
 
+    /// The error of the try before this one, if an action ran in its turn and `retry` started
+    /// this one: an action is never repeated by itself. Each try that `retry` has left ends with
+    /// that error, and the step fails. A try after those is the owner's Retry, and runs.
+    fn not_tried_again(&self, ctx: &StepContext) -> Result<Option<String>> {
+        if ctx.attempt > ctx.step.retry + 1 {
+            return Ok(None);
+        }
+        let engine = self.turns.workflows().context("the server stops")?;
+        let run = engine.run(&ctx.run_id)?;
+        let error = run.and_then(|run| run.step(&ctx.step.id)?.error.clone());
+        Ok(error.filter(|error| error.contains(NOT_TRIED_AGAIN)))
+    }
+
     async fn turn(&self, ctx: &StepContext) -> Result<StepOutcome> {
+        if let Some(error) = self.not_tried_again(ctx)? {
+            bail!(error);
+        }
         let with = AgentTurnWith::read(&ctx.step).map_err(anyhow::Error::msg)?;
         let storage = &self.turns.storage;
         let (space_id, origin) = origin_of(storage, ctx.origin.as_deref())?
@@ -138,7 +156,7 @@ impl StepType for AgentTurn {
 
     /// Starts the teammate's turn, or finds the one that an earlier call with this key started,
     /// and waits for its end. After a restart the turn that is found was cut off: the step
-    /// fails, and its `retry` decides.
+    /// fails, and its `retry` decides, unless an action ran in the turn.
     async fn run(&self, ctx: StepContext) -> Result<StepOutcome, StepError> {
         let outcome = self.turn(&ctx).await;
         outcome.map_err(|e| StepError::new(format!("{e:#}")))

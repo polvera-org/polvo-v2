@@ -3,9 +3,11 @@ title: Slack
 credentials:
   - key: bot_token
     label: Bot token
+    help: "It starts with xoxb-. Slack shows it under OAuth & Permissions, once the app is installed with the scope chat:write."
 settings:
   - key: channel
     label: Default channel
+    help: "Optional. The id of the channel for posts that name none, such as C0123ABCD: Slack shows it at the end of the channel's About."
 actions:
   post:
     description: >-

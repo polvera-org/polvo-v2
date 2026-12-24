@@ -11,16 +11,11 @@ Once per Slack workspace. It takes about five minutes.
 3. At the top of the same page, **Install to Workspace**, and allow it.
 4. Copy the **Bot User OAuth Token**. It starts with `xoxb-`.
 5. In Slack, invite the bot to each channel it should post in: `/invite @<the bot's name>`.
-6. In Polvo, connect Slack in the space: paste the token as **Bot token**. **Default channel** is optional: the id of the channel that gets a post which names none. The id is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
+6. In Polvo, open **Settings**, then **Extensions**, and choose **Slack**. Paste the token as **Bot token** and choose **Connect**. **Default channel** is optional: the id of the channel that gets a post which names none. The id is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
 
-Until the settings page is merged (#151), step 6 is one request, signed in as the owner:
+Each space connects Slack for itself. On the same page you can replace the token, change the default channel, or remove the connection, which deletes the token.
 
-```
-PUT /api/v1/spaces/<space id>/extensions/slack
-{ "credentials": { "bot_token": "xoxb-…" }, "settings": { "channel": "C0123ABCD" } }
-```
-
-The token is kept encrypted in Polvo's database and is never sent back. No agent's sandbox holds it: the action runs in a sandbox of its own.
+The token is kept encrypted in Polvo's database and is never shown again. No agent's sandbox holds it: the action runs in a sandbox of its own.
 
 The network of the space must be on (Settings of the space): the sandbox of the action reaches Slack only then. With it off, the call fails with "Slack could not be reached".
 
