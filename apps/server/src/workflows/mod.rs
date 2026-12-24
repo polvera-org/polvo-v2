@@ -3,13 +3,15 @@
 //! Polvo brings four things to the engine: the `agent_turn` step, which is a teammate's turn;
 //! the `action` step, which runs an action of an extension that the space connected;
 //! the `run_workflow` tool that starts a run of a saved workflow; and the one message that tells the chat that
-//! started a run how it ended. The engine keeps its runs in two tables of its own in Polvo's
+//! started a run how it ended. An event starts a run too: it belongs to the chat of its
+//! conversation, and its end is told to nobody. The engine keeps its runs in two tables of its own in Polvo's
 //! database, `workflow_runs` and `workflow_steps`, and only the engine writes them. A step's turn
 //! is found by the step's key, and a run belongs to the chat in its `origin`.
 
 mod action;
 mod agent_turn;
 mod end;
+mod origin;
 mod runs;
 
 use std::collections::HashMap;
@@ -24,20 +26,22 @@ use sandcrab_workflow::{
 };
 
 use crate::delegation::{self, check_targets};
-use crate::extensions::connection_for;
+use crate::extensions::{ReceivedEvent, connection_for};
 use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
-use crate::storage::{DATABASE_FILE, SecretStore, Storage};
+use crate::storage::{DATABASE_FILE, SecretStore};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
 use action::{Action, action_of};
-use agent_turn::{AgentTurn, AgentTurnWith};
+use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
+use origin::{event_of, event_origin, is_event_run, origin_of};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use runs::{run_of, runs_of};
 
-/// A teammate's turn as a step: `with: { agent, task, artifact? }`.
+/// An agent's turn as a step. A teammate's: `with: { agent, task, artifact? }`. In the chat of
+/// the event that started the run: `with: { chat: origin, task? }`.
 pub const AGENT_TURN: &str = "agent_turn";
 /// An action of an extension as a step: `with: { action, input? }`.
 pub const ACTION: &str = "action";
@@ -52,7 +56,7 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
             // The turn was a teammate's, whose result is now owed, or a parent's that is now free.
             delegation::deliver_results(&turns, &turn.space_id);
             // A run that ended while this chat was busy can be told now.
-            deliver_ends(&turns, Some(&turn.thread_id));
+            deliver_ends(&turns, Some(turn.thread_id.as_str()));
         })
     },
     delegate: delegation::delegate,
@@ -133,18 +137,6 @@ fn move_runs(old: &Path, store: &SqliteStore) -> Result<()> {
     Ok(())
 }
 
-/// The chat that started a run and its space, or `None` when the chat is gone.
-pub(super) fn origin_of(
-    storage: &Storage,
-    origin: Option<&str>,
-) -> Result<Option<(SpaceId, ThreadId)>> {
-    let Some(thread_id) = origin.map(ThreadId::from) else {
-        return Ok(None);
-    };
-    let space_id = storage.space_of_thread(&thread_id)?;
-    Ok(space_id.map(|space_id| (space_id, thread_id)))
-}
-
 /// After every saved change of a run: the open pages load their cards again, and a run that
 /// has ended is told to its chat.
 fn changed(turns: &Turns, run: &RunRecord) {
@@ -155,7 +147,7 @@ fn changed(turns: &Turns, run: &RunRecord) {
     }
     // Also when the chat is gone: the run is then marked as told, and not looked at again.
     if let (true, Some(origin)) = (run.state != RunState::Running, &run.origin) {
-        deliver_ends(turns, Some(&ThreadId::from(origin.as_str())));
+        deliver_ends(turns, Some(origin));
     }
 }
 
@@ -179,7 +171,10 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     let mut targets = Vec::new();
     for step in workflow.steps.iter().filter(|s| s.kind == AGENT_TURN) {
         let with = AgentTurnWith::read(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
-        targets.push(with.agent);
+        match with {
+            AgentTurnWith::Teammate { agent, .. } => targets.push(agent),
+            AgentTurnWith::Origin { .. } => bail!("step {}: {ORIGIN_OF_AN_EVENT}", step.id),
+        }
     }
     let targets: Vec<&AgentId> = targets.iter().collect();
     check_targets(root, &space.id, call.caller, &targets)?;
@@ -196,11 +191,36 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     if call.input.to_string().len() > MAX_WORKFLOW_BYTES {
         bail!("the input of a run is larger than 64 KiB");
     }
-    let origin = Some(call.thread_id.to_string());
+    let origin = call.thread_id.to_string();
+    start_run(&engine, workflow, call.input.clone(), origin)
+}
+
+/// Starts a run for an event, in the chat of its conversation. The caller has checked that the
+/// sender may start work and that `workflow` is what the owner approved; no agent asked for it,
+/// so nobody's `delegates` matter. Whatever the run does, its end starts no turn, and a run that
+/// failed leaves the chat free for the next event.
+pub fn start_from_event(
+    turns: &Turns,
+    thread_id: &ThreadId,
+    workflow: Workflow,
+    event: &ReceivedEvent,
+) -> Result<RunId> {
+    let engine = turns.workflows();
+    let engine = engine.context("this server runs no workflows")?;
+    let chat = turns.storage.space_of_thread(thread_id)?;
+    chat.context("the chat of the event is gone")?;
+    let input = serde_json::to_value(event)?;
+    start_run(&engine, workflow, input, event_origin(thread_id))
+}
+
+fn start_run(
+    engine: &Engine,
+    workflow: Workflow,
+    input: serde_json::Value,
+    origin: String,
+) -> Result<RunId> {
     // The tool is not async. `start` checks, saves and returns without waiting for anything.
-    let started = engine
-        .start(workflow, call.input.clone(), origin)
-        .now_or_never();
+    let started = engine.start(workflow, input, Some(origin)).now_or_never();
     Ok(started.context("the engine did not start the run at once")??)
 }
 
@@ -299,6 +319,15 @@ mod tests {
         assert!(refused(json!({ "agent": "ada" })).contains("task"));
         assert!(refused(json!({ "agent": "ada", "task": " " })).contains("empty"));
         assert!(refused(json!({ "agent": "ada", "task": "x", "model": "y" })).contains("model"));
+        assert!(refused(json!({ "task": "x" })).contains("`agent`"));
+        assert!(refused(json!({ "chat": "main" })).contains("origin"));
+        // The chat of the event has its agent already.
+        let of_the_chat = "the turn is of the agent of that chat";
+        assert!(refused(json!({ "chat": "origin", "agent": "ada" })).contains(of_the_chat));
+        assert!(refused(json!({ "chat": "origin", "artifact": "a" })).contains(of_the_chat));
+        assert!(refused(json!({ "chat": "origin", "task": " " })).contains("empty"));
+        assert!(AgentTurnWith::read(&step(json!({ "chat": "origin" }))).is_ok());
+        assert!(AgentTurnWith::read(&step(json!({ "chat": "origin", "task": "x" }))).is_ok());
         assert!(
             AgentTurnWith::read(&step(
                 json!({ "agent": "ada", "task": "x", "artifact": "a" })

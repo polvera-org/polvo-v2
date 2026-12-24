@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, and Slack's `receive.py`. Not yet: nothing calls `receive`, so a saved event starts nothing; the settings page shows no events and no allowlist; and an extension's skill does not reach the agents by itself.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, Slack's `receive.py`, and a workflow run that an event starts, with `chat: origin` and a silent end. Not yet: nothing calls `receive`, so a saved event starts no such run; the settings page shows no events and no allowlist; and an extension's skill does not reach the agents by itself.
 
 ## Decision
 
@@ -77,7 +77,7 @@ An action gets one JSON object on stdin and answers with JSON:
 | Key | What it holds |
 | --- | --- |
 | `input` | What the agent passed, or the step's `input`. Without one it is empty: what the run was started with is never the input |
-| `event` | What started the run, if an event did |
+| `event` | The event that started the run, if one did |
 | `results` | The output of the steps before it |
 | `settings` | The extension's settings in this space |
 | `credentials` | The extension's secrets in this space |
@@ -157,7 +157,7 @@ Slack does not need one, so it comes later.
 - **An extension's files are not the owner.** An icon or page opened at its own address gets the `sandbox` header that attachments already have.
 - **No sandbox of an agent mounts `extensions/`.** An agent can write an extension, but only as a proposal that the owner accepts.
 - **The owner turns on each event.** Agents can write workflow files, so Polvo approves the exact content. If the file changes, events wait and Polvo asks again.
-- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat with such a message cannot delegate, start a workflow, run an action or create an agent, also after the owner replies in it: its agent is not told of those tools (`delegate_task`, `run_workflow`, `run_action` and `create_agent`), and a call is refused. An answer to Slack from such a chat is an `action` step of the workflow that the owner approved. Each turn that such a message starts tells the agent the service, the sender, and that it is not from the owner. Every line of its text is quoted with `> `, there and in the history that a new model gets, so no line can pass for the owner's. Such a message never goes through `queued_messages`, which sends what waits as the owner's: when the chat is busy, its event waits.
+- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat with such a message, or with a task about one, cannot delegate, start a workflow, run an action or create an agent, also after the owner replies in it: its agent is not told of those tools (`delegate_task`, `run_workflow`, `run_action` and `create_agent`), and a call is refused. An answer to Slack from such a chat is an `action` step of the workflow that the owner approved. Each turn that such a message starts tells the agent the service, the sender, and that it is not from the owner. Every line of its text is quoted with `> `, there and in the history that a new model gets, so no line can pass for the owner's. Such a message never goes through `queued_messages`, which sends what waits as the owner's: when the chat is busy, its event waits.
 - **An event starts only so much work.** The limit on teammates at work in a space holds for events too. Each extension also has a limit per hour: over it, events pause and the settings page says so. This ends a loop between two bots.
 - **The space is the boundary.** Every agent in a space can use the actions connected there, except in a chat with a message from outside. An agent that strangers can write to can be talked into anything it is able to do, and can write to its memory and the wiki. It gets its own space, with few credentials and no private projects. The screen that turns an event on lists what the agent can reach.
 
@@ -184,7 +184,7 @@ Polvo has its own tasks, so Linear waits until someone needs it. The format alre
 
 ### Known limits
 
-- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button.
+- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button, except in a new chat when the run ended before its `chat: origin` step: then nothing shows yet, and the event dispatcher has to show it.
 - A person cannot stop work from Slack, only in Polvo.
 - A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 5.
 - Old runs are kept.

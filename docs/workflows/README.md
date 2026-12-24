@@ -22,6 +22,25 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 - A space runs at most five teammates' turns at once, delegations included. A step over the limit waits for a place.
 - A text with `: ` in it must be in quotes or in a block (`task: >-`), as in the example.
 
+## A run that an event starts
+
+An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). Nothing in Polvo calls this yet. Such a run belongs to the chat of its conversation, and its input is the event.
+
+```yaml
+- id: answer
+  type: agent_turn
+  with:
+    chat: origin           # the chat of the event, with that chat's agent
+    task: Answer in one line.   # optional
+```
+
+- With `chat: origin` the step's turn runs in the chat that the event started, so a second message of the conversation goes on in it. The chat shows the message as it came. The agent reads the `task`, if there is one, then the message and the results of the steps in `depends_on`, marked as from outside. `agent` and `artifact` are refused, and so is `chat: origin` in a workflow that `run_workflow` starts.
+- The step takes one of the five places, and waits while the chat is busy.
+- Any other `agent_turn` step works as before, in a new chat. It gets the event under its task, marked as from outside, and its agent cannot delegate, start a workflow, run an action or create an agent there either.
+- The end of the run is silent: no message and no turn. The next event starts its own run.
+- The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the turn before. In a new chat there is none, so nothing shows, neither the message nor the failure. What will start these runs, the event dispatcher, still has to show such a failure.
+- Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again.
+
 ## An action as a step
 
 ```yaml
@@ -36,7 +55,7 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 An action is a program of an extension ([the plan](../plans/extensions.md)). One step type runs every action. Slack comes with Polvo: [what `slack.post` takes](../slack.md), and [an example](../../extensions/slack/workflows/post-the-answer.yaml) that posts a teammate's answer.
 
 - **The space must have connected the extension.** If it has not, no run starts. The same goes for a connection that Polvo cannot read, for an extension that now asks for a credential that the space has not given (the refusal says which is needed, as the settings do), and for an action that the extension does not have. The step asks the same again when its turn comes, and fails if the answer has changed in the meantime. Any agent that may start the workflow may use the action: an action is not a teammate, so `delegates` does not matter, and it takes none of the five places.
-- **What it gets,** as one JSON object: `input` (the step's `input`, and nothing without one: what the run was started with is never an action's input), `results` (the output of each step in `depends_on`, by step id), and the `settings` and `credentials` of the extension in this space. `event` is empty for now.
+- **What it gets,** as one JSON object: `input` (the step's `input`, and nothing without one: what the run was started with is never an action's input), `results` (the output of each step in `depends_on`, by step id), and the `settings` and `credentials` of the extension in this space. `event` is the event that started the run, `{event, id, conversation, from, text, data, restricted}`, and empty when no event did.
 - **The whole reply.** A teammate reads the last 12,000 characters of a long result. An action gets all of it.
 - **Two at a time.** Each action runs in a sandbox of its own, so at most two run at once in the whole server. The other steps wait and show as running; none is refused.
 - **Its output** is the JSON that the action answered, as text.

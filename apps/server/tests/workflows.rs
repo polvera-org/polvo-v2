@@ -638,7 +638,7 @@ async fn only_the_main_agent_starts_a_workflow_and_only_for_its_delegates() {
     );
     assert_eq!(
         fx.refused("polvo", main, json!({ "name": "bad" })),
-        "step a: missing field `task`"
+        "step a: a step needs an `agent` and a `task`, or `chat: origin`"
     );
     fx.save_workflow("unknown", json!([{ "id": "a", "type": "send_mail" }]));
     assert_eq!(

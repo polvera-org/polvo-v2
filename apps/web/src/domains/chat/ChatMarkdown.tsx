@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import type { MessageRecord } from '../../api/types'
 import { CodeBlock } from './CodeBlock'
 import './chatMarkdown.css'
 
@@ -35,3 +36,9 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text }: { text: string 
     </div>
   )
 })
+
+/** What a message says. One with a `source` holds a stranger's text, whatever its role: it is shown
+ *  as it was written, as Markdown would load the stranger's images and dress up their links. */
+export function MessageText({ message }: { message: MessageRecord }) {
+  return message.source ? <p className="pv-content-plain">{message.text}</p> : <ChatMarkdown text={message.text} />
+}

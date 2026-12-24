@@ -1,7 +1,11 @@
+.pv-content .pv-content-plain,
 .pv-content .pv-content-chat-markdown {
   font-size: 0.875rem;
   line-height: 1.52;
   overflow-wrap: anywhere;
+}
+.pv-content .pv-content-plain {
+  white-space: pre-wrap;
 }
 .pv-content .pv-content-chat-markdown > * + * {
   margin-top: 10px;

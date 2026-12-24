@@ -9,14 +9,15 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tracing::error;
 
-use super::{START_OMITTED, origin_of};
+use super::{START_OMITTED, event_of, origin_of};
 use crate::delegation::{
-    MAX_RESULT_CHARS, TURN_GONE, TeammateTurn, result_of, result_text, start_teammate_turn,
+    MAX_RESULT_CHARS, OutsideText, OutsideTurn, TURN_GONE, TeammateTurn, result_of, result_text,
+    start_outside_turn, start_teammate_turn,
 };
 use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, EventEnvelope, NOT_TRIED_AGAIN, RequestId, RunId, RunOutcome, SpaceId,
+    AgentId, EventEnvelope, NOT_TRIED_AGAIN, OutsideSource, RequestId, RunId, RunOutcome, SpaceId,
 };
 
 /// A teammate's turn as a step of a workflow. Its output is what the teammate said last, all of
@@ -25,23 +26,76 @@ pub(super) struct AgentTurn {
     turns: Turns,
 }
 
+/// Whose turn a step is.
+pub(super) enum AgentTurnWith {
+    /// A teammate's, in a new chat.
+    Teammate {
+        agent: AgentId,
+        task: String,
+        artifact: Option<String>,
+    },
+    /// `chat: origin`: the turn runs in the chat that the event started, with that chat's agent.
+    Origin { task: Option<String> },
+}
+
+/// `with` as the file has it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct AgentTurnWith {
-    pub agent: AgentId,
-    pub task: String,
-    pub artifact: Option<String>,
+struct With {
+    chat: Option<Chat>,
+    agent: Option<AgentId>,
+    task: Option<String>,
+    artifact: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Chat {
+    Origin,
 }
 
 impl AgentTurnWith {
     pub fn read(step: &StepDef) -> Result<Self, String> {
-        let with: Self = serde_json::from_value(step.with.clone()).map_err(|e| e.to_string())?;
-        if with.agent.as_str().trim().is_empty() || with.task.trim().is_empty() {
-            return Err("`agent` and `task` must not be empty".into());
+        let with: With = serde_json::from_value(step.with.clone()).map_err(|e| e.to_string())?;
+        let empty = |text: &str| text.trim().is_empty();
+        match with {
+            With {
+                chat: Some(Chat::Origin),
+                agent: None,
+                task,
+                artifact: None,
+            } => {
+                if task.as_deref().is_some_and(empty) {
+                    return Err("`task` must not be empty: leave it out instead".into());
+                }
+                Ok(Self::Origin { task })
+            }
+            With { chat: Some(_), .. } => Err(
+                "`chat: origin` takes only a `task`: the turn is of the agent of that chat".into(),
+            ),
+            With {
+                chat: None,
+                agent: Some(agent),
+                task: Some(task),
+                artifact,
+            } => {
+                if empty(agent.as_str()) || empty(&task) {
+                    return Err("`agent` and `task` must not be empty".into());
+                }
+                Ok(Self::Teammate {
+                    agent,
+                    task,
+                    artifact,
+                })
+            }
+            _ => Err("a step needs an `agent` and a `task`, or `chat: origin`".into()),
         }
-        Ok(with)
     }
 }
+
+/// Why a run that a chat started has no `chat: origin`.
+pub(super) const ORIGIN_OF_AN_EVENT: &str =
+    "`chat: origin` is only for a workflow that an event starts";
 
 /// The id of the request that starts a step's turn: the step's key, so that the same try of the
 /// same step finds its turn again.
@@ -89,25 +143,66 @@ impl AgentTurn {
         let storage = &self.turns.storage;
         let (space_id, origin) = origin_of(storage, ctx.origin.as_deref())?
             .context("the chat that started this run was deleted")?;
-        let task = task_of(&with.task, ctx);
+        let event = event_of(ctx.origin.as_deref(), &ctx.input)?;
+        let source = event.as_ref().map(|event| OutsideSource {
+            service: event.event.extension.clone(),
+            sender: event.from.clone(),
+        });
         let request_id = request_of(ctx.key());
         // Opened before the first look at the database, so that no end is missed.
         let mut events = storage.hub.subscribe(&space_id);
         let started = loop {
-            let turn = TeammateTurn {
-                agent: &with.agent,
-                task: &task,
-                artifact: with.artifact.as_deref(),
-                from_thread_id: &origin,
-                parent: None,
-                request_id: &request_id,
-            };
             // In place, with no await before the turn is queued under the key: once the engine
             // has dropped this future, no turn starts, and `cancel` finds one that did.
-            if let Some(started) = start_teammate_turn(&self.turns, &space_id, turn)? {
+            let started = match &with {
+                AgentTurnWith::Teammate {
+                    agent,
+                    task,
+                    artifact,
+                } => {
+                    // What an event brought, and what other steps made of it, is no part of
+                    // the task.
+                    let (task, about) = match source {
+                        Some(_) => (task.clone(), about(ctx)),
+                        None => (task_of(task, ctx), String::new()),
+                    };
+                    let turn = TeammateTurn {
+                        agent,
+                        task: &task,
+                        outside: source.as_ref().map(|source| OutsideText {
+                            source,
+                            text: &about,
+                        }),
+                        artifact: artifact.as_deref(),
+                        from_thread_id: &origin,
+                        parent: None,
+                        request_id: &request_id,
+                    };
+                    start_teammate_turn(&self.turns, &space_id, turn)?
+                }
+                AgentTurnWith::Origin { task } => {
+                    let (event, source) = event
+                        .as_ref()
+                        .zip(source.as_ref())
+                        .context(ORIGIN_OF_AN_EVENT)?;
+                    let turn = OutsideTurn {
+                        thread_id: &origin,
+                        task: task.as_deref(),
+                        message: OutsideText {
+                            source,
+                            text: &event.text,
+                        },
+                        prompt: &format!("{}{}", event.text, results_of(ctx)),
+                        request_id: &request_id,
+                    };
+                    start_outside_turn(&self.turns, &space_id, turn)?
+                }
+            };
+            if let Some(started) = started {
                 break started;
             }
-            // The space runs as many teammates as it may. A place is free when a turn ends.
+            // The space runs as many teammates as it may, or the chat of the event is busy. A
+            // turn that ends frees either.
             a_turn_ended(&mut events, storage, &space_id).await;
         };
         self.ended(&mut events, &space_id, &request_id, &started.run_id)
@@ -189,15 +284,28 @@ impl StepType for AgentTurn {
 /// What the teammate reads: the step's task, what the run is about, and what the steps before
 /// it said. Of a long result it reads the end, as a chat that delegated does.
 pub(super) fn task_of(task: &str, ctx: &StepContext) -> String {
-    let mut text = task.trim().to_string();
+    format!("{}\n\n{}", task.trim(), about(ctx))
+        .trim()
+        .to_string()
+}
+
+/// What the run is about, and what the steps before said.
+fn about(ctx: &StepContext) -> String {
     let input = match &ctx.input {
         Value::Null => String::new(),
         Value::String(input) => input.trim().to_string(),
         other => serde_json::to_string_pretty(other).unwrap_or_default(),
     };
-    if !input.is_empty() {
-        text.push_str(&format!("\n\nInput:\n{input}"));
-    }
+    let input = match input.is_empty() {
+        true => String::new(),
+        false => format!("Input:\n{input}"),
+    };
+    format!("{input}{}", results_of(ctx)).trim().to_string()
+}
+
+/// What each step before said, below what stands before it.
+fn results_of(ctx: &StepContext) -> String {
+    let mut text = String::new();
     for (step, output) in &ctx.outputs {
         if !output.trim().is_empty() {
             let output = result_text(None, output.trim(), MAX_RESULT_CHARS, START_OMITTED);

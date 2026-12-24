@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::origin_of;
+use super::{is_event_run, origin_of};
 use crate::extensions::{ActionCall, ActionOutcome, connection_for, run_action};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::{SecretStore, Storage};
@@ -93,8 +93,10 @@ impl Action {
             // Only what the step's file says. What the run was started with is never the
             // input: it would take the place of a result of a step before.
             input: input.unwrap_or_default(),
-            // No event starts a run yet.
-            event: Value::Null,
+            event: match is_event_run(ctx.origin.as_deref()) {
+                true => ctx.input.clone(),
+                false => Value::Null,
+            },
             results: results
                 .map(|(step, output)| (step.to_string(), output.clone()))
                 .collect(),
