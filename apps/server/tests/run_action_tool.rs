@@ -543,11 +543,6 @@ async fn a_turn_in_which_an_action_ran_is_not_tried_again() {
         }
         assert_eq!(ends.len(), 1, "{ends:?}");
         assert_eq!(ends[0].0, RunOutcome::Failed);
-        assert_eq!(
-            ends[0].1.contains("An action ran in this turn"),
-            acts,
-            "{ends:?}"
-        );
     }
 }
 

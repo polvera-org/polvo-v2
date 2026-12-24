@@ -71,16 +71,12 @@ async fn try_model(
         attempt_req.native_session_id = None;
     }
     for attempt in 0..MAX_ERRORS {
-        let Err(mut error) = run_attempt(inner, attempt_req.clone(), sink).await else {
+        let Err(error) = run_attempt(inner, attempt_req.clone(), sink).await else {
             return true;
         };
         // An action is never repeated by itself, and a new attempt starts the turn again and
-        // could call it again. So the turn ends here, with its error, and the owner decides.
+        // could call it again. So the turn ends here, and `turns` adds to its error why.
         if req.ran_an_action.load(Ordering::Relaxed) {
-            error.message.push_str(
-                "\n\nAn action ran in this turn and may already have had its effect, so Polvo \
-                 did not try the turn again. Check before you send the message again.",
-            );
             let (outcome, error) = (RunOutcome::Failed, Some(error));
             let _ = sink
                 .send(RuntimeEvent::RunFinished { outcome, error })
