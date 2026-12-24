@@ -120,6 +120,8 @@ pub struct ExtensionInfo {
 pub struct CredentialFieldInfo {
     pub key: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
     pub set: bool,
 }
 
@@ -127,6 +129,8 @@ pub struct CredentialFieldInfo {
 pub struct SettingFieldInfo {
     pub key: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
     /// Empty when the space has not set it.
     pub value: String,
 }

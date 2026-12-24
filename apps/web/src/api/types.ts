@@ -573,6 +573,34 @@ export interface ServiceCredentialInfo {
   updated_at: string
 }
 
+export type ExtensionState = 'not_connected' | 'connected'
+
+/** One thing the owner fills in for an extension. `help` is a line to show under it. */
+export interface ExtensionFieldInfo {
+  key: string
+  label: string
+  help?: string
+}
+
+/** An installed extension, as one space sees it. A secret is never here: `set` says that the space gave it. */
+export interface ExtensionInfo {
+  id: string
+  /** The id, for an extension that cannot be read. */
+  title: string
+  state: ExtensionState
+  credentials: (ExtensionFieldInfo & { set: boolean })[]
+  settings: (ExtensionFieldInfo & { value: string })[]
+  actions: { name: string; description: string }[]
+  /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
+  error?: string
+}
+
+/** What a space saves for an extension. A key that is not sent stays, and an empty text removes it. */
+export interface ExtensionConnection {
+  credentials?: Record<string, string>
+  settings?: Record<string, string>
+}
+
 export interface SpaceGitAuthInfo {
   space_id: string
   connected: boolean

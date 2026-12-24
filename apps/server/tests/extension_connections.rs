@@ -20,7 +20,7 @@ fn install_slack(fx: &Fixture) {
     let manifest = "api: 0
 title: Slack
 credentials:
-  - { key: bot_token, label: Bot token }
+  - { key: bot_token, label: Bot token, help: It starts with xoxb- }
 settings:
   - { key: channel, label: Channel }
 actions:
@@ -68,7 +68,9 @@ async fn a_space_sees_the_installed_extensions_and_why_one_cannot_be_read() {
             },
             {
                 "id": "slack", "title": "Slack", "state": "not_connected",
-                "credentials": [{ "key": "bot_token", "label": "Bot token", "set": false }],
+                "credentials": [{
+                    "key": "bot_token", "label": "Bot token", "help": "It starts with xoxb-", "set": false,
+                }],
                 "settings": [{ "key": "channel", "label": "Channel", "value": "" }],
                 "actions": [{ "name": "slack.post", "description": "Post a message" }],
             },

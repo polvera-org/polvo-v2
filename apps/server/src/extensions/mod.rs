@@ -61,6 +61,9 @@ pub struct Field {
     pub key: String,
     /// What the settings page calls it.
     pub label: String,
+    /// One line that the settings page shows under it, such as where to find a token.
+    #[serde(default)]
+    pub help: Option<String>,
 }
 
 /// An extension as it is on disk now.

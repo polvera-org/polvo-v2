@@ -143,6 +143,7 @@ fn info(
             set: connection.credentials.contains_key(&field.key),
             key: field.key,
             label: field.label,
+            help: field.help,
         });
     }
     for field in manifest.settings {
@@ -150,6 +151,7 @@ fn info(
             value: connection.settings.remove(&field.key).unwrap_or_default(),
             key: field.key,
             label: field.label,
+            help: field.help,
         });
     }
     for (action, program) in manifest.actions {

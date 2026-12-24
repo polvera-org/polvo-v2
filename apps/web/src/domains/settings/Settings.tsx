@@ -5,6 +5,7 @@ import {
   UsersIcon,
   SparkleIcon,
   KeyIcon,
+  PuzzlePieceIcon,
   SunIcon,
   LockIcon,
 } from '@phosphor-icons/react'
@@ -13,6 +14,7 @@ import { CredentialsPanel } from '../credentials/CredentialsPanel'
 import type { Selection } from '../credentials/Models'
 import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
+import { Extensions } from '../extensions/Extensions'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
 import { AccountSettings } from './AccountSettings'
@@ -27,6 +29,7 @@ const sections = [
   ['Agents', UsersIcon],
   ['Skills', SparkleIcon],
   ['Credentials', KeyIcon],
+  ['Extensions', PuzzlePieceIcon],
   ['Appearance', SunIcon],
   ['Account', LockIcon],
 ] as const
@@ -72,6 +75,8 @@ export function Settings(props: SettingsProps) {
             key={s}
             className={section === s ? 'chosen' : ''}
             aria-current={section === s ? 'page' : undefined}
+            // On a phone the sections are one row that scrolls: the chosen one is in view.
+            ref={section === s ? (chosen) => chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
             onClick={() => choose(s)}
           >
             <Icon size={19} />
@@ -145,6 +150,7 @@ export function Settings(props: SettingsProps) {
               providerOpened={props.providerOpened}
             />
           )}
+          {section === 'Extensions' && <Extensions key={current} spaceId={current} />}
           {section === 'Appearance' && (
             <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
           )}
