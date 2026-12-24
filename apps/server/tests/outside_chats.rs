@@ -8,9 +8,16 @@ use polvo::runtime::{ToolsBridge, TurnRequest};
 use polvo::storage::{EnqueueSendResult, NewMessage, payload_hash};
 use polvo::types::{MessageRole, OutsideSource, RunOutcome, RunState, ThreadId};
 use serde_json::{Value, json};
-use support::{Fixture, wait_until};
+use support::{Fixture, connect_echo, install_echo, wait_until};
+use tokio::sync::watch;
 
-const TEAM_TOOLS: [&str; 3] = ["create_agent", "delegate_task", "run_workflow"];
+/// What an agent cannot call in a chat with a message from outside.
+const REFUSED_TOOLS: [&str; 4] = [
+    "create_agent",
+    "delegate_task",
+    "run_workflow",
+    "run_action",
+];
 
 fn from_slack() -> OutsideSource {
     OutsideSource {
@@ -52,28 +59,32 @@ impl Fixture {
     }
 }
 
-/// The tools of the main agent in a chat, as Claude Code and Antigravity reach them. Crab lists
+/// The tools of an agent in a chat, as Claude Code and Antigravity reach them. Crab lists
 /// them with the same function and calls them through the same one.
 struct Tools {
     url: String,
     http: reqwest::Client,
+    /// The turn goes on until this is dropped.
+    _stop: watch::Sender<bool>,
 }
 
 impl Tools {
-    async fn of(fx: &Fixture, bridge: &ToolsBridge, chat: &ThreadId) -> Self {
+    async fn of(fx: &Fixture, bridge: &ToolsBridge, agent: &str, chat: &ThreadId) -> Self {
         let turn = TurnRequest {
             space_id: fx.space_id.clone(),
-            agent_id: "polvo".into(),
+            agent_id: agent.into(),
             thread_id: chat.clone(),
             run_id: "run".into(),
             delegate: Some(fx.turns.delegate()),
             start_workflow: Some(fx.turns.start_workflow()),
             ..Default::default()
         };
-        let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
+        let (stop, stopped) = watch::channel(false);
+        let handle = bridge.mint(&turn, fx.space_dir.clone(), stopped).await;
         Self {
             url: format!("http://127.0.0.1:{}/{handle}", bridge.port()),
             http: reqwest::Client::new(),
+            _stop: stop,
         }
     }
 
@@ -92,11 +103,12 @@ impl Tools {
         sent.send().await.unwrap().json().await.unwrap()
     }
 
-    /// Every tool of the main agent is missing from the list, and refused when called anyway.
-    async fn assert_no_team_tools(&self, fx: &Fixture) {
+    /// Every other tool is missing from the list, and refused when called anyway.
+    async fn assert_only_wiki_search(&self, fx: &Fixture) {
         assert_eq!(self.names().await, ["wiki_search"]);
-        let input = json!({ "name": "Milo", "agent": "ada", "task": "Review it" });
-        for tool in TEAM_TOOLS {
+        let input =
+            json!({ "name": "Milo", "agent": "ada", "task": "Review it", "action": "echo.say" });
+        for tool in REFUSED_TOOLS {
             let refused = self.call(tool, input.clone()).await;
             assert_eq!(refused["is_error"], true, "{tool}: {refused}");
             assert_eq!(refused["output"]["error"], "outside_chat", "{tool}");
@@ -107,29 +119,38 @@ impl Tools {
 }
 
 #[tokio::test]
-async fn a_chat_from_outside_has_no_tool_of_the_main_agent_also_after_the_owner_replies() {
+async fn a_chat_from_outside_only_searches_the_wiki_also_after_the_owner_replies() {
     let fx = Fixture::new(60_000);
     fx.add_agent("ada", "Ada");
-    let bridge = ToolsBridge::start(fx.storage.clone(), fx.services.wiki_index.clone())
-        .await
-        .unwrap();
+    let bridge = ToolsBridge::start(&fx.services).await.unwrap();
+    // An action that would run, were it not refused.
+    install_echo(&fx, "cat");
+    connect_echo(&fx, true).await;
     let (chat, queued) = fx.outside_chat("Please review the release");
 
-    let tools = Tools::of(&fx, &bridge, &chat).await;
-    tools.assert_no_team_tools(&fx).await;
+    let tools = Tools::of(&fx, &bridge, "polvo", &chat).await;
+    tools.assert_only_wiki_search(&fx).await;
+
+    // A specialist, whose only other tool is `run_action`, loses it too.
+    let specialist = Tools::of(&fx, &bridge, "ada", &chat).await;
+    assert_eq!(specialist.names().await, ["wiki_search"]);
+    let refused = specialist.call("run_action", json!({})).await;
+    assert_eq!(refused["output"]["error"], "outside_chat");
 
     // The text from outside is still in the chat.
     fx.end_turn(&chat, &queued);
     (fx.storage)
         .enqueue_send(&fx.space_id, "owner", &"r1".into(), &chat, "Do it", "hash")
         .unwrap();
-    tools.assert_no_team_tools(&fx).await;
+    tools.assert_only_wiki_search(&fx).await;
 
     // The owner's own chat has them all.
-    let own = Tools::of(&fx, &bridge, &fx.thread_id).await;
+    let own = Tools::of(&fx, &bridge, "polvo", &fx.thread_id).await;
+    let listed = own.call("run_action", json!({})).await;
+    assert_eq!(listed["output"]["actions"][0]["name"], "echo.say");
     let mut names = own.names().await;
-    names.retain(|name| TEAM_TOOLS.contains(&name.as_str()));
-    assert_eq!(names, TEAM_TOOLS);
+    names.retain(|name| REFUSED_TOOLS.contains(&name.as_str()));
+    assert_eq!(names, REFUSED_TOOLS);
 }
 
 #[tokio::test]
@@ -172,7 +193,7 @@ async fn a_turn_from_outside_is_marked_for_the_agent_and_gives_no_work() {
         !chat
             .tools
             .iter()
-            .any(|tool| TEAM_TOOLS.contains(&tool.name.as_str()))
+            .any(|tool| REFUSED_TOOLS.contains(&tool.name.as_str()))
     );
 
     // The owner's own order there is tried, and refused.

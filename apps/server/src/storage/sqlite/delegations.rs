@@ -58,8 +58,8 @@ impl Storage {
     }
 
     /// Whether a chat holds a message from outside Polvo. Its agent then acts for nobody but
-    /// itself: it gives no task, starts no workflow and creates no agent. A reply of the owner
-    /// in that chat changes nothing, since the text from outside is still there.
+    /// itself: it gives no task, starts no workflow, runs no action and creates no agent. A reply
+    /// of the owner in that chat changes nothing, since the text from outside is still there.
     pub fn is_outside_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         Ok(conn.query_row(

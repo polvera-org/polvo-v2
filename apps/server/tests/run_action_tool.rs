@@ -458,7 +458,7 @@ async fn crab_turn(
     mut cancel: watch::Receiver<bool>,
 ) -> (RunOutcome, Vec<RuntimeEvent>) {
     let mut builder = AgentBuilder::new(llm).without_tools();
-    for tool in tool_definitions(true) {
+    for tool in tool_definitions(&fx.storage, &turn_request(fx, "polvo"), true) {
         builder = builder.caller_tool(tool);
     }
     let agent = builder.build().unwrap();

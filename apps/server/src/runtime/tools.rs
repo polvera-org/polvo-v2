@@ -56,6 +56,8 @@ pub(super) struct Tool {
     pub name: &'static str,
     pub description: &'static str,
     pub main_agent_only: bool,
+    /// Whether the agent still has it in a chat with a message from outside Polvo.
+    pub in_outside_chats: bool,
     pub input_schema: Value,
     pub run: fn(&ToolCall<'_>) -> ScopedToolOutcome,
 }
@@ -71,9 +73,9 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Whether a chat holds a message from outside Polvo. Its agent has none of the main agent's
-/// tools: it creates no agent, gives no task and starts no workflow. A chat that cannot be read
-/// counts as one.
+/// Whether a chat holds a message from outside Polvo. Its agent has only the tools marked
+/// `in_outside_chats`: it creates no agent, gives no task, starts no workflow and runs no
+/// action. A chat that cannot be read counts as one.
 fn is_outside_chat(
     storage: Option<&Storage>,
     space_id: &SpaceId,
@@ -87,11 +89,11 @@ fn is_outside_chat(
 
 /// The tools the agent of a turn is told about, in the form that models and the MCP proxy expect.
 pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bool) -> Vec<Value> {
-    let main_agent_tools =
-        is_main_agent && !is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
+    let outside = is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
     tools()
         .into_iter()
-        .filter(|tool| main_agent_tools || !tool.main_agent_only)
+        .filter(|tool| is_main_agent || !tool.main_agent_only)
+        .filter(|tool| !outside || tool.in_outside_chats)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -125,7 +127,7 @@ pub fn execute_scoped_tool_with(
             &format!("Only the main agent can call {tool_name}"),
         );
     }
-    if tool.main_agent_only && is_outside_chat(extras.storage, space_id, extras.thread_id) {
+    if !tool.in_outside_chats && is_outside_chat(extras.storage, space_id, extras.thread_id) {
         return err_out(
             "outside_chat",
             &format!("A chat with a message from outside cannot call {tool_name}"),
@@ -177,6 +179,7 @@ fn wiki_search() -> Tool {
         name: "wiki_search",
         description: "Search the space's shared Markdown wiki. `backend` says which search ran: `qmd` finds notes by meaning, `sqlite_fts` by their words; `status` says why qmd did not answer.",
         main_agent_only: false,
+        in_outside_chats: true,
         input_schema: json!({
             "type": "object",
             "properties": {
