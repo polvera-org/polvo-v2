@@ -11,8 +11,8 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent, SenderId, SenderInfo,
-    SpaceId, WorkflowName,
+    AgentId, EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent, SenderId,
+    SenderInfo, SpaceId, WorkflowName, one_line,
 };
 
 /// How many refused senders a connection keeps, the last ones. Strangers write these rows.
@@ -90,31 +90,45 @@ impl Storage {
     }
 
     /// Turns a workflow on for an event, or changes its agent and the content that is approved.
-    /// False when the extension is not connected.
+    /// `agents` are all the agents of that content. False when the extension is not connected.
     pub fn save_event_subscription(
         &self,
         space_id: &SpaceId,
         subscription: &EventSubscription,
+        agents: &[AgentId],
     ) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let saved = conn.execute(
             "INSERT INTO event_subscriptions
-                (space_id, extension_id, event, workflow, agent_id, approved_sha256)
-             SELECT space_id, extension_id, ?3, ?4, ?5, ?6 FROM extension_connections
+                (space_id, extension_id, event, workflow, agent_id, approved_sha256, agents)
+             SELECT space_id, extension_id, ?3, ?4, ?5, ?6, ?7 FROM extension_connections
              WHERE space_id = ?1 AND extension_id = ?2
              ON CONFLICT(space_id, extension_id, event, workflow) DO UPDATE SET
                 agent_id = excluded.agent_id,
-                approved_sha256 = excluded.approved_sha256",
+                approved_sha256 = excluded.approved_sha256,
+                agents = excluded.agents",
             params![
                 space_id,
                 subscription.event.extension.as_str(),
                 subscription.event.to_string(),
                 subscription.workflow.as_str(),
                 subscription.agent_id,
-                subscription.approved_sha256
+                subscription.approved_sha256,
+                serde_json::to_string(agents)?
             ],
         )?;
         Ok(saved == 1)
+    }
+
+    /// Ends the approval of every workflow with this agent, so that the owner is asked again.
+    pub fn end_approvals_with_agent(&self, space_id: &SpaceId, agent_id: &AgentId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE event_subscriptions SET approved_sha256 = ''
+             WHERE space_id = ?1 AND ?2 IN (SELECT value FROM json_each(agents))",
+            params![space_id, agent_id],
+        )?;
+        Ok(())
     }
 
     /// Turns a workflow off for an event. It may be off already.
@@ -222,7 +236,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let extension_id = event.extension.as_str();
-        let preview: String = text.chars().take(MAX_PREVIEW_CHARS).collect();
+        let preview: String = one_line(text).chars().take(MAX_PREVIEW_CHARS).collect();
         tx.execute(
             "INSERT INTO extension_senders
                 (space_id, extension_id, sender, allowed, event, preview, refused_at)

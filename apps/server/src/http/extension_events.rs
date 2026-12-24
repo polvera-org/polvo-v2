@@ -106,7 +106,8 @@ async fn approve_workflow_handler(
             approved_sha256: now.sha256,
         };
         let storage = &state.storage;
-        connected(storage.save_event_subscription(&space.id, &subscription))?;
+        let agents: Vec<AgentId> = now.agents.into_iter().map(|agent| agent.id).collect();
+        connected(storage.save_event_subscription(&space.id, &subscription, &agents))?;
         events_of(&state, &space, &subscription.event.extension)
     })
     .await

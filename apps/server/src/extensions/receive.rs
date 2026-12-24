@@ -28,7 +28,7 @@ use tokio::sync::Semaphore;
 
 use super::load;
 use crate::sandbox::{JobSandbox, SandboxEnvironment};
-use crate::types::{EventName, ExtensionId, bounded_key, is_hidden};
+use crate::types::{EventName, ExtensionId, bounded_key, one_line};
 
 /// How long `receive` may run: it only parses a webhook into JSON with no network.
 const TIME_LIMIT: Duration = Duration::from_secs(15);
@@ -215,14 +215,10 @@ fn parse_output(
     }))
 }
 
-/// An error as it leaves [`run_receive`]: every hidden character is a space, and a text longer
-/// than [`MAX_ERROR_CHARS`] keeps its start and its end around ` … `.
+/// An error as it leaves [`run_receive`]: [`one_line`], and a text longer than
+/// [`MAX_ERROR_CHARS`] keeps its start and its end around ` … `.
 fn bounded_error(error: &str) -> String {
-    let clean: String = error
-        .chars()
-        .map(|c| if is_hidden(c) { ' ' } else { c })
-        .collect();
-    let chars: Vec<char> = clean.trim().chars().collect();
+    let chars: Vec<char> = one_line(error).chars().collect();
     if chars.len() <= MAX_ERROR_CHARS {
         return chars.into_iter().collect();
     }

@@ -5,8 +5,10 @@ mod support;
 use axum::body::Body;
 use chrono::{Duration, Utc};
 use http::{Request, StatusCode, header};
+use polvo::spaces::create_agent::create_specialist_agent;
+use polvo::spaces::schema::sha256_hex;
 use polvo::storage::Storage;
-use polvo::types::{EventName, SenderId};
+use polvo::types::{CreateAgentRequest, EventName, EventSubscription, SenderId};
 use polvo::workflows::{NotApproved, approved_workflow};
 use serde_json::{Value, json};
 use support::Fixture;
@@ -139,7 +141,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         let subscription = rules.unwrap().unwrap().subscriptions.remove(0);
         approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription)
     };
-    assert_eq!(approved().unwrap().steps.len(), 2);
+    assert_eq!(approved().unwrap().into_workflow().steps.len(), 2);
     write(&fx, &format!("{ANSWER}\n"));
     assert_eq!(state(&fx).await, "changed");
     assert!(matches!(approved(), Err(NotApproved::Changed)));
@@ -193,6 +195,131 @@ async fn the_review_lists_what_every_agent_of_the_workflow_reaches() {
     assert_eq!(rules["subscriptions"][0]["error"], "missing agent `scout`");
 }
 
+/// The owner cannot turn `workflow` on, and one that was on before the rule or the space changed
+/// does not start: both say why.
+async fn assert_refused(fx: &Fixture, workflow: &str, why: &str) {
+    write(fx, workflow);
+    let path = format!("{MENTION}?agent_id=polvo");
+    let (status, answer) = call(fx, "GET", &path, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"]["code"], "invalid_workflow");
+    assert_eq!(answer["error"]["message"], why);
+    let sha256 = sha256_hex(workflow.as_bytes());
+    let body = json!({ "agent_id": "polvo", "sha256": sha256 });
+    let refused = code(fx, "PUT", MENTION, Some(body)).await;
+    assert_eq!(refused, "invalid_workflow");
+
+    let subscription = EventSubscription {
+        event: mention(),
+        workflow: "answer".parse().unwrap(),
+        agent_id: "polvo".into(),
+        approved_sha256: sha256,
+    };
+    let storage = &fx.storage;
+    storage
+        .save_event_subscription(&fx.space_id, &subscription, &[])
+        .unwrap();
+    let rules = ok(fx, "GET", "/events", None).await;
+    assert_eq!(rules["subscriptions"][0]["state"], "unusable");
+    assert_eq!(rules["subscriptions"][0]["error"], why);
+    ok(fx, "DELETE", MENTION, None).await;
+}
+
+#[tokio::test]
+async fn a_workflow_that_no_run_would_start_with_cannot_be_approved() {
+    let fx = connected().await;
+    let step = |kind: &str, with: &str| {
+        format!("{ANSWER}  - {{ id: last, type: {kind}, depends_on: [write], with: {with} }}\n")
+    };
+    for (kind, with, why) in [
+        (
+            "shell",
+            "{ run: ls }",
+            "step last: no step type named shell is registered",
+        ),
+        (
+            "condition",
+            "{ step: write }",
+            "step last: give one of `contains` and `equals`",
+        ),
+        (
+            "condition",
+            "{ step: look, equals: x }",
+            "step last: `depends_on` must name look, the step it reads",
+        ),
+        (
+            "agent_turn",
+            "{ agent: scout }",
+            "step last: missing field `task`",
+        ),
+    ] {
+        assert_refused(&fx, &step(kind, with), why).await;
+    }
+    write(&fx, &step("condition", "{ step: write, contains: YES }"));
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
+}
+
+#[tokio::test]
+async fn a_workflow_with_text_that_the_owner_cannot_see_cannot_be_approved() {
+    let fx = connected().await;
+    for (hidden, name) in [
+        ("\u{E0073}\u{E0065}", "U+E0073"),
+        ("\u{202E}", "U+202E"),
+        ("\u{2066}", "U+2066"),
+        ("\u{200B}", "U+200B"),
+        ("\u{200D}", "U+200D"),
+        ("\u{FE01}", "U+FE01"),
+        ("\u{E0100}", "U+E0100"),
+        ("\u{3164}", "U+3164"),
+        // YAML starts a new line here, and a page does not.
+        ("\r", "U+000D"),
+    ] {
+        let workflow = ANSWER.replace("Look it up", &format!("Look it up{hidden} now"));
+        let why = format!(
+            "workflows/answer.yaml has an invisible character on line 4 ({name}). Remove it, so \
+             that you can read all that the agents will read"
+        );
+        assert_refused(&fx, &workflow, &why).await;
+    }
+    // Other languages, plain emoji, tabs and the line ends of Windows hide nothing.
+    let plain = ANSWER.replace("Look it up", "Procure já 日本語 ✅ مرحبا a\tb");
+    write(&fx, &plain.replace('\n', "\r\n"));
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
+}
+
+#[tokio::test]
+async fn an_agent_that_is_made_anew_does_not_take_over_an_approval() {
+    let fx = connected().await;
+    approve(&fx).await;
+    let create = |id: &str| {
+        let request = CreateAgentRequest {
+            id: Some(id.into()),
+            name: id.to_string(),
+            projects: Some(vec!["secrets".to_string()]),
+            ..Default::default()
+        };
+        let (root, space_id, main) = (&fx.space_dir, &fx.space_id, &"polvo".into());
+        create_specialist_agent(root, space_id, main, &request, Some(&fx.storage)).unwrap()
+    };
+    // Neither one that is there already nor one that no step names changes anything.
+    assert!(!create("scout").created);
+    assert!(create("other").created);
+    assert_eq!(state(&fx).await, "approved");
+
+    // The file names another agent while the owner removes `scout`, and names it again later.
+    write(&fx, &ANSWER.replace("scout", "other"));
+    let uri = format!("/api/v1/spaces/{}/agents/scout", fx.space_id);
+    let (status, answer) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert!(create("scout").created);
+    write(&fx, ANSWER);
+    assert_eq!(state(&fx).await, "changed");
+    approve(&fx).await;
+    assert_eq!(state(&fx).await, "approved");
+}
+
 #[tokio::test]
 async fn the_list_starts_closed_and_only_the_owner_opens_it() {
     let fx = connected().await;
@@ -214,6 +341,13 @@ async fn the_list_starts_closed_and_only_the_owner_opens_it() {
     assert_eq!(refused[0]["refused"]["event"], "slack.mention");
     let preview = refused[0]["refused"]["preview"].as_str().unwrap();
     assert_eq!(preview.len(), 200);
+    // What stands beside the Allow button is one line, in the order in which it is read.
+    refuse(
+        "U1",
+        "\n\nHi\u{202E}olleh\r\n\u{E0041}\u{200B} there\u{2028}!\t",
+    );
+    let refused = ok(&fx, "GET", "/events", None).await["senders"].clone();
+    assert_eq!(refused[0]["refused"]["preview"], "Hi olleh there !");
     assert!(!may(store, &fx, "U1", false));
     let allowed = ok(&fx, "PUT", "/allowlist/U1", None).await;
     assert_eq!(allowed["senders"][0]["allowed"], true);

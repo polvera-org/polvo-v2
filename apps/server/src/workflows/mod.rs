@@ -20,8 +20,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::FutureExt;
 use sandcrab_workflow::{
-    Engine, RunFilter, RunId, RunRecord, RunState, SqliteStore, StepDef, StepId, StepRecord,
-    StepState, Workflow, WorkflowStore,
+    Condition, Engine, RunFilter, RunId, RunRecord, RunState, SqliteStore, StepDef, StepId,
+    StepRecord, StepState, StepType, Workflow, WorkflowError, WorkflowStore,
 };
 
 use crate::delegation::{self, check_targets};
@@ -35,13 +35,15 @@ use action::{Action, action_of, connection_for};
 use agent_turn::{AgentTurn, AgentTurnWith};
 
 pub use end::{END_PROMPT, deliver_ends};
-pub use event_rules::{NotApproved, approved_workflow, review};
+pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
 pub use runs::{run_of, runs_of};
 
 /// A teammate's turn as a step: `with: { agent, task, artifact? }`.
 pub const AGENT_TURN: &str = "agent_turn";
 /// An action of an extension as a step: `with: { action, input? }`.
 pub const ACTION: &str = "action";
+/// The engine's own step, under the name that the engine gives it.
+const CONDITION: &str = "condition";
 
 /// What delegation and workflows do when a turn ends, and when an agent asks for a teammate or
 /// a workflow during its turn.
@@ -175,11 +177,10 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     if storage.is_given_chat(&space.id, call.thread_id)? {
         bail!("a chat that was given a task cannot start a workflow");
     }
-    let targets = agents_of(&workflow)?;
+    // Asked here so that the run is refused whole. An action is asked for again when its step runs.
+    let targets = check_steps(turns, &space.id, &workflow)?;
     let targets: Vec<&AgentId> = targets.iter().collect();
     check_targets(root, &space.id, call.caller, &targets)?;
-    // Asked here so that the run is refused whole, and again when the step runs.
-    check_actions(turns, &space.id, &workflow)?;
     // Every step reads it, so it is no larger than the file, which holds the steps' own inputs.
     if call.input.to_string().len() > MAX_WORKFLOW_BYTES {
         bail!("the input of a run is larger than 64 KiB");
@@ -192,27 +193,35 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     Ok(started.context("the engine did not start the run at once")??)
 }
 
-/// The agents that the steps of a workflow name.
-fn agents_of(workflow: &Workflow) -> Result<Vec<AgentId>> {
-    let steps = workflow.steps.iter().filter(|s| s.kind == AGENT_TURN);
-    let agents = steps.map(|step| match AgentTurnWith::read(step) {
-        Ok(with) => Ok(with.agent),
-        Err(e) => Err(anyhow!("step {}: {e}", step.id)),
-    });
-    agents.collect()
-}
-
-/// Whether every action of a workflow can run in the space now. An action is no teammate: every
-/// agent of a space may use what the space connected.
-fn check_actions(turns: &Turns, space_id: &SpaceId, workflow: &Workflow) -> Result<()> {
+/// The one rule for whether the steps of a workflow can run in the space now, for `run_workflow`
+/// and for the owner's review: every step has a type that `open` gave the engine and settings
+/// that the type takes, and every action is connected. Returns the agents that the steps name;
+/// who may ask them is for the caller. An action is no teammate: every agent of a space may use
+/// what the space connected.
+fn check_steps(turns: &Turns, space_id: &SpaceId, workflow: &Workflow) -> Result<Vec<AgentId>> {
     let data_dir = turns.data_dir();
-    for step in workflow.steps.iter().filter(|s| s.kind == ACTION) {
-        let (name, _) = action_of(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
-        let secrets = SecretStore::open_or_create(data_dir)?;
-        connection_for(&turns.storage, &secrets, data_dir, space_id, &name)
-            .map_err(|e| anyhow!("step {}: {e:#}", step.id))?;
+    let mut agents = Vec::new();
+    for step in &workflow.steps {
+        let bad = |message| WorkflowError::BadStep {
+            step: step.id.clone(),
+            message,
+        };
+        match step.kind.as_str() {
+            AGENT_TURN => agents.push(AgentTurnWith::read(step).map_err(bad)?.agent),
+            ACTION => {
+                let (name, _) = action_of(step).map_err(bad)?;
+                let secrets = SecretStore::open_or_create(data_dir)?;
+                connection_for(&turns.storage, &secrets, data_dir, space_id, &name)
+                    .map_err(|e| bad(format!("{e:#}")))?;
+            }
+            CONDITION => Condition.check(step).map_err(bad)?,
+            kind => bail!(WorkflowError::UnknownStepType {
+                step: step.id.clone(),
+                kind: kind.to_string(),
+            }),
+        }
     }
-    Ok(())
+    Ok(agents)
 }
 
 /// The file of a workflow, as one read found it.

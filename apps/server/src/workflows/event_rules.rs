@@ -3,24 +3,43 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use sandcrab_workflow::Workflow;
 
-use super::{SavedWorkflow, agents_of, check_actions, saved_workflow};
+use super::{SavedWorkflow, check_steps, saved_workflow};
 use crate::spaces::schema::{LoadedSpace, load_and_validate_space};
 use crate::turns::Turns;
 use crate::types::{
     API_VERSION, AgentDetail, AgentId, AgentReach, EventSubscription, SpaceId, WorkflowName,
-    WorkflowReview,
+    WorkflowReview, is_hidden,
 };
 
 /// Why an event waits instead of starting its workflow.
 #[derive(Debug)]
 pub enum NotApproved {
-    /// The file is not the one that the owner approved.
+    /// The file is not the one that the owner approved, or an agent made one of its agents anew.
     Changed,
-    /// The file is gone, or something that it needs is. Words for the owner.
+    /// It cannot run, or it holds what the owner could not see. Words for the owner.
     Unusable(String),
+}
+
+/// A workflow whose content the owner approved. Only [`approved_workflow`] makes one, so what
+/// asks for this type cannot start a file that nobody compared with the approval:
+///
+/// ```compile_fail
+/// let workflow = sandcrab_workflow::Workflow::from_yaml("steps: []").unwrap();
+/// let approved = polvo::workflows::ApprovedWorkflow { workflow };
+/// ```
+#[derive(Debug)]
+pub struct ApprovedWorkflow {
+    workflow: Workflow,
+}
+
+impl ApprovedWorkflow {
+    /// What the engine starts.
+    pub fn into_workflow(self) -> Workflow {
+        self.workflow
+    }
 }
 
 /// The workflow of a subscription, if its file still is what the owner approved and it can run
@@ -30,18 +49,19 @@ pub fn approved_workflow(
     space_id: &SpaceId,
     root: &Path,
     subscription: &EventSubscription,
-) -> Result<Workflow, NotApproved> {
+) -> Result<ApprovedWorkflow, NotApproved> {
     let unusable = |err: anyhow::Error| NotApproved::Unusable(format!("{err:#}"));
     let saved = saved_workflow(space_id, root, &subscription.workflow).map_err(unusable)?;
     if saved.sha256 != subscription.approved_sha256 {
         return Err(NotApproved::Changed);
     }
     let checked = check(turns, space_id, root, &saved, &subscription.agent_id);
-    checked.map(|checked| checked.workflow).map_err(unusable)
+    let workflow = checked.map_err(unusable)?.workflow;
+    Ok(ApprovedWorkflow { workflow })
 }
 
 /// What the owner reads before a workflow is turned on for an event, with `agent_id` as the agent
-/// of the chat. Fails for a workflow that cannot run.
+/// of the chat. Fails for a workflow that cannot run, or that shows less than it holds.
 pub fn review(
     turns: &Turns,
     space_id: &SpaceId,
@@ -79,12 +99,14 @@ fn check(
     saved: &SavedWorkflow,
     agent_id: &AgentId,
 ) -> Result<Checked> {
+    check_visible(saved)?;
     let workflow = saved.read()?;
     let space = load_and_validate_space(root, space_id)?;
     let mut agents: Vec<AgentDetail> = Vec::new();
+    let named = check_steps(turns, space_id, &workflow)?;
     // The owner approves the workflow, so its steps are not limited to the `delegates` of the
     // agent, as those of a workflow that an agent starts are.
-    for id in std::iter::once(agent_id.clone()).chain(agents_of(&workflow)?) {
+    for id in std::iter::once(agent_id.clone()).chain(named) {
         if agents.iter().any(|agent| agent.id == id) {
             continue;
         }
@@ -95,12 +117,29 @@ fn check(
                 .clone(),
         );
     }
-    check_actions(turns, space_id, &workflow)?;
     Ok(Checked {
         workflow,
         space,
         agents,
     })
+}
+
+/// The owner approves what they read, and an agent reads every character. So a file with one that
+/// a page does not show is refused.
+fn check_visible(saved: &SavedWorkflow) -> Result<()> {
+    // `lines` takes a `\r` only before a `\n`. YAML ends a line at any other one, a page does not.
+    for (index, line) in saved.text.lines().enumerate() {
+        if let Some(c) = line.chars().find(|c| is_hidden(*c) && *c != '\t') {
+            bail!(
+                "workflows/{}.yaml has an invisible character on line {} (U+{:04X}). Remove it, so \
+                 that you can read all that the agents will read",
+                saved.name,
+                index + 1,
+                u32::from(c)
+            );
+        }
+    }
+    Ok(())
 }
 
 fn reach(agent: AgentDetail) -> AgentReach {

@@ -65,6 +65,11 @@ pub fn create_specialist_agent(
         {
             publish_req.character_seed = Some(stable_id.to_string());
         }
+        // The owner may have approved a workflow with an agent of this id that is gone. The new
+        // one can have other projects, so it does not take over the approval.
+        if let Some(storage) = storage {
+            storage.end_approvals_with_agent(space_id, &stable_id)?;
+        }
         match stage_and_publish_agent(root, space_id, &publish_req) {
             Ok(agent) => (agent, true),
             Err(err) => {
