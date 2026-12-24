@@ -43,7 +43,7 @@ Posts text to a channel, or into a thread, with Slack's `chat.postMessage`. An a
 
 Someone mentions the bot in a channel, or writes to it directly, and an agent answers there: in the thread of the message, or in the direct message. One Slack thread is one chat in Polvo, so a second mention in a thread goes on in that chat.
 
-**Never tried against a real Slack workspace yet.** All of it is tested with requests made by hand after Slack's documentation, and with a stand-in for Slack's API. What only a real request can show is under [Not checked with a real Slack](#not-checked-with-a-real-slack).
+**Never tried for real yet: no real Slack workspace, no real sandbox and no live model.** All of it is tested with requests made by hand after Slack's documentation, with a stand-in for Slack's API and one for the sandbox, and with scripted answers in place of a model's. What only a real request can show is under [Not checked with a real Slack](#not-checked-with-a-real-slack).
 
 ### In Slack and in Polvo
 
@@ -61,7 +61,19 @@ The address is `https://<your address>/webhooks/<token>`. The token belongs to t
 
 An event starts nothing until you turn a workflow on for it.
 
-1. Put [`answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml) into `workflows/` of the space, under that name. On the machine that runs Polvo, copy it from `extensions/slack/workflows/` of the [data folder](install.md#data-locations) into `workflows/` of the space's folder. Or give an agent the text of the file and ask it to save it as `workflows/answer-in-slack.yaml`. You read the exact file before you turn it on.
+1. Put [`answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml) into the folder `workflows` of the space, in one of these ways. A new space has no such folder yet: both make it.
+   - **On the machine that runs Polvo,** as the user that runs it. Put your [data folder](install.md#data-locations) and the folder of your space in the first two lines:
+
+     ```sh
+     data="$HOME/.local/share/polvo"
+     space="$HOME/Polvo/my-space"
+     mkdir -p "$space/workflows" &&
+       cp "$data/extensions/slack/workflows/answer-in-slack.yaml" "$space/workflows/"
+     ```
+
+   - **In the Files tab.** Choose **Create file** (the page with a plus), type `workflows/answer-in-slack.yaml` and choose **Create**. Paste the text of [the file](../extensions/slack/workflows/answer-in-slack.yaml) and save.
+
+   You read the exact file before you turn it on.
 2. On the Slack page of the settings, under **Events**, choose **Turn on a workflow** for `slack.mention`, for `slack.dm`, or for both. Choose `answer-in-slack` and the agent that answers. Read the file and what the agent can reach, then turn it on.
 
 Polvo runs the file only as you approved it. When it changes, messages wait until you approve it again or turn it off.
@@ -83,7 +95,16 @@ The list decides who starts work, not whose words the agent reads, and everyone 
 
 ### When no answer comes
 
-Slack stays silent when something fails. Look in Polvo: the Slack page of the settings has the last event, the last error and who was refused, and the chat of the conversation has the run, with **Retry** on a failed step. `not_in_channel` means that the bot must be invited to the channel.
+Slack stays silent when something fails. Look in Polvo, first on the Slack page of the settings, under **Events**:
+
+| What happened | Where you see it | What to do |
+| --- | --- | --- |
+| No request came | **Last event** is old, or **No event has come yet** | Check the address and the two events in Slack |
+| Polvo could not read a request, or a run failed | **Last error** | For a run, open the chat of the conversation: the failed step says why and has **Retry**. `not_in_channel` means that the bot must be invited to the channel |
+| The person is not allowed | **Refused lately**, under **Who may start work** | Choose **Allow**. They write again |
+| The workflow was changed after you approved it, or cannot be used, such as a file that is gone | The workflow under its event: **Waits for you**, or **Cannot run** with the reason | **Review** and approve it, repair what the reason names, or turn it off. The messages wait until then |
+| The sandbox cannot start, such as when Docker is down | **An event is waiting**, with the reason | Fix the reason. Polvo tries again every minute, and the message is not lost |
+| 60 runs started within an hour | **Events are paused until** a time | Wait. Messages that come before that time are dropped, not kept: write again after it |
 
 ### What is read of a message
 
@@ -121,6 +142,6 @@ What `receive.py` makes of a message:
 
 Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The secrets and the default channel are not in the folder. They are in Polvo's database and stay.
 
-To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it.
+To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it. Its events are then `my-slack.mention` and `my-slack.dm`. To receive them and to answer where they came from, change `slack.` to `my-slack.` in the event names of its `receive.py` and in `"slack."` of its `actions/post.py`.
 
 If `extensions` itself is a link, Polvo writes nothing there and says so in its log.

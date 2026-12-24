@@ -26,7 +26,8 @@ use support::{Fixture, connect_echo, install_echo, signature, signed_request, wa
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
-const SOON: Duration = Duration::from_secs(10);
+/// Long, since each run waits for many disk syncs, which are slow while others write.
+const SOON: Duration = Duration::from_secs(60);
 const SECRET: &str = "made-up-signing-secret";
 const ANSWER: &str = "steps: [{ id: answer, type: agent_turn, with: { chat: origin } }]";
 
