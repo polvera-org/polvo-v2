@@ -22,6 +22,8 @@ PUT /api/v1/spaces/<space id>/extensions/slack
 
 The token is kept encrypted in Polvo's database and is never sent back. No agent's sandbox holds it: the action runs in a sandbox of its own.
 
+The network of the space must be on (Settings of the space): the sandbox of the action reaches Slack only then. With it off, the call fails with "Slack could not be reached".
+
 ## slack.post
 
 Posts text to a channel, or into a thread, with Slack's `chat.postMessage`. An agent calls it with `run_action`; a workflow runs it as an `action` step ([workflows](workflows/README.md)).
@@ -29,15 +31,17 @@ Posts text to a channel, or into a thread, with Slack's `chat.postMessage`. An a
 | Input | What it is |
 | --- | --- |
 | `text` | What to post, as Markdown. Slack shows it its own way. |
-| `result` | In a workflow, without `text`: the id of the step whose result is posted. Without both, the result of the one step in `depends_on`. |
+| `result` | In a workflow, without `text`: the id of the step in `depends_on` whose result is posted. With one step in `depends_on` it may be left out. |
 | `channel` | The id of a channel. Without it, the default channel of the settings. |
 | `thread` | The `ts` of the message to answer, as text. Without it, a new message. |
 
 - **The answer** is `{ "ok": true, "channel", "ts", "parts" }`. `ts` is that of the first message: pass it as `thread` to post under it.
 - **Nothing to post** (no text, or only space) skips: `{ "skip": "there is no text to post" }`. In a workflow the step then shows as skipped.
-- **A long text** goes out as several messages of at most 10,000 characters, in order, each cut after a line break where one is near. Slack takes 12,000 characters of Markdown in a message. A code block that a cut goes through shows as two halves.
-- **A refusal of Slack** fails the call and names Slack's code, such as `not_in_channel` or `channel_not_found`, with what to do. When parts of a long text were posted before, the error says how many. Nothing is tried again.
-- A step without `input` gets what its run was started with. If that is an object with `text` or `channel`, the action reads them. To be sure, give the step an `input`, as the example does.
+- **A long text** goes out as several messages of at most 10,000 characters, in order, each cut after a line break where one is near. Slack takes 12,000 characters of Markdown in a message. A cut inside a fenced code block breaks the fence: Slack shows the first half as code that never closes and the rest as plain text. Nothing is repaired, so keep a long code block out of a post.
+- **A refusal of Slack** fails the call and names Slack's code, such as `not_in_channel` or `channel_not_found`, with what to do. Nothing is tried again.
+- **No answer of Slack** (a timeout, or a connection that dropped) fails the call too, and the error says that the message may be posted: Polvo cannot know.
+- **A long text that fails in the middle** says what is posted: how many parts, how many characters of the text, the channel, and the `ts` of the first message. An agent can then post what is missing. **Retry** of a workflow step cannot: it runs the step from the start and posts the first parts a second time.
+- **In a workflow, always give the step an `input`**, as the example does: `input: { result: answer }`.
 
 Later, when a message in Slack starts a run, the event will name the channel and the thread, and `slack.post` will answer there unless the input says otherwise.
 
@@ -48,4 +52,8 @@ Later, when a message in Slack starts a run, the event will name the channel and
 
 ## The folder is Polvo's
 
-Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and a change made in that folder is gone at the next start. To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the actions `my-slack.post`, and Polvo never writes it.
+Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The bot token and the default channel are not in the folder. They are in Polvo's database and stay.
+
+To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it.
+
+If `extensions` itself is a link, Polvo writes nothing there and says so in its log.

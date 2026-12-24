@@ -31,15 +31,15 @@ The answer has `channel` and `ts`. Keep the `ts` if more will follow: pass it as
 - One message, not five. Each one can ring on a phone.
 - Normal Markdown works: bold, lists, links, code. Tables and headings do not show well, so use a list.
 - To mention someone, write `<@U0123ABCD>` with the id of the person. A name with @ does nothing. Mention only who must act.
-- A text over 10,000 characters is posted as several messages, in order. That is rarely what a channel wants: post a summary, and say where the rest is.
+- A text over 10,000 characters is posted as several messages, in order, and a code block that is cut that way no longer shows as code. That is rarely what a channel wants: post a summary, and say where the rest is.
 - Never post a secret, a token, or a file of the owner that was not meant for the channel. A channel has more readers than this chat.
 
 ## When it fails
 
 A failed call names Slack's error code. Nothing is tried again for you.
 
-- If the error says that parts were posted before, do not post the whole text again: post what is missing.
-- If it says that the message may be posted, look before you post again, or tell the owner.
+- If the error says that parts of a long text are posted, do not post the whole text again. It gives the number of characters that are posted and the `ts` of the first message: post the text from there on, with that `ts` as `thread` if the text should stay together.
+- If it says that the message may be posted, do not post it again by yourself: you cannot read the channel. Tell the owner what you sent and let them look.
 - `invalid_auth`, `token_revoked` and `missing_scope` are for the owner to fix, in Settings > Extensions and in the Slack app. Say so and stop.
 
 ## In a workflow
@@ -55,4 +55,6 @@ A step posts the result of the step before it:
     input: { result: answer }
 ```
 
-`input` takes `channel` and `thread` here too. When the step before it said nothing, the post is skipped.
+Always write `input`, with `result` as the id of the step to post. It takes `channel` and `thread` here too. When the step before it said nothing, the post is skipped.
+
+If a long text failed in the middle, Retry of the step posts the first parts a second time. Post what is missing with `run_action` instead.

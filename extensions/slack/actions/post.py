@@ -10,8 +10,11 @@ What it reads of the call (docs/slack.md has the same list):
 
 It answers {"ok": true, "channel": <id>, "ts": <of the first message>, "parts": <how many>},
 or {"skip": <why>} when there is no text.
+
+A long text goes out in parts. When a part fails, the error says what was posted before it.
 """
 
+import http.client
 import json
 import os
 import sys
@@ -45,6 +48,8 @@ def text_of(given, results):
     if text is None:
         step = given.get("result")
         if step is not None:
+            if not isinstance(step, str):
+                fail("`result` must be the id of a step, as text.")
             if step not in results:
                 fail(f"`result` names the step {step}, and this step does not depend on it.")
             text = results[step]
@@ -92,12 +97,17 @@ def post(token, message):
         return None, refusal(code, {})
     except urllib.error.URLError as err:
         return None, f"Slack could not be reached ({err.reason}). Is the network of the space on?"
-    except (TimeoutError, ValueError):
-        return None, "Slack did not answer in time, or not with JSON. The message may be posted."
+    except (OSError, http.client.HTTPException, ValueError):
+        # The request went out: a timeout, a connection that Slack dropped, or half an answer.
+        return None, "Slack did not answer, or not with JSON. The message may be posted."
     if not isinstance(answer, dict) or not answer.get("ok"):
         answer = answer if isinstance(answer, dict) else {}
         return None, refusal(str(answer.get("error", "no error code")), answer)
     return answer, None
+
+
+def stripped(value):
+    return value.strip() if isinstance(value, str) else value
 
 
 def refusal(code, answer):
@@ -112,7 +122,7 @@ def refusal(code, answer):
 def main():
     call = json.load(sys.stdin)
     given = call.get("input")
-    # A step without `input` gets what its run was started with, which may be anything.
+    # Anything but an object has none of the keys.
     given = given if isinstance(given, dict) else {}
     settings = call.get("settings") or {}
     token = (call.get("credentials") or {}).get("bot_token", "")
@@ -121,13 +131,20 @@ def main():
     if not parts:
         print(json.dumps({"skip": "there is no text to post"}))
         return
-    channel = given.get("channel") or settings.get("channel")
+    channel = stripped(given.get("channel")) or stripped(settings.get("channel"))
     if not isinstance(channel, str):
         fail("No channel: pass `channel`, or set the default channel in the settings of Slack.")
     thread = given.get("thread")
     # As a number, the last digits of a `ts` would be lost.
     if thread is not None and not isinstance(thread, str):
         fail('`thread` must be the `ts` of a message as text, such as "1712345678.123456".')
+    # Before any request: such a token cannot be a header, and the error for that reads like
+    # one of a request that went out.
+    if not isinstance(token, str) or not (token.isascii() and token.isprintable()):
+        fail(
+            "The bot token in the settings of the extension is not valid: it has a line break "
+            "or another character that no token has. Nothing was posted."
+        )
 
     first = None
     for at, part in enumerate(parts):
@@ -137,11 +154,17 @@ def main():
         answer, why = post(token, message)
         if why:
             if at:
-                why += f" {at} of {len(parts)} parts of the text were posted before."
+                chars = sum(len(posted) for posted in parts[:at])
+                why = (
+                    f"Part {at + 1} of {len(parts)} of the text failed. {why} "
+                    f"The {at} before it {'is' if at == 1 else 'are'} posted: the first "
+                    f"{chars} characters of the text, in {channel}, the first message with "
+                    f"the ts {first.get('ts')}."
+                )
             fail(why)
         first = first or answer
         # The next part goes where Slack put this one, also when a name was given.
-        channel = answer.get("channel", channel)
+        channel = answer.get("channel") or channel
     print(json.dumps({"ok": True, "channel": channel, "ts": first.get("ts"), "parts": len(parts)}))
 
 

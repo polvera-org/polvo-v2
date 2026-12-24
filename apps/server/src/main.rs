@@ -128,12 +128,6 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
 
-    // After the bind, so that no other process runs an action in these folders. Polvo works
-    // without them, so a data folder that refuses this does not stop the start.
-    if let Err(err) = polvo::extensions::write_built_in(&data_dir) {
-        warn!(error = %format!("{err:#}"), "the extensions that come with Polvo were not written");
-    }
-
     // While the runs of the last process still count as active.
     for space in storage.list_spaces()? {
         note_tasks_of_space(&storage, &space.id);
@@ -204,6 +198,12 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
             )
         }
     };
+    // After the bind and the leftover sandboxes, so that no action runs in these folders: not of
+    // another process, and not of the last one. Polvo works without them, so a data folder that
+    // refuses this does not stop the start.
+    if let Err(err) = polvo::extensions::write_built_in(&data_dir) {
+        warn!(error = %format!("{err:#}"), "the extensions that come with Polvo were not written");
+    }
     let hub = storage.hub.clone();
     let state = AppState::new(auth, services, runtime, runtime_mode)?;
     // A teammate's turn that ended, or that the restart cut off, still owes its result.

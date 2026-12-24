@@ -15,7 +15,9 @@ const TOKEN: &str = "xoxb-made-up-token";
 static SENT: Mutex<Vec<(String, String, Value)>> = Mutex::new(Vec::new());
 
 /// Starts the stand-in for Slack once for all tests, and points `post.py` at it. It takes a
-/// message as Slack does, and refuses one for a channel whose name is an error code.
+/// message as Slack does, and refuses one for a channel whose name is an error code. Two
+/// channels take one message and then fail: `C-BUSY` with HTTP 429, and `C-GONE` by closing the
+/// connection without an answer.
 fn fake_slack() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
@@ -54,6 +56,18 @@ fn fake_slack() {
                 let channel = body["channel"].as_str().unwrap_or_default().to_string();
                 let path = first.split(' ').nth(1).unwrap_or_default().to_string();
                 let mut sent = SENT.lock().unwrap();
+                let before = sent.iter().filter(|(_, _, b)| b["channel"] == channel);
+                let again = before.count() > 0;
+                if again && channel == "C-GONE" {
+                    sent.push((path, auth, body));
+                    continue;
+                }
+                if again && channel == "C-BUSY" {
+                    sent.push((path, auth, body));
+                    let head = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1";
+                    write!(stream, "{head}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").unwrap();
+                    continue;
+                }
                 let answer = match channel.strip_prefix("C-") {
                     Some(_) => json!({ "ok": true, "channel": channel, "ts": format!("17.{}", sent.len()) }),
                     // A broken Slack that repeats the token: Polvo masks it.
@@ -69,8 +83,17 @@ fn fake_slack() {
     });
 }
 
-/// Runs `slack.post` as Polvo does, from a data folder that a start wrote.
 async fn post(
+    input: Value,
+    results: &[(&str, &str)],
+    settings: Value,
+) -> Result<ActionOutcome, String> {
+    post_as(TOKEN, input, results, settings).await
+}
+
+/// Runs `slack.post` as Polvo does, from a data folder that a start wrote.
+async fn post_as(
+    token: &str,
     input: Value,
     results: &[(&str, &str)],
     settings: Value,
@@ -85,7 +108,7 @@ async fn post(
             .map(|(step, text)| (step.to_string(), text.to_string()))
             .collect(),
         settings,
-        credentials: [("bot_token".to_string(), TOKEN.to_string())].into(),
+        credentials: [("bot_token".to_string(), token.to_string())].into(),
         ..ActionCall::default()
     };
     let name = "slack.post".parse().unwrap();
@@ -176,7 +199,7 @@ async fn a_step_posts_the_result_before_it_into_a_thread_of_the_default_channel(
         .await
         .unwrap_err();
     assert!(unknown.contains("names the step build"), "{unknown}");
-    // A step without `input` gets what its run was started with: text is no input of this action.
+    // An input that is no object has none of the keys.
     post(
         json!("Summarise the week"),
         &[("answer", "A good week.")],
@@ -268,6 +291,69 @@ async fn an_error_of_slack_names_its_code_and_never_the_token() {
     .await;
     assert!(error.unwrap_err().contains("`thread` must be the `ts`"));
     assert!(sent_to("C-TS").is_empty());
+
+    // A `result` that is no id, and a channel of nothing but space, which is no channel.
+    let error = post(
+        json!({ "result": ["answer"] }),
+        &[("answer", "Done.")],
+        json!({}),
+    )
+    .await;
+    let error = error.unwrap_err();
+    assert!(
+        error.contains("`result` must be the id of a step"),
+        "{error}"
+    );
+    let error = post(json!({ "text": "Hi", "channel": "  " }), &[], json!({})).await;
+    assert!(error.unwrap_err().contains("No channel"));
+    let settings = json!({ "channel": " C-SPACED\n" });
+    post(json!({ "text": "Hi", "channel": "  " }), &[], settings)
+        .await
+        .unwrap();
+    assert_eq!(sent_to("C-SPACED").len(), 1);
+}
+
+#[tokio::test]
+async fn a_part_that_fails_says_what_was_posted_before_it() {
+    let line = format!("{}\n", "word ".repeat(60).trim_end());
+    let text = line.repeat(80);
+    for (channel, why) in [
+        (
+            "C-BUSY",
+            "Slack refused the message: ratelimited. Slack takes about one message a second in a channel. Wait before the next.",
+        ),
+        (
+            "C-GONE",
+            "Slack did not answer, or not with JSON. The message may be posted.",
+        ),
+    ] {
+        let input = json!({ "text": text, "channel": channel });
+        let error = post(input, &[], json!({})).await.unwrap_err();
+        let sent = sent_to(channel);
+        assert_eq!(sent.len(), 2, "nothing is tried again, and no later part");
+        let posted = sent[0]["markdown_text"].as_str().unwrap().chars().count();
+        let ts = sent_ts_of_first(channel);
+        assert_eq!(
+            error,
+            format!(
+                "slack.post failed: Part 2 of 3 of the text failed. {why} The 1 before it is posted: the first {posted} characters of the text, in {channel}, the first message with the ts {ts}."
+            )
+        );
+        assert!(text.starts_with(sent[0]["markdown_text"].as_str().unwrap()));
+    }
+}
+
+#[tokio::test]
+async fn a_token_that_cannot_be_a_header_fails_before_any_request() {
+    let input = json!({ "text": "Hello", "channel": "C-TOKEN" });
+    let error = post_as("xoxb-line1\nline2", input, &[], json!({})).await;
+    let error = error.unwrap_err();
+    assert!(
+        error.contains("The bot token") && error.contains("Nothing was posted."),
+        "{error}"
+    );
+    assert!(!error.contains("may be posted"), "{error}");
+    assert!(sent_to("C-TOKEN").is_empty());
 }
 
 #[tokio::test]

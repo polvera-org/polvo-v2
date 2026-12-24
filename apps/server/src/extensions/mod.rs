@@ -88,19 +88,32 @@ struct BuiltIn;
 /// the next start. Who wants another Slack copies the folder under another name, which is then
 /// an extension of its own that Polvo never writes.
 ///
-/// A link at the folder's place is removed and not followed.
+/// A link at the folder's place is removed and not followed. If `extensions/` itself is a link,
+/// nothing is written: it leads out of the data folder.
 pub fn write_built_in(data_dir: &Path) -> Result<()> {
     let root = data_dir.join(EXTENSIONS_DIR);
+    if std::fs::symlink_metadata(&root).is_ok_and(|meta| meta.is_symlink()) {
+        bail!("{} is a link, and Polvo follows none", root.display());
+    }
+    std::fs::create_dir_all(&root)
+        .with_context(|| format!("failed to create {}", root.display()))?;
     let files: Vec<_> = BuiltIn::iter().collect();
+    // Only a folder whose name is an id: a debug build reads `extensions/` of the repository
+    // as it is on disk.
     let ids: BTreeSet<&str> = files
         .iter()
         .filter_map(|file| Some(file.split_once('/')?.0))
+        .filter(|id| id.parse::<ExtensionId>().is_ok())
         .collect();
+    // Each folder is written here first and then put in place, and the old one is moved here:
+    // a start that is cut off leaves the old folder or the new one, and never half of one. The
+    // name is no id, and no other server that starts on this data folder has the same.
+    let staging = tempfile::Builder::new()
+        .prefix(".new.")
+        .tempdir_in(&root)
+        .with_context(|| format!("failed to write in {}", root.display()))?;
     for id in ids {
-        // Written beside it first, under a name that is no id, so that a start that is cut off
-        // leaves the old folder or the new one.
-        let fresh = root.join(format!(".{id}.new"));
-        remove(&fresh)?;
+        let fresh = staging.path().join(id);
         for file in &files {
             let Some(rel) = file.strip_prefix(id).and_then(|rel| rel.strip_prefix('/')) else {
                 continue;
@@ -114,22 +127,26 @@ pub fn write_built_in(data_dir: &Path) -> Result<()> {
                 .with_context(|| format!("failed to write {}", to.display()))?;
         }
         let dir = root.join(id);
-        remove(&dir)?;
-        std::fs::rename(&fresh, &dir)
-            .with_context(|| format!("failed to write {}", dir.display()))?;
+        let old = staging.path().join(format!("{id}.old"));
+        let had_old = match std::fs::rename(&dir, &old) {
+            Ok(()) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => {
+                return Err(err).with_context(|| format!("failed to replace {}", dir.display()));
+            }
+        };
+        if let Err(err) = std::fs::rename(&fresh, &dir) {
+            if had_old {
+                let _ = std::fs::rename(&old, &dir);
+            }
+            return Err(err).with_context(|| format!("failed to write {}", dir.display()));
+        }
     }
-    Ok(())
-}
-
-/// Removes a folder with what it holds, or a file, or a link and not what it leads to.
-fn remove(path: &Path) -> Result<()> {
-    let removed = match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err),
-    };
-    removed.with_context(|| format!("failed to remove {}", path.display()))
+    // With the old folders in it. A link among them is removed and not followed.
+    let leftover = staging.path().to_path_buf();
+    staging
+        .close()
+        .with_context(|| format!("failed to remove {}", leftover.display()))
 }
 
 /// Reads `extensions/<id>/extension.yaml`.
@@ -332,6 +349,9 @@ mod tests {
             .into_iter()
             .map(|(id, _)| id.to_string());
         assert_eq!(names.collect::<Vec<_>>(), ["my-slack", "slack"]);
+        // Nothing else stays behind: not the old folder, and not where the new one was written.
+        let extensions = tmp.path().join("extensions");
+        assert_eq!(std::fs::read_dir(extensions).unwrap().count(), 2);
     }
 
     #[cfg(unix)]
@@ -352,6 +372,23 @@ mod tests {
             b"mine"
         );
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link_at_the_place_of_extensions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(outside.join("slack")).unwrap();
+        std::fs::write(outside.join("slack/mine.py"), "mine").unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::os::unix::fs::symlink(&outside, data.join("extensions")).unwrap();
+
+        let err = write_built_in(&data).unwrap_err();
+        assert!(format!("{err:#}").contains("is a link"), "{err:#}");
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(outside.join("slack")).unwrap().count(), 1);
     }
 
     #[test]
