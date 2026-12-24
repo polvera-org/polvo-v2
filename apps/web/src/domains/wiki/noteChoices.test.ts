@@ -52,6 +52,10 @@ describe('the notes to link', () => {
     ])
   })
 
+  it('have their path where the name alone would be an address', () => {
+    expect(noteChoices(docs(['wiki/a.md', 'wiki/team/tel:5.md']), 'wiki/a.md').map(({ value }) => value)).toEqual(['team/tel:5'])
+  })
+
   it('show the folder', () => {
     expect(noteChoices(docs(['wiki/a.md', 'wiki/product/new/b.md']), 'wiki/a.md')[0]).toMatchObject({ label: 'b', hint: 'product/new' })
   })

@@ -284,7 +284,7 @@ fn read_address<'a>(line: &'a str, after: usize, pairs: &[Option<usize>]) -> Add
         let end = rest.find(['<', '>'])?;
         rest[end..].starts_with('>').then(|| &rest[..end])
     });
-    let is_web = is_address(in_angles.unwrap_or(&line[start..]).trim_start());
+    let is_web = is_address(&line[start..]);
     if !is_web && in_angles.is_some_and(|address| address.contains("](")) {
         return Address::HoldsLink;
     }
@@ -332,8 +332,10 @@ fn closing_quote(line: &str, open: usize) -> usize {
 }
 
 /// `https:`, `mailto:`, `//host` and the like: an address, not a note. A name can have a colon with
-/// a space after it, as in `Decision: use SQLite`.
+/// a space after it, as in `Decision: use SQLite`. The `<` before an address does not count: it is still
+/// there when the address has a `<` too, as in `<https://a.b/\<id\>>`.
 fn is_address(target: &str) -> bool {
+    let target = target.trim_start_matches(['<', ' ']);
     target.starts_with("//") || split_scheme(target).is_some()
 }
 

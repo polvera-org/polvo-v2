@@ -204,6 +204,12 @@ fn a_link_to_a_web_page_is_never_a_note() {
         // As the editor writes an address with parentheses, and a nested link after an edit.
         "[Rust](<https://en.wikipedia.org/wiki/Rust_(programming_language)>)",
         "[S](<[Willison](https://simonwillison.net/)>)",
+        // As the editor writes `https://api.example.com/users/<id>`, and other addresses with `<` or `>`.
+        r"[w](<https://api.example.com/users/\<id\>>)",
+        r"[w](<https://example.com/a\>b>)",
+        r"[w](<https://example.com/\<id\>?q=[0](1)>)",
+        r"[w](<//example.com/\<id\>>) [w](<mailto:\<name\>@example.com>)",
+        "[w](<https://example.com/<id>>)",
         "[S]([The \"Big\" one](https://simonwillison.net/))",
         "[a](https://x.example/?q=[0](1))",
         "[![logo](logo.png)](https://example.com)",

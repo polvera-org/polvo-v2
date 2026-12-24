@@ -48,6 +48,8 @@ it('takes only an address in double brackets for no note', () => {
 it.each([true, false])('opens a web page beside Polvo, and never loads Polvo anew (in the wiki: %s)', (inWiki) => {
   for (const address of ['https://a.b', 'mailto:a@b.c', '//a.b/c'])
     expect(show(`[x](${address})`, inWiki)).toContain(`<a href="${address}" target="_blank" rel="noopener noreferrer">x</a>`)
+  // As the editor writes an address with `<` and `>`.
+  expect(show('[x](<https://a.b/users/\\<id\\>>)', inWiki)).toContain('<a href="https://a.b/users/%3Cid%3E" target="_blank" rel="noopener noreferrer">x</a>')
   // Addresses that cannot be used, and one that is another link.
   for (const link of ['[x]()', '[x](tel:123)', '[x](javascript:alert(1))', '[x]([Willison](https://a.b))']) {
     const html = show(link, inWiki)
