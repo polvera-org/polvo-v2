@@ -128,15 +128,21 @@ export function groupWords(tools: ToolRecord[]): string {
   return capital(kinds.map((kind) => kindWords(kind, tools.filter((t) => kindOf(t) === kind))).join(', '))
 }
 
+/** `<0.1s`, `4.2s`, `13s`, `2m 14s`, or `1h 5m`. */
+export function took(ms: number): string {
+  if (ms < 100) return '<0.1s'
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1).replace('.0', '')}s`
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
 /** How long the calls took from the first start to the last end, such as "13s". */
 export function toolTime(tools: ToolRecord[]): string {
   const ends = tools.flatMap((tool) => (tool.finished_at ? [Date.parse(tool.finished_at)] : []))
   if (!ends.length) return ''
-  const ms = Math.max(...ends) - Math.min(...tools.map((tool) => Date.parse(tool.started_at)))
-  if (ms < 100) return '<0.1s'
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1).replace('.0', '')}s`
-  const seconds = Math.round(ms / 1000)
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+  return took(Math.max(...ends) - Math.min(...tools.map((tool) => Date.parse(tool.started_at))))
 }
 
 /** The input as lines to read, such as "query: invoices". */

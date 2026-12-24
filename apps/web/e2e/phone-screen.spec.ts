@@ -20,7 +20,7 @@ test('the message box is one row until it is tapped, and stays open while it hol
   const height = async () => (await composer.boundingBox())!.height
   await expect(box).toBeVisible()
   expect(await height()).toBeLessThan(60)
-  await expect(pages.getByRole('button')).toHaveCount(5)
+  await expect(pages.getByRole('button')).toHaveCount(6)
 
   await box.tap()
   await expect.poll(height).toBeGreaterThan(90)
@@ -63,7 +63,7 @@ test('the model picker opens and closes in an open message box, and opens again 
 
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
   const pages = page.getByRole('navigation', { name: 'Pages' })
-  for (const name of ['Overview', 'Tasks', 'Wiki', 'Settings', 'Workspace']) {
+  for (const name of ['Overview', 'Tasks', 'Wiki', 'Logs', 'Settings', 'Workspace']) {
     const button = pages.getByRole('button', { name, exact: true })
     await button.tap()
     await expect(button).toHaveAttribute('aria-current', 'page')

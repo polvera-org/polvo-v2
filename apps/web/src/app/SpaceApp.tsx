@@ -3,6 +3,7 @@ import { ChatsIcon, ListIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
+import { LogsPage } from '../domains/logs/LogsPage'
 import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
 import { listSkills, type Skill } from '../domains/skills/skill'
@@ -68,6 +69,8 @@ export function SpaceApp({
   const [modal, setModal] = useState<Modal>(null)
   const [focus, setFocus] = useState<Item | null>(null)
   const [task, setTask] = useStored<string | null>('task-open', null)
+  // The turn that Logs shows, after the ones that led to it.
+  const [trail, setTrail] = useState<string[]>([])
   const [request, setRequest] = useState<WorkspaceRequest | null>(null)
 
   useEffect(() => {
@@ -128,6 +131,10 @@ export function SpaceApp({
   const openTask = (id: string) => {
     setTask(id)
     go('Tasks')
+  }
+  const openLog = (runId: string) => {
+    setTrail([runId])
+    go('Logs')
   }
   const editAgent = (id: string) => {
     setAgentId(id)
@@ -239,6 +246,7 @@ export function SpaceApp({
                 save={space.save}
                 loadFile={space.loadFile}
                 createFile={space.createFile}
+                openLog={openLog}
               />
               {page === 'Overview' && (
                 <Overview
@@ -287,6 +295,9 @@ export function SpaceApp({
                   loadFile={space.loadFile}
                   createFile={space.createFile}
                 />
+              )}
+              {page === 'Logs' && (
+                <LogsPage frame={frame} spaceId={current} agents={agents} trail={trail} setTrail={setTrail} open={open} />
               )}
               {page === 'Settings' && (
                 <Settings

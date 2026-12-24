@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listenToSpace } from './stream'
 
 /**
  * Loads one part of a space at once, and again when the stream opens and after each event in `kinds`.
- * A failed load keeps the last data and says so in the third value. `kinds` and `load` must not change between renders.
+ * A failed load keeps the last data and says so in the third value. The fourth loads it once more, when asked.
+ * `kinds` and `load` must not change between renders.
  */
 export function useSpaceData<T>(
   spaceId: string | null,
@@ -12,6 +13,7 @@ export function useSpaceData<T>(
 ) {
   const [data, setData] = useState<T | null>(null)
   const [failed, setFailed] = useState(false)
+  const again = useRef(() => {})
 
   useEffect(() => {
     setData(null)
@@ -35,6 +37,10 @@ export function useSpaceData<T>(
       loading = false
     }
 
+    again.current = () => {
+      setFailed(false)
+      void reload(spaceId)
+    }
     // The stream can take long to open, or never do.
     void reload(spaceId)
     const unlisten = listenToSpace(spaceId, {
@@ -45,9 +51,10 @@ export function useSpaceData<T>(
     })
     return () => {
       stopped = true
+      again.current = () => {}
       unlisten()
     }
   }, [spaceId, kinds, load])
 
-  return [data, setData, failed] as const
+  return [data, setData, failed, useCallback(() => again.current(), [])] as const
 }

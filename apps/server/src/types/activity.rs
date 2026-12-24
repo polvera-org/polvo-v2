@@ -48,6 +48,9 @@ pub struct Turn {
     pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    /// What its usage records add up to, in and out. Missing while it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
     /// Whether the account or the model had no room left.
     pub limit_reached: bool,
     /// Whether its end no longer waits for the owner: he dismissed it, or it was work for another

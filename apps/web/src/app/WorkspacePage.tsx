@@ -35,7 +35,7 @@ export function WorkspacePage({
   request: WorkspaceRequest | null
   open: Open
   openDialog: (modal: Modal) => void
-} & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
+} & Pick<ContentProps, 'save' | 'loadFile' | 'createFile' | 'openLog'>) {
   const { compact, perScreen, right, setRight, drawer } = rails
   return (
     <div className="work-shell" hidden={hidden}>

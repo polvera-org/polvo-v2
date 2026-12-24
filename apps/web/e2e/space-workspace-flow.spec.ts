@@ -84,7 +84,7 @@ test.describe.serial('Workspace and Settings in a Git space', () => {
 
     // Search and exactly 5 destinations in Main navigation
     const mainNav = page.getByRole('navigation', { name: 'Main' })
-    await expect(mainNav.getByRole('button')).toHaveCount(6)
+    await expect(mainNav.getByRole('button')).toHaveCount(7)
 
     // Open collapsed History panel in Files sidebar and see real Git commit
     const historyBtn = page.getByRole('button', { name: /History/i })
