@@ -25,7 +25,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | Module | What it does |
 | --- | --- |
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
-| `workflows` | Runs a workflow, several steps for teammates as one unit of work, on the engine of `sandcrab-workflow`. Polvo brings the `agent_turn` step (a teammate's turn, started through `delegation`), the `run_workflow` tool, which runs a saved workflow (`workflows/<name>.yaml` of the space), and the one message that tells the chat that started a run how it ended. The engine keeps its runs in `workflows.sqlite3` in the data folder, a file of its own: Polvo's transactions read before they write, and SQLite fails such a transaction at once when another connection wrote to the same file in between. |
+| `workflows` | Runs a workflow, several steps for teammates as one unit of work, on the engine of `sandcrab-workflow`. Polvo brings the `agent_turn` step (a teammate's turn, started through `delegation`), the `run_workflow` tool, which runs a saved workflow (`workflows/<name>.yaml` of the space), and the one message that tells the chat that started a run how it ended. The engine keeps its runs in two tables of its own in Polvo's database, through its own connection. Polvo's transactions take the write lock when they start, so the two wait for each other. |
 | `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. A space runs at most five teammates' turns at once, whether `delegate_task` or a workflow step gave them: a delegation over the limit is refused, a step waits. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools. |
@@ -94,7 +94,7 @@ The server ends the stream of a page that falls behind, and all streams when it 
 | A part of the page | `apps/web/src/domains/<subject>/` |
 | A button, input or other control | `apps/web/src/ui/` |
 
-Storage is synchronous. It has one connection that writes and one that only reads, so a read does not wait for a commit; all writes go through the first. A commit does not wait for the disk (`synchronous = NORMAL`): a crash of Polvo loses nothing, a power cut can lose the last seconds. In a handler or task, short queries may run in place. Run Git, file walks and other slow work off the async threads: `helpers::blocking` in handlers, `spawn_blocking` elsewhere.
+Storage is synchronous. It has one connection that writes and one that only reads, so a read does not wait for a commit; all writes go through the first. The workflow engine writes its own two tables through a connection of its own. A commit does not wait for the disk (`synchronous = NORMAL`): a crash of Polvo loses nothing, a power cut can lose the last seconds. In a handler or task, short queries may run in place. Run Git, file walks and other slow work off the async threads: `helpers::blocking` in handlers, `spawn_blocking` elsewhere.
 
 ## Add an endpoint
 

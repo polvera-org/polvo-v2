@@ -2,9 +2,9 @@
 //!
 //! Polvo brings three things to the engine: the `agent_turn` step, which is a teammate's turn;
 //! the `run_workflow` tool that starts a run of a saved workflow; and the one message that tells the chat that
-//! started a run how it ended. The engine keeps its runs in a file of its own, next to Polvo's
-//! database. Polvo stores nothing about a run: a step's turn is found by the step's key, and a
-//! run belongs to the chat in its `origin`.
+//! started a run how it ended. The engine keeps its runs in two tables of its own in Polvo's
+//! database, `workflow_runs` and `workflow_steps`, and only the engine writes them. A step's turn
+//! is found by the step's key, and a run belongs to the chat in its `origin`.
 
 mod agent_turn;
 mod end;
@@ -16,12 +16,14 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::FutureExt;
-use sandcrab_workflow::{Engine, RunId, RunRecord, RunState, SqliteStore, Workflow};
+use sandcrab_workflow::{
+    Engine, RunFilter, RunId, RunRecord, RunState, SqliteStore, Workflow, WorkflowStore,
+};
 
 use crate::delegation::{self, check_targets};
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
-use crate::storage::Storage;
+use crate::storage::{DATABASE_FILE, Storage};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
 use agent_turn::{AgentTurn, AgentTurnWith};
@@ -47,28 +49,26 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
     start_workflow: start,
 };
 
-const STORE_FILE: &str = "workflows.sqlite3";
+/// Where v0.1.14 and v0.1.15 kept the runs.
+const OLD_STORE_FILE: &str = "workflows.sqlite3";
 const MAX_WORKFLOW_BYTES: usize = 64 * 1024;
 
 /// Builds the engine of a server and shows `turns` the way to it. The engine lives as long as
 /// what this returns.
 pub fn open(turns: &Turns, data_dir: &Path) -> Result<Arc<Engine>> {
-    let file = data_dir.join(STORE_FILE);
-    // A run holds what agents were asked and what they said: the owner's alone, as the database.
-    let mut options = std::fs::OpenOptions::new();
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let created = options.create(true).append(true).open(&file);
-    created.with_context(|| format!("failed to create {}", file.display()))?;
-    // A file of its own: a second connection that writes to polvo.sqlite3 makes Polvo's
-    // transactions fail.
-    let store = SqliteStore::open(&file).with_context(|| {
-        format!(
-            "failed to open the workflow store {0}. If the file is damaged, move it away and \
-             start again: the workflow runs in it are lost, the chats are not",
-            file.display()
-        )
-    })?;
+    let file = data_dir.join(DATABASE_FILE);
+    let store = SqliteStore::open(&file)
+        .with_context(|| format!("failed to open the workflow runs in {}", file.display()))?;
+    let old = data_dir.join(OLD_STORE_FILE);
+    if old.exists() {
+        move_runs(&old, &store).with_context(|| {
+            format!(
+                "failed to move the workflow runs out of {}. If the file is damaged, move it \
+                 away and start again: the workflow runs in it are lost, the chats are not",
+                old.display()
+            )
+        })?;
+    }
     let step = AgentTurn::new(turns.clone());
     let on_change = {
         let turns = turns.clone();
@@ -91,13 +91,19 @@ pub async fn resume(turns: &Turns) -> Result<()> {
         return Ok(());
     };
     deliver_ends(turns, None);
-    engine.recover().await.with_context(|| {
-        format!(
-            "failed to take up the workflow runs in {STORE_FILE}, in the data folder. If the file \
-             is damaged, move it away and start again: the workflow runs in it are lost, the \
-             chats are not"
-        )
-    })
+    let recovered = engine.recover().await;
+    recovered.context("failed to take up the workflow runs")
+}
+
+/// Moves the runs of an older Polvo into its database, oldest first as they were made, then
+/// deletes their file. After a crash in between it starts again: a run is saved over itself.
+fn move_runs(old: &Path, store: &SqliteStore) -> Result<()> {
+    let runs = SqliteStore::open(old)?.list(&RunFilter::default())?;
+    for run in runs.iter().rev() {
+        store.save(run)?;
+    }
+    std::fs::remove_file(old)?;
+    Ok(())
 }
 
 /// The chat that started a run and its space, or `None` when the chat is gone.
