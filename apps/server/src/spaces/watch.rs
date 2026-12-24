@@ -46,6 +46,14 @@ impl FileWatch {
         }
     }
 
+    /// Reports once when all folders are watched. For a watch that takes the place of another: it
+    /// covers what the old one had not reported yet and what changes before this one is ready.
+    pub fn report_when_ready(&self) {
+        // The thread reads its reports after it has added the folders.
+        let missing = notify::Error::generic("changes before the watch was ready");
+        let _ = self.reports.send(Some(Err(missing)));
+    }
+
     /// Waits for a change that Files shows. Reports at most one each half second, and always
     /// one after the last change.
     pub async fn changed(&mut self) {
@@ -100,7 +108,7 @@ fn follow(
     }
 
     while let Ok(Some(report)) = received.recv() {
-        // After an error, changes may be missing.
+        // After an error, or before the watch was ready, changes may be missing.
         let Ok(event) = report else {
             changed.notify_one();
             continue;
