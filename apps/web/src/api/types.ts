@@ -241,7 +241,16 @@ export interface ThreadSnapshot {
   runs: RunRecord[]
   tools: ToolRecord[]
   file_syncs?: FileSyncRecord[]
+  /** What the owner sent while the agent worked, oldest first. */
+  queued?: QueuedMessage[]
   context_summary?: ContextSummary
+}
+
+/** A message that waits on the server until its chat is free. */
+export interface QueuedMessage {
+  id: string
+  text: string
+  created_at: string
 }
 
 export interface SendCommand {
@@ -278,6 +287,14 @@ export interface SendAck {
   run_id: string
 }
 
+/** The answer to a message for a busy chat: it waits, and no run was started. */
+export interface QueuedAck {
+  v: number
+  space_id: string
+  request_id: string
+  queued: QueuedMessage
+}
+
 export interface CancelAck {
   v: number
   space_id: string
@@ -308,6 +325,11 @@ export interface MessageCompletedData {
 export interface RunQueuedData {
   run_id: string
   user_message_id: string
+}
+
+/** All that waits in the chat now. */
+export interface QueueChangedData {
+  queued: QueuedMessage[]
 }
 
 export interface RunStartedData {
@@ -348,6 +370,7 @@ export type EventKind =
   | 'tool.started'
   | 'tool.finished'
   | 'agent_files.synced'
+  | 'queue.changed'
   | 'agents.changed'
   | 'files.changed'
   | 'limits.changed'

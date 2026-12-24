@@ -1,8 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { shots, signIn, startPolvo } from './polvo'
 
 test('messages sent while the agent works wait above the composer', async ({ page }) => {
-  const polvo = await startPolvo(4260, 220, '--dev-space', 's1')
+  // Ten turns of the scripted agent.
+  test.setTimeout(90_000)
+  const polvo = await startPolvo(4260, 300, '--dev-space', 's1')
   try {
     await page.setViewportSize({ width: 1440, height: 900 })
     await signIn(page, polvo)
@@ -29,46 +31,76 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await composer.fill('Third')
     await chat.getByRole('button', { name: 'Queue message' }).click()
     await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Never mind', 'Third1 file'])
-    await expect(queue).toContainText('is done, with this chat open')
+    await expect(queue.locator('.pv-queue-caption')).toHaveText('Queued · sends when polvo is done')
     await expect(chat.locator('form').getByRole('listitem')).toHaveCount(0)
     await shots(page, 'message-queue')
     await queue.getByRole('button', { name: 'Remove queued message: Never mind' }).click()
 
-    // Each reply lets the next one go, in order.
-    for (const text of ['First', 'Second', 'Third']) {
-      await expect(transcript.getByText(`Acknowledged: ${text}`)).toBeVisible({ timeout: 20_000 })
-    }
+    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third1 file'])
+
+    // The end of the reply sends all that waits as one message, which gets one reply.
+    await expect(transcript.getByText('Acknowledged: First')).toBeVisible({ timeout: 20_000 })
+    const both = chat.locator('.pv-content-bubble').filter({ hasText: 'Second' })
+    await expect(both).toContainText('Third', { timeout: 20_000 })
+    await expect(both.getByRole('listitem')).toHaveText('notes.txt')
     await expect(queue).toHaveCount(0)
+    await expect(transcript.getByText(/Acknowledged: Second/)).toBeVisible({ timeout: 20_000 })
     await expect(transcript.getByText('Never mind')).toHaveCount(0)
-    await expect(chat.locator('.pv-content-bubble').last().getByRole('listitem')).toHaveText('notes.txt')
+    await expect(chat.locator('.pv-content-bubble')).toHaveCount(2)
     await expect(stop).toHaveCount(0, { timeout: 20_000 })
 
-    // Stop keeps the queue but does not send it; Edit takes a message back into the composer.
+    // Stop keeps the queue but does not send it; Edit takes a message back into the composer,
+    // with its file, which is in the chat's folder already.
     await composer.fill('Fourth')
     await composer.press('Enter')
     await expect(stop).toBeVisible({ timeout: 5_000 })
+    const fifth = page.waitForEvent('filechooser')
+    await chat.getByRole('button', { name: 'Attach files' }).click()
+    await (await fifth).setFiles([{ name: 'fifth.txt', mimeType: 'text/plain', buffer: Buffer.from('5') }])
     await composer.fill('Fifth')
     await composer.press('Enter')
+    await expect(queue.getByRole('listitem')).toHaveText(['Fifth1 file'])
     await stop.click()
     await expect(queue.getByText('Queue paused')).toBeVisible({ timeout: 10_000 })
     await shots(page, 'message-queue-paused')
     await expect(transcript.getByText('Fifth', { exact: true })).toHaveCount(0)
+    await composer.fill('and a half')
     await queue.getByRole('button', { name: 'Edit queued message: Fifth' }).click()
-    await expect(composer).toHaveValue('Fifth')
+    await expect(composer).toHaveValue('Fifth\n\nand a half')
+    await expect(chat.locator('form').getByRole('listitem')).toHaveText('fifth.txt')
     await expect(queue).toHaveCount(0)
-    await composer.fill('')
+    await composer.press('Enter')
+    const edited = chat.locator('.pv-content-bubble').filter({ hasText: 'and a half' })
+    await expect(edited.getByRole('listitem')).toHaveText('fifth.txt')
+    await expect(transcript.getByText(/Acknowledged: Fifth/)).toBeVisible({ timeout: 20_000 })
+    await expect(stop).toHaveCount(0, { timeout: 20_000 })
+
+    // A paused queue goes when the user sends it.
+    await composer.fill('Stopped')
+    await composer.press('Enter')
+    await expect(stop).toBeVisible({ timeout: 5_000 })
+    await composer.fill('Kept')
+    await composer.press('Enter')
+    await expect(queue.getByRole('listitem')).toHaveText(['Kept'])
+    await stop.click()
+    await queue.getByRole('button', { name: 'Send next' }).click()
+    await expect(transcript.getByText('Acknowledged: Kept')).toBeVisible({ timeout: 20_000 })
+    await expect(queue).toHaveCount(0)
+    await expect(stop).toHaveCount(0, { timeout: 20_000 })
 
     // Send now stops the agent and sends the whole queue as one message.
     await composer.fill('Sixth')
     await composer.press('Enter')
     await expect(stop).toBeVisible({ timeout: 5_000 })
-    await composer.fill('Seventh')
-    await composer.press('Enter')
+    // The file is of the first of the two: its link ends up between their texts.
     const files = page.waitForEvent('filechooser')
     await chat.getByRole('button', { name: 'Attach files' }).click()
     await (await files).setFiles([{ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('p') }])
+    await composer.fill('Seventh')
+    await composer.press('Enter')
     await composer.fill('Eighth')
     await composer.press('Enter')
+    await expect(queue.getByRole('listitem')).toHaveText(['Seventh1 file', 'Eighth'])
     await expect(chat.getByText(/Enter to queue · (⌘|Ctrl \+) Enter to send all now/)).toBeVisible()
     // The newest message stays in view when the queue appears.
     const scrolled = chat.locator('.pv-content-scroll')
@@ -82,7 +114,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await expect(merged.getByRole('listitem')).toHaveText('plan.txt')
     await expect(queue).toHaveCount(0)
     await expect(transcript.getByText('Acknowledged: Sixth')).toHaveCount(0)
-    await expect(transcript.getByText('Acknowledged: Seventh')).toBeVisible({ timeout: 20_000 })
+    await expect(transcript.getByText(/Acknowledged: Seventh/)).toBeVisible({ timeout: 20_000 })
     await expect(stop).toHaveCount(0, { timeout: 20_000 })
 
     // Cmd or Ctrl + Enter does the same with what is written.
@@ -111,6 +143,63 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     const sent = await chat.locator('.pv-content-bubble').allTextContents()
     expect(sent.filter((text) => text === 'Eleventh')).toHaveLength(1)
     await expect(chat.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await polvo.stop()
+  }
+})
+
+/** The chat as the server has it, asked with the login of the page. */
+async function chatOnServer(page: Page, url: string) {
+  const api = page.context().request
+  const { spaces } = await (await api.get(`${url}/api/v1/spaces`)).json()
+  const thread = `${url}/api/v1/spaces/${spaces[0].id}/threads/${spaces[0].threads[0].id}`
+  return async () => (await api.get(thread)).json()
+}
+
+test('queued messages are on the server: a reload keeps them, and they are sent with the page closed', async ({
+  page,
+}) => {
+  const polvo = await startPolvo(4261, 1_200, '--dev-space', 's1')
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(page, polvo)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const queue = chat.getByRole('region', { name: 'Queued messages' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+
+    await composer.fill('First')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toBeVisible({ timeout: 5_000 })
+    for (const text of ['Second', 'Third']) {
+      await composer.fill(text)
+      await chat.getByRole('button', { name: 'Queue message' }).click()
+      await expect(queue.getByRole('listitem').last()).toHaveText(text)
+    }
+
+    await page.reload()
+    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third'], { timeout: 10_000 })
+    await shots(page, 'message-queue-after-reload')
+
+    // No page is open when the agent is done: the server sends them.
+    const read = await chatOnServer(page, polvo.url)
+    const context = page.context()
+    await page.close()
+    await expect
+      .poll(async () => (await read()).messages.map((message: { text: string }) => message.text), {
+        timeout: 25_000,
+      })
+      .toContain('Second\n\nThird')
+    expect((await read()).queued).toEqual([])
+
+    const later = await context.newPage()
+    await later.goto(polvo.url)
+    const reopened = later.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(reopened.locator('.pv-content-bubble').filter({ hasText: 'Second' })).toContainText('Third', {
+      timeout: 10_000,
+    })
+    await expect(reopened.getByRole('region', { name: 'Queued messages' })).toHaveCount(0)
+    await expect(reopened.getByText(/Acknowledged: Second/)).toBeVisible({ timeout: 25_000 })
   } finally {
     await polvo.stop()
   }

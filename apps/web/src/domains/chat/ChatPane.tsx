@@ -2,25 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { ArrowDownIcon, UploadSimpleIcon } from '@phosphor-icons/react'
-import { attachFile, useThread, type SpaceInfo, type ThreadInfo } from '../../api'
+import { attachFile, useThread, type QueuedMessage, type SpaceInfo, type ThreadInfo } from '../../api'
 import type { Agent } from '../../shared/model'
 import { useFileDrop } from '../../shared/useFileDrop'
 import { ChatPaneCompose } from './ChatPaneCompose'
 import { ChatPaneScroll } from './ChatPaneScroll'
 import type { Team } from './Delegations'
-import { withAttachments } from './attachmentLinks'
-import {
-  isQueuePaused,
-  mergeQueued,
-  queuedIn,
-  releasingRun,
-  sentAfterRun,
-  takeNext,
-  useMessageQueue,
-  type QueuedMessage,
-} from './messageQueue'
+import { splitAttachments, uploaded, withAttachments } from './attachmentLinks'
 import { QueuedMessages } from './QueuedMessages'
-import { useAttachments } from './useAttachments'
+import { useAttachments, type ComposerFile } from './useAttachments'
 import { Button } from '../../ui/Button'
 import './chat.css'
 
@@ -35,14 +25,23 @@ export function ChatPane({
   thread: ThreadInfo
   team: Team
 }) {
-  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError, loadOlder, reload } =
-    useThread(space.id, thread.id)
+  const {
+    state,
+    activeRunId,
+    isSending,
+    isCancelling,
+    setDraft,
+    send,
+    sendQueued,
+    takeQueued,
+    cancel,
+    clearError,
+    loadOlder,
+    reload,
+  } = useThread(space.id, thread.id)
   const { files, add, remove } = useAttachments(thread.id)
-  const queue = useMessageQueue(thread.id)
-  const [sendingQueued, setSendingQueued] = useState<number[]>([])
-  const [queueFailed, setQueueFailed] = useState(false)
-  // The user asked to send the whole queue now: it goes once the agent has stopped.
-  const [sendAll, setSendAll] = useState(false)
+  // The messages that the owner asked to send now. They stay until the stopped turn has ended.
+  const [sendingQueued, setSendingQueued] = useState<string[]>([])
   const atBottom = useRef(true)
   // Scrolled up by more than half a screen: a button leads back to the newest message.
   const [far, setFar] = useState(false)
@@ -119,64 +118,41 @@ export function ChatPane({
     })
   }
 
-  const releasedBy = sendAll ? null : releasingRun(thread.id, state.runs, isBusy)
-  useEffect(() => {
-    if (releasedBy) void sendQueued(releasedBy)
-  }, [releasedBy])
-
-  useEffect(() => {
-    if (sendAll && !isBusy) void sendQueuedAll()
-  }, [sendAll, isBusy])
+  /** The text for the agent: the files are uploaded first, and it names them. */
+  async function withFiles(text: string, attached: ComposerFile[]) {
+    const links = await Promise.all(
+      attached.map((file) => (file instanceof File ? attachFile(space.id, thread.id, file) : file)),
+    )
+    return withAttachments(text, links)
+  }
 
   /**
-   * Sends a message with its files uploaded first.
-   * It is the message after the last finished run, so that run lets no queued message go:
-   * its own run is not known yet when the send is acknowledged.
+   * Stops the agent if it works, and sends every queued message as one. With `written`, what is
+   * in the composer joins them as the last.
    */
-  async function deliver(text: string, attached: File[]) {
-    const after = state.runs.at(-1)?.id
-    const sent = await send(text, async (body) => {
-      const links = await Promise.all(attached.map((file) => attachFile(space.id, thread.id, file)))
-      return withAttachments(body, links)
-    })
-    if (sent && after) sentAfterRun(thread.id, after)
-    return sent
+  async function sendAllNow(written = false) {
+    const text = state.draft.trim()
+    const more = written && Boolean(text || files.length)
+    setSendingQueued(state.queued.map((item) => item.id))
+    if (!(await sendQueued(more ? () => withFiles(text, files) : undefined))) {
+      // The error shows above; the messages wait as before.
+      setSendingQueued([])
+      return
+    }
+    if (!more) return
+    setDraft('')
+    remove(files)
   }
 
-  /** Sends the next queued message, after `run` ended or because the user asked. */
-  async function sendQueued(run?: string) {
-    const next = takeNext(thread.id, run)
-    if (!next) return
-    setSendingQueued([next.id])
-    const sent = await deliver(next.text, next.files)
-    if (sent) queue.remove(next.id)
-    // The error shows above; the message stays first until the user sends or edits it.
-    setQueueFailed(!sent)
-    setSendingQueued([])
-  }
-
-  /** Stops the agent if it works, then sends every queued message as one. */
-  function sendAllNow() {
-    setSendAll(true)
-    if (activeRunId) void cancel(activeRunId)
-  }
-
-  async function sendQueuedAll() {
-    setSendAll(false)
-    const items = queuedIn(thread.id)
-    if (!items.length) return
-    const { text, files: attached } = mergeQueued(items)
-    setSendingQueued(items.map((item) => item.id))
-    const sent = await deliver(text, attached)
-    if (sent) for (const item of items) queue.remove(item.id)
-    setQueueFailed(!sent)
-    setSendingQueued([])
-  }
-
-  function editQueued(item: QueuedMessage) {
-    queue.remove(item.id)
-    setDraft([item.text, state.draft.trim()].filter(Boolean).join('\n\n'))
-    add(item.files)
+  /** Takes a queued message back into the composer, with its files. */
+  async function editQueued(item: QueuedMessage) {
+    const taken = await takeQueued(item.id)
+    if (!taken) return
+    const { text, names } = splitAttachments(taken.text)
+    // What was typed meanwhile stays, after it.
+    const written = (input.current?.value ?? state.draft).trim()
+    setDraft([text, written].filter(Boolean).join('\n\n'))
+    add(names.map(uploaded))
     input.current?.focus()
   }
 
@@ -185,12 +161,8 @@ export function ChatPane({
     const text = state.draft.trim()
     // A message is on its way: a second Enter would send or queue it again.
     if (isSending || (!text && !files.length)) return
-    if (isBusy) {
-      // The agent is busy: the message waits above the composer.
-      queue.add(text, files)
-    } else if (!(await deliver(text, files))) {
-      return
-    }
+    // The server sends it now, or keeps it above the composer while the agent works.
+    if (!(await send(text, (body) => withFiles(body, files)))) return
     setDraft('')
     remove(files)
     input.current?.focus()
@@ -202,18 +174,20 @@ export function ChatPane({
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     // Cmd or Ctrl + Enter: what is written joins the queue, and the whole queue goes now.
-    if ((event.metaKey || event.ctrlKey) && (isBusy || queue.items.length)) {
-      const text = state.draft.trim()
-      if (text || files.length) {
-        queue.add(text, files)
-        setDraft('')
-        remove(files)
-      }
-      sendAllNow()
+    if ((event.metaKey || event.ctrlKey) && (isBusy || state.queued.length)) {
+      void sendAllNow(true)
       return
     }
     void onSubmit()
   }
+
+  // Only a reply that succeeded lets the queue go: after a stop or a failure it waits for the user.
+  const lastOutcome = state.runs.at(-1)?.outcome
+  const paused =
+    !isBusy &&
+    Boolean(lastOutcome) &&
+    lastOutcome !== 'succeeded' &&
+    !state.queued.some((item) => sendingQueued.includes(item.id))
 
   const lost =
     state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null
@@ -269,6 +243,7 @@ export function ChatPane({
       <ChatPaneCompose
         agent={agent}
         spaceId={space.id}
+        threadId={thread.id}
         agentName={agent.name}
         draft={state.draft}
         setDraft={setDraft}
@@ -286,17 +261,17 @@ export function ChatPane({
         onSubmit={onSubmit}
         onKeyDown={onKeyDown}
         input={input}
-        queueing={queue.items.length > 0}
+        queueing={state.queued.length > 0}
         queued={
           <QueuedMessages
-            items={queue.items}
+            items={state.queued}
             agentName={agent.name}
-            paused={queueFailed || isQueuePaused(thread.id, state.runs, isBusy)}
+            paused={paused}
             sending={sendingQueued}
-            sendNext={() => void sendQueued()}
-            sendAllNow={sendAllNow}
-            edit={editQueued}
-            remove={(item) => queue.remove(item.id)}
+            sendNext={() => void sendAllNow()}
+            sendAllNow={() => void sendAllNow()}
+            edit={(item) => void editQueued(item)}
+            remove={(item) => void takeQueued(item.id)}
           />
         }
       />

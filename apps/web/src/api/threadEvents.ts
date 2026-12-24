@@ -6,6 +6,7 @@ import type {
   MessageCreatedData,
   MessageDeltaData,
   MessageRecord,
+  QueueChangedData,
   RunFinishedData,
   RunQueuedData,
   RunRecord,
@@ -194,6 +195,8 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       }
       return { ...state, tools: upsertTool(state.tools, tool) }
     }
+    case 'queue.changed':
+      return { ...state, queued: (event.data as QueueChangedData).queued }
     case 'agent_files.synced': {
       const data = event.data as AgentFilesSyncedData
       const sync = { run_id: event.run_id ?? '', agent_id: data.agent_id, items: data.items }
