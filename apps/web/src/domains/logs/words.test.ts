@@ -24,6 +24,8 @@ it('says why a turn stopped in plain words, with what else is known', () => {
   // These are plain already, and are the words that the chat shows.
   const limit = 'The agent reached the limit of model steps in one turn.'
   expect(whyStopped({ code: 'max_turns', message: limit })).toEqual({ words: undefined, more: limit })
+  const loop = 'The agent was going in circles: the same tool call returned the same result 8 times in a row.'
+  expect(whyStopped({ code: 'loop_detected', message: loop })).toEqual({ words: undefined, more: loop })
   expect(whyStopped({ code: 'new_code', message: '' })).toEqual({ words: 'It did not say why.', more: '' })
   // A restart is said once, and what it may have cut off stays.
   const restart = 'Server restarted while run was active'

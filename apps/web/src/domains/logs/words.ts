@@ -36,11 +36,10 @@ export function costWords({ cost_nanousd, estimated, without_cost }: TraceUsed) 
 
 /**
  * Why a turn stopped, for the codes whose message is in the words of a program. The other codes of Polvo (such as
- * `max_turns`, `budget_exceeded` or `network_off`) have a message in plain words, which the chat shows too.
+ * `max_turns`, `loop_detected` or `sandbox_lost`) have a message in plain words, which the chat shows too.
  */
 const WHY: Record<string, string> = {
   server_restarted: 'Polvo restarted during this turn. Its time is counted until the last sign of it.',
-  sandbox_lost: 'The sandbox was lost while the agent worked.',
   sandbox_unavailable: 'The sandbox of the agent did not start.',
   acp_unavailable: 'The program that runs this agent did not start.',
   session_open_failed: 'The agent’s session could not be opened.',
@@ -49,7 +48,6 @@ const WHY: Record<string, string> = {
   invalid_space: 'The turn could not start with the settings of this space.',
   turn_failed: 'The model stopped with an error.',
   context_full: 'The chat is too long for the model to read.',
-  loop_detected: 'The agent was going in circles: it repeated the same step with the same result.',
 }
 
 /** Why a turn stopped: in plain words if Polvo has them, and what else is known. One of the two can be missing. */

@@ -282,9 +282,7 @@ pub fn map_turn_outcome(
             RunOutcome::SandboxLost,
             Some(RunError {
                 code: "sandbox_lost".to_string(),
-                message: format!(
-                    "Sandbox was lost during execution: {msg}. Verify Docker is running and retry; Polvo never falls back to running commands on the host."
-                ),
+                message: format!("The sandbox was lost while the agent worked: {msg}. {KEPT}"),
             }),
         ),
         TurnOutcome::Failed(msg) => (
@@ -337,7 +335,7 @@ pub fn map_turn_outcome(
             RunOutcome::Failed,
             Some(RunError {
                 code: "loop_detected".to_string(),
-                message: msg,
+                message: format!("The agent was going in circles: {msg}. {KEPT}"),
             }),
         ),
     }
@@ -380,5 +378,23 @@ mod tests {
         );
         let (_, error) = map_turn_outcome(TurnOutcome::BudgetExceeded("retries: 20".into()), None);
         assert_eq!(error.unwrap().message, "retries: 20");
+    }
+
+    #[test]
+    fn a_loop_and_a_lost_sandbox_are_explained_once_with_what_happened() {
+        let round = "the same tool call (bash) with the same input returned the same result 8 times in a row";
+        let (_, error) = map_turn_outcome(TurnOutcome::LoopDetected(round.into()), None);
+        let error = error.unwrap();
+        assert!(error.is_own_stop());
+        assert_eq!(
+            error.message,
+            "The agent was going in circles: the same tool call (bash) with the same input returned the same result 8 times in a row. Its work so far is kept: send a message to go on."
+        );
+        let gone = "the sandbox has been destroyed";
+        let (_, error) = map_turn_outcome(TurnOutcome::SandboxLost(gone.into()), None);
+        assert_eq!(
+            error.unwrap().message,
+            "The sandbox was lost while the agent worked: the sandbox has been destroyed. Its work so far is kept: send a message to go on."
+        );
     }
 }
