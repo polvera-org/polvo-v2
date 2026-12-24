@@ -130,7 +130,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
       .poll(() => scrolled.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
       .toBeLessThan(24)
     await shots(page, 'message-queue-send-now')
-    await queue.getByRole('button', { name: 'Send all queued messages now' }).click()
+    await queue.getByRole('button', { name: 'Send all 2 queued messages now' }).click()
     const merged = chat.locator('.pv-content-bubble').filter({ hasText: 'Seventh' })
     await expect(merged).toContainText('Eighth', { timeout: 10_000 })
     await expect(merged.getByRole('listitem')).toHaveText('plan.txt')
@@ -164,6 +164,111 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await expect(stop).toHaveCount(0, { timeout: 20_000 })
     const sent = await chat.locator('.pv-content-bubble').allTextContents()
     expect(sent.filter((text) => text === 'Eleventh')).toHaveLength(1)
+    await expect(chat.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await polvo.stop()
+  }
+})
+
+test('two and five queued messages on a phone: the open row and Send now stay in view, and a press there leaves the message box alone', async ({
+  page,
+}) => {
+  // The agent works until the test is over.
+  const polvo = await startPolvo(4263, 120_000, '--dev-space', 's1')
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(page, polvo)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const queue = chat.getByRole('region', { name: 'Queued messages' })
+    const rows = queue.getByRole('listitem')
+    const list = queue.getByRole('list')
+    const open = queue.locator('.pv-queue-text[data-open]')
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    /** Whether the open row and Send now are whole inside the list, and how far the list scrolls. */
+    const seen = () =>
+      queue.evaluate((box) => {
+        const rows = box.querySelector('ul')!
+        const inside = (el: Element) => {
+          const { top, bottom } = el.getBoundingClientRect()
+          const frame = rows.getBoundingClientRect()
+          return top >= frame.top - 0.5 && bottom <= frame.bottom + 0.5
+        }
+        return {
+          openRow: inside(box.querySelector('.pv-queue-text[data-open]')!.closest('li')!),
+          sendNow: inside(box.querySelector('.pv-queue-send')!),
+          scrolls: rows.scrollHeight > rows.clientHeight,
+          sideways: rows.scrollWidth - rows.clientWidth,
+        }
+      })
+
+    await composer.fill('First')
+    await composer.press('Enter')
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toBeVisible({ timeout: 5_000 })
+    const long = 'long'.repeat(150)
+    for (const text of ['Second', long]) {
+      await composer.fill(text)
+      await composer.press('Enter')
+      await expect(rows.last()).toHaveText(text)
+    }
+
+    // Two: both are whole in view and no end of the list fades. The open one has Send now, and
+    // its last line fades, because more of it is below.
+    await expect(rows).toHaveCount(2)
+    await expect(list).not.toHaveAttribute('data-hidden')
+    expect(await seen()).toEqual({ openRow: true, sendNow: true, scrolls: false, sideways: 0 })
+    await expect(rows.last().getByRole('button', { name: 'Send all 2 queued messages now' })).toBeVisible()
+    await expect(open).toHaveAttribute('data-hidden', 'below')
+    // A text that scrolls is a stop of the Tab key, with a name; one that is whole is not.
+    await expect(queue.getByRole('group', { name: 'Queued message' })).toHaveAttribute('tabindex', '0')
+    await queue.getByRole('button', { expanded: false, name: 'Second' }).click()
+    await expect(open).toHaveText('Second')
+    await expect(open).toHaveAttribute('tabindex', '-1')
+    await expect(open).not.toHaveAttribute('data-hidden')
+    await expect(rows.first().getByRole('button', { name: 'Send all 2 queued messages now' })).toBeVisible()
+
+    // A press on the open text takes neither the focus nor the next keys from the message box.
+    await composer.fill('Third')
+    await open.click()
+    await expect(composer).toBeFocused()
+    await page.keyboard.type(', typed on')
+    await expect(composer).toHaveValue('Third, typed on')
+
+    // Five: the list scrolls. The newest is open, whole in view with Send now, and the rows
+    // hidden above it fade.
+    for (const text of ['Third, typed on', 'Fourth', 'Fifth']) {
+      await composer.fill(text)
+      await composer.press('Enter')
+      await expect(rows.last()).toHaveText(text)
+    }
+    await expect(rows).toHaveCount(5)
+    await expect(open).toHaveText('Fifth')
+    await expect(list).toHaveAttribute('data-hidden', 'above')
+    expect(await seen()).toEqual({ openRow: true, sendNow: true, scrolls: true, sideways: 0 })
+    await shots(page, 'message-queue-five')
+    // The first one opened: Send now goes with it, and the rows below it fade.
+    await list.evaluate((rows) => (rows.scrollTop = 0))
+    await queue.getByRole('button', { expanded: false, name: 'Second' }).click()
+    await expect(open).toHaveText('Second')
+    await expect(rows.first().getByRole('button', { name: 'Send all 5 queued messages now' })).toBeVisible()
+    await expect(list).toHaveAttribute('data-hidden', 'below')
+    expect(await seen()).toEqual({ openRow: true, sendNow: true, scrolls: true, sideways: 0 })
+    // The long one in the middle: it comes into view, clear of both ends.
+    await queue.getByRole('button', { expanded: false, name: long }).click()
+    await expect(open).toHaveText(long)
+    expect(await seen()).toEqual({ openRow: true, sendNow: true, scrolls: true, sideways: 0 })
+    // A long message names its buttons by its start.
+    await expect(queue.getByRole('button', { name: `Edit queued message: ${long.slice(0, 80)}…` })).toBeVisible()
+
+    // A message of files alone has a name too.
+    const chooser = page.waitForEvent('filechooser')
+    await chat.getByRole('button', { name: 'Attach files' }).click()
+    await (await chooser).setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('n') }])
+    await chat.getByRole('button', { name: 'Queue message' }).click()
+    await expect(rows).toHaveCount(6)
+    await expect(open).toHaveText('Files only')
+    await expect(queue.getByRole('button', { name: 'Edit queued message: Files only' })).toBeVisible()
+    await expect(queue.getByRole('button', { name: 'Remove queued message: Files only' })).toBeVisible()
     await expect(chat.getByRole('alert')).toHaveCount(0)
   } finally {
     await polvo.stop()
