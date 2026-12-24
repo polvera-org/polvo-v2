@@ -1,11 +1,9 @@
 import { useCallback, type Dispatch, type MutableRefObject } from 'react'
 import { cancelRun, generateRequestId, removeQueued, sendMessage, sendQueueNow } from './client'
+import { keepChatDraft } from './chatDrafts'
 import { mapUnknownError } from './errors'
 import { getActiveRun, type ThreadAction, type ThreadState } from './reducer'
 import type { QueuedMessage } from './types'
-
-/** Unsent text by thread, kept while its chat is not on screen. */
-export const drafts = new Map<string, string>()
 
 export function useThreadActions({
   spaceId,
@@ -27,7 +25,7 @@ export function useThreadActions({
   setIsCancelling: (v: boolean) => void
 }) {
   const setDraft = useCallback((draft: string) => {
-    if (threadId) drafts.set(threadId, draft)
+    if (threadId) keepChatDraft(threadId, draft)
     dispatch({ type: 'draft.changed', draft })
   }, [dispatch, threadId])
 

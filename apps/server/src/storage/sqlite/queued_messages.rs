@@ -1,5 +1,8 @@
 //! What the owner sent to a busy chat: rows of `queued_messages`, which become one message of the
 //! chat when it is free.
+//!
+//! Each change tells the open pages what waits now, before the next change can be stored: a page
+//! gets these events in the order of the changes.
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -10,9 +13,12 @@ use super::runs::enqueue_tx;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{EnqueueSendResult, NewMessage, Sent, StorageError};
 use crate::types::{
-    API_VERSION, EventEnvelope, MessageRole, PRINCIPAL_OWNER, QueuedAck, QueuedMessage,
-    QueuedMessageId, RequestId, RunOutcome, SpaceId, ThreadId,
+    API_VERSION, EventEnvelope, MessageRole, QueuedAck, QueuedMessage, QueuedMessageId, RequestId,
+    RunOutcome, SpaceId, ThreadId,
 };
+
+/// Who writes the command of a queue that is sent. No request of a client can have its id.
+const QUEUE_CALLER: &str = "queue";
 
 impl Storage {
     /// Starts a run for a message of the owner, or keeps the message for later when the chat is
@@ -42,7 +48,7 @@ impl Storage {
             && hash == payload_hash
             && let Ok(ack) = serde_json::from_str::<QueuedAck>(&json)
         {
-            return Ok(Sent::Queued { ack, event: None });
+            return Ok(Sent::Queued(ack));
         }
         let message = NewMessage {
             role: MessageRole::User,
@@ -60,8 +66,8 @@ impl Storage {
             message,
             payload_hash,
         );
-        let sent = match sent {
-            Ok(started) => Sent::Started(started),
+        let (sent, event) = match sent {
+            Ok(started) => (Sent::Started(started), None),
             Err(StorageError::RunActive { .. }) => {
                 let (queued, event) = insert_queued_tx(&tx, space_id, thread_id, text)?;
                 let ack = QueuedAck {
@@ -76,24 +82,24 @@ impl Storage {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![space_id, caller_id, request_id, payload_hash, ack_json, now_rfc3339()],
                 )?;
-                Sent::Queued {
-                    ack,
-                    event: Some(event),
-                }
+                (Sent::Queued(ack), Some(event))
             }
             Err(err) => return Err(err),
         };
         tx.commit()?;
+        // Still the only writer.
+        event.into_iter().for_each(|event| self.hub.publish(event));
         Ok(sent)
     }
 
-    /// Adds a message to what waits in a chat, busy or not.
+    /// Adds a message to what waits in a chat, busy or not. Without a text it only says whether
+    /// the chat is there.
     pub fn queue_message(
         &self,
         space_id: &SpaceId,
         thread_id: &ThreadId,
-        text: &str,
-    ) -> std::result::Result<EventEnvelope, StorageError> {
+        text: Option<&str>,
+    ) -> std::result::Result<(), StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let known: bool = tx.query_row(
@@ -104,9 +110,13 @@ impl Storage {
         if !known {
             return Err(StorageError::ThreadNotFound);
         }
+        let Some(text) = text else {
+            return Ok(());
+        };
         let (_, event) = insert_queued_tx(&tx, space_id, thread_id, text)?;
         tx.commit()?;
-        Ok(event)
+        self.hub.publish(event);
+        Ok(())
     }
 
     /// Takes a waiting message out. `None` when it does not wait any more: it was sent or removed.
@@ -115,7 +125,7 @@ impl Storage {
         space_id: &SpaceId,
         thread_id: &ThreadId,
         id: &QueuedMessageId,
-    ) -> Result<Option<(QueuedMessage, EventEnvelope)>> {
+    ) -> Result<Option<QueuedMessage>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let removed = tx
@@ -131,13 +141,15 @@ impl Storage {
         };
         let event = queue_changed_tx(&tx, space_id, thread_id)?;
         tx.commit()?;
-        Ok(Some((removed, event)))
+        self.hub.publish(event);
+        Ok(Some(removed))
     }
 
     /// Makes one message of all that waits in a chat and queues its run. `None` when nothing
     /// waits, or when the last turn of the chat did not succeed and `even_after_a_stop` is false:
     /// then the owner decides. A busy chat answers `RunActive`, and its messages go on waiting.
-    /// Returns the text for the agent with the run.
+    /// Returns the text for the agent with the run, whose events are already published: the new
+    /// message, its run, and a queue that is empty.
     pub fn send_queue(
         &self,
         space_id: &SpaceId,
@@ -182,7 +194,7 @@ impl Storage {
         let mut queued = enqueue_tx(
             &tx,
             space_id,
-            PRINCIPAL_OWNER,
+            QUEUE_CALLER,
             &request_id,
             thread_id,
             message,
@@ -192,10 +204,15 @@ impl Storage {
             "DELETE FROM queued_messages WHERE space_id = ?1 AND thread_id = ?2",
             params![space_id, thread_id],
         )?;
-        queued
-            .events
-            .push(queue_changed_tx(&tx, space_id, thread_id)?);
+        let emptied = queue_changed_tx(&tx, space_id, thread_id)?;
         tx.commit()?;
+        // Not left to the turn, which starts later: a message queued meanwhile would be told
+        // first, and the empty queue after it.
+        let events = std::mem::take(&mut queued.events);
+        events
+            .into_iter()
+            .chain([emptied])
+            .for_each(|event| self.hub.publish(event));
         Ok(Some((text, queued)))
     }
 

@@ -196,7 +196,9 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       return { ...state, tools: upsertTool(state.tools, tool) }
     }
     case 'queue.changed':
-      return { ...state, queued: (event.data as QueueChangedData).queued }
+      // Each one carries all that waits, so only the newest counts.
+      if (event.cursor <= state.queuedAt) return state
+      return { ...state, queued: (event.data as QueueChangedData).queued, queuedAt: event.cursor }
     case 'agent_files.synced': {
       const data = event.data as AgentFilesSyncedData
       const sync = { run_id: event.run_id ?? '', agent_id: data.agent_id, items: data.items }

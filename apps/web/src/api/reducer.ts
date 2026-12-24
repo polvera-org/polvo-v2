@@ -32,6 +32,8 @@ export interface ThreadState {
   fileSyncs: FileSyncRecord[]
   /** What the owner sent while the agent worked. It is on the server, which sends it. */
   queued: QueuedMessage[]
+  /** The event that `queued` is from. An older `queue.changed` can arrive after a newer one. */
+  queuedAt: number
   contextSummary: ThreadSnapshot['context_summary']
   draft: string
   status: ConnectionStatus
@@ -65,6 +67,7 @@ export function createInitialThreadState(spaceId: string, threadId: string): Thr
     tools: [],
     fileSyncs: [],
     queued: [],
+    queuedAt: 0,
     contextSummary: undefined,
     draft: '',
     status: 'idle',
@@ -108,6 +111,7 @@ export function threadReducer(
         tools: snapshot.tools,
         fileSyncs: snapshot.file_syncs ?? [],
         queued: snapshot.queued ?? [],
+        queuedAt: snapshot.cursor,
         contextSummary: snapshot.context_summary,
         status: 'connected',
         error: null,

@@ -1,4 +1,5 @@
 import type { ActivityResponse } from './activityTypes'
+import { forgetChatDrafts } from './chatDrafts'
 import {
   isApiErrorEnvelope,
   mapApiErrorBody,
@@ -131,6 +132,7 @@ export async function signIn(password: string): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await requestJson<null>('/api/v1/auth/sign-out', { method: 'POST', body: '{}' })
+  forgetChatDrafts()
 }
 
 /** Ends every other session. */
