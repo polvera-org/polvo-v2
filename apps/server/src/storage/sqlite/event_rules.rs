@@ -269,11 +269,12 @@ impl Storage {
         Ok(())
     }
 
-    /// Notes that an event came now. The error of the one before is cleared.
+    /// Notes that an event came now. Whoever sent it, the last error stays: it may be the only
+    /// trace of a lost message.
     pub fn note_event(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute(
-            "UPDATE extension_connections SET last_event_at = ?3, last_error = NULL
+            "UPDATE extension_connections SET last_event_at = ?3
              WHERE space_id = ?1 AND extension_id = ?2",
             params![space_id, extension_id.as_str(), now_rfc3339()],
         )?;
@@ -281,7 +282,21 @@ impl Storage {
         Ok(())
     }
 
-    /// Notes why the last event failed: `receive`, or a run that it started. A step's error can
+    /// Forgets the last error, because an event that was accepted starts a run.
+    pub fn clear_event_error(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE extension_connections SET last_error = NULL
+             WHERE space_id = ?1 AND extension_id = ?2 AND last_error IS NOT NULL",
+            params![space_id, extension_id.as_str()],
+        )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
+        Ok(())
+    }
+
+    /// Notes why the last event failed, or waits: `receive`, or a run that it started. A step's error can
     /// hold a stranger's text, so it is kept as one line of bounded length.
     pub fn note_event_error(
         &self,

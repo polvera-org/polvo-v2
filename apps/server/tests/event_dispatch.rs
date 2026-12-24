@@ -7,11 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use chrono::{TimeDelta, Utc};
+use chrono::{SecondsFormat, TimeDelta, Utc};
 use http::StatusCode;
-use polvo::delegation::MAX_ACTIVE_TEAMMATE_TURNS;
+use polvo::delegation::{MAX_ACTIVE_TEAMMATE_TURNS, MAX_OUTSIDE_TURNS};
 use polvo::extensions::ReceivedEvent;
 use polvo::runtime::ScriptedRuntime;
+use polvo::runtime::team_tools::DelegatedTask;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::ThreadId;
@@ -288,26 +289,84 @@ async fn a_conversation_runs_every_workflow_of_a_message_before_the_next_message
 }
 
 #[tokio::test]
-async fn a_busy_conversation_does_not_hold_another_one_and_five_work_at_once() {
+async fn a_busy_conversation_does_not_hold_another_one() {
     let slack = Slack::new(60_000).await;
     slack.dispatch();
-    slack.send(&event("again", "C1:0", "U1")).await;
-    for n in 0..=MAX_ACTIVE_TEAMMATE_TURNS {
-        slack
-            .send(&event(&format!("E{n}"), &format!("C1:{n}"), "U1"))
-            .await;
+    for (id, conversation) in [("E1", "C1:1"), ("E2", "C1:1"), ("E3", "C1:2")] {
+        slack.send(&event(id, conversation, "U1")).await;
     }
-    // One run for each conversation: E0 waits behind `again`.
-    let conversations = MAX_ACTIVE_TEAMMATE_TURNS + 1;
-    wait_until(SOON, || slack.runs().len() == conversations).await;
+    wait_until(SOON, || slack.runs().len() == 2).await;
+    assert_eq!(slack.started(), ["answer E1", "answer E3"]);
+}
+
+#[tokio::test]
+async fn events_take_two_of_the_five_places_and_the_owners_work_finds_the_others() {
+    let slack = Slack::new(60_000).await;
+    // One run alone asks for more places than events may have.
+    let many = "steps:
+  - { id: a, type: agent_turn, with: { agent: polvo, task: Look at it } }
+  - { id: b, type: agent_turn, with: { agent: polvo, task: Look at it } }
+  - { id: c, type: agent_turn, with: { chat: origin } }
+";
+    slack.turn_on("answer", many).await;
+    slack.dispatch();
+    for n in 0..10 {
+        let (id, conversation) = (format!("E{n}"), format!("C1:{n}"));
+        slack.send(&event(&id, &conversation, "U1")).await;
+    }
+    let fx = &slack.fx;
+    let at_work = || {
+        let count = fx.storage.count_active_teammate_turns(&fx.space_id);
+        count.unwrap()
+    };
+    wait_until(SOON, || slack.states() == ["accepted"; 10]).await;
+    wait_until(SOON, || at_work() == MAX_OUTSIDE_TURNS).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(slack.runs().len(), conversations);
-    assert!(!slack.started().contains(&"answer E0".to_string()));
-    let at_work = slack
-        .fx
-        .storage
-        .count_active_teammate_turns(&slack.fx.space_id);
-    assert_eq!(at_work.unwrap(), MAX_ACTIVE_TEAMMATE_TURNS);
+    assert_eq!(at_work(), MAX_OUTSIDE_TURNS);
+    // The others are not started, so they are still checked before they are.
+    assert_eq!(slack.runs().len(), MAX_OUTSIDE_TURNS);
+
+    for _ in MAX_OUTSIDE_TURNS..MAX_ACTIVE_TEAMMATE_TURNS {
+        let task = DelegatedTask {
+            space_id: &fx.space_id,
+            thread_id: &fx.thread_id,
+            run_id: &"owner-run".into(),
+            caller: &"polvo".into(),
+            agent: &"polvo".into(),
+            task: "The owner's own work",
+            artifact: None,
+        };
+        (TURN_HOOKS.delegate)(&fx.turns, task).unwrap();
+    }
+    assert_eq!(at_work(), MAX_ACTIVE_TEAMMATE_TURNS);
+}
+
+#[tokio::test]
+async fn an_event_that_waited_is_checked_again_before_it_starts() {
+    let slack = Slack::new(5).await;
+    let open = |open: bool| Some(json!({ "open_to_everyone": open }));
+    slack.call("PATCH", "/events", open(true)).await;
+    slack.call("PUT", "/allowlist/U2", None).await;
+    slack.write("answer", &format!("{ANSWER}\n"));
+    slack.dispatch();
+    for (id, from) in [("E1", "U1"), ("E2", "U2"), ("E3", "stranger")] {
+        slack.send(&event(id, &format!("C1:{id}"), from)).await;
+    }
+    wait_until(SOON, || slack.states() == ["accepted"; 3]).await;
+    // The owner closes the door, and only then approves the file that they waited for.
+    slack.call("DELETE", "/allowlist/U1", None).await;
+    slack.call("PATCH", "/events", open(false)).await;
+    slack.approve("answer").await;
+    slack.all_done(3).await;
+    assert_eq!(slack.started(), ["answer E2"]);
+    let status = slack.status().await;
+    let refused = |sender: &&Value| !sender["refused"].is_null();
+    let mut refused: Vec<_> = (status["senders"].as_array().unwrap().iter())
+        .filter(refused)
+        .map(|sender| sender["id"].as_str().unwrap())
+        .collect();
+    refused.sort();
+    assert_eq!(refused, ["U1", "stranger"]);
 }
 
 #[tokio::test]
@@ -369,6 +428,56 @@ async fn what_fails_shows_in_the_settings_and_holds_nothing() {
 }
 
 #[tokio::test]
+async fn a_message_that_starts_nothing_leaves_the_last_error() {
+    let slack = Slack::new(5).await;
+    slack.dispatch();
+    slack.send_signed("not an event", 0).await;
+    slack.all_done(1).await;
+    let error = slack.status().await["last_error"].clone();
+    assert!(error.is_string());
+    slack.send(&event("E1", "C1:1", "stranger")).await;
+    slack.all_done(2).await;
+    assert_eq!(slack.status().await["last_error"], error);
+    slack.send(&event("E2", "C1:1", "U1")).await;
+    slack.all_done(3).await;
+    assert_eq!(slack.status().await["last_error"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_limit_per_hour_holds_for_events_that_waited_for_days() {
+    let slack = Slack::new(5).await;
+    slack.dispatch();
+    slack.send(&event("E0", "C1:0", "U1")).await;
+    slack.all_done(1).await;
+    slack.write("answer", &format!("{ANSWER}\n"));
+    for id in ["E1", "E2", "E3", "E4"] {
+        slack.send(&event(id, "C1:1", "U1")).await;
+    }
+    let waiting = ["done", "accepted", "accepted", "accepted", "accepted"];
+    wait_until(SOON, || slack.states() == waiting).await;
+    let time = |time: chrono::DateTime<Utc>| time.to_rfc3339_opts(SecondsFormat::Millis, true);
+    let (now, old) = (time(Utc::now()), time(Utc::now() - TimeDelta::days(3)));
+    let db = slack.db();
+    db.execute(
+        "UPDATE received_events SET received_at = ?1 WHERE id > 1",
+        [old],
+    )
+    .unwrap();
+    // Two more may start now. Each end of a run is a time when old events are deleted.
+    for n in 3..MAX_EVENT_RUNS_PER_HOUR {
+        db.execute(
+            "INSERT INTO event_runs VALUES (1, ?1, ?2)",
+            (format!("w{n}"), &now),
+        )
+        .unwrap();
+    }
+    slack.approve("answer").await;
+    wait_until(SOON, || slack.states().iter().all(|state| state == "done")).await;
+    assert_eq!(slack.started(), ["answer E0", "answer E1", "answer E2"]);
+    assert!(slack.status().await["paused_until"].is_string());
+}
+
+#[tokio::test]
 async fn over_the_limit_per_hour_events_are_dropped_and_the_settings_say_so() {
     let slack = Slack::new(5).await;
     let worker = slack.dispatch();
@@ -377,7 +486,7 @@ async fn over_the_limit_per_hour_events_are_dropped_and_the_settings_say_so() {
     // As if the runs of this hour had started a while ago, one of them just before the others.
     let started = |minutes| {
         let at = Utc::now() - TimeDelta::minutes(minutes);
-        at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        at.to_rfc3339_opts(SecondsFormat::Millis, true)
     };
     let db = slack.db();
     for n in 1..MAX_EVENT_RUNS_PER_HOUR {
@@ -460,7 +569,7 @@ async fn a_stop_between_a_start_and_its_note_does_not_start_the_run_twice() {
 }
 
 #[tokio::test]
-async fn a_done_event_is_forgotten_after_two_days_and_a_waiting_one_stays() {
+async fn a_done_event_is_forgotten_two_days_after_its_last_run_and_a_waiting_one_stays() {
     let slack = Slack::new(5).await;
     let worker = slack.dispatch();
     slack.send(&event("E1", "C1:17", "U1")).await;
@@ -473,7 +582,9 @@ async fn a_done_event_is_forgotten_after_two_days_and_a_waiting_one_stays() {
 
     let old = (Utc::now() - TimeDelta::days(3)).to_rfc3339();
     let db = slack.db();
-    db.execute("UPDATE received_events SET received_at = ?1", [old])
+    db.execute("UPDATE received_events SET received_at = ?1", [&old])
+        .unwrap();
+    db.execute("UPDATE event_runs SET started_at = ?1", [&old])
         .unwrap();
     slack.dispatch();
     wait_until(SOON, || slack.states() == ["accepted"]).await;

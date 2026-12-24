@@ -5,7 +5,7 @@ use std::process::Stdio;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sandcrab_agent::engine::SandboxSpawner;
-use sandcrab_sdk::{Output, ProcessSpec, Sandbox, Sandcrab, StdinMode};
+use sandcrab_sdk::{Output, ProcessOutcome, ProcessSpec, Sandbox, Sandcrab, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -34,6 +34,8 @@ pub(crate) struct Program {
 }
 
 pub(crate) struct End {
+    /// False when the sandbox was gone before the program could start.
+    pub(crate) started: bool,
     pub(crate) success: bool,
     /// The last of its stderr, or why it did not run.
     pub(crate) error: String,
@@ -131,6 +133,7 @@ impl Program {
 
     pub(crate) async fn end(&mut self) -> End {
         (&mut self.end).await.unwrap_or_else(|err| End {
+            started: true,
             success: false,
             error: err.to_string(),
         })
@@ -180,6 +183,7 @@ async fn follow_process(
         None => format!("the program did not run to its end: {outcome:?}"),
     };
     End {
+        started: !matches!(outcome, ProcessOutcome::Unavailable(_)),
         success: outcome.success(),
         error,
     }
@@ -210,6 +214,7 @@ async fn follow_child(
         };
         let _ = tokio::join!(read_out, err.read_to_string(&mut error));
         End {
+            started: true,
             success: child.wait().await.is_ok_and(|status| status.success()),
             error,
         }

@@ -404,7 +404,12 @@ async fn the_status_says_when_an_event_came_failed_and_paused() {
     let error = status["last_error"].as_str().unwrap();
     assert!(error.starts_with("receive failed x"), "{error}");
     assert_eq!(error.len(), 400);
+    // Any event moves the time. Only one that starts a run clears the error.
     came();
+    let status = ok(&fx, "GET", "/events", None).await;
+    assert!(status["last_error"].is_string());
+    let cleared = fx.storage.clear_event_error(&fx.space_id, &slack);
+    cleared.unwrap();
     let status = ok(&fx, "GET", "/events", None).await;
     assert_eq!(status["last_error"], Value::Null);
 

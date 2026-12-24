@@ -37,14 +37,14 @@ impl Storage {
         Ok(added == 1)
     }
 
-    /// The oldest request that `receive` has not read yet.
-    pub fn next_unread_request(&self) -> Result<Option<SavedRequest>> {
+    /// The oldest request after `last` that `receive` has not read yet.
+    pub fn next_unread_request(&self, last: ReceivedEventId) -> Result<Option<SavedRequest>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let request = conn
             .query_row(
                 "SELECT id, space_id, extension_id, headers_json, body FROM received_events
-                 WHERE state = 'received' ORDER BY id LIMIT 1",
-                [],
+                 WHERE state = 'received' AND id > ?1 ORDER BY id LIMIT 1",
+                [last.0],
                 |row| {
                     Ok(SavedRequest {
                         id: ReceivedEventId(row.get(0)?),
@@ -159,11 +159,14 @@ impl Storage {
         Ok(started.transpose()?.map(|at| at.to_utc()))
     }
 
-    /// Deletes the events that are done and came before then.
+    /// Deletes the events that are done, came before then and started no run since: an event may
+    /// have waited long, and the limit per hour counts its runs from their start.
     pub fn delete_done_events(&self, before: DateTime<Utc>) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute(
-            "DELETE FROM received_events WHERE state = ?1 AND received_at < ?2",
+            "DELETE FROM received_events WHERE state = ?1 AND received_at < ?2
+               AND NOT EXISTS (SELECT 1 FROM event_runs
+                               WHERE received_event = received_events.id AND started_at >= ?2)",
             params![ReceivedEventState::Done, as_text(before)],
         )?;
         Ok(())
