@@ -9,6 +9,12 @@ import { StepRow, type StepState, type Team } from './Delegations'
 const stateOf = (step: WorkflowStep): StepState =>
   step.state === 'running' && step.type === 'agent_turn' && !step.thread_id ? 'Waiting' : STATES[step.state]
 
+/** What a step is, and why it skipped itself. */
+const titleOf = (step: WorkflowStep) => {
+  const title = step.title ?? (step.type === 'condition' ? 'Condition' : step.type)
+  return step.skip_reason ? `${title} · ${step.skip_reason}` : title
+}
+
 const STATES: Record<WorkflowStep['state'], StepState> = {
   waiting: 'Waiting',
   running: 'Working',
@@ -69,7 +75,7 @@ function WorkflowCard({ run, team, spaceId }: { run: WorkflowRun; team: Team; sp
           team={team}
           agentId={step.agent_id}
           name={step.id}
-          title={step.title ?? (step.type === 'condition' ? 'Condition' : step.type)}
+          title={titleOf(step)}
           state={stateOf(step)}
           threadId={step.thread_id}
         >

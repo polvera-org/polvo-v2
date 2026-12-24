@@ -143,8 +143,11 @@ export interface WorkflowStep {
   type: string
   depends_on: string[]
   state: WorkflowStepState
-  /** Of an `agent_turn`: the teammate, and the first line of its task. */
+  /** Why the step skipped itself. A step skipped only because one before it was has none. */
+  skip_reason?: string
+  /** Of an `agent_turn`: the teammate. */
   agent_id?: string
+  /** Of an `agent_turn`: the first line of its task. Of an `action`: its action. */
   title?: string
   /** The chat of the step's latest turn, once it has started one. */
   thread_id?: string

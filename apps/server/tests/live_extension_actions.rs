@@ -1,6 +1,7 @@
 //! Actions and `receive` of extensions in the real sandbox. The other tests use a stand-in.
 
 use std::collections::BTreeMap;
+use std::future::pending;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -42,7 +43,8 @@ fn install(data_dir: &Path, run: &[&str], script: &str) {
 }
 
 async fn say(data_dir: &Path, network: bool, call: &ActionCall) -> Result<ActionOutcome, String> {
-    let ran = run_action(data_dir, network, &"echo.say".parse().unwrap(), call).await;
+    let name = "echo.say".parse().unwrap();
+    let ran = run_action(data_dir, network, &name, call, || Ok(()), pending()).await;
     ran.map_err(|err| format!("{err:#}"))
 }
 

@@ -342,8 +342,14 @@ actions:
         ..Default::default()
     };
     let name = "slack.post".parse().unwrap();
-    let ran =
-        polvo::extensions::run_action(&fx.services.data_dir, false, &name, &call_of_the_space);
+    let ran = polvo::extensions::run_action(
+        &fx.services.data_dir,
+        false,
+        &name,
+        &call_of_the_space,
+        || Ok(()),
+        std::future::pending(),
+    );
     assert_eq!(
         ran.await.unwrap_err().to_string(),
         "Signing secret is needed for the extension slack. The owner gives it in the settings"

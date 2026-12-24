@@ -5,13 +5,15 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use futures_util::FutureExt;
 use sandcrab_sdk::MountMode;
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 
-use super::{load, needed};
-use crate::sandbox::{JobSandbox, SandboxEnvironment};
+use super::{ActionProgram, Extension, load, needed};
+use crate::sandbox::{JobSandbox, Program, SandboxEnvironment};
 use crate::types::ActionName;
 
 /// How long an action may run.
@@ -25,6 +27,12 @@ const MAX_ERROR_CHARS: usize = 400;
 /// A secret shorter than this is not masked. Stars for every `e` or `42` would ruin each answer
 /// and still show where the secret was, and text that short is no secret to keep.
 const MIN_MASKED_CHARS: usize = 4;
+
+/// How many actions run at once, in the whole server. Each is a sandbox, and a workflow can
+/// have a hundred steps ready together: a small computer has 3 CPUs and 4 GB, and agents work
+/// on it too.
+const MAX_RUNNING_ACTIONS: usize = 2;
+static RUNNING_ACTIONS: Semaphore = Semaphore::const_new(MAX_RUNNING_ACTIONS);
 
 /// What an action reads on stdin, as one JSON object. A program ignores the keys it does not
 /// know, so more can come.
@@ -64,11 +72,42 @@ pub enum ActionOutcome {
     Skipped(String),
 }
 
+/// The extension of an action and its program, if the action can run with `credentials`.
+/// Refuses an action that the extension does not have, and a call without one of the
+/// extension's credentials: the space is not connected then.
+///
+/// `run_action` asks this before anything starts. Who starts later, as a workflow does, asks it
+/// first too, and so refuses with the same words.
+pub fn runnable_action(
+    data_dir: &Path,
+    name: &ActionName,
+    credentials: &BTreeMap<String, String>,
+) -> Result<(Extension, ActionProgram)> {
+    let mut extension = load(data_dir, &name.extension)?;
+    let Some(program) = extension.manifest.actions.remove(name.action()) else {
+        bail!("extension {} has no action {name}", name.extension);
+    };
+    if let Some(needed) = needed(&extension.manifest, credentials) {
+        bail!(
+            "{needed} for the extension {}. The owner gives it in the settings",
+            name.extension
+        );
+    }
+    Ok((extension, program))
+}
+
 /// Runs an action once, in a fresh sandbox that holds the extension's folder, read-only, and
 /// nothing of a space. `network` is the network setting of the space that calls.
 ///
-/// Refuses, before anything starts, a call without one of the extension's credentials: the
-/// space is not connected then.
+/// At most two actions run at once: this waits for its turn first, and nobody is refused. The
+/// wait and the start of the sandbox are no part of the action's minute.
+///
+/// `started` is called once, when the sandbox is up and the program starts next, so who must
+/// know that an action may have had its effect writes it down there. If it fails, the program
+/// does not start.
+///
+/// When `stopped` ends, the action is stopped. In every case the program and the sandbox are
+/// gone when this returns, so do not drop it to stop it: a dropped sandbox goes a moment later.
 ///
 /// An action that fails or is stopped may already have had its effect. This never tries again.
 pub async fn run_action(
@@ -76,41 +115,58 @@ pub async fn run_action(
     network: bool,
     name: &ActionName,
     call: &ActionCall,
+    started: impl FnOnce() -> Result<()>,
+    stopped: impl Future<Output = ()>,
 ) -> Result<ActionOutcome> {
-    let extension = load(data_dir, &name.extension)?;
-    let Some(program) = extension.manifest.actions.get(name.action()) else {
-        bail!("extension {} has no action {name}", name.extension);
-    };
-    if let Some(needed) = needed(&extension.manifest, &call.credentials) {
-        bail!(
-            "{needed} for the extension {}. The owner gives it in the settings",
-            name.extension
-        );
-    }
+    let (extension, program) = runnable_action(data_dir, name, &call.credentials)?;
     let argv: Vec<&str> = program.run.iter().map(String::as_str).collect();
     let input = serde_json::to_string(call)?;
     let mut env = SandboxEnvironment::new(network);
     env.default_cwd = GUEST_DIR.to_string();
     env.mount(&extension.dir, GUEST_DIR, MountMode::ReadOnly);
-
-    let sandbox = JobSandbox::start(data_dir, env).await?;
-    let printed = tokio::time::timeout(TIME_LIMIT, printed_by(&sandbox, &argv, input)).await;
-    sandbox.stop().await;
     let secrets: Vec<&str> = call.credentials.values().map(String::as_str).collect();
-    let printed = match printed {
-        Ok(Ok(printed)) => printed,
-        Ok(Err(err)) => bail!(
-            "{name} failed: {}",
-            error_text(&format!("{err:#}"), &secrets)
-        ),
-        Err(_) => bail!(
-            "{name} ran longer than {} seconds and was stopped. It may already have had its effect",
-            TIME_LIMIT.as_secs()
-        ),
+
+    tokio::pin!(stopped);
+    // In both choices a stop goes first: one that is already there starts nothing.
+    let _slot = tokio::select! {
+        biased;
+        () = &mut stopped => bail!("{name} was stopped before it started"),
+        slot = RUNNING_ACTIONS.acquire() => slot.expect("the semaphore is never closed"),
     };
+    let sandbox = JobSandbox::start(data_dir, env).await?;
+    let printed = async {
+        // Stopped while the sandbox started.
+        if stopped.as_mut().now_or_never().is_some() {
+            bail!("{name} was stopped before it started");
+        }
+        started()?;
+        let mut program = sandbox.spawn(&argv)?;
+        let printed = tokio::select! {
+            biased;
+            () = &mut stopped => Err(anyhow!(
+                "{name} was stopped. It may already have had its effect"
+            )),
+            printed = tokio::time::timeout(TIME_LIMIT, printed_by(&mut program, input)) => {
+                match printed {
+                    Ok(printed) => printed.map_err(|err| {
+                        anyhow!("{name} failed: {}", error_text(&format!("{err:#}"), &secrets))
+                    }),
+                    Err(_) => Err(anyhow!(
+                        "{name} ran longer than {} seconds and was stopped. It may already have \
+                         had its effect",
+                        TIME_LIMIT.as_secs()
+                    )),
+                }
+            }
+        };
+        program.stop().await;
+        printed
+    };
+    let printed = printed.await;
+    sandbox.stop().await;
     // Read first and masked after: in the text that was printed, JSON may write a secret in
     // another way (a line break as `\n`), and stars in it could change what the answer means.
-    let answer = serde_json::from_str(&printed)
+    let answer = serde_json::from_str(&printed?)
         .with_context(|| format!("{name} did not answer with JSON"))?;
     Ok(match answer {
         Value::Object(map) if map.len() == 1 && map.get("skip").is_some_and(Value::is_string) => {
@@ -121,9 +177,8 @@ pub async fn run_action(
     })
 }
 
-/// Gives the program its input and collects what it prints. Dropping this stops the program.
-async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Result<String> {
-    let mut program = sandbox.spawn(argv)?;
+/// Gives the program its input and collects what it prints, until it ends.
+async fn printed_by(program: &mut Program, input: String) -> Result<String> {
     if let Some(stdin) = program.input.take() {
         // A program that has ended reads nothing, and its end says why.
         let _ = stdin.send(input);

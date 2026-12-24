@@ -9,13 +9,16 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tracing::error;
 
-use super::origin_of;
-use crate::delegation::{TURN_GONE, TeammateTurn, result_of, start_teammate_turn};
+use super::{START_OMITTED, origin_of};
+use crate::delegation::{
+    MAX_RESULT_CHARS, TURN_GONE, TeammateTurn, result_of, result_text, start_teammate_turn,
+};
 use crate::storage::Storage;
 use crate::turns::Turns;
 use crate::types::{AgentId, EventEnvelope, RequestId, RunId, RunOutcome, SpaceId};
 
-/// A teammate's turn as a step of a workflow. Its output is what the teammate said last.
+/// A teammate's turn as a step of a workflow. Its output is what the teammate said last, all of
+/// it: an action that depends on the step gets the whole reply.
 pub(super) struct AgentTurn {
     turns: Turns,
 }
@@ -77,7 +80,7 @@ impl AgentTurn {
         };
         self.ended(&mut events, &space_id, &request_id, &started.run_id)
             .await?;
-        let (outcome, text) = result_of(storage, &space_id, &started.run_id)?;
+        let (outcome, text) = result_of(storage, &space_id, &started.run_id, usize::MAX)?;
         match outcome {
             RunOutcome::Succeeded => Ok(StepOutcome::Done(text)),
             _ => bail!("{}: {text}", outcome.as_str()),
@@ -150,7 +153,7 @@ impl StepType for AgentTurn {
 }
 
 /// What the teammate reads: the step's task, what the run is about, and what the steps before
-/// it said.
+/// it said. Of a long result it reads the end, as a chat that delegated does.
 pub(super) fn task_of(task: &str, ctx: &StepContext) -> String {
     let mut text = task.trim().to_string();
     let input = match &ctx.input {
@@ -163,7 +166,8 @@ pub(super) fn task_of(task: &str, ctx: &StepContext) -> String {
     }
     for (step, output) in &ctx.outputs {
         if !output.trim().is_empty() {
-            text.push_str(&format!("\n\nResult of {step}:\n{}", output.trim()));
+            let output = result_text(None, output.trim(), MAX_RESULT_CHARS, START_OMITTED);
+            text.push_str(&format!("\n\nResult of {step}:\n{output}"));
         }
     }
     text

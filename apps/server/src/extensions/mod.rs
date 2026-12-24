@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 use crate::types::{ActionName, EventName, ExtensionId};
 
-pub use action::{ActionCall, ActionOutcome, run_action};
+pub use action::{ActionCall, ActionOutcome, run_action, runnable_action};
 pub use connection::{Connection, ConnectionError, needed, save_connection, saved_connection};
 pub use receive::{ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
