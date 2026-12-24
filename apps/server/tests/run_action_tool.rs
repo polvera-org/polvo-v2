@@ -309,10 +309,11 @@ async fn a_call_that_nobody_waits_for_any_more_stops_its_action() {
     connect_echo(&fx, true).await;
     let (turn, _stop) = turn_of(&fx, "polvo").await;
 
-    let call = turn.call(json!({ "action": "echo.say" }));
-    let gave_up = call.timeout(Duration::from_millis(600)).send().await;
-    assert!(gave_up.unwrap_err().is_timeout());
-    assert!(read("alive").len() > 2);
+    // Given up as soon as the action runs: the request is dropped, which closes its connection.
+    tokio::select! {
+        answer = turn.call(json!({ "action": "echo.say" })).send() => panic!("{answer:?}"),
+        () = wait_until(SOON, || read("alive").len() > 2) => {}
+    }
     // It stops soon after, and then leaves no mark any more.
     tokio::time::sleep(Duration::from_millis(500)).await;
     let marks = read("alive").len();
