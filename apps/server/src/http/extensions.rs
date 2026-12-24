@@ -104,13 +104,14 @@ fn info(
     id: ExtensionId,
     extension: anyhow::Result<Extension>,
 ) -> Result<ExtensionInfo, ApiError> {
-    let (connection, unreadable) =
-        match saved_connection(&state.storage, &state.secrets, space_id, &id) {
-            Ok(connection) => (connection, None),
-            // It is connected, and the owner is told how to repair it.
-            Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
-            Err(err) => return Err(ApiError::internal(err)),
-        };
+    let (connection, error) = match saved_connection(&state.storage, &state.secrets, space_id, &id)
+    {
+        Ok(connection) => (connection, None),
+        // It is connected, and the owner is told how to repair it.
+        Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
+        Err(err) => return Err(ApiError::internal(err)),
+    };
+    let unreadable = error.is_some();
     let state = match connection {
         Some(_) => ConnectionState::Connected,
         None => ConnectionState::NotConnected,
@@ -122,7 +123,7 @@ fn info(
         credentials: Vec::new(),
         settings: Vec::new(),
         actions: Vec::new(),
-        error: unreadable,
+        error,
         id,
     };
     let manifest = match extension {
@@ -138,7 +139,12 @@ fn info(
         info.error = needed(&manifest, &connection.credentials);
     }
     info.title = manifest.title;
-    for field in manifest.credentials {
+    // Nothing can be saved over a connection that cannot be read, so it has no fields to fill in.
+    let (credentials, settings) = match unreadable {
+        true => Default::default(),
+        false => (manifest.credentials, manifest.settings),
+    };
+    for field in credentials {
         info.credentials.push(CredentialFieldInfo {
             set: connection.credentials.contains_key(&field.key),
             key: field.key,
@@ -146,7 +152,7 @@ fn info(
             help: field.help,
         });
     }
-    for field in manifest.settings {
+    for field in settings {
         info.settings.push(SettingFieldInfo {
             value: connection.settings.remove(&field.key).unwrap_or_default(),
             key: field.key,

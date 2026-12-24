@@ -1,3 +1,7 @@
+/* It takes the focus when a row is gone, for a screen reader to go on from; it is not a control. */
+.extension-intro:focus {
+  outline: none;
+}
 .extension-list {
   margin-top: 18px;
 }
@@ -72,6 +76,9 @@
   gap: 12px;
   font-size: 0.8125rem;
   color: var(--muted);
+}
+.extension-save [role='alert'] {
+  color: var(--polvo-danger);
 }
 .extension-actions {
   display: grid;

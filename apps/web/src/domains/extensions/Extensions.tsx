@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { listExtensions, type ExtensionInfo } from '../../api'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
-import { changeOf, draftOf } from './drafts'
+import { changeOf, draftOf, settled } from './drafts'
 import { ExtensionPage } from './ExtensionPage'
 import { ExtensionState } from './ExtensionState'
 import './extensions.css'
@@ -19,6 +19,8 @@ export function Extensions({ spaceId }: { spaceId: string }) {
   const load = useCallback(async () => {
     setError(undefined)
     try {
+      // A save that still runs ends first, so the list never shows what it is about to change.
+      await settled()
       setExtensions((await listExtensions(spaceId)).extensions)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Polvo did not answer.')
@@ -27,6 +29,12 @@ export function Extensions({ spaceId }: { spaceId: string }) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // The row of the one that was left is gone with its connection: the focus goes to the top of the list.
+  const intro = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (left && extensions && !extensions.some((e) => e.id === left)) intro.current?.focus()
+  }, [left, extensions])
 
   const close = () => {
     setLeft(open)
@@ -42,7 +50,7 @@ export function Extensions({ spaceId }: { spaceId: string }) {
         saved={(next) => setExtensions((all) => all?.map((e) => (e.id === next.id ? next : e)))}
         removed={async () => {
           await load()
-          setLeft(undefined)
+          setLeft(open)
         }}
         close={close}
       />
@@ -50,7 +58,7 @@ export function Extensions({ spaceId }: { spaceId: string }) {
 
   return (
     <>
-      <p>
+      <p className="extension-intro" ref={intro} tabIndex={-1}>
         An extension gives the agents and workflows of this space actions in another service.
         {extensions?.length === 0 && ' None is installed.'}
       </p>

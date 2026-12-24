@@ -216,7 +216,11 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
 
     let slack = &list(&fx).await[0];
     assert_eq!(slack["state"], "connected");
-    assert_eq!(slack["credentials"][0]["set"], false);
+    // Nothing can be saved over it, so there is nothing to fill in.
+    assert_eq!(slack["title"], "Slack");
+    assert_eq!(slack["credentials"], json!([]));
+    assert_eq!(slack["settings"], json!([]));
+    assert_eq!(slack["actions"][0]["name"], "slack.post");
     assert!(
         slack["error"]
             .as_str()

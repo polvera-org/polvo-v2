@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -123,6 +124,8 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await row.click()
   await expect(field('Token')).toHaveValue(TOKEN)
   await expect(field('Token')).toHaveAttribute('type', 'password')
+  // The browser does not fill the password of Polvo into it, nor offer to save it as one.
+  await expect(field('Token')).toHaveAttribute('autocomplete', 'new-password')
   await expect(field('Default channel')).toHaveValue('C1')
 
   await field('Signing secret').fill('made-up-signing-secret')
@@ -178,11 +181,13 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await sheet.getByRole('button', { name: 'Remove connection' }).click()
   await expect(sheet).toHaveCount(0)
   await expect(page.locator('.extension-title')).toContainText('Not connected')
+  // The button that asked is gone with the connection: the focus is on the way back.
+  await expect(page.getByRole('button', { name: 'All extensions' })).toBeFocused()
   await expect(field('Default channel')).toHaveValue('')
   expect(await demo(page)).toMatchObject({ state: 'not_connected', credentials: [{ set: false }, { set: false }] })
 })
 
-test('a connection says which secret is needed, and one whose extension is gone can be removed', async ({ page }) => {
+test('a connection says what is wrong with it, and one that cannot be used has only the reason and Remove', async ({ page }) => {
   await openExtensions(page)
   const connected = await page.request.put(`${polvo.url}/api/v1/spaces/${spaceId}/extensions/demo`, {
     headers: { Origin: polvo.url },
@@ -207,6 +212,28 @@ test('a connection says which secret is needed, and one whose extension is gone 
   await expect(page.getByRole('status')).toHaveText('Saved.')
   await expect(page.getByRole('alert')).toHaveCount(0)
 
+  // What was saved cannot be read: nothing can be saved over it, so the page has the reason and Remove only.
+  const sql = `UPDATE extension_connections SET encrypted_credentials = 'v1:not-of-this-install'`
+  execFileSync('sqlite3', [join(polvo.dataDir, 'polvo.sqlite3'), sql])
+  await openExtensions(page)
+  await expect(row).toContainText('Needs attention')
+  await row.click()
+  await expect(page.getByRole('alert')).toContainText('Remove the connection and connect again.')
+  await expect(page.getByRole('heading', { name: 'Demo' })).toBeVisible()
+  await expect(page.getByText('demo.post')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(save).toHaveCount(0)
+  await shots(page, 'extension-unreadable')
+  await page.getByRole('button', { name: 'Remove connection' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove connection' }).click()
+  await expect(page.locator('.extension-title')).toContainText('Not connected')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByLabel('Token', { exact: true }).fill(TOKEN)
+  await page.getByLabel('Signing secret').fill('made-up-signing-secret')
+  await page.getByLabel('App token').fill('made-up-app-token')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByRole('status')).toHaveText('Connected.')
+
   // The folder is gone: the connection is still listed, with nothing to fill in, until it is removed.
   rmSync(join(polvo.dataDir, 'extensions', 'demo'), { recursive: true })
   await openExtensions(page)
@@ -220,4 +247,6 @@ test('a connection says which secret is needed, and one whose extension is gone 
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection' }).click()
   await expect(page.getByRole('button', { name: /^broken/ })).toBeVisible()
   await expect(row).toHaveCount(0)
+  // Its row is gone, so the focus is at the top of the list.
+  await expect(page.getByText('An extension gives the agents and workflows')).toBeFocused()
 })

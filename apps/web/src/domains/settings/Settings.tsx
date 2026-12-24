@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CubeIcon,
   CrownSimpleIcon,
@@ -67,6 +67,11 @@ export function Settings(props: SettingsProps) {
   const { agents, update, section, choose, current, files, open, skills, saveSkill } = props
   const agent = agents.find((a) => a.id === props.selected) ?? agents[0]
   const [gitOpen, setGitOpen] = useState(false)
+  // On a phone the sections are one row that scrolls: a section that is chosen comes into view, once.
+  const chosen = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [section])
   return (
     <div className="settings">
       <Sidebar as="nav" name="settings" width={218} min={150} max={320} aria-label="Settings sections">
@@ -75,8 +80,7 @@ export function Settings(props: SettingsProps) {
             key={s}
             className={section === s ? 'chosen' : ''}
             aria-current={section === s ? 'page' : undefined}
-            // On a phone the sections are one row that scrolls: the chosen one is in view.
-            ref={section === s ? (chosen) => chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
+            ref={section === s ? chosen : undefined}
             onClick={() => choose(s)}
           >
             <Icon size={19} />

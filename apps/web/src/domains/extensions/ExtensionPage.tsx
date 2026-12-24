@@ -5,7 +5,8 @@ import { Sheet } from '../../shared/Preferences'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
-import { canSave, changeOf, draftOf, dropDraft, keepDraft, type Draft } from './drafts'
+import { SecretField } from '../credentials/SecretField'
+import { alone, canSave, changeOf, draftOf, dropDraft, keepDraft, saveDraft, type Draft } from './drafts'
 import { ExtensionState } from './ExtensionState'
 
 /**
@@ -32,6 +33,10 @@ export function ExtensionPage({
   const [removing, setRemoving] = useState(false)
   const back = useRef<HTMLButtonElement>(null)
   useEffect(() => back.current?.focus(), [])
+  // After a removal the button that asked is gone, and the focus would be nowhere.
+  useEffect(() => {
+    if (!removing && document.activeElement === document.body) back.current?.focus()
+  }, [removing])
 
   const connected = extension.state === 'connected'
   const fields = extension.credentials.length + extension.settings.length
@@ -47,12 +52,12 @@ export function ExtensionPage({
   }
 
   async function save() {
-    if (busy || !canSave(extension, draft)) return
+    const sent = saveDraft(spaceId, extension, draft, (change) => connectExtension(spaceId, extension.id, change))
+    if (!sent) return
     setBusy(true)
     say(undefined)
     try {
-      const next = await connectExtension(spaceId, extension.id, changeOf(extension, draft))
-      dropDraft(spaceId, extension.id)
+      const next = await sent
       setDraft(draftOf(spaceId, extension.id))
       saved(next)
       say({ ok: true, text: connected ? 'Saved.' : 'Connected.' })
@@ -88,19 +93,16 @@ export function ExtensionPage({
           }}
         >
           {extension.credentials.map((field) => (
-            <Field label={field.label} key={field.key}>
-              <Input
-                type="password"
-                autoComplete="off"
-                readOnly={busy}
-                value={draft.credentials[field.key] ?? ''}
-                placeholder={field.set ? 'Saved. Type a new one to replace it.' : ''}
-                onChange={(event) =>
-                  type({ ...draft, credentials: { ...draft.credentials, [field.key]: event.target.value } })
-                }
-              />
-              {field.help && <small>{field.help}</small>}
-            </Field>
+            <SecretField
+              key={field.key}
+              label={field.label}
+              hint={field.help}
+              required={false}
+              readOnly={busy}
+              value={draft.credentials[field.key] ?? ''}
+              placeholder={field.set ? 'Saved. Type a new one to replace it.' : ''}
+              onChange={(value) => type({ ...draft, credentials: { ...draft.credentials, [field.key]: value } })}
+            />
           ))}
           {extension.settings.map((field) => (
             <Field label={field.label} key={field.key}>
@@ -148,7 +150,7 @@ export function ExtensionPage({
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>
           <div>
-            <Button variant="danger" onClick={() => setRemoving(true)}>
+            <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
               Remove connection
             </Button>
           </div>
@@ -158,11 +160,18 @@ export function ExtensionPage({
         <RemoveConnection
           title={extension.title}
           remove={async () => {
-            await disconnectExtension(spaceId, extension.id)
-            dropDraft(spaceId, extension.id)
-            setDraft(draftOf(spaceId, extension.id))
-            say({ ok: true, text: 'Removed.' })
-            await removed()
+            const sent = alone(spaceId, extension.id, () => disconnectExtension(spaceId, extension.id))
+            if (!sent) throw new Error('Polvo is still saving this connection. Try again in a moment.')
+            setBusy(true)
+            try {
+              await sent
+              dropDraft(spaceId, extension.id)
+              setDraft(draftOf(spaceId, extension.id))
+              say({ ok: true, text: 'Removed.' })
+              await removed()
+            } finally {
+              setBusy(false)
+            }
           }}
           close={() => setRemoving(false)}
         />

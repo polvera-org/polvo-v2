@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { ExtensionInfo } from '../../api'
-import { canSave, changeOf, draftOf, keepDraft } from './drafts'
+import { alone, canSave, changeOf, draftOf, dropDrafts, keepDraft, saveDraft, settled } from './drafts'
 
 const demo = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
   id: 'demo',
@@ -53,4 +53,49 @@ it('keeps what was typed while the page is away, and forgets a draft that change
   expect(draftOf('other', 'demo').settings).toEqual({})
   keepDraft('space', demo(), { credentials: {}, settings: { channel: 'C1' } })
   expect(draftOf('space', 'demo').settings).toEqual({})
+})
+
+it('keeps only what changed, so a setting that was changed back never overwrites a newer one', () => {
+  keepDraft('space', demo(), { credentials: { token: ' new ' }, settings: { name: 'Octopus', channel: 'C1' } })
+  expect(draftOf('space', 'demo')).toEqual({ credentials: { token: 'new' }, settings: { name: 'Octopus' } })
+  // Another browser saved the channel meanwhile: the save of this draft leaves it alone.
+  const newer = demo({ settings: [{ ...demo().settings[0], value: 'C99' }, demo().settings[1]] })
+  expect(changeOf(newer, draftOf('space', 'demo')).settings).toEqual({ name: 'Octopus' })
+  dropDrafts()
+  expect(draftOf('space', 'demo')).toEqual({ credentials: {}, settings: {} })
+})
+
+it('runs one change of a connection at a time, also when the page that started it is gone', async () => {
+  const draft = { credentials: {}, settings: { channel: 'C2' } }
+  keepDraft('space', demo(), draft)
+  const sent: unknown[] = []
+  let answer = (_: ExtensionInfo) => {}
+  const send = (change: unknown) => {
+    sent.push(change)
+    return new Promise<ExtensionInfo>((resolve) => (answer = resolve))
+  }
+  const first = saveDraft('space', demo(), draft, send)
+  // A second submit and a remove start nothing while the first runs; another extension is not held.
+  expect(saveDraft('space', demo(), draft, send)).toBeUndefined()
+  expect(alone('space', 'demo', () => Promise.resolve())).toBeUndefined()
+  expect(alone('space', 'other', () => Promise.resolve())).toBeDefined()
+  expect(sent).toEqual([{ settings: { channel: 'C2' } }])
+  // What reads the list waits for it.
+  let read = false
+  const list = settled().then(() => (read = true))
+  await Promise.resolve()
+  expect(read).toBe(false)
+
+  const next = demo({ settings: [{ ...demo().settings[0], value: 'C2' }, demo().settings[1]] })
+  answer(next)
+  expect(await first).toBe(next)
+  await list
+  expect(draftOf('space', 'demo').settings).toEqual({})
+  // The next one starts, and one that fails keeps what was typed.
+  keepDraft('space', next, { credentials: {}, settings: { channel: 'C3' } })
+  const failed = saveDraft('space', next, draftOf('space', 'demo'), () => Promise.reject(new Error('no')))
+  await expect(failed).rejects.toThrow('no')
+  expect(draftOf('space', 'demo').settings).toEqual({ channel: 'C3' })
+  expect(saveDraft('space', next, { credentials: {}, settings: {} }, send)).toBeUndefined()
+  dropDrafts()
 })
