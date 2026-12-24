@@ -13,7 +13,7 @@ export interface RunTrace {
   usage: TraceUsage[]
   /** The turns that this one gave to teammates, oldest first. Each has a trace of its own. */
   teammate_turns: TraceTeammateTurn[]
-  /** How many of each list are not in the answer, which has a bound. */
+  /** How many earlier entries of each list are not in the answer, which has a bound. */
   left_out: { messages: number; tools: number; usage: number; teammate_turns: number }
 }
 
