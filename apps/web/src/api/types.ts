@@ -143,8 +143,11 @@ export interface WorkflowStep {
   type: string
   depends_on: string[]
   state: WorkflowStepState
-  /** Of an `agent_turn`: the teammate, and the first line of its task. */
+  /** Why the step skipped itself. A step skipped only because one before it was has none. */
+  skip_reason?: string
+  /** Of an `agent_turn`: the teammate. */
   agent_id?: string
+  /** Of an `agent_turn`: the first line of its task. Of an `action`: its action. */
   title?: string
   /** The chat of the step's latest turn, once it has started one. */
   thread_id?: string
@@ -594,6 +597,34 @@ export interface ServiceCredentialInfo {
   header_name: string
   created_at: string
   updated_at: string
+}
+
+export type ExtensionState = 'not_connected' | 'connected'
+
+/** One thing the owner fills in for an extension. `help` is a line to show under it. */
+export interface ExtensionFieldInfo {
+  key: string
+  label: string
+  help?: string
+}
+
+/** An installed extension, as one space sees it. A secret is never here: `set` says that the space gave it. */
+export interface ExtensionInfo {
+  id: string
+  /** The id, for an extension that cannot be read. */
+  title: string
+  state: ExtensionState
+  credentials: (ExtensionFieldInfo & { set: boolean })[]
+  settings: (ExtensionFieldInfo & { value: string })[]
+  actions: { name: string; description: string }[]
+  /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
+  error?: string
+}
+
+/** What a space saves for an extension. A key that is not sent stays, and an empty text removes it. */
+export interface ExtensionConnection {
+  credentials?: Record<string, string>
+  settings?: Record<string, string>
 }
 
 export interface SpaceGitAuthInfo {

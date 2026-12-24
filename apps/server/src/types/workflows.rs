@@ -27,9 +27,14 @@ pub struct WorkflowStepView {
     pub kind: String,
     pub depends_on: Vec<StepId>,
     pub state: StepState,
-    /// Of an `agent_turn`: the teammate, and the first line of its task.
+    /// Why a step skipped itself: what its action answered, or the condition that was false.
+    /// A step that was skipped only because a step before it was has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skip_reason: Option<String>,
+    /// Of an `agent_turn`: the teammate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<AgentId>,
+    /// Of an `agent_turn`: the first line of its task. Of an `action`: `<extension>.<action>`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// The chat of the step's latest turn, once it has started one.

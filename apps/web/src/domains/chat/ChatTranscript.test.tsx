@@ -297,6 +297,9 @@ it('shows a workflow run as one card in the turn that started it, and offers wha
   expect(running).not.toContain('>Retry<')
   expect(count(running, 'Open chat')).toBe(2)
   expect(running).toContain('<strong>check</strong><span class="pv-delegation-title">Condition</span>')
+  // A step that skipped itself says why, after what it is.
+  const skipped = htmlOf(workflow('done', false, [{ id: 'post', type: 'action', depends_on: [], state: 'skipped', title: 'slack.post', skip_reason: 'Nobody was mentioned' }]))
+  expect(skipped).toContain('<strong>post</strong><span class="pv-delegation-title">slack.post · Nobody was mentioned</span>')
 
   // A teammate's step that runs for the engine but has no chat yet waits for a place in the space.
   const noPlace = { ...step('more', 'running', 'ada'), thread_id: undefined }

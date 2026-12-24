@@ -3,8 +3,9 @@
 use anyhow::Result;
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 
+use super::action::action_of;
 use super::agent_turn::{AgentTurnWith, request_of};
-use super::{AGENT_TURN, origin_of};
+use super::{ACTION, AGENT_TURN, origin_of, skip_reason};
 use crate::delegation::title_of;
 use crate::storage::Storage;
 use crate::turns::Turns;
@@ -64,12 +65,19 @@ fn view(
             }
             _ => None,
         };
+        // A teammate's step is named by its task, an action step by its action.
+        let title = match &with {
+            Some(with) => Some(title_of(&with.task)),
+            None if def.kind == ACTION => action_of(def).ok().map(|(name, _)| name.to_string()),
+            None => None,
+        };
         steps.push(WorkflowStepView {
             id: step.id.clone(),
             kind: def.kind.clone(),
             depends_on: def.depends_on.clone(),
             state: step.state,
-            title: with.as_ref().map(|with| title_of(&with.task)),
+            skip_reason: skip_reason(run, def, step),
+            title,
             agent_id: with.map(|with| with.agent.without_space(space_id)),
             thread_id: turn.map(|turn| turn.thread_id),
         });
