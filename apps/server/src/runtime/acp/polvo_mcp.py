@@ -4,20 +4,25 @@
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.request
 
-# Longer than the longest tool, run_action: an action may wait a minute for its turn and run a
-# minute. Shorter than the 300 seconds after which Sandcrab gives up on a tool of its own.
-TIMEOUT_SECONDS = 280
+# TOOL_CALL_LIMIT of runtime/action_tool.rs, where it is explained: longer than the longest
+# tool, and shorter than the 180 seconds that Antigravity waits for a tool. When it is over,
+# the closed connection tells Polvo to stop the call.
+TIMEOUT_SECONDS = 170
+
+WRITING = threading.Lock()
 
 URL = os.environ.get("POLVO_TOOLS_URL", "").rstrip("/")
 HANDLE = os.environ.get("POLVO_TOOLS_HANDLE", "")
 
 
 def write_message(payload):
-    sys.stdout.write(json.dumps(payload) + "\n")
-    sys.stdout.flush()
+    with WRITING:
+        sys.stdout.write(json.dumps(payload) + "\n")
+        sys.stdout.flush()
 
 
 def http_json(method, path, body=None):
@@ -76,7 +81,7 @@ def handle(msg):
         params = msg.get("params") or {}
         try:
             result = tools_call(params.get("name"), params.get("arguments"))
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+        except (OSError, json.JSONDecodeError) as err:
             result = {
                 "content": [{"type": "text", "text": str(err)}],
                 "isError": True,
@@ -99,9 +104,19 @@ def main():
     for line in sys.stdin:
         if not line.strip():
             continue
-        reply = handle(json.loads(line))
-        if reply is not None:
-            write_message(reply)
+        msg = json.loads(line)
+        if msg.get("method") == "tools/call":
+            # Each call waits on a thread of its own: calls of one turn run side by side, and
+            # a short one does not wait behind a long one.
+            threading.Thread(target=answer, args=(msg,)).start()
+        else:
+            answer(msg)
+
+
+def answer(msg):
+    reply = handle(msg)
+    if reply is not None:
+        write_message(reply)
 
 
 if __name__ == "__main__":

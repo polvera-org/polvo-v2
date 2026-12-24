@@ -1,7 +1,7 @@
 mod cancel;
 pub mod context;
 pub mod environment;
-pub(crate) mod session;
+pub mod session;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -265,7 +265,11 @@ impl CrabRuntime {
         req: &TurnRequest,
         prepared: context::PreparedSpaceTurn,
         cancel: &watch::Receiver<bool>,
-    ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
+    ) -> Result<(
+        sandcrab_agent::Agent,
+        session::TurnExecutionContext,
+        Arc<SpaceSandboxSpawner>,
+    )> {
         let (llm, provider, account_alias) = self
             .resolve_llm(
                 prepared.chosen_alias.as_deref(),
@@ -305,10 +309,9 @@ impl CrabRuntime {
             served_model: prepared.chosen_model,
             space_root: prepared.space_root,
             services: self.services.clone(),
-            spawner,
         };
 
-        Ok((agent, ctx))
+        Ok((agent, ctx, spawner))
     }
 
     /// Run the turn until its sandbox has stopped.
@@ -319,7 +322,7 @@ impl CrabRuntime {
         cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
     ) -> session::TurnResult {
-        let (agent, ctx) = match self.build_turn_agent(req, prepared, cancel).await {
+        let (agent, ctx, spawner) = match self.build_turn_agent(req, prepared, cancel).await {
             Ok(v) => v,
             Err(err) => {
                 return session::TurnResult::not_started("sandbox_unavailable", err);
@@ -383,7 +386,7 @@ impl CrabRuntime {
         };
         if !result.sandbox_stopped {
             let _ = handle.close();
-            result.sandbox_stopped = session::wait_for_stop(&mut events, &ctx.spawner).await;
+            result.sandbox_stopped = session::wait_for_stop(&mut events, &spawner).await;
         }
         if let Some(svc) = &self.services {
             read_limits_after_turn(svc, &req.space_id, &ctx.provider, &ctx.account_alias);

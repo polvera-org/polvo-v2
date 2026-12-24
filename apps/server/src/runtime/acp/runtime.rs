@@ -114,12 +114,14 @@ impl Runtime for AcpRuntime {
             }
             Err(error) => (RunOutcome::Failed, Some(error)),
         };
+        // The end of the run closes its signal, which stops an action that still runs. The
+        // bridge then waits for it, so the run is not over while a sandbox of it is there.
+        let (outcome, error) = self.crab.cancels.end_run(&run_id, &cancel, end);
         if let Some(svc) = self.crab.services()
             && let Some(bridge) = &svc.tools_bridge
         {
             bridge.revoke_run(&run_id).await;
         }
-        let (outcome, error) = self.crab.cancels.end_run(&run_id, &cancel, end);
         save_turn_files(
             self.crab.services(),
             &req,
