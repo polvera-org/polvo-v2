@@ -84,7 +84,12 @@ async fn try_model(
             return true;
         }
         let repeats = error.is_limit() || error.code == NETWORK_OFF;
-        *last_error = Some(error);
+        // Once an attempt reached the agent, the turn did. An error from before the message would say
+        // that it did not, and the next turn would bring the message again.
+        let reached = (last_error.as_ref()).is_some_and(|last| !last.is_before_the_message());
+        if !(reached && error.is_before_the_message()) {
+            *last_error = Some(error);
+        }
         if repeats {
             return false;
         }

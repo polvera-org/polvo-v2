@@ -1,8 +1,11 @@
+use super::missed_messages::with_missed_messages;
 use crate::storage::Storage;
-use crate::types::{MessageRecord, MessageRole, OutsideSource, SpaceId, ThreadId};
+use crate::types::{MessageRecord, MessageRole, OutsideSource, RunOutcome, SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
+/// What the agent reads for a message. A session that goes on gets the message, after those that it
+/// missed; a new one gets the whole conversation before it.
 pub fn maybe_handoff_prompt(
     storage: Option<&Storage>,
     space_id: &SpaceId,
@@ -10,15 +13,15 @@ pub fn maybe_handoff_prompt(
     native_session_id: Option<&str>,
     user_text: &str,
 ) -> String {
-    if native_session_id.is_some_and(|id| !id.trim().is_empty()) {
-        return user_text.to_string();
-    }
     let Some(storage) = storage else {
         return user_text.to_string();
     };
     let Ok(snapshot) = storage.get_thread_snapshot(space_id, thread_id) else {
         return user_text.to_string();
     };
+    if native_session_id.is_some_and(|id| !id.trim().is_empty()) {
+        return with_missed_messages(storage, &snapshot, user_text);
+    }
     let mut prior: Vec<_> = snapshot
         .messages
         .iter()
@@ -76,6 +79,27 @@ pub fn outside_prompt(source: &OutsideSource, text: &str) -> String {
     )
 }
 
+/// What the agent gets when a task it gave to a teammate has ended.
+pub fn result_prompt(teammate: &str, task: &str, outcome: RunOutcome, text: &str) -> String {
+    format!(
+        "A teammate finished a task you delegated.\n\n\
+         Teammate: {teammate}\n\
+         Task: {task}\n\
+         Outcome: {}\n\
+         Result: {text}\n\n\
+         {VERIFY}",
+        outcome.as_str(),
+    )
+}
+
+/// What the agent gets when a workflow it started has ended.
+pub fn workflow_end_prompt(text: &str) -> String {
+    format!("A workflow you started has ended.\n\n{text}\n\n{VERIFY}")
+}
+
+const VERIFY: &str =
+    "Verify the outcome against the owner's request. Do not present a failure as success.";
+
 /// A text from outside Polvo as an agent gets it: every line starts with `> `, so none can pass
 /// for a line that Polvo or the owner wrote. Whatever a model may read as a new line counts.
 fn quote_outside(text: &str) -> String {
@@ -128,7 +152,7 @@ fn render_history(history: &[(&str, &str)], max: usize) -> String {
 }
 
 /// Keeps the last `max` characters of `text`, with a leading ellipsis when it cuts.
-fn compact_tail(text: &str, max: usize) -> String {
+pub(super) fn compact_tail(text: &str, max: usize) -> String {
     let total = text.chars().count();
     if total <= max {
         return text.to_string();

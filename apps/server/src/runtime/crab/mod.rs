@@ -206,12 +206,17 @@ impl CrabRuntime {
         context::prepare_space_turn(self.services.as_ref(), req, data_dir, model).await
     }
 
-    /// Every harness starts its sandbox here.
-    pub async fn sandbox_spawner(&self, env: &TurnEnvironment) -> Result<SpaceSandboxSpawner> {
+    /// Every harness starts its sandbox here. `cancel` is the signal of the turn.
+    pub async fn sandbox_spawner(
+        &self,
+        env: &TurnEnvironment,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<SpaceSandboxSpawner> {
         let spawner = self
             .config
             .sandcrab
-            .spawner(&self.config.data_dir, &env.sandbox)?;
+            .spawner(&self.config.data_dir, &env.sandbox)?
+            .for_turn(cancel);
         // The turn does not wait for the download. The sandbox sees gh as soon as it is there.
         let data_dir = self.config.data_dir.clone();
         tokio::spawn(async move {
@@ -278,7 +283,7 @@ impl CrabRuntime {
             )
             .await?;
 
-        let spawner = Arc::new(self.sandbox_spawner(&prepared.env).await?);
+        let spawner = Arc::new(self.sandbox_spawner(&prepared.env, cancel).await?);
 
         let mut builder = AgentBuilder::new(llm)
             .system(prepared.system_prompt)
