@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { listExtensions, type ExtensionInfo } from '../../api'
+import type { Agent, Doc } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { changeOf, draftOf, failureOf, settled } from './drafts'
@@ -9,7 +10,7 @@ import { ExtensionState } from './ExtensionState'
 import './extensions.css'
 
 /** The extensions that are installed, with what this space connected, and the page of the one that is open. */
-export function Extensions({ spaceId }: { spaceId: string }) {
+export function Extensions({ spaceId, agents, files }: { spaceId: string; agents: Agent[]; files: Doc[] }) {
   const [extensions, setExtensions] = useState<ExtensionInfo[]>()
   const [error, setError] = useState<string>()
   // The one whose page is open, and the one whose row gets the focus when its page closes.
@@ -53,6 +54,9 @@ export function Extensions({ spaceId }: { spaceId: string }) {
         key={extension.id}
         spaceId={spaceId}
         extension={extension}
+        extensions={extensions ?? []}
+        agents={agents}
+        files={files}
         saved={(next) => setExtensions((all) => all?.map((e) => (e.id === next.id ? next : e)))}
         removed={async () => {
           await load()

@@ -6,9 +6,12 @@ import {
   changeOf,
   changing,
   draftOf,
+  dropDraft,
   dropDrafts,
+  eventDraftOf,
   failureOf,
   keepDraft,
+  keepEventDraft,
   saveDraft,
   settled,
 } from './drafts'
@@ -26,6 +29,7 @@ const demo = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
     { key: 'name', label: 'Name', value: 'Polvo' },
   ],
   actions: [],
+  events: [],
   ...over,
 })
 
@@ -171,4 +175,17 @@ it('remembers why a save failed until the owner types, saves again or signs out'
   await saveDraft('space', demo(), draft, fail)?.catch(() => {})
   dropDrafts()
   expect(failureOf('space', 'demo')).toBeUndefined()
+})
+
+it('keeps what was begun about the events until the connection is removed or the owner signs out', () => {
+  const turnOn = { event: 'demo.mention', workflow: 'answer', agent: 'polvo' }
+  keepEventDraft('space', 'demo', { sender: 'U1' })
+  keepEventDraft('space', 'demo', { turnOn })
+  expect(eventDraftOf('space', 'demo')).toEqual({ sender: 'U1', turnOn })
+  expect(eventDraftOf('other', 'demo')).toEqual({})
+  dropDraft('space', 'demo')
+  expect(eventDraftOf('space', 'demo')).toEqual({})
+  keepEventDraft('space', 'demo', { sender: 'U1' })
+  dropDrafts()
+  expect(eventDraftOf('space', 'demo')).toEqual({})
 })
