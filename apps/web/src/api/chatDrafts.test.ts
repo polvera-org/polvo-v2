@@ -40,7 +40,7 @@ it('a sent message leaves nothing behind', () => {
   expect(Object.keys(localStorage)).toEqual([])
 })
 
-it('a sign-out forgets the drafts of every chat, and nothing else', () => {
+it('forgets the drafts of every chat, and nothing else', () => {
   localStorage.setItem('pv2.theme', '"dark"')
   keepChatDraft('t1', 'Fix the typo')
   keepChatDraftFiles('t2', ['a.txt'])

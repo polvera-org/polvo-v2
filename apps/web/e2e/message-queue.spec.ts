@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { shots, signIn, startPolvo } from './polvo'
+import { expect, request, test, type Page } from '@playwright/test'
+import { PASSWORD, shots, signIn, skipOnboarding, startPolvo } from './polvo'
 
 test('messages sent while the agent works wait above the composer', async ({ page }) => {
   // Ten turns of the scripted agent.
@@ -405,6 +405,71 @@ test('a queued message taken back to edit is still in the composer after the pag
     await expect(queue.getByRole('listitem')).toHaveText(['Second, edited1'])
     await expect(composer).toHaveValue('')
     expect(await drafts()).toBe(0)
+  } finally {
+    await polvo.stop()
+  }
+})
+
+test('whoever signs in next on the same tab finds no unsent text and no files, however the session ended', async ({
+  page,
+}) => {
+  const polvo = await startPolvo(4263, 40)
+  try {
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    // Loaded again, the page no longer holds the pairing code of the first run.
+    await page.reload()
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const chips = chat.locator('form').getByRole('listitem')
+    const password = page.getByLabel('Password', { exact: true })
+    const drafts = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('polvo:chat-draft')).length)
+    const writeSecret = async () => {
+      await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+      const chooser = page.waitForEvent('filechooser')
+      await chat.getByRole('button', { name: 'Attach files' }).click()
+      await (await chooser).setFiles([{ name: 'secret.txt', mimeType: 'text/plain', buffer: Buffer.from('s') }])
+      await composer.fill('Secret of the last person')
+      await expect(chips).toHaveText('secret.txt')
+      await expect.poll(drafts).toBeGreaterThan(0)
+    }
+    const signInAgain = async () => {
+      await expect(password).toBeVisible({ timeout: 10_000 })
+      expect(await drafts()).toBe(0)
+      await password.fill(PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(composer).toBeVisible({ timeout: 10_000 })
+      await expect(composer).toHaveValue('')
+      await expect(chips).toHaveCount(0)
+    }
+
+    // The session ends in the middle of one refresh: the server still answers the health check,
+    // and then refuses the list of spaces.
+    await writeSecret()
+    const unauthorized = { v: 1, error: { code: 'unauthorized', message: 'Authentication required', retry: 'after_change' } }
+    const spaces = /\/api\/v1\/spaces$/
+    await page.route(spaces, (route) => route.fulfill({ status: 401, json: unauthorized }))
+    // A new name of the space makes the page ask for everything again.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Space name' }).fill('Renamed')
+    await page.getByRole('button', { name: 'Save name' }).click()
+    await expect(password).toBeVisible({ timeout: 10_000 })
+    await page.unroute(spaces)
+    await signInAgain()
+
+    // The session ends in another browser, by a change of the password. The sign-out here is then
+    // refused, and the health check finds that nobody is signed in.
+    await writeSecret()
+    const other = await request.newContext({ baseURL: polvo.url, extraHTTPHeaders: { Origin: polvo.url } })
+    expect((await other.post('/api/v1/auth/sign-in', { data: { password: PASSWORD } })).status()).toBe(204)
+    const change = { current_password: PASSWORD, new_password: PASSWORD }
+    expect((await other.post('/api/v1/auth/password', { data: change })).status()).toBe(204)
+    await other.dispose()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signInAgain()
   } finally {
     await polvo.stop()
   }
