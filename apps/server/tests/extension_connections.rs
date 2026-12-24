@@ -209,7 +209,7 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
     let slack_id = "slack".parse().unwrap();
     let saved = fx
         .storage
-        .save_extension_connection(&fx.space_id, &slack_id, &stored);
+        .change_extension_connection(&fx.space_id, &slack_id, |_| anyhow::Ok(stored));
     saved.unwrap();
 
     let slack = &list(&fx).await[0];
@@ -229,6 +229,150 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
     );
     let (status, _) = call(&fx, "DELETE", "/slack", None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// A change reads what is saved and writes it back with what was sent. A removal that came
+/// between the two would be undone, and the secret would be back.
+#[tokio::test]
+async fn a_removal_waits_for_a_change_that_has_read_and_is_not_undone_by_it() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, _) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let slack_id: polvo::types::ExtensionId = "slack".parse().unwrap();
+
+    let mut removal = None;
+    let changed = fx
+        .storage
+        .change_extension_connection(&fx.space_id, &slack_id, |before| {
+            // The change has read the row. Now the owner removes the connection.
+            let (storage, space_id, id) =
+                (fx.storage.clone(), fx.space_id.clone(), slack_id.clone());
+            let removing =
+                std::thread::spawn(move || storage.delete_extension_connection(&space_id, &id));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(!removing.is_finished(), "the removal did not wait");
+            removal = Some(removing);
+            anyhow::Ok(before.unwrap())
+        });
+    changed.unwrap();
+    assert!(removal.unwrap().join().unwrap().unwrap());
+    let stored = fx.storage.extension_connection(&fx.space_id, &slack_id);
+    assert!(stored.unwrap().is_none(), "the secret is back");
+    assert_eq!(list(&fx).await[0]["state"], "not_connected");
+}
+
+/// Each sets another setting, at the same time. Without one lock around the read and the
+/// write, one of them writes back the old value of the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_changes_at_once_both_stay() {
+    let fx = Fixture::new(0);
+    let manifest = "api: 0
+title: Slack
+credentials: [{ key: bot_token, label: Bot token }]
+settings: [{ key: channel, label: Channel }, { key: name, label: Name }]
+";
+    install(&fx, "slack", manifest);
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, _) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    for round in 0..40 {
+        let value = format!("v{round}");
+        let set = |key: &str| {
+            call(
+                &fx,
+                "PUT",
+                "/slack",
+                Some(json!({ "settings": { key: value } })),
+            )
+        };
+        let ((first, _), (second, _)) = tokio::join!(set("channel"), set("name"));
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
+        let settings = &list(&fx).await[0]["settings"];
+        assert_eq!(
+            (&settings[0]["value"], &settings[1]["value"]),
+            (&json!(value), &json!(value)),
+            "round {round}"
+        );
+    }
+}
+
+/// Slack will: its signing secret comes with the events.
+#[tokio::test]
+async fn a_manifest_that_gains_a_credential_says_what_is_needed_until_it_is_given() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer.get("error").is_none(), "{answer}");
+
+    let manifest = "api: 0
+title: Slack
+credentials:
+  - { key: bot_token, label: Bot token }
+  - { key: signing_secret, label: Signing secret }
+actions:
+  post: { description: Post a message, run: [python3, actions/post.py] }
+";
+    install(&fx, "slack", manifest);
+    let slack = &list(&fx).await[0];
+    assert_eq!(slack["state"], "connected");
+    assert_eq!(slack["error"], "Signing secret is needed");
+    assert_eq!(slack["credentials"][0]["set"], true);
+    assert_eq!(slack["credentials"][1]["set"], false);
+
+    // No action runs for such a connection, and it says the same.
+    let saved = polvo::extensions::saved_connection(
+        &fx.storage,
+        &fx.services.secrets,
+        &fx.space_id,
+        &"slack".parse().unwrap(),
+    );
+    let call_of_the_space = polvo::extensions::ActionCall {
+        credentials: saved.unwrap().unwrap().credentials,
+        ..Default::default()
+    };
+    let name = "slack.post".parse().unwrap();
+    let ran =
+        polvo::extensions::run_action(&fx.services.data_dir, false, &name, &call_of_the_space);
+    assert_eq!(
+        ran.await.unwrap_err().to_string(),
+        "Signing secret is needed for the extension slack. The owner gives it in the settings"
+    );
+
+    // A change of something else is refused with the same words, and the secret repairs it.
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["error"]["message"], "Signing secret is needed");
+    let body = json!({ "credentials": { "signing_secret": "made-up" } });
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer.get("error").is_none(), "{answer}");
+}
+
+/// A failed read is Polvo's failure, not a connection to remove and make again.
+#[tokio::test]
+async fn a_database_that_cannot_be_read_is_an_internal_error() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    db.execute_batch("ALTER TABLE extension_connections RENAME COLUMN settings_json TO lost")
+        .unwrap();
+
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let answer = refused(&fx, "PUT", "/slack", body).await;
+    assert_eq!(
+        answer,
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error".to_string()
+        )
+    );
+    let (status, _) = call(&fx, "GET", "", None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[tokio::test]

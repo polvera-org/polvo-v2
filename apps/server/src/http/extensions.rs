@@ -1,17 +1,18 @@
 //! A space connects an extension: its settings and its secrets.
 
-use std::collections::BTreeMap;
-
 use axum::Json;
 use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
-use crate::extensions::{Connection, Extension, connect, installed, load};
+use crate::extensions::{
+    Connection, ConnectionError, Extension, installed, load, needed, save_connection,
+    saved_connection,
+};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
     API_VERSION, ActionInfo, ActionName, ConnectionState, CredentialFieldInfo, ExtensionId,
-    ExtensionInfo, SettingFieldInfo, SpaceId, StoredExtensionConnection,
+    ExtensionInfo, SettingFieldInfo, SpaceId,
 };
 
 /// Every installed extension, with what this space saved for it. No secret is in the answer.
@@ -35,10 +36,10 @@ pub async fn list_extensions_handler(
             }
         }
         found.sort_by(|(a, _), (b, _)| a.cmp(b));
-        Ok(found
+        let infos = found
             .into_iter()
-            .map(|(id, extension)| info(&state, &space.id, id, extension))
-            .collect::<Vec<_>>())
+            .map(|(id, extension)| info(&state, &space.id, id, extension));
+        infos.collect::<Result<Vec<_>, _>>()
     })
     .await?;
     Ok(Json(json!({ "v": API_VERSION, "extensions": extensions })))
@@ -56,25 +57,9 @@ pub async fn connect_extension_handler(
     blocking(move || {
         let extension = load(&state.data_dir, &id)
             .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))?;
-        let before = saved(&state, &space.id, &id)
-            .map_err(|err| ApiError::fixable("unreadable_connection", err))?;
-        let connection = connect(&extension.manifest, before, sent)
-            .map_err(|err| ApiError::fixable("invalid_connection", err))?;
-        let json = |texts: &BTreeMap<String, String>| {
-            serde_json::to_string(texts).map_err(ApiError::internal)
-        };
-        let stored = StoredExtensionConnection {
-            settings_json: json(&connection.settings)?,
-            encrypted_credentials: state
-                .secrets
-                .encrypt(&json(&connection.credentials)?)
-                .map_err(|err| ApiError::failed("encryption_failed", err))?,
-        };
-        state
-            .storage
-            .save_extension_connection(&space.id, &id, &stored)
-            .map_err(ApiError::internal)?;
-        Ok(Json(info(&state, &space.id, id, Ok(extension))))
+        save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
+            .map_err(not_saved)?;
+        Ok(Json(info(&state, &space.id, id, Ok(extension))?))
     })
     .await
 }
@@ -105,36 +90,11 @@ fn extension_id(text: &str) -> Result<ExtensionId, ApiError> {
         .map_err(|err: String| ApiError::invalid("invalid_extension_id", err))
 }
 
-/// What the space saved for the extension, with the secrets readable. Fails with words for
-/// the owner.
-fn saved(
-    state: &AppState,
-    space_id: &SpaceId,
-    id: &ExtensionId,
-) -> Result<Option<Connection>, String> {
-    let unreadable = || {
-        format!(
-            "Polvo cannot read what this space saved for {id}. Remove the connection and connect again."
-        )
-    };
-    let Some(stored) = state
-        .storage
-        .extension_connection(space_id, id)
-        .map_err(|_| unreadable())?
-    else {
-        return Ok(None);
-    };
-    let texts = |json: &str| serde_json::from_str::<BTreeMap<String, String>>(json).ok();
-    let credentials = state.secrets.decrypt(&stored.encrypted_credentials).ok();
-    match (
-        texts(&stored.settings_json),
-        credentials.as_deref().and_then(texts),
-    ) {
-        (Some(settings), Some(credentials)) => Ok(Some(Connection {
-            settings,
-            credentials,
-        })),
-        _ => Err(unreadable()),
+fn not_saved(err: ConnectionError) -> ApiError {
+    match err {
+        ConnectionError::Refused(why) => ApiError::fixable("invalid_connection", why),
+        ConnectionError::Unreadable(why) => ApiError::fixable("unreadable_connection", why),
+        ConnectionError::Failed(err) => ApiError::internal(err),
     }
 }
 
@@ -143,12 +103,14 @@ fn info(
     space_id: &SpaceId,
     id: ExtensionId,
     extension: anyhow::Result<Extension>,
-) -> ExtensionInfo {
-    let (connection, unreadable) = match saved(state, space_id, &id) {
-        Ok(connection) => (connection, None),
-        // It is connected, and the owner is told how to repair it.
-        Err(err) => (Some(Connection::default()), Some(err)),
-    };
+) -> Result<ExtensionInfo, ApiError> {
+    let (connection, unreadable) =
+        match saved_connection(&state.storage, &state.secrets, space_id, &id) {
+            Ok(connection) => (connection, None),
+            // It is connected, and the owner is told how to repair it.
+            Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
+            Err(err) => return Err(ApiError::internal(err)),
+        };
     let state = match connection {
         Some(_) => ConnectionState::Connected,
         None => ConnectionState::NotConnected,
@@ -167,9 +129,14 @@ fn info(
         Ok(extension) => extension.manifest,
         Err(err) => {
             info.error = Some(format!("{err:#}"));
-            return info;
+            return Ok(info);
         }
     };
+    // The manifest gained a credential after the space connected: no action runs until the
+    // owner gives it.
+    if info.state == ConnectionState::Connected && info.error.is_none() {
+        info.error = needed(&manifest, &connection.credentials);
+    }
     info.title = manifest.title;
     for field in manifest.credentials {
         info.credentials.push(CredentialFieldInfo {
@@ -194,5 +161,5 @@ fn info(
             });
         }
     }
-    info
+    Ok(info)
 }

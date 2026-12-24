@@ -10,7 +10,7 @@ use sandcrab_sdk::MountMode;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::load;
+use super::{load, needed};
 use crate::sandbox::{JobSandbox, SandboxEnvironment};
 use crate::types::ActionName;
 
@@ -67,6 +67,9 @@ pub enum ActionOutcome {
 /// Runs an action once, in a fresh sandbox that holds the extension's folder, read-only, and
 /// nothing of a space. `network` is the network setting of the space that calls.
 ///
+/// Refuses, before anything starts, a call without one of the extension's credentials: the
+/// space is not connected then.
+///
 /// An action that fails or is stopped may already have had its effect. This never tries again.
 pub async fn run_action(
     data_dir: &Path,
@@ -78,6 +81,12 @@ pub async fn run_action(
     let Some(program) = extension.manifest.actions.get(name.action()) else {
         bail!("extension {} has no action {name}", name.extension);
     };
+    if let Some(needed) = needed(&extension.manifest, &call.credentials) {
+        bail!(
+            "{needed} for the extension {}. The owner gives it in the settings",
+            name.extension
+        );
+    }
     let argv: Vec<&str> = program.run.iter().map(String::as_str).collect();
     let input = serde_json::to_string(call)?;
     let mut env = SandboxEnvironment::new(network);

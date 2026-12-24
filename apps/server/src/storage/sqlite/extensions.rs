@@ -1,19 +1,27 @@
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Storage, now_rfc3339};
 use crate::types::{ExtensionId, SpaceId, StoredExtensionConnection};
 
 impl Storage {
-    /// Connects an extension in a space, or replaces what the space saved for it.
-    pub fn save_extension_connection(
+    /// Connects an extension in a space, or changes what the space saved for it. `change` gets
+    /// the row as it is, or none, and answers with the row to save.
+    ///
+    /// The read, `change` and the write are one transaction on the connection that writes, so no
+    /// other change and no removal comes between them: two changes do not lose one, and a
+    /// change never writes back what a removal took away.
+    pub fn change_extension_connection<E: From<anyhow::Error>>(
         &self,
         space_id: &SpaceId,
         extension_id: &ExtensionId,
-        connection: &StoredExtensionConnection,
-    ) -> Result<()> {
+        change: impl FnOnce(Option<StoredExtensionConnection>) -> Result<StoredExtensionConnection, E>,
+    ) -> Result<(), E> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        conn.execute(
+        let tx = conn.unchecked_transaction().map_err(anyhow::Error::from)?;
+        let before = saved(&tx, space_id, extension_id)?;
+        let connection = change(before)?;
+        tx.execute(
             "INSERT INTO extension_connections
                 (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)
@@ -28,7 +36,9 @@ impl Storage {
                 connection.encrypted_credentials,
                 now_rfc3339()
             ],
-        )?;
+        )
+        .map_err(anyhow::Error::from)?;
+        tx.commit().map_err(anyhow::Error::from)?;
         Ok(())
     }
 
@@ -39,19 +49,7 @@ impl Storage {
         extension_id: &ExtensionId,
     ) -> Result<Option<StoredExtensionConnection>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        conn.query_row(
-            "SELECT settings_json, encrypted_credentials FROM extension_connections
-             WHERE space_id = ?1 AND extension_id = ?2",
-            params![space_id, extension_id.as_str()],
-            |row| {
-                Ok(StoredExtensionConnection {
-                    settings_json: row.get(0)?,
-                    encrypted_credentials: row.get(1)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(Into::into)
+        saved(&conn, space_id, extension_id)
     }
 
     /// The extensions that the space has connected, also one whose folder is gone.
@@ -76,4 +74,24 @@ impl Storage {
         )?;
         Ok(n > 0)
     }
+}
+
+fn saved(
+    conn: &Connection,
+    space_id: &SpaceId,
+    extension_id: &ExtensionId,
+) -> Result<Option<StoredExtensionConnection>> {
+    conn.query_row(
+        "SELECT settings_json, encrypted_credentials FROM extension_connections
+         WHERE space_id = ?1 AND extension_id = ?2",
+        params![space_id, extension_id.as_str()],
+        |row| {
+            Ok(StoredExtensionConnection {
+                settings_json: row.get(0)?,
+                encrypted_credentials: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(Into::into)
 }
