@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use sandcrab_workflow::{StepContext, StepDef, StepError, StepOutcome, StepType};
 use serde::Deserialize;
@@ -93,6 +93,19 @@ impl Action {
     ) -> Result<StepOutcome> {
         let (name, input) = action_of(&ctx.step).map_err(anyhow::Error::msg)?;
         let storage = &self.storage;
+        // The engine calls this again with the same key after a restart, and when it could not
+        // save how the step ended. The mark is looked at before anything else, so such a try
+        // says this whatever else is wrong, and waits for no place and no sandbox.
+        let cut_off = || {
+            anyhow!(
+                "Polvo stopped while {name} ran, or before its end was saved. It may already \
+                 have had its effect, so it was not run again. Check, then use Retry to run \
+                 it again"
+            )
+        };
+        if storage.action_step_started(&ctx.key())? {
+            return Err(cut_off());
+        }
         let (space_id, _) = origin_of(storage, ctx.origin.as_deref())?
             .context("the chat that started this run was deleted")?;
         let space = storage.get_space(&space_id)?.context("space not found")?;
@@ -113,17 +126,10 @@ impl Action {
             credentials: connection.credentials,
         };
         // Written down when the sandbox is up and the program starts next: a restart before
-        // that leaves no mark, and the step runs. The engine calls this again with the same
-        // key after a restart, and when it could not save how the step ended.
-        let started = || {
-            if !storage.start_action_step(&ctx.key())? {
-                bail!(
-                    "Polvo stopped while {name} ran, or before its end was saved. It may already \
-                     have had its effect, so it was not run again. Check, then use Retry to run \
-                     it again"
-                );
-            }
-            Ok(())
+        // that leaves no mark, and the step runs.
+        let started = || match storage.start_action_step(&ctx.key())? {
+            true => Ok(()),
+            false => Err(cut_off()),
         };
         let ran = run_action(&self.data_dir, network, &name, &call, started, stopped);
         Ok(match ran.await? {
@@ -149,16 +155,29 @@ impl StepType for Action {
     async fn run(&self, ctx: StepContext) -> Result<StepOutcome, StepError> {
         let (stop, mut stopped) = watch::channel(false);
         let key = ctx.key();
-        self.at_work().insert(key.clone(), stop);
+        self.at_work().insert(key.clone(), stop.clone());
         let action = self.clone();
+        let ours = stop.clone();
         let task = tokio::spawn(async move {
+            // Also when the action panics. A later try of the same step may be there already.
+            let _ended = OnDrop(|| {
+                let mut at_work = action.at_work();
+                if at_work
+                    .get(&key)
+                    .is_some_and(|stop| stop.same_channel(&ours))
+                {
+                    at_work.remove(&key);
+                }
+            });
             let stopped = async {
                 // The other end is in `at_work` until this task ends, so it is not gone.
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            let outcome = action.act(&ctx, stopped).await;
-            action.at_work().remove(&key);
-            outcome
+            action.act(&ctx, stopped).await
+        });
+        // Whoever drops this without `cancel` stops the try too. After its end this tells nobody.
+        let _dropped = OnDrop(|| {
+            stop.send_replace(true);
         });
         let outcome = task.await.map_err(anyhow::Error::from).flatten();
         outcome.map_err(|e| StepError::new(format!("{e:#}")))
@@ -173,5 +192,14 @@ impl StepType for Action {
             let _ = stop.send(true);
             stop.closed().await;
         }
+    }
+}
+
+/// Calls `0` when it is dropped: at the end, and also when a panic or a drop ends the work early.
+struct OnDrop<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
     }
 }

@@ -127,9 +127,11 @@ pub async fn run_action(
     let secrets: Vec<&str> = call.credentials.values().map(String::as_str).collect();
 
     tokio::pin!(stopped);
+    // In both choices a stop goes first: one that is already there starts nothing.
     let _slot = tokio::select! {
-        slot = RUNNING_ACTIONS.acquire() => slot.expect("the semaphore is never closed"),
+        biased;
         () = &mut stopped => bail!("{name} was stopped before it started"),
+        slot = RUNNING_ACTIONS.acquire() => slot.expect("the semaphore is never closed"),
     };
     let sandbox = JobSandbox::start(data_dir, env).await?;
     let printed = async {
@@ -140,6 +142,7 @@ pub async fn run_action(
         started()?;
         let mut program = sandbox.spawn(&argv)?;
         let printed = tokio::select! {
+            biased;
             () = &mut stopped => Err(anyhow!(
                 "{name} was stopped. It may already have had its effect"
             )),
