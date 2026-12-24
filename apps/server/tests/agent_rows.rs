@@ -143,7 +143,8 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          ALTER TABLE runs DROP COLUMN parent_run_id;
          ALTER TABLE runs DROP COLUMN result_delivered_at;
          ALTER TABLE runs DROP COLUMN dismissed_at;
-         DROP TABLE extension_connections;",
+         DROP TABLE extension_connections;
+         DROP TABLE queued_messages;",
     )
     .unwrap();
 }

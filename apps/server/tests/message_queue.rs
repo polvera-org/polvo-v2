@@ -1,0 +1,281 @@
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use http::StatusCode;
+use polvo::message_queue;
+use polvo::runtime::ScriptedRuntime;
+use polvo::storage::Storage;
+use polvo::turns::Turns;
+use polvo::types::{MessageRole, RunOutcome, ThreadId};
+use polvo::workflows::TURN_HOOKS;
+use serde_json::{Value, json};
+use support::{Fixture, wait_until};
+
+const SOON: Duration = Duration::from_secs(5);
+
+impl Fixture {
+    fn chat(&self) -> String {
+        format!(
+            "/api/v1/spaces/{}/threads/{}",
+            self.space_id, self.thread_id
+        )
+    }
+
+    /// Sends a message as the owner's page does, and gives the ack.
+    async fn say(&self, request_id: &str, text: &str) -> Value {
+        let body = json!({
+            "v": 1, "command": "send", "space_id": self.space_id, "thread_id": self.thread_id,
+            "request_id": request_id, "text": text,
+        });
+        let uri = format!("/api/v1/spaces/{}/commands", self.space_id);
+        let (status, ack) = self.http("POST", &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{ack}");
+        ack
+    }
+
+    /// The texts that wait in the chat, as a page reads them.
+    async fn queued(&self) -> Vec<String> {
+        let (_, snapshot) = self.http("GET", &self.chat(), None).await;
+        let queued = snapshot["queued"].as_array().unwrap();
+        queued
+            .iter()
+            .map(|message| message["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// What the owner said in the chat, and how many turns it had.
+    fn said(&self) -> (Vec<String>, usize) {
+        let chat = self
+            .storage
+            .get_thread_snapshot(&self.space_id, &self.thread_id);
+        let chat = chat.unwrap();
+        let said = chat.messages.into_iter();
+        let said = said.filter(|m| m.role == MessageRole::User).map(|m| m.text);
+        (said.collect(), chat.runs.len())
+    }
+
+    fn last_outcome(&self) -> Option<RunOutcome> {
+        let chat = self
+            .storage
+            .get_thread_snapshot(&self.space_id, &self.thread_id);
+        chat.unwrap().runs.last().and_then(|run| run.outcome)
+    }
+
+    async fn free(&self) {
+        wait_until(SOON, || self.last_outcome().is_some()).await;
+    }
+}
+
+#[tokio::test]
+async fn what_is_sent_to_a_busy_chat_waits_and_goes_as_one_message_when_the_turn_ends() {
+    let fx = Fixture::new(300);
+    let mut stream = fx.open_stream(&fx.space_id).await;
+    let first = fx.say("q1", "First").await;
+    assert!(first["run_id"].is_string());
+
+    let second = fx.say("q2", "Second").await;
+    assert_eq!(second["queued"]["text"], "Second");
+    assert!(second.get("run_id").is_none(), "{second}");
+    // The same request again queues nothing more.
+    assert_eq!(fx.say("q2", "Second").await, second);
+    fx.say("q3", "Third\n\n[a.txt](/workspace/attachments/a.txt)")
+        .await;
+    assert_eq!(fx.queued().await.len(), 2);
+    assert_eq!(fx.said().0, ["First"]);
+
+    // No page asks for it: the end of the turn sends both as one message, which starts one turn.
+    wait_until(SOON, || fx.said().0.len() == 2).await;
+    let (said, turns) = fx.said();
+    assert_eq!(
+        said[1],
+        "Second\n\nThird\n\n[a.txt](/workspace/attachments/a.txt)"
+    );
+    assert_eq!(turns, 2);
+    assert!(fx.queued().await.is_empty());
+
+    // Open pages were told each time what waits.
+    let mut waiting = Vec::new();
+    while waiting.len() < 3 {
+        let event = stream.next(SOON).await.unwrap().unwrap();
+        if event.kind == "queue.changed" {
+            assert_eq!(event.thread_id, fx.thread_id);
+            waiting.push(event.data["queued"].as_array().unwrap().len());
+        }
+    }
+    assert_eq!(waiting, [1, 2, 0]);
+}
+
+#[tokio::test]
+async fn after_a_stop_the_queue_waits_until_the_owner_sends_it() {
+    let fx = Fixture::new(300);
+    let first = fx.say("q1", "First").await;
+    fx.say("q2", "Second").await;
+    let stop = json!({
+        "v": 1, "command": "cancel", "space_id": fx.space_id, "run_id": first["run_id"],
+        "request_id": "c1",
+    });
+    let uri = format!("/api/v1/spaces/{}/commands", fx.space_id);
+    fx.http("POST", &uri, Some(stop)).await;
+    fx.free().await;
+    assert_eq!(fx.last_outcome(), Some(RunOutcome::Cancelled));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(fx.queued().await, ["Second"]);
+    assert_eq!(fx.said().0, ["First"]);
+
+    let (status, _) = fx
+        .http("POST", &format!("{}/queue/send", fx.chat()), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(fx.said().0, ["First", "Second"]);
+    assert!(fx.queued().await.is_empty());
+}
+
+#[tokio::test]
+async fn send_now_stops_the_agent_and_sends_all_that_waits_with_what_was_just_written() {
+    let fx = Fixture::new(2_000);
+    fx.say("q1", "First").await;
+    fx.say("q2", "Second").await;
+    let body = json!({ "text": "Third" });
+    let (status, _) = fx
+        .http("POST", &format!("{}/queue/send", fx.chat()), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    wait_until(SOON, || fx.said().0.len() == 2).await;
+    assert_eq!(fx.said().0[1], "Second\n\nThird");
+    let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+    assert_eq!(chat.unwrap().runs[0].outcome, Some(RunOutcome::Cancelled));
+    assert!(fx.queued().await.is_empty());
+
+    // The next stop is a stop like any other: what waits then is not sent.
+    let second = fx.said().1;
+    fx.say("q4", "Fourth").await;
+    let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+    fx.turns.runtime.cancel(&chat.unwrap().runs[1].id).await;
+    wait_until(SOON, || fx.last_outcome() == Some(RunOutcome::Cancelled)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(fx.queued().await, ["Fourth"]);
+    assert_eq!(fx.said().1, second);
+}
+
+#[tokio::test]
+async fn send_now_with_nothing_waiting_leaves_the_agent_at_work() {
+    let fx = Fixture::new(200);
+    fx.say("q1", "First").await;
+    let (status, _) = fx
+        .http("POST", &format!("{}/queue/send", fx.chat()), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    fx.free().await;
+    assert_eq!(fx.last_outcome(), Some(RunOutcome::Succeeded));
+}
+
+#[tokio::test]
+async fn a_removed_message_comes_back_with_its_text_and_is_not_sent() {
+    let fx = Fixture::new(300);
+    fx.say("q1", "First").await;
+    let second = fx.say("q2", "Second").await;
+    fx.say("q3", "Third").await;
+    let uri = format!(
+        "{}/queue/{}",
+        fx.chat(),
+        second["queued"]["id"].as_str().unwrap()
+    );
+    let (status, removed) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(removed["text"], "Second");
+    assert_eq!(fx.queued().await, ["Third"]);
+
+    let (status, gone) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(gone["error"]["code"], "queued_message_not_found");
+
+    wait_until(SOON, || fx.said().0.len() == 2).await;
+    assert_eq!(fx.said().0, ["First", "Third"]);
+}
+
+/// The same database after a stop of the server, as `main` opens it.
+fn restarted(fx: &Fixture) -> Turns {
+    let storage = Storage::open(&fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    storage.mark_interrupted_on_startup().unwrap();
+    let runtime = Arc::new(ScriptedRuntime::new(20));
+    Turns::new(storage, runtime, TURN_HOOKS, fx.services.data_dir.clone())
+}
+
+/// A turn of the owner that has not ended, and a message that waits behind it.
+fn a_turn_and_a_waiting_message(fx: &Fixture) -> polvo::types::RunId {
+    let storage = &fx.storage;
+    let turn = storage
+        .enqueue_send(
+            &fx.space_id,
+            "owner",
+            &"q1".into(),
+            &fx.thread_id,
+            "First",
+            "h",
+        )
+        .unwrap();
+    storage
+        .queue_message(&fx.space_id, &fx.thread_id, "Second")
+        .unwrap();
+    turn.ack.run_id
+}
+
+#[tokio::test]
+async fn a_start_of_the_server_sends_what_waited_behind_a_turn_that_had_ended() {
+    let fx = Fixture::new(20);
+    let run_id = a_turn_and_a_waiting_message(&fx);
+    // The server stopped between the end of the turn and the delivery.
+    fx.storage
+        .record_run_finished(
+            &fx.space_id,
+            &fx.thread_id,
+            &run_id,
+            RunOutcome::Succeeded,
+            None,
+        )
+        .unwrap();
+
+    let turns = restarted(&fx);
+    message_queue::deliver(&turns, &fx.space_id);
+    assert_eq!(fx.said().0, ["First", "Second"]);
+    // A second start has nothing more to send.
+    message_queue::deliver(&turns, &fx.space_id);
+    assert_eq!(fx.said().0.len(), 2);
+}
+
+#[tokio::test]
+async fn a_start_of_the_server_keeps_what_waited_behind_a_turn_that_it_cut_off() {
+    let fx = Fixture::new(20);
+    a_turn_and_a_waiting_message(&fx);
+    let turns = restarted(&fx);
+    message_queue::deliver(&turns, &fx.space_id);
+    assert_eq!(fx.said().0, ["First"]);
+    assert_eq!(fx.queued().await, ["Second"]);
+}
+
+#[tokio::test]
+async fn what_waits_goes_with_its_chat() {
+    let fx = Fixture::new(20);
+    let other: ThreadId = fx
+        .storage
+        .create_thread(&fx.space_id, &"polvo".into(), "Other")
+        .unwrap()
+        .id;
+    fx.storage
+        .queue_message(&fx.space_id, &other, "Later")
+        .unwrap();
+    assert_eq!(
+        fx.storage.threads_with_queue(&fx.space_id).unwrap(),
+        std::slice::from_ref(&other)
+    );
+    fx.storage.delete_thread(&fx.space_id, &other).unwrap();
+    assert!(
+        fx.storage
+            .threads_with_queue(&fx.space_id)
+            .unwrap()
+            .is_empty()
+    );
+}

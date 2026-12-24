@@ -15,10 +15,12 @@ use crate::http::context::context_summary_for;
 use crate::http::helpers::{blocking, find_space};
 use crate::http::security::{Principal, authenticate};
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::message_queue;
 use crate::spaces::watch::FileWatch;
-use crate::storage::{Messages, payload_hash};
+use crate::storage::{Messages, Sent, payload_hash};
 use crate::types::{
-    API_VERSION, CommandRequest, EventEnvelope, SpaceId, SpacesResponse, ThreadId, ThreadSnapshot,
+    API_VERSION, CommandRequest, EventEnvelope, QueuedMessage, QueuedMessageId, SpaceId,
+    SpacesResponse, ThreadId, ThreadSnapshot,
 };
 
 pub(super) async fn list_spaces_handler(
@@ -132,11 +134,22 @@ pub(super) async fn commands_handler(
         } => {
             let sent = state
                 .storage
-                .enqueue_send(&space_id, &caller_id, &request_id, &thread_id, &text, &hash)
+                .send_or_queue(&space_id, &caller_id, &request_id, &thread_id, &text, &hash)
                 .map_err(|e| ApiError::storage(e, "Failed to enqueue send command"))?;
-            let ack = sent.ack.clone();
-            state.turns.start(&space_id, &thread_id, text, sent);
-            Ok(Json(ack).into_response())
+            match sent {
+                Sent::Started(sent) => {
+                    let ack = sent.ack.clone();
+                    state.turns.start(&space_id, &thread_id, text, sent);
+                    Ok(Json(ack).into_response())
+                }
+                // The agent works: the message waits, and the end of the turn sends it.
+                Sent::Queued { ack, event } => {
+                    if let Some(event) = event {
+                        state.storage.hub.publish(event);
+                    }
+                    Ok(Json(ack).into_response())
+                }
+            }
         }
         CommandRequest::Cancel {
             run_id, request_id, ..
@@ -151,6 +164,58 @@ pub(super) async fn commands_handler(
             Ok(Json(cancelled.ack).into_response())
         }
     }
+}
+
+/// Takes a queued message out of a chat and answers with it, so that a page can put its text back
+/// in the composer.
+pub(super) async fn remove_queued_handler(
+    State(state): State<AppState>,
+    Path((space_id, thread_id, id)): Path<(SpaceId, ThreadId, QueuedMessageId)>,
+) -> ApiResult<QueuedMessage> {
+    let removed = state
+        .storage
+        .remove_queued(&space_id, &thread_id, &id)
+        .map_err(|_| ApiError::internal("Failed to remove the queued message"))?;
+    let (removed, event) = removed.ok_or_else(|| {
+        ApiError::not_found(
+            "queued_message_not_found",
+            "This message does not wait any more: it was sent or removed",
+        )
+    })?;
+    state.storage.hub.publish(event);
+    Ok(Json(removed))
+}
+
+#[derive(Deserialize)]
+pub(super) struct SendQueueNow {
+    /// One more message, which joins the others as the last.
+    text: Option<String>,
+}
+
+/// Sends what waits in a chat now, as one message: the agent is stopped first if it works. The
+/// body is optional.
+pub(super) async fn send_queue_handler(
+    State(state): State<AppState>,
+    Path((space_id, thread_id)): Path<(SpaceId, ThreadId)>,
+    body: axum::body::Bytes,
+) -> Result<StatusCode, ApiError> {
+    let more = match body.is_empty() {
+        true => None,
+        false => {
+            serde_json::from_slice::<SendQueueNow>(&body)
+                .map_err(|err| ApiError::invalid("invalid_request", err))?
+                .text
+        }
+    };
+    if let Some(text) = more {
+        let event = state
+            .storage
+            .queue_message(&space_id, &thread_id, &text)
+            .map_err(|e| ApiError::storage(e, "Failed to queue the message"))?;
+        state.storage.hub.publish(event);
+    }
+    message_queue::send_now(&state.turns, &space_id, &thread_id).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Sends what happens in a space from now on. A client loads everything again when its stream opens.

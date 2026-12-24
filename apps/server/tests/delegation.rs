@@ -807,3 +807,30 @@ fn the_chat_of_an_old_plan_step_is_marked_when_its_database_is_opened() {
         .collect();
     assert_eq!(parent_roles, vec![MessageRole::User, MessageRole::User]);
 }
+
+#[tokio::test]
+async fn what_the_owner_queued_goes_before_a_teammates_result() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    let turn = fx.queue_turn(&fx.thread_id, "A long turn");
+    let given = fx.delegate(&turn, "ada", "Finish me");
+    fx.ended(&given).await;
+    fx.storage
+        .queue_message(&fx.space_id, &fx.thread_id, "Wait, one more thing")
+        .unwrap();
+
+    // The end of the parent's turn: the owner's words start the next turn, and the result the
+    // one after.
+    fx.end_turn(&fx.thread_id, &turn);
+    let ended = polvo::turns::FinishedTurn {
+        space_id: fx.space_id.clone(),
+        thread_id: fx.thread_id.clone(),
+        run_id: turn,
+        outcome: RunOutcome::Succeeded,
+    };
+    (TURN_HOOKS.after_turn)(fx.turns.clone(), ended).await;
+    wait_until(SOON, || fx.replies().len() == 2).await;
+    let replies = fx.replies();
+    assert!(replies[0].contains("Wait, one more thing"), "{replies:?}");
+    assert!(replies[1].contains("Task: Finish me"), "{replies:?}");
+}

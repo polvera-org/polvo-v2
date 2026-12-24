@@ -7,7 +7,7 @@ mod sqlite;
 use sha2::{Digest, Sha256};
 
 use crate::types::{
-    AgentId, CancelAck, EventEnvelope, MessageRole, RunId, RunOutcome, SendAck, ThreadId,
+    AgentId, CancelAck, EventEnvelope, MessageRole, QueuedAck, RunId, RunOutcome, SendAck, ThreadId,
 };
 
 pub use secrets::SecretStore;
@@ -51,6 +51,18 @@ pub struct EnqueueSendResult {
     pub readonly_dir: String,
     pub agent_id: AgentId,
     pub native_session_id: Option<String>,
+}
+
+/// What became of a message of the owner.
+#[derive(Debug)]
+pub enum Sent {
+    /// The chat was free: the message started a run.
+    Started(EnqueueSendResult),
+    /// The chat was busy: the message waits. `event` is absent when the request was answered before.
+    Queued {
+        ack: QueuedAck,
+        event: Option<EventEnvelope>,
+    },
 }
 
 #[derive(Debug)]
