@@ -194,7 +194,8 @@ fn names_task(input: &Value, id: &TaskId) -> bool {
     }
 }
 
-/// Whether `path` is in the text and is not a part of longer names. `…` is where a long text was cut.
+/// Whether `path` is in the text and is not a part of longer names. `…` is beside what was left out
+/// of a long text.
 fn holds_path(text: &str, path: &str) -> bool {
     let in_name = |c: char| c.is_alphanumeric() || "-_.…\\".contains(c);
     text.match_indices(path).any(|(start, _)| {
@@ -228,6 +229,7 @@ mod tests {
             json!({ "command": "cat old-tasks/fix-login" }),
             json!({ "command": "cat fix-login/fix-login.md.bak" }),
             json!({ "command": "echo tasks/fix-login…" }),
+            json!({ "command": "echo old-…\n[characters left out: 9]\n…tasks/fix-login" }),
             json!({ "command": "awk '{ print }' /workspace/tasks/*/*.md" }),
             json!({ "command": "git switch fix-login" }),
             json!({ "tasks/fix-login": 1 }),
