@@ -205,7 +205,7 @@ What people may want to change is the method, not the folder. So:
 
 ## Logs
 
-Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. It becomes the first extension page, because it tests the frame with real data.
+Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. The page is one of the app for now (`apps/web/src/domains/logs`), in the app's own components; the frame for extension pages comes later.
 
 `GET /api/v1/spaces/{space_id}/runs/{run_id}/trace` is that endpoint ([the contract](../../contracts/v1/CHANGES.md), [an example](../../contracts/v1/examples/trace.json)). It records nothing: it reads the turn, its messages, its tool calls, its usage records and the turns it gave to teammates, and there is no switch. What a trace holds depends on the harness:
 

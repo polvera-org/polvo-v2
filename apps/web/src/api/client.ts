@@ -1,4 +1,5 @@
 import type { ActivityResponse } from './activityTypes'
+import type { RunTrace } from './traceTypes'
 import {
   isApiErrorEnvelope,
   mapApiErrorBody,
@@ -620,6 +621,13 @@ export async function retryWorkflowStep(spaceId: string, runId: string, stepId: 
 export async function getActivity(spaceId: string, since: Date): Promise<ActivityResponse> {
   const query = new URLSearchParams({ since: since.toISOString() })
   return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/activity?${query}`, { method: 'GET' })
+}
+
+/** What is stored about one turn. */
+export async function getRunTrace(spaceId: string, runId: string): Promise<RunTrace> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/runs/${encodeURIComponent(runId)}/trace`, {
+    method: 'GET',
+  })
 }
 
 /** The owner has seen how a turn ended: it no longer waits for him. */

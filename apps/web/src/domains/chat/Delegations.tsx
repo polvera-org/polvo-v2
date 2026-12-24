@@ -8,8 +8,13 @@ import { WorkPlanIndicator } from '../plans/WorkPlanIndicator'
 import { BackendContext } from '../backend/BackendProvider'
 import { MessageText } from './ChatMarkdown'
 
-/** Who can be named and opened from a chat. */
-export type Team = { agents: Agent[]; open: Open }
+/** What a chat can name and open. */
+export type Team = {
+  agents: Agent[]
+  open: Open
+  /** Shows a turn in Logs. */
+  openLog?: (runId: string) => void
+}
 
 /** The work that a turn of this chat gave to teammates: one card, one row for each. */
 export function DelegationCards({ delegations, team }: { delegations: Delegation[]; team: Team }) {

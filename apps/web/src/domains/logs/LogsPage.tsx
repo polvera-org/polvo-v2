@@ -1,0 +1,95 @@
+import { useContext, useMemo } from 'react'
+import { flushSync } from 'react-dom'
+import { LogsArt } from '../../app/emptyArt'
+import { PageEmpty, SidePage, type PageFrame } from '../../app/SidePage'
+import type { Agent, Open } from '../../shared/model'
+import { BackendContext } from '../backend/BackendProvider'
+import { useListedThreads } from '../backend/useListedThreads'
+import { chatInfo } from '../chat/chatInfo'
+import { TraceView } from './TraceView'
+import { TurnList } from './TurnList'
+import { useTurns } from './useTurns'
+import './logs.css'
+
+/** The row of a turn that is on screen. The one in a trace comes after the one in the list. */
+const rowOf = (runId: string) =>
+  [...document.querySelectorAll<HTMLElement>(`[data-turn="${CSS.escape(runId)}"]`)].findLast((row) => row.offsetParent)
+
+/** The turns of a space, and one of them as a trace. It reads what is stored anyway and records nothing. */
+export function LogsPage({
+  frame,
+  spaceId,
+  agents,
+  trail,
+  setTrail,
+  open,
+}: {
+  frame: PageFrame
+  spaceId: string
+  agents: Agent[]
+  /** The turn on screen, after the ones that led to it. */
+  trail: string[]
+  setTrail: (trail: string[]) => void
+  open: Open
+}) {
+  const { space } = useContext(BackendContext)
+  const list = useTurns(spaceId)
+  const { turns } = list
+  useListedThreads(useMemo(() => (turns ?? []).map(({ thread_id }) => thread_id), [turns]))
+  const chatOf = (thread: string) => chatInfo(space?.threads, thread)
+
+  /** Goes to the turn before this one or to the list, and gives the focus to the row that led here. */
+  const back = () => {
+    const left = trail.at(-1)
+    flushSync(() => setTrail(trail.slice(0, -1)))
+    if (left) rowOf(left)?.focus()
+  }
+
+  const empty = turns?.length === 0 && !trail.length && (
+    <PageEmpty icon={<LogsArt />} title="No turns yet">
+      <p>Each time an agent answers or works, it is one turn. Here you will see what it did, step by step.</p>
+    </PageEmpty>
+  )
+  return (
+    <SidePage
+      frame={frame}
+      label="Turns"
+      showDetail={trail.length > 0}
+      list={
+        frame.compact && empty ? (
+          empty
+        ) : (
+          <TurnList {...list} agents={agents} chatOf={chatOf} current={trail.at(-1)} show={(id) => setTrail([id])} />
+        )
+      }
+      foot={
+        <p className="page-note logs-kept">
+          Polvo keeps every turn until you delete its chat: the messages, each tool call with its input and result, and
+          the tokens and cost. Long tool texts are saved shortened.
+        </p>
+      }
+    >
+      {/* The turns that led here stay as they were left, for the way back. */}
+      {trail.map((id, at) => (
+        <TraceView
+          key={id}
+          spaceId={spaceId}
+          runId={id}
+          hidden={at < trail.length - 1}
+          agents={agents}
+          threads={space?.threads}
+          back={(frame.compact || at > 0) && { label: at ? 'Back to the turn before' : 'Back to turns', click: back }}
+          close={back}
+          show={(next) => setTrail([...trail, next])}
+          open={open}
+        />
+      ))}
+      {!trail.length &&
+        (empty || (
+          <PageEmpty icon={<LogsArt />} title="Pick a turn">
+            <p>See what was said, which tools ran and for how long, and what it used.</p>
+          </PageEmpty>
+        ))}
+    </SidePage>
+  )
+}

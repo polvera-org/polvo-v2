@@ -38,6 +38,8 @@ export interface Turn {
   outcome?: RunOutcome
   error_code?: string
   error_message?: string
+  /** What its usage records add up to, in and out. Missing while it has none. */
+  tokens?: number
   /** Whether the account or the model had no room left. */
   limit_reached: boolean
   /** Whether its end no longer waits for the owner: he dismissed it, or it was work for another chat, which has the result. */
