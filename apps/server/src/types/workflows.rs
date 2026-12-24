@@ -1,7 +1,43 @@
+use std::fmt;
+use std::str::FromStr;
+
 use sandcrab_workflow::{RunId as WorkflowRunId, RunState as WorkflowRunState, StepId, StepState};
 use serde::{Deserialize, Serialize};
 
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
+
+/// The name of a saved workflow: the file `workflows/<name>.yaml` of a space. Text becomes one
+/// only through `parse`, so a name is always safe as a file name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct WorkflowName(String);
+
+impl WorkflowName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for WorkflowName {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+        if text.is_empty() || !text.bytes().all(plain) {
+            return Err(
+                "a workflow's name has letters, digits, - and _ only: it is the file workflows/<name>.yaml"
+                    .into(),
+            );
+        }
+        Ok(Self(text.to_string()))
+    }
+}
+
+impl fmt::Display for WorkflowName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.0)
+    }
+}
 
 /// A run of a saved workflow that a chat started with `run_workflow`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

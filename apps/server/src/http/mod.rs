@@ -4,6 +4,7 @@ mod context;
 pub mod credentials;
 pub mod delegations;
 mod error;
+mod extension_events;
 mod extensions;
 pub mod files;
 mod folders;
@@ -286,6 +287,7 @@ pub fn build_router(state: AppState) -> Router {
             post(usage::dismiss_run_handler),
         )
         .merge(proposal_routes())
+        .merge(extension_events::routes())
         .route(
             "/api/v1/spaces/{space_id}/delegations",
             get(delegations::list_delegations_handler),

@@ -1,0 +1,298 @@
+//! What the owner decided about the events of a connected extension, and who was refused. It is
+//! in the database and not in the space, where agents could change it. Every row hangs on the
+//! connection, so nothing is saved for an extension that is not connected.
+
+use std::str::FromStr;
+
+use anyhow::Result;
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::types::Type;
+use rusqlite::{OptionalExtension, Row, params};
+
+use super::{Storage, now_rfc3339};
+use crate::types::{
+    EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent, SenderId, SenderInfo,
+    SpaceId, WorkflowName,
+};
+
+/// How many refused senders a connection keeps, the last ones. Strangers write these rows.
+const MAX_REFUSED_SENDERS: usize = 50;
+const MAX_PREVIEW_CHARS: usize = 200;
+
+impl Storage {
+    /// Everything that is saved about the events of an extension. None when the space has not
+    /// connected it.
+    pub fn event_rules(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+    ) -> Result<Option<EventRules>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let key = params![space_id, extension_id.as_str()];
+        let rules = conn
+            .query_row(
+                "SELECT open_to_everyone, last_event_at, last_error, paused_until
+                 FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2",
+                key,
+                |row| {
+                    let paused_until: Option<String> = row.get(3)?;
+                    Ok(EventRules {
+                        subscriptions: Vec::new(),
+                        open_to_everyone: row.get(0)?,
+                        senders: Vec::new(),
+                        last_event_at: row.get(1)?,
+                        last_error: row.get(2)?,
+                        paused_until: paused_until.filter(|until| *until > now_rfc3339()),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut rules) = rules else {
+            return Ok(None);
+        };
+        rules.subscriptions = conn
+            .prepare(
+                "SELECT event, workflow, agent_id, approved_sha256 FROM event_subscriptions
+                 WHERE space_id = ?1 AND extension_id = ?2 ORDER BY event, workflow",
+            )?
+            .query_map(key, |row| {
+                Ok(EventSubscription {
+                    event: parsed(row, 0)?,
+                    workflow: parsed(row, 1)?,
+                    agent_id: row.get(2)?,
+                    approved_sha256: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        rules.senders = conn
+            .prepare(
+                "SELECT sender, allowed, refused_at, event, preview FROM extension_senders
+                 WHERE space_id = ?1 AND extension_id = ?2
+                 ORDER BY allowed DESC, CASE WHEN allowed THEN NULL ELSE refused_at END DESC, sender",
+            )?
+            .query_map(key, |row| {
+                let refused_at: Option<String> = row.get(2)?;
+                let refused = refused_at.map(|at| {
+                    Ok::<_, rusqlite::Error>(RefusedEvent {
+                        event: parsed(row, 3)?,
+                        preview: row.get(4)?,
+                        at,
+                    })
+                });
+                Ok(SenderInfo {
+                    id: parsed(row, 0)?,
+                    allowed: row.get(1)?,
+                    refused: refused.transpose()?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(rules))
+    }
+
+    /// Turns a workflow on for an event, or changes its agent and the content that is approved.
+    /// False when the extension is not connected.
+    pub fn save_event_subscription(
+        &self,
+        space_id: &SpaceId,
+        subscription: &EventSubscription,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let saved = conn.execute(
+            "INSERT INTO event_subscriptions
+                (space_id, extension_id, event, workflow, agent_id, approved_sha256)
+             SELECT space_id, extension_id, ?3, ?4, ?5, ?6 FROM extension_connections
+             WHERE space_id = ?1 AND extension_id = ?2
+             ON CONFLICT(space_id, extension_id, event, workflow) DO UPDATE SET
+                agent_id = excluded.agent_id,
+                approved_sha256 = excluded.approved_sha256",
+            params![
+                space_id,
+                subscription.event.extension.as_str(),
+                subscription.event.to_string(),
+                subscription.workflow.as_str(),
+                subscription.agent_id,
+                subscription.approved_sha256
+            ],
+        )?;
+        Ok(saved == 1)
+    }
+
+    /// Turns a workflow off for an event. It may be off already.
+    pub fn delete_event_subscription(
+        &self,
+        space_id: &SpaceId,
+        event: &EventName,
+        workflow: &WorkflowName,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "DELETE FROM event_subscriptions
+             WHERE space_id = ?1 AND extension_id = ?2 AND event = ?3 AND workflow = ?4",
+            params![
+                space_id,
+                event.extension.as_str(),
+                event.to_string(),
+                workflow.as_str()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// False when the extension is not connected.
+    pub fn set_open_to_everyone(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        open: bool,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let saved = conn.execute(
+            "UPDATE extension_connections SET open_to_everyone = ?3
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), open],
+        )?;
+        Ok(saved == 1)
+    }
+
+    /// Puts a sender on the allowlist, also one that was refused. False when the extension is
+    /// not connected.
+    pub fn allow_sender(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        sender: &SenderId,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let saved = conn.execute(
+            "INSERT INTO extension_senders (space_id, extension_id, sender, allowed)
+             SELECT space_id, extension_id, ?3, 1 FROM extension_connections
+             WHERE space_id = ?1 AND extension_id = ?2
+             ON CONFLICT(space_id, extension_id, sender) DO UPDATE SET allowed = 1",
+            params![space_id, extension_id.as_str(), sender.as_str()],
+        )?;
+        Ok(saved == 1)
+    }
+
+    /// Takes a sender off the allowlist, or off the list of refused ones.
+    pub fn delete_sender(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        sender: &SenderId,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "DELETE FROM extension_senders
+             WHERE space_id = ?1 AND extension_id = ?2 AND sender = ?3",
+            params![space_id, extension_id.as_str(), sender.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// The one rule for who may start work: the sender is on the allowlist, or the owner opened
+    /// the extension to everyone and `receive` did not mark the event as `restricted`.
+    pub fn may_start_work(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        sender: &SenderId,
+        restricted: bool,
+    ) -> Result<bool> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let may = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM extension_senders
+                            WHERE space_id = ?1 AND extension_id = ?2 AND sender = ?3 AND allowed)
+                 OR (NOT ?4 AND EXISTS (SELECT 1 FROM extension_connections
+                            WHERE space_id = ?1 AND extension_id = ?2 AND open_to_everyone))",
+            params![space_id, extension_id.as_str(), sender.as_str(), restricted],
+            |row| row.get(0),
+        )?;
+        Ok(may)
+    }
+
+    /// Notes that an event was refused because of its sender, with the start of its text, so that
+    /// the owner can allow the sender. Never changes who is allowed.
+    pub fn note_refused_sender(
+        &self,
+        space_id: &SpaceId,
+        event: &EventName,
+        sender: &SenderId,
+        text: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let extension_id = event.extension.as_str();
+        let preview: String = text.chars().take(MAX_PREVIEW_CHARS).collect();
+        tx.execute(
+            "INSERT INTO extension_senders
+                (space_id, extension_id, sender, allowed, event, preview, refused_at)
+             SELECT space_id, extension_id, ?3, 0, ?4, ?5, ?6 FROM extension_connections
+             WHERE space_id = ?1 AND extension_id = ?2
+             ON CONFLICT(space_id, extension_id, sender) DO UPDATE SET
+                event = excluded.event,
+                preview = excluded.preview,
+                refused_at = excluded.refused_at",
+            params![
+                space_id,
+                extension_id,
+                sender.as_str(),
+                event.to_string(),
+                preview,
+                now_rfc3339()
+            ],
+        )?;
+        tx.execute(
+            "DELETE FROM extension_senders
+             WHERE space_id = ?1 AND extension_id = ?2 AND NOT allowed AND sender NOT IN (
+                SELECT sender FROM extension_senders
+                WHERE space_id = ?1 AND extension_id = ?2 AND NOT allowed
+                ORDER BY refused_at DESC, rowid DESC LIMIT ?3)",
+            params![space_id, extension_id, MAX_REFUSED_SENDERS],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Notes that an event came now, and why it failed if it did. An event that did not fail
+    /// clears the error of the one before.
+    pub fn note_event(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        error: Option<&str>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE extension_connections SET last_event_at = ?3, last_error = ?4
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), now_rfc3339(), error],
+        )?;
+        Ok(())
+    }
+
+    /// Notes that the events of an extension are paused until then.
+    pub fn pause_events(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        until: DateTime<Utc>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        // Written as `now_rfc3339` writes it, so that the two compare as text.
+        let until = until.to_rfc3339_opts(SecondsFormat::Millis, true);
+        conn.execute(
+            "UPDATE extension_connections SET paused_until = ?3
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), until],
+        )?;
+        Ok(())
+    }
+}
+
+/// A name that was one when it was saved.
+fn parsed<T: FromStr<Err = String>>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
+    let text: String = row.get(index)?;
+    text.parse().map_err(|err: String| {
+        rusqlite::Error::FromSqlConversionFailure(index, Type::Text, err.into())
+    })
+}

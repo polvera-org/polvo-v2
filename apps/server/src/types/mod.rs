@@ -1,6 +1,7 @@
 mod activity;
 mod credentials;
 mod delegations;
+mod event_rules;
 mod extensions;
 mod files;
 mod ids;
@@ -15,6 +16,7 @@ mod workflows;
 pub use activity::*;
 pub use credentials::*;
 pub use delegations::*;
+pub use event_rules::*;
 pub use extensions::*;
 pub use files::*;
 pub use ids::*;

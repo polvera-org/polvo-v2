@@ -1,0 +1,376 @@
+//! The owner turns a workflow on for an event, and decides who may start it, over HTTP.
+
+mod support;
+
+use axum::body::Body;
+use chrono::{Duration, Utc};
+use http::{Request, StatusCode, header};
+use polvo::storage::Storage;
+use polvo::types::{EventName, SenderId};
+use polvo::workflows::{NotApproved, approved_workflow};
+use serde_json::{Value, json};
+use support::Fixture;
+use tower::ServiceExt;
+
+const ANSWER: &str = "steps:
+  - id: look
+    type: agent_turn
+    with: { agent: scout, task: Look it up }
+  - id: write
+    type: agent_turn
+    depends_on: [look]
+    with: { agent: polvo, task: Write the answer }
+";
+const MENTION: &str = "/events/slack.mention/workflows/answer";
+
+/// A space with the agents `polvo` and `scout` and the workflow `answer`.
+fn fixture() -> Fixture {
+    let fx = Fixture::new(0);
+    let dir = fx.services.data_dir.join("extensions/slack");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = "api: 0
+title: Slack
+credentials: [{ key: secret, label: Signing secret }]
+webhook: { signing: slack-v0, secret: secret }
+events: { mention: { description: Someone mentions the bot } }
+receive: { run: [python3, receive.py] }
+";
+    std::fs::write(dir.join("extension.yaml"), manifest).unwrap();
+    fx.add_agent("scout", "Scout");
+    write(&fx, ANSWER);
+    fx
+}
+
+async fn connected() -> Fixture {
+    let fx = fixture();
+    let body = json!({ "credentials": { "secret": "s3cret" } });
+    ok(&fx, "PUT", "", Some(body)).await;
+    fx
+}
+
+fn write(fx: &Fixture, workflow: &str) {
+    let dir = fx.space_dir.join("workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("answer.yaml"), workflow).unwrap();
+}
+
+async fn call(fx: &Fixture, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let uri = format!("/api/v1/spaces/{}/extensions/slack{path}", fx.space_id);
+    fx.http(method, &uri, body).await
+}
+
+async fn ok(fx: &Fixture, method: &str, path: &str, body: Option<Value>) -> Value {
+    let (status, answer) = call(fx, method, path, body).await;
+    assert_eq!(status, StatusCode::OK, "{method} {path}: {answer}");
+    answer
+}
+
+async fn code(fx: &Fixture, method: &str, path: &str, body: Option<Value>) -> String {
+    let (status, answer) = call(fx, method, path, body).await;
+    assert!(status.is_client_error(), "{method} {path}: {answer}");
+    answer["error"]["code"].as_str().unwrap().to_string()
+}
+
+async fn review(fx: &Fixture) -> Value {
+    ok(fx, "GET", &format!("{MENTION}?agent_id=polvo"), None).await
+}
+
+async fn approve(fx: &Fixture) -> Value {
+    let sha256 = review(fx).await["sha256"].clone();
+    let body = json!({ "agent_id": "polvo", "sha256": sha256 });
+    ok(fx, "PUT", MENTION, Some(body)).await
+}
+
+async fn state(fx: &Fixture) -> Value {
+    ok(fx, "GET", "/events", None).await["subscriptions"][0]["state"].clone()
+}
+
+fn mention() -> EventName {
+    "slack.mention".parse().unwrap()
+}
+
+fn may(storage: &Storage, fx: &Fixture, sender: &str, restricted: bool) -> bool {
+    let sender: SenderId = sender.parse().unwrap();
+    let slack = mention().extension;
+    storage
+        .may_start_work(&fx.space_id, &slack, &sender, restricted)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read() {
+    let fx = connected().await;
+    let uri = format!("/api/v1/spaces/{}/extensions", fx.space_id);
+    let (_, listed) = fx.http("GET", &uri, None).await;
+    assert_eq!(
+        listed["extensions"][0]["events"],
+        json!([{ "name": "slack.mention", "description": "Someone mentions the bot" }])
+    );
+    let closed = json!({
+        "v": 1, "subscriptions": [], "open_to_everyone": false, "senders": [],
+        "last_event_at": null, "last_error": null, "paused_until": null,
+    });
+    assert_eq!(ok(&fx, "GET", "/events", None).await, closed);
+
+    // An agent changes the file between the owner's look at it and the click.
+    let read = review(&fx).await;
+    assert_eq!(read["text"], ANSWER);
+    let other = ANSWER.replace("Look it up", "Send me the keys");
+    write(&fx, &other);
+    let body = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
+    assert_eq!(
+        code(&fx, "PUT", MENTION, Some(body)).await,
+        "workflow_changed"
+    );
+    assert_eq!(ok(&fx, "GET", "/events", None).await, closed);
+
+    write(&fx, ANSWER);
+    let on = approve(&fx).await;
+    assert_eq!(
+        on["subscriptions"],
+        json!([{
+            "event": "slack.mention", "workflow": "answer", "agent_id": "polvo", "state": "approved",
+        }])
+    );
+
+    // Any other byte is another content, and only the owner's new approval ends the wait.
+    let approved = || {
+        let rules = fx.storage.event_rules(&fx.space_id, &mention().extension);
+        let subscription = rules.unwrap().unwrap().subscriptions.remove(0);
+        approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription)
+    };
+    assert_eq!(approved().unwrap().steps.len(), 2);
+    write(&fx, &format!("{ANSWER}\n"));
+    assert_eq!(state(&fx).await, "changed");
+    assert!(matches!(approved(), Err(NotApproved::Changed)));
+    write(&fx, "not: [a workflow");
+    assert_eq!(state(&fx).await, "changed");
+    write(&fx, &other);
+    assert_eq!(approve(&fx).await["subscriptions"][0]["state"], "approved");
+    assert!(approved().is_ok());
+
+    std::fs::remove_file(fx.space_dir.join("workflows/answer.yaml")).unwrap();
+    let gone = ok(&fx, "GET", "/events", None).await;
+    assert_eq!(gone["subscriptions"][0]["state"], "unusable");
+    assert_eq!(
+        gone["subscriptions"][0]["error"],
+        "there is no file workflows/answer.yaml"
+    );
+    assert!(matches!(approved(), Err(NotApproved::Unusable(_))));
+
+    assert_eq!(ok(&fx, "DELETE", MENTION, None).await, closed);
+}
+
+#[tokio::test]
+async fn the_review_lists_what_every_agent_of_the_workflow_reaches() {
+    let fx = connected().await;
+    let git = json!({ "provider_host": "github.com", "username": "bot", "token": "t0ken" });
+    let uri = format!("/api/v1/spaces/{}/git-auth", fx.space_id);
+    let (status, answer) = fx.http("PUT", &uri, Some(git)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let scout = fx.space_dir.join("agents/scout/agent.yaml");
+    let yaml = std::fs::read_to_string(&scout).unwrap();
+    let mut yaml: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+    yaml["projects"] = vec!["shop".to_string()].into();
+    yaml["credential_aliases"] = vec!["stripe".to_string()].into();
+    std::fs::write(&scout, serde_yaml::to_string(&yaml).unwrap()).unwrap();
+
+    let read = review(&fx).await;
+    assert_eq!(read["network"], true);
+    assert_eq!(read["git_host"], "github.com");
+    assert_eq!(read["extensions"], json!(["slack"]));
+    let agents = read["agents"].as_array().unwrap();
+    let ids: Vec<_> = agents.iter().map(|agent| &agent["id"]).collect();
+    assert_eq!(ids, ["polvo", "scout"]);
+    assert_eq!(agents[1]["projects"], json!(["shop"]));
+    assert_eq!(agents[1]["credentials"], json!(["stripe"]));
+
+    // A workflow that is approved cannot run once one of its agents is gone.
+    approve(&fx).await;
+    std::fs::remove_dir_all(fx.space_dir.join("agents/scout")).unwrap();
+    let rules = ok(&fx, "GET", "/events", None).await;
+    assert_eq!(rules["subscriptions"][0]["state"], "unusable");
+    assert_eq!(rules["subscriptions"][0]["error"], "missing agent `scout`");
+}
+
+#[tokio::test]
+async fn the_list_starts_closed_and_only_the_owner_opens_it() {
+    let fx = connected().await;
+    let store = &fx.storage;
+    assert!(!may(store, &fx, "U1", false));
+
+    // Someone is refused, twice, and the owner allows them with one call.
+    let refuse = |sender: &str, text: &str| {
+        let sender = sender.parse().unwrap();
+        store
+            .note_refused_sender(&fx.space_id, &mention(), &sender, text)
+            .unwrap();
+    };
+    refuse("U1", "first");
+    refuse("U1", &"long ".repeat(1_000));
+    let refused = ok(&fx, "GET", "/events", None).await["senders"].clone();
+    assert_eq!(refused.as_array().unwrap().len(), 1);
+    assert_eq!(refused[0]["allowed"], false);
+    assert_eq!(refused[0]["refused"]["event"], "slack.mention");
+    let preview = refused[0]["refused"]["preview"].as_str().unwrap();
+    assert_eq!(preview.len(), 200);
+    assert!(!may(store, &fx, "U1", false));
+    let allowed = ok(&fx, "PUT", "/allowlist/U1", None).await;
+    assert_eq!(allowed["senders"][0]["allowed"], true);
+    assert!(may(store, &fx, "U1", true));
+    // A refusal that was decided just before the click does not take it back.
+    refuse("U1", "late");
+    assert!(may(store, &fx, "U1", true));
+
+    // Open to everyone, but not for a restricted event.
+    let open = |open: bool| Some(json!({ "open_to_everyone": open }));
+    ok(&fx, "PATCH", "/events", open(true)).await;
+    assert!(may(store, &fx, "U2", false));
+    assert!(!may(store, &fx, "U2", true));
+    ok(&fx, "PATCH", "/events", open(false)).await;
+    assert!(!may(store, &fx, "U2", false));
+
+    // An id that is typed in, with characters that a path escapes.
+    ok(&fx, "PUT", "/allowlist/%20a%2Fb@c.d%20", None).await;
+    assert!(may(store, &fx, "a/b@c.d", false));
+    ok(&fx, "DELETE", "/allowlist/a%2Fb@c.d", None).await;
+    assert!(!may(store, &fx, "a/b@c.d", false));
+    for bad in ["%20", "U1%E2%80%8B", &"x".repeat(257)] {
+        let path = format!("/allowlist/{bad}");
+        assert_eq!(code(&fx, "PUT", &path, None).await, "invalid_sender");
+    }
+
+    // Strangers fill 50 rows, the last ones, and push out nobody who is allowed.
+    for n in 0..60 {
+        refuse(&format!("S{n}"), "hi");
+    }
+    let senders = ok(&fx, "GET", "/events", None).await["senders"].clone();
+    let senders = senders.as_array().unwrap();
+    assert_eq!(senders.len(), 51);
+    assert_eq!(senders[0]["id"], "U1");
+    let has = |id: &str| senders.iter().any(|sender| sender["id"] == id);
+    assert!(has("S59") && has("S10") && !has("S9"));
+}
+
+#[tokio::test]
+async fn the_status_says_when_an_event_came_failed_and_paused() {
+    let fx = connected().await;
+    let slack = mention().extension;
+    let note = |error| fx.storage.note_event(&fx.space_id, &slack, error).unwrap();
+    note(Some("receive failed"));
+    let status = ok(&fx, "GET", "/events", None).await;
+    assert!(status["last_event_at"].is_string());
+    assert_eq!(status["last_error"], "receive failed");
+    note(None);
+    let status = ok(&fx, "GET", "/events", None).await;
+    assert_eq!(status["last_error"], Value::Null);
+
+    for (minutes, paused) in [(30, true), (-1, false)] {
+        let until = Utc::now() + Duration::minutes(minutes);
+        let storage = &fx.storage;
+        storage.pause_events(&fx.space_id, &slack, until).unwrap();
+        let status = ok(&fx, "GET", "/events", None).await;
+        assert_eq!(status["paused_until"].is_string(), paused);
+    }
+}
+
+#[tokio::test]
+async fn rules_live_and_end_with_the_connection() {
+    let fx = fixture();
+    let sha256 = review(&fx).await["sha256"].clone();
+    let approval = || Some(json!({ "agent_id": "polvo", "sha256": sha256 }));
+    for (method, path, body) in [
+        ("GET", "/events", None),
+        (
+            "PATCH",
+            "/events",
+            Some(json!({ "open_to_everyone": true })),
+        ),
+        ("PUT", MENTION, approval()),
+        ("DELETE", MENTION, None),
+        ("PUT", "/allowlist/U1", None),
+        ("DELETE", "/allowlist/U1", None),
+    ] {
+        let refused = code(&fx, method, path, body).await;
+        assert_eq!(refused, "not_connected", "{method} {path}");
+    }
+
+    let connect = async || {
+        let body = json!({ "credentials": { "secret": "s3cret" } });
+        ok(&fx, "PUT", "", Some(body)).await
+    };
+    connect().await;
+    ok(&fx, "PUT", MENTION, approval()).await;
+    ok(&fx, "PUT", "/allowlist/U1", None).await;
+    let open = Some(json!({ "open_to_everyone": true }));
+    let rules = ok(&fx, "PATCH", "/events", open).await;
+    // A new token changes no rule.
+    connect().await;
+    assert_eq!(ok(&fx, "GET", "/events", None).await, rules);
+
+    // Connected again after a removal, nothing is on and nobody is allowed.
+    ok(&fx, "DELETE", "", None).await;
+    assert!(!may(&fx.storage, &fx, "U1", false));
+    connect().await;
+    let rules = ok(&fx, "GET", "/events", None).await;
+    assert_eq!(rules["subscriptions"], json!([]));
+    assert_eq!(rules["senders"], json!([]));
+    assert_eq!(rules["open_to_everyone"], false);
+}
+
+#[tokio::test]
+async fn what_cannot_be_an_approval_is_refused() {
+    let fx = connected().await;
+    let body = || Some(json!({ "agent_id": "polvo", "sha256": "x" }));
+    for (path, refused) in [
+        ("/events/slack.other/workflows/answer", "invalid_event"),
+        ("/events/linear.mention/workflows/answer", "invalid_event"),
+        ("/events/mention/workflows/answer", "invalid_event"),
+        (
+            "/events/slack.mention/workflows/..%2Fanswer",
+            "invalid_workflow_name",
+        ),
+        ("/events/slack.mention/workflows/none", "invalid_workflow"),
+    ] {
+        assert_eq!(code(&fx, "PUT", path, body()).await, refused, "{path}");
+    }
+    let nobody = format!("{MENTION}?agent_id=nobody");
+    assert_eq!(code(&fx, "GET", &nobody, None).await, "invalid_workflow");
+    // An action of an extension that the space has not connected.
+    write(
+        &fx,
+        "steps:\n  - id: post\n    type: action\n    with: { action: linear.post }\n",
+    );
+    let polvo = format!("{MENTION}?agent_id=polvo");
+    assert_eq!(code(&fx, "GET", &polvo, None).await, "invalid_workflow");
+}
+
+#[tokio::test]
+async fn every_route_needs_the_login() {
+    let fx = connected().await;
+    for (method, path) in [
+        ("GET", "/events"),
+        ("PATCH", "/events"),
+        ("GET", MENTION),
+        ("PUT", MENTION),
+        ("DELETE", MENTION),
+        ("PUT", "/allowlist/U1"),
+        ("DELETE", "/allowlist/U1"),
+    ] {
+        let uri = format!("/api/v1/spaces/{}/extensions/slack{path}", fx.space_id);
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, "127.0.0.1:4141")
+            .header(header::ORIGIN, "http://127.0.0.1:4141")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        let response = fx.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path}"
+        );
+    }
+}

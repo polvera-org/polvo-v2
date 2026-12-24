@@ -10,6 +10,7 @@
 mod action;
 mod agent_turn;
 mod end;
+mod event_rules;
 mod runs;
 
 use std::collections::HashMap;
@@ -28,11 +29,12 @@ use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore, Storage};
 use crate::turns::{TurnHooks, Turns};
-use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
+use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId, WorkflowName};
 use action::{Action, action_of, connection_for};
 use agent_turn::{AgentTurn, AgentTurnWith};
 
 pub use end::{END_PROMPT, deliver_ends};
+pub use event_rules::{NotApproved, approved_workflow, review};
 pub use runs::{run_of, runs_of};
 
 /// A teammate's turn as a step: `with: { agent, task, artifact? }`.
@@ -164,27 +166,17 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
         .get_space(call.space_id)?
         .context("space not found")?;
     let root = Path::new(&space.root_path);
-    let workflow = saved_workflow(&space.id, root, call.name)?;
+    let name = call.name.parse().map_err(anyhow::Error::msg)?;
+    let workflow = saved_workflow(&space.id, root, &name)?.read()?;
     // A step's turn starts no workflow: one that started itself would never end.
     if storage.is_given_chat(&space.id, call.thread_id)? {
         bail!("a chat that was given a task cannot start a workflow");
     }
-    let mut targets = Vec::new();
-    for step in workflow.steps.iter().filter(|s| s.kind == AGENT_TURN) {
-        let with = AgentTurnWith::read(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
-        targets.push(with.agent);
-    }
+    let targets = agents_of(&workflow)?;
     let targets: Vec<&AgentId> = targets.iter().collect();
     check_targets(root, &space.id, call.caller, &targets)?;
-    // An action is no teammate: every agent of a space may use what the space connected. Asked
-    // here so that the run is refused whole, and again when the step runs.
-    let data_dir = turns.data_dir();
-    for step in workflow.steps.iter().filter(|s| s.kind == ACTION) {
-        let (name, _) = action_of(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
-        let secrets = SecretStore::open_or_create(data_dir)?;
-        connection_for(storage, &secrets, data_dir, &space.id, &name)
-            .map_err(|e| anyhow!("step {}: {e:#}", step.id))?;
-    }
+    // Asked here so that the run is refused whole, and again when the step runs.
+    check_actions(turns, &space.id, &workflow)?;
     // Every step reads it, so it is no larger than the file, which holds the steps' own inputs.
     if call.input.to_string().len() > MAX_WORKFLOW_BYTES {
         bail!("the input of a run is larger than 64 KiB");
@@ -197,17 +189,47 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     Ok(started.context("the engine did not start the run at once")??)
 }
 
-/// Reads `workflows/<name>.yaml` of a space: the only way a workflow comes in.
-fn saved_workflow(space_id: &SpaceId, root: &Path, name: &str) -> Result<Workflow> {
-    let plain = !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if !plain {
-        bail!(
-            "a workflow's name has letters, digits, - and _ only: it is the file workflows/<name>.yaml"
-        );
+/// The agents that the steps of a workflow name.
+fn agents_of(workflow: &Workflow) -> Result<Vec<AgentId>> {
+    let steps = workflow.steps.iter().filter(|s| s.kind == AGENT_TURN);
+    let agents = steps.map(|step| match AgentTurnWith::read(step) {
+        Ok(with) => Ok(with.agent),
+        Err(e) => Err(anyhow!("step {}: {e}", step.id)),
+    });
+    agents.collect()
+}
+
+/// Whether every action of a workflow can run in the space now. An action is no teammate: every
+/// agent of a space may use what the space connected.
+fn check_actions(turns: &Turns, space_id: &SpaceId, workflow: &Workflow) -> Result<()> {
+    let data_dir = turns.data_dir();
+    for step in workflow.steps.iter().filter(|s| s.kind == ACTION) {
+        let (name, _) = action_of(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
+        let secrets = SecretStore::open_or_create(data_dir)?;
+        connection_for(&turns.storage, &secrets, data_dir, space_id, &name)
+            .map_err(|e| anyhow!("step {}: {e:#}", step.id))?;
     }
+    Ok(())
+}
+
+/// The file of a workflow, as one read found it.
+struct SavedWorkflow {
+    name: WorkflowName,
+    text: String,
+    /// Of the exact bytes of the file.
+    sha256: String,
+}
+
+impl SavedWorkflow {
+    fn read(&self) -> Result<Workflow> {
+        let mut workflow = Workflow::from_yaml(&self.text)?;
+        workflow.name = self.name.to_string();
+        Ok(workflow)
+    }
+}
+
+/// Reads `workflows/<name>.yaml` of a space: the only way a workflow comes in.
+fn saved_workflow(space_id: &SpaceId, root: &Path, name: &WorkflowName) -> Result<SavedWorkflow> {
     // Agents write this folder. As for the Files tab: no link out of it, a regular file only,
     // and not a large one.
     let file = format!("{name}.yaml");
@@ -223,9 +245,11 @@ fn saved_workflow(space_id: &SpaceId, root: &Path, name: &str) -> Result<Workflo
     if text.len() > MAX_WORKFLOW_BYTES {
         bail!("workflows/{file} is larger than 64 KiB");
     }
-    let mut workflow = Workflow::from_yaml(&text)?;
-    workflow.name = name.to_string();
-    Ok(workflow)
+    Ok(SavedWorkflow {
+        name: name.clone(),
+        text,
+        sha256: read.revision,
+    })
 }
 
 #[cfg(test)]
