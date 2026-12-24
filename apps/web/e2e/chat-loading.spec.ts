@@ -44,8 +44,9 @@ test.describe.serial('A chat that is loading', () => {
       await page.reload()
       await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
       const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
-      const loading = chatPane.getByRole('status', { name: 'Loading the conversation' })
-      await expect(loading).toBeVisible()
+      const loading = chatPane.getByRole('status').filter({ hasText: 'Loading the conversation' })
+      await expect(loading).toBeAttached()
+      await expect(chatPane.locator('.pv-chat-bones')).toBeVisible()
       await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
       // The message box is ready meanwhile.
       await expect(chatPane.getByRole('textbox', { name: 'Message Polvo' })).toBeEditable()
@@ -78,8 +79,12 @@ test.describe.serial('A chat that is loading', () => {
     await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
     if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded.png') })
 
+    // What was typed meanwhile stays: the page is not loaded again, only the chat.
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await composer.fill('Typed while it failed')
     await page.unroute(MESSAGES)
     await chatPane.getByRole('button', { name: 'Try again' }).click()
+    await expect(composer).toHaveValue('Typed while it failed')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
   })
 })

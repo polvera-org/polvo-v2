@@ -21,6 +21,7 @@ export function ChatPaneScroll({
   team,
   scroll,
   showOlder,
+  reload,
   suggest,
 }: {
   agent: Agent
@@ -32,6 +33,7 @@ export function ChatPaneScroll({
   team: Team
   scroll: RefObject<HTMLDivElement | null>
   showOlder: () => void
+  reload: () => void
   suggest: (prompt: string) => void
 }) {
   // The projects the agent sees in a run, as the context line names them.
@@ -49,12 +51,17 @@ export function ChatPaneScroll({
         state.status === 'error' ? (
           <div className="pv-content-empty" role="status">
             <strong>This conversation did not load</strong>
-            <Button className="pv-suggestion" onClick={() => window.location.reload()}>
+            <Button className="pv-suggestion" onClick={reload}>
               Try again
             </Button>
           </div>
         ) : (
-          <ChatBones agent={agent} />
+          <>
+            <span className="pv-chat-loading" role="status">
+              Loading the conversation…
+            </span>
+            <ChatBones agent={agent} />
+          </>
         )
       ) : empty && !proposalCount ? (
         <div className="pv-content-empty">

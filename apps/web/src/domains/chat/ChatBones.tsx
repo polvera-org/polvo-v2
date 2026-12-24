@@ -8,7 +8,7 @@ import { Bone } from '../../ui/Bone'
  */
 export function ChatBones({ agent }: { agent: Agent }) {
   return (
-    <div className="pv-content-transcript pv-chat-bones bones" role="status" aria-label="Loading the conversation">
+    <div className="pv-content-transcript pv-chat-bones bones" aria-hidden>
       <div className="pv-content-user">
         <div className="pv-content-bubble">
           <Bone width="11rem" />
