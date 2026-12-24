@@ -280,7 +280,7 @@ mod tests {
         let (action, input) = action_of(post).unwrap();
         assert_eq!(action.to_string(), "slack.post");
         assert_eq!(input, Some(json!({ "result": "answer" })));
-        assert_eq!(post.depends_on, [answer.id.clone()]);
+        assert_eq!(post.depends_on, std::slice::from_ref(&answer.id));
     }
 
     #[test]

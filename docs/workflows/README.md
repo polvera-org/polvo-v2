@@ -33,7 +33,7 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
     input: { channel: C0123 }   # optional
 ```
 
-An action is a program of an extension ([the plan](../plans/extensions.md)). One step type runs every action.
+An action is a program of an extension ([the plan](../plans/extensions.md)). One step type runs every action. Slack comes with Polvo: [what `slack.post` takes](../slack.md), and [an example](../../extensions/slack/workflows/post-the-answer.yaml) that posts a teammate's answer.
 
 - **The space must have connected the extension.** If it has not, no run starts. The same goes for a connection that Polvo cannot read, for an extension that now asks for a credential that the space has not given (the refusal says which is needed, as the settings do), and for an action that the extension does not have. The step asks the same again when its turn comes, and fails if the answer has changed in the meantime. Any agent that may start the workflow may use the action: an action is not a teammate, so `delegates` does not matter, and it takes none of the five places.
 - **What it gets,** as one JSON object: `input` (the step's `input`, or without one what the run was started with), `results` (the output of each step in `depends_on`, by step id), and the `settings` and `credentials` of the extension in this space. `event` is empty for now.

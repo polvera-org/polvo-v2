@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), and the `run_action` tool of the agents. There is no settings page yet.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space over HTTP, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). There is no settings page yet, and an extension's skill does not reach the agents by itself yet.
 
 ## Decision
 
@@ -67,6 +67,7 @@ extensions/slack/
 - **Names.** The id of an extension is its folder name: lowercase letters, digits and `-`. Its events and actions are `slack.mention` and `slack.post`.
 - **Version.** The manifest starts with `api: 0`, which may still change. It becomes `1` when the format is fixed. Polvo refuses a version or a key that it does not know.
 - **Where it is.** `extensions/` is in Polvo's data folder, once for the whole install. Each space connects an extension for itself, with its own credentials.
+- **What comes with Polvo.** Slack is in `extensions/` of the repository and built into the binary. The folder of such an extension is Polvo's: each start writes it into the data folder again, whole, so a release updates it and a change made there is gone at the next start. A copy under another name is an extension of its own, which Polvo never writes. Polvo writes the folder itself, at its start; still no sandbox of an agent mounts `extensions/`.
 - **Icon:** a name from our icon library, or an SVG file in the folder.
 
 ### Actions
@@ -81,7 +82,7 @@ An action gets one JSON object on stdin and answers with JSON:
 | `settings` | The extension's settings in this space |
 | `credentials` | The extension's secrets in this space |
 
-So `slack.post` can answer a Slack thread, and can also post to a fixed channel after a Linear event. An action may answer `skip` with a reason, which is enough for "only when…" without a filter language: in a workflow the step is then skipped, and so is every step that depends on it, as after a `condition` that is false. Programs ignore keys they do not know, so Polvo can add some later.
+So `slack.post` can answer a Slack thread, and can also post to a fixed channel after a Linear event. It reads `text`, `channel` and `thread` from `input`, and `result` to name the step whose result it posts. Each has a next place to look: the text is else the result of the one step before it, and the channel is else the setting `channel`. With step 3, `receive.py` puts `channel` and `thread` in the `data` of an event, and `slack.post` looks there after `input` and before the settings; only the two programs of the extension know these names. An action may answer `skip` with a reason, which is enough for "only when…" without a filter language: in a workflow the step is then skipped, and so is every step that depends on it, as after a `condition` that is false. Programs ignore keys they do not know, so Polvo can add some later.
 
 Each call runs in a fresh sandbox with the extension's own folder (read-only), its data folder, its credentials, and nothing else of the space. It has the Python and Node of the image, the network setting of the space, one minute, and 1 MiB of output. At most two actions run at once in the server; the others wait. Polvo masks the extension's secrets in what it prints: it reads the JSON first and then masks every text, key and number in it, and it masks an error before it keeps its end. A secret of fewer than 4 characters is not masked. Polvo follows no link at `extensions/<id>` or at its `extension.yaml`, so nothing outside `extensions/` is read or given to a program.
 
