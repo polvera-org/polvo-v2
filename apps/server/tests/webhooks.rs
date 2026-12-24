@@ -1,0 +1,314 @@
+//! The webhook route: a service sends an event without a login, and Polvo checks its
+//! signature, saves it and answers.
+
+mod support;
+
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::response::Response;
+use chrono::Utc;
+use http::{Request, StatusCode, header};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use support::Fixture;
+use tower::ServiceExt;
+
+const SECRET: &str = "made-up-signing-secret";
+const MENTION: &str =
+    r#"{"type":"event_callback","event_id":"Ev1","event":{"type":"app_mention"}}"#;
+
+fn install(fx: &Fixture, id: &str, webhook: &str) {
+    let manifest = format!(
+        "api: 0
+title: Slack
+credentials:
+  - {{ key: bot_token, label: Bot token }}
+  - {{ key: signing_secret, label: Signing secret }}
+{webhook}"
+    );
+    let dir = fx.services.data_dir.join("extensions").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("extension.yaml"), manifest).unwrap();
+}
+
+/// Connects the extension in the space and gives the path of its webhook.
+async fn connect(fx: &Fixture, id: &str) -> String {
+    let uri = format!("/api/v1/spaces/{}/extensions/{id}", fx.space_id);
+    let credentials = json!({ "bot_token": "xoxb-made-up", "signing_secret": SECRET });
+    let (status, answer) = fx
+        .http("PUT", &uri, Some(json!({ "credentials": credentials })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let token = fx.storage.webhook_token(&fx.space_id, &id.parse().unwrap());
+    format!("/webhooks/{}", token.unwrap().unwrap())
+}
+
+/// A server with Slack installed and connected, and the path of its webhook.
+async fn slack() -> (Fixture, String) {
+    let fx = Fixture::new(0);
+    install(
+        &fx,
+        "slack",
+        "webhook: { signing: slack-v0, secret: signing_secret }
+events:
+  mention: { description: Someone mentions the bot }
+receive: { run: [python3, receive.py] }",
+    );
+    let path = connect(&fx, "slack").await;
+    (fx, path)
+}
+
+/// RFC 2104, as Slack signs: `v0=` and the HMAC-SHA256 of `v0:<time>:<body>`.
+fn signature(secret: &str, time: i64, body: &[u8]) -> String {
+    let mut key = [0u8; 64];
+    key[..secret.len()].copy_from_slice(secret.as_bytes());
+    let mut inner = Sha256::new();
+    inner.update(key.map(|b| b ^ 0x36));
+    inner.update(format!("v0:{time}:"));
+    inner.update(body);
+    let mut outer = Sha256::new();
+    outer.update(key.map(|b| b ^ 0x5c));
+    outer.update(inner.finalize());
+    format!("v0={}", hex::encode(outer.finalize()))
+}
+
+/// A request as a service sends it: no cookie, no bearer and no `Origin`.
+fn request(path: &str, time: i64, signature: &str, body: impl Into<Body>) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::HOST, "127.0.0.1:4141")
+        .header("x-slack-request-timestamp", time.to_string())
+        .header("x-slack-signature", signature)
+        .body(body.into())
+        .unwrap()
+}
+
+async fn send(fx: &Fixture, request: Request<Body>) -> (StatusCode, String, String) {
+    let response: Response = fx.app.clone().oneshot(request).await.unwrap();
+    let kind = response.headers().get(header::CONTENT_TYPE);
+    let kind = kind.map_or("", |kind| kind.to_str().unwrap()).to_string();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024);
+    let text = String::from_utf8(bytes.await.unwrap().to_vec()).unwrap();
+    (status, kind, text)
+}
+
+/// Sends `body` signed with `secret` at `time`.
+async fn post(
+    fx: &Fixture,
+    path: &str,
+    secret: &str,
+    time: i64,
+    body: &str,
+) -> (StatusCode, String, String) {
+    let signature = signature(secret, time, body.as_bytes());
+    send(fx, request(path, time, &signature, body.to_string())).await
+}
+
+/// The headers and the body of every saved event, in the order they came.
+fn saved(fx: &Fixture) -> Vec<(Value, String)> {
+    let conn = Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    let mut rows = conn
+        .prepare("SELECT headers_json, body FROM received_events ORDER BY id")
+        .unwrap();
+    let rows = rows.query_map([], |row| {
+        let headers: String = row.get(0)?;
+        Ok((serde_json::from_str(&headers).unwrap(), row.get(1)?))
+    });
+    rows.unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+async fn woken(fx: &Fixture) -> bool {
+    let wait = Duration::from_millis(200);
+    tokio::time::timeout(wait, fx.event_received.notified())
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn a_signed_event_is_saved_once_and_wakes_who_listens() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+
+    // As a proxy in front of Polvo may send it, with headers of its own.
+    let signature = signature(SECRET, now, MENTION.as_bytes());
+    let mut first = request(&path, now, &signature, MENTION);
+    for (name, value) in [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::AUTHORIZATION, "Basic made-up"),
+        (header::COOKIE, "proxy_session=made-up"),
+    ] {
+        first.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let answer = send(&fx, first).await;
+    assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
+    let events = saved(&fx);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].1, MENTION);
+    let kept = json!({
+        "content-type": "application/json",
+        "x-slack-request-timestamp": now.to_string(),
+        "x-slack-signature": signature,
+    });
+    assert_eq!(events[0].0, kept);
+    assert!(woken(&fx).await);
+
+    // The same request again: answered, and neither saved nor a reason to wake.
+    let answer = post(&fx, &path, SECRET, now, MENTION).await;
+    assert_eq!(answer.0, StatusCode::OK);
+    assert_eq!(saved(&fx).len(), 1);
+    assert!(!woken(&fx).await);
+
+    // The service's own retry is signed at another time. It is saved; its `id` drops it later.
+    let answer = post(&fx, &path, SECRET, now - 1, MENTION).await;
+    assert_eq!(answer.0, StatusCode::OK);
+    assert_eq!(saved(&fx).len(), 2);
+}
+
+#[tokio::test]
+async fn a_caller_who_hangs_up_during_the_save_still_wakes_who_listens() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let other = Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    // The save waits for the other writer, and the request is dropped, as on a hang-up.
+    let answer = post(&fx, &path, SECRET, now, MENTION);
+    let hang_up = tokio::time::timeout(Duration::from_millis(500), answer).await;
+    assert!(hang_up.is_err(), "{hang_up:?}");
+    other.execute_batch("COMMIT").unwrap();
+
+    let wake = fx.event_received.notified();
+    let woken = tokio::time::timeout(Duration::from_secs(5), wake).await;
+    assert!(woken.is_ok());
+    assert_eq!(saved(&fx).len(), 1);
+}
+
+#[tokio::test]
+async fn a_setup_challenge_is_echoed_as_plain_text_only_when_it_is_signed() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let body = r#"{"type":"url_verification","challenge":"<b>abc123</b>"}"#;
+
+    let (status, kind, text) = post(&fx, &path, SECRET, now, body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kind, "text/plain; charset=utf-8");
+    assert_eq!(text, "<b>abc123</b>");
+
+    let (status, _, text) = post(&fx, &path, "another-secret", now, body).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!text.contains("abc123"), "{text}");
+
+    assert!(saved(&fx).is_empty());
+    assert!(!woken(&fx).await);
+}
+
+#[tokio::test]
+async fn every_refusal_is_the_same_answer() {
+    let (fx, path) = slack().await;
+    install(&fx, "plain", "");
+    let no_webhook = connect(&fx, "plain").await;
+    let now = Utc::now().timestamp();
+
+    let unknown = post(&fx, "/webhooks/no-such-token", SECRET, now, MENTION).await;
+    assert_eq!(unknown.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(unknown.2, "unauthorized");
+
+    let good = signature(SECRET, now, MENTION.as_bytes());
+    let not_text = signature(SECRET, now, &[0xff, 0xfe]);
+    let refused = [
+        post(&fx, &path, "another-secret", now, MENTION).await,
+        post(&fx, &path, SECRET, now - 301, MENTION).await,
+        post(&fx, &path, SECRET, now + 301, MENTION).await,
+        // Another body than the one that was signed.
+        send(&fx, request(&path, now, &good, "{}")).await,
+        send(&fx, request(&path, now, &not_text, vec![0xff, 0xfe])).await,
+        post(&fx, &no_webhook, SECRET, now, MENTION).await,
+        // Without the two headers.
+        send(&fx, {
+            let mut request = request(&path, now, &good, MENTION);
+            request.headers_mut().remove("x-slack-signature");
+            request.headers_mut().remove("x-slack-request-timestamp");
+            request
+        })
+        .await,
+    ];
+    for (n, answer) in refused.iter().enumerate() {
+        assert_eq!(*answer, unknown, "refusal {n}");
+    }
+
+    // The extension's folder is gone, and then the connection is.
+    std::fs::remove_dir_all(fx.services.data_dir.join("extensions/slack")).unwrap();
+    assert_eq!(post(&fx, &path, SECRET, now, MENTION).await, unknown);
+    let uri = format!("/api/v1/spaces/{}/extensions/slack", fx.space_id);
+    assert_eq!(fx.http("DELETE", &uri, None).await.0, StatusCode::OK);
+    assert_eq!(post(&fx, &path, SECRET, now, MENTION).await, unknown);
+
+    assert!(saved(&fx).is_empty());
+}
+
+#[tokio::test]
+async fn the_path_stays_through_a_change_and_ends_with_the_connection() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    assert_eq!(path.len(), "/webhooks/".len() + 64);
+    assert!(!path.contains(fx.space_id.as_str()) && !path.contains("slack"));
+
+    // A change of the connection, here the same values again.
+    assert_eq!(connect(&fx, "slack").await, path);
+    assert_eq!(
+        post(&fx, &path, SECRET, now, MENTION).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(saved(&fx).len(), 1);
+
+    // Removing the connection removes what it received, and a new one has a new path.
+    let uri = format!("/api/v1/spaces/{}/extensions/slack", fx.space_id);
+    assert_eq!(fx.http("DELETE", &uri, None).await.0, StatusCode::OK);
+    assert!(saved(&fx).is_empty());
+    let new_path = connect(&fx, "slack").await;
+    assert_ne!(new_path, path);
+    let old = post(&fx, &path, SECRET, now, MENTION).await;
+    assert_eq!(old.0, StatusCode::UNAUTHORIZED);
+    let new = post(&fx, &new_path, SECRET, now, MENTION).await;
+    assert_eq!(new.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_body_over_the_limit_is_not_read() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let at_the_limit = format!("{{\"text\":\"{}\"}}", "a".repeat(256 * 1024 - 11));
+    assert_eq!(at_the_limit.len(), 256 * 1024);
+    let over = format!("{at_the_limit} ");
+
+    assert_eq!(
+        post(&fx, &path, SECRET, now, &at_the_limit).await.0,
+        StatusCode::OK
+    );
+    // Whether a connection has the token or not.
+    for path in [path.as_str(), "/webhooks/no-such-token"] {
+        let (status, ..) = post(&fx, path, SECRET, now, &over).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    assert_eq!(saved(&fx).len(), 1);
+}
+
+#[tokio::test]
+async fn a_request_from_another_host_or_from_a_page_is_refused_before_the_check() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let good = signature(SECRET, now, MENTION.as_bytes());
+    for (name, value) in [
+        (header::HOST, "polvo.example.com"),
+        (header::ORIGIN, "https://evil.example.com"),
+    ] {
+        let mut request = request(&path, now, &good, MENTION);
+        request.headers_mut().insert(name, value.parse().unwrap());
+        assert_eq!(send(&fx, request).await.0, StatusCode::FORBIDDEN);
+    }
+    assert!(saved(&fx).is_empty());
+}

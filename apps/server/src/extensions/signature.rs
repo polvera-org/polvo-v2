@@ -31,6 +31,7 @@ const SLACK_TIMESTAMP_HEADER: &str = "x-slack-request-timestamp";
 pub struct VerifiedWebhook<'a> {
     signing: WebhookSigning,
     body: &'a [u8],
+    signature: [u8; 32],
 }
 
 /// Why a webhook failed signature verification.
@@ -76,16 +77,33 @@ pub fn verify_webhook<'a>(
     if secret.is_empty() {
         return Err(SignatureError::MissingSecret);
     }
-    match signing {
+    let signature = match signing {
         WebhookSigning::SlackV0 => verify_slack_v0(secret, headers, body, now)?,
-    }
-    Ok(VerifiedWebhook { signing, body })
+    };
+    Ok(VerifiedWebhook {
+        signing,
+        body,
+        signature,
+    })
 }
 
 impl<'a> VerifiedWebhook<'a> {
     /// The verified raw request body bytes.
     pub fn body(&self) -> &'a [u8] {
         self.body
+    }
+
+    /// The names of the headers that hold the signature and the time.
+    pub fn signed_headers(&self) -> [&'static str; 2] {
+        match self.signing {
+            WebhookSigning::SlackV0 => [SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
+        }
+    }
+
+    /// The signature that was checked, as text. The same request sent again has the same one,
+    /// and a request with another body or another time has another.
+    pub fn delivery_key(&self) -> String {
+        hex::encode(self.signature)
     }
 
     /// If this verified webhook is a setup challenge, returns the plain-text challenge to echo
@@ -102,7 +120,7 @@ fn verify_slack_v0(
     headers: &HeaderMap,
     body: &[u8],
     now: DateTime<Utc>,
-) -> Result<(), SignatureError> {
+) -> Result<[u8; 32], SignatureError> {
     let timestamp_str = single_header(
         headers,
         SLACK_TIMESTAMP_HEADER,
@@ -136,7 +154,7 @@ fn verify_slack_v0(
     if !bool::from(expected.ct_eq(&provided)) {
         return Err(SignatureError::InvalidSignature);
     }
-    Ok(())
+    Ok(expected)
 }
 
 fn single_header<'a>(
