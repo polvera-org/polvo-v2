@@ -133,12 +133,27 @@ async fn a_signed_event_is_saved_once_and_wakes_who_listens() {
     let (fx, path) = slack().await;
     let now = Utc::now().timestamp();
 
-    let answer = post(&fx, &path, SECRET, now, MENTION).await;
+    // As a proxy in front of Polvo may send it, with headers of its own.
+    let signature = signature(SECRET, now, MENTION.as_bytes());
+    let mut first = request(&path, now, &signature, MENTION);
+    for (name, value) in [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::AUTHORIZATION, "Basic made-up"),
+        (header::COOKIE, "proxy_session=made-up"),
+    ] {
+        first.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let answer = send(&fx, first).await;
     assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
     let events = saved(&fx);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].1, MENTION);
-    assert_eq!(events[0].0["x-slack-request-timestamp"], now.to_string());
+    let kept = json!({
+        "content-type": "application/json",
+        "x-slack-request-timestamp": now.to_string(),
+        "x-slack-signature": signature,
+    });
+    assert_eq!(events[0].0, kept);
     assert!(woken(&fx).await);
 
     // The same request again: answered, and neither saved nor a reason to wake.
@@ -151,6 +166,25 @@ async fn a_signed_event_is_saved_once_and_wakes_who_listens() {
     let answer = post(&fx, &path, SECRET, now - 1, MENTION).await;
     assert_eq!(answer.0, StatusCode::OK);
     assert_eq!(saved(&fx).len(), 2);
+}
+
+#[tokio::test]
+async fn a_caller_who_hangs_up_during_the_save_still_wakes_who_listens() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let other = Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    // The save waits for the other writer, and the request is dropped, as on a hang-up.
+    let answer = post(&fx, &path, SECRET, now, MENTION);
+    let hang_up = tokio::time::timeout(Duration::from_millis(500), answer).await;
+    assert!(hang_up.is_err(), "{hang_up:?}");
+    other.execute_batch("COMMIT").unwrap();
+
+    let wake = fx.event_received.notified();
+    let woken = tokio::time::timeout(Duration::from_secs(5), wake).await;
+    assert!(woken.is_ok());
+    assert_eq!(saved(&fx).len(), 1);
 }
 
 #[tokio::test]

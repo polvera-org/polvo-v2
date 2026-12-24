@@ -93,6 +93,13 @@ impl<'a> VerifiedWebhook<'a> {
         self.body
     }
 
+    /// The names of the headers that hold the signature and the time.
+    pub fn signed_headers(&self) -> [&'static str; 2] {
+        match self.signing {
+            WebhookSigning::SlackV0 => [SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
+        }
+    }
+
     /// The signature that was checked, as text. The same request sent again has the same one,
     /// and a request with another body or another time has another.
     pub fn delivery_key(&self) -> String {

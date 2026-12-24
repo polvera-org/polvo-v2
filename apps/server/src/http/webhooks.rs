@@ -24,15 +24,10 @@ pub(super) async fn webhook_handler(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let received = state.event_received.clone();
     let taken = tokio::task::spawn_blocking(move || take(&state, &token, &headers, &body)).await;
     match taken {
         Ok(Ok(Some(Taken::Challenge(challenge)))) => challenge.into_response(),
-        Ok(Ok(Some(Taken::Saved))) => {
-            received.notify_one();
-            StatusCode::OK.into_response()
-        }
-        Ok(Ok(Some(Taken::Repeat))) => StatusCode::OK.into_response(),
+        Ok(Ok(Some(Taken::Saved))) => StatusCode::OK.into_response(),
         Ok(Ok(None)) => (StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
         // The service sends it again. The caller is told nothing of what failed.
         Ok(Err(err)) => failed(format!("{err:#}")),
@@ -48,9 +43,8 @@ fn failed(error: String) -> Response {
 enum Taken {
     /// Plain text to answer with: the service checks that the address is ours.
     Challenge(String),
+    /// Now, or when the same request came before.
     Saved,
-    /// The same request was saved before.
-    Repeat,
 }
 
 /// None for every request that is refused, whatever the reason: no connection has the token,
@@ -67,13 +61,19 @@ fn take(
     else {
         return Ok(None);
     };
-    let Some(webhook) = load(&state.data_dir, &id)
-        .ok()
-        .and_then(|extension| extension.manifest.webhook)
-    else {
+    // The answer does not tell what is wrong with the owner's setup, so the log does.
+    let extension = match load(&state.data_dir, &id) {
+        Ok(extension) => extension,
+        Err(err) => {
+            tracing::warn!(%space_id, extension_id = %id, error = %format!("{err:#}"), "refused a webhook request: the extension cannot be loaded");
+            return Ok(None);
+        }
+    };
+    let Some(webhook) = extension.manifest.webhook else {
         return Ok(None);
     };
     let Some(secret) = connection.credentials.get(&webhook.secret) else {
+        tracing::warn!(%space_id, extension_id = %id, "refused a webhook request: the connection has no signing secret");
         return Ok(None);
     };
     let Ok(verified) = verify_webhook(webhook.signing, secret, headers, body, Utc::now()) else {
@@ -85,11 +85,15 @@ fn take(
     let Ok(body) = std::str::from_utf8(body) else {
         return Ok(None);
     };
-    // What `receive` reads. Only the body and the time are signed: the rest is as it came.
+    // What `receive` reads, and all that is kept: a proxy may have added its own secrets.
     let mut texts = BTreeMap::new();
-    for (name, value) in headers {
-        if let Ok(value) = value.to_str() {
-            texts.insert(name.as_str(), value);
+    for name in verified
+        .signed_headers()
+        .into_iter()
+        .chain(["content-type"])
+    {
+        if let Some(value) = headers.get(name).and_then(|value| value.to_str().ok()) {
+            texts.insert(name, value);
         }
     }
     let key = verified.delivery_key();
@@ -100,8 +104,9 @@ fn take(
         &serde_json::to_string(&texts)?,
         body,
     )?;
-    Ok(Some(match saved {
-        true => Taken::Saved,
-        false => Taken::Repeat,
-    }))
+    // Here and not in the handler, which is dropped when the caller hangs up during the save.
+    if saved {
+        state.event_received.notify_one();
+    }
+    Ok(Some(Taken::Saved))
 }

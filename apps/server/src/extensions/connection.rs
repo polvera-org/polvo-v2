@@ -118,8 +118,13 @@ pub fn webhook_connection(
     let Ok(id) = id.parse::<ExtensionId>() else {
         return Ok(None);
     };
-    let connection = read(secrets, &id, &stored).ok();
-    Ok(connection.map(|connection| (space_id, id, connection)))
+    match read(secrets, &id, &stored) {
+        Ok(connection) => Ok(Some((space_id, id, connection))),
+        Err(err) => {
+            tracing::warn!(%space_id, extension_id = %id, error = %err, "refused a webhook request: the connection cannot be read");
+            Ok(None)
+        }
+    }
 }
 
 /// Connects the extension in the space with what the owner sent, or changes its connection:
