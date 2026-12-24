@@ -7,8 +7,8 @@ mod sqlite;
 use sha2::{Digest, Sha256};
 
 use crate::types::{
-    AgentId, CancelAck, EventEnvelope, MessageRole, OutsideSource, QueuedAck, RunId, RunOutcome,
-    SendAck, ThreadId,
+    AgentId, CancelAck, EventEnvelope, ExtensionId, MessageRole, OutsideSource, QueuedAck,
+    ReceivedEventId, RunId, RunOutcome, SendAck, SpaceId, ThreadId,
 };
 
 pub use secrets::SecretStore;
@@ -60,6 +60,25 @@ pub struct OutsideMessage<'a> {
     /// Of the chat, if this is its first message.
     pub title: &'a str,
     pub text: &'a str,
+}
+
+/// A webhook request that `receive` has not read yet.
+#[derive(Debug)]
+pub struct SavedRequest {
+    pub id: ReceivedEventId,
+    pub space_id: SpaceId,
+    pub extension_id: ExtensionId,
+    pub headers_json: String,
+    pub body: String,
+}
+
+/// An event whose workflows have to run.
+#[derive(Debug)]
+pub struct AcceptedEvent {
+    pub id: ReceivedEventId,
+    pub space_id: SpaceId,
+    /// What `receive` made of the request.
+    pub event_json: String,
 }
 
 #[derive(Debug)]

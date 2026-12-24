@@ -1,14 +1,244 @@
-//! The runs that events of extensions start.
+//! The runs that events of extensions start, and the one worker that starts them.
+//!
+//! A webhook saves a request in `received_events` and wakes [`dispatch_events`]. It lets
+//! `receive` read the requests in the order they came, drops what may not start work, and starts
+//! the workflows that the owner turned on for the others. A conversation has one run at a time:
+//! all workflows of its first event, one after the other, then those of the next event. All that
+//! it knows is in the database, so after a restart it goes on where it was.
 
-use anyhow::{Context, Result, bail};
-use sandcrab_workflow::{RunFilter, RunId};
+use std::collections::HashSet;
+use std::time::Duration;
 
-use super::{ApprovedWorkflow, event_origin, start_run};
-use crate::delegation::title_of;
-use crate::extensions::ReceivedEvent;
-use crate::storage::OutsideMessage;
+use anyhow::{Context, Error, Result, bail};
+use chrono::{TimeDelta, Utc};
+use sandcrab_workflow::{RunFilter, RunId, RunRecord};
+use tracing::error;
+
+use super::{ApprovedWorkflow, approved_workflow, event_of, event_origin, origin_of, start_run};
+use crate::delegation::{MAX_OUTSIDE_TURNS, title_of};
+use crate::extensions::{ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+use crate::storage::{AcceptedEvent, OutsideMessage, SavedRequest, Storage};
 use crate::turns::Turns;
-use crate::types::{OutsideSource, one_line};
+use crate::types::{OutsideSource, ReceivedEventId, SenderId, SpaceId, one_line};
+
+/// How many runs the events of an extension start in a space within an hour. Those above it are
+/// dropped and not kept for later, or two bots that answer each other would go on for ever.
+pub const MAX_EVENT_RUNS_PER_HOUR: usize = 60;
+const HOUR: TimeDelta = TimeDelta::hours(1);
+/// How long a done event is known, so that a retry of the service is dropped. Slack tries again
+/// for a day at most.
+const KNOWN_FOR: TimeDelta = TimeDelta::days(2);
+/// What nobody tells the worker, such as a workflow's file that is again what the owner approved,
+/// or a sandbox that can start again, it finds after this time.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+/// Works on the saved events for as long as the server runs. Start it once, after `resume`. It must
+/// be the only one on a data folder: nothing stops two workers from starting the same run twice.
+pub async fn dispatch_events(turns: Turns) {
+    loop {
+        if let Err(err) = dispatch(&turns).await {
+            error!(error = %format!("{err:#}"), "failed to work on the received events");
+        }
+        let _ = tokio::time::timeout(LOOK_AGAIN, turns.events_due.notified()).await;
+    }
+}
+
+/// Does all that can be done now.
+async fn dispatch(turns: &Turns) -> Result<()> {
+    let storage = &turns.storage;
+    storage.delete_done_events(Utc::now() - KNOWN_FOR)?;
+    start_next_runs(turns)?;
+    let mut last = ReceivedEventId(0);
+    // The connections whose `receive` cannot run now. Their requests wait for the next look, or a
+    // later one could overtake an earlier one.
+    let mut waiting = HashSet::new();
+    while let Some(request) = storage.next_unread_request(last)? {
+        last = request.id;
+        let connection = (request.space_id.clone(), request.extension_id.clone());
+        if waiting.contains(&connection) {
+            continue;
+        }
+        if !read(turns, request).await? {
+            waiting.insert(connection);
+        }
+        start_next_runs(turns)?;
+    }
+    Ok(())
+}
+
+/// Lets `receive` read a request, and decides whether its event may start work. False when
+/// `receive` could not run: the request stays as it is.
+async fn read(turns: &Turns, request: SavedRequest) -> Result<bool> {
+    let storage = &turns.storage;
+    let (space_id, extension_id) = (&request.space_id, &request.extension_id);
+    let input = ReceiveInput {
+        headers: serde_json::from_str(&request.headers_json)?,
+        body: request.body,
+    };
+    let read = run_receive(turns.data_dir(), extension_id, &input).await;
+    if let Err(ReceiveError::NotRun(why)) = &read {
+        storage.note_waiting(request.id, Some(why))?;
+        return Ok(false);
+    }
+    storage.note_waiting(request.id, None)?;
+    let event = match read {
+        Ok(Some(event)) => event,
+        Ok(None) => {
+            storage.finish_event(request.id)?;
+            return Ok(true);
+        }
+        Err(err) => {
+            storage.note_event_error(space_id, extension_id, &err.to_string())?;
+            storage.note_event(space_id, extension_id)?;
+            storage.finish_event(request.id)?;
+            return Ok(true);
+        }
+    };
+    if !storage.claim_event(request.id, &event.id)? {
+        storage.finish_event(request.id)?;
+        return Ok(true);
+    }
+    storage.note_event(space_id, extension_id)?;
+    if may_start_work(storage, space_id, &event)? {
+        storage.accept_event(request.id, &serde_json::to_string(&event)?)?;
+    } else {
+        storage.finish_event(request.id)?;
+    }
+    Ok(true)
+}
+
+/// Whether the sender of an event may start work now. One who may not is noted as refused. Asked
+/// when the event is read, and again when a run starts: the event may have waited for days.
+fn may_start_work(storage: &Storage, space_id: &SpaceId, event: &ReceivedEvent) -> Result<bool> {
+    let sender: SenderId = event.from.parse().map_err(Error::msg)?;
+    let extension_id = &event.event.extension;
+    let may = storage.may_start_work(space_id, extension_id, &sender, event.restricted)?;
+    if !may {
+        storage.note_refused_sender(space_id, &event.event, &sender, &event.text)?;
+    }
+    Ok(may)
+}
+
+/// Starts the next run of every conversation that has none now, as far as each space has room.
+fn start_next_runs(turns: &Turns) -> Result<()> {
+    let engine = turns.workflows();
+    let engine = engine.context("this server runs no workflows")?;
+    loop {
+        let unfinished = RunFilter {
+            unfinished: true,
+            ..RunFilter::default()
+        };
+        let mut running = engine.runs(&unfinished)?;
+        let mut went_on = false;
+        for saved in turns.storage.first_events_of_conversations()? {
+            let event: ReceivedEvent = serde_json::from_str(&saved.event_json)?;
+            if has_to_wait(turns, &running, &saved.space_id, &event)? {
+                continue;
+            }
+            match start_next_run(turns, &saved, &event) {
+                Ok(did) => {
+                    turns.storage.note_waiting(saved.id, None)?;
+                    if did {
+                        went_on = true;
+                        running = engine.runs(&unfinished)?;
+                    }
+                }
+                // The event waits: the next look tries again.
+                Err(err) => {
+                    let error = format!("{} could not start its workflow: {err:#}", event.event);
+                    turns.storage.note_waiting(saved.id, Some(&error))?;
+                }
+            }
+        }
+        // The next event of a conversation may be the first one now, and a run may have ended.
+        if !went_on {
+            return Ok(());
+        }
+    }
+}
+
+/// Whether an event has to wait for the end of a run: one of its conversation, or any of its space
+/// when events have all the runs there that they may have at once. No more can run than have a
+/// place for a turn, and what waits here is still checked before it starts. A run that the owner
+/// tries again counts too.
+fn has_to_wait(
+    turns: &Turns,
+    running: &[RunRecord],
+    space_id: &SpaceId,
+    event: &ReceivedEvent,
+) -> Result<bool> {
+    let mut of_space = 0;
+    for run in running {
+        let origin = run.origin.as_deref();
+        let Some(other) = event_of(origin, &run.input).ok().flatten() else {
+            continue;
+        };
+        // A run whose chat was deleted is in nobody's way.
+        if !origin_of(&turns.storage, origin)?.is_some_and(|(space, _)| space == *space_id) {
+            continue;
+        }
+        of_space += 1;
+        let is_same_conversation = other.event.extension == event.event.extension
+            && other.conversation == event.conversation;
+        if is_same_conversation || of_space >= MAX_OUTSIDE_TURNS {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Starts the next workflow of an event, or ends the event: none is left, its sender may not start
+/// work any more, or the limit per hour is reached. Returns false when it did neither. An event
+/// waits while a workflow is not what the owner approved, or cannot run: the settings show which
+/// and why.
+fn start_next_run(turns: &Turns, saved: &AcceptedEvent, event: &ReceivedEvent) -> Result<bool> {
+    let storage = &turns.storage;
+    let (space_id, extension_id) = (&saved.space_id, &event.event.extension);
+    let Some(rules) = storage.event_rules(space_id, extension_id)? else {
+        // The connection was removed just now, and the event with it.
+        return Ok(false);
+    };
+    let started = storage.workflows_started_for(saved.id)?;
+    let next = rules.subscriptions.iter().find(|subscription| {
+        subscription.event == event.event
+            && !started
+                .iter()
+                .any(|name| name == subscription.workflow.as_str())
+    });
+    let Some(subscription) = next else {
+        storage.finish_event(saved.id)?;
+        return Ok(true);
+    };
+    let space = storage.get_space(space_id)?.context("space not found")?;
+    let root = space.root_path.as_ref();
+    let Ok(approved) = approved_workflow(turns, space_id, root, subscription) else {
+        return Ok(false);
+    };
+    if !may_start_work(storage, space_id, event)? {
+        storage.finish_event(saved.id)?;
+        return Ok(true);
+    }
+    let since = Utc::now() - HOUR;
+    let limit = MAX_EVENT_RUNS_PER_HOUR;
+    if let Some(at) = storage.start_of_event_run(space_id, extension_id, limit, since)? {
+        storage.pause_events(space_id, extension_id, at + HOUR)?;
+        let error = format!(
+            "{limit} runs started within an hour, so {} did not start {}",
+            event.event, subscription.workflow
+        );
+        storage.note_event_error(space_id, extension_id, &error)?;
+        storage.finish_event(saved.id)?;
+        return Ok(true);
+    }
+    // Before the start: the run may fail at once, and that error must stay. So must the error of
+    // an earlier workflow of this event.
+    if started.is_empty() {
+        storage.clear_event_error(space_id, extension_id)?;
+    }
+    start_from_event(turns, approved, event)?;
+    storage.note_event_run(saved.id, &subscription.workflow)?;
+    Ok(true)
+}
 
 /// Starts a run for an event. The caller has checked that the sender may start work; no agent
 /// asked for it, so nobody's `delegates` matter. The run belongs to the chat that the approved

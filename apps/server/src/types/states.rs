@@ -1,5 +1,7 @@
 //! States with a fixed set of names. Each name is the text used in JSON and in the database.
 
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 
 macro_rules! state_types {
@@ -22,6 +24,14 @@ macro_rules! state_types {
             type Error = String;
 
             fn try_from(text: &str) -> Result<Self, String> {
+                text.parse()
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = String;
+
+            fn from_str(text: &str) -> Result<Self, String> {
                 match text {
                     $($text => Ok(Self::$variant),)*
                     _ => Err(format!("unknown state `{text}`")),
@@ -57,6 +67,12 @@ state_types! {
         Cancelled = "cancelled"
         Interrupted = "interrupted"
         SandboxLost = "sandbox_lost"
+    }
+    /// How far the work on a saved webhook request is.
+    ReceivedEventState {
+        Received = "received"
+        Accepted = "accepted"
+        Done = "done"
     }
     /// Which search answered a wiki search.
     WikiSearchBackend {

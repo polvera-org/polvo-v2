@@ -33,8 +33,10 @@ export interface EventRules {
   /** The allowed ones by id, then the refused ones, the last one first. */
   senders: EventSender[]
   last_event_at: string | null
-  /** Why the last event failed, if it did. */
+  /** Why an event failed, until another one starts a run. */
   last_error: string | null
+  /** Why an event still waits. Polvo tries it again by itself. */
+  waiting_error: string | null
   paused_until: string | null
 }
 

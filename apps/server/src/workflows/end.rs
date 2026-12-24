@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use sandcrab_workflow::{RunFilter, RunRecord, RunState, StepState};
 use tracing::error;
 
-use super::{AGENT_TURN, START_OMITTED, is_event_run, origin_of, skip_reason};
+use super::{AGENT_TURN, START_OMITTED, event_of, is_event_run, origin_of, skip_reason};
 use crate::delegation::{self, MAX_RESULT_CHARS, result_text};
 use crate::storage::{NewMessage, StorageError, TEAMMATE_CALLER, payload_hash};
 use crate::turns::Turns;
@@ -43,11 +43,17 @@ pub fn deliver_ends(turns: &Turns, origin: Option<&str>) {
 
 /// Returns whether the chat has the message now, or will never get it.
 fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
-    // The chat asked for nothing: its card shows how the run ended.
+    let storage = &turns.storage;
+    // The chat asked for nothing: its card shows how the run ended. So do the settings, when it
+    // failed: nobody may be looking at that chat.
     if is_event_run(run.origin.as_deref()) {
+        let event = event_of(run.origin.as_deref(), &run.input).ok().flatten();
+        let chat = origin_of(storage, run.origin.as_deref())?;
+        if let (RunState::Failed, Some(event), Some((space_id, _))) = (run.state, event, chat) {
+            storage.note_event_error(&space_id, &event.event.extension, &failure_of(run))?;
+        }
         return Ok(true);
     }
-    let storage = &turns.storage;
     let Some((space_id, thread_id)) = origin_of(storage, run.origin.as_deref())? else {
         // The chat that started the run was deleted.
         return Ok(true);
@@ -93,6 +99,17 @@ fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
         Err(StorageError::ThreadNotFound) => Ok(true),
         Err(err) => bail!("failed to queue the turn: {err:?}"),
     }
+}
+
+/// Why a run failed, in one sentence for the owner.
+fn failure_of(run: &RunRecord) -> String {
+    let failed = run.steps.iter().find(|s| s.state == StepState::Failed);
+    let (step, error) = failed.map_or(("?", None), |s| (s.id.as_str(), said(&s.error)));
+    let name = &run.workflow.name;
+    format!(
+        "{name} failed at the step {step}: {}",
+        error.unwrap_or("it gave no reason")
+    )
 }
 
 /// What a step said, if anything.

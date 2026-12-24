@@ -20,6 +20,7 @@ use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::{CreateAgentRequest, EventEnvelope, SpaceId, ThreadId};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::time::error::Elapsed;
 use tower::ServiceExt;
@@ -66,7 +67,7 @@ impl Server {
             storage: services.storage.clone(),
             services,
             turns: state.turns.clone(),
-            event_received: state.event_received.clone(),
+            event_received: state.turns.events_due.clone(),
             app: build_router(state),
             bearer,
         }
@@ -280,4 +281,35 @@ pub async fn connect_echo(fx: &Fixture, connect: bool) {
 pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
     static PLACES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     PLACES.lock().await
+}
+
+/// RFC 2104, as Slack signs: `v0=` and the HMAC-SHA256 of `v0:<time>:<body>`.
+pub fn signature(secret: &str, time: i64, body: &[u8]) -> String {
+    let mut key = [0u8; 64];
+    key[..secret.len()].copy_from_slice(secret.as_bytes());
+    let mut inner = Sha256::new();
+    inner.update(key.map(|b| b ^ 0x36));
+    inner.update(format!("v0:{time}:"));
+    inner.update(body);
+    let mut outer = Sha256::new();
+    outer.update(key.map(|b| b ^ 0x5c));
+    outer.update(inner.finalize());
+    format!("v0={}", hex::encode(outer.finalize()))
+}
+
+/// A request as a service sends it: no cookie, no bearer and no `Origin`.
+pub fn signed_request(
+    path: &str,
+    time: i64,
+    signature: &str,
+    body: impl Into<Body>,
+) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::HOST, "127.0.0.1:4141")
+        .header("x-slack-request-timestamp", time.to_string())
+        .header("x-slack-signature", signature)
+        .body(body.into())
+        .unwrap()
 }

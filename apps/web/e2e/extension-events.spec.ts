@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHmac } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { PASSWORD, shots, signIn, SIZES, startPolvo, type Polvo } from './polvo'
 
@@ -29,12 +31,30 @@ let spaceId: string
 const root = () => join(polvo.dataDir, 'my-space')
 const write = (text: string, name = 'answer') => writeFileSync(join(root(), `workflows/${name}.yaml`), text)
 
-/** What the dispatcher of events will write; nothing receives one yet. */
+/** Writes what the dispatcher of events writes, for states that are slow to reach with real ones. */
 const sql = (text: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', join(polvo.dataDir, 'polvo.sqlite3'), text])
 const connection = (set: string) => sql(`UPDATE extension_connections SET ${set}`)
 const refuse = (sender: string, preview: string, at: string) =>
   sql(`INSERT INTO extension_senders (space_id, extension_id, sender, allowed, event, preview, refused_at)
        VALUES ('${spaceId}', 'demo', '${sender}', 0, 'demo.mention', '${preview}', '${at}')`)
+
+/** The demo's `receive` answers with the body of the request, so a test says what the event is. */
+const RECEIVE = "import json, sys\nprint(json.load(sys.stdin)['body'])\n"
+let sent = 0
+
+/** A signed request to the webhook, as a service sends it. */
+async function arrive(from: string, text: string) {
+  const token = sql(`SELECT webhook_token FROM extension_connections`).toString().trim()
+  const body = JSON.stringify({ event: 'demo.mention', id: `E${++sent}`, conversation: from, from, text, data: {} })
+  const time = Math.floor(Date.now() / 1000)
+  const signature = createHmac('sha256', 'made-up-signing-secret').update(`v0:${time}:${body}`).digest('hex')
+  const answer = await fetch(`${polvo.url}/webhooks/${token}`, {
+    method: 'POST',
+    headers: { 'x-slack-request-timestamp': `${time}`, 'x-slack-signature': `v0=${signature}` },
+    body,
+  })
+  expect(answer.status).toBe(200)
+}
 
 async function api(page: Page, method: string, path: string, data?: unknown) {
   const answer = await page.request.fetch(`${polvo.url}/api/v1/spaces${path}`, {
@@ -78,11 +98,20 @@ const headings = (page: Page) => page.locator('.extension-page h3').allTextConte
 
 test.describe.configure({ mode: 'serial' })
 
+// What runs `receive` here is the stand-in of the server tests, not a sandbox. Without the link none can start.
+const sandboxDir = mkdtempSync(join(tmpdir(), 'polvo-sandbox-'))
+const sandbox = join(sandboxDir, 'sandbox')
+const linkSandbox = () => symlinkSync(resolve('apps/server/tests/fixtures/fake_action_sandbox.sh'), sandbox)
+
 test.beforeAll(async () => {
+  linkSandbox()
+  process.env.POLVO_SANDBOX_COMMAND = sandbox
   polvo = await startPolvo(4307, 40)
 })
 test.afterAll(async () => {
+  delete process.env.POLVO_SANDBOX_COMMAND
   await polvo?.stop()
+  rmSync(sandboxDir, { recursive: true, force: true })
 })
 
 test('an extension lists its events, and a space without a workflow says what is missing', async ({ page }) => {
@@ -92,6 +121,7 @@ test('an extension lists its events, and a space without a workflow says what is
   const dir = join(polvo.dataDir, 'extensions/demo')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'extension.yaml'), DEMO)
+  writeFileSync(join(dir, 'receive.py'), RECEIVE)
 
   await openDemo(page)
   await expect(page.getByText('Someone mentions the bot in a channel')).toBeVisible()
@@ -111,8 +141,16 @@ test('an extension lists its events, and a space without a workflow says what is
   await expect(page.getByRole('heading', { name: 'Demo' })).toBeFocused()
   expect(await top(events)).toBeLessThan(await top(token))
   await look(page, 'events-load-failed', 'Events')
-  await page.unroute('**/extensions/demo/events')
+  // The page also loads them by itself when a file changes. Nothing is answered before the click, so the
+  // button is still there.
+  let clicked = () => {}
+  const click = new Promise<void>((done) => (clicked = done))
+  await page.route('**/extensions/demo/events', async (route) => {
+    await click
+    await route.continue()
+  })
   await page.getByRole('button', { name: 'Try again' }).click()
+  clicked()
   await expect(page.getByText('No event has come yet.')).toBeVisible()
   await expect(page.getByText('This space has no workflow yet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on a workflow' })).toHaveCount(0)
@@ -289,7 +327,7 @@ test('the owner decides who may start work, and sees how the last event went', a
               paused_until = '${new Date(Date.now() + 1_800_000).toISOString()}'`)
   await openDemo(page)
   await expect(page.getByText('Events are paused until')).toBeVisible()
-  await expect(page.getByText('KeyError: ts')).toBeVisible()
+  await expect(page.getByText('Last error: receive.py ended with an error: KeyError: ts')).toBeVisible()
   await expect(page.getByText('Last event:')).toBeVisible()
   await look(page, 'events-paused-and-failed', 'Events')
   const refused = page.getByRole('list', { name: 'Refused lately' })
@@ -307,6 +345,8 @@ test('the owner decides who may start work, and sees how the last event went', a
   }
   await expect(page.getByText('The refused message stays refused.')).toBeVisible()
 
+  // The window changed its size just now: a click counts once the rows stood still for a moment.
+  await page.waitForTimeout(600)
   await page.getByRole('button', { name: 'Allow U0STRANGER' }).click()
   await expect(allowed.getByRole('listitem')).toHaveText(['U0123ABC', 'U0STRANGER'])
   await expect(refused.getByRole('listitem')).toHaveCount(8)
@@ -364,4 +404,96 @@ test('by keyboard, the focus goes from one refused sender to the next, and then 
   await expect(list).toBeFocused()
   await expect(list).toBeInViewport()
   expect(await allowed()).toBe(3)
+})
+
+test('events show by themselves, and never put another person under the pointer', async ({ page }) => {
+  sql(`DELETE FROM extension_senders`)
+  connection(`last_event_at = NULL, last_error = NULL, paused_until = NULL`)
+  await openDemo(page)
+  await expect(page.getByText('No event has come yet.')).toBeVisible()
+  const ids = page.getByRole('list', { name: 'Refused lately' }).locator('bdi')
+  const allow = (id: string) => page.getByRole('button', { name: `Allow ${id}` })
+
+  // Nobody touches the page: the event, and who was refused, appear. The newest is first.
+  await arrive('ANN', 'one')
+  await expect(ids).toHaveText(['ANN'])
+  await expect(page.getByText('Last event:')).toBeVisible()
+  await arrive('BOB', 'two')
+  await arrive('CAT', 'three')
+  await expect(ids).toHaveText(['CAT', 'BOB', 'ANN'])
+
+  // With the pointer on a row, a new one goes to the end, and one who writes again stays in place.
+  await allow('BOB').hover()
+  await arrive('DAN', 'four')
+  await expect(ids).toHaveText(['CAT', 'BOB', 'ANN', 'DAN'])
+  await arrive('ANN', 'one more')
+  await expect(page.getByText('one more')).toBeVisible()
+  await expect(ids).toHaveText(['CAT', 'BOB', 'ANN', 'DAN'])
+  await page.mouse.move(0, 0)
+  await expect(ids).toHaveText(['ANN', 'DAN', 'CAT', 'BOB'])
+
+  // The same with the focus, also from one row to the next, and once the pressed button is gone.
+  await allow('DAN').focus()
+  await arrive('EVE', 'five')
+  await expect(ids).toHaveText(['ANN', 'DAN', 'CAT', 'BOB', 'EVE'])
+  await page.keyboard.press('Tab')
+  await expect(allow('CAT')).toBeFocused()
+  await expect(ids).toHaveText(['ANN', 'DAN', 'CAT', 'BOB', 'EVE'])
+  await page.keyboard.press('Enter')
+  await expect(ids).toHaveText(['ANN', 'DAN', 'BOB', 'EVE'])
+  await expect(allow('BOB')).toBeFocused()
+  await page.getByLabel('Add a person by ID').focus()
+  await expect(ids).toHaveText(['EVE', 'ANN', 'DAN', 'BOB'])
+
+  // A touch screen has no pointer that rests: a tap that lands just as the rows move allows nobody.
+  await page.evaluate(() => {
+    const list = document.querySelector('[aria-label="Refused lately"]')!
+    new MutationObserver((_, watch) => {
+      watch.disconnect()
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+      list.querySelector('button')!.dispatchEvent(click)
+      document.body.dataset.tapped = 'yes'
+    }).observe(list, { childList: true })
+  })
+  await arrive('FAY', 'six')
+  await expect(ids).toHaveText(['FAY', 'EVE', 'ANN', 'DAN', 'BOB'])
+  await expect(page.locator('body')).toHaveAttribute('data-tapped', 'yes')
+  await page.waitForTimeout(600)
+  // The same when something above the list grows.
+  await page.evaluate(async () => {
+    const above = document.createElement('div')
+    above.style.height = '80px'
+    document.querySelector('.extension-page')!.prepend(above)
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    document.querySelector('[aria-label="Refused lately"] button')!.dispatchEvent(click)
+  })
+  await page.waitForTimeout(600)
+  const allowed = async () => (await rules(page)).senders.filter((s: { allowed: boolean }) => s.allowed)
+  expect(await allowed()).toMatchObject([{ id: 'CAT' }])
+  await allow('FAY').click()
+  await expect(ids).toHaveText(['EVE', 'ANN', 'DAN', 'BOB'])
+  expect(await allowed()).toMatchObject([{ id: 'CAT' }, { id: 'FAY' }])
+})
+
+test('an event that only waits is not called failed, and the page says so until it went through', async ({ page }) => {
+  sql(`DELETE FROM extension_senders`)
+  connection(`last_event_at = NULL, last_error = NULL, paused_until = NULL`)
+  await openDemo(page)
+  await expect(page.getByText('No event has come yet.')).toBeVisible()
+  rmSync(sandbox)
+  await arrive('ANN', 'hello')
+  const waiting = page.getByText('An event is waiting.')
+  await expect(waiting).toBeVisible()
+  await expect(page.getByText('extension demo receive could not run:')).toBeVisible()
+  await expect(page.getByText('Last error:')).toHaveCount(0)
+  await expect(page.getByText('No event has come yet.')).toHaveCount(0)
+  await look(page, 'event-waiting', 'Events')
+
+  // The sandbox starts again, and the next event wakes Polvo. Both are refused, so no run clears anything.
+  linkSandbox()
+  await arrive('BOB', 'hello')
+  await expect(page.getByRole('list', { name: 'Refused lately' }).locator('bdi')).toHaveText(['BOB', 'ANN'])
+  await expect(waiting).toHaveCount(0)
+  await expect(page.getByText('Last event:')).toBeVisible()
 })

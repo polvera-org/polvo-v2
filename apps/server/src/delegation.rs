@@ -23,6 +23,9 @@ use crate::types::{
 
 /// How many teammates' turns a space runs at once, whichever chats or workflows gave them.
 pub const MAX_ACTIVE_TEAMMATE_TURNS: usize = 5;
+/// How many of those may be about something from outside Polvo: the owner's own work always finds
+/// the others. The runs of events in a space are no more than this either.
+pub const MAX_OUTSIDE_TURNS: usize = 2;
 
 /// The longest title of a teammate's chat, in UTF-8 bytes.
 const MAX_TITLE_LEN: usize = 200;
@@ -132,11 +135,13 @@ pub fn check_targets(
 }
 
 /// Calls `start` if the space has a place for one more turn that the owner did not ask for, and
-/// no earlier call started a turn for this request. `None` when it has no place.
+/// no earlier call started a turn for this request. `None` when it has no place. A turn about
+/// something from `outside` finds fewer places.
 fn in_a_place(
     storage: &Storage,
     space_id: &SpaceId,
     request_id: &RequestId,
+    outside: bool,
     start: impl FnOnce() -> Result<Option<Started>>,
 ) -> Result<Option<Started>> {
     // Two starts at once must not both take the last place, or both miss the other's turn.
@@ -148,11 +153,14 @@ fn in_a_place(
     if storage.count_active_teammate_turns(space_id)? >= MAX_ACTIVE_TEAMMATE_TURNS {
         return Ok(None);
     }
+    if outside && storage.count_active_outside_turns(space_id)? >= MAX_OUTSIDE_TURNS {
+        return Ok(None);
+    }
     start()
 }
 
 /// Starts a turn for a message from outside in its chat and returns as soon as the run is queued.
-/// `None` when that chat is busy, or the space already runs as many teammates' turns as it may:
+/// `None` when that chat is busy, or the space already runs as many such turns as it may:
 /// nothing was started, and the end of a turn of the space is the time to ask again.
 pub fn start_outside_turn(
     turns: &Turns,
@@ -160,7 +168,7 @@ pub fn start_outside_turn(
     turn: OutsideTurn<'_>,
 ) -> Result<Option<Started>> {
     let storage = &turns.storage;
-    in_a_place(storage, space_id, turn.request_id, || {
+    in_a_place(storage, space_id, turn.request_id, true, || {
         let message = NewMessage {
             role: MessageRole::Outside,
             from_thread_id: None,
@@ -201,7 +209,8 @@ pub fn start_teammate_turn(
     turn: TeammateTurn<'_>,
 ) -> Result<Option<Started>> {
     let storage = &turns.storage;
-    in_a_place(storage, space_id, turn.request_id, || {
+    let outside = turn.outside.is_some();
+    in_a_place(storage, space_id, turn.request_id, outside, || {
         let thread = storage.create_thread(space_id, turn.agent, &title_of(turn.task))?;
         let task = task_prompt(turn.task, turn.artifact);
         let text = match turn.outside {

@@ -47,6 +47,10 @@ id_types! {
     RequestId
 }
 
+/// A saved webhook request. The database counts them in the order they came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceivedEventId(pub i64);
+
 impl AgentId {
     /// Older builds stored some agents as `<space_id>:<agent>`. Returns the `<agent>` part.
     pub fn without_space(&self, space_id: &SpaceId) -> Self {

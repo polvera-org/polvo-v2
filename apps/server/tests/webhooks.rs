@@ -11,8 +11,7 @@ use chrono::Utc;
 use http::{Request, StatusCode, header};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use support::Fixture;
+use support::{Fixture, signature, signed_request as request};
 use tower::ServiceExt;
 
 const SECRET: &str = "made-up-signing-secret";
@@ -55,32 +54,6 @@ async fn slack() -> (Fixture, String) {
     install(&fx, "slack", WEBHOOK);
     let path = connect(&fx, "slack").await;
     (fx, path)
-}
-
-/// RFC 2104, as Slack signs: `v0=` and the HMAC-SHA256 of `v0:<time>:<body>`.
-fn signature(secret: &str, time: i64, body: &[u8]) -> String {
-    let mut key = [0u8; 64];
-    key[..secret.len()].copy_from_slice(secret.as_bytes());
-    let mut inner = Sha256::new();
-    inner.update(key.map(|b| b ^ 0x36));
-    inner.update(format!("v0:{time}:"));
-    inner.update(body);
-    let mut outer = Sha256::new();
-    outer.update(key.map(|b| b ^ 0x5c));
-    outer.update(inner.finalize());
-    format!("v0={}", hex::encode(outer.finalize()))
-}
-
-/// A request as a service sends it: no cookie, no bearer and no `Origin`.
-fn request(path: &str, time: i64, signature: &str, body: impl Into<Body>) -> Request<Body> {
-    Request::builder()
-        .method("POST")
-        .uri(path)
-        .header(header::HOST, "127.0.0.1:4141")
-        .header("x-slack-request-timestamp", time.to_string())
-        .header("x-slack-signature", signature)
-        .body(body.into())
-        .unwrap()
 }
 
 async fn send(fx: &Fixture, request: Request<Body>) -> (StatusCode, String, String) {

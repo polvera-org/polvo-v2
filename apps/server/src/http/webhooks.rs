@@ -106,7 +106,7 @@ fn take(
     )?;
     // Here and not in the handler, which is dropped when the caller hangs up during the save.
     if saved {
-        state.event_received.notify_one();
+        state.turns.events_due.notify_one();
     }
     Ok(Some(Taken::Saved))
 }

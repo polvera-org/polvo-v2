@@ -13,4 +13,6 @@ test('a stop holds the queue until a turn of the user succeeds', () => {
   expect(isQueueHeld(chat(['user', 'cancelled'], ['outside', 'succeeded']))).toBe(true)
   expect(isQueueHeld(chat(['user', 'cancelled'], ['user', 'succeeded'], ['outside', 'succeeded']))).toBe(false)
   expect(isQueueHeld(chat(['user', 'succeeded'], ['outside', 'cancelled']))).toBe(true)
+  expect(isQueueHeld(chat(['user', 'succeeded'], ['outside', 'failed']))).toBe(false)
+  expect(isQueueHeld(chat(['user', 'cancelled'], ['outside', 'failed']))).toBe(true)
 })

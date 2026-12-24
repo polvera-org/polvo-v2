@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use http::StatusCode;
-use polvo::delegation::MAX_ACTIVE_TEAMMATE_TURNS;
+use polvo::delegation::MAX_OUTSIDE_TURNS;
 use polvo::extensions::ReceivedEvent;
 use polvo::message_queue;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
@@ -312,7 +312,7 @@ async fn a_step_waits_while_the_owner_uses_the_chat_or_the_space_has_no_place() 
     fx.end_owner_turn(chat, &owners);
     fx.until(&run, WorkflowState::Done).await;
 
-    // The turns of events take the places of the teammates at work: one more waits.
+    // The turns of events have some of the places of the teammates at work: one more waits.
     let fx = Fixture::new(60_000);
     let start = |n| {
         let event = ReceivedEvent {
@@ -321,14 +321,14 @@ async fn a_step_waits_while_the_owner_uses_the_chat_or_the_space_has_no_place() 
         };
         fx.chat_of(&fx.event_run(json!([answer()]), &event))
     };
-    let chats: Vec<ThreadId> = (0..=MAX_ACTIVE_TEAMMATE_TURNS).map(start).collect();
+    let chats: Vec<ThreadId> = (0..=MAX_OUTSIDE_TURNS).map(start).collect();
     let at_work = || {
         let begun = chats.iter().filter(|chat| !fx.turns_of(chat).is_empty());
         begun.count()
     };
-    wait_until(SOON, || at_work() == MAX_ACTIVE_TEAMMATE_TURNS).await;
+    wait_until(SOON, || at_work() == MAX_OUTSIDE_TURNS).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(at_work(), MAX_ACTIVE_TEAMMATE_TURNS);
+    assert_eq!(at_work(), MAX_OUTSIDE_TURNS);
     let busy = chats.iter().find(|chat| !fx.turns_of(chat).is_empty());
     let first = &fx.turns_of(busy.unwrap())[0].0;
     // The scripted agent hears a stop only once its turn runs.
@@ -600,12 +600,8 @@ async fn the_turn_of_an_event_does_not_release_what_the_owner_stopped() {
     let owners = fx.owner_turn(chat);
     end(&owners, RunOutcome::Failed);
     tokio::time::sleep(Duration::from_millis(5)).await;
-    let strangers = fx.storage.enqueue(
-        &fx.space_id,
-        "test",
-        &"stranger".into(),
-        chat,
-        NewMessage {
+    let strangers = |id: &str| {
+        let message = NewMessage {
             role: MessageRole::Outside,
             from_thread_id: None,
             step_outcome: None,
@@ -613,11 +609,39 @@ async fn the_turn_of_an_event_does_not_release_what_the_owner_stopped() {
             source: None,
             posted_as: None,
             text: "Hi",
-        },
-        "hash",
-    );
+        };
+        let id = id.into();
+        let queued = (fx.storage).enqueue(&fx.space_id, "test", &id, chat, message, "hash");
+        queued.unwrap().ack.run_id
+    };
+    let turn = strangers("stranger");
     queue("Third");
-    end(&strangers.unwrap().ack.run_id, RunOutcome::Succeeded);
+    end(&turn, RunOutcome::Succeeded);
+    message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
+    assert_eq!(waiting(), 0);
+    wait_until(SOON, || {
+        fx.turns_of(chat).last().unwrap().1 == RunState::Succeeded
+    })
+    .await;
+
+    // Nor does a stranger's turn that failed, unless the owner stopped it.
+    let turn = strangers("stopped");
+    queue("Fourth");
+    end(&turn, RunOutcome::Cancelled);
+    message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
+    assert_eq!(waiting(), 1);
+    let turn = strangers("failed");
+    end(&turn, RunOutcome::Failed);
+    message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
+    assert_eq!(waiting(), 1, "the stop still holds it");
+    message_queue::send_now(&fx.turns, &fx.space_id, chat).await;
+    wait_until(SOON, || {
+        waiting() == 0 && fx.turns_of(chat).last().unwrap().1 == RunState::Succeeded
+    })
+    .await;
+    let turn = strangers("failed again");
+    queue("Fifth");
+    end(&turn, RunOutcome::Failed);
     message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
     assert_eq!(waiting(), 0);
 }

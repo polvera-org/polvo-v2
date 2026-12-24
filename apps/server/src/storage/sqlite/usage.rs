@@ -38,8 +38,19 @@ impl Storage {
         super::usage_summary::load_space_usage_summary(&conn, space_id)
     }
 
+    /// The runs that have not ended, as an agent may read about them. Text that came from outside
+    /// Polvo never enters the prompt of another chat: a run in a chat that holds such text is
+    /// named by its service, whoever wrote the message that started it.
     pub fn active_agents(&self, space_id: &SpaceId) -> Result<Vec<OverviewAgentActivity>> {
-        let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        super::usage_summary::load_active_agents(&conn, space_id)
+        let mut active = {
+            let conn = self.reads.lock().expect("sqlite mutex poisoned");
+            super::usage_summary::load_active_agents(&conn, space_id)?
+        };
+        for run in &mut active {
+            if let Some(service) = self.outside_service(space_id, &run.thread_id)? {
+                run.task = format!("a conversation from {service}");
+            }
+        }
+        Ok(active)
     }
 }

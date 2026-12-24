@@ -11,13 +11,14 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Storage, now_rfc3339};
 use crate::types::{
-    AgentId, EventName, EventRules, EventSubscription, ExtensionId, RefusedEvent, SenderId,
-    SenderInfo, SpaceId, WorkflowName, one_line,
+    AgentId, EventEnvelope, EventName, EventRules, EventSubscription, ExtensionId, ReceivedEventId,
+    RefusedEvent, SenderId, SenderInfo, SpaceId, WorkflowName, one_line,
 };
 
 /// How many refused senders a connection keeps, the last ones. Strangers write these rows.
 const MAX_REFUSED_SENDERS: usize = 50;
 const MAX_PREVIEW_CHARS: usize = 200;
+const MAX_ERROR_CHARS: usize = 400;
 
 impl Storage {
     /// Everything that is saved about the events of an extension. None when the space has not
@@ -31,7 +32,11 @@ impl Storage {
         let key = params![space_id, extension_id.as_str()];
         let rules = conn
             .query_row(
-                "SELECT open_to_everyone, last_event_at, last_error, paused_until
+                "SELECT open_to_everyone, last_event_at, last_error, paused_until,
+                    (SELECT waiting_error FROM received_events e
+                     WHERE e.space_id = ?1 AND e.extension_id = ?2
+                       AND state <> 'done' AND waiting_error IS NOT NULL
+                     ORDER BY id LIMIT 1)
                  FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2",
                 key,
                 |row| {
@@ -42,6 +47,7 @@ impl Storage {
                         senders: Vec::new(),
                         last_event_at: row.get(1)?,
                         last_error: row.get(2)?,
+                        waiting_error: row.get(4)?,
                         paused_until: paused_until.filter(|until| *until > now_rfc3339()),
                     })
                 },
@@ -264,24 +270,80 @@ impl Storage {
             params![space_id, extension_id, MAX_REFUSED_SENDERS],
         )?;
         tx.commit()?;
+        self.announce_events(space_id);
         Ok(())
     }
 
-    /// Notes that an event came now, and why it failed if it did. An event that did not fail
-    /// clears the error of the one before.
-    pub fn note_event(
+    /// Notes that an event came now. Whoever sent it, the last error stays: it may be the only
+    /// trace of a lost message.
+    pub fn note_event(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE extension_connections SET last_event_at = ?3
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), now_rfc3339()],
+        )?;
+        self.announce_events(space_id);
+        Ok(())
+    }
+
+    /// Forgets the last error, because an event that was accepted starts its first run.
+    pub fn clear_event_error(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE extension_connections SET last_error = NULL
+             WHERE space_id = ?1 AND extension_id = ?2 AND last_error IS NOT NULL",
+            params![space_id, extension_id.as_str()],
+        )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
+        Ok(())
+    }
+
+    /// Notes why an event failed: `receive`, a run that it started, or the limit per hour. A step's
+    /// error can hold a stranger's text, so it is kept as one line of bounded length.
+    pub fn note_event_error(
         &self,
         space_id: &SpaceId,
         extension_id: &ExtensionId,
-        error: Option<&str>,
+        error: &str,
     ) -> Result<()> {
+        let error = bounded(error);
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        conn.execute(
-            "UPDATE extension_connections SET last_event_at = ?3, last_error = ?4
-             WHERE space_id = ?1 AND extension_id = ?2",
-            params![space_id, extension_id.as_str(), now_rfc3339(), error],
+        let changed = conn.execute(
+            "UPDATE extension_connections SET last_error = ?3
+             WHERE space_id = ?1 AND extension_id = ?2 AND last_error IS NOT ?3",
+            params![space_id, extension_id.as_str(), error],
         )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
         Ok(())
+    }
+
+    /// Notes why Polvo cannot go on with an event now, though it will try again, or with `None` that
+    /// it went on.
+    pub fn note_waiting(&self, id: ReceivedEventId, error: Option<&str>) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let changed: Option<SpaceId> = conn
+            .query_row(
+                "UPDATE received_events SET waiting_error = ?2
+                 WHERE id = ?1 AND waiting_error IS NOT ?2 RETURNING space_id",
+                params![id.0, error.map(bounded)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(space_id) = changed {
+            self.announce_events(&space_id);
+        }
+        Ok(())
+    }
+
+    /// Tells the open pages that the status or the refused senders of an extension changed.
+    fn announce_events(&self, space_id: &SpaceId) {
+        let event = EventEnvelope::change(space_id, "extensions.changed");
+        self.hub.publish(event);
     }
 
     /// Notes that the events of an extension are paused until then.
@@ -299,8 +361,13 @@ impl Storage {
              WHERE space_id = ?1 AND extension_id = ?2",
             params![space_id, extension_id.as_str(), until],
         )?;
+        self.announce_events(space_id);
         Ok(())
     }
+}
+
+fn bounded(error: &str) -> String {
+    one_line(error).chars().take(MAX_ERROR_CHARS).collect()
 }
 
 /// A name that was one when it was saved.

@@ -179,7 +179,8 @@ async fn an_extension_without_a_receive_program_is_refused() {
     let err = receive(tmp.path(), &ReceiveInput::default())
         .await
         .unwrap_err();
-    assert_eq!(err, "extension echo has no `receive` program");
+    let why = "could not run: extension echo has no `receive` program";
+    assert_eq!(err, format!("extension echo receive {why}"));
 }
 
 /// What `receive` printed came from the internet, and its error is kept and shown.

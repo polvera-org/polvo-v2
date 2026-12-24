@@ -17,6 +17,7 @@
 //!   [`run_receive`]. No credentials are passed in, so masking does not apply.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -81,6 +82,25 @@ pub struct ReceivedEvent {
     pub restricted: bool,
 }
 
+/// Why [`run_receive`] gives no answer: one sentence that is safe to keep and to show, see
+/// [`bounded_error`].
+#[derive(Debug)]
+pub enum ReceiveError {
+    /// The program never started: the sandbox could not start, or the extension's files cannot be
+    /// read. That says nothing about the request, so it is worth another try.
+    NotRun(String),
+    /// The program failed, was stopped, or did not answer with an event. A sandbox that was lost
+    /// while it ran is here too: the request may be what broke it, and would break it again.
+    Failed(String),
+}
+
+impl fmt::Display for ReceiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::NotRun(why) | Self::Failed(why)) = self;
+        f.write_str(why)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawReceivedEvent {
@@ -103,23 +123,31 @@ struct RawReceivedEvent {
 /// starts, and the wait and sandbox start are not counted toward [`TIME_LIMIT`].
 ///
 /// Returns `Ok(None)` when `receive` answers `null` (drop the webhook), `Ok(Some(event))` when it
-/// answers with a valid declared event, or `Err` on failure, timeout, oversized output, or invalid
-/// output. An error is one sentence that is safe to keep and to show: see [`bounded_error`].
+/// answers with a valid declared event, or [`ReceiveError`].
 pub async fn run_receive(
     data_dir: &Path,
     id: &ExtensionId,
     input: &ReceiveInput,
-) -> Result<Option<ReceivedEvent>> {
-    received(data_dir, id, input)
-        .await
-        .map_err(|err| anyhow!(bounded_error(&format!("{err:#}"))))
+) -> Result<Option<ReceivedEvent>, ReceiveError> {
+    let (printed, declared) = match output_of(data_dir, id, input).await {
+        Ok(output) => output,
+        Err(err) => {
+            let error = format!("extension {id} receive could not run: {err:#}");
+            return Err(ReceiveError::NotRun(bounded_error(&error)));
+        }
+    };
+    printed
+        .and_then(|printed| parse_output(id, &declared, &printed))
+        .map_err(|err| ReceiveError::Failed(bounded_error(&format!("{err:#}"))))
 }
 
-async fn received(
+/// What `receive` printed or how it failed, with the events of the manifest. An error means that
+/// the program never started.
+async fn output_of(
     data_dir: &Path,
     id: &ExtensionId,
     input: &ReceiveInput,
-) -> Result<Option<ReceivedEvent>> {
+) -> Result<(Result<String>, BTreeMap<String, super::EventSpec>)> {
     let extension = load(data_dir, id)?;
     let Some(program) = extension.manifest.receive.as_ref() else {
         bail!("extension {id} has no `receive` program");
@@ -141,19 +169,18 @@ async fn received(
     sandbox.stop().await;
 
     let printed = match printed {
-        Ok(Ok(printed)) => printed,
-        Ok(Err(err)) => bail!("extension {id} receive failed: {err:#}"),
-        Err(_) => bail!(
+        Ok(printed) => printed?.map_err(|err| anyhow!("extension {id} receive failed: {err:#}")),
+        Err(_) => Err(anyhow!(
             "extension {id} receive ran longer than {} seconds and was stopped",
             TIME_LIMIT.as_secs()
-        ),
+        )),
     };
-    parse_output(id, &extension.manifest.events, &printed)
+    Ok((printed, extension.manifest.events))
 }
 
 /// Gives `receive` its input and collects up to [`MAX_OUTPUT_BYTES`] of stdout. Dropping this
-/// stops the program.
-async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Result<String> {
+/// stops the program. The outer error means that it never started.
+async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Result<Result<String>> {
     let mut program = sandbox.spawn(argv)?;
     if let Some(stdin) = program.input.take() {
         // A program that has ended reads nothing, and its end says why.
@@ -163,17 +190,20 @@ async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Resul
     while let Some(chunk) = program.output.recv().await {
         printed.extend(chunk);
         if printed.len() > MAX_OUTPUT_BYTES {
-            bail!("it printed more than 64 KiB and was stopped");
+            return Ok(Err(anyhow!("it printed more than 64 KiB and was stopped")));
         }
     }
     let end = program.end().await;
-    if !end.success {
-        if end.error.trim().is_empty() {
-            bail!("it ended with an error and said nothing");
-        }
-        bail!("{}", end.error);
+    if !end.started {
+        bail!(end.error);
     }
-    String::from_utf8(printed).context("it printed text that is not UTF-8")
+    Ok(match end.success {
+        true => String::from_utf8(printed).context("it printed text that is not UTF-8"),
+        false if end.error.trim().is_empty() => {
+            Err(anyhow!("it ended with an error and said nothing"))
+        }
+        false => Err(anyhow!(end.error)),
+    })
 }
 
 fn parse_output(

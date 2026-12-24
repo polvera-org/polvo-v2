@@ -45,6 +45,20 @@ impl Storage {
         Ok(count as usize)
     }
 
+    /// Those of them that are about something from outside Polvo: a message, or a task of a run
+    /// that an event started.
+    pub fn count_active_outside_turns(&self, space_id: &SpaceId) -> Result<usize> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM runs r JOIN messages m ON m.id = r.user_message_id
+             WHERE r.space_id = ?1 AND r.outcome IS NULL
+               AND (m.role = 'outside' OR m.source_service IS NOT NULL)",
+            params![space_id],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
     /// Whether a chat was given a task by another chat. A result has an outcome; a task has none.
     pub fn is_given_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
@@ -62,14 +76,27 @@ impl Storage {
     /// no task, starts no workflow, runs no action and creates no agent. A reply of the owner in
     /// that chat changes nothing, since the text from outside is still there.
     pub fn is_outside_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
+        Ok(self.outside_service(space_id, thread_id)?.is_some())
+    }
+
+    /// The service that the first text from outside in a chat came from, if there is such a text.
+    pub fn outside_service(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+    ) -> Result<Option<String>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM messages
-             WHERE space_id = ?1 AND thread_id = ?2
-               AND (role = 'outside' OR source_service IS NOT NULL))",
-            params![space_id, thread_id],
-            |row| row.get(0),
-        )?)
+        let service = conn
+            .query_row(
+                "SELECT COALESCE(source_service, 'outside Polvo') FROM messages
+                 WHERE space_id = ?1 AND thread_id = ?2
+                   AND (role = 'outside' OR source_service IS NOT NULL)
+                 ORDER BY rowid LIMIT 1",
+                params![space_id, thread_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(service)
     }
 
     /// The teammate's turn that an earlier request with this id started, if its chat is still there.

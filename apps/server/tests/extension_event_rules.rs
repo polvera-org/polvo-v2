@@ -110,7 +110,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
     );
     let closed = json!({
         "v": 1, "subscriptions": [], "open_to_everyone": false, "senders": [],
-        "last_event_at": null, "last_error": null, "paused_until": null,
+        "last_event_at": null, "last_error": null, "waiting_error": null, "paused_until": null,
     });
     assert_eq!(ok(&fx, "GET", "/events", None).await, closed);
 
@@ -418,12 +418,22 @@ async fn the_list_starts_closed_and_only_the_owner_opens_it() {
 async fn the_status_says_when_an_event_came_failed_and_paused() {
     let fx = connected().await;
     let slack = mention().extension;
-    let note = |error| fx.storage.note_event(&fx.space_id, &slack, error).unwrap();
-    note(Some("receive failed"));
+    let came = || fx.storage.note_event(&fx.space_id, &slack).unwrap();
+    came();
+    let long = format!("receive\nfailed {}", "x".repeat(1_000));
+    let failed = fx.storage.note_event_error(&fx.space_id, &slack, &long);
+    failed.unwrap();
     let status = ok(&fx, "GET", "/events", None).await;
     assert!(status["last_event_at"].is_string());
-    assert_eq!(status["last_error"], "receive failed");
-    note(None);
+    let error = status["last_error"].as_str().unwrap();
+    assert!(error.starts_with("receive failed x"), "{error}");
+    assert_eq!(error.len(), 400);
+    // Any event moves the time. Only one that starts a run clears the error.
+    came();
+    let status = ok(&fx, "GET", "/events", None).await;
+    assert!(status["last_error"].is_string());
+    let cleared = fx.storage.clear_event_error(&fx.space_id, &slack);
+    cleared.unwrap();
     let status = ok(&fx, "GET", "/events", None).await;
     assert_eq!(status["last_error"], Value::Null);
 
