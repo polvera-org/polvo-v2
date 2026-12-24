@@ -17,6 +17,12 @@ use crate::types::{RunError, RunOutcome};
 /// How long a sandbox may take to stop. Docker first gives its processes time to end.
 pub const SANDBOX_STOP_LIMIT: Duration = Duration::from_secs(30);
 
+/// Model requests in one turn. Long tasks need many; Sandcrab alone stops after 100.
+pub const MAX_MODEL_STEPS: u32 = 1000;
+/// How long one turn may work. Sandcrab only stops a turn that repeats the very same round, so
+/// this is what ends one that goes in wider circles.
+pub const TURN_TIME_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
+
 #[derive(Clone)]
 pub struct TurnExecutionContext {
     pub turn: TurnRequest,
@@ -260,7 +266,9 @@ pub fn map_turn_outcome(
             RunOutcome::Failed,
             Some(RunError {
                 code: "max_turns".to_string(),
-                message: "Turn reached maximum allowed model steps".to_string(),
+                message: format!(
+                    "The agent stopped after {MAX_MODEL_STEPS} model steps in one turn. Its work so far is kept: send a message to go on."
+                ),
             }),
         ),
         TurnOutcome::Refused => (
