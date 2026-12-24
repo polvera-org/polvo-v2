@@ -213,6 +213,7 @@ fn a_link_to_a_web_page_is_never_a_note() {
         "[[https://example.com/page]]",
         "[[mailto:someone@example.com]]",
         "[[//example.com/page]]",
+        "[[TEL:123]] [[ftp://example.com|files]]",
     ] {
         assert_eq!(targets(web), [], "{web}");
     }
@@ -236,8 +237,42 @@ fn a_link_to_a_web_page_is_never_a_note() {
         ("[![logo](logo.png)](team.md)", "team.md"),
         ("![logo](logo.png) [a](team.md)", "team.md"),
         ("[[Decision: use SQLite]]", "Decision: use SQLite"),
+        ("[[ADR:12]]", "ADR:12"),
+        ("[[10:30 sync]]", "10:30 sync"),
+        ("[[Tel: numbers]]", "Tel: numbers"),
+        ("[a](x.md 'unclosed)", "x.md"),
+        ("![a](x.md and [b](c.md)", "c.md"),
     ] {
         assert_eq!(targets(text), [note(name, None)], "{text}");
+    }
+    assert_eq!(
+        targets("[a](team.md \") first and [b](y.md \"t\")"),
+        [note("team.md", None), note("y.md", None)]
+    );
+}
+
+/// A stranger's text in a note must not hold up the index of the wiki.
+#[test]
+fn a_line_with_many_open_brackets_is_read_quickly() {
+    for part in [
+        "[a](",
+        "![a](",
+        "[[a",
+        "[a ",
+        "![",
+        "[a](<",
+        "[a](https:",
+        "[a](https:()",
+        "[a](x \"",
+        "[a](z\" '[a](z' \"",
+    ] {
+        for end in ["", ")"] {
+            let line = part.repeat(40_000) + end;
+            let start = std::time::Instant::now();
+            parse_markdown_note("a.md", &line);
+            let took = start.elapsed();
+            assert!(took.as_millis() < 900, "{part} … {end}: {took:?}");
+        }
     }
 }
 

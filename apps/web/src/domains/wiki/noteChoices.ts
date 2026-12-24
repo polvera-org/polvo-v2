@@ -1,3 +1,4 @@
+import { isAddress } from '../../shared/markdown/noteLink'
 import type { Doc } from '../../shared/model'
 import type { Choice } from '../../ui/SearchSelect'
 
@@ -34,7 +35,7 @@ export function noteChoices(docs: Doc[], from: string): Choice<string>[] {
     if (root + path === from) return []
     const inner = [nameOf(path), withoutEnd(path)].find((inner) => leadsTo(inner) === path)
     // These signs end a link or have a meaning in it.
-    if (!inner || /[[\]|#`\n]|^\s|\s$/.test(inner)) return []
+    if (!inner || isAddress(inner) || /[[\]|#`\n]|^\s|\s$/.test(inner)) return []
     return { value: inner, label: nameOf(path), hint: path.split('/').slice(0, -1).join('/'), keywords: withoutEnd(path) }
   })
 }
