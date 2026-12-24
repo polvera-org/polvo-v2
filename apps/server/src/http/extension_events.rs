@@ -8,9 +8,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use crate::http::extensions::{
-    check_owners, events_to_turn_on, extension_id, not_connected, readable,
-};
+use crate::http::extensions::{check_owners, extension_id, not_connected, readable};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -260,10 +258,18 @@ fn subscription_key(
     Ok((event, workflow))
 }
 
+/// An event is one of the manifest. Those of Polvo's own extension are also the ones of the
+/// space's schedules.
 fn check_declared(state: &AppState, space: &Space, event: &EventName) -> Result<(), ApiError> {
-    let manifest = readable(state, &event.extension)?.manifest;
-    let events = events_to_turn_on(state, space, &event.extension, &manifest)?;
-    match events.iter().any(|declared| declared.name == *event) {
+    let id = &event.extension;
+    let manifest = readable(state, id)?.manifest;
+    let mut names = manifest.events.keys();
+    let in_manifest = names.any(|name| EventName::of(id, name).as_ref() == Ok(event));
+    let of_schedule = || -> anyhow::Result<bool> {
+        let schedules = state.storage.schedules(&space.id)?;
+        Ok(id.is_polvo() && schedules.iter().any(|schedule| schedule.event == *event))
+    };
+    match in_manifest || of_schedule().map_err(ApiError::internal)? {
         true => Ok(()),
         false => Err(ApiError::fixable(
             "invalid_event",

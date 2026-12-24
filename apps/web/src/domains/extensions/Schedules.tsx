@@ -1,0 +1,237 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { DotsThreeIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
+import {
+  addSchedule,
+  changeSchedule,
+  DAYS,
+  removeSchedule,
+  type ExtensionInfo,
+  type Schedule,
+  type ScheduleTime,
+} from '../../api'
+import { Bone } from '../../ui/Bone'
+import { Button } from '../../ui/Button'
+import { Menu } from '../../ui/Menu'
+import { useNow } from '../overview/useNow'
+import { ConfirmRemoval } from './ConfirmRemoval'
+import { eventDraftOf, keepEventDraft } from './drafts'
+import { ScheduleForm } from './ScheduleForm'
+import { browserZone, nextTime, sameTime, timeOfSchedule, zoneText } from './scheduleWords'
+import type { Followed, Rules } from './useEventRules'
+import './schedules.css'
+
+/** What a schedule adds to the card of its event. */
+export type ScheduleParts = { details: ReactNode; menu: ReactNode; children: ReactNode }
+
+/** The draft of a schedule to add; the others have the id of theirs. */
+const NEW = 'new'
+
+/** The schedules of the space. Each is an event, so `card` shows it with the workflows that are on for it. */
+export function Schedules({
+  spaceId,
+  extensionId,
+  schedules,
+  rules,
+  card,
+  children,
+}: {
+  spaceId: string
+  extensionId: string
+  schedules: Followed<Schedule[]>
+  rules: Rules
+  card: (event: ExtensionInfo['events'][number], parts: ScheduleParts) => ReactNode
+  /** What the owner should know before they add one. */
+  children: ReactNode
+}) {
+  const now = useNow()
+  const { saved, error, busy, load, change } = schedules
+  const [drafts, setDrafts] = useState(() => eventDraftOf(spaceId, extensionId).schedules ?? {})
+  const [removing, setRemoving] = useState<Schedule>()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const cards = useRef<HTMLDivElement>(null)
+  const adder = useRef<HTMLButtonElement>(null)
+  // The form that the owner just opened takes the focus. One that was open when the page came does not.
+  const opened = useRef<string>(undefined)
+
+  const setDraft = (key: string, draft: ScheduleTime | undefined) => {
+    // What is kept, not `drafts`: a save can end long after this was drawn.
+    const { [key]: _, ...others } = eventDraftOf(spaceId, extensionId).schedules ?? {}
+    const next = draft ? { ...others, [key]: draft } : others
+    setDrafts(next)
+    keepEventDraft(spaceId, extensionId, { schedules: next })
+  }
+  const begin = (key: string, time: ScheduleTime) => {
+    opened.current = key
+    setDraft(key, time)
+  }
+  const menuOf = (id: number) => cards.current?.querySelector<HTMLElement>(`[data-schedule="${id}"]`)
+
+  const add = async (time: ScheduleTime) => {
+    const failed = await change(
+      () => addSchedule(spaceId, time),
+      () => cards.current?.lastElementChild?.querySelector('button'),
+    )
+    if (!failed) setDraft(NEW, undefined)
+    return failed
+  }
+  const save = async (schedule: Schedule, time: ScheduleTime) => {
+    const { id } = schedule
+    const failed = sameTime(schedule, time)
+      ? undefined
+      : await change(
+          () => changeSchedule(spaceId, id, time),
+          () => menuOf(id),
+        )
+    if (!failed) setDraft(`${id}`, undefined)
+    return failed
+  }
+  const remove = async ({ id }: Schedule) => {
+    const failed = await change(
+      async () => {
+        const left = await removeSchedule(spaceId, id)
+        // Its workflows are off now. Without this the page would show them once more, for an event that is gone.
+        await rules.load()
+        return left
+      },
+      () => heading.current,
+    )
+    if (failed) throw failed
+    setDraft(`${id}`, undefined)
+  }
+
+  return (
+    <section className="stack pref-group">
+      <h3 ref={heading} tabIndex={-1}>
+        Schedules
+      </h3>
+      <p>A schedule is a time that starts work here, such as every morning. Add one, then turn a workflow on for it.</p>
+      {children}
+      {!saved && error && (
+        <div className="extension-failed" role="alert">
+          <p>
+            <b>The schedules did not load.</b> {error}
+          </p>
+          <Button variant="quiet" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {!saved && !error && (
+        <div className="bones stack" aria-hidden>
+          <div className="event">
+            <span className="pref-copy">
+              <Bone width={170} at={0.1} />
+              <Bone width={130} at={0.2} />
+            </span>
+          </div>
+        </div>
+      )}
+      {!!saved?.length && (
+        <div className="stack" ref={cards}>
+          {saved.map((schedule) => {
+            const key = `${schedule.id}`
+            const name = timeOfSchedule(schedule)
+            return card(
+              { name: schedule.event, description: name },
+              {
+                details: (
+                  <>
+                    <small>Time zone: {zoneText(schedule.zone)}</small>
+                    {!schedule.problem && <NextTime schedule={schedule} now={now} />}
+                  </>
+                ),
+                menu: (
+                  <Menu
+                    label={`Change or remove: ${name}`}
+                    data-schedule={schedule.id}
+                    items={[
+                      { name: 'Change', icon: <PencilSimpleIcon />, run: () => begin(key, drafts[key] ?? schedule) },
+                      { name: 'Remove', icon: <TrashIcon />, run: () => setRemoving(schedule) },
+                    ]}
+                  >
+                    <DotsThreeIcon weight="bold" />
+                  </Menu>
+                ),
+                children: (
+                  <>
+                    {schedule.problem && (
+                      <p className="extension-error" role="status">
+                        <b>This schedule cannot start:</b> {schedule.problem}
+                      </p>
+                    )}
+                    {drafts[key] && (
+                      <div className="event-panel">
+                        <ScheduleForm
+                          time={drafts[key]}
+                          type={(time) => setDraft(key, time)}
+                          action="Save"
+                          busy={busy}
+                          focus={opened.current === key}
+                          save={(time) => save(schedule, time)}
+                          cancel={() => {
+                            setDraft(key, undefined)
+                            menuOf(schedule.id)?.focus()
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
+                ),
+              },
+            )
+          })}
+        </div>
+      )}
+      {saved && drafts[NEW] && (
+        <div className="event" role="group" aria-label="New schedule">
+          <ScheduleForm
+            time={drafts[NEW]}
+            type={(time) => setDraft(NEW, time)}
+            action="Add schedule"
+            busy={busy}
+            focus={opened.current === NEW}
+            save={add}
+            cancel={() => {
+              setDraft(NEW, undefined)
+              opened.current = undefined
+              requestAnimationFrame(() => adder.current?.focus())
+            }}
+          />
+        </div>
+      )}
+      {saved && !drafts[NEW] && (
+        <div>
+          <Button
+            ref={adder}
+            variant={saved.length ? 'quiet' : 'primary'}
+            onClick={() => begin(NEW, { days: [...DAYS], at: '08:00', zone: browserZone() })}
+          >
+            <PlusIcon />
+            Add a schedule
+          </Button>
+        </div>
+      )}
+      {removing && (
+        <ConfirmRemoval
+          title="Remove this schedule?"
+          action="Remove schedule"
+          remove={() => remove(removing)}
+          close={() => setRemoving(undefined)}
+        >
+          {timeOfSchedule(removing)}, {zoneText(removing.zone)}. Its workflows are turned off with it. Their files stay.
+        </ConfirmRemoval>
+      )}
+    </section>
+  )
+}
+
+function NextTime({ schedule: { next_at, zone }, now }: { schedule: Schedule; now: number }) {
+  const at = Date.parse(next_at)
+  const { yours, theirs } = nextTime(at, now, zone)
+  return (
+    <small>
+      {at > now ? 'Next time' : 'Was due'}:{' '}
+      <time dateTime={next_at}>{theirs ? `${theirs} there, ${yours} where you are` : yours}</time>
+    </small>
+  )
+}

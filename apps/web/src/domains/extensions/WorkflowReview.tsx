@@ -121,7 +121,12 @@ export function WorkflowReview({
       )}
       {review && (
         <div className="stack" ref={fadeIn}>
-          <Reach review={review} agents={agents} extensions={extensions} />
+          <Reach
+            review={review}
+            agents={agents}
+            extensions={extensions}
+            outside={!!extensions.find((e) => e.id === extensionId)?.takes_webhooks}
+          />
           <div className="event-note">
             <strong className="event-text" ref={text} tabIndex={-1}>
               What it does
@@ -172,7 +177,18 @@ export function WorkflowReview({
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function Reach({ review, agents, extensions }: { review: Review; agents: Agent[]; extensions: ExtensionInfo[] }) {
+function Reach({
+  review,
+  agents,
+  extensions,
+  outside,
+}: {
+  review: Review
+  agents: Agent[]
+  extensions: ExtensionInfo[]
+  /** The event is a message that a service sends. */
+  outside: boolean
+}) {
   const { network, git_host } = review
   const connected = review.extensions.map((id) => extensions.find((e) => e.id === id)?.title ?? id)
   const shared = [
@@ -186,10 +202,12 @@ function Reach({ review, agents, extensions }: { review: Review; agents: Agent[]
   return (
     <div className="stack">
       <div className="event-note">
-        <strong>What a message from outside can reach</strong>
+        <strong>What {outside ? 'a message from outside' : 'it'} can reach</strong>
         <p>
-          The person who writes it can talk an agent into anything the agent is able to do. So turn this on only if
-          you are fine with that for all of this:
+          {outside
+            ? 'The person who writes it can talk an agent into anything the agent is able to do.'
+            : 'It starts while nobody watches, and what an agent reads can talk it into anything it is able to do.'}{' '}
+          So turn this on only if you are fine with that for all of this:
         </p>
       </div>
       <ul className="event-reach">

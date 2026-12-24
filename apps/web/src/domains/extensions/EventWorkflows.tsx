@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { PlusIcon } from '@phosphor-icons/react'
 import { turnWorkflowOff, type EventSubscription, type ExtensionInfo } from '../../api'
 import type { Agent } from '../../shared/model'
@@ -16,7 +16,10 @@ export function EventWorkflows({
   extensionId,
   extensions,
   event,
-  on,
+  details,
+  menu,
+  children,
+  on: loaded,
   workflows,
   agents,
   events,
@@ -27,7 +30,12 @@ export function EventWorkflows({
   extensionId: string
   extensions: ExtensionInfo[]
   event: ExtensionInfo['events'][number]
-  on: EventSubscription[]
+  /** What a schedule adds: when it is due, what can be done with it, and what stands under that. */
+  details?: ReactNode
+  menu?: ReactNode
+  children?: ReactNode
+  /** Undefined while nobody knows. */
+  on: EventSubscription[] | undefined
   workflows: string[]
   agents: Agent[]
   events: Rules
@@ -36,7 +44,8 @@ export function EventWorkflows({
   setDraft: (draft: Picks | undefined) => void
 }) {
   const opener = useRef<HTMLButtonElement>(null)
-  const off = workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
+  const on = loaded ?? []
+  const off = !loaded ? [] : workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
   // All workflows of a message run in this order before the next message, so one that cannot start holds the others.
   const stuck = on.findIndex(({ state }) => state !== 'approved')
   const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
@@ -45,9 +54,10 @@ export function EventWorkflows({
       <div className="event-head">
         <span className="pref-copy">
           <strong>{event.description}</strong>
+          {details}
           <small>
             <code>{event.name}</code>
-            {!on.length && ' · starts nothing'}
+            {loaded?.length === 0 && ' · starts nothing'}
           </small>
         </span>
         {off.length > 0 && (
@@ -63,7 +73,9 @@ export function EventWorkflows({
             {on.length ? 'Turn on another' : 'Turn on a workflow'}
           </Button>
         )}
+        {menu}
       </div>
+      {children}
       {on.map((subscription, at) => (
         <Subscription
           key={subscription.workflow}

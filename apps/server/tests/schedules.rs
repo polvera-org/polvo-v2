@@ -230,15 +230,6 @@ async fn a_schedule_is_an_event_to_turn_a_workflow_on_for_until_it_is_removed() 
         format!("{}/{event}/workflows/report", polvo(space))
     };
 
-    let listed = events_of_polvo(&fx).await;
-    let first = json!({
-        "name": "polvo.schedule-1",
-        "description": "A schedule: mon, tue, wed, thu, fri at 08:00, Europe/Lisbon.",
-    });
-    assert_eq!(listed.len(), 3, "{listed:?}");
-    assert_eq!(listed[1], first);
-    assert_eq!(listed[2]["name"], "polvo.schedule-2");
-
     let mut approval = Value::Null;
     for id in [1, 2] {
         let uri = workflow(&fx.space_id, id);
@@ -252,8 +243,6 @@ async fn a_schedule_is_an_event_to_turn_a_workflow_on_for_until_it_is_removed() 
 
     ok(&fx, "DELETE", Some(1), None).await;
 
-    let left = events_of_polvo(&fx).await;
-    assert_eq!(left, [listed[0].clone(), listed[2].clone()]);
     let (_, rules) = fx.http("GET", &polvo(&fx.space_id), None).await;
     let on = rules["subscriptions"].as_array().unwrap();
     assert_eq!(on.len(), 1);
@@ -271,13 +260,4 @@ async fn a_schedule_is_an_event_to_turn_a_workflow_on_for_until_it_is_removed() 
         let approved = refused(&fx, "PUT", &uri, Some(approval.clone())).await;
         assert_eq!(approved, invalid);
     }
-}
-
-/// The events that the list of extensions has for Polvo's own.
-async fn events_of_polvo(fx: &Fixture) -> Vec<Value> {
-    let uri = format!("/api/v1/spaces/{}/extensions", fx.space_id);
-    let (_, listed) = fx.http("GET", &uri, None).await;
-    let extensions = listed["extensions"].as_array().unwrap();
-    let polvo = extensions.iter().find(|one| one["id"] == "polvo");
-    polvo.unwrap()["events"].as_array().unwrap().clone()
 }
