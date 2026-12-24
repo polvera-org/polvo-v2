@@ -36,7 +36,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `storage` | The SQLite database and the encrypted secrets. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
-| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. A space connects an extension with the fields of the manifest: `http` checks them against it and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. See [the plan](plans/extensions.md). |
+| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. A space connects an extension with the fields of the manifest: `http` checks them against it and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. `extensions::saved_connection` is the one place that reads and decrypts a connection, for `http` and for the `action` step. See [the plan](plans/extensions.md). |
 | `sandbox` | Starts every sandbox, with Sandcrab on Docker. |
 | `events` | `EventHub` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
@@ -46,7 +46,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders storage auth vendor extensions sandbox events types config`
+`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders extensions storage auth vendor sandbox events types config`
 
 `scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
 
