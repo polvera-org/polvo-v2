@@ -40,6 +40,7 @@ pub struct Server {
     pub services: CrabRuntimeServices,
     pub storage: Storage,
     pub turns: Turns,
+    pub event_received: Arc<tokio::sync::Notify>,
     pub app: axum::Router,
     pub bearer: String,
 }
@@ -65,6 +66,7 @@ impl Server {
             storage: services.storage.clone(),
             services,
             turns: state.turns.clone(),
+            event_received: state.event_received.clone(),
             app: build_router(state),
             bearer,
         }
@@ -234,15 +236,6 @@ pub async fn wait_until(timeout: Duration, mut reached: impl FnMut() -> bool) {
     panic!("condition not reached in time");
 }
 
-/// The server runs two actions at once, and to that rule all tests of one file are one server.
-/// A test that counts on the places holds this until its end: one that needs both, or keeps one
-/// while it waits for another. Two such tests at once would wait for each other forever. A test
-/// whose actions only run and end needs nothing: it waits for its turn.
-pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
-    static PLACES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    PLACES.lock().await
-}
-
 /// Installs the extension `echo` in the data folder: its action `say` is `script` for `sh`, run
 /// by a stand-in for the sandbox. It wants one secret and may have a channel.
 pub fn install_echo(fx: &Fixture, script: &str) {
@@ -278,4 +271,13 @@ pub async fn connect_echo(fx: &Fixture, connect: bool) {
         fx.http("DELETE", &uri, None).await
     };
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// The server runs two actions at once, and to that rule all tests of one file are one server.
+/// A test that counts on the places holds this until its end: one that needs both, or keeps one
+/// while it waits for another. Two such tests at once would wait for each other forever. A test
+/// whose actions only run and end needs nothing: it waits for its turn.
+pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
+    static PLACES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    PLACES.lock().await
 }

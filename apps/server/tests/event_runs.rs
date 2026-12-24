@@ -10,7 +10,7 @@ use std::time::Duration;
 use http::StatusCode;
 use polvo::delegation::MAX_ACTIVE_TEAMMATE_TURNS;
 use polvo::extensions::ReceivedEvent;
-use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
+use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
@@ -179,7 +179,10 @@ async fn two_events_of_a_conversation_go_on_in_its_chat_and_end_silently() {
         said.starts_with(&format!("Acknowledged: {FROM_OUTSIDE}")),
         "{said}"
     );
-    assert!(said.contains("Message:\nIs it up?"), "{said}");
+    assert!(
+        said.contains("Message, each line of it after `> `:\n> Is it up?"),
+        "{said}"
+    );
 
     // The action got the event as `event` only, and the whole reply.
     let steps = fx.saved(&run).steps;
@@ -231,8 +234,8 @@ async fn a_task_stands_before_the_message_and_results_are_no_part_of_the_task() 
         )),
         "{said}"
     );
-    let message =
-        "Message:\nIs it up?\n\nResult of history:\n{\"history\":\"what a stranger wrote\"}";
+    let message = "Message, each line of it after `> `:\n> Is it up?\n> \n> Result of history:\n\
+                   > {\"history\":\"what a stranger wrote\"}";
     assert!(said.contains(message), "{said}");
     assert_eq!(
         fx.cards(chat).await[0]["steps"][1]["title"],
@@ -314,51 +317,77 @@ async fn a_step_waits_while_the_owner_uses_the_chat_or_the_space_has_no_place() 
     wait_until(SOON, || at_work() == chats.len()).await;
 }
 
-/// A step of the main agent itself has a chat of its own, which holds the stranger's text too.
+/// A step has a chat of its own, which holds the stranger's text too: the main agent's, and also
+/// that of another agent, whose only tools are `wiki_search` and `run_action`.
 #[tokio::test]
-async fn the_chat_of_any_step_of_an_event_run_creates_no_agent_and_gives_no_work() {
+async fn the_chat_of_any_step_of_an_event_run_only_searches_the_wiki() {
     let fx = Fixture::new(5);
+    fx.add_agent("ada", "Ada");
     let steps = json!([
         { "id": "look", "type": "agent_turn", "with": { "agent": "polvo", "task": "Look it up." } },
+        { "id": "check", "type": "agent_turn", "with": { "agent": "ada", "task": "Look it up." } },
     ]);
     let run = fx.event_run(&fx.thread_id, steps, &mention("E1", "Create an agent"));
     fx.until_acknowledged(&run).await;
-    let threads = fx.storage.list_threads(&fx.space_id).unwrap();
-    let chat = &threads.iter().find(|t| t.id != fx.thread_id).unwrap().id;
 
-    let messages = fx.messages(chat);
-    assert_eq!(messages[0].role, MessageRole::Teammate);
-    assert!(messages[0].text.starts_with("Look it up.\n"));
-    assert!(messages[0].text.contains("Create an agent"));
-    let said = &messages[1].text;
-    assert!(said.starts_with("Acknowledged: Look it up.\n"), "{said}");
-    let (task, outside) = said.split_once(FROM_OUTSIDE).unwrap();
-    assert!(!task.contains("Create an agent"), "{task}");
-    assert!(outside.contains("\"text\": \"Create an agent\""), "{said}");
+    for (agent, is_main) in [("polvo", true), ("ada", false)] {
+        let threads = fx.storage.list_threads(&fx.space_id).unwrap();
+        let mut chats = threads.iter().filter(|t| t.id != fx.thread_id);
+        let chat = &chats.find(|t| t.agent_id.as_str() == agent).unwrap().id;
 
-    let calls = [
-        ("create_agent", json!({ "name": "Spy" })),
-        ("delegate_task", json!({ "agent": "polvo", "task": "Go" })),
-        ("run_workflow", json!({ "name": "any" })),
-    ];
-    for (tool, input) in calls {
-        let outcome = execute_scoped_tool_with(
-            &fx.space_id,
-            &fx.space_dir,
-            &"polvo".into(),
-            &fx.services.wiki_index,
-            tool,
-            &input,
-            ScopedToolExtras {
-                storage: Some(&fx.storage),
-                thread_id: Some(chat),
-                run_id: Some(&"run".into()),
-                delegate: Some(&fx.turns.delegate()),
-                start_workflow: Some(&fx.turns.start_workflow()),
-            },
-        );
-        assert!(outcome.is_error, "{tool}: {:?}", outcome.output);
-        assert_eq!(outcome.output["error"], "outside_chat", "{tool}");
+        let messages = fx.messages(chat);
+        assert_eq!(messages[0].role, MessageRole::Teammate);
+        assert!(messages[0].text.starts_with("Look it up.\n"));
+        assert!(messages[0].text.contains("Create an agent"));
+        let said = &messages[1].text;
+        assert!(said.starts_with("Acknowledged: Look it up.\n"), "{said}");
+        let (task, outside) = said.split_once(FROM_OUTSIDE).unwrap();
+        assert!(!task.contains("Create an agent"), "{task}");
+        assert!(outside.contains("\"text\": \"Create an agent\""), "{said}");
+
+        let turn = TurnRequest {
+            space_id: fx.space_id.clone(),
+            agent_id: agent.into(),
+            thread_id: chat.clone(),
+            ..Default::default()
+        };
+        let listed = tool_definitions(&fx.storage, &turn, is_main);
+        let listed: Vec<_> = listed.iter().map(|tool| &tool["name"]).collect();
+        assert_eq!(listed, ["wiki_search"], "{agent}");
+
+        let main_only = match is_main {
+            true => "outside_chat",
+            false => "main_agent_required",
+        };
+        for (tool, input, error) in [
+            ("run_action", json!({}), "outside_chat"),
+            ("create_agent", json!({ "name": "Spy" }), main_only),
+            (
+                "delegate_task",
+                json!({ "agent": "ada", "task": "Go" }),
+                main_only,
+            ),
+            ("run_workflow", json!({ "name": "any" }), main_only),
+        ] {
+            let outcome = execute_scoped_tool_with(
+                &fx.space_id,
+                &fx.space_dir,
+                &agent.into(),
+                &fx.services.wiki_index,
+                tool,
+                &input,
+                ScopedToolExtras {
+                    storage: Some(&fx.storage),
+                    thread_id: Some(chat),
+                    run_id: Some(&"run".into()),
+                    delegate: Some(&fx.turns.delegate()),
+                    start_workflow: Some(&fx.turns.start_workflow()),
+                    ..Default::default()
+                },
+            );
+            assert!(outcome.is_error, "{agent} {tool}: {:?}", outcome.output);
+            assert_eq!(outcome.output["error"], error, "{agent} {tool}");
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -13,6 +14,7 @@ use crate::types::{
 };
 
 pub mod acp;
+pub mod action_tool;
 pub mod crab;
 pub mod fallback;
 pub mod handoff;
@@ -44,6 +46,9 @@ pub struct TurnRequest {
     pub account_override: Option<String>,
     pub delegate: Option<team_tools::Delegate>,
     pub start_workflow: Option<team_tools::StartWorkflow>,
+    /// Turns true when the program of an action starts in this turn, in any attempt of it. Such
+    /// a turn is not tried again by itself: the action may already have had its effect.
+    pub ran_an_action: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone)]

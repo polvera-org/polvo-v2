@@ -7,8 +7,8 @@ mod sqlite;
 use sha2::{Digest, Sha256};
 
 use crate::types::{
-    AgentId, CancelAck, EventEnvelope, MessageRole, OutsideSource, RunId, RunOutcome, SendAck,
-    ThreadId,
+    AgentId, CancelAck, EventEnvelope, MessageRole, OutsideSource, QueuedAck, RunId, RunOutcome,
+    SendAck, ThreadId,
 };
 
 pub use secrets::SecretStore;
@@ -56,6 +56,15 @@ pub struct EnqueueSendResult {
     pub native_session_id: Option<String>,
     /// Where the message came from, when it is from outside Polvo or holds such a text.
     pub source: Option<OutsideSource>,
+}
+
+/// What became of a message of the owner.
+#[derive(Debug)]
+pub enum Sent {
+    /// The chat was free: the message started a run.
+    Started(EnqueueSendResult),
+    /// The chat was busy: the message waits.
+    Queued(QueuedAck),
 }
 
 #[derive(Debug)]

@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "request_id": "q2",
+  "queued": {
+    "id": "queued_01",
+    "text": "And add a test for it.",
+    "created_at": "2026-12-19T12:00:03.000Z"
+  }
+}

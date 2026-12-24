@@ -1,11 +1,13 @@
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use crate::runtime::team_tools::{Delegate, StartWorkflow};
-use crate::runtime::{TurnRequest, team_tools};
+use crate::runtime::{TurnRequest, action_tool, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 use crate::wiki::WikiIndexManager;
 
@@ -22,6 +24,23 @@ pub struct ScopedToolExtras<'a> {
     pub run_id: Option<&'a RunId>,
     pub delegate: Option<&'a Delegate>,
     pub start_workflow: Option<&'a StartWorkflow>,
+    pub secrets: Option<&'a SecretStore>,
+    /// Polvo's data folder, where the extensions are.
+    pub data_dir: Option<&'a Path>,
+    /// Turns true when the turn is cancelled, and closes when the turn is over. A tool that
+    /// waits stops then.
+    pub stopped: Option<&'a watch::Receiver<bool>>,
+    /// Set when the program of an action starts, so that its turn is not tried again.
+    pub ran_an_action: Option<&'a AtomicBool>,
+}
+
+/// What the tools use of the server, the same for every turn.
+#[derive(Clone, Copy)]
+pub struct ToolServices<'a> {
+    pub storage: &'a Storage,
+    pub wiki_index: &'a WikiIndexManager,
+    pub secrets: &'a SecretStore,
+    pub data_dir: &'a Path,
 }
 
 pub(super) struct ToolCall<'a> {
@@ -37,6 +56,8 @@ pub(super) struct Tool {
     pub name: &'static str,
     pub description: &'static str,
     pub main_agent_only: bool,
+    /// Whether the agent still has it in a chat with a message from outside Polvo.
+    pub in_outside_chats: bool,
     pub input_schema: Value,
     pub run: fn(&ToolCall<'_>) -> ScopedToolOutcome,
 }
@@ -48,12 +69,13 @@ fn tools() -> Vec<Tool> {
         team_tools::create_agent(),
         team_tools::delegate_task(),
         team_tools::run_workflow(),
+        action_tool::run_action(),
     ]
 }
 
-/// Whether a chat holds a message from outside Polvo. Its agent has none of the main agent's
-/// tools: it creates no agent, gives no task and starts no workflow. A chat that cannot be read
-/// counts as one.
+/// Whether a chat holds a message from outside Polvo. Its agent has only the tools marked
+/// `in_outside_chats`: it creates no agent, gives no task, starts no workflow and runs no
+/// action. A chat that cannot be read counts as one.
 fn is_outside_chat(
     storage: Option<&Storage>,
     space_id: &SpaceId,
@@ -67,11 +89,11 @@ fn is_outside_chat(
 
 /// The tools the agent of a turn is told about, in the form that models and the MCP proxy expect.
 pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bool) -> Vec<Value> {
-    let main_agent_tools =
-        is_main_agent && !is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
+    let outside = is_outside_chat(Some(storage), &turn.space_id, Some(&turn.thread_id));
     tools()
         .into_iter()
-        .filter(|tool| main_agent_tools || !tool.main_agent_only)
+        .filter(|tool| is_main_agent || !tool.main_agent_only)
+        .filter(|tool| !outside || tool.in_outside_chats)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -82,6 +104,8 @@ pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bo
         .collect()
 }
 
+/// Every call of a tool comes through here, on a thread that may block. Who may not call a
+/// tool is refused here, so that one rule covers them all.
 pub fn execute_scoped_tool_with(
     space_id: &SpaceId,
     space_root: &Path,
@@ -103,7 +127,7 @@ pub fn execute_scoped_tool_with(
             &format!("Only the main agent can call {tool_name}"),
         );
     }
-    if tool.main_agent_only && is_outside_chat(extras.storage, space_id, extras.thread_id) {
+    if !tool.in_outside_chats && is_outside_chat(extras.storage, space_id, extras.thread_id) {
         return err_out(
             "outside_chat",
             &format!("A chat with a message from outside cannot call {tool_name}"),
@@ -119,27 +143,31 @@ pub fn execute_scoped_tool_with(
     })
 }
 
-/// Runs a tool for the agent of a turn.
+/// Runs a tool for the agent of a turn. `stopped` is the signal of the turn's run.
 pub(super) fn execute_turn_tool(
     turn: &TurnRequest,
     space_root: &Path,
-    storage: &Storage,
-    wiki_index: &WikiIndexManager,
+    services: ToolServices<'_>,
+    stopped: &watch::Receiver<bool>,
     name: &str,
     input: &Value,
 ) -> ScopedToolOutcome {
     let extras = ScopedToolExtras {
-        storage: Some(storage),
+        storage: Some(services.storage),
         thread_id: Some(&turn.thread_id),
         run_id: Some(&turn.run_id),
         delegate: turn.delegate.as_ref(),
         start_workflow: turn.start_workflow.as_ref(),
+        secrets: Some(services.secrets),
+        data_dir: Some(services.data_dir),
+        stopped: Some(stopped),
+        ran_an_action: Some(&turn.ran_an_action),
     };
     execute_scoped_tool_with(
         &turn.space_id,
         space_root,
         &turn.agent_id,
-        wiki_index,
+        services.wiki_index,
         name,
         input,
         extras,
@@ -151,6 +179,7 @@ fn wiki_search() -> Tool {
         name: "wiki_search",
         description: "Search the space's shared Markdown wiki. `backend` says which search ran: `qmd` finds notes by meaning, `sqlite_fts` by their words; `status` says why qmd did not answer.",
         main_agent_only: false,
+        in_outside_chats: true,
         input_schema: json!({
             "type": "object",
             "properties": {

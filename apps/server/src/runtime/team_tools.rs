@@ -41,6 +41,7 @@ pub(super) fn delegate_task() -> Tool {
         name: "delegate_task",
         description: "Start a teammate's turn in its own chat. The task's first line is the chat's title; the teammate gets the whole task. Returns at once; the result arrives later in this chat. Main agent only.",
         main_agent_only: true,
+        in_outside_chats: false,
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -98,6 +99,7 @@ pub(super) fn run_workflow() -> Tool {
         name: "run_workflow",
         description: "Start a workflow: several steps for teammates, each started when the steps it depends on are done. It runs the saved file workflows/<name>.yaml: write the file first, and show it to the owner before you run it. Returns at once; one message arrives in this chat when the run has ended. Main agent only.",
         main_agent_only: true,
+        in_outside_chats: false,
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -144,6 +146,7 @@ pub(super) fn create_agent() -> Tool {
         name: "create_agent",
         description: "Create a specialist with a stable id, or return the existing agent unchanged. Main agent only. Does not overwrite SOUL/yaml or edit Polvo core settings.",
         main_agent_only: true,
+        in_outside_chats: false,
         input_schema: json!({
             "type": "object",
             "properties": {

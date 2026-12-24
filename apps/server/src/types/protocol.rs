@@ -1,5 +1,6 @@
 use crate::types::{
-    AgentId, ExtensionId, MessageRole, RequestId, RunId, RunOutcome, RunState, SpaceId, ThreadId,
+    AgentId, ExtensionId, MessageRole, QueuedMessageId, RequestId, RunId, RunOutcome, RunState,
+    SpaceId, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -163,7 +164,29 @@ pub struct RunError {
     pub message: String,
 }
 
+/// Ends the error of a turn in which an action ran, or may have. Whoever tries a failed turn
+/// again by itself looks for it first: the action may already have had its effect.
+pub const NOT_TRIED_AGAIN: &str =
+    "so Polvo does not try the turn again by itself. Check what the action did before you do.";
+
 impl RunError {
+    /// The error of a turn that did not succeed and in which the program of an action started.
+    pub fn after_an_action(error: Option<Self>) -> Self {
+        let why = format!(
+            "An action ran in this turn and may already have had its effect, {NOT_TRIED_AGAIN}"
+        );
+        match error {
+            Some(Self { code, message }) => Self {
+                code,
+                message: format!("{message}\n\n{why}"),
+            },
+            None => Self {
+                code: "action_ran".to_string(),
+                message: why,
+            },
+        }
+    }
+
     /// Whether the agent was stopped for how long it worked, or for going in circles. Another try
     /// or another model would do the same again, and the work so far is in the session.
     pub fn is_own_stop(&self) -> bool {
@@ -276,8 +299,19 @@ pub struct ThreadSnapshot {
     pub tools: Vec<ToolRecord>,
     #[serde(default)]
     pub file_syncs: Vec<FileSyncRecord>,
+    /// What the owner sent while the agent worked, oldest first. It is sent when the chat is free.
+    #[serde(default)]
+    pub queued: Vec<QueuedMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_summary: Option<ContextSummary>,
+}
+
+/// A message of the owner that waits for its chat to be free.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QueuedMessage {
+    pub id: QueuedMessageId,
+    pub text: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -317,6 +351,15 @@ pub struct SendAck {
     pub request_id: RequestId,
     pub message_id: String,
     pub run_id: RunId,
+}
+
+/// The answer to a `send` for a busy chat: the message waits, and no run was started for it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QueuedAck {
+    pub v: u32,
+    pub space_id: SpaceId,
+    pub request_id: RequestId,
+    pub queued: QueuedMessage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

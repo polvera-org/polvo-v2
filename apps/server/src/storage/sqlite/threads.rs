@@ -4,6 +4,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use super::queued_messages::list_queued;
 use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
@@ -286,6 +287,7 @@ impl Storage {
             runs,
             tools,
             file_syncs,
+            queued: list_queued(&conn, space_id, thread_id)?,
             context_summary: None,
         })
     }

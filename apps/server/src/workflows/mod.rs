@@ -25,13 +25,14 @@ use sandcrab_workflow::{
 };
 
 use crate::delegation::{self, check_targets};
-use crate::extensions::ReceivedEvent;
+use crate::extensions::{ReceivedEvent, connection_for};
+use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore, Storage};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
-use action::{Action, action_of, connection_for};
+use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
 
 pub use end::{END_PROMPT, deliver_ends};
@@ -48,6 +49,8 @@ pub const ACTION: &str = "action";
 pub const TURN_HOOKS: TurnHooks = TurnHooks {
     after_turn: |turns, turn| {
         Box::pin(async move {
+            // The owner's words go first: they may change what the agent does with a result.
+            message_queue::deliver_to(&turns, &turn.space_id, &turn.thread_id);
             // The turn was a teammate's, whose result is now owed, or a parent's that is now free.
             delegation::deliver_results(&turns, &turn.space_id);
             // A run that ended while this chat was busy can be told now.
@@ -299,6 +302,9 @@ mod tests {
 
     const BUILD_REVIEW: &str = include_str!("../../../../docs/workflows/build-review.yaml");
 
+    const POST_THE_ANSWER: &str =
+        include_str!("../../../../extensions/slack/workflows/post-the-answer.yaml");
+
     fn context(input: Value, outputs: &[(&str, &str)]) -> StepContext {
         let workflow = Workflow::from_yaml(BUILD_REVIEW).unwrap();
         StepContext {
@@ -322,6 +328,19 @@ mod tests {
         for step in workflow.steps.iter().filter(|s| s.kind == AGENT_TURN) {
             AgentTurnWith::read(step).unwrap();
         }
+    }
+
+    #[test]
+    fn the_example_of_slack_is_a_workflow_the_engine_takes() {
+        let workflow = Workflow::from_yaml(POST_THE_ANSWER).unwrap();
+        let [answer, post] = &workflow.steps[..] else {
+            panic!("two steps");
+        };
+        AgentTurnWith::read(answer).unwrap();
+        let (action, input) = action_of(post).unwrap();
+        assert_eq!(action.to_string(), "slack.post");
+        assert_eq!(input, Some(json!({ "result": "answer" })));
+        assert_eq!(post.depends_on, std::slice::from_ref(&answer.id));
     }
 
     #[test]

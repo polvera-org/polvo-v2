@@ -1,7 +1,7 @@
 //! What the app shows of the runs that belong to a chat.
 
 use anyhow::Result;
-use sandcrab_workflow::{RunFilter, RunId, RunRecord};
+use sandcrab_workflow::{RunFilter, RunId, RunRecord, StepState};
 
 use super::action::action_of;
 use super::agent_turn::{AgentTurnWith, request_of};
@@ -63,13 +63,22 @@ fn view(
         let with = AgentTurnWith::read(def)
             .ok()
             .filter(|_| def.kind == AGENT_TURN);
-        // The key of the step's latest try, as `StepContext::key` makes it.
-        let key = format!("{}:{}:{}", run.id, step.id, step.attempt);
+        // The turn of the step's latest try, under the key that `StepContext::key` makes. A
+        // failed step may have ended with tries that started none: then the last turn it had.
+        let first = match step.state {
+            StepState::Failed => 1,
+            _ => step.attempt.max(1),
+        };
+        let turn_of = |attempt| {
+            let key = format!("{}:{}:{attempt}", run.id, step.id);
+            storage.teammate_turn_of_request(space_id, &request_of(key))
+        };
         let turn = match &with {
-            Some(_) if step.attempt > 0 => {
-                storage.teammate_turn_of_request(space_id, &request_of(key))?
-            }
-            _ => None,
+            Some(_) => (first..=step.attempt)
+                .rev()
+                .find_map(|attempt| turn_of(attempt).transpose())
+                .transpose()?,
+            None => None,
         };
         // A step of `chat: origin` has its turn in this chat. The run came with it, so the card
         // stands there and not at the turn before.

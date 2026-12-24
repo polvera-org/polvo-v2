@@ -1,6 +1,6 @@
 //! A teammate's turn as a step of a workflow.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use async_trait::async_trait;
 use sandcrab_workflow::{StepContext, StepDef, StepError, StepOutcome, StepType};
 use serde::Deserialize;
@@ -16,7 +16,9 @@ use crate::delegation::{
 };
 use crate::storage::Storage;
 use crate::turns::Turns;
-use crate::types::{AgentId, EventEnvelope, OutsideSource, RequestId, RunId, RunOutcome, SpaceId};
+use crate::types::{
+    AgentId, EventEnvelope, NOT_TRIED_AGAIN, OutsideSource, RequestId, RunId, RunOutcome, SpaceId,
+};
 
 /// A teammate's turn as a step of a workflow. Its output is what the teammate said last, all of
 /// it: an action that depends on the step gets the whole reply.
@@ -106,8 +108,38 @@ impl AgentTurn {
         Self { turns }
     }
 
+    /// The error of the try before this one, if an action ran in its turn, or may have, and
+    /// `retry` started this one: an action is never repeated by itself. Each try that `retry` has left ends with
+    /// that error, and the step fails. A try after those is the owner's Retry, and runs.
+    fn not_tried_again(&self, ctx: &StepContext) -> Result<Option<String>> {
+        if ctx.attempt > ctx.step.retry + 1 {
+            return Ok(None);
+        }
+        let engine = self.turns.workflows().context("the server stops")?;
+        let run = engine.run(&ctx.run_id)?;
+        let error = run.and_then(|run| run.step(&ctx.step.id)?.error.clone());
+        Ok(error.filter(|error| error.contains(NOT_TRIED_AGAIN)))
+    }
+
     async fn turn(&self, ctx: &StepContext) -> Result<StepOutcome> {
-        let with = AgentTurnWith::read(&ctx.step).map_err(anyhow::Error::msg)?;
+        if let Some(error) = self.not_tried_again(ctx).map_err(may_have_acted)? {
+            bail!(error);
+        }
+        let with = AgentTurnWith::read(&ctx.step).map_err(Error::msg)?;
+        let (outcome, text) = self.end_of_turn(ctx, &with).await.map_err(may_have_acted)?;
+        match outcome {
+            RunOutcome::Succeeded => Ok(StepOutcome::Done(text)),
+            _ => bail!("{}: {text}", outcome.as_str()),
+        }
+    }
+
+    /// Starts the step's turn, or finds the one that this key started, and waits for its end:
+    /// how it ended, and what it said.
+    async fn end_of_turn(
+        &self,
+        ctx: &StepContext,
+        with: &AgentTurnWith,
+    ) -> Result<(RunOutcome, String)> {
         let storage = &self.turns.storage;
         let (space_id, origin) = origin_of(storage, ctx.origin.as_deref())?
             .context("the chat that started this run was deleted")?;
@@ -175,11 +207,7 @@ impl AgentTurn {
         };
         self.ended(&mut events, &space_id, &request_id, &started.run_id)
             .await?;
-        let (outcome, text) = result_of(storage, &space_id, &started.run_id, usize::MAX)?;
-        match outcome {
-            RunOutcome::Succeeded => Ok(StepOutcome::Done(text)),
-            _ => bail!("{}: {text}", outcome.as_str()),
-        }
+        result_of(storage, &space_id, &started.run_id, usize::MAX)
     }
 
     /// Waits until the step's turn has ended. `events` was opened before the turn was looked
@@ -225,6 +253,12 @@ impl AgentTurn {
     }
 }
 
+/// The error of a step that does not know how its turn ended: the database could not be read, or
+/// the chat is gone. An action may have run in that turn, so `retry` does not start another.
+fn may_have_acted(error: Error) -> Error {
+    anyhow!("{error:#}\n\nPolvo cannot tell whether an action ran in this turn, {NOT_TRIED_AGAIN}")
+}
+
 #[async_trait]
 impl StepType for AgentTurn {
     fn check(&self, step: &StepDef) -> Result<(), String> {
@@ -233,7 +267,7 @@ impl StepType for AgentTurn {
 
     /// Starts the teammate's turn, or finds the one that an earlier call with this key started,
     /// and waits for its end. After a restart the turn that is found was cut off: the step
-    /// fails, and its `retry` decides.
+    /// fails, and its `retry` decides, unless an action ran in the turn or may have.
     async fn run(&self, ctx: StepContext) -> Result<StepOutcome, StepError> {
         let outcome = self.turn(&ctx).await;
         outcome.map_err(|e| StepError::new(format!("{e:#}")))
