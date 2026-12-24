@@ -282,7 +282,7 @@ test('a queued message taken back to edit is still in the composer after the pag
     await (await chooser).setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('n') }])
     await composer.fill('Second')
     await chat.getByRole('button', { name: 'Queue message' }).click()
-    await expect(queue.getByRole('listitem')).toHaveText(['Second1 file'])
+    await expect(queue.getByRole('listitem')).toHaveText(['Second1'])
 
     // Edit takes the message off the server. From then on it is only in this browser, which
     // keeps it: a phone may drop the tab while the owner looks at another app.
@@ -297,7 +297,7 @@ test('a queued message taken back to edit is still in the composer after the pag
     // Sent with its file, it leaves nothing behind in the browser.
     await composer.fill('Second, edited')
     await chat.getByRole('button', { name: 'Queue message' }).click()
-    await expect(queue.getByRole('listitem')).toHaveText(['Second, edited1 file'])
+    await expect(queue.getByRole('listitem')).toHaveText(['Second, edited1'])
     await expect(composer).toHaveValue('')
     expect(await drafts()).toBe(0)
   } finally {
