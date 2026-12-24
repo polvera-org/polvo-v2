@@ -12,6 +12,8 @@ export type ContentProps = {
   docs: Doc[]
   save: SaveFile
   open: Open
+  /** Shows a turn in Logs. A page without chats has no use for it. */
+  openLog?: (runId: string) => void
   threadCreated: (thread: string) => void
   loadFile: (path: string) => Promise<void>
   createFile: (path: string, text?: string) => Promise<unknown>
@@ -49,7 +51,7 @@ export function Content(props: ContentProps) {
       draft={item.draft}
       title={item.title}
       threadCreated={props.threadCreated}
-      team={{ agents, open: props.open }}
+      team={{ agents, open: props.open, openLog: props.openLog }}
     />
   )
 }

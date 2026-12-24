@@ -1,6 +1,6 @@
 # Extensions
 
-Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, Slack's `receive.py`, the owner's rules, on the settings page of the extension (which workflow an event starts, and who may start it), a workflow run that an event starts, with `chat: origin` and a silent end, the worker that turns a saved request into such runs, the webhook address on the settings page, and `slack.post`, which answers where the message came from. Not yet: a check of the events with a real Slack workspace; and an extension's skill does not reach the agents by itself.
+Issue #19. How people connect Polvo to other services and add to it, without all of that living in the core. This is a plan. Built so far: reading a manifest with actions, credentials and settings, running one action in its sandbox (`apps/server/src/extensions`), connecting an extension in a space on its page in Settings, the `action` step of a workflow ([docs/workflows](../workflows/README.md)), the `run_action` tool of the agents, and the first extension, Slack, with `slack.post`, a skill and an example workflow ([docs/slack.md](../slack.md)). For events: the manifest keys `webhook`, `events` and `receive`, the check of a signature, running `receive` in its sandbox, the webhook route, which checks a request and saves it, Slack's `receive.py`, the owner's rules, on the settings page of the extension (which workflow an event starts, and who may start it), a workflow run that an event starts, with `chat: origin` and a silent end, the worker that turns a saved request into such runs, the webhook address on the settings page, and `slack.post`, which answers where the message came from. For schedules: the times themselves, over HTTP; nothing raises their events yet. Not yet: a check of the events with a real Slack workspace; and an extension's skill does not reach the agents by itself.
 
 ## Decision
 
@@ -205,7 +205,16 @@ What people may want to change is the method, not the folder. So:
 
 ## Logs
 
-Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. It becomes the first extension page, because it tests the frame with real data.
+Logs is a view, not a recorder. Turns, tool calls and usage are already in the database, and Crab also writes a detailed session file. It needs an endpoint that reads a turn as a trace, and a page. The page is one of the app for now (`apps/web/src/domains/logs`), in the app's own components; the frame for extension pages comes later.
+
+`GET /api/v1/spaces/{space_id}/runs/{run_id}/trace` is that endpoint ([the contract](../../contracts/v1/CHANGES.md), [an example](../../contracts/v1/examples/trace.json)). It records nothing: it reads the turn, its messages, its tool calls, its usage records and the turns it gave to teammates, and there is no switch. What a trace holds depends on the harness:
+
+| Harness | Usage | Tool calls |
+| --- | --- | --- |
+| Crab | One record for each answer of a model | With input and output |
+| Claude Code, Antigravity | Mostly one record for a whole turn | With input and output, under the names the harness gives them |
+
+Long texts of a tool call were cut when they were saved, and the reply is kept as whole messages, not as the pieces that streamed. A record of usage has the time its answer ended and no start.
 
 Two parts of #18 cannot be met as written: tool calls are always saved, because the chat needs them, and Claude Code and Antigravity mostly report usage once per turn, not per model call.
 

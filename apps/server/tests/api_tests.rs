@@ -434,6 +434,7 @@ fn contract_v1_examples_deserialize() {
     let _: DelegationsResponse = serde_json::from_str(&read_json("delegations.list.json")).unwrap();
     let _: polvo::types::WorkflowRunsResponse =
         serde_json::from_str(&read_json("workflows.runs.json")).unwrap();
+    let _: polvo::types::RunTrace = serde_json::from_str(&read_json("trace.json")).unwrap();
     let snapshot: ThreadSnapshot = serde_json::from_str(&read_json("snapshot.json")).unwrap();
 
     // The event and the snapshot carry the same file results, with exactly the fields Polvo writes.

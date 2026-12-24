@@ -137,12 +137,14 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          ALTER TABLE messages DROP COLUMN from_thread_id;
          ALTER TABLE spaces DROP COLUMN task_changes_since;
          DROP INDEX idx_events_tool_started;
+         DROP INDEX idx_events_tool_finished;
          DROP TABLE task_changes;
          DROP INDEX idx_runs_parent;
          ALTER TABLE runs DROP COLUMN parent_thread_id;
          ALTER TABLE runs DROP COLUMN parent_run_id;
          ALTER TABLE runs DROP COLUMN result_delivered_at;
          ALTER TABLE runs DROP COLUMN dismissed_at;
+         DROP TABLE schedules;
          DROP TRIGGER connect_polvo_in_a_new_space;
          DROP TABLE event_subscriptions;
          DROP TABLE extension_senders;

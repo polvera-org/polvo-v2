@@ -86,6 +86,27 @@ async fn pages_hear_changes_in_a_project_attached_after_they_opened() {
     expect_change(&mut stream, "a new file in the new project").await;
 }
 
+/// The watch of the stream is replaced then. The old one is in the pause after a report, so it
+/// still holds that of the note, and the new one starts after the note was written.
+#[tokio::test]
+async fn a_change_just_before_a_project_is_attached_is_not_missed() {
+    let fx = Fixture::new(0);
+    let mut stream = open_quiet_stream(&fx).await;
+    std::fs::write(fx.space_dir.join("wiki/first.md"), "first\n").unwrap();
+    let first = stream.next(LIVE).await.unwrap().unwrap();
+    assert_eq!(first.kind, "files.changed");
+    std::fs::write(fx.space_dir.join("wiki/note.md"), "note\n").unwrap();
+    add_project(&fx).await;
+
+    let mut kinds = Vec::new();
+    while let Ok(Some(event)) = stream.next(QUIET).await {
+        kinds.push(event.kind);
+    }
+    let attached = kinds.iter().position(|kind| kind == "projects.changed");
+    let after = &kinds[attached.expect("the project was not reported")..];
+    assert!(after.contains(&"files.changed".to_string()), "{kinds:?}");
+}
+
 #[tokio::test]
 async fn pages_hear_nothing_when_files_are_read_or_hidden() {
     let fx = Fixture::new(0);
@@ -118,30 +139,33 @@ async fn many_changes_are_few_events_and_the_last_one_counts() {
     let app = add_project(&fx).await;
     let mut stream = open_quiet_stream(&fx).await;
 
+    let last = app.join("last.md");
     let writer = tokio::task::spawn_blocking(move || {
         let start = Instant::now();
         for i in 0.. {
             std::fs::write(app.join(format!("file-{}.md", i % 50)), i.to_string()).unwrap();
-            if start.elapsed() > Duration::from_secs(2) {
+            // Ends between two events, where a change is the easiest to drop.
+            if start.elapsed() > Duration::from_millis(2_250) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        Instant::now()
+        std::fs::write(app.join("last.md"), "last\n").unwrap();
     });
 
+    // Reads after each event, as a page does. An event can be here before the writer is back
+    // from the write that it reports, so the two sides' times say nothing.
     let mut heard = Vec::new();
+    let mut read = String::new();
     while stream.next(QUIET).await.is_ok() {
         heard.push(Instant::now());
+        read = std::fs::read_to_string(&last).unwrap_or_default();
     }
-    let last_write = writer.await.unwrap();
+    writer.await.unwrap();
 
     for pair in heard.windows(2) {
         assert!(pair[1] - pair[0] > Duration::from_millis(450), "{heard:?}");
     }
     assert!(heard.len() >= 3, "{heard:?}");
-    assert!(
-        *heard.last().unwrap() >= last_write,
-        "the last change was not sent"
-    );
+    assert_eq!(read, "last\n", "the last change was not sent");
 }

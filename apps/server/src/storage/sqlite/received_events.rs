@@ -203,6 +203,6 @@ impl Storage {
 }
 
 /// As `now_rfc3339` writes it, so that the two compare as text.
-fn as_text(time: DateTime<Utc>) -> String {
+pub(super) fn as_text(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }

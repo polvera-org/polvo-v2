@@ -16,9 +16,11 @@ mod proposals;
 mod queued_messages;
 mod received_events;
 mod runs;
+mod schedules;
 mod spaces;
 mod task_changes;
 mod threads;
+mod trace;
 mod usage;
 mod usage_summary;
 

@@ -14,11 +14,13 @@ pub mod oauth;
 mod profile;
 pub mod projects;
 pub mod proposals;
+mod schedules;
 mod security;
 pub mod spaces;
 mod static_assets;
 mod tasks;
 mod threads;
+mod trace;
 pub mod usage;
 mod webhooks;
 pub mod wiki;
@@ -296,8 +298,13 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/spaces/{space_id}/runs/{run_id}/dismiss",
             post(usage::dismiss_run_handler),
         )
+        .route(
+            "/api/v1/spaces/{space_id}/runs/{run_id}/trace",
+            get(trace::get_trace_handler),
+        )
         .merge(proposal_routes())
         .merge(extension_events::routes())
+        .merge(schedules::routes())
         .route(
             "/api/v1/spaces/{space_id}/delegations",
             get(delegations::list_delegations_handler),

@@ -86,6 +86,17 @@ async fn turns_are_those_open_since_then_and_say_how_they_ended() {
         ["2026-12-10T10:00:00.000Z", "2026-12-10T10:05:00.000Z"],
     );
     let (open, _) = run(&fx, None, None, ["2026-12-11T10:00:00.000Z", ""]);
+    // Two answers: the turn was tried again.
+    for key in ["first", "second"] {
+        database(&fx)
+            .execute(
+                "INSERT INTO usage_records (dedupe_key, space_id, agent_id, thread_id, run_id,
+                     provider, account_alias, served_model, input_tokens, output_tokens, created_at)
+                 VALUES (?1, ?2, 'polvo', ?3, ?4, 'p', 'a', 'm', 1800, 210, ?5)",
+                params![key, fx.space_id, thread_id, failed, SINCE],
+            )
+            .unwrap();
+    }
 
     let turns = activity(&fx).await.turns;
     let ids: Vec<_> = turns.iter().map(|turn| &turn.run_id).collect();
@@ -95,6 +106,8 @@ async fn turns_are_those_open_since_then_and_say_how_they_ended() {
     assert_eq!(turns[1].thread_id, thread_id);
     assert_eq!(turns[1].outcome, Some(RunOutcome::Failed));
     assert!(turns[1].limit_reached);
+    assert_eq!(turns[1].tokens, Some(4020));
+    assert_eq!(turns[2].tokens, None);
     assert_eq!(turns[2].ended_at, None);
     assert_eq!(turns[2].outcome, None);
 }

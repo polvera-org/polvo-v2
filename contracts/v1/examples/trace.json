@@ -1,0 +1,104 @@
+{
+  "v": 1,
+  "space_id": "space_demo",
+  "turn": {
+    "id": "run_01",
+    "space_id": "space_demo",
+    "thread_id": "thread_demo_main",
+    "agent_id": "polvo",
+    "user_message_id": "msg_01",
+    "status": "failed",
+    "outcome": "failed",
+    "error": { "code": "turn_failed", "message": "The model stopped answering" },
+    "input_tokens": 1800,
+    "output_tokens": 210,
+    "created_at": "2026-12-24T10:00:00.000Z",
+    "started_at": "2026-12-24T10:00:00.100Z",
+    "finished_at": "2026-12-24T10:00:09.000Z"
+  },
+  "messages": [
+    {
+      "id": "msg_01",
+      "space_id": "space_demo",
+      "thread_id": "thread_demo_main",
+      "run_id": "run_01",
+      "role": "user",
+      "text": "Ask Ada to review the branch.",
+      "status": "completed",
+      "created_at": "2026-12-24T10:00:00.000Z",
+      "updated_at": "2026-12-24T10:00:00.000Z"
+    },
+    {
+      "id": "msg_02",
+      "space_id": "space_demo",
+      "thread_id": "thread_demo_main",
+      "run_id": "run_01",
+      "role": "assistant",
+      "text": "Ada has the branch.",
+      "status": "completed",
+      "created_at": "2026-12-24T10:00:05.000Z",
+      "updated_at": "2026-12-24T10:00:06.000Z"
+    }
+  ],
+  "tools": [
+    {
+      "tool_call_id": "tool_01",
+      "run_id": "run_01",
+      "name": "delegate_task",
+      "input": null,
+      "output": "…",
+      "is_error": false,
+      "started_at": "2026-12-24T10:00:02.000Z",
+      "finished_at": "2026-12-24T10:00:02.200Z",
+      "cut": true
+    },
+    {
+      "tool_call_id": "tool_02",
+      "run_id": "run_01",
+      "name": "shell",
+      "input": { "command": "cargo test" },
+      "output": "error[E0308]: mismatched types",
+      "is_error": true,
+      "started_at": "2026-12-24T10:00:03.000Z",
+      "finished_at": "2026-12-24T10:00:04.000Z"
+    }
+  ],
+  "usage": [
+    {
+      "model": "example-model",
+      "provider": "anthropic",
+      "account_alias": "work",
+      "input_tokens": 1800,
+      "output_tokens": 210,
+      "cache_read_tokens": 1200,
+      "cache_write_tokens": 0,
+      "cost_nanousd": 4200000,
+      "cost_provenance": "reported",
+      "at": "2026-12-24T10:00:06.000Z"
+    }
+  ],
+  "used": {
+    "models": ["example-model"],
+    "input_tokens": 1800,
+    "output_tokens": 210,
+    "cache_read_tokens": 1200,
+    "cache_write_tokens": 0,
+    "cost_nanousd": 4200000,
+    "estimated": false,
+    "without_cost": 0
+  },
+  "teammate_turns": [
+    {
+      "title": "Review the branch.",
+      "id": "run_02",
+      "space_id": "space_demo",
+      "thread_id": "thread_review",
+      "agent_id": "ada",
+      "user_message_id": "msg_03",
+      "status": "running",
+      "created_at": "2026-12-24T10:00:02.100Z",
+      "started_at": "2026-12-24T10:00:02.150Z"
+    }
+  ],
+  "left_out": { "messages": 0, "tools": 0, "usage": 0, "teammate_turns": 0 }
+}

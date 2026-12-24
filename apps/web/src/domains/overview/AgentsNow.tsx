@@ -3,7 +3,7 @@ import type { TaskSummary } from '../../api'
 import { Avatar } from '../../shared/Avatar'
 import { Button } from '../../ui/Button'
 import type { AgentRow } from './agentRows'
-import type { ChatInfo } from './Overview'
+import type { ChatInfo } from '../chat/chatInfo'
 import { Dot, OverviewRow } from './OverviewRow'
 import { count, duration } from './words'
 

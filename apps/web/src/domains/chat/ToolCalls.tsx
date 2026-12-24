@@ -28,7 +28,7 @@ import {
 import { ToolImages } from './ToolImages'
 import './toolCalls.css'
 
-const ICONS: Record<ToolKind, Icon> = {
+export const TOOL_ICONS: Record<ToolKind, Icon> = {
   command: TerminalWindowIcon,
   read: FileTextIcon,
   edit: PencilSimpleIcon,
@@ -85,7 +85,7 @@ function ToolGroup({ tools, live }: { tools: ToolRecord[]; live: boolean }) {
 
 function ToolRow({ tool, live }: { tool: ToolRecord; live: boolean }) {
   const [open, setOpen] = useState(false)
-  const KindIcon = ICONS[kindOf(tool)]
+  const KindIcon = TOOL_ICONS[kindOf(tool)]
   return (
     <div className="pv-tools">
       <Button className="pv-tool" aria-expanded={open} onClick={() => setOpen(!open)}>
