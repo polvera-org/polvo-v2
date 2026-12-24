@@ -206,11 +206,6 @@ time.task-meta {
   font-size: 0.6875rem;
   font-weight: 560;
 }
-.task-unsaved {
-  color: var(--polvo-warning);
-  font-size: 0.75rem;
-  font-weight: 560;
-}
 .task-check:hover {
   text-decoration: underline;
 }

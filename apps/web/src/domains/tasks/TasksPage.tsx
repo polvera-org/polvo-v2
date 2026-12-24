@@ -11,12 +11,11 @@ import { Input } from '../../ui/Input'
 import { Segments } from '../../ui/Segments'
 import { setDraft } from '../files/drafts'
 import { TaskBoard } from './TaskBoard'
-import { NotAdded, NotSaved, Saving, Waiting } from './TaskErrors'
+import { NotAdded, NotSaved, Saving } from './TaskErrors'
 import { taskButton } from './TaskItem'
 import { TaskList } from './TaskList'
 import { TaskView } from './TaskView'
-import { taskPath, type useTasks } from './useTasks'
-import { dismissTaskErrors } from './taskSaves'
+import { taskPath, useTasks } from './useTasks'
 import './tasks.css'
 
 /** Text that was typed and is not saved yet, by task. */
@@ -59,7 +58,7 @@ export function TasksPage({
   startChat,
   save,
   loadFile,
-  tasks: taskList,
+  createFile,
 }: {
   frame: PageFrame
   spaceId: string
@@ -71,11 +70,12 @@ export function TasksPage({
   open: Open
   /** Opens a new chat with a title, and a text in its field. */
   startChat: (agent: string, draft: string, title: string) => void
-  tasks: ReturnType<typeof useTasks>
-} & Pick<ContentProps, 'save' | 'loadFile'>) {
+} & Pick<ContentProps, 'save' | 'loadFile' | 'createFile'>) {
   const space = useContext(SpacePrefix)
-  const { tasks, saved, loadError, reload, error, saving, waiting, unsaved, dismissError } = taskList
-  const { add, place, setStatus, assign, rename, remove } = taskList
+  const { tasks, saved, loadError, error, saving, dismissError, add, place, setStatus, assign, rename, remove } = useTasks(spaceId, docs, {
+    save,
+    createFile,
+  })
   const [chosen, choose] = useStored<'list' | 'board' | null>('tasks-view', null)
   // The one that a phone shows of the board.
   const [column, setColumn] = useStored<TaskStatus>('tasks-column', 'todo')
@@ -99,11 +99,6 @@ export function TasksPage({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
-  // Opening the page tries a list that did not load again. What was not added shows here.
-  useEffect(() => {
-    reload()
-    dismissTaskErrors(spaceId, ({ what }) => !what)
-  }, [spaceId, reload])
   // A new task can be far down.
   useEffect(() => {
     if (added) taskButton(added)?.parentElement!.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -148,7 +143,6 @@ export function TasksPage({
     openFile: (id: string) => open({ kind: 'file', id: taskPath(id) }),
     place,
     setStatus,
-    unsaved,
   }
 
   return (
@@ -190,7 +184,7 @@ export function TasksPage({
                 enterKeyHint="done"
               />
               {/* A new task can still be on its way from before the page was left. */}
-              {!waiting && (saving || newTasks.some(({ key }) => sending.has(key))) && <Saving />}
+              {(saving || newTasks.some(({ key }) => sending.has(key))) && <Saving />}
             </form>
             {notAdded.length > 0 && (
               <NotAdded
@@ -202,9 +196,8 @@ export function TasksPage({
                 discard={() => drop(notAdded)}
               />
             )}
-            {waiting && !current && <Waiting why={waiting} />}
             {error && !current && <NotSaved error={error} dismiss={dismissError} />}
-            {loadError && !error && !waiting && (
+            {loadError && !error && (
               <div className="pv-error" role="alert">
                 Could not load the tasks. {loadError}
               </div>
@@ -248,12 +241,7 @@ export function TasksPage({
             compact={frame.compact}
             agents={agents}
             docs={docs}
-            error={
-              <>
-                {waiting && <Waiting why={waiting} />}
-                {error && <NotSaved error={error} dismiss={dismissError} />}
-              </>
-            }
+            error={error && <NotSaved error={error} dismiss={dismissError} />}
             saving={saving && <Saving />}
             comment={comments.texts[current] ?? ''}
             setComment={(text) => comments.set(current, text || null)}

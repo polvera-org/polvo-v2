@@ -13,15 +13,6 @@ export function NotSaved({ error, dismiss }: { error: string; dismiss: () => voi
   )
 }
 
-/** Changes that are kept until the server can be reached. */
-export function Waiting({ why }: { why: string }) {
-  return (
-    <div className="pv-error task-error" role="alert">
-      <span>Not saved yet. {why} Polvo tries again while this tab stays open.</span>
-    </div>
-  )
-}
-
 /** The titles of new tasks that were not saved, so that nobody has to type them again. */
 export function NotAdded({ titles, retry, discard }: { titles: string[]; retry: () => void; discard: () => void }) {
   return (

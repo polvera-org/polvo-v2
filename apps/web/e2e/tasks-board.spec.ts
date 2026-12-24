@@ -172,18 +172,14 @@ test('a drop that cannot be saved goes back, and says so', async ({ page }) => {
   const held = new Promise<void>((resolve) => (answer = resolve))
   await page.route('**/api/v1/spaces/**', async (route) => {
     await held
-    await route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full.' } } })
+    await route.abort()
   })
   await carry(page, 'Beta', ...(await middle(page, 'Epsilon')))
   await page.mouse.up()
   await expect(cards(page, 'doing')).toHaveText(['Delta', 'Beta', 'Epsilon'])
   await expect(page.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
-  await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
   answer()
-  // Said where the person is, and still on Tasks afterwards.
-  await expect(page.getByRole('alert').filter({ hasText: 'A task change in My space was not saved. The disk is full.' })).toBeVisible()
-  await openTasks(page)
-  await expect(alert).toHaveText('Not saved. The disk is full.')
+  await expect(alert).toHaveText('Not saved. Polvo cannot be reached.')
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
   await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon'])
   expect(files()).toEqual(before)
@@ -199,7 +195,7 @@ test('a drop that cannot be saved goes back, and says so', async ({ page }) => {
   await alert.getByRole('button', { name: 'Try again' }).click()
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma', 'Buy milk'])
   // Another change was saved, and this one still is not.
-  await expect(alert).toHaveText(['Not saved. The disk is full.'])
+  await expect(alert).toHaveText(['Not saved. Polvo cannot be reached.'])
 
   await carry(page, 'Beta', ...(await middle(page, 'Epsilon')))
   await page.mouse.up()
@@ -316,38 +312,26 @@ for (const away of aways) {
   })
 }
 
-test('moves made without a connection are marked, and saved when it is back', async ({ page }) => {
-  await addSpace(page)
+test('a move that fails after the page was left is undone, and Tasks says so', async ({ page }) => {
   await seeded(page)
   const before = files()
-  await page.route('**/api/v1/spaces/*/file', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()))
+  await page.route('**/api/v1/spaces/*/file', (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full.' } } })
+      : route.continue(),
+  )
+  const release = await holdSave(page)
   await carry(page, 'Alpha', ...(await foot(page, 'doing')))
   await page.mouse.up()
-  await carry(page, 'Beta', ...(await foot(page, 'doing')))
-  await page.mouse.up()
-  const tasks = page.getByRole('region', { name: 'Tasks', exact: true })
-  await expect(tasks.getByRole('alert')).toContainText('Not saved yet. Polvo cannot be reached.')
-  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha', 'Beta'])
-  await expect(column(page, 'doing').locator('li', { hasText: 'Not saved' }).locator('.task-name')).toHaveText(['Alpha', 'Beta'])
-  await expect(saving(page)).toHaveCount(0)
-  expect(files()).toEqual(before)
-  await shots(page, 'tasks-board-waiting')
-
-  // Said where the person is.
-  await switchSpace(page, 'My space', 'Other')
-  const notice = page.getByRole('alert').filter({ hasText: 'Task changes in My space are not saved yet.' })
-  await expect(notice).toBeVisible()
-  await shots(page, 'tasks-notice')
-
-  await page.unroute('**/api/v1/spaces/*/file')
-  // Nothing has to be done: what waits is tried again, also for a space that is not shown.
-  await expect.poll(() => read('b'), { timeout: 15_000 }).toBe(text('Beta', 'doing', 4000))
-  expect(read('a')).toBe(text('Alpha', 'doing', 3000))
-  await expect(notice).toHaveCount(0)
-  await switchSpace(page, 'Other', 'My space')
+  await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  release()
+  await failed
   await openTasks(page)
-  await expect(page.getByText('Not saved')).toHaveCount(0)
-  await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha', 'Beta'])
+  const alert = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('alert')
+  await expect(alert).toContainText('Not saved.')
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  expect(files()).toEqual(before)
 })
 
 test('a list that did not load is loaded again when Tasks opens', async ({ page }) => {
@@ -365,7 +349,7 @@ test('a list that did not load is loaded again when Tasks opens', async ({ page 
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
 })
 
-test('signing out says what is not saved, and sends none of it later', async ({ page }) => {
+test('after signing out, nothing that waited is sent', async ({ page }) => {
   await seeded(page)
   const before = files()
   // Holds the read that comes before the first write.
@@ -390,14 +374,12 @@ test('signing out says what is not saved, and sends none of it later', async ({ 
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-  await expect(page.getByRole('alert')).toHaveText('2 task changes are not saved yet. Signing out drops them.')
-  await shots(page, 'tasks-sign-out')
-  await page.getByRole('button', { name: 'Sign out anyway' }).click()
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   release()
   await openTasks(page)
   await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  await page.waitForTimeout(500)
   expect(writes).toEqual([])
   expect(files()).toEqual(before)
 })

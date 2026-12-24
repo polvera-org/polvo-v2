@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { deleteTask, listTasks, mapApiErrorCode, PolvoApiError, useSpaceData, type TaskStatus, type TaskSummary } from '../../api'
+import { deleteTask, listTasks, PolvoApiError, useSpaceData, type TaskStatus, type TaskSummary } from '../../api'
 import type { Doc, SaveFile } from '../../shared/model'
 import { readSpaceDoc } from '../files/spaceFiles'
 import { newTask, setField, setTitle, taskId } from './taskFile'
 import { inStatus, lastOrder, moveOrders, placeTask } from './taskOrder'
 import {
   dismissTaskErrors,
-  flushTaskSaves,
   onTasksSaved,
   saveTask,
   taskSaves,
+  tasksSettled,
   useTaskSaves,
   type TaskChange,
 } from './taskSaves'
@@ -25,8 +25,7 @@ export const commentsPath = (id: string) => `${taskFolder(id)}comments.jsonl`
 
 /**
  * The tasks of a space, and the ways to change them. A change shows at once, and is then saved by `taskSaves`,
- * which outlives this. If the server cannot be reached the change waits. If it fails otherwise, the list
- * goes back to what is saved.
+ * which outlives this. If that fails, the list goes back to what is saved.
  */
 export function useTasks(
   spaceId: string,
@@ -67,10 +66,10 @@ export function useTasks(
     [spaceId, setTasks, reload],
   )
 
-  /** `what` is the part of the task that changes. Without it, the caller shows a failure. */
-  function change(id: string, next: TaskSummary[], work: TaskChange['work'], what?: string): Promise<boolean> {
+  /** `what` is the part of a task that changes. Without it, the caller shows a failure. */
+  function change(next: TaskSummary[], work: TaskChange['work'], what?: string): Promise<boolean> {
     shown.current = next
-    return saveTask(spaceId, saved.current, { id, what, next, work })
+    return saveTask(spaceId, saved.current, { next, what, work })
   }
 
   /** Changes one part of the newest text of a task, and tries again if someone else was faster. */
@@ -82,7 +81,6 @@ export function useTasks(
       check()
       const result = await save(taskPath(id), next, revision)
       if (result.ok) return
-      if (result.unreachable) throw new PolvoApiError(mapApiErrorCode('network_error', result.error))
       if (!result.conflict) throw new Error(result.error)
       if (!result.conflict.current_revision) throw new Error('This task was deleted.')
       text = result.conflict.current_text ?? ''
@@ -98,7 +96,6 @@ export function useTasks(
     const order = status === 'done' ? undefined : lastOrder(shown.current, status)
     const next = { ...task, status, order, unknown_status: undefined, updated_at: new Date().toISOString() }
     void change(
-      id,
       placeTask(shown.current, next),
       (check) => edit(id, (text) => setField(setField(text, 'status', status), 'order', order ?? null), check),
       `place/${id}`,
@@ -112,12 +109,9 @@ export function useTasks(
     loadError,
     /** Loads the list again, as after a load that failed. */
     reload,
-    error: saves.errors.findLast((error) => error.what)?.why,
+    error: saves.errors.at(-1)?.why,
     /** Whether a change is on its way. */
-    saving: Boolean(saves.tasks) && !saves.waiting,
-    /** Why changes wait, and the tasks they are for. */
-    waiting: saves.waiting,
-    unsaved: saves.unsaved,
+    saving: Boolean(saves.tasks),
     dismissError: () => dismissTaskErrors(spaceId),
     /** `saved` says whether the file is there. */
     add(title: string): { id: string; saved: Promise<boolean> } {
@@ -130,21 +124,14 @@ export function useTasks(
       let id = taskId(title, taken)
       const order = lastOrder(shown.current, 'todo')
       const task: TaskSummary = { id, title, status: 'todo', order, updated_at: new Date().toISOString(), comments: 0 }
-      const saved = change(id, placeTask(shown.current, task), async (check) => {
-        const text = newTask(title, order)
+      const saved = change(placeTask(shown.current, task), async (check) => {
         for (;;) {
           check()
           try {
-            await createFile(taskPath(id), text)
+            await createFile(taskPath(id), newTask(title, order))
             return
           } catch (err) {
             if (!(err instanceof PolvoApiError && err.mapped.code === 'already_exists')) throw err
-            // An earlier try whose answer was lost can have made it. A folder alone has no file to read.
-            const there = await readSpaceDoc(spaceId, taskPath(id)).catch((err) => {
-              if (err instanceof PolvoApiError && err.mapped.code === 'network_error') throw err
-              return null
-            })
-            if (there?.text === text) return
             taken.add(id)
             id = taskId(title, taken)
           }
@@ -181,28 +168,28 @@ export function useTasks(
           await edit(changed, part, check)
         }
       }
-      void change(id, [...rest, ...next], work, `place/${id}`)
+      void change([...rest, ...next], work, `place/${id}`)
     },
     setStatus,
     /** Only says who should do it: nobody starts. */
     assign(id: string, assignee: string | null) {
       const next = shown.current.map((task) => (task.id === id ? { ...task, assignee: assignee ?? undefined } : task))
       const work: TaskChange['work'] = (check) => edit(id, (text) => setField(text, 'assignee', assignee), check)
-      void change(id, next, work, `assignee/${id}`)
+      void change(next, work, `assignee/${id}`)
     },
     /** Says whether the new title is saved. */
     async rename(id: string, title: string): Promise<boolean> {
       if (!shown.current.some((task) => task.id === id)) return false
       const next = shown.current.map((task) => (task.id === id ? { ...task, title } : task))
-      return change(id, next, (check) => edit(id, (text) => setTitle(text, title), check), `title/${id}`)
+      return change(next, (check) => edit(id, (text) => setTitle(text, title), check), `title/${id}`)
     },
     /** Resolves once the task is gone, and fails if it is not. */
     async remove(id: string) {
-      await flushTaskSaves(spaceId)
+      await tasksSettled(spaceId)
       await deleteTask(spaceId, id)
       shown.current = shown.current.filter((task) => task.id !== id)
       saved.current = saved.current.filter((task) => task.id !== id)
-      dismissTaskErrors(spaceId, ({ what }) => Boolean(what?.endsWith(`/${id}`)))
+      dismissTaskErrors(spaceId, ({ what }) => what.endsWith(`/${id}`))
       setTasks(shown.current)
     },
   }

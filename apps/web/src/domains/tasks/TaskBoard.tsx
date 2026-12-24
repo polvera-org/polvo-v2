@@ -23,7 +23,6 @@ export function TaskBoard({
   openFile,
   place,
   setStatus,
-  unsaved,
 }: TasksProps & {
   compact: boolean
   /** The column that a phone shows. */
@@ -86,7 +85,6 @@ export function TaskBoard({
                         at={at}
                         count={group.length}
                         current={task.id === current}
-                        unsaved={unsaved.has(task.id)}
                         grip={!compact || status !== 'done'}
                         open={open}
                         openFile={openFile}
