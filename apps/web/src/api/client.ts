@@ -29,6 +29,8 @@ import {
   type ProviderAccountInfo,
   type AvailableModel,
   type SaveFileOutcome,
+  type QueuedAck,
+  type QueuedMessage,
   type SendAck,
   type SendCommand,
   type ServiceCredentialInfo,
@@ -211,7 +213,7 @@ export async function sendMessage(
   threadId: string,
   text: string,
   requestId: string = generateRequestId(),
-): Promise<SendAck> {
+): Promise<SendAck | QueuedAck> {
   const payload: SendCommand = {
     v: API_VERSION,
     command: 'send',
@@ -220,10 +222,22 @@ export async function sendMessage(
     request_id: requestId,
     text,
   }
-  return requestJson<SendAck>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/commands`, {
+  return requestJson<SendAck | QueuedAck>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/commands`, {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+/** Takes a waiting message out of a chat and gives it back. It fails if the message was just sent. */
+export async function removeQueued(spaceId: string, threadId: string, id: string): Promise<QueuedMessage> {
+  const thread = `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`
+  return requestJson<QueuedMessage>(`${thread}/queue/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Sends all that waits in a chat now, with `text` as its last message. The agent is stopped first. */
+export async function sendQueueNow(spaceId: string, threadId: string, text?: string): Promise<void> {
+  const thread = `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}`
+  await requestJson<null>(`${thread}/queue/send`, { method: 'POST', body: JSON.stringify({ text }) })
 }
 
 export async function cancelRun(

@@ -1,9 +1,10 @@
 import { useContext, useRef, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowUpIcon, CircleNotchIcon, PaperclipIcon, StopIcon, XIcon } from '@phosphor-icons/react'
-import type { MappedApiError } from '../../api'
+import { pictureUrl, type MappedApiError } from '../../api'
 import type { Agent } from '../../shared/model'
 import { ChatModelPicker } from './ChatModelPicker'
-import { FileChips } from './FileChips'
+import { FileChips, isPicture } from './FileChips'
+import type { ComposerFile } from './useAttachments'
 import { usePictureUrls } from './usePictureUrls'
 import { ModelContext } from '../credentials/Models'
 import { Button } from '../../ui/Button'
@@ -16,6 +17,7 @@ const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)'
 export function ChatPaneCompose({
   agent,
   spaceId,
+  threadId,
   agentName,
   draft,
   setDraft,
@@ -38,12 +40,13 @@ export function ChatPaneCompose({
 }: {
   agent: Agent
   spaceId: string
+  threadId: string
   agentName: string
   draft: string
   setDraft: (v: string) => void
-  files: File[]
+  files: ComposerFile[]
   addFiles: (files: Iterable<File>) => void
-  removeFiles: (files: File[]) => void
+  removeFiles: (files: ComposerFile[]) => void
   isSending: boolean
   error: MappedApiError | null
   clearError: () => void
@@ -90,7 +93,15 @@ export function ChatPaneCompose({
       >
         {files.length > 0 && (
           <FileChips
-            files={files.map((file) => ({ name: file.name, src: pictures.get(file) }))}
+            files={files.map((file) => ({
+              name: file.name,
+              // A picture that a queued message had is in the chat's folder already.
+              src:
+                pictures.get(file) ??
+                (!(file instanceof File) && isPicture(file.name)
+                  ? pictureUrl(spaceId, threadId, file.name)
+                  : undefined),
+            }))}
             remove={isSending ? undefined : (index) => removeFiles([files[index]])}
           />
         )}

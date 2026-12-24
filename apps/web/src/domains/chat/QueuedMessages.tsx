@@ -1,6 +1,7 @@
 import { ArrowBendDownLeftIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '../../ui/Button'
-import type { QueuedMessage } from './messageQueue'
+import type { QueuedMessage } from '../../api'
+import { splitAttachments } from './attachmentLinks'
 
 /** Messages waiting for the agent to finish, just above the composer. */
 export function QueuedMessages({
@@ -17,7 +18,7 @@ export function QueuedMessages({
   agentName: string
   paused: boolean
   /** The messages being sent now, which can no longer change. */
-  sending: number[]
+  sending: string[]
   sendNext: () => void
   /** Stops the agent and sends every queued message as one. */
   sendAllNow: () => void
@@ -37,17 +38,19 @@ export function QueuedMessages({
             </Button>
           </>
         ) : (
-          `Queued · sends when ${agentName} is done, with this chat open`
+          `Queued · sends when ${agentName} is done`
         )}
       </div>
       <ul>
         {items.map((item, index) => {
-          const files = item.files.length
+          // The text of a waiting message names its files, as a sent one does.
+          const { text, names } = splitAttachments(item.text)
+          const files = names.length
           const busy = sending.includes(item.id)
           return (
             <li key={item.id} aria-busy={busy}>
-              <span className="pv-queue-text" title={item.text}>
-                {item.text || (files ? 'Files only' : '')}
+              <span className="pv-queue-text" title={text}>
+                {text || (files ? 'Files only' : '')}
               </span>
               {files > 0 && (
                 <span className="pv-queue-files">
@@ -58,7 +61,7 @@ export function QueuedMessages({
                 <Button
                   title="Send now"
                   aria-label="Send all queued messages now"
-                  disabled={sending.length > 0}
+                  disabled={busy}
                   onClick={sendAllNow}
                 >
                   <ArrowBendDownLeftIcon size={12} />
@@ -66,7 +69,7 @@ export function QueuedMessages({
               )}
               <Button
                 title="Edit"
-                aria-label={`Edit queued message: ${item.text}`}
+                aria-label={`Edit queued message: ${text}`}
                 disabled={busy}
                 onClick={() => edit(item)}
               >
@@ -74,7 +77,7 @@ export function QueuedMessages({
               </Button>
               <Button
                 title="Remove"
-                aria-label={`Remove queued message: ${item.text}`}
+                aria-label={`Remove queued message: ${text}`}
                 disabled={busy}
                 onClick={() => remove(item)}
               >

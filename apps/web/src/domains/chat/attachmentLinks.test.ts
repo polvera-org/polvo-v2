@@ -16,3 +16,12 @@ test('a link inside the text stays there', () => {
   const text = '[a.png](/workspace/attachments/a.png) is wrong'
   expect(splitAttachments(text)).toEqual({ text, names: [] })
 })
+
+test('messages sent as one keep the files of each, wherever their links are', () => {
+  const first = withAttachments('First', [file('a.png')])
+  const second = withAttachments('Second', [file('b.pdf'), file('c.txt')])
+  expect(splitAttachments(`${first}\n\n${second}`)).toEqual({
+    text: 'First\n\nSecond',
+    names: ['a.png', 'b.pdf', 'c.txt'],
+  })
+})

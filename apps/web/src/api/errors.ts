@@ -24,6 +24,7 @@ const ERROR_TITLES: Record<string, string> = {
   request_conflict: 'Duplicate request conflict',
   thread_not_found: 'Thread not found',
   run_not_found: 'Run not found',
+  queued_message_not_found: 'Already sent',
   space_not_found: 'Space not found',
   proposal_not_found: 'Proposal not found',
   proposal_not_pending: 'Proposal already resolved',

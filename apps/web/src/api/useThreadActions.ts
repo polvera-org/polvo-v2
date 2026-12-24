@@ -1,10 +1,9 @@
 import { useCallback, type Dispatch, type MutableRefObject } from 'react'
-import { cancelRun, generateRequestId, sendMessage } from './client'
+import { cancelRun, generateRequestId, removeQueued, sendMessage, sendQueueNow } from './client'
+import { keepChatDraft } from './chatDrafts'
 import { mapUnknownError } from './errors'
 import { getActiveRun, type ThreadAction, type ThreadState } from './reducer'
-
-/** Unsent text by thread, kept while its chat is not on screen. */
-export const drafts = new Map<string, string>()
+import type { QueuedMessage } from './types'
 
 export function useThreadActions({
   spaceId,
@@ -26,7 +25,7 @@ export function useThreadActions({
   setIsCancelling: (v: boolean) => void
 }) {
   const setDraft = useCallback((draft: string) => {
-    if (threadId) drafts.set(threadId, draft)
+    if (threadId) keepChatDraft(threadId, draft)
     dispatch({ type: 'draft.changed', draft })
   }, [dispatch, threadId])
 
@@ -35,10 +34,13 @@ export function useThreadActions({
   }, [dispatch])
 
   const send = useCallback(
-    /** Sends what `compose` makes of `text`. If that fails, nothing is sent. */
+    /**
+     * Sends what `compose` makes of `text`. If that fails, nothing is sent.
+     * The server keeps the message for later when the agent works: the page does not decide that.
+     */
     async (text: string, compose: (text: string) => Promise<string>): Promise<boolean> => {
       if (!spaceId || !threadId) return false
-      if (isSending || getActiveRun(stateRef.current)) return false
+      if (isSending) return false
 
       setIsSending(true)
       dispatch({ type: 'error.set', error: null })
@@ -54,7 +56,41 @@ export function useThreadActions({
         setIsSending(false)
       }
     },
-    [spaceId, threadId, isSending, dispatch, stateRef, setIsSending],
+    [spaceId, threadId, isSending, dispatch, setIsSending],
+  )
+
+  const sendQueued = useCallback(
+    /** Sends all that waits now, with what `compose` makes as its last message. The agent is stopped first. */
+    async (compose?: () => Promise<string>): Promise<boolean> => {
+      if (!spaceId || !threadId || isSending) return false
+      setIsSending(true)
+      dispatch({ type: 'error.set', error: null })
+      try {
+        await sendQueueNow(spaceId, threadId, await compose?.())
+        return true
+      } catch (err) {
+        dispatch({ type: 'error.set', error: mapUnknownError(err) })
+        return false
+      } finally {
+        setIsSending(false)
+      }
+    },
+    [spaceId, threadId, isSending, dispatch, setIsSending],
+  )
+
+  const takeQueued = useCallback(
+    /** Takes a waiting message out and gives it back, or nothing if it was just sent. */
+    async (id: string): Promise<QueuedMessage | null> => {
+      if (!spaceId || !threadId) return null
+      dispatch({ type: 'error.set', error: null })
+      try {
+        return await removeQueued(spaceId, threadId, id)
+      } catch (err) {
+        dispatch({ type: 'error.set', error: mapUnknownError(err) })
+        return null
+      }
+    },
+    [spaceId, threadId, dispatch],
   )
 
   const cancel = useCallback(
@@ -82,5 +118,5 @@ export function useThreadActions({
     [spaceId, isCancelling, dispatch, stateRef, setIsCancelling],
   )
 
-  return { setDraft, clearError, send, cancel }
+  return { setDraft, clearError, send, sendQueued, takeQueued, cancel }
 }
