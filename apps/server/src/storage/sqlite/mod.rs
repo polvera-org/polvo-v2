@@ -12,6 +12,7 @@ mod migrations;
 mod profiles;
 mod proposal_notices;
 mod proposals;
+mod queued_messages;
 mod runs;
 mod spaces;
 mod task_changes;

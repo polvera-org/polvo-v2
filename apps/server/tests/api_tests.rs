@@ -9,8 +9,8 @@ use polvo::auth::sha256_hex;
 use polvo::runtime::ScriptedRuntime;
 use polvo::types::{
     ApiErrorEnvelope, AuthStatus, CancelAck, CommandRequest, DelegationsResponse, EventEnvelope,
-    OwnerProfileResponse, RunState, SendAck, SpaceId, TaskListResponse, ThreadId, ThreadSnapshot,
-    ToolImage,
+    OwnerProfileResponse, QueuedAck, QueuedMessage, RunState, SendAck, SpaceId, TaskListResponse,
+    ThreadId, ThreadSnapshot, ToolImage,
 };
 use serde_json::{Value, json};
 use support::Server;
@@ -132,7 +132,7 @@ async fn lost_ack_resend_and_request_conflict() {
     let err3: ApiErrorEnvelope = serde_json::from_slice(&body3).unwrap();
     assert_eq!(err3.error.code, "request_conflict");
 
-    // Different request_id while run is still active -> 409 run_active with run_id.
+    // A different request_id while the run is still active: the message waits, with no run of its own.
     let concurrent_payload = json!({
         "v": 1,
         "command": "send",
@@ -150,10 +150,9 @@ async fn lost_ack_resend_and_request_conflict() {
         .body(Body::from(concurrent_payload.to_string()))
         .unwrap();
     let (status4, _, body4) = h.send_req(req4).await;
-    assert_eq!(status4, StatusCode::CONFLICT);
-    let err4: ApiErrorEnvelope = serde_json::from_slice(&body4).unwrap();
-    assert_eq!(err4.error.code, "run_active");
-    assert_eq!(err4.error.run_id.as_ref(), Some(&ack1.run_id));
+    assert_eq!(status4, StatusCode::OK);
+    let ack4: QueuedAck = serde_json::from_slice(&body4).unwrap();
+    assert_eq!(ack4.queued.text, "second concurrent prompt");
 
     // Verify only one run exists in the snapshot.
     let snap = h
@@ -423,6 +422,10 @@ fn contract_v1_examples_deserialize() {
 
     let _: CommandRequest = serde_json::from_str(&read_json("send.json")).unwrap();
     let _: SendAck = serde_json::from_str(&read_json("send-ack.json")).unwrap();
+    let _: QueuedAck = serde_json::from_str(&read_json("send-ack.queued.json")).unwrap();
+    let changed: EventEnvelope =
+        serde_json::from_str(&read_json("event.queue.changed.json")).unwrap();
+    let _: Vec<QueuedMessage> = serde_json::from_value(changed.data["queued"].clone()).unwrap();
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
     let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();

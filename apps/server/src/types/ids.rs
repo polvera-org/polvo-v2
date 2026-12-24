@@ -36,6 +36,8 @@ id_types! {
     SpaceId
     ThreadId
     RunId
+    /// A message of the owner that waits for its chat to be free.
+    QueuedMessageId
     /// The agent's folder name in the space.
     AgentId
     ProposalId
