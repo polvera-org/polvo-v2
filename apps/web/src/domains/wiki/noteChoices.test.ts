@@ -45,11 +45,15 @@ describe('the notes to link', () => {
   })
 
   it('are those of the wiki, without the note itself and names that a link cannot hold', () => {
-    const paths = ['wiki/a.md', 'wiki/b.md', 'wiki/c.markdown', 'wiki/x#1.md', 'wiki/[y].md', 'wiki/p|q.md', 'wiki/z.png', 'projects/app/r.md']
+    const paths = ['wiki/a.md', 'wiki/b.md', 'wiki/c.markdown', 'wiki/x#1.md', 'wiki/tel:5.md', 'wiki/[y].md', 'wiki/p|q.md', 'wiki/z.png', 'projects/app/r.md']
     expect(noteChoices(docs(paths), 'wiki/a.md')).toEqual([
       { value: 'b', label: 'b', hint: '', keywords: 'b' },
       { value: 'c', label: 'c', hint: '', keywords: 'c' },
     ])
+  })
+
+  it('have their path where the name alone would be an address', () => {
+    expect(noteChoices(docs(['wiki/a.md', 'wiki/team/tel:5.md']), 'wiki/a.md').map(({ value }) => value)).toEqual(['team/tel:5'])
   })
 
   it('show the folder', () => {

@@ -183,6 +183,105 @@ fn markdown_link_addresses_are_read_as_paths() {
     );
 }
 
+#[test]
+fn a_link_to_a_web_page_is_never_a_note() {
+    let targets = |text: &str| -> Vec<(String, Option<String>)> {
+        parse_markdown_note("a.md", text)
+            .links
+            .into_iter()
+            .map(|link| (link.raw_target, link.heading))
+            .collect()
+    };
+    for web in [
+        // A source as `similar-products.md` writes it: a link where the address should be.
+        "[S]([Willison](https://simonwillison.net/2025/Sep/19/notion-lethal-trifecta/))",
+        "[P]([Vibe Kanban](https://a.example/x), [Conductor](https://b.example/y))",
+        "[S](see [Willison](https://simonwillison.net/))",
+        "[S]([mail](mailto:someone@example.com))",
+        "[Willison](https://simonwillison.net/)",
+        "<https://example.com> [a](<https://example.com/a b>)",
+        "[a](https://en.wikipedia.org/wiki/Rust_(programming_language))",
+        // As the editor writes an address with parentheses, and a nested link after an edit.
+        "[Rust](<https://en.wikipedia.org/wiki/Rust_(programming_language)>)",
+        "[S](<[Willison](https://simonwillison.net/)>)",
+        // As the editor writes `https://api.example.com/users/<id>`, and other addresses with `<` or `>`.
+        r"[w](<https://api.example.com/users/\<id\>>)",
+        r"[w](<https://example.com/a\>b>)",
+        r"[w](<https://example.com/\<id\>?q=[0](1)>)",
+        r"[w](<//example.com/\<id\>>) [w](<mailto:\<name\>@example.com>)",
+        "[w](<https://example.com/<id>>)",
+        "[S]([The \"Big\" one](https://simonwillison.net/))",
+        "[a](https://x.example/?q=[0](1))",
+        "[![logo](logo.png)](https://example.com)",
+        "[a](https://example.com/?q[0]=[x]#part) [b](https://example.com/(x)[y])",
+        "[mail](mailto:someone@example.com)",
+        "[a](//example.com/page)",
+        "[[https://example.com/page]]",
+        "[[mailto:someone@example.com]]",
+        "[[//example.com/page]]",
+        "[[TEL:123]] [[ftp://example.com|files]]",
+    ] {
+        assert_eq!(targets(web), [], "{web}");
+    }
+    let note = |name: &str, part: Option<&str>| (name.to_string(), part.map(str::to_string));
+    assert_eq!(targets("[Team](team.md)"), [note("team.md", None)]);
+    assert_eq!(
+        targets("[Limits](delegation.md#limits)"),
+        [note("delegation.md", Some("limits"))]
+    );
+    // The inner link may lead to a note too.
+    assert_eq!(
+        targets("[P]([Delegation](delegation.md#limits), [web](https://x.example))"),
+        [note("delegation.md", Some("limits"))]
+    );
+    for (text, name) in [
+        ("[a](<Plan (old).md>)", "Plan (old).md"),
+        ("[a](plan_(old).md)", "plan_(old).md"),
+        ("[a](team.md \"see [x](y.md)\")", "team.md"),
+        ("[a](team.md \"1) first\")", "team.md"),
+        ("[a](team.md 'one (two')", "team.md"),
+        ("[![logo](logo.png)](team.md)", "team.md"),
+        ("![logo](logo.png) [a](team.md)", "team.md"),
+        ("[[Decision: use SQLite]]", "Decision: use SQLite"),
+        ("[[ADR:12]]", "ADR:12"),
+        ("[[10:30 sync]]", "10:30 sync"),
+        ("[[Tel: numbers]]", "Tel: numbers"),
+        ("[a](x.md 'unclosed)", "x.md"),
+        ("![a](x.md and [b](c.md)", "c.md"),
+    ] {
+        assert_eq!(targets(text), [note(name, None)], "{text}");
+    }
+    assert_eq!(
+        targets("[a](team.md \") first and [b](y.md \"t\")"),
+        [note("team.md", None), note("y.md", None)]
+    );
+}
+
+/// A stranger's text in a note must not hold up the index of the wiki.
+#[test]
+fn a_line_with_many_open_brackets_is_read_quickly() {
+    for part in [
+        "[a](",
+        "![a](",
+        "[[a",
+        "[a ",
+        "![",
+        "[a](<",
+        "[a](https:",
+        "[a](https:()",
+        "[a](x \"",
+        "[a](z\" '[a](z' \"",
+    ] {
+        for end in ["", ")"] {
+            let line = part.repeat(40_000) + end;
+            let start = std::time::Instant::now();
+            parse_markdown_note("a.md", &line);
+            let took = start.elapsed();
+            assert!(took.as_millis() < 900, "{part} … {end}: {took:?}");
+        }
+    }
+}
+
 /// The editor finds out where a link would lead before it writes one: `noteChoices.test.ts` in the web app has the
 /// same lines. Change them together.
 #[test]

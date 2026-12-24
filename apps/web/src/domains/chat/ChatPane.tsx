@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { ArrowDownIcon, UploadSimpleIcon } from '@phosphor-icons/react'
@@ -26,6 +26,23 @@ export function ChatPane({
   thread: ThreadInfo
   team: Team
 }) {
+  const scroll = useRef<HTMLDivElement>(null)
+  const atBottom = useRef(true)
+  /** Shows what was loaded. A reader at the end stays there, any other keeps the message on screen where it is. */
+  const keepPlace = useCallback((show: () => void) => {
+    const box = scroll.current
+    if (!box) return show()
+    const end = atBottom.current
+    const seen = [...box.querySelectorAll<HTMLElement>('[data-message]')].find(
+      (el) => el.getBoundingClientRect().bottom > box.getBoundingClientRect().top,
+    )
+    const top = seen?.getBoundingClientRect().top ?? 0
+    flushSync(show)
+    if (end) box.scrollTop = box.scrollHeight
+    // The page may have drawn the message anew, so it is found by its id.
+    const now = seen && box.querySelector(`[data-message="${CSS.escape(seen.dataset.message!)}"]`)
+    if (!end && now) box.scrollTop += now.getBoundingClientRect().top - top
+  }, [])
   const {
     state,
     activeRunId,
@@ -39,7 +56,7 @@ export function ChatPane({
     clearError,
     loadOlder,
     reload,
-  } = useThread(space.id, thread.id)
+  } = useThread(space.id, thread.id, keepPlace)
   const { files, add, remove } = useAttachments(thread.id)
   // The messages that the owner asked to send now. They stay until the stopped turn has ended.
   const [sendingQueued, setSendingQueued] = useState<string[]>([])
@@ -48,10 +65,8 @@ export function ChatPane({
   useEffect(() => {
     if (state.status !== 'connected') setSendingQueued([])
   }, [state.status])
-  const atBottom = useRef(true)
   // Scrolled up by more than half a screen: a button leads back to the newest message.
   const [far, setFar] = useState(false)
-  const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const newest = useRef('')
 
@@ -112,17 +127,25 @@ export function ChatPane({
     }
   }, [])
 
-  /** Puts the older messages above the ones on screen, which stay where the reader sees them. */
-  function showOlder() {
-    void loadOlder((show) => {
-      const box = scroll.current
-      if (!box) return show()
-      const { scrollHeight, scrollTop } = box
-      flushSync(show)
-      // Not every browser keeps the place itself when the page grows above it.
-      box.scrollTop = scrollTop + box.scrollHeight - scrollHeight
-    })
+  // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that the chat
+  // loads, the button again, and at last the chat. Not the message box: a second Enter would send what is in it.
+  const loadFocus = useRef<HTMLButtonElement>(null)
+  const retried = useRef(false)
+  function retry() {
+    retried.current = true
+    reload()
   }
+  useLayoutEffect(() => {
+    if (!retried.current) return
+    if (state.status === 'connected') retried.current = false
+    if (document.activeElement !== document.body) return
+    const box = scroll.current
+    if (loadFocus.current || !box) return loadFocus.current?.focus()
+    // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
+    box.tabIndex = -1
+    box.addEventListener('blur', () => box.removeAttribute('tabindex'), { once: true })
+    box.focus({ preventScroll: true })
+  }, [state.status])
 
   /** The text for the agent: the files are uploaded first, and it names them. */
   async function withFiles(text: string, attached: ComposerFile[]) {
@@ -169,6 +192,8 @@ export function ChatPane({
     if (isSending || (!text && !files.length)) return
     // The server sends it now, or keeps it above the composer while the agent works.
     if (!(await send(text, (body) => withFiles(body, files)))) return
+    // The message shows when the chat has loaded, and its sender wants to see it.
+    if (state.status !== 'connected') atBottom.current = true
     setDraft('')
     remove(files)
     input.current?.focus()
@@ -189,8 +214,17 @@ export function ChatPane({
 
   const paused = !isBusy && isQueueHeld(state) && !state.queued.some((item) => sendingQueued.includes(item.id))
 
+  // Until the first answer of the server, nobody knows whether the chat has messages. The chat itself says so then.
+  const unknown = !state.messages.length && !activeRunId && !state.thread
+  const failed = state.status === 'error' && !unknown
   const lost =
-    state.status === 'reconnecting' ? 'Reconnecting…' : state.status === 'error' ? 'Disconnected' : null
+    state.status === 'reconnecting'
+      ? 'Reconnecting…'
+      : state.status === 'loading' && !unknown
+        ? 'Loading the conversation…'
+        : failed
+          ? 'Some messages did not load'
+          : null
 
   return (
     <section
@@ -211,7 +245,18 @@ export function ChatPane({
       {lost && (
         <span className="pv-status" role="status">
           <span className="pv-dot" />
-          {lost}
+          {failed ? (
+            <>
+              {lost}
+              <Button variant="link" ref={loadFocus} onClick={retry}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <span ref={loadFocus} tabIndex={-1}>
+              {lost}
+            </span>
+          )}
         </span>
       )}
       <ChatPaneScroll
@@ -221,10 +266,12 @@ export function ChatPane({
         state={state}
         activeRun={activeRun}
         activeRunId={activeRunId ?? null}
+        unknown={unknown}
         team={team}
         scroll={scroll}
-        showOlder={showOlder}
-        reload={reload}
+        loadOlder={loadOlder}
+        reload={retry}
+        loadFocus={loadFocus}
         suggest={(prompt) => {
           setDraft(prompt)
           input.current?.focus()

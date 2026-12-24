@@ -77,15 +77,152 @@ test.describe.serial('A chat that is loading', () => {
     const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
     await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
     await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
+    // One fault, one message.
+    await expect(chatPane.getByRole('alert')).toHaveCount(0)
     if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded.png') })
 
     // What was typed meanwhile stays: the page is not loaded again, only the chat.
     const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
     await composer.fill('Typed while it failed')
+    // By keyboard, the focus comes back to the button when it fails again, and goes to the chat when it loads.
+    const again = chatPane.getByRole('button', { name: 'Try again' })
+    await again.press('Enter')
+    await expect(again).toHaveCount(0)
+    await expect(again).toBeFocused()
     await page.unroute(MESSAGES)
-    await chatPane.getByRole('button', { name: 'Try again' }).click()
+    await again.press('Enter')
+    await expect(chatPane.locator('.pv-content-scroll')).toBeFocused()
     await expect(composer).toHaveValue('Typed while it failed')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('offers to try again until a load works, also after a live reply', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    const send = chatPane.getByRole('button', { name: 'Send message' })
+    // Higher than the pane, so that it matters where the reader is after the load.
+    await composer.fill(`Long turn\n\n${'A line\n\n'.repeat(30)}`)
+    await send.click()
+    await expect(chatPane.getByText('Acknowledged: Long turn')).toBeVisible({ timeout: 10_000 })
+
+    let loads = 0
+    await page.route(MESSAGES, (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      loads++
+      return route.fulfill({ status: 500, body: '' })
+    })
+    await page.reload()
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await composer.fill('Live turn')
+    await send.click()
+    const reply = chatPane.getByText('Acknowledged: Live turn')
+    await expect(reply).toBeVisible({ timeout: 10_000 })
+    await composer.fill('Typed while it failed')
+
+    // It fails once more: the reply and the button stay.
+    const again = chatPane.getByRole('status').getByRole('button', { name: 'Try again' })
+    const before = loads
+    await again.press('Enter')
+    // It says for a moment that it tries, although the answer is there at once. The focus stays with the pill.
+    const trying = chatPane.getByRole('status').getByText('Loading the conversation…')
+    await expect(trying).toBeFocused()
+    await expect(again).toBeFocused()
+    expect(loads).toBe(before + 1)
+    await expect(reply).toBeVisible()
+    await expect(chatPane.getByRole('alert')).toHaveCount(0)
+    if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded-live-reply.png') })
+
+    await page.unroute(MESSAGES)
+    const load = page.waitForRequest(MESSAGES)
+    await again.click()
+    // It asks for the newest messages, not only for those since the reply.
+    expect((await load).url()).not.toContain('from=')
+    await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeAttached({ timeout: 10_000 })
+    await expect(again).toHaveCount(0)
+    // The reader is still at the end, where the reply is.
+    await expect(reply).toHaveCount(1)
+    await expect(reply).toBeInViewport()
+    await expect(composer).toHaveValue('Typed while it failed')
+    await composer.fill('')
+  })
+
+  test('keeps the message on screen where it is when the chat loads', async () => {
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    const scroll = chatPane.locator('.pv-content-scroll')
+    await page.route(MESSAGES, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 500, body: '' }) : route.continue(),
+    )
+    await page.reload()
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await composer.fill(`First live turn\n\n${'A line\n\n'.repeat(30)}`)
+    await composer.press('Enter')
+    await expect(chatPane.getByText('Acknowledged: First live turn')).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane.getByRole('button', { name: 'Stop run' })).toHaveCount(0)
+
+    // At the very top the browser itself does not keep the place.
+    await scroll.evaluate((box) => (box.scrollTop = 0))
+    const first = chatPane.locator('.pv-content-user').filter({ hasText: 'First live turn' })
+    await expect(first).toBeInViewport()
+    const place = (await first.boundingBox())!.y
+    await page.unroute(MESSAGES)
+    await chatPane.getByRole('button', { name: 'Try again' }).click()
+    await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeAttached({ timeout: 10_000 })
+    expect(Math.abs((await first.boundingBox())!.y - place)).toBeLessThan(2)
+  })
+
+  test('says that a chat that had loaded loads again, and still why a message was not sent', async () => {
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    const pill = chatPane.getByRole('status').first()
+    const again = pill.getByRole('button', { name: 'Try again' })
+    await page.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init)
+          window.addEventListener('break-stream', () => this.dispatchEvent(new Event('error')), { once: true })
+        }
+      }
+    })
+    await page.reload()
+    await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    let hold = Promise.resolve()
+    await page.route(MESSAGES, async (route) => {
+      if (route.request().method() !== 'GET') return route.fulfill({ status: 500, body: '' })
+      await hold
+      return route.fulfill({ status: 500, body: '' })
+    })
+
+    // The stream breaks off, and the load after it fails.
+    await page.evaluate(() => window.dispatchEvent(new Event('break-stream')))
+    await expect(pill).toHaveText('Reconnecting…')
+    await expect(pill).toHaveText('Some messages did not loadTry again', { timeout: 10_000 })
+    await expect(chatPane.getByRole('alert')).toHaveCount(0)
+    // The pill has its own row: the chat starts below it.
+    const row = (await pill.boundingBox())!
+    expect((await chatPane.locator('.pv-content-scroll').boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
+
+    // The pill says nothing of a message that was not sent, so that has its own words, also after a retry.
+    await page.route('**/commands', (route) => route.fulfill({ status: 500, body: '' }))
+    await composer.fill('Not sent')
+    await composer.press('Enter')
+    await expect(chatPane.getByRole('alert')).toContainText('HTTP 500')
+    let fail = () => {}
+    hold = new Promise<void>((resolve) => (fail = resolve))
+    await again.click()
+    await expect(pill).toHaveText('Loading the conversation…')
+    fail()
+    await expect(again).toBeVisible()
+    await expect(chatPane.getByRole('alert')).toHaveCount(1)
+    await expect(composer).toHaveValue('Not sent')
+
+    await page.unrouteAll()
+    await again.click()
+    await expect(chatPane).toHaveAttribute('data-status', 'connected')
+    await expect(again).toHaveCount(0)
+    await expect(composer).toHaveValue('Not sent')
+    await composer.fill('')
   })
 
   // Until a load says so, nobody knows that the chat has no message from outside.
