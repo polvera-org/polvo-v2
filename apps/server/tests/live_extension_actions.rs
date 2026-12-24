@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use polvo::extensions::{ActionCall, ActionOutcome, run_action};
+use polvo::extensions::{ActionCall, ActionOutcome, action_slot, run_action};
 use serde_json::json;
 
 const IN_ITS_FOLDER: &str = r#"
@@ -39,7 +39,8 @@ fn install(data_dir: &Path, run: &[&str], script: &str) {
 }
 
 async fn say(data_dir: &Path, network: bool, call: &ActionCall) -> Result<ActionOutcome, String> {
-    let ran = run_action(data_dir, network, &"echo.say".parse().unwrap(), call).await;
+    let name = "echo.say".parse().unwrap();
+    let ran = run_action(data_dir, network, &name, call, action_slot().await).await;
     ran.map_err(|err| format!("{err:#}"))
 }
 

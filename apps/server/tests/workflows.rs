@@ -1085,6 +1085,61 @@ async fn an_action_step_needs_its_extension_connected_in_the_space() {
     assert_eq!(error.unwrap(), "extension echo has no action echo.shout");
 }
 
+/// The manifest gained a credential after the space connected. The space is connected when it
+/// has given every one, so the action does not run, and the step says what the page says.
+#[tokio::test]
+async fn an_action_step_fails_while_the_connection_lacks_a_credential() {
+    let fx = Fixture::new(20);
+    fx.ended_turn();
+    install_echo(&fx, "touch ran; cat");
+    connect_echo(&fx, true).await;
+    let dir = fx.services.data_dir.join("extensions/echo");
+    let manifest = json!({
+        "api": 0,
+        "title": "Echo",
+        "credentials": [
+            { "key": "token", "label": "Token" },
+            { "key": "signing_secret", "label": "Signing secret" },
+        ],
+        "actions": { "say": { "description": "Says it", "run": ["sh", "say.sh"] } },
+    });
+    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
+
+    let run_id = fx.run_workflow("post", json!([say("post", &[])]), Value::Null);
+    fx.until_states(&["failed"]).await;
+    let (_, error) = saved_step(&fx, &run_id, 0);
+    assert_eq!(
+        error.unwrap(),
+        "Signing secret is needed for the extension echo. The owner gives it in the settings"
+    );
+    assert!(!dir.join("ran").exists());
+}
+
+/// Each action is a sandbox, and the engine starts every step that is ready.
+#[tokio::test(flavor = "multi_thread")]
+async fn at_most_two_actions_run_at_once_and_the_others_wait() {
+    let fx = Fixture::new(20);
+    fx.ended_turn();
+    // Each leaves a folder while it runs, and says so if it sees more than two.
+    let script = "mkdir -p running && mkdir running/$$ || exit 1
+[ $(ls running | wc -l) -le 2 ] || touch crowded
+sleep 0.3
+rmdir running/$$
+echo '{}'";
+    install_echo(&fx, script);
+    connect_echo(&fx, true).await;
+    let ids = ["a", "b", "c", "d", "e", "f"];
+    let steps: Vec<Value> = ids.iter().map(|id| say(id, &[])).collect();
+    fx.run_workflow("flood", json!(steps), Value::Null);
+    fx.until_states(&["done"; 6]).await;
+    assert!(
+        !fx.services
+            .data_dir
+            .join("extensions/echo/crowded")
+            .exists()
+    );
+}
+
 #[tokio::test]
 async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand() {
     let fx = Fixture::new(20);

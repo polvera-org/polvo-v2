@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::origin_of;
-use crate::extensions::{ActionCall, ActionOutcome, run_action, saved_connection};
+use crate::extensions::{ActionCall, ActionOutcome, action_slot, run_action, saved_connection};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::{SecretStore, Storage};
 use crate::types::{ActionName, ExtensionId};
@@ -75,6 +75,8 @@ impl Action {
             settings: json!(connection.settings),
             credentials: connection.credentials,
         };
+        // At most two actions run at once: this step waits here, not yet started.
+        let slot = action_slot().await;
         // Written down last, with nothing that can fail between it and the start of the action.
         // The engine calls this again with the same key after a restart, and when it could not
         // save how the step ended.
@@ -85,7 +87,7 @@ impl Action {
             );
         }
         Ok(
-            match run_action(&self.data_dir, network, &name, &call).await? {
+            match run_action(&self.data_dir, network, &name, &call, slot).await? {
                 ActionOutcome::Done(answer) => StepOutcome::Done(answer.to_string()),
                 // As for `condition`: the steps that depend on this one are skipped too.
                 ActionOutcome::Skipped(why) => StepOutcome::Skip(why),

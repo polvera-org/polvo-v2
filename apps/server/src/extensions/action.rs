@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use sandcrab_sdk::MountMode;
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::{load, needed};
 use crate::sandbox::{JobSandbox, SandboxEnvironment};
@@ -25,6 +26,21 @@ const MAX_ERROR_CHARS: usize = 400;
 /// A secret shorter than this is not masked. Stars for every `e` or `42` would ruin each answer
 /// and still show where the secret was, and text that short is no secret to keep.
 const MIN_MASKED_CHARS: usize = 4;
+
+/// How many actions run at once, in the whole server. Each is a sandbox, and a workflow can
+/// have a hundred steps ready together: a small computer has 3 CPUs and 4 GB, and agents work
+/// on it too.
+const MAX_RUNNING_ACTIONS: usize = 2;
+static RUNNING_ACTIONS: Semaphore = Semaphore::const_new(MAX_RUNNING_ACTIONS);
+
+/// A place among the running actions. `run_action` takes one, so nothing runs without it.
+pub struct ActionSlot(#[allow(dead_code)] SemaphorePermit<'static>);
+
+/// Waits until fewer than two actions run. Nobody is refused: the others wait their turn.
+pub async fn action_slot() -> ActionSlot {
+    let slot = RUNNING_ACTIONS.acquire().await;
+    ActionSlot(slot.expect("the semaphore is never closed"))
+}
 
 /// What an action reads on stdin, as one JSON object. A program ignores the keys it does not
 /// know, so more can come.
@@ -67,6 +83,9 @@ pub enum ActionOutcome {
 /// Runs an action once, in a fresh sandbox that holds the extension's folder, read-only, and
 /// nothing of a space. `network` is the network setting of the space that calls.
 ///
+/// The caller waits for `action_slot` first, so the wait is no part of the minute, and gives it
+/// up when this returns.
+///
 /// Refuses, before anything starts, a call without one of the extension's credentials: the
 /// space is not connected then.
 ///
@@ -76,6 +95,7 @@ pub async fn run_action(
     network: bool,
     name: &ActionName,
     call: &ActionCall,
+    _slot: ActionSlot,
 ) -> Result<ActionOutcome> {
     let extension = load(data_dir, &name.extension)?;
     let Some(program) = extension.manifest.actions.get(name.action()) else {

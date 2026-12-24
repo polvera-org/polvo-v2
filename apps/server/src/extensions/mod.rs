@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use crate::types::{ActionName, ExtensionId};
 
-pub use action::{ActionCall, ActionOutcome, run_action};
+pub use action::{ActionCall, ActionOutcome, ActionSlot, action_slot, run_action};
 pub use connection::{Connection, ConnectionError, needed, save_connection, saved_connection};
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.

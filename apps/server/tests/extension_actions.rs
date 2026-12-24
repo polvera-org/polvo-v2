@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use polvo::extensions::{ActionCall, ActionOutcome, run_action};
+use polvo::extensions::{ActionCall, ActionOutcome, action_slot, run_action};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -28,7 +28,8 @@ fn extension(script: &str) -> TempDir {
 }
 
 async fn say(data_dir: &Path, call: &ActionCall) -> Result<ActionOutcome, String> {
-    let ran = run_action(data_dir, false, &"echo.say".parse().unwrap(), call).await;
+    let name = "echo.say".parse().unwrap();
+    let ran = run_action(data_dir, false, &name, call, action_slot().await).await;
     ran.map_err(|err| format!("{err:#}"))
 }
 
@@ -211,7 +212,14 @@ async fn an_action_or_an_extension_that_is_not_there_is_named() {
         let name = name.parse().unwrap();
         let data_dir = tmp.path().to_path_buf();
         async move {
-            let ran = run_action(&data_dir, false, &name, &ActionCall::default()).await;
+            let ran = run_action(
+                &data_dir,
+                false,
+                &name,
+                &ActionCall::default(),
+                action_slot().await,
+            )
+            .await;
             ran.unwrap_err().to_string()
         }
     };
