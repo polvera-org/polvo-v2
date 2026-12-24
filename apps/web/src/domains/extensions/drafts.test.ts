@@ -21,8 +21,8 @@ const demo = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
   title: 'Demo',
   state: 'connected',
   credentials: [
-    { key: 'token', label: 'Token', set: true },
-    { key: 'signing_secret', label: 'Signing secret', set: true },
+    { key: 'token', label: 'Token', set: true, optional: false },
+    { key: 'signing_secret', label: 'Signing secret', set: true, optional: false },
   ],
   settings: [
     { key: 'channel', label: 'Channel', value: 'C1' },
@@ -58,8 +58,12 @@ it('saves when every secret is saved or typed and something is new', () => {
   // An extension that asks for nothing connects as it is.
   expect(canSave(demo({ state: 'not_connected', credentials: [], settings: [] }), none)).toBe(true)
   // The manifest gained a secret after the space connected.
-  const gained = demo({ credentials: [demo().credentials[0], { key: 'signing_secret', label: 'Signing secret', set: false }] })
+  const missing = { key: 'signing_secret', label: 'Signing secret', set: false }
+  const gained = demo({ credentials: [demo().credentials[0], { ...missing, optional: false }] })
   expect(canSave(gained, { credentials: {}, settings: { channel: 'C2' } })).toBe(false)
+  // One that is optional is not waited for.
+  const optional = demo({ credentials: [demo().credentials[0], { ...missing, optional: true }] })
+  expect(canSave(optional, { credentials: {}, settings: { channel: 'C2' } })).toBe(true)
 })
 
 it('keeps what was typed while the page is away, and forgets a draft that changes nothing', () => {

@@ -83,9 +83,9 @@ export function ExtensionPage({
   const fields = extension.credentials.length + extension.settings.length
   // An extension or a connection that cannot be read has no fields: there is nothing to fill in.
   const fillable = !extension.error || fields > 0
-  // The secrets that are neither saved nor typed. A connection has every one of them.
+  // The secrets that are neither saved nor typed, and that a connection needs.
   const typed = changeOf(extension, draft).credentials ?? {}
-  const missing = extension.credentials.filter((field) => !field.set && !typed[field.key]).length
+  const missing = extension.credentials.filter((field) => !field.optional && !field.set && !typed[field.key]).length
   const type = (next: Draft) => {
     setDraft(next)
     keepDraft(spaceId, extension, next)

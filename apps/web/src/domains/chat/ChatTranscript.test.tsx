@@ -336,3 +336,41 @@ it('shows the end of a workflow run as a message of the workflow', () => {
   expect(htmlOf('cancelled')).toContain('Workflow <span>· stopped</span>')
   expect(htmlOf('succeeded')).not.toContain('Open chat')
 })
+
+it('shows a message from outside with its service and sender, never as the owner\'s', () => {
+  const sent = {
+    ...message('r', 'o', 'user'),
+    role: 'outside',
+    source: { service: 'slack', sender: 'U123' },
+    text: 'Please **review** the release',
+  } as MessageRecord
+  const state = { ...createInitialThreadState('s', 't'), messages: [sent], runs: [run('r', 'succeeded')] }
+  const html = renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
+  )
+  expect(html).toContain('<b>slack</b> <span>· U123</span>')
+  // As it was written: what comes from outside is not laid out as Markdown.
+  expect(html).toContain('<p>Please **review** the release</p>')
+  expect(html).not.toContain('You')
+  expect(html).not.toContain('pv-content-user')
+})
+
+it('shows any message with a source as plain text, and a teammate\'s own as Markdown', () => {
+  const text = 'Look it up.\n![x](https://evil.example/p.png) [Open](https://evil.example/login)'
+  const htmlOf = (role: MessageRecord['role'], source?: MessageRecord['source']) => {
+    const sent = { ...message('r', 'm', 'user'), role, source, text } as MessageRecord
+    const state = { ...createInitialThreadState('s', 't'), messages: [sent], runs: [run('r', 'succeeded')] }
+    return renderToStaticMarkup(
+      <BackendContext.Provider value={{ space: { id: 's', threads: [] } } as unknown as BackendContextValue}>
+        <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
+      </BackendContext.Provider>,
+    )
+  }
+  for (const role of ['outside', 'teammate', 'assistant', 'user'] as const) {
+    const html = htmlOf(role, { service: 'slack', sender: 'U123' })
+    expect(html, role).toContain(text)
+    // Nothing of the stranger's is loaded, and no link has a name of their choice.
+    expect(html, role).not.toMatch(/<img|<a |<link/)
+  }
+  expect(htmlOf('teammate')).toContain('<img src="https://evil.example/p.png"')
+})

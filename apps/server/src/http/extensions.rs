@@ -147,26 +147,27 @@ fn info(
     if info.state == ConnectionState::Connected && info.error.is_none() {
         info.error = needed(&manifest, &connection.credentials);
     }
-    info.title = manifest.title;
+    info.title = manifest.title.clone();
     // Nothing can be saved over a connection that cannot be read, so it has no fields to fill in.
     let (credentials, settings) = match unreadable {
         true => Default::default(),
-        false => (manifest.credentials, manifest.settings),
+        false => (&manifest.credentials[..], &manifest.settings[..]),
     };
     for field in credentials {
         info.credentials.push(CredentialFieldInfo {
             set: connection.credentials.contains_key(&field.key),
-            key: field.key,
-            label: field.label,
-            help: field.help,
+            optional: manifest.is_optional(field),
+            key: field.key.clone(),
+            label: field.label.clone(),
+            help: field.help.clone(),
         });
     }
     for field in settings {
         info.settings.push(SettingFieldInfo {
             value: connection.settings.remove(&field.key).unwrap_or_default(),
-            key: field.key,
-            label: field.label,
-            help: field.help,
+            key: field.key.clone(),
+            label: field.label.clone(),
+            help: field.help.clone(),
         });
     }
     for (action, program) in manifest.actions {

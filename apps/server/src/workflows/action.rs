@@ -11,13 +11,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::origin_of;
-use crate::extensions::{
-    ActionCall, ActionOutcome, Connection, run_action, runnable_action, saved_connection,
-};
+use super::{is_event_run, origin_of};
+use crate::extensions::{ActionCall, ActionOutcome, connection_for, run_action};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::{SecretStore, Storage};
-use crate::types::{ActionName, SpaceId};
+use crate::types::ActionName;
 
 /// Every action as one step type. The step's output is the JSON that the action answered.
 ///
@@ -51,29 +49,6 @@ pub(super) fn action_of(step: &StepDef) -> Result<(ActionName, Option<Value>), S
         );
     }
     Ok((with.action.parse()?, with.input))
-}
-
-/// What the space saved to connect the extension of `name`, if the action can run with it now.
-/// One rule for the start of a run, which is then refused whole, and for the step when its turn
-/// comes: the extension is connected, its connection is readable and has every credential, and
-/// the extension has the action.
-pub(super) fn connection_for(
-    storage: &Storage,
-    secrets: &SecretStore,
-    data_dir: &Path,
-    space_id: &SpaceId,
-    name: &ActionName,
-) -> Result<Connection> {
-    let connection = saved_connection(storage, secrets, space_id, &name.extension)
-        .map_err(anyhow::Error::msg)?
-        .with_context(|| {
-            format!(
-                "the extension {} is not connected in this space. The owner connects it in the settings",
-                name.extension
-            )
-        })?;
-    runnable_action(data_dir, name, &connection.credentials)?;
-    Ok(connection)
 }
 
 impl Action {
@@ -118,8 +93,10 @@ impl Action {
             // Only what the step's file says. What the run was started with is never the
             // input: it would take the place of a result of a step before.
             input: input.unwrap_or_default(),
-            // No event starts a run yet.
-            event: Value::Null,
+            event: match is_event_run(ctx.origin.as_deref()) {
+                true => ctx.input.clone(),
+                false => Value::Null,
+            },
             results: results
                 .map(|(step, output)| (step.to_string(), output.clone()))
                 .collect(),

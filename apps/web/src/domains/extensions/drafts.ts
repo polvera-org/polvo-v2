@@ -73,7 +73,7 @@ export const failureOf = (spaceId: string, id: string) => failures.get(key(space
 /**
  * What a save sends: the secrets that were typed, and the settings that differ from what is saved. Nothing
  * else is sent, so everything else stays as it was. An emptied setting is sent empty, which removes it; an
- * empty secret is never sent, because a connection has every one of them.
+ * empty secret is never sent: the field of a saved one is empty too.
  */
 export function changeOf(extension: ExtensionInfo, draft: Draft): ExtensionConnection {
   const credentials: Record<string, string> = {}
@@ -92,10 +92,10 @@ export function changeOf(extension: ExtensionInfo, draft: Draft): ExtensionConne
   }
 }
 
-/** Whether a save can work: every secret is saved or typed, and a connection has something new. */
+/** Whether a save can work: every secret that is not optional is saved or typed, and a connection has something new. */
 export function canSave(extension: ExtensionInfo, draft: Draft): boolean {
   const change = changeOf(extension, draft)
-  const complete = extension.credentials.every((field) => field.set || change.credentials?.[field.key])
+  const complete = extension.credentials.every((field) => field.optional || field.set || change.credentials?.[field.key])
   return complete && (extension.state === 'not_connected' || Object.keys(change).length > 0)
 }
 

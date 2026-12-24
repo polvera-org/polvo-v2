@@ -57,7 +57,7 @@ test.afterAll(async () => {
   await polvo?.stop()
 })
 
-test('without an extension the section says what one is, and an installed one shows its state', async ({ page }) => {
+test('the section says what an extension is, and each installed one shows its state', async ({ page }) => {
   await signIn(page, polvo)
   const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
     headers: { Origin: polvo.url },
@@ -66,15 +66,36 @@ test('without an extension the section says what one is, and an installed one sh
   expect(created.ok()).toBe(true)
   spaceId = ((await created.json()) as { id: string }).id
   await openExtensions(page)
-  await expect(page.getByText('An extension gives the agents and workflows of this space actions')).toContainText(
-    'None is installed.',
-  )
+  // Slack comes with Polvo. Its page has the manifest's own words, for agents and the owner alike.
+  const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
+  const intro = page.getByText('An extension gives the agents and workflows of this space actions')
+  await expect(row('Slack')).toContainText('slack.post')
+  await expect(row('Slack')).toContainText('Not connected')
+  await expect(intro).not.toContainText('None is installed.')
+  await shots(page, 'extensions-new-space')
+  await row('Slack').click()
+  await expect(page.getByText('Post text to a Slack channel')).not.toContainText('`')
+  await shots(page, 'extension-slack')
+  // Who only posts gives the bot token, and the page is content without the signing secret.
+  await page.getByLabel('Bot token').fill('xoxb-made-up-token')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByRole('status')).toHaveText('Connected.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByLabel('Signing secret')).toHaveAttribute('placeholder', '')
+  await shots(page, 'extension-slack-posts-only')
+  await page.getByRole('button', { name: 'Remove connection' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove connection' }).click()
+  await expect(page.locator('.extension-title')).toContainText('Not connected')
+
+  // Polvo starts without its own extensions when it cannot write them.
+  rmSync(join(polvo.dataDir, 'extensions'), { recursive: true })
+  await openExtensions(page)
+  await expect(intro).toContainText('None is installed.')
   await shots(page, 'extensions-none')
 
   install('demo', DEMO)
   install('broken', 'api: 7\ntitle: Later\n')
   await openExtensions(page)
-  const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
   await expect(row('Demo')).toContainText('demo.post')
   await expect(row('Demo')).toContainText('Not connected')
   await expect(row('broken')).toContainText('this Polvo reads only `api: 0`')

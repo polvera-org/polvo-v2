@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::chat_folders::keep_tool_image;
+use crate::runtime::handoff::outside_prompt;
 use crate::runtime::team_tools::{Delegate, DelegatedTask, StartWorkflow, WorkflowCall};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
@@ -81,9 +83,31 @@ impl Turns {
         text: String,
         queued: EnqueueSendResult,
     ) {
+        self.start_with_task(space_id, thread_id, None, text, queued);
+    }
+
+    /// As [`Turns::start`], for a text from outside that comes with a task of a workflow. The
+    /// task stands before the text and outside its mark: the owner approved it.
+    pub fn start_with_task(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        task: Option<&str>,
+        text: String,
+        queued: EnqueueSendResult,
+    ) {
         if queued.replayed {
             return;
         }
+        // Every harness gets it marked, also in a session that goes on: none has a role for it.
+        let text = match &queued.source {
+            Some(source) => outside_prompt(source, &text),
+            None => text,
+        };
+        let text = match task {
+            Some(task) => format!("{}\n\n{text}", task.trim()),
+            None => text,
+        };
         let req = TurnRequest {
             space_id: space_id.clone(),
             agent_id: queued.agent_id,
@@ -146,6 +170,7 @@ async fn run_turn(
     let space_id = req.space_id.clone();
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
+    let ran_an_action = req.ran_an_action.clone();
 
     for event in queued_events {
         hub.publish(event);
@@ -332,6 +357,11 @@ async fn run_turn(
         };
         (RunOutcome::Failed, Some(err))
     });
+    let run_error = if outcome != RunOutcome::Succeeded && ran_an_action.load(Ordering::Relaxed) {
+        Some(RunError::after_an_action(run_error))
+    } else {
+        run_error
+    };
     // All its tool calls are saved by now, and it still counts as active.
     let _ = note_changed_tasks(storage, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {

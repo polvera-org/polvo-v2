@@ -4,11 +4,14 @@
 //! The folder holds `extension.yaml` and the programs it names. Polvo reads the manifest and
 //! never runs the programs itself: each call of an action gets a sandbox of its own. No sandbox
 //! of an agent mounts `extensions/`.
+//!
+//! Some extensions come with Polvo, from `extensions/` of the repository: `write_built_in`.
 
 mod action;
 mod connection;
 mod receive;
 mod signature;
+mod write_built_in;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,10 +23,12 @@ use crate::types::{ActionName, EventName, ExtensionId};
 
 pub use action::{ActionCall, ActionOutcome, run_action, runnable_action};
 pub use connection::{
-    Connection, ConnectionError, needed, save_connection, saved_connection, webhook_connection,
+    Connection, ConnectionError, connected_actions, connection_for, needed, save_connection,
+    saved_connection, webhook_connection,
 };
 pub use receive::{ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
+pub use write_built_in::write_built_in;
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.
 pub const API: u64 = 0;
@@ -38,7 +43,7 @@ pub struct Manifest {
     pub api: u64,
     pub title: String,
     /// The secrets that a space gives to connect the extension, such as a bot token. A
-    /// connection has all of them.
+    /// connection has all of them, except one that `is_optional`.
     #[serde(default)]
     pub credentials: Vec<Field>,
     /// Plain text that a space may set, such as a channel. Each may stay empty.
@@ -55,6 +60,16 @@ pub struct Manifest {
     pub events: BTreeMap<String, EventSpec>,
     /// The program that turns a verified webhook into an event or `null`.
     pub receive: Option<ReceiveProgram>,
+}
+
+impl Manifest {
+    /// Whether a space can connect without this credential. That is the secret of the webhook:
+    /// without it the space receives no event, and its actions work.
+    pub fn is_optional(&self, credential: &Field) -> bool {
+        self.webhook
+            .as_ref()
+            .is_some_and(|webhook| webhook.secret == credential.key)
+    }
 }
 
 /// How Polvo checks signed webhooks for an extension.

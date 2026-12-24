@@ -148,7 +148,9 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          DROP TABLE extension_connections;
          DROP TABLE started_action_steps;
          DROP TABLE queued_messages;
-         DROP TABLE received_events;",
+         DROP TABLE received_events;
+         ALTER TABLE messages DROP COLUMN source_service;
+         ALTER TABLE messages DROP COLUMN source_sender;",
     )
     .unwrap();
 }

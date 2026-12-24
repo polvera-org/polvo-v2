@@ -1,7 +1,7 @@
 mod cancel;
 pub mod context;
 pub mod environment;
-pub(crate) mod session;
+pub mod session;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ use crate::config::{DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES, subq_api_key};
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::limits::{LimitReads, read_limits_after_turn};
 use crate::runtime::providers::build_provider_client;
+use crate::runtime::tools::ToolServices;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
@@ -45,6 +46,15 @@ pub struct CrabRuntimeServices {
 }
 
 impl CrabRuntimeServices {
+    pub fn for_tools(&self) -> ToolServices<'_> {
+        ToolServices {
+            storage: &self.storage,
+            wiki_index: &self.wiki_index,
+            secrets: &self.secrets,
+            data_dir: &self.data_dir,
+        }
+    }
+
     /// Opens what a server keeps in its data directory. The tools bridge listens on a
     /// port, so `main` starts it.
     pub fn open(data_dir: PathBuf) -> Result<Self> {
@@ -254,7 +264,12 @@ impl CrabRuntime {
         &self,
         req: &TurnRequest,
         prepared: context::PreparedSpaceTurn,
-    ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<(
+        sandcrab_agent::Agent,
+        session::TurnExecutionContext,
+        Arc<SpaceSandboxSpawner>,
+    )> {
         let (llm, provider, account_alias) = self
             .resolve_llm(
                 prepared.chosen_alias.as_deref(),
@@ -288,15 +303,15 @@ impl CrabRuntime {
 
         let ctx = session::TurnExecutionContext {
             turn: req.clone(),
+            cancel: cancel.clone(),
             provider,
             account_alias,
             served_model: prepared.chosen_model,
             space_root: prepared.space_root,
             services: self.services.clone(),
-            spawner,
         };
 
-        Ok((agent, ctx))
+        Ok((agent, ctx, spawner))
     }
 
     /// Run the turn until its sandbox has stopped.
@@ -307,7 +322,7 @@ impl CrabRuntime {
         cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
     ) -> session::TurnResult {
-        let (agent, ctx) = match self.build_turn_agent(req, prepared).await {
+        let (agent, ctx, spawner) = match self.build_turn_agent(req, prepared, cancel).await {
             Ok(v) => v,
             Err(err) => {
                 return session::TurnResult::not_started("sandbox_unavailable", err);
@@ -371,7 +386,7 @@ impl CrabRuntime {
         };
         if !result.sandbox_stopped {
             let _ = handle.close();
-            result.sandbox_stopped = session::wait_for_stop(&mut events, &ctx.spawner).await;
+            result.sandbox_stopped = session::wait_for_stop(&mut events, &spawner).await;
         }
         if let Some(svc) = &self.services {
             read_limits_after_turn(svc, &req.space_id, &ctx.provider, &ctx.account_alias);

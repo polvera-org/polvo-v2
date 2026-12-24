@@ -1,0 +1,29 @@
+api: 0
+title: Slack
+credentials:
+  - key: bot_token
+    label: Bot token
+    help: "It starts with xoxb-. Slack shows it under OAuth & Permissions, once the app is installed with the scope chat:write."
+  - key: signing_secret
+    label: Signing secret
+    help: "Optional: posting works without it. It is for receiving messages from Slack, which Polvo does not do yet. Slack shows it under Basic Information, App Credentials."
+settings:
+  - key: channel
+    label: Default channel
+    help: "Optional. The id of the channel for posts that name none, such as C0123ABCD: Slack shows it at the end of the channel's About."
+webhook: { signing: slack-v0, secret: signing_secret }
+events:
+  mention:
+    description: Someone mentions the bot in a channel or in a thread.
+  dm:
+    description: Someone writes a direct message to the bot.
+receive:
+  run: [python3, receive.py]
+actions:
+  post:
+    description: >-
+      Post text to a Slack channel, or into a thread. Input: text (Markdown), channel (an id
+      such as C0123ABCD; without it the default channel of the settings), thread (the ts of
+      the message to answer). It answers with the channel and the ts of the message. A failed
+      call may already have posted a part of a long text: read the error before you call again.
+    run: [python3, actions/post.py]

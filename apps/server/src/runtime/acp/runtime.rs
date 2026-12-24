@@ -114,12 +114,14 @@ impl Runtime for AcpRuntime {
             }
             Err(error) => (RunOutcome::Failed, Some(error)),
         };
+        // The end of the run closes its signal, which stops an action that still runs. The
+        // bridge then waits for it, so the run is not over while a sandbox of it is there.
+        let (outcome, error) = self.crab.cancels.end_run(&run_id, &cancel, end);
         if let Some(svc) = self.crab.services()
             && let Some(bridge) = &svc.tools_bridge
         {
             bridge.revoke_run(&run_id).await;
         }
-        let (outcome, error) = self.crab.cancels.end_run(&run_id, &cancel, end);
         save_turn_files(
             self.crab.services(),
             &req,
@@ -181,7 +183,7 @@ impl AcpRuntime {
             })
             .unwrap_or_else(|| "crab".to_string());
         let model = vendor_model(&harness, &prepared.chosen_model);
-        let tools = attach_run_tools(self.crab.services(), req, prepared).await;
+        let tools = attach_run_tools(self.crab.services(), req, prepared, cancel).await;
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
             append_vendor_tools(&mut system_prompt);
@@ -284,6 +286,7 @@ pub async fn attach_run_tools(
     services: Option<&CrabRuntimeServices>,
     req: &TurnRequest,
     prepared: &mut context::PreparedSpaceTurn,
+    cancel: &watch::Receiver<bool>,
 ) -> Option<serde_json::Value> {
     let svc = services?;
     let bridge = svc.tools_bridge.as_ref()?;
@@ -297,7 +300,7 @@ pub async fn attach_run_tools(
         host_dir
     };
     prepared.env.sandbox.tools_port = Some(bridge.port());
-    let handle = bridge.mint(req, space_root).await;
+    let handle = bridge.mint(req, space_root, cancel.clone()).await;
     Some(serde_json::json!([{
         "name": "polvo",
         "command": "python3",
