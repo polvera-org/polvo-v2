@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { createInitialThreadState, threadReducer } from '../../api/reducer'
-import type { MappedApiError } from '../../api/errors'
 import type { Delegation, EventEnvelope, MessageRecord, RunOutcome, RunRecord, ThreadSnapshot, ToolRecord, WorkflowRun, WorkflowStep } from '../../api/types'
 import type { Agent } from '../../shared/model'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
@@ -424,7 +423,7 @@ it('loads no image of a live reply after a load that failed', () => {
   type State = ReturnType<typeof createInitialThreadState>
   const snapshot = { space_id: 's', cursor: 1, thread: { id: 't' }, messages: [], runs: [], tools: [] } as unknown as ThreadSnapshot
   const fail = (state: State) =>
-    threadReducer(threadReducer(state, { type: 'loading' }), { type: 'snapshot.failed', error: { message: 'No answer' } as MappedApiError })
+    threadReducer(threadReducer(state, { type: 'loading' }), { type: 'snapshot.failed' })
   const replyLive = (state: State, cursor: number) =>
     threadReducer(state, {
       type: 'event.received',

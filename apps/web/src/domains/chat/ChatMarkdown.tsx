@@ -76,10 +76,10 @@ const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
  * `outside`: the chat holds text from outside, which can make an agent repeat an image of a stranger. Loading
  * it would tell the stranger that the chat was opened, so it is shown as a link.
  */
-export const ChatMarkdown = memo(function ChatMarkdown({ text, outside }: { text: string; outside: boolean }) {
+const ChatMarkdown = memo(function ChatMarkdown({ id, text, outside }: { id: string; text: string; outside: boolean }) {
   if (!text) return null
   return (
-    <div className="pv-content-chat-markdown">
+    <div className="pv-content-chat-markdown" data-message={id}>
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={outside ? withoutImages : undefined} components={components}>
         {text}
       </ReactMarkdown>
@@ -91,6 +91,6 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, outside }: { text
  *  as it was written, as Markdown would load the stranger's images and dress up their links.
  *  `outside`: its chat holds such a message, this one or another. */
 export function MessageText({ message, outside }: { message: MessageRecord; outside: boolean }) {
-  if (message.source) return <p className="pv-content-plain">{message.text}</p>
-  return <ChatMarkdown text={message.text} outside={outside} />
+  if (message.source) return <p className="pv-content-plain" data-message={message.id}>{message.text}</p>
+  return <ChatMarkdown id={message.id} text={message.text} outside={outside} />
 }
