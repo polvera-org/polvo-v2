@@ -2,6 +2,7 @@ mod activity;
 mod as_text;
 mod credentials;
 mod delegations;
+mod extensions;
 mod limits;
 mod messages;
 #[cfg(test)]

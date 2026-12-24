@@ -1,0 +1,165 @@
+//! A space connects an extension: its settings and its secrets.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use serde_json::{Value, json};
+
+use crate::extensions::{
+    Connection, ConnectionError, Extension, installed, load, needed, save_connection,
+    saved_connection,
+};
+use crate::http::helpers::{Space, blocking};
+use crate::http::{ApiError, ApiResult, AppState};
+use crate::types::{
+    API_VERSION, ActionInfo, ActionName, ConnectionState, CredentialFieldInfo, ExtensionId,
+    ExtensionInfo, SettingFieldInfo, SpaceId,
+};
+
+/// Every installed extension, with what this space saved for it. No secret is in the answer.
+///
+/// An extension that the space connected and whose folder is gone is listed too, with the
+/// reason: its secrets are still here, and the owner must see them to remove them.
+pub async fn list_extensions_handler(
+    State(state): State<AppState>,
+    space: Space,
+) -> ApiResult<Value> {
+    let extensions = blocking(move || {
+        let mut found = installed(&state.data_dir).map_err(ApiError::internal)?;
+        let connected = state.storage.connected_extensions(&space.id);
+        for id in connected.map_err(ApiError::internal)? {
+            // Every saved id was one when it was saved.
+            if let Ok(id) = id.parse::<ExtensionId>()
+                && !found.iter().any(|(listed, _)| *listed == id)
+            {
+                let missing = load(&state.data_dir, &id);
+                found.push((id, missing));
+            }
+        }
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let infos = found
+            .into_iter()
+            .map(|(id, extension)| info(&state, &space.id, id, extension));
+        infos.collect::<Result<Vec<_>, _>>()
+    })
+    .await?;
+    Ok(Json(json!({ "v": API_VERSION, "extensions": extensions })))
+}
+
+/// Connects the extension in the space, or changes its connection. A value that is not sent
+/// stays as it was, so the page never needs a secret back.
+pub async fn connect_extension_handler(
+    State(state): State<AppState>,
+    space: Space,
+    Path((_, id)): Path<(SpaceId, String)>,
+    Json(sent): Json<Connection>,
+) -> ApiResult<ExtensionInfo> {
+    let id = extension_id(&id)?;
+    blocking(move || {
+        let extension = load(&state.data_dir, &id)
+            .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))?;
+        save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
+            .map_err(not_saved)?;
+        Ok(Json(info(&state, &space.id, id, Ok(extension))?))
+    })
+    .await
+}
+
+/// Removes the connection, and with it the secrets. Also for an extension that is no longer
+/// installed.
+pub async fn disconnect_extension_handler(
+    State(state): State<AppState>,
+    space: Space,
+    Path((_, id)): Path<(SpaceId, String)>,
+) -> ApiResult<Value> {
+    let id = extension_id(&id)?;
+    let removed = state
+        .storage
+        .delete_extension_connection(&space.id, &id)
+        .map_err(ApiError::internal)?;
+    if !removed {
+        return Err(ApiError::not_found(
+            "not_connected",
+            "The space has not connected this extension",
+        ));
+    }
+    Ok(Json(json!({ "v": API_VERSION, "disconnected": id })))
+}
+
+fn extension_id(text: &str) -> Result<ExtensionId, ApiError> {
+    text.parse()
+        .map_err(|err: String| ApiError::invalid("invalid_extension_id", err))
+}
+
+fn not_saved(err: ConnectionError) -> ApiError {
+    match err {
+        ConnectionError::Refused(why) => ApiError::fixable("invalid_connection", why),
+        ConnectionError::Unreadable(why) => ApiError::fixable("unreadable_connection", why),
+        ConnectionError::Failed(err) => ApiError::internal(err),
+    }
+}
+
+fn info(
+    state: &AppState,
+    space_id: &SpaceId,
+    id: ExtensionId,
+    extension: anyhow::Result<Extension>,
+) -> Result<ExtensionInfo, ApiError> {
+    let (connection, unreadable) =
+        match saved_connection(&state.storage, &state.secrets, space_id, &id) {
+            Ok(connection) => (connection, None),
+            // It is connected, and the owner is told how to repair it.
+            Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
+            Err(err) => return Err(ApiError::internal(err)),
+        };
+    let state = match connection {
+        Some(_) => ConnectionState::Connected,
+        None => ConnectionState::NotConnected,
+    };
+    let mut connection = connection.unwrap_or_default();
+    let mut info = ExtensionInfo {
+        title: id.to_string(),
+        state,
+        credentials: Vec::new(),
+        settings: Vec::new(),
+        actions: Vec::new(),
+        error: unreadable,
+        id,
+    };
+    let manifest = match extension {
+        Ok(extension) => extension.manifest,
+        Err(err) => {
+            info.error = Some(format!("{err:#}"));
+            return Ok(info);
+        }
+    };
+    // The manifest gained a credential after the space connected: no action runs until the
+    // owner gives it.
+    if info.state == ConnectionState::Connected && info.error.is_none() {
+        info.error = needed(&manifest, &connection.credentials);
+    }
+    info.title = manifest.title;
+    for field in manifest.credentials {
+        info.credentials.push(CredentialFieldInfo {
+            set: connection.credentials.contains_key(&field.key),
+            key: field.key,
+            label: field.label,
+        });
+    }
+    for field in manifest.settings {
+        info.settings.push(SettingFieldInfo {
+            value: connection.settings.remove(&field.key).unwrap_or_default(),
+            key: field.key,
+            label: field.label,
+        });
+    }
+    for (action, program) in manifest.actions {
+        // The manifest was read, so the name is one.
+        if let Ok(name) = ActionName::of(&info.id, &action) {
+            info.actions.push(ActionInfo {
+                name,
+                description: program.description,
+            });
+        }
+    }
+    Ok(info)
+}

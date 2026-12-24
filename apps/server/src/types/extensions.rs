@@ -1,9 +1,12 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::Serialize;
+
 /// The name of an extension's folder in `extensions/`: lowercase letters, digits and `-`.
 /// Text becomes one only through `parse`, so an id is always safe as a folder name.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
 pub struct ExtensionId(String);
 
 /// An action of an extension, such as `slack.post`. Both parts follow the rule of the id.
@@ -76,8 +79,69 @@ impl fmt::Display for ExtensionId {
     }
 }
 
+impl Serialize for ActionName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl fmt::Display for ActionName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}", self.extension, self.action)
     }
+}
+
+/// Whether a space uses an extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionState {
+    NotConnected,
+    /// The space gave its credentials, and its agents and workflows can use the actions.
+    Connected,
+}
+
+/// An installed extension, as one space sees it.
+#[derive(Debug, Serialize)]
+pub struct ExtensionInfo {
+    pub id: ExtensionId,
+    /// The id, for an extension that cannot be read.
+    pub title: String,
+    pub state: ConnectionState,
+    pub credentials: Vec<CredentialFieldInfo>,
+    pub settings: Vec<SettingFieldInfo>,
+    pub actions: Vec<ActionInfo>,
+    /// Why Polvo cannot read the extension or what the space saved for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// A secret of an extension. The page learns whether the space has it, never what it is.
+#[derive(Debug, Serialize)]
+pub struct CredentialFieldInfo {
+    pub key: String,
+    pub label: String,
+    pub set: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SettingFieldInfo {
+    pub key: String,
+    pub label: String,
+    /// Empty when the space has not set it.
+    pub value: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActionInfo {
+    pub name: ActionName,
+    pub description: String,
+}
+
+/// A row of `extension_connections`.
+#[derive(Debug)]
+pub struct StoredExtensionConnection {
+    /// A JSON object of texts.
+    pub settings_json: String,
+    /// A JSON object of texts, encrypted as one secret.
+    pub encrypted_credentials: String,
 }
