@@ -45,11 +45,14 @@ export function TurnList({
   useLayoutEffect(() => {
     if (!lastBefore.current || loadingOlder) return
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-turn]') ?? [])]
-    const firstNew = rows[rows.findIndex((row) => row.dataset.turn === lastBefore.current) + 1]
+    const last = rows.findIndex((row) => row.dataset.turn === lastBefore.current)
     lastBefore.current = undefined
+    // Who scrolled away meanwhile stays there: the last row, right above the new ones, is out of view.
+    const bottom = list.current?.closest('.side-scroll')?.getBoundingClientRect().bottom ?? 0
+    if (last < 0 || rows[last].getBoundingClientRect().bottom > bottom) return
     // The button is further down now, or gone. Who went elsewhere meanwhile stays there.
     const at = document.activeElement
-    if (!at || at === document.body || at.closest('.logs-older')) firstNew?.focus()
+    if (!at || at === document.body || at.closest('.logs-older')) rows[last + 1]?.focus({ preventScroll: true })
   }, [loadingOlder])
   if (!turns)
     return failed ? (
