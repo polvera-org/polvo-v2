@@ -211,6 +211,7 @@
   /* Bigger text where a phone is read most: chats, lists, menus. */
   .pv-content .pv-content-bubble,
   .pv-content .pv-content-agent-copy > p,
+  .pv-content .pv-content-plain,
   .pv-content .pv-content-chat-markdown {
     font-size: 0.9375rem;
   }

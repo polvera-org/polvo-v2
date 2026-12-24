@@ -37,7 +37,9 @@ An event of an extension, such as a mention in Slack, can start a workflow ([the
 - With `chat: origin` the step's turn runs in the chat that the event started, so a second message of the conversation goes on in it. The chat shows the message as it came. The agent reads the `task`, if there is one, then the message and the results of the steps in `depends_on`, marked as from outside. `agent` and `artifact` are refused, and so is `chat: origin` in a workflow that `run_workflow` starts.
 - The step takes one of the five places, and waits while the chat is busy.
 - Any other `agent_turn` step works as before, in a new chat. It gets the event under its task, marked as from outside, and its agent cannot create an agent there either.
-- The end of the run is silent: no message and no turn. The card in the chat shows a failed step with Retry, and the next event starts its own run. Retry of a `chat: origin` step sends the message to the chat once more.
+- The end of the run is silent: no message and no turn. The next event starts its own run.
+- The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the turn before. In a new chat there is none, so nothing shows, neither the message nor the failure. What will start these runs, the event dispatcher, still has to show such a failure.
+- Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again.
 
 ## An action as a step
 

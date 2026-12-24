@@ -174,7 +174,7 @@ Polvo has its own tasks, so Linear waits until someone needs it. The format alre
 
 ### Known limits
 
-- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button.
+- When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button, except in a new chat when the run ended before its `chat: origin` step: then nothing shows yet, and the event dispatcher has to show it.
 - A person cannot stop work from Slack, only in Polvo.
 - A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 5.
 - Old runs are kept.

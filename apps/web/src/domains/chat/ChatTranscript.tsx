@@ -3,7 +3,7 @@ import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
 import type { ThreadState } from '../../api/reducer'
 import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
-import { ChatMarkdown } from './ChatMarkdown'
+import { MessageText } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
@@ -157,7 +157,7 @@ function Turn({
                   imageSrc={(name) => toolImageUrl(state.spaceId, state.threadId, name)}
                 />
               ) : (
-                <ChatMarkdown key={step.id} text={step.text} />
+                <MessageText key={step.id} message={step} />
               ),
             )}
             <DelegationCards delegations={delegations} team={team} />

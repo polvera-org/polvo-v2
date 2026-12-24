@@ -6,7 +6,7 @@ import type { Agent, Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { WorkPlanIndicator } from '../plans/WorkPlanIndicator'
 import { BackendContext } from '../backend/BackendProvider'
-import { ChatMarkdown } from './ChatMarkdown'
+import { MessageText } from './ChatMarkdown'
 
 /** Who can be named and opened from a chat. */
 export type Team = { agents: Agent[]; open: Open }
@@ -106,7 +106,7 @@ export function TeammateMessage({ message, team }: { message: MessageRecord; tea
           {agent?.name ?? (from ? 'A teammate' : 'Workflow')} <span>· {what}</span>
         </div>
         <div className={long && !whole ? 'pv-teammate-text folded' : 'pv-teammate-text'}>
-          <ChatMarkdown text={message.text} />
+          <MessageText message={message} />
         </div>
         <div className="pv-teammate-actions">
           {long && (
