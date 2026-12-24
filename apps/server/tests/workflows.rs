@@ -1319,7 +1319,7 @@ async fn an_action_step_takes_no_retry_and_only_what_it_knows() {
     );
     let message = refused("more", |post| post["with"]["channel"] = json!("C1"));
     assert!(message.contains("unknown field `channel`"), "{message}");
-    // A step without an input of its own gets the run's, so that has the limit of the file.
+    // What a run is started with has the limit of the file.
     fx.save_workflow("plain", json!([say("post", &[])]));
     let large = json!({ "name": "plain", "input": "x".repeat(64 * 1024) });
     let message = fx.refused("polvo", &fx.thread_id, large);
