@@ -4,13 +4,13 @@ Issue #19. How people connect Polvo to other services and add to it, without all
 
 ## Decision
 
-**Build a small extension system, on top of workflows, and shape it with two real extensions: Slack first, then Linear.**
+**Build a small extension system, on top of workflows, and shape it with a real one: Slack.**
 
 An extension is a folder. It brings what is specific to one service: skills, actions, events, settings and, later, a page. The core brings what they all share: receiving an event, running an action in the sandbox, and one screen to connect and turn things on.
 
 Why now:
 
-- **People ask for it.** The first requests are for Slack, Linear, Cal.com and Chatwoot. Slack and Linear come first; the other two are a check that the format is general.
+- **People ask for it.** The first requests are for Slack, Linear, Cal.com and Chatwoot. Slack comes first. Cal.com and Chatwoot are the check that the format is general. Linear waits, because Polvo has its own tasks.
 - **Builders want to change their tools** in ways that should not be our work or part of the core. A small core that people can extend is a large part of why pi, DeepSeek Harness and Hermes Agent are popular.
 - **Workflows already do the hard part:** steps, retry, cancel and recovery after a restart.
 
@@ -101,7 +101,7 @@ One rule in the core, for every extension. An event names its sender. It starts 
 - the sender is on the allowlist of that extension in that space, or
 - the owner opened the extension to everyone, and `receive` did not mark this event as `restricted`.
 
-An event without a sender starts nothing. The list holds ids, not names, because people can change their names. It starts empty and is kept in the database, where no agent can change it. People who were refused appear in the settings with an **Allow** button, so nobody has to look up an id.
+An event from a service that names no sender starts nothing. The list holds ids, not names, because people can change their names. It starts empty and is kept in the database, where no agent can change it. People who were refused appear in the settings with an **Allow** button, so nobody has to look up an id.
 
 For Slack that gives:
 
@@ -129,7 +129,7 @@ Every extension gets a page in Settings. The manifest lists the fields (text and
 
 An extension can add its own page and icon to the left strip. It is a static page in a sandboxed frame without the owner's session, the way MCP Apps and VS Code do it. Polvo gives it the theme colours and read-only data of one space through a few messages, with the same JSON as Polvo's own API.
 
-Slack and Linear do not need one, so it comes after them.
+Slack does not need one, so it comes later.
 
 ## The security line
 
@@ -137,7 +137,7 @@ Slack and Linear do not need one, so it comes after them.
 - **An extension's files are not the owner.** An icon or page opened at its own address gets the `sandbox` header that attachments already have.
 - **No sandbox of an agent mounts `extensions/`.** An agent can write an extension, but only as a proposal that the owner accepts.
 - **The owner turns on each event.** Agents can write workflow files, so Polvo approves the exact content. If the file changes, events wait and Polvo asks again.
-- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat that an event started cannot delegate or start a workflow.
+- **Text from outside is not an order from the owner.** It has its own message role, `outside`, with the service and the sender, also when the sender is on the allowlist. A chat that such a message started cannot delegate or start a workflow.
 - **An event starts only so much work.** The limit on teammates at work in a space holds for events too. Each extension also has a limit per hour: over it, events pause and the settings page says so. This ends a loop between two bots.
 - **The space is the boundary.** Every agent in a space can use the actions connected there. An agent that strangers can write to can be talked into anything it is able to do, and can write to its memory and the wiki. It gets its own space, with few credentials and no private projects. The screen that turns an event on lists what the agent can reach.
 
@@ -147,23 +147,26 @@ Each step is something people can use.
 
 1. **Agents know their skills.** Put the name and description of each assigned skill in the prompt. Today an agent is told to read a skill before a task it covers, but not which skills it has. Extensions bring skills, so this comes first.
 2. **Actions.** The folder, credentials, the settings page, `run_action` and the `action` step. Agents and workflows can post to Slack. No public address is needed yet.
-3. **Slack events.** Workflow runs move into Polvo's main database first (#143), so that events, runs and chats are saved together. Then an answer to a mention or a direct message, one chat per thread, and the allowlist. The owner pastes a bot token and a signing secret; there is no OAuth.
-4. **Linear.** An issue given to the agent, or a mention of it, starts work; actions create, change and comment on issues. What does not fit changes the format.
-5. **A schedule and Polvo's own events** start workflows by the same path: every morning, a turn that ended, a task that moved. Most extensions that need no outside service wait for one of these.
-6. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. Cal.com and Chatwoot are the test.
-7. **Pages,** with Logs as the first one.
+3. **Slack events.** Workflow runs are already in Polvo's main database (#143), so events, runs and chats are saved together. An answer to a mention or a direct message, one chat per thread, and the allowlist. The owner pastes a bot token and a signing secret; there is no OAuth.
+4. **Schedules, then Polvo's own events,** start workflows by the same path: every morning, a turn that ended, a task that moved. They are part of the core and need no extension: the owner picks the time or the event, the workflow and the agent. A turn that a workflow started raises no event, so a workflow cannot start itself again and again.
+5. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. A second real extension comes first, as the test: Cal.com or Chatwoot.
+6. **Pages,** with Logs as the first one.
 
 Events arrive by webhook only, so Polvo needs a public address. Slack's Socket Mode, which works without one, is a second way to receive events and is left out.
 
-### To check before Linear
+### Later: Linear
 
-Linear sends an issue given to an agent as an *agent session*, and wants a first sign of life within 10 seconds, so the workflow starts with an action that says "reading the issue". Its app tokens can be had from an id and a secret alone and last 30 days. Its docs describe that for automation, not for agents, so try by hand whether such an app can be given an issue. If not, Polvo needs an OAuth login for it.
+Polvo has its own tasks, so Linear waits until someone needs it. The format already fits it, on paper:
+
+- An issue given to an agent arrives as an *agent session*: one session is one conversation, so one chat.
+- Linear wants a first sign of life within 10 seconds, so the workflow starts with an action that says "reading the issue".
+- An app token can be had from an id and a secret alone, and lasts 30 days. Linear's docs describe that for automation, not for agents, so first try by hand whether such an app can be given an issue. If not, Polvo needs an OAuth login for it.
 
 ### Known limits
 
 - When a run fails, the Slack thread stays silent. The chat in Polvo shows the error and a Retry button.
-- A person cannot stop work from Slack or Linear, only in Polvo.
-- A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 6.
+- A person cannot stop work from Slack, only in Polvo.
+- A service that signs in another way needs a change in the core. Whether to accept one that does not sign at all is decided in step 5.
 - Old runs are kept.
 
 ## The wiki stays in the core
