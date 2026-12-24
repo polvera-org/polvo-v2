@@ -128,12 +128,12 @@ Every extension gets a page in Settings. The manifest lists the fields (text and
 
 ```yaml
 credentials:
-  - { key: bot_token, label: Bot token }
+  - { key: bot_token, label: Bot token, help: "It starts with xoxb-. Slack shows it under OAuth & Permissions." }
 settings:
   - { key: channel, label: Default channel }
 ```
 
-The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A space is connected when it has given every credential; a setting may stay empty. When a newer manifest asks for one more, the page says which is needed, and no action runs until the owner gives it. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets. When the folder of a connected extension is gone, the page still lists the connection, so that the owner can remove it.
+The list says what a field is: a secret under `credentials`, plain text under `settings`. A key is lowercase letters, digits and `_`. A field may have `help`, one line that the page shows under it. A space is connected when it has given every credential; a setting may stay empty. When a newer manifest asks for one more, the page says which is needed, and no action runs until the owner gives it. Polvo keeps the secrets encrypted in its database, like the key of a provider account, and never sends one back to the page: the page learns only that it is set. A value that the page does not send stays as it was. Removing the connection removes the secrets. When the folder of a connected extension is gone, the page still lists the connection, so that the owner can remove it.
 
 ### Page in the left strip
 

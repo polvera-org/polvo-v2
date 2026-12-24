@@ -1,6 +1,7 @@
 import { useContext, useState, type FormEvent } from 'react'
 import { changePassword, mapUnknownError, signOut } from '../../api'
 import { BackendContext } from '../backend/BackendProvider'
+import { dropDrafts } from '../extensions/drafts'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
@@ -37,6 +38,8 @@ export function AccountSettings() {
     try {
       await signOut()
     } finally {
+      // A secret that was typed and not saved does not outlive the session.
+      dropDrafts()
       await backend.refresh()
     }
   }

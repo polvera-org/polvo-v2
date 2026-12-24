@@ -105,6 +105,9 @@ pub struct Field {
     pub key: String,
     /// What the settings page calls it.
     pub label: String,
+    /// One line that the settings page shows under it, such as where to find a token.
+    #[serde(default)]
+    pub help: Option<String>,
 }
 
 /// An extension as it is on disk now.
@@ -185,9 +188,18 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
         ),
         None => bail!("{MANIFEST_FILE} must start with `api: {API}`"),
     }
-    let manifest: Manifest = serde_yaml::from_value(yaml)?;
+    let mut manifest: Manifest = serde_yaml::from_value(yaml)?;
     if manifest.title.trim().is_empty() {
         bail!("`title` must not be empty");
+    }
+    // A `help` of spaces only is no help: the page has no empty line under the field.
+    for field in manifest
+        .credentials
+        .iter_mut()
+        .chain(&mut manifest.settings)
+    {
+        let help = field.help.take().map(|help| help.trim().to_string());
+        field.help = help.filter(|help| !help.is_empty());
     }
     for (list, fields) in [
         ("credentials", &manifest.credentials),
@@ -269,6 +281,14 @@ mod tests {
         let manifest = read_manifest(&"slack".parse().unwrap(), text).unwrap();
         assert_eq!(manifest.title, "Slack");
         assert_eq!(manifest.actions["post"].run, ["python3", "actions/post.py"]);
+        // A `help` of spaces only is none.
+        let fields = "api: 0\ntitle: Slack\ncredentials:\n  - { key: a, label: A, help: \" Find it there. \" }\n  - { key: b, label: B, help: \"  \" }";
+        let manifest = read_manifest(&"slack".parse().unwrap(), fields).unwrap();
+        let help = manifest
+            .credentials
+            .iter()
+            .map(|field| field.help.as_deref());
+        assert_eq!(help.collect::<Vec<_>>(), [Some("Find it there."), None]);
         // Every part is optional: an extension may bring only a skill.
         assert!(read_manifest(&"notes".parse().unwrap(), "api: 0\ntitle: Notes").is_ok());
     }

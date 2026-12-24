@@ -20,7 +20,7 @@ fn install_slack(fx: &Fixture) {
     let manifest = "api: 0
 title: Slack
 credentials:
-  - { key: bot_token, label: Bot token }
+  - { key: bot_token, label: Bot token, help: It starts with xoxb- }
 settings:
   - { key: channel, label: Channel }
 actions:
@@ -68,7 +68,9 @@ async fn a_space_sees_the_installed_extensions_and_why_one_cannot_be_read() {
             },
             {
                 "id": "slack", "title": "Slack", "state": "not_connected",
-                "credentials": [{ "key": "bot_token", "label": "Bot token", "set": false }],
+                "credentials": [{
+                    "key": "bot_token", "label": "Bot token", "help": "It starts with xoxb-", "set": false,
+                }],
                 "settings": [{ "key": "channel", "label": "Channel", "value": "" }],
                 "actions": [{ "name": "slack.post", "description": "Post a message" }],
             },
@@ -214,7 +216,11 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
 
     let slack = &list(&fx).await[0];
     assert_eq!(slack["state"], "connected");
-    assert_eq!(slack["credentials"][0]["set"], false);
+    // Nothing can be saved over it, so there is nothing to fill in.
+    assert_eq!(slack["title"], "Slack");
+    assert_eq!(slack["credentials"], json!([]));
+    assert_eq!(slack["settings"], json!([]));
+    assert_eq!(slack["actions"][0]["name"], "slack.post");
     assert!(
         slack["error"]
             .as_str()
