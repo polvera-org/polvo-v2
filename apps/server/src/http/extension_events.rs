@@ -8,7 +8,9 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use crate::http::extensions::{check_owners, extension_id, not_connected, readable};
+use crate::http::extensions::{
+    check_owners, events_to_turn_on, extension_id, not_connected, readable,
+};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -76,7 +78,7 @@ async fn review_workflow_handler(
 ) -> ApiResult<WorkflowReview> {
     let (event, workflow) = subscription_key(&id, &event, &workflow)?;
     blocking(move || {
-        check_declared(&state, &event)?;
+        check_declared(&state, &space, &event)?;
         reviewed(&state, &space, &workflow, &query.agent_id).map(Json)
     })
     .await
@@ -92,7 +94,7 @@ async fn approve_workflow_handler(
 ) -> ApiResult<ExtensionEventsResponse> {
     let (event, workflow) = subscription_key(&id, &event, &workflow)?;
     blocking(move || {
-        check_declared(&state, &event)?;
+        check_declared(&state, &space, &event)?;
         let now = reviewed(&state, &space, &workflow, &sent.agent_id)?;
         if now.sha256 != sent.sha256 {
             return Err(ApiError::conflict(
@@ -258,9 +260,10 @@ fn subscription_key(
     Ok((event, workflow))
 }
 
-fn check_declared(state: &AppState, event: &EventName) -> Result<(), ApiError> {
+fn check_declared(state: &AppState, space: &Space, event: &EventName) -> Result<(), ApiError> {
     let manifest = readable(state, &event.extension)?.manifest;
-    match manifest.events.contains_key(event.event()) {
+    let events = events_to_turn_on(state, space, &event.extension, &manifest)?;
+    match events.iter().any(|declared| declared.name == *event) {
         true => Ok(()),
         false => Err(ApiError::fixable(
             "invalid_event",

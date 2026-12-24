@@ -5,8 +5,9 @@ mod support;
 use axum::body::Body;
 use chrono::{DateTime, Utc};
 use http::{Request, StatusCode, header};
+use polvo::extensions::write_built_in;
 use polvo::spaces::schema::bootstrap_space;
-use polvo::types::{EventSubscription, ScheduleId, SpaceId, StoredExtensionConnection};
+use polvo::types::{ScheduleId, SpaceId};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use support::Fixture;
@@ -213,35 +214,70 @@ async fn no_route_reaches_the_schedules_of_another_space() {
 }
 
 #[tokio::test]
-async fn removing_a_schedule_turns_off_the_workflows_of_its_event_only() {
+async fn a_schedule_is_an_event_to_turn_a_workflow_on_for_until_it_is_removed() {
     let fx = Fixture::new(0);
+    write_built_in(&fx.services.data_dir).unwrap();
+    let workflows = fx.space_dir.join("workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    let report = "steps: [{ id: report, type: agent_turn, with: { chat: origin } }]";
+    std::fs::write(workflows.join("report.yaml"), report).unwrap();
     for at in ["08:00", "20:00"] {
         ok(&fx, "POST", None, Some(weekdays_at(at))).await;
     }
-    let polvo = ScheduleId(1).event().extension;
-    fx.storage
-        .change_extension_connection(&fx.space_id, &polvo, |_| {
-            anyhow::Ok(StoredExtensionConnection {
-                settings_json: "{}".to_string(),
-                encrypted_credentials: String::new(),
-            })
-        })
-        .unwrap();
+    let polvo = |space: &SpaceId| format!("/api/v1/spaces/{space}/extensions/polvo/events");
+    let workflow = |space: &SpaceId, id: i64| {
+        let event = ScheduleId(id).event();
+        format!("{}/{event}/workflows/report", polvo(space))
+    };
+
+    let listed = events_of_polvo(&fx).await;
+    let first = json!({
+        "name": "polvo.schedule-1",
+        "description": "A schedule: mon, tue, wed, thu, fri at 08:00, Europe/Lisbon.",
+    });
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert_eq!(listed[1], first);
+    assert_eq!(listed[2]["name"], "polvo.schedule-2");
+
+    let mut approval = Value::Null;
     for id in [1, 2] {
-        let subscription = EventSubscription {
-            event: ScheduleId(id).event(),
-            workflow: "report".parse().unwrap(),
-            agent_id: "polvo".into(),
-            approved_sha256: "hash".to_string(),
-        };
-        let saved = (fx.storage).save_event_subscription(&fx.space_id, &subscription, &[]);
-        assert!(saved.unwrap());
+        let uri = workflow(&fx.space_id, id);
+        let (status, read) = fx.http("GET", &format!("{uri}?agent_id=polvo"), None).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        approval = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
+        let (status, on) = fx.http("PUT", &uri, Some(approval.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{on}");
+        assert_eq!(on["subscriptions"].as_array().unwrap().len(), id as usize);
     }
 
     ok(&fx, "DELETE", Some(1), None).await;
 
-    let rules = fx.storage.event_rules(&fx.space_id, &polvo).unwrap();
-    let left: Vec<_> = rules.unwrap().subscriptions;
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].event, ScheduleId(2).event());
+    let left = events_of_polvo(&fx).await;
+    assert_eq!(left, [listed[0].clone(), listed[2].clone()]);
+    let (_, rules) = fx.http("GET", &polvo(&fx.space_id), None).await;
+    let on = rules["subscriptions"].as_array().unwrap();
+    assert_eq!(on.len(), 1);
+    assert_eq!(on[0]["event"], "polvo.schedule-2");
+
+    // One that was removed, one that never was, and one of another space.
+    let body = json!({ "root_path": fx.tmp.path().join("other"), "name": "Other" });
+    let (_, other) = fx.http("POST", "/api/v1/spaces", Some(body)).await;
+    let other: SpaceId = other["id"].as_str().unwrap().into();
+    let invalid = (StatusCode::BAD_REQUEST, "invalid_event".to_string());
+    for (space, id) in [(&fx.space_id, 1), (&fx.space_id, 3), (&other, 2)] {
+        let uri = workflow(space, id);
+        let review = format!("{uri}?agent_id=polvo");
+        assert_eq!(refused(&fx, "GET", &review, None).await, invalid);
+        let approved = refused(&fx, "PUT", &uri, Some(approval.clone())).await;
+        assert_eq!(approved, invalid);
+    }
+}
+
+/// The events that the list of extensions has for Polvo's own.
+async fn events_of_polvo(fx: &Fixture) -> Vec<Value> {
+    let uri = format!("/api/v1/spaces/{}/extensions", fx.space_id);
+    let (_, listed) = fx.http("GET", &uri, None).await;
+    let extensions = listed["extensions"].as_array().unwrap();
+    let polvo = extensions.iter().find(|one| one["id"] == "polvo");
+    polvo.unwrap()["events"].as_array().unwrap().clone()
 }
