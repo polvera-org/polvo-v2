@@ -11,8 +11,8 @@ settings:
 actions:
   post:
     description: >-
-      Post text to a Slack channel, or into a thread. Input: `text` (Markdown), `channel` (an id
-      such as C0123ABCD; without it the default channel of the settings), `thread` (the `ts` of
-      the message to answer). It answers with the `channel` and the `ts` of the message. A failed
+      Post text to a Slack channel, or into a thread. Input: text (Markdown), channel (an id
+      such as C0123ABCD; without it the default channel of the settings), thread (the ts of
+      the message to answer). It answers with the channel and the ts of the message. A failed
       call may already have posted a part of a long text: read the error before you call again.
     run: [python3, actions/post.py]
