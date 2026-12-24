@@ -85,6 +85,17 @@ impl Storage {
         )?;
         Ok(added == 1)
     }
+
+    /// Whether a try of a workflow step was written down as one that started its action.
+    pub fn action_step_started(&self, step_key: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let found = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM started_action_steps WHERE step_key = ?1)",
+            params![step_key],
+            |row| row.get(0),
+        )?;
+        Ok(found)
+    }
 }
 
 fn saved(

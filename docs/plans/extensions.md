@@ -76,7 +76,7 @@ An action gets one JSON object on stdin and answers with JSON:
 
 | Key | What it holds |
 | --- | --- |
-| `input` | What the agent passed, or the step's `input`. A step without one gets what the run was started with |
+| `input` | What the agent passed, or the step's `input`. Without one it is empty: what the run was started with is never the input |
 | `event` | What started the run, if an event did |
 | `results` | The output of the steps before it |
 | `settings` | The extension's settings in this space |

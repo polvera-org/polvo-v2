@@ -12,7 +12,7 @@ use polvo::extensions::ActionCall;
 use polvo::runtime::action_tool::run_in_turn;
 use polvo::runtime::{ToolsBridge, TurnRequest};
 use serde_json::{Value, json};
-use support::{ECHO_TOKEN, Fixture, connect_echo, install_echo, wait_until};
+use support::{ECHO_TOKEN, Fixture, connect_echo, install_echo, the_action_places, wait_until};
 use tokio::sync::watch;
 
 const SOON: Duration = Duration::from_secs(10);
@@ -218,6 +218,7 @@ async fn a_cancelled_turn_stops_its_action_and_its_sandbox() {
 /// nothing, and says so: the agent can call again.
 #[tokio::test]
 async fn a_call_that_waits_too_long_for_its_turn_runs_nothing_and_says_so() {
+    let _places = the_action_places().await;
     let fx = Fixture::new(0);
     let dir = fx.services.data_dir.clone();
     let ran = || std::fs::read_to_string(dir.join("ran")).unwrap_or_default();

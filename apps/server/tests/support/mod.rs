@@ -270,3 +270,12 @@ pub async fn connect_echo(fx: &Fixture, connect: bool) {
     };
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+/// The server runs two actions at once, and to that rule all tests of one file are one server.
+/// A test that counts on the places holds this until its end: one that needs both, or keeps one
+/// while it waits for another. Two such tests at once would wait for each other forever. A test
+/// whose actions only run and end needs nothing: it waits for its turn.
+pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
+    static PLACES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    PLACES.lock().await
+}

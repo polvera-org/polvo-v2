@@ -14,7 +14,7 @@ use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, Thre
 use polvo::workflows::{self, TURN_HOOKS};
 use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
 use serde_json::{Value, json};
-use support::{Fixture, connect_echo, install_echo, wait_until};
+use support::{Fixture, connect_echo, install_echo, the_action_places, wait_until};
 use tokio::sync::mpsc::Sender;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -1001,13 +1001,25 @@ async fn an_action_step_gets_its_input_the_whole_reply_before_it_and_the_connect
     );
     assert!(task.chars().count() < 13_000, "{}", task.len());
 
-    // Without an `input` of its own, the step gets what the run was started with.
-    fx.run_workflow("plain", json!([say("post", &[])]), json!({ "pr": 12 }));
+    // Without an `input` of its own, the step gets none: what the run was started with never
+    // becomes it, so it cannot take the place of a result of a step before.
+    fx.run_workflow(
+        "plain",
+        json!([say("post", &[])]),
+        json!({ "text": "of the run" }),
+    );
     wait_until(SOON, || fx.ends().len() == 2).await;
     let plain = fx.turns.workflows().unwrap();
     let plain = plain.runs(&RunFilter::default()).unwrap().swap_remove(0);
     let read: Value = serde_json::from_str(plain.steps[0].output.as_ref().unwrap()).unwrap();
-    assert_eq!(read["input"], json!({ "pr": 12 }));
+    assert_eq!(read["input"], Value::Null);
+    assert!(
+        !plain.steps[0]
+            .output
+            .as_ref()
+            .unwrap()
+            .contains("of the run")
+    );
 }
 
 #[tokio::test]
@@ -1131,6 +1143,7 @@ echo '{}'";
 
 #[tokio::test]
 async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand() {
+    let _places = the_action_places().await;
     let fx = Fixture::new(20);
     fx.ended_turn();
     let ran = fx.services.data_dir.join("ran");
@@ -1142,13 +1155,17 @@ async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand()
     let script = script.replace("{ran}", &ran.display().to_string());
     install_echo(&fx, &script.replace("{over}", &over.display().to_string()));
     connect_echo(&fx, true).await;
-    let run_id = fx.run_workflow("post", json!([say("post", &[])]), Value::Null);
-    wait_until(SOON, || times_run() == 1).await;
+    // Two, so that they keep both places for actions.
+    let steps = json!([say("post", &[]), say("pay", &[])]);
+    let run_id = fx.run_workflow("post", steps, Value::Null);
+    wait_until(SOON, || times_run() == 2).await;
     // An action takes no place of the five teammates at work.
     assert_eq!(fx.turns_at_work(), 0);
 
+    // Both fail though no place is free: a try that was cut off waits for none, and for no
+    // sandbox.
     let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
-    fx.until_states(&["failed"]).await;
+    fx.until_states(&["failed", "failed"]).await;
     let (_, error) = saved_step(&fx, &run_id, 0);
     assert_eq!(
         error.unwrap(),
@@ -1158,14 +1175,14 @@ async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand()
     // A second restart starts nothing either.
     let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(times_run(), 1);
+    assert_eq!(times_run(), 2);
 
-    // The owner decides: Retry on the card runs it again.
+    // The owner decides: Retry on the card runs it again. The two that were cut off end now.
+    std::fs::write(over, "").unwrap();
     let (status, body) = fx.post(&format!("{run_id}/steps/post/retry")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    wait_until(SOON, || times_run() == 2).await;
-    std::fs::write(over, "").unwrap();
-    fx.until_states(&["done"]).await;
+    fx.until_states(&["done", "failed"]).await;
+    assert_eq!(times_run(), 3);
 }
 
 /// A step that waits for its turn among the actions has not started its action. Nothing is
@@ -1173,6 +1190,7 @@ async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand()
 /// had its effect.
 #[tokio::test]
 async fn an_action_step_is_written_down_as_started_only_when_its_program_starts() {
+    let _places = the_action_places().await;
     let fx = Fixture::new(20);
     fx.ended_turn();
     let started = || {
