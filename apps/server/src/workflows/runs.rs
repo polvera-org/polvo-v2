@@ -7,7 +7,7 @@ use super::action::action_of;
 use super::agent_turn::{AgentTurnWith, request_of};
 use super::{ACTION, AGENT_TURN, event_of, event_origin, origin_of, skip_reason};
 use crate::delegation::title_of;
-use crate::storage::Storage;
+use crate::storage::{Storage, outside_message_id};
 use crate::turns::Turns;
 use crate::types::{SpaceId, ThreadId, WorkflowRunView, WorkflowStepView};
 
@@ -57,6 +57,7 @@ fn view(
     run: &RunRecord,
 ) -> Result<WorkflowRunView> {
     let mut steps = Vec::new();
+    let event = event_of(run.origin.as_deref(), &run.input).ok().flatten();
     // The turn that places the card.
     let mut parent_run_id = None;
     for (def, step) in run.workflow.steps.iter().zip(&run.steps) {
@@ -89,10 +90,10 @@ fn view(
         // action. A turn of this chat has no agent to name.
         let (agent, title) = match with {
             Some(AgentTurnWith::Teammate { agent, task, .. }) => (Some(agent), Some(task)),
-            Some(AgentTurnWith::Origin { task }) => {
-                let event = event_of(run.origin.as_deref(), &run.input).ok().flatten();
-                (None, task.or(event.map(|event| event.text)))
-            }
+            Some(AgentTurnWith::Origin { task }) => (
+                None,
+                task.or(event.as_ref().map(|event| event.text.clone())),
+            ),
             None if def.kind == ACTION => {
                 (None, action_of(def).ok().map(|(name, _)| name.to_string()))
             }
@@ -108,6 +109,11 @@ fn view(
             agent_id: agent.map(|agent| agent.without_space(space_id)),
             thread_id: turn.map(|turn| turn.thread_id),
         });
+    }
+    // A run that has no turn here, or none yet, stands at the message of its event.
+    if let (None, Some(event)) = (&parent_run_id, &event) {
+        let id = outside_message_id(origin, &event.event.extension, &event.id);
+        parent_run_id = storage.place_of_outside_message(&id)?;
     }
     Ok(WorkflowRunView {
         id: run.id.clone(),

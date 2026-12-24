@@ -427,7 +427,7 @@ impl Storage {
     }
 }
 
-fn insert_thread(
+pub(super) fn insert_thread(
     conn: &Connection,
     space_id: &SpaceId,
     agent_id: &AgentId,

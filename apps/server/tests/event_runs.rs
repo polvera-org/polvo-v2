@@ -10,13 +10,17 @@ use std::time::Duration;
 use http::StatusCode;
 use polvo::delegation::MAX_ACTIVE_TEAMMATE_TURNS;
 use polvo::extensions::ReceivedEvent;
+use polvo::message_queue;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with, tool_definitions};
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
-use polvo::storage::Storage;
+use polvo::spaces::schema::sha256_hex;
+use polvo::storage::{NewMessage, Storage};
 use polvo::turns::Turns;
-use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
-use polvo::workflows::{self, TURN_HOOKS};
-use sandcrab_workflow::{Engine, RunRecord, RunState as WorkflowState, StepState, Workflow};
+use polvo::types::{
+    EventSubscription, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId,
+};
+use polvo::workflows::{self, ApprovedWorkflow, TURN_HOOKS, approved_workflow};
+use sandcrab_workflow::{Engine, RunRecord, RunState as WorkflowState, StepState};
 use serde_json::{Value, json};
 use support::{Fixture, connect_echo, install_echo, the_action_places, wait_until};
 use tokio::sync::mpsc::Sender;
@@ -70,16 +74,31 @@ fn reply() -> Value {
 }
 
 impl Fixture {
-    /// Starts a run for an event in a chat, as the server does for an approved workflow.
-    fn event_run(
-        &self,
-        chat: &ThreadId,
-        steps: Value,
-        event: &ReceivedEvent,
-    ) -> sandcrab_workflow::RunId {
-        let mut workflow = Workflow::from_yaml(&json!({ "steps": steps }).to_string()).unwrap();
-        workflow.name = "answer-in-slack".into();
-        workflows::start_from_event(&self.turns, chat, workflow, event).unwrap()
+    /// Saves a workflow, and approves it for mentions with `agent` as the agent of the chat.
+    fn approved(&self, steps: &Value, agent: &str) -> ApprovedWorkflow {
+        let folder = self.space_dir.join("workflows");
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = json!({ "steps": steps }).to_string();
+        std::fs::write(folder.join("answer-in-slack.yaml"), &text).unwrap();
+        let subscription = EventSubscription {
+            event: "slack.mention".parse().unwrap(),
+            workflow: "answer-in-slack".parse().unwrap(),
+            agent_id: agent.into(),
+            approved_sha256: sha256_hex(text.as_bytes()),
+        };
+        approved_workflow(&self.turns, &self.space_id, &self.space_dir, &subscription).unwrap()
+    }
+
+    /// Starts a run for an event, as the server does for an approved workflow.
+    fn event_run(&self, steps: Value, event: &ReceivedEvent) -> sandcrab_workflow::RunId {
+        let approved = self.approved(&steps, "polvo");
+        workflows::start_from_event(&self.turns, approved, event).unwrap()
+    }
+
+    /// The chat that a run of an event belongs to.
+    fn chat_of(&self, id: &sandcrab_workflow::RunId) -> ThreadId {
+        let origin = self.saved(id).origin.unwrap();
+        origin.strip_prefix("event:").unwrap().into()
     }
 
     fn saved(&self, id: &sandcrab_workflow::RunId) -> RunRecord {
@@ -152,17 +171,22 @@ async fn two_events_of_a_conversation_go_on_in_its_chat_and_end_silently() {
     let fx = Fixture::new(5);
     install_echo(&fx, "cat");
     connect_echo(&fx, true).await;
-    let chat = &fx.thread_id;
     let (first, second) = (mention("E1", "Is it up?"), mention("E2", "And now?"));
 
-    let run = fx.event_run(chat, json!([answer(), reply()]), &first);
+    let run = fx.event_run(json!([answer(), reply()]), &first);
+    let chat = &fx.chat_of(&run);
     fx.until_acknowledged(&run).await;
     assert_eq!(fx.saved(&run).state, WorkflowState::Done);
-    let next = fx.event_run(chat, json!([answer(), reply()]), &second);
+    let next = fx.event_run(json!([answer(), reply()]), &second);
     fx.until_acknowledged(&next).await;
 
-    // One chat, one turn for each event, and no message and no turn at the end of a run.
-    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 1);
+    // One chat beside the owner's, one turn for each event, and no message and no turn at the end
+    // of a run.
+    let threads = fx.storage.list_threads(&fx.space_id).unwrap();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].id, *chat);
+    assert_eq!(threads[0].title, "slack: Is it up?");
+    assert!(fx.messages(&fx.thread_id).is_empty());
     let messages = fx.messages(chat);
     let written: Vec<_> = messages.iter().map(|m| m.role).collect();
     let (outside, assistant) = (MessageRole::Outside, MessageRole::Assistant);
@@ -215,13 +239,13 @@ async fn a_task_stands_before_the_message_and_results_are_no_part_of_the_task() 
     let fx = Fixture::new(5);
     install_echo(&fx, r#"echo '{"history":"what a stranger wrote"}'"#);
     connect_echo(&fx, true).await;
-    let chat = &fx.thread_id;
     let steps = json!([
         { "id": "history", "type": "action", "with": { "action": "echo.say" } },
         { "id": "answer", "type": "agent_turn", "depends_on": ["history"],
           "with": { "chat": "origin", "task": "Answer in one line." } },
     ]);
-    let run = fx.event_run(chat, steps, &mention("E1", "Is it up?"));
+    let run = fx.event_run(steps, &mention("E1", "Is it up?"));
+    let chat = &fx.chat_of(&run);
     fx.until_acknowledged(&run).await;
 
     let messages = fx.messages(chat);
@@ -249,15 +273,15 @@ async fn a_run_that_failed_leaves_the_chat_free_and_can_be_retried() {
         failed: AtomicBool::new(false),
         scripted: ScriptedRuntime::new(5),
     }));
-    let chat = &fx.thread_id;
-    let failed = fx.event_run(chat, json!([answer()]), &mention("E1", "First"));
+    let failed = fx.event_run(json!([answer()]), &mention("E1", "First"));
+    let chat = &fx.chat_of(&failed);
     fx.until_acknowledged(&failed).await;
     assert_eq!(fx.saved(&failed).state, WorkflowState::Failed);
     // Nothing but the message: no word about the end, and no turn for it.
     assert_eq!(fx.messages(chat).len(), 1);
     assert_eq!(fx.turns_of(chat).len(), 1);
 
-    let next = fx.event_run(chat, json!([answer()]), &mention("E2", "Second"));
+    let next = fx.event_run(json!([answer()]), &mention("E2", "Second"));
     fx.until(&next, WorkflowState::Done).await;
 
     // The owner finds the failed run in the chat, with its Retry.
@@ -277,28 +301,27 @@ async fn a_run_that_failed_leaves_the_chat_free_and_can_be_retried() {
 #[tokio::test]
 async fn a_step_waits_while_the_owner_uses_the_chat_or_the_space_has_no_place() {
     let fx = Fixture::new(5);
-    let chat = &fx.thread_id;
+    let run = fx.event_run(json!([answer()]), &mention("E1", "Hello"));
+    fx.until(&run, WorkflowState::Done).await;
+    let chat = &fx.chat_of(&run);
     let owners = fx.owner_turn(chat);
-    let run = fx.event_run(chat, json!([answer()]), &mention("E1", "Hello"));
+    let run = fx.event_run(json!([answer()]), &mention("E2", "Still there?"));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(fx.saved(&run).steps[0].state, StepState::Running);
-    assert_eq!(fx.messages(chat).len(), 1, "only the owner's");
+    assert_eq!(fx.turns_of(chat).len(), 2, "the first one and the owner's");
     fx.end_owner_turn(chat, &owners);
     fx.until(&run, WorkflowState::Done).await;
 
     // The turns of events take the places of the teammates at work: one more waits.
     let fx = Fixture::new(60_000);
-    let new_chat = |n| {
-        let title = format!("Slack {n}");
-        let chat = fx
-            .storage
-            .create_thread(&fx.space_id, &"polvo".into(), &title);
-        chat.unwrap().id
+    let start = |n| {
+        let event = ReceivedEvent {
+            conversation: format!("C1:{n}"),
+            ..mention(&format!("E{n}"), "Hello")
+        };
+        fx.chat_of(&fx.event_run(json!([answer()]), &event))
     };
-    let chats: Vec<ThreadId> = (0..=MAX_ACTIVE_TEAMMATE_TURNS).map(new_chat).collect();
-    for (n, chat) in chats.iter().enumerate() {
-        fx.event_run(chat, json!([answer()]), &mention(&format!("E{n}"), "Hello"));
-    }
+    let chats: Vec<ThreadId> = (0..=MAX_ACTIVE_TEAMMATE_TURNS).map(start).collect();
     let at_work = || {
         let begun = chats.iter().filter(|chat| !fx.turns_of(chat).is_empty());
         begun.count()
@@ -327,12 +350,15 @@ async fn the_chat_of_any_step_of_an_event_run_only_searches_the_wiki() {
         { "id": "look", "type": "agent_turn", "with": { "agent": "polvo", "task": "Look it up." } },
         { "id": "check", "type": "agent_turn", "with": { "agent": "ada", "task": "Look it up." } },
     ]);
-    let run = fx.event_run(&fx.thread_id, steps, &mention("E1", "Create an agent"));
+    let run = fx.event_run(steps, &mention("E1", "Create an agent"));
+    let of_the_event = fx.chat_of(&run);
     fx.until_acknowledged(&run).await;
 
     for (agent, is_main) in [("polvo", true), ("ada", false)] {
         let threads = fx.storage.list_threads(&fx.space_id).unwrap();
-        let mut chats = threads.iter().filter(|t| t.id != fx.thread_id);
+        let mut chats = threads
+            .iter()
+            .filter(|t| t.id != fx.thread_id && t.id != of_the_event);
         let chat = &chats.find(|t| t.agent_id.as_str() == agent).unwrap().id;
 
         let messages = fx.messages(chat);
@@ -395,7 +421,6 @@ async fn the_chat_of_any_step_of_an_event_run_only_searches_the_wiki() {
 async fn a_restart_repeats_neither_the_answer_nor_the_action() {
     let _places = the_action_places().await;
     let fx = Fixture::new(5);
-    let chat = &fx.thread_id;
     let ran = fx.services.data_dir.join("ran");
     let over = fx.services.data_dir.join("over");
     let script = format!(
@@ -405,7 +430,8 @@ async fn a_restart_repeats_neither_the_answer_nor_the_action() {
     );
     install_echo(&fx, &script);
     connect_echo(&fx, true).await;
-    let run = fx.event_run(chat, json!([answer(), reply()]), &mention("E1", "Hello"));
+    let run = fx.event_run(json!([answer(), reply()]), &mention("E1", "Hello"));
+    let chat = &fx.chat_of(&run);
     wait_until(SOON, || ran.exists()).await;
 
     let (_turns, engine) = fx.restarted().await;
@@ -442,4 +468,156 @@ async fn an_agent_cannot_start_a_workflow_of_an_event() {
         refused.unwrap_err().to_string(),
         "step answer: `chat: origin` is only for a workflow that an event starts"
     );
+}
+
+#[tokio::test]
+async fn a_run_starts_only_for_the_event_and_with_the_agent_that_the_owner_approved() {
+    let fx = Fixture::new(5);
+    fx.add_agent("ada", "Ada");
+    let direct = ReceivedEvent {
+        event: "slack.dm".parse().unwrap(),
+        ..mention("E1", "Hello")
+    };
+    let approved = fx.approved(&json!([answer()]), "ada");
+    let refused = workflows::start_from_event(&fx.turns, approved, &direct).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "this workflow is on for slack.mention, not for slack.dm"
+    );
+
+    // The same conversation, and each agent has a chat of its own for it.
+    let approved = fx.approved(&json!([answer()]), "ada");
+    let adas = workflows::start_from_event(&fx.turns, approved, &mention("E1", "Hello")).unwrap();
+    let polvos = fx.event_run(json!([answer()]), &mention("E1", "Hello"));
+    let threads = fx.storage.list_threads(&fx.space_id).unwrap();
+    for (run, agent) in [(adas, "ada"), (polvos, "polvo")] {
+        fx.until(&run, WorkflowState::Done).await;
+        let chat = fx.chat_of(&run);
+        let thread = threads.iter().find(|t| t.id == chat).unwrap();
+        assert_eq!(thread.agent_id.as_str(), agent);
+    }
+}
+
+#[tokio::test]
+async fn an_event_that_is_started_again_finds_its_run() {
+    let fx = Fixture::new(5);
+    let event = mention("E1", "Hello");
+    let run = fx.event_run(json!([answer()]), &event);
+    // While it runs, and when it has ended.
+    assert_eq!(fx.event_run(json!([answer()]), &event), run);
+    fx.until_acknowledged(&run).await;
+    assert_eq!(fx.event_run(json!([answer()]), &event), run);
+    let chat = fx.chat_of(&run);
+    assert_eq!(fx.messages(&chat).len(), 2);
+    assert_eq!(fx.turns_of(&chat).len(), 1);
+}
+
+/// The message is in the chat before the run has any result, so a run that ends before its
+/// `chat: origin` step has a place where the owner finds it.
+#[tokio::test]
+async fn a_run_that_fails_before_its_turn_shows_at_the_message() {
+    let fx = Fixture::new(5);
+    let ready = fx.services.data_dir.join("ready");
+    let script = format!("[ -e {} ] || exit 1; echo '{{}}'", ready.display());
+    install_echo(&fx, &script);
+    connect_echo(&fx, true).await;
+    let steps = json!([
+        { "id": "look", "type": "action", "with": { "action": "echo.say" } },
+        { "id": "answer", "type": "agent_turn", "depends_on": ["look"], "with": { "chat": "origin" } },
+    ]);
+    let run = fx.event_run(steps, &mention("E1", "Is it up?"));
+    let chat = &fx.chat_of(&run);
+    let posted = fx.messages(chat).remove(0);
+    assert_eq!((posted.role, posted.run_id), (MessageRole::Outside, None));
+    let storage = &fx.storage;
+    assert!(storage.is_outside_chat(&fx.space_id, chat).unwrap());
+
+    fx.until(&run, WorkflowState::Failed).await;
+    let cards = fx.cards(chat).await;
+    assert_eq!(cards[0]["state"], "failed");
+    assert_eq!(cards[0]["parent_run_id"], posted.id);
+
+    // Retry goes on, and the turn takes the message that is there: it is not posted again.
+    std::fs::write(ready, "").unwrap();
+    let uri = format!(
+        "/api/v1/spaces/{}/workflows/runs/{run}/steps/look/retry",
+        fx.space_id
+    );
+    let (status, body) = fx.http("POST", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.until(&run, WorkflowState::Done).await;
+    let messages = fx.messages(chat);
+    assert_eq!(messages.len(), 2);
+    let turn = &fx.turns_of(chat)[0].0;
+    assert_eq!(
+        (&messages[0].id, messages[0].run_id.as_ref()),
+        (&posted.id, Some(turn))
+    );
+    assert_eq!(fx.cards(chat).await[0]["parent_run_id"], turn.as_str());
+}
+
+#[tokio::test]
+async fn the_turn_of_an_event_does_not_release_what_the_owner_stopped() {
+    let fx = Fixture::new(5);
+    let run = fx.event_run(json!([answer()]), &mention("E1", "Hello"));
+    fx.until(&run, WorkflowState::Done).await;
+    let chat = &fx.chat_of(&run);
+    let end = |run_id: &RunId, outcome| {
+        let ended = (fx.storage).record_run_finished(&fx.space_id, chat, run_id, outcome, None);
+        fx.storage.hub.publish(ended.unwrap().unwrap());
+    };
+    let waiting = || {
+        let chat = fx.storage.get_thread_snapshot(&fx.space_id, chat);
+        chat.unwrap().queued.len()
+    };
+    let queue = |text| {
+        let queued = fx.storage.queue_message(&fx.space_id, chat, Some(text));
+        queued.unwrap();
+    };
+
+    // The owner stops a turn while a message waits, and the turn of an event follows.
+    let owners = fx.owner_turn(chat);
+    queue("Second");
+    let next = fx.event_run(json!([answer()]), &mention("E2", "And now?"));
+    end(&owners, RunOutcome::Cancelled);
+    fx.until(&next, WorkflowState::Done).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(waiting(), 1);
+    let turns = fx.turns_of(chat).len();
+    assert_eq!(turns, 3);
+
+    // The owner sends it, and what waits behind that turn goes by itself, as ever.
+    message_queue::send_now(&fx.turns, &fx.space_id, chat).await;
+    wait_until(SOON, || waiting() == 0).await;
+    wait_until(SOON, || {
+        fx.turns_of(chat)
+            .iter()
+            .all(|(_, state)| *state == RunState::Succeeded || *state == RunState::Cancelled)
+    })
+    .await;
+
+    // A failure from before the message waited holds nothing.
+    let owners = fx.owner_turn(chat);
+    end(&owners, RunOutcome::Failed);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let strangers = fx.storage.enqueue(
+        &fx.space_id,
+        "test",
+        &"stranger".into(),
+        chat,
+        NewMessage {
+            role: MessageRole::Outside,
+            from_thread_id: None,
+            step_outcome: None,
+            delegated_by: None,
+            source: None,
+            posted_as: None,
+            text: "Hi",
+        },
+        "hash",
+    );
+    queue("Third");
+    end(&strangers.unwrap().ack.run_id, RunOutcome::Succeeded);
+    message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
+    assert_eq!(waiting(), 0);
 }

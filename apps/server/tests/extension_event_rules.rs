@@ -141,7 +141,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         let subscription = rules.unwrap().unwrap().subscriptions.remove(0);
         approved_workflow(&fx.turns, &fx.space_id, &fx.space_dir, &subscription)
     };
-    assert_eq!(approved().unwrap().into_workflow().steps.len(), 2);
+    assert!(approved().is_ok());
     write(&fx, &format!("{ANSWER}\n"));
     assert_eq!(state(&fx).await, "changed");
     assert!(matches!(approved(), Err(NotApproved::Changed)));
