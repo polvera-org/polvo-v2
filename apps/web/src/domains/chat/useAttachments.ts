@@ -1,16 +1,15 @@
 import { useState } from 'react'
-import { keepChatDraftFiles, readChatDraftFiles } from '../../api/chatDrafts'
+import { keepChatDraftFiles, readChatDraftFiles, waitingFiles as waiting } from '../../api/chatDrafts'
 import { uploaded, type Uploaded } from './attachmentLinks'
 
 /** A file of the next message: one to upload, or one that a message taken back from the queue had. */
 export type ComposerFile = File | Uploaded
 
 /**
- * Files not sent yet by thread, kept while its chat is not on screen. Those already uploaded are
- * also named in the local storage, with the draft: a page that is loaded again still has them. A
- * file that is not uploaded yet cannot be kept.
+ * The files not sent yet are kept by thread while its chat is not on screen (`waitingFiles`).
+ * Those already uploaded are also named in the local storage, with the draft: a page that is
+ * loaded again still has them. A file that is not uploaded yet cannot be kept.
  */
-const waiting = new Map<string, ComposerFile[]>()
 function kept(threadId: string) {
   // Read once: `remove` finds a file by what it is, not by its name.
   if (!waiting.has(threadId)) waiting.set(threadId, readChatDraftFiles(threadId).map(uploaded))
