@@ -30,6 +30,7 @@ dotenvy.workspace = true
 futures-util.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 anyhow.workspace = true
 subtle.workspace = true
 argon2.workspace = true
