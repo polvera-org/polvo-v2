@@ -201,10 +201,18 @@ fn a_link_to_a_web_page_is_never_a_note() {
         "[Willison](https://simonwillison.net/)",
         "<https://example.com> [a](<https://example.com/a b>)",
         "[a](https://en.wikipedia.org/wiki/Rust_(programming_language))",
+        // As the editor writes an address with parentheses, and a nested link after an edit.
+        "[Rust](<https://en.wikipedia.org/wiki/Rust_(programming_language)>)",
+        "[S](<[Willison](https://simonwillison.net/)>)",
+        "[S]([The \"Big\" one](https://simonwillison.net/))",
+        "[a](https://x.example/?q=[0](1))",
+        "[![logo](logo.png)](https://example.com)",
         "[a](https://example.com/?q[0]=[x]#part) [b](https://example.com/(x)[y])",
         "[mail](mailto:someone@example.com)",
         "[a](//example.com/page)",
         "[[https://example.com/page]]",
+        "[[mailto:someone@example.com]]",
+        "[[//example.com/page]]",
     ] {
         assert_eq!(targets(web), [], "{web}");
     }
@@ -219,6 +227,18 @@ fn a_link_to_a_web_page_is_never_a_note() {
         targets("[P]([Delegation](delegation.md#limits), [web](https://x.example))"),
         [note("delegation.md", Some("limits"))]
     );
+    for (text, name) in [
+        ("[a](<Plan (old).md>)", "Plan (old).md"),
+        ("[a](plan_(old).md)", "plan_(old).md"),
+        ("[a](team.md \"see [x](y.md)\")", "team.md"),
+        ("[a](team.md \"1) first\")", "team.md"),
+        ("[a](team.md 'one (two')", "team.md"),
+        ("[![logo](logo.png)](team.md)", "team.md"),
+        ("![logo](logo.png) [a](team.md)", "team.md"),
+        ("[[Decision: use SQLite]]", "Decision: use SQLite"),
+    ] {
+        assert_eq!(targets(text), [note(name, None)], "{text}");
+    }
 }
 
 /// The editor finds out where a link would lead before it writes one: `noteChoices.test.ts` in the web app has the
