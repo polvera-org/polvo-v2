@@ -88,13 +88,24 @@ Slack and Linear do not need one, so it comes after them.
 ## First steps
 
 1. **Agents know their skills.** Put the name and description of each assigned skill in the prompt. Today an agent is told to read a skill before a task it covers, but not which skills it has. Extensions bring skills, so this comes first.
-2. **Events start workflows.** The missing pieces above, with a signed test event and no service.
+2. **Events start workflows.** Workflow runs move into Polvo's main database first (#143), so that events, runs and chats can be saved and read together. Then the missing pieces above, with a signed test event and no service.
 3. **Slack:** connect, answer a mention, follow the thread, and post as an action. The folder, the settings page and the Connect screen are built here, for this one use.
 4. **Linear:** an issue given to the agent starts work; actions create, change and comment on issues. What does not fit changes the format.
 5. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. Cal.com and Chatwoot are the test.
 6. **Pages,** with Logs as the first one.
 
-Slack needs one decision when it starts. A webhook needs a public address, which Polvo on a VPS has and Polvo on a laptop does not. Slack also has Socket Mode, where Polvo opens the connection itself, but it is a second way to receive events. Start with the webhook unless the first users run Polvo on a laptop.
+Events arrive by webhook only, so Polvo needs a public address. Slack's Socket Mode, which works without one, is a second way to receive events and is left out.
+
+### Who gets an answer in Slack
+
+The agent answers by itself, with no draft to approve.
+
+| Where | Who gets an answer |
+| --- | --- |
+| A channel, when the agent is mentioned | People on the allowlist. A switch in the settings opens it to anyone in the channel. |
+| A direct message | People on the allowlist, always |
+
+The allowlist holds Slack user ids, not names, because people can change their names. It starts empty, so nobody gets an answer until the owner adds someone. Polvo checks it before any work starts: a message from someone else never reaches an agent.
 
 ## The wiki stays in the core
 
