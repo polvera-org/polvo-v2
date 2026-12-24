@@ -118,30 +118,33 @@ async fn many_changes_are_few_events_and_the_last_one_counts() {
     let app = add_project(&fx).await;
     let mut stream = open_quiet_stream(&fx).await;
 
+    let last = app.join("last.md");
     let writer = tokio::task::spawn_blocking(move || {
         let start = Instant::now();
         for i in 0.. {
             std::fs::write(app.join(format!("file-{}.md", i % 50)), i.to_string()).unwrap();
-            if start.elapsed() > Duration::from_secs(2) {
+            // Ends between two events, where a change is the easiest to drop.
+            if start.elapsed() > Duration::from_millis(2_250) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        Instant::now()
+        std::fs::write(app.join("last.md"), "last\n").unwrap();
     });
 
+    // Reads after each event, as a page does. An event can be here before the writer is back
+    // from the write that it reports, so the two sides' times say nothing.
     let mut heard = Vec::new();
+    let mut read = String::new();
     while stream.next(QUIET).await.is_ok() {
         heard.push(Instant::now());
+        read = std::fs::read_to_string(&last).unwrap_or_default();
     }
-    let last_write = writer.await.unwrap();
+    writer.await.unwrap();
 
     for pair in heard.windows(2) {
         assert!(pair[1] - pair[0] > Duration::from_millis(450), "{heard:?}");
     }
     assert!(heard.len() >= 3, "{heard:?}");
-    assert!(
-        *heard.last().unwrap() >= last_write,
-        "the last change was not sent"
-    );
+    assert_eq!(read, "last\n", "the last change was not sent");
 }
