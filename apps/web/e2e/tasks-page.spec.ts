@@ -446,6 +446,10 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'Doing', exact: true }).tap()
     await expect(open(page).getByRole('button', { name: /^Status of/ })).toHaveText('Doing')
     await page.getByRole('button', { name: 'Back to tasks' }).tap()
+    // An agent writes, and the list cannot be asked for again. One message says it all.
+    const refused = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/tasks'))
+    write('b/b.md', task('Beta', 2000))
+    await refused
     await expect(alert).toContainText('Not saved yet.')
     await expect(row(page, 'Better name')).toBeFocused()
 

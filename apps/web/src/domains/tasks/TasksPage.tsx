@@ -204,7 +204,7 @@ export function TasksPage({
             )}
             {waiting && !current && <Waiting why={waiting} />}
             {error && !current && <NotSaved error={error} dismiss={dismissError} />}
-            {loadError && !error && (
+            {loadError && !error && !waiting && (
               <div className="pv-error" role="alert">
                 Could not load the tasks. {loadError}
               </div>
