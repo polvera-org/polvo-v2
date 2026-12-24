@@ -115,8 +115,9 @@ impl Action {
         let connection = connection_for(storage, &self.secrets, &self.data_dir, &space_id, &name)?;
         let results = ctx.outputs.iter();
         let call = ActionCall {
-            // What the step's file says, or else what the run was started with.
-            input: input.unwrap_or_else(|| ctx.input.clone()),
+            // Only what the step's file says. What the run was started with is never the
+            // input: it would take the place of a result of a step before.
+            input: input.unwrap_or_default(),
             // No event starts a run yet.
             event: Value::Null,
             results: results

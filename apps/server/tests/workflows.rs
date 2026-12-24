@@ -1037,13 +1037,25 @@ async fn an_action_step_gets_its_input_the_whole_reply_before_it_and_the_connect
     );
     assert!(task.chars().count() < 13_000, "{}", task.len());
 
-    // Without an `input` of its own, the step gets what the run was started with.
-    fx.run_workflow("plain", json!([say("post", &[])]), json!({ "pr": 12 }));
+    // Without an `input` of its own, the step gets none: what the run was started with never
+    // becomes it, so it cannot take the place of a result of a step before.
+    fx.run_workflow(
+        "plain",
+        json!([say("post", &[])]),
+        json!({ "text": "of the run" }),
+    );
     wait_until(SOON, || fx.ends().len() == 2).await;
     let plain = fx.turns.workflows().unwrap();
     let plain = plain.runs(&RunFilter::default()).unwrap().swap_remove(0);
     let read: Value = serde_json::from_str(plain.steps[0].output.as_ref().unwrap()).unwrap();
-    assert_eq!(read["input"], json!({ "pr": 12 }));
+    assert_eq!(read["input"], Value::Null);
+    assert!(
+        !plain.steps[0]
+            .output
+            .as_ref()
+            .unwrap()
+            .contains("of the run")
+    );
 }
 
 #[tokio::test]
