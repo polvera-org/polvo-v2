@@ -1,6 +1,6 @@
 use crate::types::{
-    AgentId, MessageRole, QueuedMessageId, RequestId, RunId, RunOutcome, RunState, SpaceId,
-    ThreadId,
+    AgentId, ExtensionId, MessageRole, QueuedMessageId, RequestId, RunId, RunOutcome, RunState,
+    SpaceId, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -125,6 +125,15 @@ pub struct SpacesResponse {
     pub spaces: Vec<SpaceInfo>,
 }
 
+/// Where a message from outside Polvo came from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OutsideSource {
+    /// The extension that received it.
+    pub service: ExtensionId,
+    /// The sender's id in that service, as the extension's `receive` gave it.
+    pub sender: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageRecord {
     pub id: String,
@@ -139,6 +148,10 @@ pub struct MessageRecord {
     /// How the teammate's turn ended whose result a `teammate` message brings. `None` for a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_outcome: Option<RunOutcome>,
+    /// Where an `outside` message came from. Also on the task of a workflow step whose run an
+    /// event started: it holds that event's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<OutsideSource>,
     pub text: String,
     pub status: String,
     pub created_at: String,
@@ -151,7 +164,29 @@ pub struct RunError {
     pub message: String,
 }
 
+/// Ends the error of a turn in which an action ran, or may have. Whoever tries a failed turn
+/// again by itself looks for it first: the action may already have had its effect.
+pub const NOT_TRIED_AGAIN: &str =
+    "so Polvo does not try the turn again by itself. Check what the action did before you do.";
+
 impl RunError {
+    /// The error of a turn that did not succeed and in which the program of an action started.
+    pub fn after_an_action(error: Option<Self>) -> Self {
+        let why = format!(
+            "An action ran in this turn and may already have had its effect, {NOT_TRIED_AGAIN}"
+        );
+        match error {
+            Some(Self { code, message }) => Self {
+                code,
+                message: format!("{message}\n\n{why}"),
+            },
+            None => Self {
+                code: "action_ran".to_string(),
+                message: why,
+            },
+        }
+    }
+
     /// Whether the agent was stopped for how long it worked, or for going in circles. Another try
     /// or another model would do the same again, and the work so far is in the session.
     pub fn is_own_stop(&self) -> bool {

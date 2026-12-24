@@ -479,9 +479,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     let fx = Fixture::new(0);
     add_accounts(&fx).await;
     let mut services = fx.services.clone();
-    let bridge = ToolsBridge::start(fx.storage.clone(), services.wiki_index.clone())
-        .await
-        .unwrap();
+    let bridge = ToolsBridge::start(&services).await.unwrap();
     services.tools_bridge = Some(bridge.clone());
     let crab = docker_runtime(services.clone());
 
@@ -489,7 +487,8 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
 
     let req = request(&fx, "one");
     let mut turn = crab.prepare_turn(&req).await.unwrap();
-    let servers = attach_run_tools(Some(&services), &req, &mut turn)
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+    let servers = attach_run_tools(Some(&services), &req, &mut turn, &stopped)
         .await
         .unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;

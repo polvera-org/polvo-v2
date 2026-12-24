@@ -55,8 +55,9 @@ pub struct ReceiveInput {
     pub body: String,
 }
 
-/// An event produced by `receive`, after Polvo checks its shape, declaration and bounds.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// An event produced by `receive`, after Polvo checks its shape, declaration and bounds. A
+/// workflow run that it starts keeps it as its input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReceivedEvent {
     /// Full event name (e.g. `slack.mention`), belonging to this extension and declared in its
     /// manifest.

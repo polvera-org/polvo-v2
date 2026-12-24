@@ -6,21 +6,21 @@ use anyhow::{Result, bail};
 use sandcrab_workflow::{RunFilter, RunRecord, RunState, StepState};
 use tracing::error;
 
-use super::{AGENT_TURN, START_OMITTED, origin_of, skip_reason};
+use super::{AGENT_TURN, START_OMITTED, is_event_run, origin_of, skip_reason};
 use crate::delegation::{self, MAX_RESULT_CHARS, result_text};
 use crate::storage::{NewMessage, StorageError, TEAMMATE_CALLER, payload_hash};
 use crate::turns::Turns;
-use crate::types::{MessageRole, RunOutcome, ThreadId};
+use crate::types::{MessageRole, RunOutcome};
 
 /// Tells each chat about the runs it started that have ended, one message and one turn for
 /// each. A run for a busy chat stays unacknowledged: the end of that chat's turn calls this
-/// again, and so does a start of the server. `origin` limits it to one chat.
-pub fn deliver_ends(turns: &Turns, origin: Option<&ThreadId>) {
+/// again, and so does a start of the server. `origin` limits it to the runs with that origin.
+pub fn deliver_ends(turns: &Turns, origin: Option<&str>) {
     let Some(engine) = turns.workflows() else {
         return;
     };
     let unheard = RunFilter {
-        origin: origin.map(ToString::to_string),
+        origin: origin.map(str::to_string),
         unacknowledged: true,
         ..RunFilter::default()
     };
@@ -43,6 +43,10 @@ pub fn deliver_ends(turns: &Turns, origin: Option<&ThreadId>) {
 
 /// Returns whether the chat has the message now, or will never get it.
 fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
+    // The chat asked for nothing: its card shows how the run ended.
+    if is_event_run(run.origin.as_deref()) {
+        return Ok(true);
+    }
     let storage = &turns.storage;
     let Some((space_id, thread_id)) = origin_of(storage, run.origin.as_deref())? else {
         // The chat that started the run was deleted.
@@ -59,6 +63,7 @@ fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
         from_thread_id: None,
         step_outcome: Some(outcome),
         delegated_by: None,
+        source: None,
         text: &text,
     };
     // One request per end: after a crash between the message and the mark, this sends no second

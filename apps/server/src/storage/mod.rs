@@ -7,7 +7,8 @@ mod sqlite;
 use sha2::{Digest, Sha256};
 
 use crate::types::{
-    AgentId, CancelAck, EventEnvelope, MessageRole, QueuedAck, RunId, RunOutcome, SendAck, ThreadId,
+    AgentId, CancelAck, EventEnvelope, MessageRole, OutsideSource, QueuedAck, RunId, RunOutcome,
+    SendAck, ThreadId,
 };
 
 pub use secrets::SecretStore;
@@ -39,6 +40,8 @@ pub struct NewMessage<'a> {
     pub step_outcome: Option<RunOutcome>,
     /// The chat and the turn that gave this run to a teammate. Its result goes back to that chat.
     pub delegated_by: Option<(&'a ThreadId, &'a RunId)>,
+    /// Where an `outside` message came from, or the text from outside that a task is about.
+    pub source: Option<&'a OutsideSource>,
     pub text: &'a str,
 }
 
@@ -51,6 +54,8 @@ pub struct EnqueueSendResult {
     pub readonly_dir: String,
     pub agent_id: AgentId,
     pub native_session_id: Option<String>,
+    /// Where the message came from, when it is from outside Polvo or holds such a text.
+    pub source: Option<OutsideSource>,
 }
 
 /// What became of a message of the owner.

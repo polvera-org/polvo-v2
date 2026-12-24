@@ -107,7 +107,7 @@ async fn prepare_space(
 
     out.space_root = Some(root.clone());
     out.env.sandbox.network = snap.network;
-    out.tools = tool_definitions(snap.is_main_agent);
+    out.tools = tool_definitions(&svc.storage, req, snap.is_main_agent);
     if !snap.agent.model.trim().is_empty() {
         out.chosen_model = snap.agent.model.clone();
     }

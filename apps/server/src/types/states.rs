@@ -33,11 +33,13 @@ macro_rules! state_types {
 
 state_types! {
     /// Who wrote a message of a chat. A `teammate` message comes from another agent's chat: a task
-    /// it gives, or the result of a step it was given.
+    /// it gives, or the result of a step it was given. An `outside` message comes from a person
+    /// outside Polvo, through an extension: it is never an order from the owner.
     MessageRole {
         User = "user"
         Assistant = "assistant"
         Teammate = "teammate"
+        Outside = "outside"
     }
     /// A finished run has the state named like its [`RunOutcome`].
     RunState {

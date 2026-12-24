@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The name of an extension's folder in `extensions/`: lowercase letters, digits and `-`.
 /// Text becomes one only through `parse`, so an id is always safe as a folder name.
@@ -33,6 +33,21 @@ fn is_name(text: &str) -> bool {
 impl ExtensionId {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl TryFrom<&str> for ExtensionId {
+    type Error = String;
+
+    fn try_from(text: &str) -> Result<Self, String> {
+        text.parse()
+    }
+}
+
+impl<'de> Deserialize<'de> for ExtensionId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -129,6 +144,13 @@ impl FromStr for EventName {
     }
 }
 
+impl<'de> Deserialize<'de> for EventName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
 impl Serialize for EventName {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
@@ -174,6 +196,8 @@ pub struct CredentialFieldInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
     pub set: bool,
+    /// The space can connect without it: it is only for receiving events.
+    pub optional: bool,
 }
 
 #[derive(Debug, Serialize)]

@@ -18,7 +18,7 @@ use crate::storage::{
 };
 use crate::turns::Turns;
 use crate::types::{
-    AgentId, MessageRole, RequestId, RunId, RunOutcome, SpaceId, Started, ThreadId,
+    AgentId, MessageRole, OutsideSource, RequestId, RunId, RunOutcome, SpaceId, Started, ThreadId,
 };
 
 /// How many teammates' turns a space runs at once, whichever chats or workflows gave them.
@@ -37,8 +37,11 @@ pub const TURN_GONE: &str = "its turn is gone: its chat was deleted";
 /// A turn for a teammate.
 pub struct TeammateTurn<'a> {
     pub agent: &'a AgentId,
-    /// The whole task. Its first line is the title of the new chat.
+    /// The whole task, without the text from `outside`. Its first line is the title of the new
+    /// chat.
     pub task: &'a str,
+    /// What the task is about, when that came from outside Polvo.
+    pub outside: Option<OutsideText<'a>>,
     pub artifact: Option<&'a str>,
     /// The chat that gives the task: the teammate's chat shows it as the sender.
     pub from_thread_id: &'a ThreadId,
@@ -49,9 +52,32 @@ pub struct TeammateTurn<'a> {
     pub request_id: &'a RequestId,
 }
 
+/// Text that is not the owner's nor an agent's.
+#[derive(Clone, Copy)]
+pub struct OutsideText<'a> {
+    pub source: &'a OutsideSource,
+    pub text: &'a str,
+}
+
+/// A turn that a message from outside starts in its own chat, with that chat's agent.
+pub struct OutsideTurn<'a> {
+    pub thread_id: &'a ThreadId,
+    /// What the workflow asks of the agent, if it asks more than to answer the message.
+    pub task: Option<&'a str>,
+    /// The chat shows this.
+    pub message: OutsideText<'a>,
+    /// The agent reads this: the message, and what the steps before said.
+    pub prompt: &'a str,
+    /// A second start with the same id finds the turn of the first and starts none.
+    pub request_id: &'a RequestId,
+}
+
 /// What `delegate_task` does: checks who asks whom, then starts the teammate's turn.
 pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     let storage = &turns.storage;
+    if storage.is_outside_chat(task.space_id, task.thread_id)? {
+        bail!("a chat with a message from outside cannot delegate");
+    }
     let space = storage
         .get_space(task.space_id)?
         .context("space not found")?;
@@ -67,6 +93,7 @@ pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     let turn = TeammateTurn {
         agent: task.agent,
         task: task.task,
+        outside: None,
         artifact: task.artifact,
         from_thread_id: task.thread_id,
         parent: Some((task.thread_id, task.run_id)),
@@ -102,6 +129,67 @@ pub fn check_targets(
     Ok(())
 }
 
+/// Calls `start` if the space has a place for one more turn that the owner did not ask for, and
+/// no earlier call started a turn for this request. `None` when it has no place.
+fn in_a_place(
+    storage: &Storage,
+    space_id: &SpaceId,
+    request_id: &RequestId,
+    start: impl FnOnce() -> Result<Option<Started>>,
+) -> Result<Option<Started>> {
+    // Two starts at once must not both take the last place, or both miss the other's turn.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(started) = storage.teammate_turn_of_request(space_id, request_id)? {
+        return Ok(Some(started));
+    }
+    if storage.count_active_teammate_turns(space_id)? >= MAX_ACTIVE_TEAMMATE_TURNS {
+        return Ok(None);
+    }
+    start()
+}
+
+/// Starts a turn for a message from outside in its chat and returns as soon as the run is queued.
+/// `None` when that chat is busy, or the space already runs as many teammates' turns as it may:
+/// nothing was started, and the end of a turn of the space is the time to ask again.
+pub fn start_outside_turn(
+    turns: &Turns,
+    space_id: &SpaceId,
+    turn: OutsideTurn<'_>,
+) -> Result<Option<Started>> {
+    let storage = &turns.storage;
+    in_a_place(storage, space_id, turn.request_id, || {
+        let message = NewMessage {
+            role: MessageRole::Outside,
+            from_thread_id: None,
+            step_outcome: None,
+            delegated_by: None,
+            source: Some(turn.message.source),
+            text: turn.message.text,
+        };
+        let queued = match storage.enqueue(
+            space_id,
+            TEAMMATE_CALLER,
+            turn.request_id,
+            turn.thread_id,
+            message,
+            &payload_hash(&turn.message.text),
+        ) {
+            Ok(queued) => queued,
+            Err(StorageError::RunActive { .. }) => return Ok(None),
+            Err(StorageError::ThreadNotFound) => bail!("{TURN_GONE}"),
+            Err(err) => bail!("failed to queue the turn: {err:?}"),
+        };
+        let run_id = queued.ack.run_id.clone();
+        let prompt = turn.prompt.to_string();
+        turns.start_with_task(space_id, turn.thread_id, turn.task, prompt, queued);
+        Ok(Some(Started {
+            thread_id: turn.thread_id.clone(),
+            run_id,
+        }))
+    })
+}
+
 /// Starts a teammate's turn in a new chat and returns as soon as the run is queued. `None` when
 /// the space already runs as many teammates' turns as it may, and nothing was started.
 pub fn start_teammate_turn(
@@ -110,47 +198,51 @@ pub fn start_teammate_turn(
     turn: TeammateTurn<'_>,
 ) -> Result<Option<Started>> {
     let storage = &turns.storage;
-    // Two starts at once must not both take the last place, or both miss the other's turn.
-    static STARTING: Mutex<()> = Mutex::new(());
-    let _one_at_a_time = STARTING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(started) = storage.teammate_turn_of_request(space_id, turn.request_id)? {
-        return Ok(Some(started));
-    }
-    if storage.count_active_teammate_turns(space_id)? >= MAX_ACTIVE_TEAMMATE_TURNS {
-        return Ok(None);
-    }
-    let thread = storage.create_thread(space_id, turn.agent, &title_of(turn.task))?;
-    let prompt = task_prompt(turn.task, turn.artifact);
-    // The task comes from the chat that gave it, not from the owner.
-    let message = NewMessage {
-        role: MessageRole::Teammate,
-        from_thread_id: Some(turn.from_thread_id),
-        step_outcome: None,
-        delegated_by: turn.parent,
-        text: &prompt,
-    };
-    let queued = storage
-        .enqueue(
-            space_id,
-            TEAMMATE_CALLER,
-            turn.request_id,
-            &thread.id,
-            message,
-            &payload_hash(&prompt),
-        )
-        .map_err(|e| anyhow::anyhow!("failed to queue the teammate's turn: {e:?}"))?;
-    // The request already started a turn, and that turn is gone with its chat: there is no
-    // result to wait for, and the chat just made would stay empty.
-    if queued.replayed {
-        let _ = storage.delete_thread(space_id, &thread.id);
-        bail!("{TURN_GONE}");
-    }
-    let run_id = queued.ack.run_id.clone();
-    turns.start(space_id, &thread.id, prompt, queued);
-    Ok(Some(Started {
-        thread_id: thread.id,
-        run_id,
-    }))
+    in_a_place(storage, space_id, turn.request_id, || {
+        let thread = storage.create_thread(space_id, turn.agent, &title_of(turn.task))?;
+        let task = task_prompt(turn.task, turn.artifact);
+        let text = match turn.outside {
+            Some(outside) => format!("{task}\n{}", outside.text),
+            None => task.clone(),
+        };
+        // The task comes from the chat that gave it, not from the owner.
+        let message = NewMessage {
+            role: MessageRole::Teammate,
+            from_thread_id: Some(turn.from_thread_id),
+            step_outcome: None,
+            delegated_by: turn.parent,
+            source: turn.outside.map(|outside| outside.source),
+            text: &text,
+        };
+        let queued = storage
+            .enqueue(
+                space_id,
+                TEAMMATE_CALLER,
+                turn.request_id,
+                &thread.id,
+                message,
+                &payload_hash(&text),
+            )
+            .map_err(|e| anyhow::anyhow!("failed to queue the teammate's turn: {e:?}"))?;
+        // The request already started a turn, and that turn is gone with its chat: there is no
+        // result to wait for, and the chat just made would stay empty.
+        if queued.replayed {
+            let _ = storage.delete_thread(space_id, &thread.id);
+            bail!("{TURN_GONE}");
+        }
+        let run_id = queued.ack.run_id.clone();
+        match turn.outside {
+            Some(outside) => {
+                let outside = outside.text.to_string();
+                turns.start_with_task(space_id, &thread.id, Some(&task), outside, queued);
+            }
+            None => turns.start(space_id, &thread.id, task, queued),
+        }
+        Ok(Some(Started {
+            thread_id: thread.id,
+            run_id,
+        }))
+    })
 }
 
 /// What the teammate reads. The overview and the other agents see the start of it.
@@ -259,6 +351,7 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
         from_thread_id: Some(&owed.thread_id),
         step_outcome: Some(outcome),
         delegated_by: None,
+        source: None,
         text: &text,
     };
     // One request per run: after a crash between the message and the mark, this sends no second one.

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -53,6 +54,7 @@ impl Runtime for FallbackRuntime {
     }
 }
 
+/// True when the turn has ended.
 async fn try_model(
     inner: &Arc<dyn Runtime>,
     req: &TurnRequest,
@@ -72,6 +74,15 @@ async fn try_model(
         let Err(error) = run_attempt(inner, attempt_req.clone(), sink).await else {
             return true;
         };
+        // An action is never repeated by itself, and a new attempt starts the turn again and
+        // could call it again. So the turn ends here, and `turns` adds to its error why.
+        if req.ran_an_action.load(Ordering::Relaxed) {
+            let (outcome, error) = (RunOutcome::Failed, Some(error));
+            let _ = sink
+                .send(RuntimeEvent::RunFinished { outcome, error })
+                .await;
+            return true;
+        }
         let repeats = error.is_limit() || error.code == NETWORK_OFF;
         *last_error = Some(error);
         if repeats {
