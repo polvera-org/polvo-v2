@@ -153,7 +153,8 @@ fn extract_wiki_links(line: &str, out: &mut Vec<ParsedLink>) {
                 } else {
                     alias.to_string()
                 };
-                if !raw_target.is_empty() {
+                // `//` cannot be in the name of a file, so this is a web address.
+                if !raw_target.is_empty() && !raw_target.contains("://") {
                     out.push(ParsedLink {
                         raw_target,
                         display_text: display,
@@ -180,11 +181,19 @@ fn extract_markdown_links(line: &str, out: &mut Vec<ParsedLink>) {
             let label = &line[i + 1..i + 1 + close_bracket];
             let after = i + 1 + close_bracket + 2;
             if let Some(close_paren) = line[after..].find(')') {
-                let dest = link_destination(&line[after..after + close_paren]);
+                let inner = &line[after..after + close_paren];
+                // Another link stands where the address should, as in `[S]([name](url))`.
+                // That inner link is the real one, so read on from here.
+                if inner.contains("](") {
+                    i = after;
+                    continue;
+                }
+                let dest = link_destination(inner);
                 if !dest.is_empty()
                     && !dest.starts_with('#')
                     && !dest.ends_with('/')
                     && !has_scheme(dest)
+                    && !dest.starts_with("//")
                 {
                     let (raw_target, heading) = match dest.split_once('#') {
                         Some((t, h)) => (decode(t.trim()), Some(decode(h.trim()))),

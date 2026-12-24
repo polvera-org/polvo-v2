@@ -183,6 +183,44 @@ fn markdown_link_addresses_are_read_as_paths() {
     );
 }
 
+#[test]
+fn a_link_to_a_web_page_is_never_a_note() {
+    let targets = |text: &str| -> Vec<(String, Option<String>)> {
+        parse_markdown_note("a.md", text)
+            .links
+            .into_iter()
+            .map(|link| (link.raw_target, link.heading))
+            .collect()
+    };
+    for web in [
+        // A source as `similar-products.md` writes it: a link where the address should be.
+        "[S]([Willison](https://simonwillison.net/2025/Sep/19/notion-lethal-trifecta/))",
+        "[P]([Vibe Kanban](https://a.example/x), [Conductor](https://b.example/y))",
+        "[S](see [Willison](https://simonwillison.net/))",
+        "[S]([mail](mailto:someone@example.com))",
+        "[Willison](https://simonwillison.net/)",
+        "<https://example.com> [a](<https://example.com/a b>)",
+        "[a](https://en.wikipedia.org/wiki/Rust_(programming_language))",
+        "[a](https://example.com/?q[0]=[x]#part) [b](https://example.com/(x)[y])",
+        "[mail](mailto:someone@example.com)",
+        "[a](//example.com/page)",
+        "[[https://example.com/page]]",
+    ] {
+        assert_eq!(targets(web), [], "{web}");
+    }
+    let note = |name: &str, part: Option<&str>| (name.to_string(), part.map(str::to_string));
+    assert_eq!(targets("[Team](team.md)"), [note("team.md", None)]);
+    assert_eq!(
+        targets("[Limits](delegation.md#limits)"),
+        [note("delegation.md", Some("limits"))]
+    );
+    // The inner link may lead to a note too.
+    assert_eq!(
+        targets("[P]([Delegation](delegation.md#limits), [web](https://x.example))"),
+        [note("delegation.md", Some("limits"))]
+    );
+}
+
 /// The editor finds out where a link would lead before it writes one: `noteChoices.test.ts` in the web app has the
 /// same lines. Change them together.
 #[test]
