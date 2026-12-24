@@ -78,9 +78,9 @@ struct TurnState<'a> {
     /// The Polvo tools that are at work. Each runs on a thread of its own, so the calls of one
     /// round run side by side, and none uses up the time that Sandcrab gives the next.
     calls: JoinSet<CallerToolEnd>,
-    /// The calls whose end the chat already has. Sandcrab says the end of a call again when it
-    /// takes the answer, and the chat gets it once.
-    answered: HashSet<String>,
+    /// The calls of Polvo tools whose end Sandcrab has not said yet. It says one when it takes
+    /// the answer or gives up on the call. The chat gets only the end that the tool itself had.
+    caller_calls: HashSet<String>,
     last_error: Option<String>,
     sandbox_transport_lost: Option<String>,
 }
@@ -106,7 +106,7 @@ pub async fn drain_turn_events(
     let mut state = TurnState {
         output,
         calls: JoinSet::new(),
-        answered: HashSet::new(),
+        caller_calls: HashSet::new(),
         last_error: None,
         sandbox_transport_lost: None,
     };
@@ -160,6 +160,7 @@ async fn handle_event(
         }
         EventKind::ToolCallWaiting { id, name, input } => {
             state.output.tool_started(&id, &name, &input).await;
+            state.caller_calls.insert(id.clone());
             let ctx = ctx.clone();
             state.calls.spawn(async move {
                 // A tool may commit to the space repo, and `run_action` waits for its action.
@@ -173,7 +174,7 @@ async fn handle_event(
                 (id, output, is_error)
             });
         }
-        EventKind::ToolCallFinished { outcome, .. } if state.answered.remove(&outcome.id) => {}
+        EventKind::ToolCallFinished { outcome, .. } if state.caller_calls.remove(&outcome.id) => {}
         EventKind::ToolCallFinished { outcome, .. } => {
             if outcome.is_error
                 && let Some(err_msg) = detect_sandbox_transport_loss(&outcome.output)
@@ -248,7 +249,6 @@ async fn finish_caller_tool(
         .output
         .tool_finished(&id, is_error, &output, Vec::new())
         .await;
-    state.answered.insert(id);
 }
 
 /// True when the sandbox is known to be gone. The session gives up on a slow stop after a few
