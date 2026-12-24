@@ -86,6 +86,7 @@ async fn try_model(
 
 /// Runs one attempt and passes its events on as they happen, because the work of a failed attempt is
 /// real too. The end of a failed attempt, and its session, are not those of the turn, so they stay here.
+/// An agent that was stopped for its own length is the end of the turn, with its session.
 async fn run_attempt(
     inner: &Arc<dyn Runtime>,
     req: TurnRequest,
@@ -114,7 +115,8 @@ async fn run_attempt(
         message: message.to_string(),
     };
     let (outcome, error) = finished.ok_or_else(|| failed("The model ended without a result"))?;
-    if outcome == RunOutcome::Failed {
+    let stopped = error.as_ref().is_some_and(RunError::is_own_stop);
+    if outcome == RunOutcome::Failed && !stopped {
         return Err(error.unwrap_or_else(|| failed("The model failed without an error message")));
     }
     for event in session

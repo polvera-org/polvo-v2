@@ -23,6 +23,8 @@ export interface UseThreadResult {
    * them on the page, to do something just before and after.
    */
   loadOlder: (insert?: (show: () => void) => void) => Promise<void>
+  /** Loads the chat once more, after a load that failed. */
+  reload: () => void
 }
 
 export function useThread(spaceId: string | null, threadId: string | null): UseThreadResult {
@@ -36,7 +38,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   const stateRef = useRef(state)
   stateRef.current = state
 
-  useThreadSync(spaceId, threadId, dispatch, stateRef)
+  const reload = useThreadSync(spaceId, threadId, dispatch, stateRef)
 
   const loadOlder = useCallback(
     async (insert: (show: () => void) => void = (show) => show()) => {
@@ -74,5 +76,6 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
     cancel,
     clearError,
     loadOlder,
+    reload,
   }
 }

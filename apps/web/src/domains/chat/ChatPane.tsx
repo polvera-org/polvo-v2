@@ -35,7 +35,7 @@ export function ChatPane({
   thread: ThreadInfo
   team: Team
 }) {
-  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError, loadOlder } =
+  const { state, activeRunId, isSending, isCancelling, setDraft, send, cancel, clearError, loadOlder, reload } =
     useThread(space.id, thread.id)
   const { files, add, remove } = useAttachments(thread.id)
   const queue = useMessageQueue(thread.id)
@@ -250,6 +250,7 @@ export function ChatPane({
         team={team}
         scroll={scroll}
         showOlder={showOlder}
+        reload={reload}
         suggest={(prompt) => {
           setDraft(prompt)
           input.current?.focus()

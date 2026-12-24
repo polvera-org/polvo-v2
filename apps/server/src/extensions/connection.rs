@@ -5,9 +5,9 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use super::{Field, Manifest};
+use super::{Extension, Field, Manifest};
 use crate::storage::{SecretStore, Storage};
-use crate::types::{ExtensionId, SpaceId};
+use crate::types::{ExtensionId, SpaceId, StoredExtensionConnection};
 
 /// The values of a space for one extension, by the keys of the manifest. Text only.
 #[derive(Default, Clone, PartialEq, Eq, Deserialize)]
@@ -36,7 +36,7 @@ impl fmt::Debug for Connection {
 ///
 /// Refuses a key that the manifest does not have, and a connection without one of its
 /// credentials.
-pub fn connect(
+fn connect(
     manifest: &Manifest,
     before: Option<Connection>,
     sent: Connection,
@@ -47,12 +47,8 @@ pub fn connect(
         .map_err(|key| unknown("setting", &key))?;
     let credentials = values(&manifest.credentials, before.credentials, sent.credentials)
         .map_err(|key| unknown("credential", &key))?;
-    if let Some(missing) = manifest
-        .credentials
-        .iter()
-        .find(|field| !credentials.contains_key(&field.key))
-    {
-        return Err(format!("{} is needed", missing.label));
+    if let Some(needed) = needed(manifest, &credentials) {
+        return Err(needed);
     }
     Ok(Connection {
         settings,
@@ -60,37 +56,94 @@ pub fn connect(
     })
 }
 
+/// `<label> is needed` for the first credential of the manifest that is not in `credentials`.
+/// A space is connected when it has given every one, and a manifest can gain one after that.
+pub fn needed(manifest: &Manifest, credentials: &BTreeMap<String, String>) -> Option<String> {
+    let missing = |field: &&Field| !credentials.contains_key(&field.key);
+    let field = manifest.credentials.iter().find(missing)?;
+    Some(format!("{} is needed", field.label))
+}
+
+/// Why a connection was not read or not saved.
+#[derive(Debug)]
+pub enum ConnectionError {
+    /// What the owner sent does not fit the manifest. Words for the owner.
+    Refused(String),
+    /// A row is there and Polvo cannot read it: it was encrypted by another install, or it
+    /// is broken. Words for the owner.
+    Unreadable(String),
+    /// Polvo failed, and the owner can do nothing about it.
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for ConnectionError {
+    fn from(err: anyhow::Error) -> Self {
+        Self::Failed(err)
+    }
+}
+
+impl fmt::Display for ConnectionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(why) | Self::Unreadable(why) => f.write_str(why),
+            Self::Failed(err) => write!(f, "{err:#}"),
+        }
+    }
+}
+
 /// What the space saved for the extension, with the secrets readable, or none when the space
-/// has not connected it. The one place that reads and decrypts a connection. Fails with words
-/// for the owner.
+/// has not connected it.
 pub fn saved_connection(
     storage: &Storage,
     secrets: &SecretStore,
     space_id: &SpaceId,
     id: &ExtensionId,
-) -> Result<Option<Connection>, String> {
-    let unreadable = || {
-        format!(
-            "Polvo cannot read what this space saved for {id}. Remove the connection and connect again."
-        )
-    };
-    let Some(stored) = storage
-        .extension_connection(space_id, id)
-        .map_err(|_| unreadable())?
-    else {
-        return Ok(None);
-    };
+) -> Result<Option<Connection>, ConnectionError> {
+    let stored = storage.extension_connection(space_id, id)?;
+    stored.map(|stored| read(secrets, id, &stored)).transpose()
+}
+
+/// Connects the extension in the space with what the owner sent, or changes its connection:
+/// see `connect`. Nothing else changes or removes the connection between the read and the
+/// write.
+pub fn save_connection(
+    storage: &Storage,
+    secrets: &SecretStore,
+    space_id: &SpaceId,
+    extension: &Extension,
+    sent: Connection,
+) -> Result<(), ConnectionError> {
+    storage.change_extension_connection(space_id, &extension.id, |before| {
+        let before = before.map(|stored| read(secrets, &extension.id, &stored));
+        let connection = connect(&extension.manifest, before.transpose()?, sent)
+            .map_err(ConnectionError::Refused)?;
+        let json = |texts| serde_json::to_string(texts).map_err(anyhow::Error::from);
+        Ok(StoredExtensionConnection {
+            settings_json: json(&connection.settings)?,
+            encrypted_credentials: secrets.encrypt(&json(&connection.credentials)?)?,
+        })
+    })
+}
+
+/// A row, with its secrets readable. The one place that decrypts a connection.
+fn read(
+    secrets: &SecretStore,
+    id: &ExtensionId,
+    stored: &StoredExtensionConnection,
+) -> Result<Connection, ConnectionError> {
     let texts = |json: &str| serde_json::from_str::<BTreeMap<String, String>>(json).ok();
     let credentials = secrets.decrypt(&stored.encrypted_credentials).ok();
     match (
         texts(&stored.settings_json),
         credentials.as_deref().and_then(texts),
     ) {
-        (Some(settings), Some(credentials)) => Ok(Some(Connection {
+        (Some(settings), Some(credentials)) => Ok(Connection {
             settings,
             credentials,
-        })),
-        _ => Err(unreadable()),
+        }),
+        _ => Err(ConnectionError::Unreadable(format!(
+            "Polvo cannot read what this space saved for {id}. Remove the connection and connect again."
+        ))),
     }
 }
 

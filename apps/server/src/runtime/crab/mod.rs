@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
+use sandcrab_agent::engine::{Budget, Limits};
 use sandcrab_agent::llm::LlmClient;
 use sandcrab_agent::llm::openai_chat::{OpenAiChatClient, OpenAiChatConfig};
 use sandcrab_agent::llm::provider::{SUBQ_BASE_URL, SUBQ_KEY_ENV, Secret, StaticKey};
@@ -267,7 +268,15 @@ impl CrabRuntime {
         let mut builder = AgentBuilder::new(llm)
             .system(prepared.system_prompt)
             .sandbox(spawner.clone())
-            .session_store(self.store.clone());
+            .session_store(self.store.clone())
+            .max_turns(session::MAX_MODEL_STEPS)
+            .limits(Limits {
+                budget: Budget {
+                    max_wall: Some(session::TURN_TIME_LIMIT),
+                    ..Budget::default()
+                },
+                ..Limits::default()
+            });
 
         for tool in prepared.tools {
             builder = builder.caller_tool(tool);

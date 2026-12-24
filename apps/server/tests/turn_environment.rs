@@ -386,6 +386,70 @@ async fn with_a_fallback_model_the_work_of_every_attempt_shows_as_it_happens() {
     running.await.unwrap();
 }
 
+/// Works to the limit of steps, each time it is asked.
+struct StopsAtItsLimit(Arc<std::sync::atomic::AtomicUsize>);
+
+#[async_trait::async_trait]
+impl Runtime for StopsAtItsLimit {
+    async fn run_turn(&self, _req: TurnRequest, sink: tokio::sync::mpsc::Sender<RuntimeEvent>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        for event in [
+            RuntimeEvent::RunStarted,
+            RuntimeEvent::NativeSessionUpdated {
+                native_session_id: "long session".into(),
+            },
+            RuntimeEvent::RunFinished {
+                outcome: RunOutcome::Failed,
+                error: Some(RunError {
+                    code: "max_turns".into(),
+                    message: "the limit of steps".into(),
+                }),
+            },
+        ] {
+            sink.send(event).await.unwrap();
+        }
+    }
+
+    async fn cancel(&self, _run_id: &RunId) {}
+}
+
+#[tokio::test]
+async fn an_agent_stopped_for_its_length_is_not_tried_again_and_keeps_its_session() {
+    let fx = Fixture::new(0);
+    send(
+        &fx,
+        "PATCH",
+        "/agents/polvo",
+        json!({
+            "model": "first-model",
+            "use_default_model": false,
+            "fallbacks": [{ "harness": "crab", "model": "second-model" }],
+        }),
+    )
+    .await;
+    let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let runtime =
+        FallbackRuntime::new(Arc::new(StopsAtItsLimit(tries.clone())), fx.storage.clone());
+    let (sink, mut events) = tokio::sync::mpsc::channel(64);
+    runtime.run_turn(request(&fx, "run"), sink).await;
+
+    assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(matches!(
+        events.recv().await,
+        Some(RuntimeEvent::RunStarted)
+    ));
+    let Some(RuntimeEvent::NativeSessionUpdated { native_session_id }) = events.recv().await else {
+        panic!("the session of the turn was not reported");
+    };
+    assert_eq!(native_session_id, "long session");
+    let Some(RuntimeEvent::RunFinished { outcome, error }) = events.recv().await else {
+        panic!("the turn did not end");
+    };
+    assert_eq!(outcome, RunOutcome::Failed);
+    assert_eq!(error.unwrap().code, "max_turns");
+    assert!(events.recv().await.is_none());
+}
+
 async fn bash(sandbox: &Sandbox, command: &str) -> String {
     let result = sandbox.bash(command).await.unwrap();
     assert_eq!(result.exit_code, Some(0), "{command}: {result:?}");
