@@ -4,8 +4,8 @@ use rusqlite::{OptionalExtension, params};
 use super::Storage;
 use super::threads::{fold_tool_calls, message_from_row, run_from_row, tool_event_from_row};
 use crate::types::{
-    API_VERSION, RunId, RunRecord, RunTrace, SpaceId, TraceLeftOut, TraceMessage,
-    TraceTeammateTurn, TraceToolCall, TraceUsage,
+    API_VERSION, CostProvenance, RunId, RunRecord, RunTrace, SpaceId, TraceLeftOut, TraceMessage,
+    TraceTeammateTurn, TraceToolCall, TraceUsage, TraceUsed,
 };
 
 /// How many entries each list of a trace holds at most: the last ones.
@@ -100,6 +100,8 @@ impl Storage {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        // Before the list is cut, so that a long turn has its whole cost.
+        let used = sum_of(&usage);
         let left_out = TraceLeftOut {
             messages: keep_last(&mut messages),
             tools: keep_last(&mut tools),
@@ -148,10 +150,35 @@ impl Storage {
             messages,
             tools,
             usage,
+            used,
             teammate_turns,
             left_out,
         }))
     }
+}
+
+fn sum_of(usage: &[TraceUsage]) -> Option<TraceUsed> {
+    if usage.is_empty() {
+        return None;
+    }
+    let mut used = TraceUsed::default();
+    for one in usage {
+        if !used.models.contains(&one.model) {
+            used.models.push(one.model.clone());
+        }
+        used.input_tokens += one.input_tokens;
+        used.output_tokens += one.output_tokens;
+        used.cache_read_tokens += one.cache_read_tokens;
+        used.cache_write_tokens += one.cache_write_tokens;
+        match one.cost_nanousd {
+            Some(cost) => {
+                *used.cost_nanousd.get_or_insert(0) += cost;
+                used.estimated |= one.cost_provenance == CostProvenance::Estimated;
+            }
+            None => used.without_cost += 1,
+        }
+    }
+    Some(used)
 }
 
 /// Drops what is over the most entries, and says how many that were.

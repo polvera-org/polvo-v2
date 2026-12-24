@@ -79,7 +79,8 @@ fn load_turns(conn: &Connection, space_id: &SpaceId, since: &str) -> Result<Vec<
                               WHERE kind = 'tool.started' AND run_id = runs.id), ''))
                 ELSE finished_at END AS ended_at,
                 dismissed_at IS NOT NULL
-                    OR parent_thread_id IS NOT NULL AND result_delivered_at IS NOT NULL
+                    OR parent_thread_id IS NOT NULL AND result_delivered_at IS NOT NULL,
+                (SELECT SUM(input_tokens + output_tokens) FROM usage_records WHERE run_id = runs.id)
          FROM runs
          WHERE space_id = ?1 AND (finished_at IS NULL OR finished_at >= ?2)
            AND (ended_at IS NULL OR ended_at >= ?2)
@@ -102,6 +103,7 @@ fn load_turns(conn: &Connection, space_id: &SpaceId, since: &str) -> Result<Vec<
             outcome,
             error_code,
             error_message,
+            tokens: row.get::<_, Option<i64>>(9)?.map(|n| n as u64),
             limit_reached: outcome == Some(RunOutcome::Failed) && error.is_limit(),
             handled: row.get(8)?,
         })

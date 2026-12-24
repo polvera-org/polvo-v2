@@ -1,6 +1,7 @@
 import { CircleNotchIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { Avatar } from '../../shared/Avatar'
 import type { Agent } from '../../shared/model'
+import { Button } from '../../ui/Button'
 import type { ThreadState } from '../../api/reducer'
 import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
 import { MessageText } from './ChatMarkdown'
@@ -153,7 +154,14 @@ function Turn({
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
           <div className="pv-content-agent-copy">
-            <div className="pv-content-byline">{agent.name}</div>
+            <div className="pv-content-byline">
+              {agent.name}
+              {run && team.openLog && (
+                <Button className="pv-turn-log" title="Show this turn in Logs" onClick={() => team.openLog?.(run.id)}>
+                  Log<span> of this turn</span>
+                </Button>
+              )}
+            </div>
             {steps.map((step) =>
               Array.isArray(step) ? (
                 <ToolCalls
