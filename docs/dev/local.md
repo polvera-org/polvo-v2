@@ -154,6 +154,7 @@ That gate runs the web build, Rust formatting and clippy, `cargo test -p polvo`,
 ```sh
 cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
+cargo test -p polvo --test live_extension_actions -- --ignored --nocapture
 ```
 
 These two need a SubQ key. Two teammates at once change one project in worktrees and merge them, and a simple chat makes no worktree:
