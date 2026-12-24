@@ -4,11 +4,14 @@
 //! The folder holds `extension.yaml` and the programs it names. Polvo reads the manifest and
 //! never runs the programs itself: each call of an action gets a sandbox of its own. No sandbox
 //! of an agent mounts `extensions/`.
+//!
+//! Some extensions come with Polvo, from `extensions/` of the repository: `write_built_in`.
 
 mod action;
 mod connection;
 mod receive;
 mod signature;
+mod write_built_in;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,7 @@ pub use connection::{
 };
 pub use receive::{ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
+pub use write_built_in::write_built_in;
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.
 pub const API: u64 = 0;

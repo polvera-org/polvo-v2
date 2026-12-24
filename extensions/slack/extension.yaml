@@ -1,0 +1,18 @@
+api: 0
+title: Slack
+credentials:
+  - key: bot_token
+    label: Bot token
+    help: "It starts with xoxb-. Slack shows it under OAuth & Permissions, once the app is installed with the scope chat:write."
+settings:
+  - key: channel
+    label: Default channel
+    help: "Optional. The id of the channel for posts that name none, such as C0123ABCD: Slack shows it at the end of the channel's About."
+actions:
+  post:
+    description: >-
+      Post text to a Slack channel, or into a thread. Input: text (Markdown), channel (an id
+      such as C0123ABCD; without it the default channel of the settings), thread (the ts of
+      the message to answer). It answers with the channel and the ts of the message. A failed
+      call may already have posted a part of a long text: read the error before you call again.
+    run: [python3, actions/post.py]
