@@ -268,7 +268,6 @@ export function ChatPane({
             agentName={agent.name}
             paused={paused}
             sending={sendingQueued}
-            sendNext={() => void sendAllNow()}
             sendAllNow={() => void sendAllNow()}
             edit={(item) => void editQueued(item)}
             remove={(item) => void takeQueued(item.id)}

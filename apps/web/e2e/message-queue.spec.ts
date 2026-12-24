@@ -30,13 +30,34 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await (await chooser).setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('n') }])
     await composer.fill('Third')
     await chat.getByRole('button', { name: 'Queue message' }).click()
-    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Never mind', 'Third1 file'])
-    await expect(queue.locator('.pv-queue-caption')).toHaveText('Queued · sends when polvo is done')
+    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Never mind', 'Third1'])
+    await expect(queue.getByRole('img', { name: '1 file' })).toBeVisible()
+    await expect(queue.locator('.pv-queue-caption')).toHaveText(
+      '3 queued · sent as one message when polvo is done',
+    )
     await expect(chat.locator('form').getByRole('listitem')).toHaveCount(0)
+    // The last one is open; the ones before it are one line each, which a press opens.
+    const collapsed = queue.getByRole('button', { expanded: false })
+    const open = queue.locator('.pv-queue-text[data-open]')
+    await expect(collapsed).toHaveText(['Second', 'Never mind'])
+    await expect(open).toHaveText('Third')
     await shots(page, 'message-queue')
+    await composer.fill('Typed meanwhile')
+    await collapsed.filter({ hasText: 'Second' }).click()
+    await expect(open).toHaveText('Second')
+    await expect(collapsed).toHaveText(['Never mind', 'Third'])
+    // The press took neither the focus nor the text from the message box.
+    await expect(composer).toBeFocused()
+    await expect(composer).toHaveValue('Typed meanwhile')
+    // By keyboard too, and the focus goes with the row that opened.
+    await collapsed.filter({ hasText: 'Never mind' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(open).toHaveText('Never mind')
+    await expect(open).toBeFocused()
+    await composer.fill('')
     await queue.getByRole('button', { name: 'Remove queued message: Never mind' }).click()
 
-    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third1 file'])
+    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third1'])
 
     // The end of the reply sends all that waits as one message, which gets one reply.
     await expect(transcript.getByText('Acknowledged: First')).toBeVisible({ timeout: 20_000 })
@@ -59,7 +80,8 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await (await fifth).setFiles([{ name: 'fifth.txt', mimeType: 'text/plain', buffer: Buffer.from('5') }])
     await composer.fill('Fifth')
     await composer.press('Enter')
-    await expect(queue.getByRole('listitem')).toHaveText(['Fifth1 file'])
+    await expect(queue.getByRole('listitem')).toHaveText(['Fifth1'])
+    await expect(queue.locator('.pv-queue-caption')).toHaveText('Queued · sends when polvo is done')
     await stop.click()
     await expect(queue.getByText('Queue paused')).toBeVisible({ timeout: 10_000 })
     await shots(page, 'message-queue-paused')
@@ -83,7 +105,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await composer.press('Enter')
     await expect(queue.getByRole('listitem')).toHaveText(['Kept'])
     await stop.click()
-    await queue.getByRole('button', { name: 'Send next' }).click()
+    await queue.getByRole('button', { name: 'Send now', exact: true }).click()
     await expect(transcript.getByText('Acknowledged: Kept')).toBeVisible({ timeout: 20_000 })
     await expect(queue).toHaveCount(0)
     await expect(stop).toHaveCount(0, { timeout: 20_000 })
@@ -100,7 +122,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await composer.press('Enter')
     await composer.fill('Eighth')
     await composer.press('Enter')
-    await expect(queue.getByRole('listitem')).toHaveText(['Seventh1 file', 'Eighth'])
+    await expect(queue.getByRole('listitem')).toHaveText(['Seventh1', 'Eighth'])
     await expect(chat.getByText(/Enter to queue · (⌘|Ctrl \+) Enter to send all now/)).toBeVisible()
     // The newest message stays in view when the queue appears.
     const scrolled = chat.locator('.pv-content-scroll')
@@ -171,15 +193,47 @@ test('queued messages are on the server: a reload keeps them, and they are sent 
     await composer.fill('First')
     await chat.getByRole('button', { name: 'Send message' }).click()
     await expect(chat.getByRole('button', { name: 'Stop run' })).toBeVisible({ timeout: 5_000 })
-    for (const text of ['Second', 'Third']) {
+    // A message of one long word, which no line can break at a space.
+    const long = 'long'.repeat(150)
+    for (const text of ['Second', 'Third', long]) {
       await composer.fill(text)
       await chat.getByRole('button', { name: 'Queue message' }).click()
       await expect(queue.getByRole('listitem').last()).toHaveText(text)
     }
 
     await page.reload()
-    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third'], { timeout: 10_000 })
+    await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Third', long], { timeout: 10_000 })
     await shots(page, 'message-queue-after-reload')
+
+    // The long one wraps and scrolls up and down inside its three lines; nothing scrolls sideways,
+    // and every button is in view, at a size a finger can press.
+    const sizes = () =>
+      queue.evaluate((box) => {
+        const text = box.querySelector('.pv-queue-text[data-open]')!
+        const list = box.querySelector('ul')!
+        return {
+          sideways: Math.max(list.scrollWidth - list.clientWidth, text.scrollWidth - text.clientWidth),
+          lines: text.clientHeight / parseFloat(getComputedStyle(text).lineHeight),
+          hidden: text.scrollHeight - text.clientHeight,
+          buttons: [...box.querySelectorAll('.pv-queue-actions button')].map((button) => {
+            const { left, right, width, height } = button.getBoundingClientRect()
+            return left >= 0 && right <= innerWidth && width >= 44 && height >= 44
+          }),
+        }
+      })
+    const seen = await sizes()
+    expect(seen.sideways).toBe(0)
+    expect(seen.lines).toBeGreaterThan(2.9)
+    expect(seen.lines).toBeLessThan(3.5)
+    expect(seen.hidden).toBeGreaterThan(0)
+    // Edit and Remove of the three, and Send now of the last.
+    expect(seen.buttons).toEqual(Array(7).fill(true))
+    // A collapsed long one is a single cut line, with its buttons in view as well.
+    await queue.getByRole('button', { expanded: false, name: 'Third' }).click()
+    await expect(queue.locator('.pv-queue-text[data-open]')).toHaveText('Third')
+    const cut = queue.getByRole('button', { expanded: false, name: long })
+    expect((await cut.boundingBox())!.height).toBeLessThan(50)
+    expect((await sizes()).buttons).toEqual(Array(7).fill(true))
 
     // No page is open when the agent is done: the server sends them.
     const read = await chatOnServer(page, polvo.url)
@@ -189,7 +243,7 @@ test('queued messages are on the server: a reload keeps them, and they are sent 
       .poll(async () => (await read()).messages.map((message: { text: string }) => message.text), {
         timeout: 25_000,
       })
-      .toContain('Second\n\nThird')
+      .toContain(`Second\n\nThird\n\n${long}`)
     expect((await read()).queued).toEqual([])
 
     const later = await context.newPage()
