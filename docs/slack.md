@@ -1,17 +1,17 @@
 # Slack
 
-Slack comes with Polvo as an extension (`extensions/slack` in this repository; [the plan](plans/extensions.md) says what an extension is). With it, the agents of a space post to Slack, and so does a step of a workflow. Polvo does not yet answer what people write in Slack: that is the next step of the plan.
+Slack comes with Polvo as an extension (`extensions/slack` in this repository; [the plan](plans/extensions.md) says what an extension is). With it, the agents of a space post to Slack, and so does a step of a workflow. Polvo does not yet answer what people write in Slack: that is the next step of the plan, and [Receive messages](#receive-messages-not-yet) says what is ready.
 
 ## Set up the Slack app
 
 Once per Slack workspace. It takes about five minutes.
 
 1. Open <https://api.slack.com/apps> and choose **Create New App**, then **From scratch**. Give it the name the bot should have, and pick your workspace.
-2. In **OAuth & Permissions**, under **Scopes**, **Bot Token Scopes**, add `chat:write`. Nothing else is needed.
+2. In **OAuth & Permissions**, under **Scopes**, **Bot Token Scopes**, add `chat:write`. Posting needs nothing else.
 3. At the top of the same page, **Install to Workspace**, and allow it.
 4. Copy the **Bot User OAuth Token**. It starts with `xoxb-`.
 5. In Slack, invite the bot to each channel it should post in: `/invite @<the bot's name>`.
-6. In Polvo, open **Settings**, then **Extensions**, and choose **Slack**. Paste the token as **Bot token** and choose **Connect**. **Default channel** is optional: the id of the channel that gets a post which names none. The id is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
+6. In Polvo, open **Settings**, then **Extensions**, and choose **Slack**. Paste the token as **Bot token** and choose **Connect**. **Signing secret** is optional: without it the page says **Connected** all the same, and `slack.post` works. **Default channel** is optional: the id of the channel that gets a post which names none. The id is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
 
 Each space connects Slack for itself. On the same page you can replace the token, change the default channel, or remove the connection, which deletes the token.
 
@@ -40,6 +40,27 @@ Posts text to a channel, or into a thread, with Slack's `chat.postMessage`. An a
 
 Later, when a message in Slack starts a run, the event will name the channel and the thread, and `slack.post` will answer there unless the input says otherwise.
 
+## Receive messages: not yet
+
+**Polvo does not act on messages from Slack yet.** It can check and save what Slack sends, and `receive.py` can read it, but nothing connects the two, so nobody gets an answer. The settings page does not show the request address yet either, so step 4 cannot be done today. This is what the Slack app will need:
+
+1. In **OAuth & Permissions**, the bot token scopes `app_mentions:read` and `im:history`, beside `chat:write`. Install the app to the workspace again after that.
+2. In **App Home**, the **Messages Tab**, with messages from people allowed. Without it nobody can write to the bot directly.
+3. In **Basic Information**, under **App Credentials**, the **Signing Secret**. Paste it in Polvo as **Signing secret**: Polvo refuses every request that is not signed with it.
+4. In **Event Subscriptions**, turn events on and give the **Request URL**: `https://<your address>/webhooks/<token>`, where the token belongs to the connection of the space. Slack must reach it from the internet, so Polvo needs a public HTTPS address, given to it with `--public-url`. Then add `app_mention` and `message.im` under **Subscribe to bot events**.
+
+What `receive.py` makes of a message:
+
+| In Slack | Event | Conversation | Always by the allowlist (`restricted`) |
+| --- | --- | --- | --- |
+| Someone mentions the bot in a channel | `slack.mention` | One for each thread. A mention outside a thread starts one | Only if the channel is shared with another company, or if Slack does not say that it is not |
+| Someone writes a direct message to the bot | `slack.dm` | One for each direct-message channel | Yes |
+
+- **Dropped:** messages of bots, also the bot's own, edits, deletions, and every other message with a `subtype` of Slack. A message with a file can have one (`file_share`), and is then dropped with its text.
+- **The text** is without the mention of the bot. The rest is as Slack writes it: `<@U0123ABCD>` for another person, and `&lt;` for `<`.
+- **The `data`** names where to answer: `channel`, and `thread` for a mention or a message in a thread.
+- **The `id`** is Slack's `event_id`, so that a message which Slack sends twice can be known.
+
 ## The skill and the example
 
 - `skills/slack/SKILL.md` tells an agent how to post well. It does not reach the agents by itself yet: add it to a space as a skill (Settings, Skills) with the content of that file, and assign it. Every agent already reads the short description of `slack.post` when it lists the actions.
@@ -47,7 +68,7 @@ Later, when a message in Slack starts a run, the event will name the channel and
 
 ## The folder is Polvo's
 
-Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The bot token and the default channel are not in the folder. They are in Polvo's database and stay.
+Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The secrets and the default channel are not in the folder. They are in Polvo's database and stay.
 
 To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it.
 

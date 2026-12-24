@@ -69,7 +69,7 @@ async fn a_space_sees_the_installed_extensions_and_why_one_cannot_be_read() {
             {
                 "id": "slack", "title": "Slack", "state": "not_connected",
                 "credentials": [{
-                    "key": "bot_token", "label": "Bot token", "help": "It starts with xoxb-", "set": false,
+                    "key": "bot_token", "label": "Bot token", "help": "It starts with xoxb-", "set": false, "optional": false,
                 }],
                 "settings": [{ "key": "channel", "label": "Channel", "value": "" }],
                 "actions": [{ "name": "slack.post", "description": "Post a message" }],
@@ -305,7 +305,47 @@ settings: [{ key: channel, label: Channel }, { key: name, label: Name }]
     }
 }
 
-/// Slack will: its signing secret comes with the events.
+/// The Slack that comes with Polvo: who only posts gives the bot token and nothing else.
+#[tokio::test]
+async fn slack_connects_and_can_post_without_the_signing_secret() {
+    let fx = Fixture::new(0);
+    let data_dir = &fx.services.data_dir;
+    polvo::extensions::write_built_in(data_dir).unwrap();
+
+    let secret = json!({ "credentials": { "signing_secret": "made-up" } });
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(secret)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["error"]["message"], "Bot token is needed");
+
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, answer) = call(&fx, "PUT", "/slack", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let slack = &list(&fx).await[0];
+    assert_eq!(slack["state"], "connected");
+    assert!(slack.get("error").is_none(), "{slack}");
+    let fields = slack["credentials"].as_array().unwrap().iter();
+    let fields: Vec<_> = fields
+        .map(|field| (&field["key"], &field["set"], &field["optional"]))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            (&json!("bot_token"), &json!(true), &json!(false)),
+            (&json!("signing_secret"), &json!(false), &json!(true)),
+        ]
+    );
+
+    // What an agent and a workflow ask before they run it.
+    let (storage, secrets) = (&fx.storage, &fx.services.secrets);
+    let actions =
+        polvo::extensions::connected_actions(storage, secrets, data_dir, &fx.space_id).unwrap();
+    assert_eq!(actions[0].name.to_string(), "slack.post");
+    let name = "slack.post".parse().unwrap();
+    let connection =
+        polvo::extensions::connection_for(storage, secrets, data_dir, &fx.space_id, &name);
+    assert_eq!(connection.unwrap().credentials["bot_token"], TOKEN);
+}
+
 #[tokio::test]
 async fn a_manifest_that_gains_a_credential_says_what_is_needed_until_it_is_given() {
     let fx = Fixture::new(0);

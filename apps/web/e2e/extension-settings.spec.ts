@@ -76,6 +76,16 @@ test('the section says what an extension is, and each installed one shows its st
   await row('Slack').click()
   await expect(page.getByText('Post text to a Slack channel')).not.toContainText('`')
   await shots(page, 'extension-slack')
+  // Who only posts gives the bot token, and the page is content without the signing secret.
+  await page.getByLabel('Bot token').fill('xoxb-made-up-token')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByRole('status')).toHaveText('Connected.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByLabel('Signing secret')).toHaveAttribute('placeholder', '')
+  await shots(page, 'extension-slack-posts-only')
+  await page.getByRole('button', { name: 'Remove connection' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove connection' }).click()
+  await expect(page.locator('.extension-title')).toContainText('Not connected')
 
   // Polvo starts without its own extensions when it cannot write them.
   rmSync(join(polvo.dataDir, 'extensions'), { recursive: true })

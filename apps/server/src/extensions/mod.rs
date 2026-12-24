@@ -43,7 +43,7 @@ pub struct Manifest {
     pub api: u64,
     pub title: String,
     /// The secrets that a space gives to connect the extension, such as a bot token. A
-    /// connection has all of them.
+    /// connection has all of them, except one that `is_optional`.
     #[serde(default)]
     pub credentials: Vec<Field>,
     /// Plain text that a space may set, such as a channel. Each may stay empty.
@@ -60,6 +60,16 @@ pub struct Manifest {
     pub events: BTreeMap<String, EventSpec>,
     /// The program that turns a verified webhook into an event or `null`.
     pub receive: Option<ReceiveProgram>,
+}
+
+impl Manifest {
+    /// Whether a space can connect without this credential. That is the secret of the webhook:
+    /// without it the space receives no event, and its actions work.
+    pub fn is_optional(&self, credential: &Field) -> bool {
+        self.webhook
+            .as_ref()
+            .is_some_and(|webhook| webhook.secret == credential.key)
+    }
 }
 
 /// How Polvo checks signed webhooks for an extension.

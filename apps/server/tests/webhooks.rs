@@ -18,6 +18,10 @@ use tower::ServiceExt;
 const SECRET: &str = "made-up-signing-secret";
 const MENTION: &str =
     r#"{"type":"event_callback","event_id":"Ev1","event":{"type":"app_mention"}}"#;
+const WEBHOOK: &str = "webhook: { signing: slack-v0, secret: signing_secret }
+events:
+  mention: { description: Someone mentions the bot }
+receive: { run: [python3, receive.py] }";
 
 fn install(fx: &Fixture, id: &str, webhook: &str) {
     let manifest = format!(
@@ -48,14 +52,7 @@ async fn connect(fx: &Fixture, id: &str) -> String {
 /// A server with Slack installed and connected, and the path of its webhook.
 async fn slack() -> (Fixture, String) {
     let fx = Fixture::new(0);
-    install(
-        &fx,
-        "slack",
-        "webhook: { signing: slack-v0, secret: signing_secret }
-events:
-  mention: { description: Someone mentions the bot }
-receive: { run: [python3, receive.py] }",
-    );
+    install(&fx, "slack", WEBHOOK);
     let path = connect(&fx, "slack").await;
     (fx, path)
 }
@@ -211,6 +208,15 @@ async fn every_refusal_is_the_same_answer() {
     let (fx, path) = slack().await;
     install(&fx, "plain", "");
     let no_webhook = connect(&fx, "plain").await;
+    // Connected to post only: the signing secret was never given.
+    install(&fx, "posts", WEBHOOK);
+    let uri = format!("/api/v1/spaces/{}/extensions/posts", fx.space_id);
+    let body = json!({ "credentials": { "bot_token": "xoxb-made-up" } });
+    assert_eq!(fx.http("PUT", &uri, Some(body)).await.0, StatusCode::OK);
+    let token = fx
+        .storage
+        .webhook_token(&fx.space_id, &"posts".parse().unwrap());
+    let no_secret = format!("/webhooks/{}", token.unwrap().unwrap());
     let now = Utc::now().timestamp();
 
     let unknown = post(&fx, "/webhooks/no-such-token", SECRET, now, MENTION).await;
@@ -227,6 +233,8 @@ async fn every_refusal_is_the_same_answer() {
         send(&fx, request(&path, now, &good, "{}")).await,
         send(&fx, request(&path, now, &not_text, vec![0xff, 0xfe])).await,
         post(&fx, &no_webhook, SECRET, now, MENTION).await,
+        post(&fx, &no_secret, SECRET, now, MENTION).await,
+        post(&fx, &no_secret, "", now, MENTION).await,
         // Without the two headers.
         send(&fx, {
             let mut request = request(&path, now, &good, MENTION);
