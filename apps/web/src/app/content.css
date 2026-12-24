@@ -192,7 +192,7 @@
     transform: rotate(360deg);
   }
 }
-.pv-content .pv-content-scroll:has(> .pv-content-empty) {
+.pv-content .pv-content-scroll:has(> :is(.pv-content-empty, .pv-chat-bones)) {
   display: flex;
   flex-direction: column;
 }
@@ -207,6 +207,10 @@
   text-align: center;
   color: var(--muted);
   font-size: 0.8125rem;
+}
+/* At the foot, where the newest messages come. */
+.pv-content .pv-chat-bones {
+  margin-top: auto;
 }
 .pv-content .pv-content-empty strong {
   color: var(--text);

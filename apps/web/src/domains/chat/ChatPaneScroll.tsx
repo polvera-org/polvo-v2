@@ -2,6 +2,7 @@ import type { RefObject } from 'react'
 import type { Agent } from '../../shared/model'
 import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
+import { ChatBones } from './ChatBones'
 import { ChatContextSummary } from './ChatContextSummary'
 import { ChatTranscript } from './ChatTranscript'
 import { OlderMessages } from './OlderMessages'
@@ -39,10 +40,23 @@ export function ChatPaneScroll({
   const delegations = useDelegations(space.id, thread.id)
   const workflowRuns = useWorkflowRuns(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
+  // Until the first answer of the server, nobody knows whether the chat has messages.
+  const unknown = empty && !state.thread
   return (
     <div className="pv-content-scroll" ref={scroll}>
       <ChatContextSummary summary={state.contextSummary} />
-      {empty && !proposalCount ? (
+      {unknown ? (
+        state.status === 'error' ? (
+          <div className="pv-content-empty" role="status">
+            <strong>This conversation did not load</strong>
+            <Button className="pv-suggestion" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ChatBones agent={agent} />
+        )
+      ) : empty && !proposalCount ? (
         <div className="pv-content-empty">
           <strong>Ask {agent.name} anything about {space.name}</strong>
           <span>Or start with this:</span>
