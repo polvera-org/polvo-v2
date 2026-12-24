@@ -18,6 +18,9 @@ use crate::types::ActionName;
 
 /// How long an action may run.
 const TIME_LIMIT: Duration = Duration::from_secs(60);
+/// How large the `input` of a call may be, as JSON: the size of a workflow file, which holds the
+/// input of an `action` step. One limit for a step and for an agent's call.
+const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// How much an action may print.
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 /// Where the action finds its extension's folder. It starts there.
@@ -118,6 +121,9 @@ pub async fn run_action(
     started: impl FnOnce() -> Result<()>,
     stopped: impl Future<Output = ()>,
 ) -> Result<ActionOutcome> {
+    if call.input.to_string().len() > MAX_INPUT_BYTES {
+        bail!("the input of {name} is larger than 64 KiB");
+    }
     let (extension, program) = runnable_action(data_dir, name, &call.credentials)?;
     let argv: Vec<&str> = program.run.iter().map(String::as_str).collect();
     let input = serde_json::to_string(call)?;

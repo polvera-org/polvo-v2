@@ -1,11 +1,13 @@
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use crate::runtime::team_tools::{Delegate, StartWorkflow};
-use crate::runtime::{TurnRequest, team_tools};
+use crate::runtime::{TurnRequest, action_tool, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
 use crate::wiki::WikiIndexManager;
 
@@ -22,6 +24,23 @@ pub struct ScopedToolExtras<'a> {
     pub run_id: Option<&'a RunId>,
     pub delegate: Option<&'a Delegate>,
     pub start_workflow: Option<&'a StartWorkflow>,
+    pub secrets: Option<&'a SecretStore>,
+    /// Polvo's data folder, where the extensions are.
+    pub data_dir: Option<&'a Path>,
+    /// Turns true when the turn is cancelled, and closes when the turn is over. A tool that
+    /// waits stops then.
+    pub stopped: Option<&'a watch::Receiver<bool>>,
+    /// Set when the program of an action starts, so that its turn is not tried again.
+    pub ran_an_action: Option<&'a AtomicBool>,
+}
+
+/// What the tools use of the server, the same for every turn.
+#[derive(Clone, Copy)]
+pub struct ToolServices<'a> {
+    pub storage: &'a Storage,
+    pub wiki_index: &'a WikiIndexManager,
+    pub secrets: &'a SecretStore,
+    pub data_dir: &'a Path,
 }
 
 pub(super) struct ToolCall<'a> {
@@ -48,6 +67,7 @@ fn tools() -> Vec<Tool> {
         team_tools::create_agent(),
         team_tools::delegate_task(),
         team_tools::run_workflow(),
+        action_tool::run_action(),
     ]
 }
 
@@ -82,6 +102,8 @@ pub fn tool_definitions(storage: &Storage, turn: &TurnRequest, is_main_agent: bo
         .collect()
 }
 
+/// Every call of a tool comes through here, on a thread that may block. Who may not call a
+/// tool is refused here, so that one rule covers them all.
 pub fn execute_scoped_tool_with(
     space_id: &SpaceId,
     space_root: &Path,
@@ -119,27 +141,31 @@ pub fn execute_scoped_tool_with(
     })
 }
 
-/// Runs a tool for the agent of a turn.
+/// Runs a tool for the agent of a turn. `stopped` is the signal of the turn's run.
 pub(super) fn execute_turn_tool(
     turn: &TurnRequest,
     space_root: &Path,
-    storage: &Storage,
-    wiki_index: &WikiIndexManager,
+    services: ToolServices<'_>,
+    stopped: &watch::Receiver<bool>,
     name: &str,
     input: &Value,
 ) -> ScopedToolOutcome {
     let extras = ScopedToolExtras {
-        storage: Some(storage),
+        storage: Some(services.storage),
         thread_id: Some(&turn.thread_id),
         run_id: Some(&turn.run_id),
         delegate: turn.delegate.as_ref(),
         start_workflow: turn.start_workflow.as_ref(),
+        secrets: Some(services.secrets),
+        data_dir: Some(services.data_dir),
+        stopped: Some(stopped),
+        ran_an_action: Some(&turn.ran_an_action),
     };
     execute_scoped_tool_with(
         &turn.space_id,
         space_root,
         &turn.agent_id,
-        wiki_index,
+        services.wiki_index,
         name,
         input,
         extras,

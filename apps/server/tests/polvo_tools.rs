@@ -68,9 +68,9 @@ fn input_for(schema: &Value, values: &HashMap<&str, Value>) -> Value {
 #[tokio::test]
 async fn every_tool_works_with_an_input_made_from_its_own_schema() {
     let fx = Fixture::new(60_000);
-    let bridge = ToolsBridge::start(fx.storage.clone(), fx.services.wiki_index.clone())
-        .await
-        .unwrap();
+    let bridge = ToolsBridge::start(&fx.services).await.unwrap();
+    // The turns go on until the end of the test.
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
     let tools_of = async |agent: &str| {
         let turn = TurnRequest {
             space_id: fx.space_id.clone(),
@@ -81,7 +81,9 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
             start_workflow: Some(fx.turns.start_workflow()),
             ..Default::default()
         };
-        let handle = bridge.mint(&turn, fx.space_dir.clone()).await;
+        let handle = bridge
+            .mint(&turn, fx.space_dir.clone(), stopped.clone())
+            .await;
         Tools {
             url: format!("http://127.0.0.1:{}/{handle}", bridge.port()),
             http: reqwest::Client::new(),
@@ -101,6 +103,7 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
         "create_agent",
         "delegate_task",
         "run_workflow",
+        "run_action",
     ] {
         let schema = schemas.remove(name).unwrap();
         let input = input_for(&schema, &values);
@@ -110,10 +113,9 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
     assert!(schemas.is_empty(), "not called: {schemas:?}");
 
     let worker = tools_of("ada").await;
-    assert_eq!(
-        worker.list().await.into_keys().collect::<Vec<_>>(),
-        ["wiki_search"]
-    );
+    let mut listed: Vec<String> = worker.list().await.into_keys().collect();
+    listed.sort();
+    assert_eq!(listed, ["run_action", "wiki_search"]);
     let refused = worker.call("create_agent", json!({ "name": "Milo" })).await;
     assert_eq!(refused["output"]["error"], "main_agent_required");
     assert!(!fx.space_dir.join("agents/milo").exists());

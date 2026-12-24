@@ -1,6 +1,7 @@
 mod support;
 
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, Thre
 use polvo::workflows::{self, TURN_HOOKS};
 use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
 use serde_json::{Value, json};
-use support::{Fixture, the_action_places, wait_until};
+use support::{Fixture, connect_echo, install_echo, the_action_places, wait_until};
 use tokio::sync::mpsc::Sender;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -25,6 +26,8 @@ struct Team {
     failing: HashSet<&'static str>,
     /// An agent whose first turn fails and whose later turns work.
     failing_once: Mutex<HashSet<&'static str>>,
+    /// The first turn of all runs an action and ends so.
+    acting_once: Mutex<Option<RunOutcome>>,
 }
 
 impl Team {
@@ -33,6 +36,7 @@ impl Team {
             scripted: ScriptedRuntime::new(delay_ms),
             failing: HashSet::new(),
             failing_once: Mutex::default(),
+            acting_once: Mutex::default(),
         }
     }
 }
@@ -40,6 +44,15 @@ impl Team {
 #[async_trait::async_trait]
 impl Runtime for Team {
     async fn run_turn(&self, req: TurnRequest, sink: Sender<RuntimeEvent>) {
+        let acted = self.acting_once.lock().unwrap().take();
+        if let Some(outcome) = acted {
+            req.ran_an_action.store(true, Ordering::Relaxed);
+            let error = None;
+            let _ = sink
+                .send(RuntimeEvent::RunFinished { outcome, error })
+                .await;
+            return;
+        }
         let agent = req.agent_id.as_str();
         let fails = self.failing.contains(agent) || self.failing_once.lock().unwrap().remove(agent);
         if !fails {
@@ -111,6 +124,7 @@ impl Fixture {
                 run_id: Some(&"run".into()),
                 delegate: Some(&turns.delegate()),
                 start_workflow: Some(&turns.start_workflow()),
+                ..Default::default()
             },
         )
     }
@@ -385,6 +399,59 @@ async fn retry_in_the_file_tries_a_failed_turn_again_without_anyone() {
     assert_eq!(fx.ends()[0].step_outcome, Some(RunOutcome::Succeeded));
 }
 
+/// An action is never repeated by itself, so `retry` does not repeat a turn that ran one. The
+/// owner decides: Retry on the card runs it again.
+#[tokio::test]
+async fn retry_in_the_file_does_not_repeat_a_turn_in_which_an_action_ran() {
+    for outcome in [RunOutcome::Failed, RunOutcome::Cancelled] {
+        let mut team = Team::new(20);
+        team.acting_once = Mutex::new(Some(outcome));
+        let fx = Fixture::with_runtime(Arc::new(team));
+        fx.add_agent("ada", "Ada");
+        fx.ended_turn();
+        let mut build = step("build", "ada", "Build it.", &[]);
+        build["retry"] = json!(2);
+        let run_id = fx.run_workflow("solo", json!([build]), Value::Null);
+
+        fx.until_states(&["failed"]).await;
+        // The main chat and the one turn, which the card still leads to.
+        assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 2);
+        let acted = fx.chat_of(0).await;
+        wait_until(SOON, || fx.ends().len() == 1).await;
+        let told = &fx.ends()[0].text;
+        assert!(told.contains("An action ran in this turn"), "{told}");
+
+        let (status, body) = fx.post(&format!("{run_id}/steps/build/retry")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        fx.until_states(&["done"]).await;
+        assert_ne!(fx.chat_of(0).await, acted);
+    }
+}
+
+/// The turn may have run an action, and the step cannot read how it ended.
+#[tokio::test]
+async fn retry_in_the_file_does_not_repeat_a_turn_whose_end_cannot_be_read() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER damage AFTER UPDATE OF outcome ON runs WHEN NEW.outcome = 'succeeded'
+         BEGIN UPDATE runs SET outcome = 'damaged' WHERE id = NEW.id; END",
+    )
+    .unwrap();
+    let mut build = step("build", "ada", "Build it.", &[]);
+    build["retry"] = json!(2);
+    fx.run_workflow("solo", json!([build]), Value::Null);
+
+    fx.until_states(&["failed"]).await;
+    // The main chat and the one turn.
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 2);
+    wait_until(SOON, || fx.ends().len() == 1).await;
+    let told = &fx.ends()[0].text;
+    assert!(told.contains("Polvo cannot tell whether"), "{told}");
+}
+
 #[tokio::test]
 async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
     let team = Arc::new(Team::new(60_000));
@@ -476,6 +543,35 @@ async fn a_step_with_retry_is_tried_again_after_a_restart() {
     assert_ne!(fx.chat_of(0).await, cut_off);
     wait_until(SOON, || fx.ends().len() == 1).await;
     assert_eq!(fx.ends()[0].step_outcome, Some(RunOutcome::Succeeded));
+}
+
+/// The server that knew whether the action ran is gone, so a call is enough.
+#[tokio::test]
+async fn a_step_whose_turn_called_an_action_is_not_tried_again_after_a_restart() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let mut build = step("build", "ada", "Build it.", &[]);
+    build["retry"] = json!(1);
+    fx.run_workflow("solo", json!([build]), Value::Null);
+    let chat = fx.chat_of(0).await;
+    let turn = fx.storage.get_thread_snapshot(&fx.space_id, &chat).unwrap();
+    let call = json!({
+        "tool_call_id": "c1",
+        "name": "mcp__polvo__run_action",
+        "input": { "action": "echo.say" },
+    });
+    let run_id = Some(&turn.runs[0].id);
+    fx.storage
+        .record_simple_event(&fx.space_id, &chat, run_id, "tool.started", &call)
+        .unwrap();
+
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
+    fx.until_states(&["failed"]).await;
+    assert_eq!(fx.chat_of(0).await, chat);
+    wait_until(SOON, || fx.ends().len() == 1).await;
+    let told = &fx.ends()[0].text;
+    assert!(told.contains("The turn called an action"), "{told}");
 }
 
 #[tokio::test]
@@ -878,7 +974,7 @@ async fn a_step_whose_turn_is_gone_with_its_chat_fails_and_leaves_no_empty_chat(
     wait_until(SOON, || fx.ends().len() == 1).await;
     let text = &fx.ends()[0].text;
     assert!(
-        text.ends_with("build failed:\nits turn is gone: its chat was deleted"),
+        text.contains("build failed:\nits turn is gone: its chat was deleted\n\nPolvo cannot tell"),
         "{text}"
     );
 }
@@ -933,43 +1029,6 @@ async fn a_damaged_file_of_older_runs_stops_the_start_and_says_what_to_move_away
     assert!(said.contains("not a database"), "{said}");
     // Nothing was put in its place: the file is the owner's to look at.
     assert!(std::fs::read(&file).unwrap().starts_with(b"This is not"));
-}
-
-/// Installs the extension `echo` in the data folder: its action `say` is `script` for `sh`, run
-/// by a stand-in for the sandbox. It wants one secret and may have a channel.
-fn install_echo(fx: &Fixture, script: &str) {
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/fake_action_sandbox.sh"
-    );
-    // SAFETY: every test of this process sets the same value, and no other test starts a sandbox.
-    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
-    let dir = fx.services.data_dir.join("extensions/echo");
-    std::fs::create_dir_all(&dir).unwrap();
-    let manifest = json!({
-        "api": 0,
-        "title": "Echo",
-        "credentials": [{ "key": "token", "label": "Token" }],
-        "settings": [{ "key": "channel", "label": "Channel" }],
-        "actions": { "say": { "description": "Says it", "run": ["sh", "say.sh"] } },
-    });
-    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("say.sh"), script).unwrap();
-}
-
-const ECHO_TOKEN: &str = "tok-made-up-secret";
-
-/// The space connects `echo`, or with `false` removes the connection.
-async fn connect_echo(fx: &Fixture, connect: bool) {
-    let uri = format!("/api/v1/spaces/{}/extensions/echo", fx.space_id);
-    let (status, body) = if connect {
-        let sent =
-            json!({ "credentials": { "token": ECHO_TOKEN }, "settings": { "channel": "C1" } });
-        fx.http("PUT", &uri, Some(sent)).await
-    } else {
-        fx.http("DELETE", &uri, None).await
-    };
-    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 fn say(id: &str, depends_on: &[&str]) -> Value {

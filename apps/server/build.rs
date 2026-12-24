@@ -13,6 +13,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed=../web/dist");
     println!("cargo:rerun-if-changed=migrations/sqlite");
+    println!("cargo:rerun-if-changed=../../extensions");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     embed_migrations(
