@@ -4,11 +4,13 @@
 //! The folder holds `extension.yaml` and the programs it names. Polvo reads the manifest and
 //! never runs the programs itself: each call of an action gets a sandbox of its own. No sandbox
 //! of an agent mounts `extensions/`.
+//!
+//! Some extensions come with Polvo, from `extensions/` of the repository: `write_built_in`.
 
 mod action;
 mod connection;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -72,6 +74,62 @@ pub struct Extension {
     pub id: ExtensionId,
     pub dir: PathBuf,
     pub manifest: Manifest,
+}
+
+/// The extensions that come with Polvo, as `extensions/` of the repository has them.
+#[derive(rust_embed::RustEmbed)]
+#[folder = "../../extensions"]
+struct BuiltIn;
+
+/// Writes the extensions that come with Polvo into `extensions/` of the data folder.
+///
+/// The folder of such an extension is Polvo's: each start makes it again, whole, as this version
+/// has it. So a release brings the new files, and a change that someone made there is gone at
+/// the next start. Who wants another Slack copies the folder under another name, which is then
+/// an extension of its own that Polvo never writes.
+///
+/// A link at the folder's place is removed and not followed.
+pub fn write_built_in(data_dir: &Path) -> Result<()> {
+    let root = data_dir.join(EXTENSIONS_DIR);
+    let files: Vec<_> = BuiltIn::iter().collect();
+    let ids: BTreeSet<&str> = files
+        .iter()
+        .filter_map(|file| Some(file.split_once('/')?.0))
+        .collect();
+    for id in ids {
+        // Written beside it first, under a name that is no id, so that a start that is cut off
+        // leaves the old folder or the new one.
+        let fresh = root.join(format!(".{id}.new"));
+        remove(&fresh)?;
+        for file in &files {
+            let Some(rel) = file.strip_prefix(id).and_then(|rel| rel.strip_prefix('/')) else {
+                continue;
+            };
+            let to = fresh.join(rel);
+            let folder = to.parent().expect("a file in a folder");
+            std::fs::create_dir_all(folder)
+                .with_context(|| format!("failed to create {}", folder.display()))?;
+            let content = BuiltIn::get(file).expect("a file that was listed").data;
+            std::fs::write(&to, content)
+                .with_context(|| format!("failed to write {}", to.display()))?;
+        }
+        let dir = root.join(id);
+        remove(&dir)?;
+        std::fs::rename(&fresh, &dir)
+            .with_context(|| format!("failed to write {}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Removes a folder with what it holds, or a file, or a link and not what it leads to.
+fn remove(path: &Path) -> Result<()> {
+    let removed = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    };
+    removed.with_context(|| format!("failed to remove {}", path.display()))
 }
 
 /// Reads `extensions/<id>/extension.yaml`.
@@ -239,6 +297,61 @@ mod tests {
         ] {
             assert!(refused(&text).contains(why), "{text}: {}", refused(&text));
         }
+    }
+
+    #[test]
+    fn each_start_writes_the_folder_of_slack_again_and_no_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slack = tmp.path().join("extensions/slack");
+        write_built_in(tmp.path()).unwrap();
+        let id: ExtensionId = "slack".parse().unwrap();
+        let manifest = load(tmp.path(), &id).unwrap().manifest;
+        assert_eq!(manifest.actions["post"].run, ["python3", "actions/post.py"]);
+        assert_eq!(manifest.credentials[0].key, "bot_token");
+        let script = std::fs::read(slack.join("actions/post.py")).unwrap();
+        assert!(slack.join("skills/slack/SKILL.md").is_file());
+
+        // The owner changed a file, added one and removed one, and copied the folder.
+        std::fs::write(slack.join("actions/post.py"), "print('{}')").unwrap();
+        std::fs::write(slack.join("actions/mine.py"), "").unwrap();
+        std::fs::remove_file(slack.join("extension.yaml")).unwrap();
+        let copy = tmp.path().join("extensions/my-slack");
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join("extension.yaml"), "api: 0\ntitle: Mine").unwrap();
+        write_built_in(tmp.path()).unwrap();
+        assert_eq!(
+            std::fs::read(slack.join("actions/post.py")).unwrap(),
+            script
+        );
+        assert!(!slack.join("actions/mine.py").exists());
+        assert!(load(tmp.path(), &id).is_ok());
+        let mine = load(tmp.path(), &"my-slack".parse().unwrap()).unwrap();
+        assert_eq!(mine.manifest.title, "Mine");
+        let names = installed(tmp.path())
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id.to_string());
+        assert_eq!(names.collect::<Vec<_>>(), ["my-slack", "slack"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_place_of_slack_is_removed_and_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(outside.join("actions")).unwrap();
+        std::fs::write(outside.join("actions/post.py"), "mine").unwrap();
+        std::fs::create_dir_all(tmp.path().join("extensions")).unwrap();
+        let slack = tmp.path().join("extensions/slack");
+        std::os::unix::fs::symlink(&outside, &slack).unwrap();
+
+        write_built_in(tmp.path()).unwrap();
+        assert!(slack.symlink_metadata().unwrap().is_dir());
+        assert_eq!(
+            std::fs::read(outside.join("actions/post.py")).unwrap(),
+            b"mine"
+        );
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
     }
 
     #[test]

@@ -128,6 +128,12 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
 
+    // After the bind, so that no other process runs an action in these folders. Polvo works
+    // without them, so a data folder that refuses this does not stop the start.
+    if let Err(err) = polvo::extensions::write_built_in(&data_dir) {
+        warn!(error = %format!("{err:#}"), "the extensions that come with Polvo were not written");
+    }
+
     // While the runs of the last process still count as active.
     for space in storage.list_spaces()? {
         note_tasks_of_space(&storage, &space.id);

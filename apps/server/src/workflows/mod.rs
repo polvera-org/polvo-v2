@@ -242,6 +242,9 @@ mod tests {
 
     const BUILD_REVIEW: &str = include_str!("../../../../docs/workflows/build-review.yaml");
 
+    const POST_THE_ANSWER: &str =
+        include_str!("../../../../extensions/slack/workflows/post-the-answer.yaml");
+
     fn context(input: Value, outputs: &[(&str, &str)]) -> StepContext {
         let workflow = Workflow::from_yaml(BUILD_REVIEW).unwrap();
         StepContext {
@@ -265,6 +268,19 @@ mod tests {
         for step in workflow.steps.iter().filter(|s| s.kind == AGENT_TURN) {
             AgentTurnWith::read(step).unwrap();
         }
+    }
+
+    #[test]
+    fn the_example_of_slack_is_a_workflow_the_engine_takes() {
+        let workflow = Workflow::from_yaml(POST_THE_ANSWER).unwrap();
+        let [answer, post] = &workflow.steps[..] else {
+            panic!("two steps");
+        };
+        AgentTurnWith::read(answer).unwrap();
+        let (action, input) = action_of(post).unwrap();
+        assert_eq!(action.to_string(), "slack.post");
+        assert_eq!(input, Some(json!({ "result": "answer" })));
+        assert_eq!(post.depends_on, [answer.id.clone()]);
     }
 
     #[test]
