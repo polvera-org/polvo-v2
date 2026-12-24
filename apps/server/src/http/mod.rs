@@ -134,6 +134,14 @@ pub fn build_router(state: AppState) -> Router {
             get(threads::get_thread_snapshot_handler).delete(threads::delete_thread_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/threads/{thread_id}/queue/send",
+            post(threads::send_queue_handler),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/threads/{thread_id}/queue/{queued_id}",
+            delete(threads::remove_queued_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/threads/{thread_id}/attachments",
             post(attachments::attach_file_handler),
         )

@@ -24,6 +24,7 @@ use sandcrab_workflow::{
 };
 
 use crate::delegation::{self, check_targets};
+use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore, Storage};
@@ -45,6 +46,8 @@ pub const ACTION: &str = "action";
 pub const TURN_HOOKS: TurnHooks = TurnHooks {
     after_turn: |turns, turn| {
         Box::pin(async move {
+            // The owner's words go first: they may change what the agent does with a result.
+            message_queue::deliver_to(&turns, &turn.space_id, &turn.thread_id);
             // The turn was a teammate's, whose result is now owed, or a parent's that is now free.
             delegation::deliver_results(&turns, &turn.space_id);
             // A run that ended while this chat was busy can be told now.

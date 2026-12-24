@@ -164,16 +164,16 @@ async fn thread_accepts_the_next_message_only_after_the_runtime_returns() {
     wait_until(LIMIT, || runtime.reported.load(Ordering::SeqCst) == 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
+    // The turn has not ended for the server: the next message waits, and starts no turn.
     let (status, body) = space.send(&thread, &"q2".into()).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["error"]["code"], "run_active");
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["queued"].is_object(), "{body}");
+    assert_eq!(space.run_statuses(&thread).len(), 1);
 
+    // Once the runtime has returned, it starts the next turn.
     runtime.release.notify_one();
-    wait_until(LIMIT, || {
-        space.run_statuses(&thread) == [RunState::Succeeded]
-    })
-    .await;
-    assert_eq!(space.send(&thread, &"q3".into()).await.0, StatusCode::OK);
+    wait_until(LIMIT, || space.run_statuses(&thread).len() == 2).await;
+    assert_eq!(space.run_statuses(&thread)[0], RunState::Succeeded);
 }
 
 /// A repository with a remote and a `verify.sh` that leaves a marker if anything runs it.
