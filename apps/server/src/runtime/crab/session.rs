@@ -282,7 +282,10 @@ pub fn map_turn_outcome(
             RunOutcome::SandboxLost,
             Some(RunError {
                 code: "sandbox_lost".to_string(),
-                message: format!("The sandbox was lost while the agent worked: {msg}. {KEPT}"),
+                // Sandcrab also ends a turn this way when the sandbox could not start.
+                message: format!(
+                    "The agent could not use its sandbox: {msg}. Its work so far is kept: check that Docker is running, then send a message to go on."
+                ),
             }),
         ),
         TurnOutcome::Failed(msg) => (
@@ -381,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_and_a_lost_sandbox_are_explained_once_with_what_happened() {
+    fn a_loop_is_explained_once_with_what_happened() {
         let round = "the same tool call (bash) with the same input returned the same result 8 times in a row";
         let (_, error) = map_turn_outcome(TurnOutcome::LoopDetected(round.into()), None);
         let error = error.unwrap();
@@ -390,11 +393,21 @@ mod tests {
             error.message,
             "The agent was going in circles: the same tool call (bash) with the same input returned the same result 8 times in a row. Its work so far is kept: send a message to go on."
         );
-        let gone = "the sandbox has been destroyed";
-        let (_, error) = map_turn_outcome(TurnOutcome::SandboxLost(gone.into()), None);
-        assert_eq!(
-            error.unwrap().message,
-            "The sandbox was lost while the agent worked: the sandbox has been destroyed. Its work so far is kept: send a message to go on."
-        );
+    }
+
+    #[test]
+    fn a_sandbox_that_never_started_is_not_called_lost() {
+        for why in [
+            "failed to start the sandbox: backend `docker` failed: client error (Connect)",
+            "the sandbox has been destroyed",
+        ] {
+            let (_, error) = map_turn_outcome(TurnOutcome::SandboxLost(why.into()), None);
+            assert_eq!(
+                error.unwrap().message,
+                format!(
+                    "The agent could not use its sandbox: {why}. Its work so far is kept: check that Docker is running, then send a message to go on."
+                )
+            );
+        }
     }
 }
