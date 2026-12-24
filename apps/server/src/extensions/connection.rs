@@ -6,6 +6,8 @@ use std::fmt;
 use serde::Deserialize;
 
 use super::{Field, Manifest};
+use crate::storage::{SecretStore, Storage};
+use crate::types::{ExtensionId, SpaceId};
 
 /// The values of a space for one extension, by the keys of the manifest. Text only.
 #[derive(Default, Clone, PartialEq, Eq, Deserialize)]
@@ -56,6 +58,40 @@ pub fn connect(
         settings,
         credentials,
     })
+}
+
+/// What the space saved for the extension, with the secrets readable, or none when the space
+/// has not connected it. The one place that reads and decrypts a connection. Fails with words
+/// for the owner.
+pub fn saved_connection(
+    storage: &Storage,
+    secrets: &SecretStore,
+    space_id: &SpaceId,
+    id: &ExtensionId,
+) -> Result<Option<Connection>, String> {
+    let unreadable = || {
+        format!(
+            "Polvo cannot read what this space saved for {id}. Remove the connection and connect again."
+        )
+    };
+    let Some(stored) = storage
+        .extension_connection(space_id, id)
+        .map_err(|_| unreadable())?
+    else {
+        return Ok(None);
+    };
+    let texts = |json: &str| serde_json::from_str::<BTreeMap<String, String>>(json).ok();
+    let credentials = secrets.decrypt(&stored.encrypted_credentials).ok();
+    match (
+        texts(&stored.settings_json),
+        credentials.as_deref().and_then(texts),
+    ) {
+        (Some(settings), Some(credentials)) => Ok(Some(Connection {
+            settings,
+            credentials,
+        })),
+        _ => Err(unreadable()),
+    }
 }
 
 /// The values of `fields` only: what the manifest no longer names is dropped. Fails with a

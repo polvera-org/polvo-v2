@@ -934,3 +934,235 @@ async fn a_damaged_file_of_older_runs_stops_the_start_and_says_what_to_move_away
     // Nothing was put in its place: the file is the owner's to look at.
     assert!(std::fs::read(&file).unwrap().starts_with(b"This is not"));
 }
+
+/// Installs the extension `echo` in the data folder: its action `say` is `script` for `sh`, run
+/// by a stand-in for the sandbox. It wants one secret and may have a channel.
+fn install_echo(fx: &Fixture, script: &str) {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake_action_sandbox.sh"
+    );
+    // SAFETY: every test of this process sets the same value, and no other test starts a sandbox.
+    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", fixture) };
+    let dir = fx.services.data_dir.join("extensions/echo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({
+        "api": 0,
+        "title": "Echo",
+        "credentials": [{ "key": "token", "label": "Token" }],
+        "settings": [{ "key": "channel", "label": "Channel" }],
+        "actions": { "say": { "description": "Says it", "run": ["sh", "say.sh"] } },
+    });
+    std::fs::write(dir.join("extension.yaml"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("say.sh"), script).unwrap();
+}
+
+const ECHO_TOKEN: &str = "tok-made-up-secret";
+
+/// The space connects `echo`, or with `false` removes the connection.
+async fn connect_echo(fx: &Fixture, connect: bool) {
+    let uri = format!("/api/v1/spaces/{}/extensions/echo", fx.space_id);
+    let (status, body) = if connect {
+        let sent =
+            json!({ "credentials": { "token": ECHO_TOKEN }, "settings": { "channel": "C1" } });
+        fx.http("PUT", &uri, Some(sent)).await
+    } else {
+        fx.http("DELETE", &uri, None).await
+    };
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+fn say(id: &str, depends_on: &[&str]) -> Value {
+    json!({ "id": id, "type": "action", "depends_on": depends_on, "with": { "action": "echo.say" } })
+}
+
+/// A step of a run as the engine saved it: what it put out, and why it failed.
+fn saved_step(fx: &Fixture, run_id: &str, step: usize) -> (Option<String>, Option<String>) {
+    let engine = fx.turns.workflows().unwrap();
+    let run = engine.run(&sandcrab_workflow::RunId::new(run_id));
+    let step = run.unwrap().unwrap().steps.swap_remove(step);
+    (step.output, step.error)
+}
+
+#[tokio::test]
+async fn an_action_step_gets_its_input_the_whole_reply_before_it_and_the_connection() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    // The action answers with what it read.
+    install_echo(&fx, "cat");
+    connect_echo(&fx, true).await;
+    // Longer than what a chat gets of a teammate's reply. The scripted agent says its task back.
+    let long_task = format!("Write it all down. {}", "word ".repeat(4_000));
+    let mut post = say("post", &["write"]);
+    post["with"]["input"] = json!({ "text": "Hello" });
+    let steps = json!([
+        step("write", "ada", &long_task, &[]),
+        post,
+        step("read", "ada", "Read it.", &["post"]),
+    ]);
+    let run_id = fx.run_workflow("post", steps, json!("the input of the run"));
+    fx.until_states(&["done", "done", "done"]).await;
+
+    // The action is named on the card, and is no teammate's turn.
+    let run = &fx.runs().await[0];
+    assert_eq!(run["steps"][1]["title"], "echo.say");
+    assert!(run["steps"][1].get("thread_id").is_none());
+
+    let (output, _) = saved_step(&fx, &run_id, 1);
+    let read: Value = serde_json::from_str(&output.unwrap()).unwrap();
+    assert_eq!(read["input"], json!({ "text": "Hello" }));
+    assert_eq!(read["event"], Value::Null);
+    assert_eq!(read["settings"], json!({ "channel": "C1" }));
+    // It got the secret, and Polvo masked it in what the action printed.
+    assert_eq!(read["credentials"], json!({ "token": "***" }));
+    // The whole reply, from its first word.
+    let reply = read["results"]["write"].as_str().unwrap();
+    assert!(reply.chars().count() > 20_000, "{}", reply.len());
+    assert!(
+        reply.starts_with("Acknowledged: Write it all down."),
+        "{reply}"
+    );
+    assert!(reply.ends_with("Scripted reply complete."), "{reply}");
+
+    // A teammate still reads the end of a long result only.
+    let task = &fx.messages(&fx.chat_of(2).await)[0].text;
+    assert!(
+        task.starts_with(
+            "Read it.\n\nInput:\nthe input of the run\n\nResult of post:\n[Start omitted."
+        ),
+        "{task}"
+    );
+    assert!(task.chars().count() < 13_000, "{}", task.len());
+
+    // Without an `input` of its own, the step gets what the run was started with.
+    fx.run_workflow("plain", json!([say("post", &[])]), json!({ "pr": 12 }));
+    wait_until(SOON, || fx.ends().len() == 2).await;
+    let plain = fx.turns.workflows().unwrap();
+    let plain = plain.runs(&RunFilter::default()).unwrap().swap_remove(0);
+    let read: Value = serde_json::from_str(plain.steps[0].output.as_ref().unwrap()).unwrap();
+    assert_eq!(read["input"], json!({ "pr": 12 }));
+}
+
+#[tokio::test]
+async fn an_action_step_needs_its_extension_connected_in_the_space() {
+    let fx = Fixture::new(300);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    install_echo(&fx, "cat");
+    let steps = json!([
+        step("write", "ada", "Write it.", &[]),
+        say("post", &["write"])
+    ]);
+    fx.save_workflow("post", steps.clone());
+
+    // Not connected: no run starts.
+    let message = fx.refused("polvo", &fx.thread_id, json!({ "name": "post" }));
+    assert_eq!(
+        message,
+        "step post: the extension echo is not connected in this space. The owner connects it in the settings"
+    );
+    assert!(fx.runs().await.is_empty());
+
+    // Connected when the run started, and removed before the step's turn came.
+    connect_echo(&fx, true).await;
+    let run_id = fx.run_workflow("post", steps, Value::Null);
+    connect_echo(&fx, false).await;
+    fx.until_states(&["done", "failed"]).await;
+    let (_, error) = saved_step(&fx, &run_id, 1);
+    assert_eq!(
+        error.unwrap(),
+        "the extension echo is not connected in this space. The owner connects it in the settings"
+    );
+
+    // An action that the extension does not have fails the step too.
+    connect_echo(&fx, true).await;
+    let mut other = say("post", &[]);
+    other["with"]["action"] = json!("echo.shout");
+    let run_id = fx.run_workflow("shout", json!([other]), Value::Null);
+    wait_until(SOON, || saved_step(&fx, &run_id, 0).1.is_some()).await;
+    let (_, error) = saved_step(&fx, &run_id, 0);
+    assert_eq!(error.unwrap(), "extension echo has no action echo.shout");
+}
+
+#[tokio::test]
+async fn an_action_that_a_restart_cut_off_is_not_run_again_until_retry_by_hand() {
+    let fx = Fixture::new(20);
+    fx.ended_turn();
+    let ran = fx.services.data_dir.join("ran");
+    let times_run = || std::fs::read_to_string(&ran).unwrap_or_default().len();
+    // The action has its effect, and is then still at work when the server stops.
+    install_echo(&fx, &format!("printf x >> {}; sleep 60", ran.display()));
+    connect_echo(&fx, true).await;
+    let run_id = fx.run_workflow("post", json!([say("post", &[])]), Value::Null);
+    wait_until(SOON, || times_run() == 1).await;
+    // An action takes no place of the five teammates at work.
+    assert_eq!(fx.turns_at_work(), 0);
+
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
+    fx.until_states(&["failed"]).await;
+    let (_, error) = saved_step(&fx, &run_id, 0);
+    assert_eq!(
+        error.unwrap(),
+        "Polvo stopped while echo.say ran, or before its end was saved. It may already have had \
+         its effect, so it was not run again. Check, then use Retry to run it again"
+    );
+    // A second restart starts nothing either.
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(20))).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(times_run(), 1);
+
+    // The owner decides: Retry on the card runs it again.
+    let (status, body) = fx.post(&format!("{run_id}/steps/post/retry")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    wait_until(SOON, || times_run() == 2).await;
+}
+
+#[tokio::test]
+async fn an_action_step_takes_no_retry_and_only_what_it_knows() {
+    let fx = Fixture::new(20);
+    fx.ended_turn();
+    install_echo(&fx, "cat");
+    connect_echo(&fx, true).await;
+    let refused = |name: &str, change: fn(&mut Value)| {
+        let mut post = say("post", &[]);
+        change(&mut post);
+        fx.save_workflow(name, json!([post]));
+        fx.refused("polvo", &fx.thread_id, json!({ "name": name }))
+    };
+    let message = refused("again", |post| post["retry"] = json!(1));
+    assert!(
+        message.contains("step post: an action step takes no `retry`"),
+        "{message}"
+    );
+    let message = refused("unnamed", |post| post["with"]["action"] = json!("say"));
+    assert!(
+        message.contains("write it as `extension.action`"),
+        "{message}"
+    );
+    let message = refused("more", |post| post["with"]["channel"] = json!("C1"));
+    assert!(message.contains("unknown field `channel`"), "{message}");
+    assert!(fx.runs().await.is_empty());
+}
+
+#[tokio::test]
+async fn an_action_that_answers_skip_skips_its_step_and_the_steps_behind_it() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    install_echo(&fx, r#"echo '{"skip": "Nobody was mentioned"}'"#);
+    connect_echo(&fx, true).await;
+    let steps = json!([say("post", &[]), step("after", "ada", "Go on.", &["post"])]);
+    let run_id = fx.run_workflow("post", steps, Value::Null);
+
+    fx.until_states(&["skipped", "skipped"]).await;
+    assert_eq!(fx.runs().await[0]["state"], "done");
+    // The reason is kept as what the step put out.
+    let (output, error) = saved_step(&fx, &run_id, 0);
+    assert_eq!(
+        (output.as_deref(), error),
+        (Some("Nobody was mentioned"), None)
+    );
+    // No teammate had a turn.
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 1);
+}

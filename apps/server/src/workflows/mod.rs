@@ -1,11 +1,13 @@
 //! Workflows: several steps for teammates as one unit of work, run by Sandcrab's engine.
 //!
-//! Polvo brings three things to the engine: the `agent_turn` step, which is a teammate's turn;
+//! Polvo brings four things to the engine: the `agent_turn` step, which is a teammate's turn;
+//! the `action` step, which runs an action of an extension that the space connected;
 //! the `run_workflow` tool that starts a run of a saved workflow; and the one message that tells the chat that
 //! started a run how it ended. The engine keeps its runs in two tables of its own in Polvo's
 //! database, `workflow_runs` and `workflow_steps`, and only the engine writes them. A step's turn
 //! is found by the step's key, and a run belongs to the chat in its `origin`.
 
+mod action;
 mod agent_turn;
 mod end;
 mod runs;
@@ -23,16 +25,19 @@ use sandcrab_workflow::{
 use crate::delegation::{self, check_targets};
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
-use crate::storage::{DATABASE_FILE, Storage};
+use crate::storage::{DATABASE_FILE, SecretStore, Storage};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
+use action::{Action, action_of, not_connected};
 use agent_turn::{AgentTurn, AgentTurnWith};
 
 pub use end::{END_PROMPT, deliver_ends};
 pub use runs::{run_of, runs_of};
 
-/// The step type that Polvo brings: `with: { agent, task, artifact? }`.
+/// A teammate's turn as a step: `with: { agent, task, artifact? }`.
 pub const AGENT_TURN: &str = "agent_turn";
+/// An action of an extension as a step: `with: { action, input? }`.
+pub const ACTION: &str = "action";
 
 /// What delegation and workflows do when a turn ends, and when an agent asks for a teammate or
 /// a workflow during its turn.
@@ -70,12 +75,18 @@ pub fn open(turns: &Turns, data_dir: &Path) -> Result<Arc<Engine>> {
         })?;
     }
     let step = AgentTurn::new(turns.clone());
+    let action = Action {
+        storage: turns.storage.clone(),
+        secrets: SecretStore::open_or_create(data_dir)?,
+        data_dir: data_dir.to_path_buf(),
+    };
     let on_change = {
         let turns = turns.clone();
         Arc::new(move |run: &RunRecord| changed(&turns, run))
     };
     let engine = Engine::new(Arc::new(store))
         .step_type(AGENT_TURN, Arc::new(step))
+        .step_type(ACTION, Arc::new(action))
         .on_change(on_change);
     let engine = Arc::new(engine);
     if !turns.set_workflows(&engine) {
@@ -153,6 +164,17 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
     }
     let targets: Vec<&AgentId> = targets.iter().collect();
     check_targets(root, &space.id, call.caller, &targets)?;
+    // An action is no teammate: every agent of a space may use what the space connected. Asked
+    // here so that the run is refused whole, and again when the step runs.
+    for step in workflow.steps.iter().filter(|s| s.kind == ACTION) {
+        let (name, _) = action_of(step).map_err(|e| anyhow!("step {}: {e}", step.id))?;
+        if storage
+            .extension_connection(&space.id, &name.extension)?
+            .is_none()
+        {
+            bail!("step {}: {}", step.id, not_connected(&name.extension));
+        }
+    }
     let origin = Some(call.thread_id.to_string());
     // The tool is not async. `start` checks, saves and returns without waiting for anything.
     let started = engine

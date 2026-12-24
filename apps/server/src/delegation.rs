@@ -183,11 +183,13 @@ pub fn title_of(task: &str) -> String {
 }
 
 /// How a run ended and what the chat that asked should read: the run's error if it failed, then
-/// the last thing the agent said in that run, or what happened when it said nothing.
+/// the last thing the agent said in that run, or what happened when it said nothing. Over `max`
+/// characters the reply loses its start.
 pub fn result_of(
     storage: &Storage,
     space_id: &SpaceId,
     run_id: &RunId,
+    max: usize,
 ) -> Result<(RunOutcome, String)> {
     let end = storage
         .get_run_end(space_id, run_id)?
@@ -195,7 +197,7 @@ pub fn result_of(
     let error = end
         .error
         .map(|e| format!("Error ({}): {}", e.code, e.message));
-    let text = result_text(error.as_deref(), end.reply.trim(), MAX_RESULT_CHARS);
+    let text = result_text(error.as_deref(), end.reply.trim(), max);
     let text = match end.outcome {
         _ if !text.is_empty() => text,
         RunOutcome::Succeeded => "Finished without a reply.".to_string(),
@@ -249,7 +251,7 @@ pub fn deliver_results(turns: &Turns, space_id: &SpaceId) {
 /// over, so it does not make the chat busy.
 fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool> {
     let storage = &turns.storage;
-    let (outcome, text) = result_of(storage, space_id, &owed.run_id)?;
+    let (outcome, text) = result_of(storage, space_id, &owed.run_id, MAX_RESULT_CHARS)?;
     // The chat shows what the teammate said; the agent gets it inside a prompt that says what to do.
     let message = NewMessage {
         role: MessageRole::Teammate,

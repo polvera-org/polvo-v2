@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
-use crate::extensions::{Connection, Extension, connect, installed, load};
+use crate::extensions::{Connection, Extension, connect, installed, load, saved_connection};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -56,7 +56,7 @@ pub async fn connect_extension_handler(
     blocking(move || {
         let extension = load(&state.data_dir, &id)
             .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))?;
-        let before = saved(&state, &space.id, &id)
+        let before = saved_connection(&state.storage, &state.secrets, &space.id, &id)
             .map_err(|err| ApiError::fixable("unreadable_connection", err))?;
         let connection = connect(&extension.manifest, before, sent)
             .map_err(|err| ApiError::fixable("invalid_connection", err))?;
@@ -105,50 +105,18 @@ fn extension_id(text: &str) -> Result<ExtensionId, ApiError> {
         .map_err(|err: String| ApiError::invalid("invalid_extension_id", err))
 }
 
-/// What the space saved for the extension, with the secrets readable. Fails with words for
-/// the owner.
-fn saved(
-    state: &AppState,
-    space_id: &SpaceId,
-    id: &ExtensionId,
-) -> Result<Option<Connection>, String> {
-    let unreadable = || {
-        format!(
-            "Polvo cannot read what this space saved for {id}. Remove the connection and connect again."
-        )
-    };
-    let Some(stored) = state
-        .storage
-        .extension_connection(space_id, id)
-        .map_err(|_| unreadable())?
-    else {
-        return Ok(None);
-    };
-    let texts = |json: &str| serde_json::from_str::<BTreeMap<String, String>>(json).ok();
-    let credentials = state.secrets.decrypt(&stored.encrypted_credentials).ok();
-    match (
-        texts(&stored.settings_json),
-        credentials.as_deref().and_then(texts),
-    ) {
-        (Some(settings), Some(credentials)) => Ok(Some(Connection {
-            settings,
-            credentials,
-        })),
-        _ => Err(unreadable()),
-    }
-}
-
 fn info(
     state: &AppState,
     space_id: &SpaceId,
     id: ExtensionId,
     extension: anyhow::Result<Extension>,
 ) -> ExtensionInfo {
-    let (connection, unreadable) = match saved(state, space_id, &id) {
-        Ok(connection) => (connection, None),
-        // It is connected, and the owner is told how to repair it.
-        Err(err) => (Some(Connection::default()), Some(err)),
-    };
+    let (connection, unreadable) =
+        match saved_connection(&state.storage, &state.secrets, space_id, &id) {
+            Ok(connection) => (connection, None),
+            // It is connected, and the owner is told how to repair it.
+            Err(err) => (Some(Connection::default()), Some(err)),
+        };
     let state = match connection {
         Some(_) => ConnectionState::Connected,
         None => ConnectionState::NotConnected,
