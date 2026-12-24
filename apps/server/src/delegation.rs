@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 use tracing::error;
 use uuid::Uuid;
 
+use crate::runtime::handoff::result_prompt;
 use crate::runtime::team_tools::DelegatedTask;
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::{
@@ -383,7 +384,7 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
         Ok(queued) => {
             storage.mark_result_delivered(&owed.run_id)?;
             let started = !queued.replayed;
-            let prompt = result_prompt(owed, outcome, &text);
+            let prompt = result_prompt(owed.agent_id.as_str(), &owed.title, outcome, &text);
             turns.start(space_id, parent, prompt, queued);
             Ok(started)
         }
@@ -395,21 +396,6 @@ fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool>
         }
         Err(err) => bail!("failed to queue the parent's turn: {err:?}"),
     }
-}
-
-fn result_prompt(owed: &OwedResult, outcome: RunOutcome, text: &str) -> String {
-    format!(
-        "A teammate finished a task you delegated.\n\n\
-         Teammate: {}\n\
-         Task: {}\n\
-         Outcome: {}\n\
-         Result: {text}\n\n\
-         Verify the outcome against the owner's request. \
-         Do not present a failure as success.",
-        owed.agent_id,
-        owed.title,
-        outcome.as_str(),
-    )
 }
 
 #[cfg(test)]

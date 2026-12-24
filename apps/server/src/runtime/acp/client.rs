@@ -27,9 +27,9 @@ const MAX_STDERR_CHARS: usize = 1000;
 pub struct AcpTurn<'a> {
     pub cwd: &'a str,
     pub system_prompt: &'a str,
-    pub text: &'a str,
-    /// The text after the earlier messages, for an agent that does not remember them.
-    pub text_with_history: &'a str,
+    /// What the agent reads: in the session with this id, or in a new one, which does not remember
+    /// the earlier messages.
+    pub text: &'a (dyn Fn(Option<&str>) -> String + Sync),
     pub resume_session: Option<&'a str>,
     pub model: &'a str,
     pub mcp_servers: &'a Value,
@@ -112,21 +112,21 @@ async fn start_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
         warn!(%error, model = turn.model, "the agent stays on its default model");
     }
     let prompt_id = agent
-        .start_call("session/prompt", session_prompt_params(&session_id, text))
+        .start_call("session/prompt", session_prompt_params(&session_id, &text))
         .await?;
     Ok((session_id, prompt_id))
 }
 
-async fn open_session<'a, W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
+async fn open_session<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     agent: &mut Connection<W, R>,
-    turn: &AcpTurn<'a>,
-) -> Result<(String, &'a str)> {
+    turn: &AcpTurn<'_>,
+) -> Result<(String, String)> {
     let params = session_params(turn.cwd, turn.system_prompt, turn.mcp_servers);
     if let Some(id) = turn.resume_session.filter(|id| !id.trim().is_empty()) {
         let mut load = params.clone();
         load["sessionId"] = json!(id);
         match agent.call("session/load", load).await {
-            Ok(_) => return Ok((id.to_string(), turn.text)),
+            Ok(_) => return Ok((id.to_string(), (turn.text)(Some(id)))),
             Err(error) => warn!(%error, "the agent lost its session and gets the history instead"),
         }
     }
@@ -134,7 +134,7 @@ async fn open_session<'a, W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     let id = created["sessionId"]
         .as_str()
         .context("ACP session/new did not return a session id")?;
-    Ok((id.to_string(), turn.text_with_history))
+    Ok((id.to_string(), (turn.text)(None)))
 }
 
 /// Reports updates until the agent answers the prompt. Passes a cancel on.

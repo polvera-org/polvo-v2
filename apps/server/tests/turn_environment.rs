@@ -527,7 +527,8 @@ fn docker_runtime(services: CrabRuntimeServices) -> CrabRuntime {
 }
 
 async fn start(crab: &CrabRuntime, env: &TurnEnvironment) -> (impl SandboxSpawner, Sandbox) {
-    let spawner = crab.sandbox_spawner(env).await.unwrap();
+    let (_turn, cancel) = tokio::sync::watch::channel(false);
+    let spawner = crab.sandbox_spawner(env, &cancel).await.unwrap();
     let sandbox = spawner.spawn().await.unwrap();
     (spawner, sandbox)
 }
@@ -681,8 +682,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         let acp_turn = AcpTurn {
             cwd: &turn.env.sandbox.default_cwd,
             system_prompt: "system",
-            text,
-            text_with_history: text,
+            text: &|_| text.to_string(),
             resume_session: None,
             model: "test",
             mcp_servers: &json!([]),
