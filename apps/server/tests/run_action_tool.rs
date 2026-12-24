@@ -437,11 +437,15 @@ async fn a_cancelled_crab_turn_ends_when_its_action_is_gone() {
 
     let marks = read("alive").len();
     assert_eq!(result, RunOutcome::Cancelled);
-    let stopped = events.iter().any(|event| {
-        matches!(event, RuntimeEvent::ToolFinished { is_error: true, output, .. }
-            if output.contains("echo.say was stopped"))
+    // The chat gets the end that the action had, and not also Sandcrab's, which gave up on the
+    // call before.
+    let ends = events.iter().filter_map(|event| match event {
+        RuntimeEvent::ToolFinished { output, .. } => Some(output.to_string()),
+        _ => None,
     });
-    assert!(stopped, "{events:?}");
+    let ends: Vec<_> = ends.collect();
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert!(ends[0].contains("echo.say was stopped"), "{ends:?}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(read("alive").len(), marks);
 }

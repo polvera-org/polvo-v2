@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createThread, type ThreadInfo } from '../../api'
-import { drafts } from '../../api/useThreadActions'
+import { keepChatDraft } from '../../api/chatDrafts'
 import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { unsavedThread } from '../workspace/tree'
@@ -64,7 +64,7 @@ export function AgentChat({
       // "Main" is what makes a chat the main one.
       void createThread(space.id, agent.id, title?.trim() === 'Main' ? undefined : title)
         .then(async (created) => {
-          if (draft) drafts.set(created.id, draft)
+          if (draft) keepChatDraft(created.id, draft)
           await live.refresh()
           threadCreated(created.id)
         })

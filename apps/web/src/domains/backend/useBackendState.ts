@@ -9,6 +9,7 @@ import {
   type SpaceInfo,
   type ThreadInfo,
 } from '../../api'
+import { forgetChatDrafts } from '../../api/chatDrafts'
 import { loadDetail, pickSpace, spaceFromDetail } from './backendApply'
 import { readSelectedSpaceId, writeSelectedSpaceId } from './backendStorage'
 import type { BackendStatus } from './BackendProvider'
@@ -30,7 +31,13 @@ export function useBackendState() {
   /** The id of the open space. An answer for another one came too late. */
   const opened = useRef<string | null>(null)
 
+  /**
+   * The only way to the sign-in screen and to the screen of a server that is away. On the way to
+   * the sign-in screen the tab forgets what it kept for chats, so whoever signs in next starts with
+   * nothing, however the session ended.
+   */
   const clearLive = useCallback((next: BackendStatus) => {
+    if (next === 'unauthed') forgetChatDrafts()
     opened.current = null
     setStatus(next)
     setHealth(null)
@@ -84,8 +91,10 @@ export function useBackendState() {
       setStatus('authed')
     } catch (err) {
       const mapped = mapUnknownError(err)
+      // The session ended after the probe: the same way out as when the probe finds nobody signed in.
+      if (mapped.code === 'unauthorized') return clearLive('unauthed')
       setError(mapped)
-      setStatus(mapped.code === 'unauthorized' ? 'unauthed' : 'authed')
+      setStatus('authed')
     }
   }, [clearLive, openSpace])
 

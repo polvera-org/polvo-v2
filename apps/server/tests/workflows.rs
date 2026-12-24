@@ -428,6 +428,30 @@ async fn retry_in_the_file_does_not_repeat_a_turn_in_which_an_action_ran() {
     }
 }
 
+/// The turn may have run an action, and the step cannot read how it ended.
+#[tokio::test]
+async fn retry_in_the_file_does_not_repeat_a_turn_whose_end_cannot_be_read() {
+    let fx = Fixture::new(20);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER damage AFTER UPDATE OF outcome ON runs WHEN NEW.outcome = 'succeeded'
+         BEGIN UPDATE runs SET outcome = 'damaged' WHERE id = NEW.id; END",
+    )
+    .unwrap();
+    let mut build = step("build", "ada", "Build it.", &[]);
+    build["retry"] = json!(2);
+    fx.run_workflow("solo", json!([build]), Value::Null);
+
+    fx.until_states(&["failed"]).await;
+    // The main chat and the one turn.
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), 2);
+    wait_until(SOON, || fx.ends().len() == 1).await;
+    let told = &fx.ends()[0].text;
+    assert!(told.contains("Polvo cannot tell whether"), "{told}");
+}
+
 #[tokio::test]
 async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
     let team = Arc::new(Team::new(60_000));
@@ -950,7 +974,7 @@ async fn a_step_whose_turn_is_gone_with_its_chat_fails_and_leaves_no_empty_chat(
     wait_until(SOON, || fx.ends().len() == 1).await;
     let text = &fx.ends()[0].text;
     assert!(
-        text.ends_with("build failed:\nits turn is gone: its chat was deleted"),
+        text.contains("build failed:\nits turn is gone: its chat was deleted\n\nPolvo cannot tell"),
         "{text}"
     );
 }
