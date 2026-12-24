@@ -1,4 +1,4 @@
-import { useLayoutEffect, useReducer, useRef, type FocusEvent } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, type FocusEvent } from 'react'
 
 /** How long a row must have stood still, in milliseconds, before a click on it counts. */
 const MOMENT = 500
@@ -42,16 +42,28 @@ export function useRowsInPlace<T extends Row>(rows: T[], busy: boolean) {
   const held = busy || last.current.busy || ref.current?.matches(':hover, :focus-within')
   const shown = held ? inOrder(rows, last.current.ids) : rows
 
-  // After every render: what is above the list can have moved it.
-  useLayoutEffect(() => {
-    last.current = { ids: shown.map(({ id }) => id), busy }
-    const page = ref.current?.closest('.extension-page')?.getBoundingClientRect().top ?? 0
+  const page = () => ref.current?.closest('.extension-page')
+  const measure = () => {
+    const top = page()?.getBoundingClientRect().top ?? 0
     const tops = [...(ref.current?.children ?? [])].map((row, at): [string, number] => [
-      shown[at].id,
-      row.getBoundingClientRect().top - page,
+      last.current.ids[at],
+      row.getBoundingClientRect().top - top,
     ])
     places.current = placesOf(tops, places.current, performance.now())
+  }
+  useLayoutEffect(() => {
+    last.current = { ids: shown.map(({ id }) => id), busy }
+    measure()
   })
+  // What is above the list can grow without a render of the list, and a window can change its size.
+  const some = rows.length > 0
+  useEffect(() => {
+    const around = page()
+    if (!around) return
+    const resized = new ResizeObserver(measure)
+    resized.observe(around)
+    return () => resized.disconnect()
+  }, [some])
 
   return {
     shown,

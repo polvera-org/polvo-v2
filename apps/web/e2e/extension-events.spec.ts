@@ -134,8 +134,16 @@ test('an extension lists its events, and a space without a workflow says what is
   await expect(page.getByRole('heading', { name: 'Demo' })).toBeFocused()
   expect(await top(events)).toBeLessThan(await top(token))
   await look(page, 'events-load-failed', 'Events')
-  await page.unroute('**/extensions/demo/events')
+  // The page also loads them by itself when a file changes. Nothing is answered before the click, so the
+  // button is still there.
+  let clicked = () => {}
+  const click = new Promise<void>((done) => (clicked = done))
+  await page.route('**/extensions/demo/events', async (route) => {
+    await click
+    await route.continue()
+  })
   await page.getByRole('button', { name: 'Try again' }).click()
+  clicked()
   await expect(page.getByText('No event has come yet.')).toBeVisible()
   await expect(page.getByText('This space has no workflow yet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on a workflow' })).toHaveCount(0)
@@ -330,6 +338,8 @@ test('the owner decides who may start work, and sees how the last event went', a
   }
   await expect(page.getByText('The refused message stays refused.')).toBeVisible()
 
+  // The window changed its size just now: a click counts once the rows stood still for a moment.
+  await page.waitForTimeout(600)
   await page.getByRole('button', { name: 'Allow U0STRANGER' }).click()
   await expect(allowed.getByRole('listitem')).toHaveText(['U0123ABC', 'U0STRANGER'])
   await expect(refused.getByRole('listitem')).toHaveCount(8)
@@ -441,6 +451,16 @@ test('events show by themselves, and never put another person under the pointer'
   await arrive('FAY', 'six')
   await expect(ids).toHaveText(['FAY', 'EVE', 'ANN', 'DAN', 'BOB'])
   await expect(page.locator('body')).toHaveAttribute('data-tapped', 'yes')
+  await page.waitForTimeout(600)
+  // The same when something above the list grows.
+  await page.evaluate(async () => {
+    const above = document.createElement('div')
+    above.style.height = '80px'
+    document.querySelector('.extension-page')!.prepend(above)
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    document.querySelector('[aria-label="Refused lately"] button')!.dispatchEvent(click)
+  })
   await page.waitForTimeout(600)
   const allowed = async () => (await rules(page)).senders.filter((s: { allowed: boolean }) => s.allowed)
   expect(await allowed()).toMatchObject([{ id: 'CAT' }])
