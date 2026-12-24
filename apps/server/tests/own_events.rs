@@ -103,12 +103,20 @@ async fn every_space_has_polvos_own_events_and_keeps_them() {
     assert_eq!(events["webhook_url"], Value::Null);
     assert_eq!(events["senders"], json!([]));
 
-    for (method, body) in [("DELETE", None), ("PUT", Some(json!({})))] {
-        let (status, answer) = call(&fx, method, "/polvo", body).await;
+    // Closed to everyone, it would drop them all.
+    let close = json!({ "open_to_everyone": false });
+    for (method, path, body) in [
+        ("DELETE", "/polvo", None),
+        ("PUT", "/polvo", Some(json!({}))),
+        ("PATCH", "/polvo/events", Some(close)),
+    ] {
+        let (status, answer) = call(&fx, method, path, body).await;
         assert_eq!(status, StatusCode::CONFLICT, "{answer}");
         assert_eq!(answer["error"]["code"], "always_connected");
     }
     assert_eq!(ok(&fx, "GET", "", None).await, listed);
+    assert_eq!(ok(&fx, "GET", "/polvo/events", None).await, events);
+    assert_eq!(events["open_to_everyone"], true);
 
     // Another space has its own, and an event that Polvo does not have is refused.
     let body = json!({ "root_path": fx.tmp.path().join("other"), "name": "Other" });
@@ -219,4 +227,68 @@ async fn only_events_of_polvo_are_raised_and_only_in_a_space_that_exists() {
     let gone = raise_event(&fx.turns, &"gone".into(), &task_done("1", "ship"));
     assert!(!gone.unwrap());
     assert_eq!(count(&fx, "accepted"), 0);
+}
+
+/// Saved, it would be tried again for ever and hold back its conversation.
+#[tokio::test]
+async fn an_event_that_could_never_start_work_is_refused_and_not_saved() {
+    let fx = fixture();
+    let good = || task_done("1", "ship");
+    let bad = [
+        (
+            "empty `from`",
+            ReceivedEvent {
+                from: " ".into(),
+                ..good()
+            },
+        ),
+        (
+            "empty `id`",
+            ReceivedEvent {
+                id: String::new(),
+                ..good()
+            },
+        ),
+        (
+            "`conversation` longer",
+            ReceivedEvent {
+                conversation: "x".repeat(257),
+                ..good()
+            },
+        ),
+        (
+            "invisible characters in `from`",
+            ReceivedEvent {
+                from: "own\u{200B}er".into(),
+                ..good()
+            },
+        ),
+        (
+            "no allowlist",
+            ReceivedEvent {
+                restricted: true,
+                ..good()
+            },
+        ),
+        (
+            "larger than 64 KiB",
+            ReceivedEvent {
+                text: "x".repeat(64 * 1024),
+                ..good()
+            },
+        ),
+    ];
+    for (why, event) in bad {
+        let refused = raise_event(&fx.turns, &fx.space_id, &event).unwrap_err();
+        assert!(refused.to_string().contains(why), "{why}: {refused}");
+    }
+    assert_eq!(count(&fx, "accepted"), 0);
+
+    // The title of a task can hold anything.
+    let text = "Ship\u{0} it\u{1b}[2J\n".to_string();
+    assert!(raise(&fx, &ReceivedEvent { text, ..good() }));
+    let sql = "SELECT event_json FROM received_events";
+    let saved: String = db(&fx).query_row(sql, [], |row| row.get(0)).unwrap();
+    let saved: ReceivedEvent = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved.text, "Ship it[2J\n");
 }

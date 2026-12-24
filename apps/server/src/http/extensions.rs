@@ -89,9 +89,10 @@ pub(super) fn readable(state: &AppState, id: &ExtensionId) -> Result<Extension, 
         .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))
 }
 
-/// Whether the connection is the owner's to change or remove. That of Polvo's own extension holds
-/// nothing they gave, and without it Polvo's events would have no place.
-fn check_owners(id: &ExtensionId) -> Result<(), ApiError> {
+/// Whether the connection is the owner's to change, close or remove. That of Polvo's own extension
+/// takes nothing from outside: it holds nothing they gave, and nobody to keep out. Removed or not
+/// open to everyone, it would drop Polvo's events.
+pub(super) fn check_owners(id: &ExtensionId) -> Result<(), ApiError> {
     match id.is_polvo() {
         true => Err(ApiError::conflict(
             "always_connected",

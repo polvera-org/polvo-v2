@@ -10,14 +10,14 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use anyhow::{Context, Error, Result, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use chrono::{TimeDelta, Utc};
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 use tracing::error;
 
 use super::{ApprovedWorkflow, approved_workflow, event_of, event_origin, origin_of, start_run};
 use crate::delegation::{MAX_OUTSIDE_TURNS, title_of};
-use crate::extensions::{ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+use crate::extensions::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 use crate::storage::{AcceptedEvent, OutsideMessage, SavedRequest, Storage};
 use crate::turns::Turns;
 use crate::types::{OutsideSource, ReceivedEventId, SenderId, SpaceId, one_line};
@@ -39,14 +39,23 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// work. Its `from` says who caused it. The connection of Polvo's extension is open to everyone,
 /// so the one rule for who may start work lets it through.
 ///
-/// False when an event with this `id` was raised in the last days, or the space is gone.
+/// False when an event with this `id` was raised in the last days, or the space is gone. An event
+/// that could never start work is an error, and nothing is saved: the worker would try it for ever.
 pub fn raise_event(turns: &Turns, space_id: &SpaceId, event: &ReceivedEvent) -> Result<bool> {
     let extension_id = &event.event.extension;
     if !extension_id.is_polvo() {
         bail!("{} is not an event of Polvo", event.event);
     }
+    if event.restricted {
+        bail!("{} has no allowlist to be restricted to", event.event);
+    }
+    let event = event.clone().bounded();
+    let event = event.map_err(|why| anyhow!("an event of Polvo has {why}"))?;
+    let json = serde_json::to_string(&event)?;
+    if json.len() > MAX_EVENT_BYTES {
+        bail!("{} is larger than 64 KiB", event.event);
+    }
     let storage = &turns.storage;
-    let json = serde_json::to_string(event)?;
     let raised = storage.save_accepted_event(space_id, extension_id, &event.id, &json)?;
     if raised {
         storage.note_event(space_id, extension_id)?;

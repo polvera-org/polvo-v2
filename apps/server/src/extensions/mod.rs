@@ -26,7 +26,7 @@ pub use connection::{
     Connection, ConnectionError, connected_actions, connection_for, needed, save_connection,
     saved_connection, webhook_connection,
 };
-pub use receive::{ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+pub use receive::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
 pub use write_built_in::write_built_in;
 

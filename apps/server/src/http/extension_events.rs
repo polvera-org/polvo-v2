@@ -8,7 +8,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use crate::http::extensions::{extension_id, not_connected, readable};
+use crate::http::extensions::{check_owners, extension_id, not_connected, readable};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -53,6 +53,7 @@ async fn open_to_everyone_handler(
     Json(sent): Json<OpenToEveryoneRequest>,
 ) -> ApiResult<ExtensionEventsResponse> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     blocking(move || {
         let storage = &state.storage;
         connected(storage.set_open_to_everyone(&space.id, &id, sent.open_to_everyone))?;
