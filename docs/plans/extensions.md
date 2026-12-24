@@ -61,6 +61,12 @@ extensions/slack/
 - **Events** are described, not programmed: which header holds the signature, which field is the event's id, and which field names the conversation. Slack and Linear both send a signed webhook with a unique id, and want an answer within 3 and 5 seconds. So the core checks the signature, drops repeats, answers, and then starts the work.
 - **Icon:** a name from our icon library, or an SVG file in the folder. The SVG is shown as an image, so it cannot run code.
 
+### Data
+
+An extension that needs to remember something asks for it in the manifest (`data: true`). It then gets a folder of its own in each space, with a SQLite file that its programs read and write as they like. Removing the extension from a space removes the folder. Many extensions need none.
+
+Polvo's own database stays closed to extensions: it holds every space, and its tables would become an API that we could no longer change. For chats, runs and tasks an extension asks Polvo, which answers for that one space.
+
 ### Settings page
 
 Every extension gets a page in Settings. The manifest lists the fields (text, choice, switch, secret) and Polvo draws them with its own components, so they look right in both themes and need no code. The page also shows the state of the connection, which events are on, and the last error.
