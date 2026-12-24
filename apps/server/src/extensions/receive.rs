@@ -8,9 +8,8 @@
 //!   refused, and so is a list of the values in that order.
 //! - `event` must be a valid [`EventName`] belonging to this extension and declared in its
 //!   manifest.
-//! - `id`, `conversation` and `from` are trimmed, non-empty, at most [`MAX_KEY_CHARS`] (256)
-//!   characters each, and refused with a control or an invisible character ([`is_hidden`]), so
-//!   that two of them that look the same on a page are the same.
+//! - `id`, `conversation` and `from` are trimmed, non-empty, at most 256 characters
+//!   each, and refused with a control or an invisible character: see [`bounded_key`].
 //! - `text` loses its control characters other than a new line and a tab. It keeps invisible
 //!   characters, because emoji and right-to-left writing need them. `data` is kept as it is.
 //! - Every error has at most [`MAX_ERROR_CHARS`] (400) characters and no control or invisible
@@ -29,14 +28,12 @@ use tokio::sync::Semaphore;
 
 use super::load;
 use crate::sandbox::{JobSandbox, SandboxEnvironment};
-use crate::types::{EventName, ExtensionId};
+use crate::types::{EventName, ExtensionId, bounded_key, one_line};
 
 /// How long `receive` may run: it only parses a webhook into JSON with no network.
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 /// Maximum stdout bytes kept from `receive` (64 KiB). Bounds `text` and `data` together.
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-/// Maximum characters kept for `id`, `conversation`, and `from`.
-const MAX_KEY_CHARS: usize = 256;
 /// Where `receive` finds its extension's folder. It starts there.
 const GUEST_DIR: &str = "/extension";
 /// How long an error of [`run_receive`] may be.
@@ -198,9 +195,12 @@ fn parse_output(
     if event.extension != *id || !declared_events.contains_key(event.event()) {
         bail!("extension {id} receive returned undeclared event {event}");
     }
-    let event_id = bounded_key(id, "id", &raw.id)?;
-    let conversation = bounded_key(id, "conversation", &raw.conversation)?;
-    let from = bounded_key(id, "from", &raw.from)?;
+    let key = |field, value| {
+        bounded_key(field, value).map_err(|why| anyhow!("extension {id} receive returned {why}"))
+    };
+    let event_id = key("id", &raw.id)?;
+    let conversation = key("conversation", &raw.conversation)?;
+    let from = key("from", &raw.from)?;
     Ok(Some(ReceivedEvent {
         event,
         id: event_id,
@@ -216,47 +216,10 @@ fn parse_output(
     }))
 }
 
-fn bounded_key(id: &ExtensionId, field: &str, value: &str) -> Result<String> {
-    let value = value.trim();
-    if value.is_empty() {
-        bail!("extension {id} receive returned an empty `{field}`");
-    }
-    if value.chars().count() > MAX_KEY_CHARS {
-        bail!("extension {id} receive returned `{field}` longer than {MAX_KEY_CHARS} characters");
-    }
-    if value.chars().any(is_hidden) {
-        bail!("extension {id} receive returned control or invisible characters in `{field}`");
-    }
-    Ok(value.to_string())
-}
-
-/// A character that a page or a terminal does not show as itself: a control character (NUL, the
-/// start of an escape code, a new line), or one that takes no room or turns the direction of the
-/// text (zero-width characters, the right-to-left override, tags).
-fn is_hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
-
-/// An error as it leaves [`run_receive`]: every hidden character is a space, and a text longer
-/// than [`MAX_ERROR_CHARS`] keeps its start and its end around ` … `.
+/// An error as it leaves [`run_receive`]: [`one_line`], and a text longer than
+/// [`MAX_ERROR_CHARS`] keeps its start and its end around ` … `.
 fn bounded_error(error: &str) -> String {
-    let clean: String = error
-        .chars()
-        .map(|c| if is_hidden(c) { ' ' } else { c })
-        .collect();
-    let chars: Vec<char> = clean.trim().chars().collect();
+    let chars: Vec<char> = one_line(error).chars().collect();
     if chars.len() <= MAX_ERROR_CHARS {
         return chars.into_iter().collect();
     }
@@ -393,7 +356,7 @@ mod tests {
 
         let too_long = json!({
             "event": "slack.mention",
-            "id": "x".repeat(MAX_KEY_CHARS + 1),
+            "id": "x".repeat(257),
             "conversation": "c",
             "from": "u",
             "text": "",

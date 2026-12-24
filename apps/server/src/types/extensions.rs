@@ -182,6 +182,7 @@ pub struct ExtensionInfo {
     pub credentials: Vec<CredentialFieldInfo>,
     pub settings: Vec<SettingFieldInfo>,
     pub actions: Vec<ActionInfo>,
+    pub events: Vec<EventInfo>,
     /// Why Polvo cannot read the extension or what the space saved for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -212,6 +213,13 @@ pub struct SettingFieldInfo {
 #[derive(Debug, Serialize)]
 pub struct ActionInfo {
     pub name: ActionName,
+    pub description: String,
+}
+
+/// An event that the extension can receive, which the owner can turn a workflow on for.
+#[derive(Debug, Serialize)]
+pub struct EventInfo {
+    pub name: EventName,
     pub description: String,
 }
 

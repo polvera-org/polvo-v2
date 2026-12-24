@@ -2,6 +2,7 @@ mod activity;
 mod as_text;
 mod credentials;
 mod delegations;
+mod event_rules;
 mod extensions;
 mod limits;
 mod messages;

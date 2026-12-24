@@ -11,8 +11,8 @@ use crate::extensions::{
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
-    API_VERSION, ActionInfo, ActionName, ConnectionState, CredentialFieldInfo, ExtensionId,
-    ExtensionInfo, SettingFieldInfo, SpaceId,
+    API_VERSION, ActionInfo, ActionName, ConnectionState, CredentialFieldInfo, EventInfo,
+    EventName, ExtensionId, ExtensionInfo, SettingFieldInfo, SpaceId,
 };
 
 /// Every installed extension, with what this space saved for it. No secret is in the answer.
@@ -55,8 +55,7 @@ pub async fn connect_extension_handler(
 ) -> ApiResult<ExtensionInfo> {
     let id = extension_id(&id)?;
     blocking(move || {
-        let extension = load(&state.data_dir, &id)
-            .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))?;
+        let extension = readable(&state, &id)?;
         save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
             .map_err(not_saved)?;
         Ok(Json(info(&state, &space.id, id, Ok(extension))?))
@@ -77,15 +76,24 @@ pub async fn disconnect_extension_handler(
         .delete_extension_connection(&space.id, &id)
         .map_err(ApiError::internal)?;
     if !removed {
-        return Err(ApiError::not_found(
-            "not_connected",
-            "The space has not connected this extension",
-        ));
+        return Err(not_connected());
     }
     Ok(Json(json!({ "v": API_VERSION, "disconnected": id })))
 }
 
-fn extension_id(text: &str) -> Result<ExtensionId, ApiError> {
+pub(super) fn readable(state: &AppState, id: &ExtensionId) -> Result<Extension, ApiError> {
+    load(&state.data_dir, id)
+        .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))
+}
+
+pub(super) fn not_connected() -> ApiError {
+    ApiError::not_found(
+        "not_connected",
+        "The space has not connected this extension",
+    )
+}
+
+pub(super) fn extension_id(text: &str) -> Result<ExtensionId, ApiError> {
     text.parse()
         .map_err(|err: String| ApiError::invalid("invalid_extension_id", err))
 }
@@ -123,6 +131,7 @@ fn info(
         credentials: Vec::new(),
         settings: Vec::new(),
         actions: Vec::new(),
+        events: Vec::new(),
         error,
         id,
     };
@@ -167,6 +176,14 @@ fn info(
             info.actions.push(ActionInfo {
                 name,
                 description: program.description,
+            });
+        }
+    }
+    for (event, spec) in manifest.events {
+        if let Ok(name) = EventName::of(&info.id, &event) {
+            info.events.push(EventInfo {
+                name,
+                description: spec.description,
             });
         }
     }

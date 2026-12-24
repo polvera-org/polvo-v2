@@ -226,7 +226,7 @@ async fn an_error_is_short_and_has_no_control_characters_whatever_receive_printe
     let err = receive(tmp.path(), &ReceiveInput::default())
         .await
         .unwrap_err();
-    assert_eq!(err, "extension echo receive failed: first   [2Jlast");
+    assert_eq!(err, "extension echo receive failed: first [2Jlast");
 }
 
 #[tokio::test]
