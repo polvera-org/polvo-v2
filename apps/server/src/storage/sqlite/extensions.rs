@@ -74,6 +74,28 @@ impl Storage {
         )?;
         Ok(n > 0)
     }
+
+    /// Writes down that a try of a workflow step starts its action now. False when that try
+    /// was written down before: the action was started then, and may have had its effect.
+    pub fn start_action_step(&self, step_key: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let added = conn.execute(
+            "INSERT OR IGNORE INTO started_action_steps (step_key, started_at) VALUES (?1, ?2)",
+            params![step_key, now_rfc3339()],
+        )?;
+        Ok(added == 1)
+    }
+
+    /// Whether a try of a workflow step was written down as one that started its action.
+    pub fn action_step_started(&self, step_key: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let found = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM started_action_steps WHERE step_key = ?1)",
+            params![step_key],
+            |row| row.get(0),
+        )?;
+        Ok(found)
+    }
 }
 
 fn saved(

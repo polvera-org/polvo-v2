@@ -2,9 +2,9 @@
 
 A workflow is several steps for teammates that run as one unit of work. The main agent starts a saved one with the `run_workflow` tool, by its name: each step starts when the steps it depends on are done and reads what they said, and the chat that started the run gets one message when it has ended. The run shows as a card in that chat, with Stop and, on a failed or stopped step, Retry.
 
-A workflow is a file of the space, `workflows/<name>.yaml` (`/workspace/workflows` in a sandbox): a regular text file of at most 2 MiB, with letters, digits, `-` and `_` in its name. Nothing else is run: an agent that needs a new workflow writes the file first. [build-review.yaml](build-review.yaml) is an example: copy it into a space that has the agents `inter` and `vero`, or change the names.
+A workflow is a file of the space, `workflows/<name>.yaml` (`/workspace/workflows` in a sandbox): a regular text file of at most 64 KiB, with letters, digits, `-` and `_` in its name. Nothing else is run: an agent that needs a new workflow writes the file first. [build-review.yaml](build-review.yaml) is an example: copy it into a space that has the agents `inter` and `vero`, or change the names.
 
-The file format, the states and the `condition` step are Sandcrab's: see `docs/workflows.md` in [Sandcrab](https://github.com/polvera-org/sandcrab). Polvo adds one step type:
+The file format, the states and the `condition` step are Sandcrab's: see `docs/workflows.md` in [Sandcrab](https://github.com/polvera-org/sandcrab). Polvo adds two step types: a teammate's turn, and an action of an extension.
 
 ```yaml
 - id: review
@@ -21,3 +21,25 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 - Stop on the card stops the running steps and waits until their turns have ended. Until then the card says "stopping…" and offers no Retry.
 - A space runs at most five teammates' turns at once, delegations included. A step over the limit waits for a place.
 - A text with `: ` in it must be in quotes or in a block (`task: >-`), as in the example.
+
+## An action as a step
+
+```yaml
+- id: reply
+  type: action
+  depends_on: [answer]
+  with:
+    action: slack.post     # <extension>.<action>
+    input: { channel: C0123 }   # optional
+```
+
+An action is a program of an extension ([the plan](../plans/extensions.md)). One step type runs every action.
+
+- **The space must have connected the extension.** If it has not, no run starts. The same goes for a connection that Polvo cannot read, for an extension that now asks for a credential that the space has not given (the refusal says which is needed, as the settings do), and for an action that the extension does not have. The step asks the same again when its turn comes, and fails if the answer has changed in the meantime. Any agent that may start the workflow may use the action: an action is not a teammate, so `delegates` does not matter, and it takes none of the five places.
+- **What it gets,** as one JSON object: `input` (the step's `input`, and nothing without one: what the run was started with is never an action's input), `results` (the output of each step in `depends_on`, by step id), and the `settings` and `credentials` of the extension in this space. `event` is empty for now.
+- **The whole reply.** A teammate reads the last 12,000 characters of a long result. An action gets all of it.
+- **Two at a time.** Each action runs in a sandbox of its own, so at most two run at once in the whole server. The other steps wait and show as running; none is refused.
+- **Its output** is the JSON that the action answered, as text.
+- **Skip.** An action that answers `{"skip": "<why>"}` skips its step, and with it every step that depends on it, as a `condition` that is false does. The run still ends as done. The card shows the reason on the step that skipped itself, and the message at the end of the run has it too.
+- **Never repeated by itself.** An action may post or pay. So `retry` on an action step is refused, and a step whose action a restart of the server cut off fails and says that the action may already have had its effect. Look at what it did, then use Retry on the card: that runs it again. A step that still waited for its turn or for its sandbox at the restart had not started its action, and runs. Stop on the card stops a running action, and is over when the action's sandbox is gone: until then the card says stopping and Retry is not offered.
+- It has one minute and may answer with 1 MiB. A workflow file is at most 64 KiB, the `input` of its steps included, and so is the `input` that a run is started with.

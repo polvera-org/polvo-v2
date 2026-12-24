@@ -28,7 +28,8 @@ pub const MAX_ACTIVE_TEAMMATE_TURNS: usize = 5;
 const MAX_TITLE_LEN: usize = 200;
 /// The longest result a parent gets, as the handoff of a chat allows.
 pub const MAX_RESULT_CHARS: usize = 12_000;
-const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
+/// What stands before the end of a teammate's reply that was too long.
+pub const START_OMITTED: &str = "[Start omitted. The whole reply is in the teammate's chat.]\n…";
 
 /// What whoever waits for a teammate's turn says when the turn is not there any more.
 pub const TURN_GONE: &str = "its turn is gone: its chat was deleted";
@@ -183,11 +184,13 @@ pub fn title_of(task: &str) -> String {
 }
 
 /// How a run ended and what the chat that asked should read: the run's error if it failed, then
-/// the last thing the agent said in that run, or what happened when it said nothing.
+/// the last thing the agent said in that run, or what happened when it said nothing. Over `max`
+/// characters the reply loses its start.
 pub fn result_of(
     storage: &Storage,
     space_id: &SpaceId,
     run_id: &RunId,
+    max: usize,
 ) -> Result<(RunOutcome, String)> {
     let end = storage
         .get_run_end(space_id, run_id)?
@@ -195,7 +198,7 @@ pub fn result_of(
     let error = end
         .error
         .map(|e| format!("Error ({}): {}", e.code, e.message));
-    let text = result_text(error.as_deref(), end.reply.trim(), MAX_RESULT_CHARS);
+    let text = result_text(error.as_deref(), end.reply.trim(), max, START_OMITTED);
     let text = match end.outcome {
         _ if !text.is_empty() => text,
         RunOutcome::Succeeded => "Finished without a reply.".to_string(),
@@ -206,17 +209,17 @@ pub fn result_of(
 }
 
 /// The error first, then the reply. Over `max` characters the reply loses its start: an agent
-/// concludes at the end.
-pub fn result_text(error: Option<&str>, reply: &str, max: usize) -> String {
+/// concludes at the end. `start_omitted` stands there then, and says where the whole reply is.
+pub fn result_text(error: Option<&str>, reply: &str, max: usize, start_omitted: &str) -> String {
     let error = error.map(|e| format!("{e}\n")).unwrap_or_default();
     let room = max.saturating_sub(error.chars().count());
     let count = reply.chars().count();
     if count <= room {
         return format!("{error}{reply}").trim().to_string();
     }
-    let keep = room.saturating_sub(START_OMITTED.chars().count());
+    let keep = room.saturating_sub(start_omitted.chars().count());
     let tail: String = reply.chars().skip(count - keep).collect();
-    format!("{error}{START_OMITTED}{tail}")
+    format!("{error}{start_omitted}{tail}")
 }
 
 /// Delivers every result of the space that is owed to a chat that is free. A result for a busy
@@ -249,7 +252,7 @@ pub fn deliver_results(turns: &Turns, space_id: &SpaceId) {
 /// over, so it does not make the chat busy.
 fn deliver(turns: &Turns, space_id: &SpaceId, owed: &OwedResult) -> Result<bool> {
     let storage = &turns.storage;
-    let (outcome, text) = result_of(storage, space_id, &owed.run_id)?;
+    let (outcome, text) = result_of(storage, space_id, &owed.run_id, MAX_RESULT_CHARS)?;
     // The chat shows what the teammate said; the agent gets it inside a prompt that says what to do.
     let message = NewMessage {
         role: MessageRole::Teammate,
@@ -308,10 +311,13 @@ mod tests {
 
     #[test]
     fn a_result_that_fits_is_whole_with_its_error_first() {
-        assert_eq!(result_text(None, "done", 100), "done");
-        assert_eq!(result_text(Some("Error (x): y"), "", 100), "Error (x): y");
+        assert_eq!(result_text(None, "done", 100, START_OMITTED), "done");
         assert_eq!(
-            result_text(Some("Error (x): y"), "part", 100),
+            result_text(Some("Error (x): y"), "", 100, START_OMITTED),
+            "Error (x): y"
+        );
+        assert_eq!(
+            result_text(Some("Error (x): y"), "part", 100, START_OMITTED),
             "Error (x): y\npart"
         );
     }
@@ -322,7 +328,7 @@ mod tests {
             "{}The conclusion. A question for the owner?",
             "ação ".repeat(100)
         );
-        let text = result_text(Some("Error (x): y"), &reply, 120);
+        let text = result_text(Some("Error (x): y"), &reply, 120, START_OMITTED);
         assert!(
             text.starts_with(&format!("Error (x): y\n{START_OMITTED}")),
             "{text}"

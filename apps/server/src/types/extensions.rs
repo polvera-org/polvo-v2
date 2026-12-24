@@ -16,6 +16,13 @@ pub struct ActionName {
     action: String,
 }
 
+/// An event of an extension, such as `slack.mention`. Both parts follow the rule of the id.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EventName {
+    pub extension: ExtensionId,
+    event: String,
+}
+
 fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -91,6 +98,49 @@ impl fmt::Display for ActionName {
     }
 }
 
+impl EventName {
+    /// The event `event` of `extension`.
+    pub fn of(extension: &ExtensionId, event: &str) -> Result<Self, String> {
+        if !is_name(event) {
+            return Err(format!(
+                "`{event}` is not the name of an event: use lowercase letters, digits and -"
+            ));
+        }
+        Ok(Self {
+            extension: extension.clone(),
+            event: event.to_string(),
+        })
+    }
+
+    /// The part after the dot, which is the event's key in the manifest.
+    pub fn event(&self) -> &str {
+        &self.event
+    }
+}
+
+impl FromStr for EventName {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let (extension, event) = text
+            .split_once('.')
+            .ok_or_else(|| format!("`{text}` is not an event: write it as `extension.event`"))?;
+        Self::of(&extension.parse()?, event)
+    }
+}
+
+impl Serialize for EventName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl fmt::Display for EventName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.extension, self.event)
+    }
+}
+
 /// Whether a space uses an extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,6 +170,8 @@ pub struct ExtensionInfo {
 pub struct CredentialFieldInfo {
     pub key: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
     pub set: bool,
 }
 
@@ -127,6 +179,8 @@ pub struct CredentialFieldInfo {
 pub struct SettingFieldInfo {
     pub key: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
     /// Empty when the space has not set it.
     pub value: String,
 }

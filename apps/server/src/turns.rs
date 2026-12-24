@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -103,6 +103,11 @@ impl Turns {
             queued.events,
             RUNTIME_CLOSE_LIMIT,
         ));
+    }
+
+    /// Where this server keeps its data.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// The workflow engine of this server, if it has one and it is still there.
