@@ -20,7 +20,7 @@ test('the message box is one row until it is tapped, and stays open while it hol
   const height = async () => (await composer.boundingBox())!.height
   await expect(box).toBeVisible()
   expect(await height()).toBeLessThan(60)
-  await expect(pages.getByRole('button')).toHaveCount(5)
+  await expect(pages.getByRole('button')).toHaveCount(6)
 
   await box.tap()
   await expect.poll(height).toBeGreaterThan(90)
