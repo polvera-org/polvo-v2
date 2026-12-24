@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use crate::types::{ActionName, ExtensionId};
 
-pub use action::{ActionCall, ActionOutcome, MAX_OUTPUT_BYTES, TIME_LIMIT, run_action};
+pub use action::{ActionCall, ActionOutcome, MAX_OUTPUT_BYTES, run_action};
 pub use connection::{Connection, connect};
 
 /// The version of the manifest that this Polvo reads. It may still change while it is 0.
@@ -72,16 +72,34 @@ pub struct Extension {
 }
 
 /// Reads `extensions/<id>/extension.yaml`.
+///
+/// Neither the folder nor the file may be a link. The folder is given to the programs and the
+/// file is read by Polvo, and a link would bring in something from outside `extensions/`. A
+/// link inside the folder is harmless: there it is followed in the sandbox, which has only the
+/// folder.
 pub fn load(data_dir: &Path, id: &ExtensionId) -> Result<Extension> {
     let dir = data_dir.join(EXTENSIONS_DIR).join(id.as_str());
     let file = dir.join(MANIFEST_FILE);
-    let text = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            bail!("there is no extension {id}")
-        }
-        Err(err) => return Err(err).with_context(|| format!("failed to read {}", file.display())),
+    let kind = |path: &Path| match std::fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta.file_type())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("failed to read {}", path.display())),
     };
+    let link = |what: &str| {
+        anyhow!("extension {id}: {what} is a link, and Polvo follows none in {EXTENSIONS_DIR}/")
+    };
+    match kind(&dir)? {
+        Some(kind) if kind.is_dir() => {}
+        Some(kind) if kind.is_symlink() => return Err(link("the folder")),
+        _ => bail!("there is no extension {id}"),
+    }
+    match kind(&file)? {
+        Some(kind) if kind.is_file() => {}
+        Some(kind) if kind.is_symlink() => return Err(link(MANIFEST_FILE)),
+        _ => bail!("extension {id} has no {MANIFEST_FILE}"),
+    }
+    let text = std::fs::read_to_string(&file)
+        .with_context(|| format!("failed to read {}", file.display()))?;
     let manifest = read_manifest(id, &text).with_context(|| format!("extension {id}"))?;
     let id = id.clone();
     Ok(Extension { id, dir, manifest })
@@ -100,8 +118,9 @@ pub fn installed(data_dir: &Path) -> Result<Vec<(ExtensionId, Result<Extension>)
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name();
+        // A link is listed too, and `load` says why Polvo does not read it.
         if let Some(Ok(id)) = name.to_str().map(str::parse::<ExtensionId>)
-            && entry.path().is_dir()
+            && !entry.file_type()?.is_file()
         {
             let extension = load(data_dir, &id);
             found.push((id, extension));
@@ -146,7 +165,11 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
     }
     for (action, program) in &manifest.actions {
         let name = ActionName::of(id, action).map_err(|err| anyhow!(err))?;
-        if program.run.is_empty() || program.description.trim().is_empty() {
+        let no_program = program
+            .run
+            .first()
+            .is_none_or(|first| first.trim().is_empty());
+        if no_program || program.description.trim().is_empty() {
             bail!("action {name}: `description` and `run` must not be empty");
         }
     }
@@ -183,6 +206,7 @@ mod tests {
             refused(&action("post: { description: Post, run: [x], retry: 2 }")).contains("retry")
         );
         assert!(refused(&action("post: { description: Post, run: [] }")).contains("slack.post"));
+        assert!(refused(&action("post: { description: Post, run: [''] }")).contains("slack.post"));
         assert!(refused(&action("Post_It: { description: Post, run: [x] }")).contains("Post_It"));
         assert!(refused("api: 0\ntitle: ' '").contains("title"));
     }
