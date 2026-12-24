@@ -103,6 +103,30 @@ pub fn saved_connection(
     stored.map(|stored| read(secrets, id, &stored)).transpose()
 }
 
+/// The connection whose webhook path has this token, with the secrets readable: its space,
+/// its extension and what the space saved. None when no connection has the token, and when
+/// the one that has it cannot be read.
+pub fn webhook_connection(
+    storage: &Storage,
+    secrets: &SecretStore,
+    token: &str,
+) -> anyhow::Result<Option<(SpaceId, ExtensionId, Connection)>> {
+    let Some((space_id, id, stored)) = storage.connection_of_webhook(token)? else {
+        return Ok(None);
+    };
+    // Every saved id was one when it was saved.
+    let Ok(id) = id.parse::<ExtensionId>() else {
+        return Ok(None);
+    };
+    match read(secrets, &id, &stored) {
+        Ok(connection) => Ok(Some((space_id, id, connection))),
+        Err(err) => {
+            tracing::warn!(%space_id, extension_id = %id, error = %err, "refused a webhook request: the connection cannot be read");
+            Ok(None)
+        }
+    }
+}
+
 /// Connects the extension in the space with what the owner sent, or changes its connection:
 /// see `connect`. Nothing else changes or removes the connection between the read and the
 /// write.

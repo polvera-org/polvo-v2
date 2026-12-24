@@ -71,7 +71,9 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
       const picture = pictureOf(row, board.current!)
       picture.dataset.crossing = row.dataset.task
       const shadow = getComputedStyle(row).boxShadow
-      row.animate({ opacity: [0, 0] }, timing)
+      // Hidden until the picture is gone. The end of the picture can come a frame late, so this lasts longer and is
+      // cancelled there. No `fill`: a drag that finishes all animations has to show the row.
+      const hidden = row.animate({ opacity: [0, 0] }, { duration: (timing.duration as number) + 1000 })
       picture.animate(
         {
           transform: [`translate(${from.left - to.left}px, ${from.top - to.top}px)`, 'none'],
@@ -79,6 +81,7 @@ export function useSlidingTasks(board: RefObject<HTMLElement | null>, ...rows: u
         },
         timing,
       ).onfinish = () => {
+        hidden.cancel()
         // A drag that starts meanwhile takes it away.
         if (!picture.isConnected) return
         picture.remove()
