@@ -1,5 +1,4 @@
 import type { ActivityResponse } from './activityTypes'
-import { forgetChatDrafts } from './chatDrafts'
 import {
   isApiErrorEnvelope,
   mapApiErrorBody,
@@ -109,9 +108,6 @@ export async function probeBackend(signal?: AbortSignal): Promise<BackendProbeRe
       return { state: 'authed', health: data as HealthResponse }
     }
     if (response.status === 401 && isApiErrorEnvelope(data)) {
-      // The one place where a session is known to be over: a sign-out, a changed password and
-      // an expired session all end here, before the sign-in screen.
-      forgetChatDrafts()
       const auth = await requestJson<AuthStatus>('/api/v1/auth', { signal })
       return { state: 'unauthed', passwordSet: auth.password_set }
     }

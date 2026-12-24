@@ -36,8 +36,8 @@ export const waitingFiles = new Map<string, DraftFile[]>()
 
 /**
  * Forgets what this browser kept for every chat, in the storage and in the page. Whoever signs in
- * next starts with nothing, however the session ended: `probeBackend` calls this when it finds
- * that nobody is signed in.
+ * next starts with nothing, however the session ended: the page calls this on its one way to the
+ * sign-in screen (`useBackendState`).
  */
 export function forgetChatDrafts() {
   waitingFiles.clear()
