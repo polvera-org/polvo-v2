@@ -20,6 +20,7 @@ use crate::config::{DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES, subq_api_key};
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::limits::{LimitReads, read_limits_after_turn};
 use crate::runtime::providers::build_provider_client;
+use crate::runtime::tools::ToolServices;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::sandbox::{SandcrabInstall, SpaceSandboxSpawner};
@@ -45,6 +46,15 @@ pub struct CrabRuntimeServices {
 }
 
 impl CrabRuntimeServices {
+    pub fn for_tools(&self) -> ToolServices<'_> {
+        ToolServices {
+            storage: &self.storage,
+            wiki_index: &self.wiki_index,
+            secrets: &self.secrets,
+            data_dir: &self.data_dir,
+        }
+    }
+
     /// Opens what a server keeps in its data directory. The tools bridge listens on a
     /// port, so `main` starts it.
     pub fn open(data_dir: PathBuf) -> Result<Self> {
@@ -254,6 +264,7 @@ impl CrabRuntime {
         &self,
         req: &TurnRequest,
         prepared: context::PreparedSpaceTurn,
+        cancel: &watch::Receiver<bool>,
     ) -> Result<(sandcrab_agent::Agent, session::TurnExecutionContext)> {
         let (llm, provider, account_alias) = self
             .resolve_llm(
@@ -288,6 +299,7 @@ impl CrabRuntime {
 
         let ctx = session::TurnExecutionContext {
             turn: req.clone(),
+            cancel: cancel.clone(),
             provider,
             account_alias,
             served_model: prepared.chosen_model,
@@ -307,7 +319,7 @@ impl CrabRuntime {
         cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
     ) -> session::TurnResult {
-        let (agent, ctx) = match self.build_turn_agent(req, prepared).await {
+        let (agent, ctx) = match self.build_turn_agent(req, prepared, cancel).await {
             Ok(v) => v,
             Err(err) => {
                 return session::TurnResult::not_started("sandbox_unavailable", err);

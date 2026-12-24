@@ -24,12 +24,13 @@ use sandcrab_workflow::{
 };
 
 use crate::delegation::{self, check_targets};
+use crate::extensions::connection_for;
 use crate::runtime::team_tools::WorkflowCall;
 use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::storage::{DATABASE_FILE, SecretStore, Storage};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId, ThreadId};
-use action::{Action, action_of, connection_for};
+use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith};
 
 pub use end::{END_PROMPT, deliver_ends};

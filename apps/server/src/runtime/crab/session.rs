@@ -6,6 +6,7 @@ use sandcrab_agent::catalog::unwrap_tool_call;
 use sandcrab_agent::engine::budget::limit_of;
 use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::runtime::crab::CrabRuntimeServices;
@@ -29,6 +30,8 @@ const KEPT: &str = "Its work so far is kept: send a message to go on.";
 #[derive(Clone)]
 pub struct TurnExecutionContext {
     pub turn: TurnRequest,
+    /// The signal of the turn's run: a tool that waits stops with the turn.
+    pub cancel: watch::Receiver<bool>,
     pub provider: String,
     pub account_alias: String,
     pub served_model: String,
@@ -190,8 +193,8 @@ fn run_caller_tool(ctx: &TurnExecutionContext, name: &str, input: &Value) -> (Va
             true,
         );
     };
-    let (storage, wiki_index) = (&svc.storage, &svc.wiki_index);
-    let res = execute_turn_tool(&ctx.turn, space_root, storage, wiki_index, name, input);
+    let (turn, services) = (&ctx.turn, svc.for_tools());
+    let res = execute_turn_tool(turn, space_root, services, &ctx.cancel, name, input);
     (res.output, res.is_error)
 }
 

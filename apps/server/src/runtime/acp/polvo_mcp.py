@@ -7,6 +7,10 @@ import sys
 import urllib.error
 import urllib.request
 
+# Longer than the longest tool, run_action: an action may wait a minute for its turn and run a
+# minute. Shorter than the 300 seconds after which Sandcrab gives up on a tool of its own.
+TIMEOUT_SECONDS = 280
+
 URL = os.environ.get("POLVO_TOOLS_URL", "").rstrip("/")
 HANDLE = os.environ.get("POLVO_TOOLS_HANDLE", "")
 
@@ -24,7 +28,7 @@ def http_json(method, path, body=None):
         method=method,
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

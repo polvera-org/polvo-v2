@@ -171,9 +171,7 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
         info!(space_id = %space.id, name = %space.name, thread_id = %thread_id, "dev space ready");
     }
 
-    services.tools_bridge = ToolsBridge::start(storage.clone(), services.wiki_index.clone())
-        .await
-        .ok();
+    services.tools_bridge = ToolsBridge::start(&services).await.ok();
 
     let (runtime, runtime_mode): (Arc<dyn Runtime>, &str) = match config.runtime {
         RuntimeKind::Scripted => (

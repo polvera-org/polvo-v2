@@ -12,13 +12,14 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, watch};
 use uuid::Uuid;
 
 use crate::runtime::TurnRequest;
-use crate::runtime::tools::{execute_turn_tool, tool_definitions};
+use crate::runtime::crab::CrabRuntimeServices;
+use crate::runtime::tools::{ToolServices, execute_turn_tool, tool_definitions};
 use crate::spaces::create_agent::caller_is_main_agent;
-use crate::storage::Storage;
+use crate::storage::{SecretStore, Storage};
 use crate::types::RunId;
 use crate::wiki::WikiIndexManager;
 
@@ -26,6 +27,8 @@ use crate::wiki::WikiIndexManager;
 struct ToolsGrant {
     turn: TurnRequest,
     space_root: PathBuf,
+    /// The signal of the turn's run: a tool that waits stops with the turn.
+    stopped: watch::Receiver<bool>,
 }
 
 #[derive(Clone)]
@@ -33,6 +36,8 @@ pub struct ToolsBridge {
     grants: Arc<RwLock<HashMap<String, ToolsGrant>>>,
     storage: Storage,
     wiki_index: WikiIndexManager,
+    secrets: SecretStore,
+    data_dir: PathBuf,
     addr: SocketAddr,
 }
 
@@ -44,7 +49,7 @@ struct CallBody {
 }
 
 impl ToolsBridge {
-    pub async fn start(storage: Storage, wiki_index: WikiIndexManager) -> Result<Self> {
+    pub async fn start(services: &CrabRuntimeServices) -> Result<Self> {
         let grants = Arc::new(RwLock::new(HashMap::new()));
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -52,8 +57,10 @@ impl ToolsBridge {
         let addr = listener.local_addr()?;
         let bridge = Self {
             grants,
-            storage,
-            wiki_index,
+            storage: services.storage.clone(),
+            wiki_index: services.wiki_index.clone(),
+            secrets: services.secrets.clone(),
+            data_dir: services.data_dir.clone(),
             addr,
         };
         let app = Router::new()
@@ -70,13 +77,20 @@ impl ToolsBridge {
         self.addr.port()
     }
 
-    pub async fn mint(&self, turn: &TurnRequest, space_root: PathBuf) -> String {
+    /// `stopped` turns true when the turn is cancelled, and closes when the turn is over.
+    pub async fn mint(
+        &self,
+        turn: &TurnRequest,
+        space_root: PathBuf,
+        stopped: watch::Receiver<bool>,
+    ) -> String {
         let handle = format!("tools_{}", Uuid::new_v4().simple());
         self.grants.write().await.insert(
             handle.clone(),
             ToolsGrant {
                 turn: turn.clone(),
                 space_root,
+                stopped,
             },
         );
         handle
@@ -114,16 +128,16 @@ async fn call_tool(
     let Some(grant) = bridge.lookup(&handle).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    // A tool may commit to the space repo.
+    // A tool may commit to the space repo, and `run_action` waits for its action.
     let outcome = tokio::task::spawn_blocking(move || {
-        execute_turn_tool(
-            &grant.turn,
-            &grant.space_root,
-            &bridge.storage,
-            &bridge.wiki_index,
-            &body.name,
-            &body.arguments,
-        )
+        let services = ToolServices {
+            storage: &bridge.storage,
+            wiki_index: &bridge.wiki_index,
+            secrets: &bridge.secrets,
+            data_dir: &bridge.data_dir,
+        };
+        let (turn, root, stopped) = (&grant.turn, &grant.space_root, &grant.stopped);
+        execute_turn_tool(turn, root, services, stopped, &body.name, &body.arguments)
     })
     .await;
     match outcome {

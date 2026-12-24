@@ -181,7 +181,7 @@ impl AcpRuntime {
             })
             .unwrap_or_else(|| "crab".to_string());
         let model = vendor_model(&harness, &prepared.chosen_model);
-        let tools = attach_run_tools(self.crab.services(), req, prepared).await;
+        let tools = attach_run_tools(self.crab.services(), req, prepared, cancel).await;
         let mut system_prompt = prepared.system_prompt.clone();
         if tools.is_some() {
             append_vendor_tools(&mut system_prompt);
@@ -284,6 +284,7 @@ pub async fn attach_run_tools(
     services: Option<&CrabRuntimeServices>,
     req: &TurnRequest,
     prepared: &mut context::PreparedSpaceTurn,
+    cancel: &watch::Receiver<bool>,
 ) -> Option<serde_json::Value> {
     let svc = services?;
     let bridge = svc.tools_bridge.as_ref()?;
@@ -297,7 +298,7 @@ pub async fn attach_run_tools(
         host_dir
     };
     prepared.env.sandbox.tools_port = Some(bridge.port());
-    let handle = bridge.mint(req, space_root).await;
+    let handle = bridge.mint(req, space_root, cancel.clone()).await;
     Some(serde_json::json!([{
         "name": "polvo",
         "command": "python3",

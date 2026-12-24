@@ -13,6 +13,7 @@ use crate::types::{
 };
 
 pub mod acp;
+pub mod action_tool;
 pub mod crab;
 pub mod fallback;
 pub mod handoff;

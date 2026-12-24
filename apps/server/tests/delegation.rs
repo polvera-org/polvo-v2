@@ -71,7 +71,7 @@ impl Fixture {
                 thread_id: Some(thread_id),
                 run_id: Some(run_id),
                 delegate: Some(&self.turns.delegate()),
-                start_workflow: None,
+                ..Default::default()
             },
         )
     }
