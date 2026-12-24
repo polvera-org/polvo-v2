@@ -79,12 +79,26 @@ test.describe.serial('A chat that is loading', () => {
     await expect(chatPane.getByText(/^Ask Polvo anything/)).toHaveCount(0)
     if (SHOT_DIR) await page.screenshot({ path: join(SHOT_DIR, 'chat-not-loaded.png') })
 
-    // What was typed meanwhile stays: the page is not loaded again, only the chat.
+    // Nobody knows yet whether the chat has a message from outside, so a live reply loads no image.
+    const image = 'https://images.example/chart.svg'
+    let asked = 0
+    await page.route(image, (route) => {
+      asked++
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' })
+    })
     const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    await composer.fill(`![Chart](${image})`)
+    await chatPane.getByRole('button', { name: 'Send message' }).click()
+    await expect(chatPane.getByRole('link', { name: image })).toBeVisible({ timeout: 10_000 })
+    expect(asked).toBe(0)
+
+    // What was typed meanwhile stays: the page is not loaded again, only the chat.
     await composer.fill('Typed while it failed')
     await page.unroute(MESSAGES)
     await chatPane.getByRole('button', { name: 'Try again' }).click()
     await expect(composer).toHaveValue('Typed while it failed')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane.getByRole('img', { name: 'Chart' })).toBeVisible()
+    expect(asked).toBe(1)
   })
 })

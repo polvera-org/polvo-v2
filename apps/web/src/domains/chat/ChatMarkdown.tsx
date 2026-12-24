@@ -25,19 +25,47 @@ function ChatTable({ children }: { children?: ReactNode }) {
 
 type Hast = { type: string; tagName?: string; properties?: Record<string, unknown>; value?: string; children?: Hast[] }
 
-/** Puts a link with its whole address where an image is, so that nothing loads. In a link it is only text. */
+/** One line in which nothing is hidden or turns the direction of the text, as `one_line` of the server makes it. */
+const oneLine = (text: unknown) =>
+  String(text ?? '')
+    .replace(/[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, ' ')
+    .trim()
+
+/** Text that cannot change how the text around it reads. */
+const apart = (value: string, dir = 'auto'): Hast => ({
+  type: 'element',
+  tagName: 'bdi',
+  properties: { dir },
+  children: [{ type: 'text', value }],
+})
+
+/**
+ * Puts the words of an image where it is, so that nothing loads, and the address that a click opens beside them:
+ * the image's own, or that of the link it is in. The words are a stranger's, so the address is never part of them.
+ */
 const imagesAsLinks = () => (tree: Hast) => {
-  const walk = (node: Hast, linked: boolean) => {
-    for (const child of node.children ?? []) {
-      if (child.tagName === 'img') {
-        const { src, alt } = child.properties ?? {}
-        child.tagName = linked ? 'span' : 'a'
-        child.properties = linked ? {} : { href: src }
-        child.children = [{ type: 'text', value: alt ? `${alt} (${src})` : `${src}` }]
-      } else walk(child, linked || child.tagName === 'a')
+  /** Whether there was an image in `node`. */
+  const walk = (node: Hast, link?: Hast): boolean => {
+    let found = false
+    node.children = node.children?.flatMap((child) => {
+      if (child.tagName !== 'img') {
+        found = walk(child, child.tagName === 'a' ? child : link) || found
+        return [child]
+      }
+      found = true
+      const { src, alt } = child.properties ?? {}
+      const words = oneLine(alt)
+      if (link) return [apart(words || 'image')]
+      const address: Hast = { type: 'element', tagName: 'a', properties: { href: src }, children: [apart(oneLine(src), 'ltr')] }
+      return words ? [apart(words), { type: 'text', value: ' ' }, address] : [address]
+    })
+    if (found && node === link) {
+      const address = apart(oneLine(node.properties?.href), 'ltr')
+      node.children?.push({ type: 'text', value: ' (' }, address, { type: 'text', value: ')' })
     }
+    return found
   }
-  walk(tree, false)
+  walk(tree)
 }
 const withoutImages = [imagesAsLinks]
 
