@@ -8,7 +8,9 @@ import { when } from '../overview/words'
 import { Allowlist } from './Allowlist'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { EventWorkflows } from './EventWorkflows'
-import { useEventRules } from './useEventRules'
+import { NothingStartsYet, NotYet } from './notYet'
+import { Schedules, type ScheduleParts } from './Schedules'
+import { useEventRules, useSchedules } from './useEventRules'
 import './events.css'
 
 const SLACK_GUIDE = 'https://github.com/polvera-org/polvo-v2/blob/main/docs/slack.md#receive-messages'
@@ -45,19 +47,58 @@ export function ExtensionEvents(props: Props) {
 function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSecret }: Props) {
   const events = useEventRules(spaceId, extension.id)
   const { rules, error, load } = events
+  const schedules = useSchedules(spaceId, extension.has_schedules, events)
   const [turnOn, setTurnOn] = useState(() => eventDraftOf(spaceId, extension.id).turnOn)
   const workflows = files.flatMap(({ path }) => /^workflows\/([\w-]+)\.yaml$/.exec(path)?.[1] ?? [])
   // The one secret that a connection can lack is the one that webhooks are signed with.
   const unsigned = extension.credentials.find((field) => field.optional && !field.set)
   // A newer extension can lack an event that a workflow is still on for: it is listed, to turn that off.
-  const names = new Set(extension.events.map((event) => event.name))
-  const gone = [...new Set(rules?.subscriptions.map((on) => on.event))].filter((name) => !names.has(name))
+  const names = new Set([...extension.events.map(({ name }) => name), ...(schedules.saved ?? []).map((s) => s.event)])
+  const gone = !schedules.saved
+    ? []
+    : [...new Set(rules?.subscriptions.map((on) => on.event))].filter((name) => !names.has(name))
   const all = [
     ...extension.events,
     ...gone.map((name) => ({ name, description: `${extension.title} no longer has this event` })),
   ]
+  const card = (event: ExtensionInfo['events'][number], schedule?: ScheduleParts) => (
+    <EventWorkflows
+      key={event.name}
+      spaceId={spaceId}
+      extensionId={extension.id}
+      extensions={extensions}
+      event={event}
+      details={extension.has_schedules && <small><NotYet /></small>}
+      {...schedule}
+      on={rules?.subscriptions.filter((on) => on.event === event.name)}
+      // Nothing new can be turned on for an event that is gone.
+      workflows={names.has(event.name) ? workflows : []}
+      agents={agents}
+      events={events}
+      draft={turnOn?.event === event.name ? turnOn : undefined}
+      setDraft={(draft) => {
+        const next = draft && { event: event.name, ...draft }
+        setTurnOn(next)
+        keepEventDraft(spaceId, extension.id, { turnOn: next })
+      }}
+    />
+  )
+  const noWorkflow = rules && !workflows.length && (
+    <p>
+      <b>This space has no workflow yet.</b> A workflow says what the agents do, step by step. Ask an agent to write
+      one, then turn it on here.
+    </p>
+  )
   return (
     <>
+      {extension.has_schedules && (
+        <>
+          <NothingStartsYet />
+          <Schedules spaceId={spaceId} extensionId={extension.id} schedules={schedules} rules={events} card={card}>
+            {noWorkflow}
+          </Schedules>
+        </>
+      )}
       <section className="stack pref-group">
         <h3 tabIndex={-1}>Events</h3>
         <p>What can happen in {extension.title}. An event starts work here only if you turn a workflow on for it.</p>
@@ -95,36 +136,11 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
             ))}
           </div>
         )}
-        {rules && !workflows.length && (
-          <p>
-            <b>This space has no workflow yet.</b> A workflow says what the agents do, step by step. Ask an agent to
-            write one, then turn it on here.
-          </p>
-        )}
-        {rules &&
-          all.map((event) => (
-            <EventWorkflows
-              key={event.name}
-              spaceId={spaceId}
-              extensionId={extension.id}
-              extensions={extensions}
-              event={event}
-              on={rules.subscriptions.filter((on) => on.event === event.name)}
-              // Nothing new can be turned on for an event that is gone.
-              workflows={names.has(event.name) ? workflows : []}
-              agents={agents}
-              events={events}
-              draft={turnOn?.event === event.name ? turnOn : undefined}
-              setDraft={(draft) => {
-                const next = draft && { event: event.name, ...draft }
-                setTurnOn(next)
-                keepEventDraft(spaceId, extension.id, { turnOn: next })
-              }}
-            />
-          ))}
-        {rules && <WebhookAddress extension={extension} url={rules.webhook_url} />}
+        {!extension.has_schedules && noWorkflow}
+        {rules && all.map((event) => card(event))}
+        {rules && extension.takes_webhooks && <WebhookAddress extension={extension} url={rules.webhook_url} />}
       </section>
-      {rules && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
+      {rules && extension.takes_webhooks && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
     </>
   )
 }

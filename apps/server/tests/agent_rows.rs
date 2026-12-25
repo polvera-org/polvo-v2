@@ -145,6 +145,7 @@ fn mark_as_written_before_the_merge(conn: &Connection) {
          ALTER TABLE runs DROP COLUMN result_delivered_at;
          ALTER TABLE runs DROP COLUMN dismissed_at;
          DROP TABLE schedules;
+         DROP TRIGGER connect_polvo_in_a_new_space;
          DROP TABLE event_subscriptions;
          DROP TABLE extension_senders;
          DROP TABLE extension_connections;

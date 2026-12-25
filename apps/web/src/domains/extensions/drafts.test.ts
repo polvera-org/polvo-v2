@@ -30,6 +30,9 @@ const demo = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
   ],
   actions: [],
   events: [],
+  takes_webhooks: true,
+  has_schedules: false,
+  removable: true,
   events_stuck: false,
   ...over,
 })

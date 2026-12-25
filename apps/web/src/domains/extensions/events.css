@@ -118,11 +118,6 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-/* The name of an event can be long. */
-.event-buttons > button {
-  flex: 0 1 auto;
-  min-width: 0;
-}
 .event-ask {
   display: grid;
   gap: 9px;

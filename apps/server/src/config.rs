@@ -16,10 +16,12 @@ pub const DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES: u32 = 30;
 /// The variables without a flag, for the end of `polvo --help`.
 pub const MORE_VARIABLES: &str = "\
 Only as environment variables:
-  SUBQ_API_KEY    SubQ key for agents without a model account
-  SANDCRAB_HOME   Sandcrab's templates, if not in ~/.sandcrab
-  SANDCRAB_CRABD  Sandcrab's crabd program, if not in ~/.sandcrab
-  RUST_LOG        What to log [default: info]
+  SUBQ_API_KEY             SubQ key for agents without a model account
+  POLVO_SANDBOX_CPUS       The most CPUs that one sandbox can use [default: 3]
+  POLVO_SANDBOX_MEMORY_GB  The most memory that one sandbox can use [default: 4]
+  SANDCRAB_HOME            Sandcrab's templates, if not in ~/.sandcrab
+  SANDCRAB_CRABD           Sandcrab's crabd program, if not in ~/.sandcrab
+  RUST_LOG                 What to log [default: info]
 
 All environment variables can also be lines in the file .env of the data directory.";
 
@@ -116,6 +118,31 @@ pub fn subq_api_key() -> Option<String> {
     Some(key).filter(|key| !key.trim().is_empty())
 }
 
+/// The most that one sandbox can use. Nothing is set aside for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SandboxLimits {
+    pub cpus: u32,
+    pub memory_gb: u32,
+}
+
+pub fn sandbox_limits() -> Result<SandboxLimits> {
+    let limit = |name, default| limit(name, std::env::var_os(name), default);
+    Ok(SandboxLimits {
+        cpus: limit("POLVO_SANDBOX_CPUS", 3)?,
+        memory_gb: limit("POLVO_SANDBOX_MEMORY_GB", 4)?,
+    })
+}
+
+fn limit(name: &str, value: Option<OsString>, default: u32) -> Result<u32> {
+    let Some(value) = value else {
+        return Ok(default);
+    };
+    let number = value.to_str().and_then(|text| text.trim().parse().ok());
+    number
+        .filter(|number| (1..=256).contains(number))
+        .with_context(|| format!("{name} must be a whole number from 1 to 256"))
+}
+
 pub fn sandcrab_home() -> Option<PathBuf> {
     std::env::var_os("SANDCRAB_HOME").map(PathBuf::from)
 }
@@ -160,6 +187,17 @@ mod tests {
         assert!(parse_public_url("https://polvo.example.com/app").is_err());
         assert!(parse_public_url("ftp://polvo.example.com").is_err());
         assert!(parse_public_url("polvo.example.com").is_err());
+    }
+
+    #[test]
+    fn a_sandbox_limit_is_a_whole_number_above_zero() {
+        let read = |value: Option<&str>| limit("LIMIT", value.map(OsString::from), 3);
+        assert_eq!(read(None).unwrap(), 3);
+        assert_eq!(read(Some("14")).unwrap(), 14);
+        for wrong in ["", "0", "-1", "2.5", "all", "257"] {
+            let error = read(Some(wrong)).unwrap_err().to_string();
+            assert!(error.starts_with("LIMIT must be"), "{wrong}: {error}");
+        }
     }
 
     #[test]

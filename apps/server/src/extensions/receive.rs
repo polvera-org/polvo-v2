@@ -1,7 +1,7 @@
 //! One call of an extension's `receive` program, in a no-network, no-credentials sandbox.
 //!
 //! Untrusted webhook input crosses into Polvo here, so every piece of output is bounded:
-//! - Stdout is capped at [`MAX_OUTPUT_BYTES`] (64 KiB) before JSON parsing; `text` and `data`
+//! - Stdout is capped at [`MAX_EVENT_BYTES`] (64 KiB) before JSON parsing; `text` and `data`
 //!   together fit inside that cap.
 //! - Only `null` (drop) or a JSON object with the exact keys `event`, `id`, `conversation`,
 //!   `from`, `text`, optional `data` and optional `restricted` is accepted. Unknown keys are
@@ -33,8 +33,9 @@ use crate::types::{EventName, ExtensionId, bounded_key, one_line};
 
 /// How long `receive` may run: it only parses a webhook into JSON with no network.
 const TIME_LIMIT: Duration = Duration::from_secs(15);
-/// Maximum stdout bytes kept from `receive` (64 KiB). Bounds `text` and `data` together.
-const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+/// How large an event may be as JSON (64 KiB), so also the most that `receive` may print. Bounds
+/// `text` and `data` together.
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
 /// Where `receive` finds its extension's folder. It starts there.
 const GUEST_DIR: &str = "/extension";
 /// How long an error of [`run_receive`] may be.
@@ -80,6 +81,24 @@ pub struct ReceivedEvent {
     /// When true, only allowlisted senders may start work even when the extension is open to
     /// everyone.
     pub restricted: bool,
+}
+
+impl ReceivedEvent {
+    /// The event with its keys as [`bounded_key`] wants them, and its text without control
+    /// characters. Every event goes through this before it is saved, also one of Polvo itself.
+    pub fn bounded(self) -> Result<Self, String> {
+        Ok(Self {
+            id: bounded_key("id", &self.id)?,
+            conversation: bounded_key("conversation", &self.conversation)?,
+            from: bounded_key("from", &self.from)?,
+            text: self
+                .text
+                .chars()
+                .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+                .collect(),
+            ..self
+        })
+    }
 }
 
 /// Why [`run_receive`] gives no answer: one sentence that is safe to keep and to show, see
@@ -178,7 +197,7 @@ async fn output_of(
     Ok((printed, extension.manifest.events))
 }
 
-/// Gives `receive` its input and collects up to [`MAX_OUTPUT_BYTES`] of stdout. Dropping this
+/// Gives `receive` its input and collects up to [`MAX_EVENT_BYTES`] of stdout. Dropping this
 /// stops the program. The outer error means that it never started.
 async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Result<Result<String>> {
     let mut program = sandbox.spawn(argv)?;
@@ -189,7 +208,7 @@ async fn printed_by(sandbox: &JobSandbox, argv: &[&str], input: String) -> Resul
     let mut printed = Vec::new();
     while let Some(chunk) = program.output.recv().await {
         printed.extend(chunk);
-        if printed.len() > MAX_OUTPUT_BYTES {
+        if printed.len() > MAX_EVENT_BYTES {
             return Ok(Err(anyhow!("it printed more than 64 KiB and was stopped")));
         }
     }
@@ -225,25 +244,19 @@ fn parse_output(
     if event.extension != *id || !declared_events.contains_key(event.event()) {
         bail!("extension {id} receive returned undeclared event {event}");
     }
-    let key = |field, value| {
-        bounded_key(field, value).map_err(|why| anyhow!("extension {id} receive returned {why}"))
-    };
-    let event_id = key("id", &raw.id)?;
-    let conversation = key("conversation", &raw.conversation)?;
-    let from = key("from", &raw.from)?;
-    Ok(Some(ReceivedEvent {
+    let event = ReceivedEvent {
         event,
-        id: event_id,
-        conversation,
-        from,
-        text: raw
-            .text
-            .chars()
-            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-            .collect(),
+        id: raw.id,
+        conversation: raw.conversation,
+        from: raw.from,
+        text: raw.text,
         data: raw.data,
         restricted: raw.restricted,
-    }))
+    };
+    let event = event.bounded();
+    event
+        .map(Some)
+        .map_err(|why| anyhow!("extension {id} receive returned {why}"))
 }
 
 /// An error as it leaves [`run_receive`]: [`one_line`], and a text longer than

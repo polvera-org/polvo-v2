@@ -10,6 +10,7 @@ import {
   type ThreadInfo,
 } from '../../api'
 import { forgetChatDrafts } from '../../api/chatDrafts'
+import { forgetTaskSaves } from '../tasks/taskSaves'
 import { loadDetail, pickSpace, spaceFromDetail } from './backendApply'
 import { readSelectedSpaceId, writeSelectedSpaceId } from './backendStorage'
 import type { BackendStatus } from './BackendProvider'
@@ -33,11 +34,14 @@ export function useBackendState() {
 
   /**
    * The only way to the sign-in screen and to the screen of a server that is away. On the way to
-   * the sign-in screen the tab forgets what it kept for chats, so whoever signs in next starts with
-   * nothing, however the session ended.
+   * the sign-in screen the tab forgets what it kept for chats and the task changes not sent yet, so
+   * whoever signs in next starts with nothing, however the session ended.
    */
   const clearLive = useCallback((next: BackendStatus) => {
-    if (next === 'unauthed') forgetChatDrafts()
+    if (next === 'unauthed') {
+      forgetChatDrafts()
+      forgetTaskSaves()
+    }
     opened.current = null
     setStatus(next)
     setHealth(null)
