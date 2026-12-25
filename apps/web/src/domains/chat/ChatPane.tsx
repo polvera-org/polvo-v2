@@ -156,11 +156,11 @@ export function ChatPane({
     const text = state.draft.trim()
     const more = written && Boolean(text || files.length)
     setSendingQueued(state.queued.map((item) => item.id))
-    end.set(true)
+    const failed = end.expect()
     if (!(await sendQueued(more ? () => withFiles(text, files) : undefined))) {
       // The error shows above; the messages wait as before.
       setSendingQueued([])
-      end.look()
+      failed()
       return
     }
     if (!more) return
@@ -187,11 +187,11 @@ export function ChatPane({
     if (isSending || (!text && !files.length)) return
     // Its sender wants to see their message, unless it only joins the queue. This is said before the server
     // answers: a reader who scrolls up meanwhile stays there.
-    if (!activeRunId) end.set(true)
+    const failed = activeRunId ? end.look : end.expect()
     // The server sends it now, or keeps it above the composer while the agent works.
     if (!(await send(text, (body) => withFiles(body, files)))) {
       // Nothing was sent, so there is nothing new to see: the reader is wherever they are.
-      end.look()
+      failed()
       return
     }
     setDraft('')

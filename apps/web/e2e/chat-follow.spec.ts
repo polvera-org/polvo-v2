@@ -86,3 +86,87 @@ test('a chat follows an arriving reply only while the reader is at the end', asy
     await polvo.stop()
   }
 })
+
+test('a send that fails again leaves a reader who scrolled up where they are', async ({ page }) => {
+  const polvo = await startPolvo(4304, 800)
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const scroll = chat.locator('.pv-content-scroll')
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const stop = chat.getByRole('button', { name: 'Stop run' })
+    const queue = chat.getByRole('region', { name: 'Queued messages' })
+
+    // A long chat with a message that waits in a paused queue.
+    await composer.fill(lines('First'))
+    await composer.press('Enter')
+    await expect(chat.getByText('Scripted reply complete.')).toHaveCount(1, { timeout: 15_000 })
+    await expect(stop).toHaveCount(0)
+    await composer.fill('Second')
+    await composer.press('Enter')
+    await expect(stop).toBeVisible()
+    await composer.fill('Kept')
+    await composer.press('Enter')
+    await expect(queue.getByRole('listitem')).toHaveText(['Kept'])
+    await stop.click()
+    await expect(queue.getByText('Queue paused')).toBeVisible()
+
+    // With the connection down, the second failure is like the first: the reader stays.
+    await page.route(/\/(commands|queue\/send)$/, (route) =>
+      route.request().method() === 'POST' ? route.abort() : route.continue(),
+    )
+    for (const press of [
+      () => composer.press('Enter'),
+      () => queue.getByRole('button', { name: 'Send now', exact: true }).click(),
+    ]) {
+      const fail = async () => {
+        const failed = page.waitForEvent('requestfailed')
+        await press()
+        await failed
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      }
+      await composer.fill('Unsent')
+      await fail()
+      const place = await scroll.evaluate((box) => (box.scrollTop = box.scrollHeight - box.clientHeight - 400))
+      await expect(chat.getByRole('button', { name: 'Go to the newest message' })).toBeVisible()
+      await fail()
+      expect(await scroll.evaluate((box) => box.scrollTop)).toBe(place)
+    }
+  } finally {
+    await polvo.stop()
+  }
+})
+
+test('a small scroll up is not undone when more of a reply arrives', async ({ page }) => {
+  const polvo = await startPolvo(4305, 40)
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const scroll = chat.locator('.pv-content-scroll')
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await composer.fill(lines('First'))
+    await composer.press('Enter')
+    await expect(chat.getByText('Scripted reply complete.')).toHaveCount(1, { timeout: 15_000 })
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toHaveCount(0)
+    await frames()
+
+    // A nudge: less than what still counts as the end for a reader who comes back to it.
+    const place = await scroll.evaluate((box) => (box.scrollTop -= 10))
+    await frames()
+    // The next piece of a reply, without the race of a real one against the nudge.
+    await chat.locator('[data-message]').last().evaluate((message) => {
+      const piece = document.createElement('p')
+      piece.textContent = 'More of the reply.'
+      message.append(piece)
+    })
+    await frames()
+    expect(await scroll.evaluate((box) => box.scrollTop)).toBe(place)
+  } finally {
+    await polvo.stop()
+  }
+})

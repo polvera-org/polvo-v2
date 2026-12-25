@@ -27,6 +27,18 @@ export function useFollowEnd(scroll: RefObject<HTMLDivElement | null>) {
     if (scroll.current) set(isAtEnd(scroll.current))
   }, [scroll, set])
 
+  /** Follows from now on, for a message that is on its way. The answer puts the reader back if it was not sent. */
+  const expect = useCallback(() => {
+    const was = atEnd.current
+    const at = scroll.current?.scrollTop ?? 0
+    set(true)
+    return () => {
+      // A reader who scrolled meanwhile is where they want to be.
+      if (!was && atEnd.current && scroll.current) scroll.current.scrollTop = at
+      look()
+    }
+  }, [scroll, set, look])
+
   useEffect(() => {
     const box = scroll.current
     if (!box) return
@@ -43,7 +55,8 @@ export function useFollowEnd(scroll: RefObject<HTMLDivElement | null>) {
       // on the way down to the end the reader is not there yet.
       const up = box.scrollTop < top.current
       top.current = box.scrollTop
-      if (isAtEnd(box)) set(true)
+      const below = box.scrollHeight - box.scrollTop - box.clientHeight
+      if (isAtEnd(box) && (!up || below < 1)) set(true)
       else if (up) set(false)
     }
     // What the chat holds grows with a reply, a result, a picture or a code block, and the chat
@@ -75,5 +88,5 @@ export function useFollowEnd(scroll: RefObject<HTMLDivElement | null>) {
     }
   }, [scroll, set, toEnd])
 
-  return { atEnd, away, set, toEnd, look }
+  return { atEnd, away, set, toEnd, look, expect }
 }
