@@ -57,6 +57,12 @@ impl Runtime for Worker {
                 input: json!({ "command": command }),
             };
             sink.send(started).await.unwrap();
+            // The server takes the next event only after it saved the call. Before that, a look at
+            // the tasks could not tell whose change this is.
+            sink.send(RuntimeEvent::RunStarted).await.unwrap();
+            while sink.capacity() < sink.max_capacity() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
             write_task(Path::new(&req.project_dir), id, "done");
             let finished = RuntimeEvent::ToolFinished {
                 tool_call_id,
