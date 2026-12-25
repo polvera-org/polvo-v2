@@ -171,6 +171,9 @@ test.describe.serial('A chat that is loading', () => {
     await expect(chatPane.getByText('Acknowledged: First live turn')).toBeVisible({ timeout: 10_000 })
     await expect(chatPane.getByRole('button', { name: 'Stop run' })).toHaveCount(0)
 
+    // The answer to the send goes to the newest message, so it has to be in before the place is read.
+    await expect(composer).toHaveValue('')
+
     // At the very top the browser itself does not keep the place.
     await scroll.evaluate((box) => (box.scrollTop = 0))
     const first = chatPane.locator('.pv-content-user').filter({ hasText: 'First live turn' })

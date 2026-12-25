@@ -321,3 +321,11 @@ test('leaving the message box moves it once at most', async ({ page }) => {
     expect(seen.length, `places of the box with "${text}": ${seen}`).toBeLessThanOrEqual(2)
   }
 })
+
+test('a button under the message box still takes its tap after typing', async ({ page }) => {
+  // Filled, not tapped first: a second tap right after one is faster than a person, and finds no :active yet.
+  await page.getByRole('textbox', { name: 'Message Polvo' }).fill('A draft')
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden()
+  await page.getByRole('button', { name: 'Connect a model' }).tap()
+  await expect(page.getByTestId('credentials-panel')).toBeVisible()
+})
