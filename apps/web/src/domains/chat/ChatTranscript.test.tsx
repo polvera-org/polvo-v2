@@ -4,6 +4,7 @@ import { createInitialThreadState, threadReducer } from '../../api/reducer'
 import type { Delegation, EventEnvelope, MessageRecord, RunOutcome, RunRecord, ThreadSnapshot, ToolRecord, WorkflowRun, WorkflowStep } from '../../api/types'
 import type { Agent } from '../../shared/model'
 import { BackendContext, type BackendContextValue } from '../backend/BackendProvider'
+import { whyStopped } from '../logs/words'
 import { ChatTranscript } from './ChatTranscript'
 
 const team = { agents: [{ id: 'ada', name: 'Ada' }, { id: 'vero', name: 'Vero' }] as Agent[], open: () => {} }
@@ -492,4 +493,30 @@ it('loads no image of a live reply after a load that failed', () => {
   // A message from outside can have come while the page was not connected.
   state = replyLive(fail(state), 4)
   expect(shown(state)).not.toContain('<img')
+})
+
+it('says a restart in the words of Logs, and keeps what else the server said', () => {
+  const action = 'The turn called an action, which may have had its effect.'
+  const state = {
+    ...createInitialThreadState('space', 'thread'),
+    messages: [message('cut', 'u1', 'user')],
+    runs: [
+      {
+        ...run('cut', 'interrupted'),
+        error: { code: 'server_restarted', message: `Server restarted while run was active\n\n${action}` },
+      },
+    ],
+  }
+  const html = renderToStaticMarkup(
+    <ChatTranscript
+      agent={{ id: 'ada', name: 'Ada' } as Agent}
+      state={state}
+      activeRun={undefined}
+      activeRunId={null}
+      team={team} delegations={[]} workflowRuns={[]}
+    />,
+  )
+  expect(html).toContain(`<p class="pv-run-why">${whyStopped(state.runs[0].error).words}</p>`)
+  expect(html).toContain(`<p class="pv-run-why">${action}</p>`)
+  expect(html).not.toContain('Server restarted')
 })

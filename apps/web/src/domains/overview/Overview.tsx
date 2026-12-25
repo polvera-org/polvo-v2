@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { listTasks, useSpaceData, type SpaceUsageSummaryResponse } from '../../api'
 import { useStored, type Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
@@ -7,10 +7,11 @@ import { chatInfo } from '../chat/chatInfo'
 import type { Account } from '../credentials/Models'
 import { agentRows } from './agentRows'
 import { AgentsNow } from './AgentsNow'
+import { isQuiet } from './days'
 import { LastDays } from './LastDays'
 import { MonthSpend } from './MonthSpend'
 import { needsOwner } from './needs'
-import { FIRST, NeedsYou } from './NeedsYou'
+import { NeedsYou } from './NeedsYou'
 import { AgentsBones, DaysBones, MonthBones, NeedsBones } from './OverviewBones'
 import { monthSpend } from './spend'
 import { useActivity } from './useActivity'
@@ -23,13 +24,21 @@ const TASK_CHANGES = ['files.changed', 'tasks.changed']
 /**
  * One section of the page, which waits for nothing but its own answers: its bones until they are there,
  * and words when one of them did not come. What comes after bones is told to arrive, until it has.
+ * The bones take the height that the section had the last time, so that the page below stays where it is. A
+ * window of another width wraps the words elsewhere, so there that height says nothing.
  */
 function Part({
+  name,
+  grows,
   what,
   failed,
   bones,
   children,
 }: {
+  /** Its height is stored under this. The last section has none, because nothing stands below it. */
+  name?: string
+  /** The bones know of rows that came since the last time, so they can be higher than the section was. */
+  grows?: boolean
   what: string
   failed: boolean
   bones: ReactNode
@@ -38,9 +47,31 @@ function Part({
 }) {
   const waited = useRef(false)
   const [arrived, setArrived] = useState(false)
+  const [last, setLast] = useStored<{ width: number; height: number } | null>(`overview-height-${name}`, null)
+  const part = useRef<HTMLDivElement>(null)
+  const there = !!children
+  // Before the section is painted, so that the owner cannot leave before it is stored.
+  useLayoutEffect(() => {
+    const section = part.current?.firstElementChild
+    if (!name || !there || !(section instanceof HTMLElement)) return
+    const measure = () => {
+      // The next visit starts with it folded.
+      if (section.dataset.unfolded !== 'true') setLast({ width: window.innerWidth, height: section.offsetHeight })
+    }
+    measure()
+    const resized = new ResizeObserver(measure)
+    resized.observe(section)
+    return () => resized.disconnect()
+  }, [name, there, setLast])
   if (children)
     return (
-      <div className="overview-part" data-arrives={waited.current && !arrived} onAnimationEnd={() => setArrived(true)}>
+      <div
+        key="section"
+        ref={part}
+        className="overview-part"
+        data-arrives={waited.current && !arrived}
+        onAnimationEnd={() => setArrived(true)}
+      >
         {children}
       </div>
     )
@@ -51,7 +82,12 @@ function Part({
       </p>
     )
   waited.current = true
-  return bones
+  const height = last?.width === window.innerWidth ? last.height : undefined
+  return (
+    <div key="bones" className="overview-part" style={grows ? { minHeight: height } : { height }}>
+      {bones}
+    </div>
+  )
 }
 
 /** What waits for the owner, what the agents do, the last 14 days, and what the month costs. */
@@ -101,12 +137,19 @@ export function Overview({
     activity && tasks && !proposalsLoading && !proposalsFailed
       ? needsOwner({ activity, tasks, proposals, agents }, now)
       : null
-  // The bones of the next visit take the room of the rows of this one, so that the page below stays where it is.
+  // The bones of the next visit show as many rows as this one, and the chart only when there was one. The first
+  // time, a space whose chats nobody used yet has no chart.
   const [rows, setRows] = useStored('overview-needs-rows', 0)
-  const shown = needs ? Math.min(needs.length, FIRST) : rows
-  useEffect(() => {
-    if (shown !== rows) setRows(shown)
-  }, [rows, setRows, shown])
+  const waiting = needs ? needs.length : rows
+  useLayoutEffect(() => {
+    if (waiting !== rows) setRows(waiting)
+  }, [rows, setRows, waiting])
+  const unused = !!current?.threads.every(({ created_at, updated_at }) => created_at === updated_at)
+  const [quiet, setQuiet] = useStored('overview-quiet', unused)
+  const nothingYet = activity && tasks ? isQuiet(activity, tasks, now) : quiet
+  useLayoutEffect(() => {
+    if (nothingYet !== quiet) setQuiet(nothingYet)
+  }, [nothingYet, quiet, setQuiet])
 
   const loading =
     (!activity && !activityFailed) || (!tasks && !tasksFailed) || (!usage && !usageFailed) || proposalsLoading
@@ -119,13 +162,16 @@ export function Overview({
       </p>
       <div className="overview-page">
         <Part
+          name="needs"
           what="What waits for you"
           failed={activityFailed || tasksFailed || proposalsFailed}
-          bones={<NeedsBones rows={rows} />}
+          bones={<NeedsBones needs={rows} />}
         >
           {needs && <NeedsYou needs={needs} agents={agents} dismiss={dismiss} {...links} />}
         </Part>
         <Part
+          name="agents"
+          grows
           what="The agents and tasks"
           failed={usageFailed || tasksFailed}
           bones={<AgentsBones agents={agents.length} />}
@@ -139,11 +185,17 @@ export function Overview({
             />
           )}
         </Part>
-        <Part what="The last 14 days" failed={activityFailed || tasksFailed} bones={<DaysBones now={now} />}>
+        <Part
+          name="days"
+          what="The last 14 days"
+          failed={activityFailed || tasksFailed}
+          bones={<DaysBones now={now} quiet={nothingYet} />}
+        >
           {activity && tasks && (
             <LastDays
               activity={activity}
               tasks={tasks}
+              quiet={nothingYet}
               agents={agents}
               main={(agents.find(({ id }) => id === 'polvo') ?? agents[0]).name}
               {...links}

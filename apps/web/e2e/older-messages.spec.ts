@@ -24,7 +24,11 @@ test('a chat opens with its last messages and loads older ones at the top', asyn
 
     // The first load of older messages fails.
     let fail = true
-    await page.route('**/threads/*?before=*', (route) => (fail ? route.abort() : route.continue()))
+    let held = Promise.resolve()
+    await page.route('**/threads/*?before=*', async (route) => {
+      await held
+      await (fail ? route.abort() : route.continue())
+    })
     await page.reload()
     await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
     await expect(sent.last()).toContainText('Note 16')
@@ -38,11 +42,24 @@ test('a chat opens with its last messages and loads older ones at the top', asyn
     // What the reader looks at stays where it is when the older messages come in above it.
     await expect(sent.first()).toContainText('Note 12')
     const place = (await sent.first().boundingBox())!.y
+    // By keyboard, the focus stays with the row while it loads, and comes back to the button when it fails again.
+    const again = row.getByRole('button', { name: 'Try again' })
+    let arrive = () => {}
+    held = new Promise<void>((resolve) => (arrive = resolve))
+    await again.press('Enter')
+    await expect(row.getByText('Loading older messages…')).toBeFocused()
+    await expect(row.getByText('Loading older messages…')).toHaveCSS('outline-style', 'none')
+    arrive()
+    await expect(again).toBeFocused()
     fail = false
-    await row.getByRole('button', { name: 'Try again' }).click()
+    await again.press('Enter')
     await expect(sent).toHaveCount(10)
     await expect(sent.nth(5)).toContainText('Note 12')
     expect(Math.abs((await sent.nth(5).boundingBox())!.y - place)).toBeLessThan(2)
+    // Then it is with the first message that begins in sight, so that Tab goes on from where the reader is.
+    const focused = chat.locator('[data-message]:focus')
+    await expect(focused).toBeInViewport({ ratio: 1 })
+    expect((await focused.boundingBox())!.y).toBeLessThan(place + 1)
 
     // To the very top: every message once, in order, and nothing more to load.
     await expect(async () => {

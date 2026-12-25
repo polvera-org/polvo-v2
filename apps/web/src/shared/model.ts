@@ -78,7 +78,10 @@ function readStored(key: string, initial: unknown) {
   return stored.get(key)
 }
 
-/** State that survives a reload. It can also be set after the component is gone, as when a request ends late. */
+/**
+ * State that survives a reload, when the browser can keep it. It can also be set after the component is gone,
+ * as when a request ends late.
+ */
 export function useStored<T>(name: string, initial: T) {
   const key = 'pv2.' + useContext(SpacePrefix) + name
   const [first] = useState(() => initial)
@@ -88,7 +91,11 @@ export function useStored<T>(name: string, initial: T) {
       // Another tab can have added to it.
       const value = next instanceof Function ? next(load(key, first)) : next
       stored.set(key, value)
-      localStorage.setItem(key, JSON.stringify(value))
+      try {
+        localStorage.setItem(key, JSON.stringify(value))
+      } catch {
+        // The storage is full or refused: the value lasts until the page is closed.
+      }
       watchers.forEach((watcher) => watcher())
     },
     [key, first],
