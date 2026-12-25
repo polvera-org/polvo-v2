@@ -1,0 +1,37 @@
+.extension-page .schedule-form {
+  align-items: stretch;
+  gap: 16px;
+  margin: 0;
+}
+.schedule-form .stack {
+  gap: 7px;
+}
+.schedule-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 440px;
+}
+.schedule-days button {
+  padding-inline: 0;
+}
+.schedule-days button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--sky);
+}
+/* On a phone the button goes to a line of its own, and the menu stays at the title. */
+@media (max-width: 480px) {
+  .event-head > .tool {
+    align-self: flex-start;
+    width: 40px;
+    height: 40px;
+    margin: -8px -9px 0 0;
+  }
+  .event-head > .quiet {
+    order: 1;
+  }
+  .schedule-days .quiet {
+    font-size: 0.8125rem;
+  }
+}

@@ -221,6 +221,7 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     // After it: a run that goes on keeps its conversation busy. This must stay the only such worker:
     // two would start the same runs twice.
     tokio::spawn(polvo::workflows::dispatch_events(state.turns.clone()));
+    tokio::spawn(polvo::workflows::run_schedules(state.turns.clone()));
 
     std::thread::spawn({
         let (data_dir, storage) = (data_dir.clone(), storage.clone());

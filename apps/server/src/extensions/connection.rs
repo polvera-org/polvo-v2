@@ -219,7 +219,10 @@ fn read(
     stored: &StoredExtensionConnection,
 ) -> Result<Connection, ConnectionError> {
     let texts = |json: &str| serde_json::from_str::<BTreeMap<String, String>>(json).ok();
-    let credentials = secrets.decrypt(&stored.encrypted_credentials).ok();
+    let credentials = match stored.encrypted_credentials.as_str() {
+        "" => Some("{}".to_string()),
+        encrypted => secrets.decrypt(encrypted).ok(),
+    };
     match (
         texts(&stored.settings_json),
         credentials.as_deref().and_then(texts),

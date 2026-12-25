@@ -18,6 +18,7 @@ export function WorkflowReview({
   extensionId,
   extensions,
   event,
+  schedule,
   workflow,
   agentId,
   agents,
@@ -30,11 +31,13 @@ export function WorkflowReview({
   extensionId: string
   extensions: ExtensionInfo[]
   event: string
+  /** The schedule in words, when the event is one. */
+  schedule: string | undefined
   workflow: string
   agentId: string
   agents: Agent[]
   events: Rules
-  /** What the button that approves does, before the name of the event. */
+  /** What the button that approves does. What it is for stands in words above it, where a long text wraps. */
   approve: string
   done: () => void
   cancel: () => void
@@ -121,7 +124,12 @@ export function WorkflowReview({
       )}
       {review && (
         <div className="stack" ref={fadeIn}>
-          <Reach review={review} agents={agents} extensions={extensions} />
+          <Reach
+            review={review}
+            agents={agents}
+            extensions={extensions}
+            outside={!!extensions.find((e) => e.id === extensionId)?.takes_webhooks}
+          />
           <div className="event-note">
             <strong className="event-text" ref={text} tabIndex={-1}>
               What it does
@@ -143,7 +151,7 @@ export function WorkflowReview({
       )}
       {review && (
         <p>
-          The event <code>{event}</code> will start <b>{workflow}</b> in a chat with{' '}
+          {schedule ? <b>{schedule}</b> : <>The event <code>{event}</code></>} will start <b>{workflow}</b> in a chat with{' '}
           <b>{agents.find(({ id }) => id === agentId)?.name ?? agentId}</b>.
         </p>
       )}
@@ -159,7 +167,7 @@ export function WorkflowReview({
           </Button>
         ) : (
           <Button variant="primary" disabled={!review || events.busy} onClick={() => review && void send(review.sha256)}>
-            {approve} for {event}
+            {approve} for this {schedule ? 'schedule' : 'event'}
           </Button>
         )}
         <Button variant="quiet" onClick={cancel}>
@@ -172,7 +180,18 @@ export function WorkflowReview({
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function Reach({ review, agents, extensions }: { review: Review; agents: Agent[]; extensions: ExtensionInfo[] }) {
+function Reach({
+  review,
+  agents,
+  extensions,
+  outside,
+}: {
+  review: Review
+  agents: Agent[]
+  extensions: ExtensionInfo[]
+  /** The event is a message that a service sends. */
+  outside: boolean
+}) {
   const { network, git_host } = review
   const connected = review.extensions.map((id) => extensions.find((e) => e.id === id)?.title ?? id)
   const shared = [
@@ -186,10 +205,12 @@ function Reach({ review, agents, extensions }: { review: Review; agents: Agent[]
   return (
     <div className="stack">
       <div className="event-note">
-        <strong>What a message from outside can reach</strong>
+        <strong>What {outside ? 'a message from outside' : 'it'} can reach</strong>
         <p>
-          The person who writes it can talk an agent into anything the agent is able to do. So turn this on only if
-          you are fine with that for all of this:
+          {outside
+            ? 'The person who writes it can talk an agent into anything the agent is able to do.'
+            : 'It starts while nobody watches, and what an agent reads can talk it into anything it is able to do.'}{' '}
+          So turn this on only if you are fine with that for all of this:
         </p>
       </div>
       <ul className="event-reach">

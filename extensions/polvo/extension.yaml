@@ -1,0 +1,6 @@
+# What Polvo itself raises. It has no `webhook` and no `receive`: the server raises these events.
+api: 0
+title: Polvo
+events:
+  task-done:
+    description: A task of this space moved to done.

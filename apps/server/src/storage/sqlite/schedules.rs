@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use super::received_events::as_text;
 use super::{Storage, now_rfc3339};
@@ -57,6 +57,7 @@ impl Storage {
                 now_rfc3339()
             ],
         )?;
+        self.announce_events(space_id);
         Ok(())
     }
 
@@ -85,7 +86,32 @@ impl Storage {
                 as_text(next_at)
             ],
         )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
         Ok(changed == 1)
+    }
+
+    /// Sets the next time, unless the owner changed or removed the schedule since `from` was read.
+    pub fn move_schedule(
+        &self,
+        id: ScheduleId,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let space_id: Option<SpaceId> = conn
+            .query_row(
+                "UPDATE schedules SET next_at = ?3 WHERE id = ?1 AND next_at = ?2
+                 RETURNING space_id",
+                params![id.0, as_text(from), as_text(to)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(space_id) = space_id {
+            self.announce_events(&space_id);
+        }
+        Ok(())
     }
 
     /// Removes a schedule, and turns off the workflows that were on for its event. False when the
@@ -104,6 +130,9 @@ impl Storage {
             params![space_id, event.extension, event.to_string()],
         )?;
         tx.commit()?;
+        if deleted == 1 {
+            self.announce_events(space_id);
+        }
         Ok(deleted == 1)
     }
 }

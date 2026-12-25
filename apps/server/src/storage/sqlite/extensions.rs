@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use rand::RngCore;
 
 use super::{Storage, now_rfc3339};
-use crate::types::{ExtensionId, SpaceId, StoredExtensionConnection};
+use crate::types::{ExtensionId, POLVO_EXTENSION, SpaceId, StoredExtensionConnection};
 
 impl Storage {
     /// Connects an extension in a space, or changes what the space saved for it. `change` gets
@@ -59,7 +59,8 @@ impl Storage {
         saved(&conn, space_id, extension_id)
     }
 
-    /// The token of the extension's webhook path in the space, if it is connected there.
+    /// The token of the extension's webhook path in the space, if it is connected there. Polvo's
+    /// own extension has none.
     pub fn webhook_token(
         &self,
         space_id: &SpaceId,
@@ -73,6 +74,7 @@ impl Storage {
             |row| row.get(0),
         )
         .optional()
+        .map(Option::flatten)
         .map_err(Into::into)
     }
 
@@ -98,12 +100,15 @@ impl Storage {
         .map_err(Into::into)
     }
 
-    /// The extensions that the space has connected, also one whose folder is gone.
+    /// The extensions that the owner connected in the space, also one whose folder is gone. Not
+    /// Polvo's own: it gives an agent nothing to use, and the owner nothing to remove.
     pub fn connected_extensions(&self, space_id: &SpaceId) -> Result<Vec<String>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let mut rows =
-            conn.prepare("SELECT extension_id FROM extension_connections WHERE space_id = ?1")?;
-        let ids = rows.query_map(params![space_id], |row| row.get(0))?;
+        let mut rows = conn.prepare(
+            "SELECT extension_id FROM extension_connections
+             WHERE space_id = ?1 AND extension_id <> ?2",
+        )?;
+        let ids = rows.query_map(params![space_id, POLVO_EXTENSION], |row| row.get(0))?;
         ids.collect::<rusqlite::Result<_>>().map_err(Into::into)
     }
 

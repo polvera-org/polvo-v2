@@ -179,7 +179,7 @@ pub struct ExtensionEventsResponse {
     pub v: u32,
     pub subscriptions: Vec<SubscriptionInfo>,
     /// Where the service sends its events. For the owner only: never in a log or a prompt. None
-    /// when Polvo has no public address.
+    /// when Polvo has no public address, and for Polvo's own events, which no service sends.
     pub webhook_url: Option<String>,
     #[serde(flatten)]
     pub rules: EventRules,

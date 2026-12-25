@@ -55,6 +55,7 @@ pub async fn connect_extension_handler(
     Json(sent): Json<Connection>,
 ) -> ApiResult<ExtensionInfo> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     blocking(move || {
         let extension = readable(&state, &id)?;
         save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
@@ -72,6 +73,7 @@ pub async fn disconnect_extension_handler(
     Path((_, id)): Path<(SpaceId, String)>,
 ) -> ApiResult<Value> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     let removed = state
         .storage
         .delete_extension_connection(&space.id, &id)
@@ -85,6 +87,19 @@ pub async fn disconnect_extension_handler(
 pub(super) fn readable(state: &AppState, id: &ExtensionId) -> Result<Extension, ApiError> {
     load(&state.data_dir, id)
         .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))
+}
+
+/// Whether the connection is the owner's to change, close or remove. That of Polvo's own extension
+/// takes nothing from outside: it holds nothing they gave, and nobody to keep out. Removed or not
+/// open to everyone, it would drop Polvo's events.
+pub(super) fn check_owners(id: &ExtensionId) -> Result<(), ApiError> {
+    match id.is_polvo() {
+        true => Err(ApiError::conflict(
+            "always_connected",
+            "Polvo's own events are part of every space. Turn their workflows off instead",
+        )),
+        false => Ok(()),
+    }
 }
 
 pub(super) fn not_connected() -> ApiError {
@@ -132,6 +147,9 @@ fn info(
         settings: Vec::new(),
         actions: Vec::new(),
         events: Vec::new(),
+        takes_webhooks: false,
+        has_schedules: id.is_polvo(),
+        removable: !id.is_polvo(),
         events_stuck: are_events_stuck(app, space, &id).map_err(ApiError::internal)?,
         error,
         id,
@@ -149,6 +167,16 @@ fn info(
         info.error = needed(&manifest, &connection.credentials);
     }
     info.title = manifest.title.clone();
+    info.takes_webhooks = manifest.webhook.is_some();
+    for (event, spec) in &manifest.events {
+        // The manifest was read, so the name is one.
+        if let Ok(name) = EventName::of(&info.id, event) {
+            info.events.push(EventInfo {
+                name,
+                description: spec.description.clone(),
+            });
+        }
+    }
     // Nothing can be saved over a connection that cannot be read, so it has no fields to fill in.
     let (credentials, settings) = match unreadable {
         true => Default::default(),
@@ -177,14 +205,6 @@ fn info(
             info.actions.push(ActionInfo {
                 name,
                 description: program.description,
-            });
-        }
-    }
-    for (event, spec) in manifest.events {
-        if let Ok(name) = EventName::of(&info.id, &event) {
-            info.events.push(EventInfo {
-                name,
-                description: spec.description,
             });
         }
     }

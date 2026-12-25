@@ -81,6 +81,35 @@ impl Storage {
         Ok(())
     }
 
+    /// Saves an event that no request brought and that may start work. False when the same event
+    /// was saved before, or the space is gone.
+    pub fn save_accepted_event(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        event_id: &str,
+        event_json: &str,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let added = conn.execute(
+            "INSERT INTO received_events
+                (space_id, extension_id, delivery_key, event_id, headers_json, body, received_at,
+                 state, event_json)
+             SELECT space_id, extension_id, ?3, ?3, '{}', '', ?4, ?5, ?6
+             FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2
+             ON CONFLICT DO NOTHING",
+            params![
+                space_id,
+                extension_id,
+                event_id,
+                now_rfc3339(),
+                ReceivedEventState::Accepted,
+                event_json
+            ],
+        )?;
+        Ok(added == 1)
+    }
+
     /// Nothing is left to do for an event. What it said is not kept here.
     pub fn finish_event(&self, id: ReceivedEventId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -109,6 +138,25 @@ impl Storage {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether a conversation has an accepted event that has started no workflow yet.
+    pub fn has_event_not_started(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        conversation: &str,
+    ) -> Result<bool> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let has = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM received_events
+                WHERE state = 'accepted' AND space_id = ?1 AND extension_id = ?2
+                  AND json_extract(event_json, '$.conversation') = ?3
+                  AND id NOT IN (SELECT received_event FROM event_runs))",
+            params![space_id, extension_id, conversation],
+            |row| row.get(0),
+        )?;
+        Ok(has)
     }
 
     /// The names of the workflows that were started for an event.
