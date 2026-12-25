@@ -6,7 +6,7 @@ const OUTCOMES: Record<RunOutcome, string> = {
   failed: 'Failed',
   cancelled: 'Stopped',
   interrupted: 'Cut off',
-  sandbox_lost: 'Sandbox lost',
+  sandbox_lost: 'No sandbox',
 }
 
 /** How a turn stands. `tone` picks the colour. */
