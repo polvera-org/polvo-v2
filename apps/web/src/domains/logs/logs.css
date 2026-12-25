@@ -345,6 +345,9 @@ button.logs-row[aria-current] {
 .trace-more {
   font-size: 0.75rem;
 }
+.trace-body .pv-chips {
+  margin-top: 7px;
+}
 .trace-usage {
   color: var(--polvo-text-muted);
   font-size: 0.75rem;

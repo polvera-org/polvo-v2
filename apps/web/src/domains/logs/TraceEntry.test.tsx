@@ -12,14 +12,27 @@ const shown = (message: Partial<TraceMessage>, outside = false) =>
       start={0}
       over
       outside={outside}
+      spaceId="space"
+      threadId="thread"
       agentId="ada"
       agents={[]}
       show={() => {}}
     />,
   )
 
-it('renders what was asked and what the agent answered', () => {
-  for (const role of ['user', 'assistant', 'teammate'] as const) {
+it('shows what the owner wrote as typed, with its lines and its files', () => {
+  const text = `${IMAGE}\nsecond line\n\n[notes.txt](/workspace/attachments/notes.txt)`
+  const html = shown({ role: 'user', text })
+  expect(html).toContain(`>${IMAGE}\nsecond line</p>`)
+  expect(html).toContain('class="pv-chips"')
+  expect(html).not.toMatch(/<img|<strong|<a |\/workspace\/attachments/)
+})
+
+it('renders what a teammate asked and what the agent answered, their links to files too', () => {
+  for (const role of ['assistant', 'teammate'] as const) {
+    expect(shown({ role, text: '[notes.txt](/workspace/attachments/notes.txt)' })).toContain('>notes.txt</span>')
+  }
+  for (const role of ['assistant', 'teammate'] as const) {
     expect(shown({ role })).toContain('<strong>see</strong>')
     expect(shown({ role })).toContain('<img')
   }

@@ -8,6 +8,9 @@
 :is(.pv-content, .trace) .pv-content-plain {
   white-space: pre-wrap;
 }
+.pv-content .pv-content-bubble > .pv-content-plain {
+  line-height: inherit;
+}
 :is(.pv-content, .trace) .pv-content-chat-markdown > * + * {
   margin-top: 10px;
 }
