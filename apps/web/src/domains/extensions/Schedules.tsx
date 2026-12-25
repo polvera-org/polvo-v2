@@ -15,7 +15,6 @@ import { Menu } from '../../ui/Menu'
 import { useNow } from '../overview/useNow'
 import { ConfirmRemoval } from './ConfirmRemoval'
 import { eventDraftOf, keepEventDraft } from './drafts'
-import { NotYet } from './notYet'
 import { ScheduleForm } from './ScheduleForm'
 import {
   browserZone,
@@ -292,7 +291,7 @@ function NextTime({ schedule: { next_at, zone }, now }: { schedule: Schedule; no
   const { yours, theirs } = nextTime(at, now, zone)
   return (
     <small>
-      <NotYet /> {at > now ? 'Next time' : 'Was due'}:{' '}
+      {at > now ? 'Next time' : 'Was due'}:{' '}
       <time dateTime={next_at}>{theirs ? `${theirs} there, ${yours} where you are` : yours}</time>
     </small>
   )

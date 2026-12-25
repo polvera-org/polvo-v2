@@ -60,6 +60,17 @@ impl ScheduleTime {
             .expect("a schedule has a day in every week")
     }
 
+    /// `Monday 4 January 2027 at 08:00, Europe/Lisbon`: a moment on the clocks of its zone.
+    pub fn in_words(&self, at: DateTime<Utc>) -> String {
+        let second = jiff::Timestamp::from_second(at.timestamp()).expect("a time of this age");
+        let there = at.naive_utc() + seconds(self.zone.to_offset(second));
+        format!(
+            "{}, {}",
+            there.format("%A %-d %B %Y at %H:%M"),
+            self.zone_name
+        )
+    }
+
     /// The local time `time`, or the first minute after it that exists.
     fn first_minute_from(&self, time: NaiveDateTime) -> DateTime<Utc> {
         (0..)
@@ -400,6 +411,16 @@ mod tests {
             let offset = rules.to_offset(jiff::Timestamp::UNIX_EPOCH);
             assert_eq!(offset, jiff::tz::offset(9), "{name}");
         }
+    }
+
+    #[test]
+    fn a_moment_is_said_on_the_clocks_of_the_zone() {
+        let tokyo = time(DAILY, "08:00", "Asia/Tokyo").unwrap();
+        let sunday_in_utc = "2027-01-03T23:00:00Z".parse().unwrap();
+        assert_eq!(
+            tokyo.in_words(sunday_in_utc),
+            "Monday 4 January 2027 at 08:00, Asia/Tokyo"
+        );
     }
 
     #[test]

@@ -140,6 +140,25 @@ impl Storage {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether a conversation has an accepted event that has started no workflow yet.
+    pub fn has_event_not_started(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+        conversation: &str,
+    ) -> Result<bool> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let has = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM received_events
+                WHERE state = 'accepted' AND space_id = ?1 AND extension_id = ?2
+                  AND json_extract(event_json, '$.conversation') = ?3
+                  AND id NOT IN (SELECT received_event FROM event_runs))",
+            params![space_id, extension_id, conversation],
+            |row| row.get(0),
+        )?;
+        Ok(has)
+    }
+
     /// The names of the workflows that were started for an event.
     pub fn workflows_started_for(&self, id: ReceivedEventId) -> Result<Vec<String>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");

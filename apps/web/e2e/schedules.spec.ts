@@ -71,7 +71,6 @@ test('the page of Polvo has only what is true for it', async ({ page }) => {
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
 
-  await expect(page.getByText('Nothing on this page starts by itself yet.')).toHaveCount(1)
   await expect(page.getByText('This space has no workflow yet.')).toHaveCount(1)
   await expect(page.getByRole('group', { name: 'A task of this space moved to done.' })).toBeVisible()
   expect(await page.locator('.extension-page h3').allTextContents()).toEqual(['Schedules', 'Events'])
@@ -122,7 +121,7 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   await form.getByRole('button', { name: 'Add schedule' }).click()
   const card = page.getByRole('group', { name: 'Monday to Friday at 07:45' })
   await expect(card.getByText('Time zone: America/New York')).toBeVisible()
-  await expect(card.getByText(/^Does not run yet\. Next time: (today|tomorrow|\w{3} \d+ \w{3}) at 07:45$/)).toBeVisible()
+  await expect(card.getByText(/^Next time: (today|tomorrow|\w{3} \d+ \w{3}) at 07:45$/)).toBeVisible()
   await expect(form).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Turn on a workflow' })).toBeFocused()
   expect(await saved(page)).toMatchObject([
@@ -141,7 +140,6 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   await expect(page.getByText('On', { exact: true })).toHaveCount(1)
 
   const done = page.getByRole('group', { name: 'A task of this space moved to done.' })
-  await expect(done.getByText('Does not run yet.')).toBeVisible()
   await done.getByRole('button', { name: 'Turn on a workflow' }).click()
   await done.getByRole('button', { name: 'Turn on for this event' }).click()
   await expect(done.getByText('On', { exact: true })).toBeVisible()
@@ -183,7 +181,7 @@ test('a schedule is changed, and a save without a change sends nothing', async (
   await look(page, 'refused', card)
   await page.unroute('**/schedules/1')
   await card.getByRole('button', { name: 'Save' }).click()
-  await expect(card.getByText(/^Does not run yet\. Next time: \w{3} \d+ \w{3} at 07:45 there, .* at 17:45 where you are$/)).toBeVisible()
+  await expect(card.getByText(/^Next time: \w{3} \d+ \w{3} at 07:45 there, .* at 17:45 where you are$/)).toBeVisible()
   await expect(menu).toBeFocused()
   await expect(card.getByText('On', { exact: true })).toBeVisible()
   await look(page, 'other-zone', page.getByRole('heading', { name: 'Schedules' }))
@@ -289,6 +287,32 @@ test('a schedule that another window adds or removes shows here too', async ({ p
   await expect(card).toHaveCount(0)
   await expect(dismiss).toBeFocused()
   expect(await saved(page)).toEqual([])
+})
+
+test('a schedule that comes runs its workflow, and its card moves on by itself', async ({ page }) => {
+  // It waits for the next minute of the real clock, and up to 30 seconds more for Polvo to look.
+  test.setTimeout(150_000)
+  await openPolvo(page)
+  const start = new Date(Date.now() + 65_000)
+  const at = start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York' })
+  const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+  const { schedules } = await api(page, 'POST', `/${spaceId}/schedules`, { days, at, zone: 'America/New_York' })
+  const { event, next_at: first } = schedules.at(-1)
+  const card = page.getByRole('group', { name: `Every day at ${at}` })
+  await card.getByRole('button', { name: 'Turn on a workflow' }).click()
+  await card.getByRole('button', { name: 'Turn on for this schedule' }).click()
+  await expect(card.getByText('On', { exact: true })).toBeVisible()
+  await expect(card.locator('time')).toHaveAttribute('datetime', first)
+
+  await expect(card.locator('time')).not.toHaveAttribute('datetime', first, { timeout: 110_000 })
+  await expect(card.getByText(`Next time: tomorrow at ${at}`)).toBeVisible()
+  await expect(page.getByText(/^Last event: /)).toBeVisible()
+  await look(page, 'came', page.getByRole('heading', { name: 'Schedules' }))
+  const { threads } = await api(page, 'GET', `/${spaceId}/threads`)
+  expect(threads.map(({ title }: { title: string }) => title)).toContainEqual(
+    expect.stringMatching(new RegExp(`^polvo: Scheduled for .* at ${at}, America/New_York$`)),
+  )
+  await api(page, 'DELETE', `/${spaceId}/schedules/${event.split('-').at(-1)}`)
 })
 
 test.describe('on a 12-hour clock', () => {

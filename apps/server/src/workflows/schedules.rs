@@ -1,0 +1,84 @@
+//! The clock: a schedule that is due raises its event.
+
+use std::time::Duration;
+
+use anyhow::Result;
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde_json::Value;
+use tracing::error;
+
+use super::raise_event;
+use crate::extensions::ReceivedEvent;
+use crate::turns::Turns;
+use crate::types::{Schedule, ScheduleTime, SpaceId};
+
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// Raises the events of the schedules for as long as the server runs.
+pub async fn run_schedules(turns: Turns) {
+    loop {
+        if let Err(err) = raise_due_schedules(&turns, Utc::now()) {
+            error!(error = %format!("{err:#}"), "failed to look for schedules that are due");
+        }
+        tokio::time::sleep(LOOK_EVERY).await;
+    }
+}
+
+/// Raises the event of every schedule that is due at `now`, and sets its next time. A schedule that
+/// fails is tried again at the next look, and holds back no other one.
+pub fn raise_due_schedules(turns: &Turns, now: DateTime<Utc>) -> Result<()> {
+    for space in turns.storage.list_spaces()? {
+        for schedule in turns.storage.schedules(&space.id)? {
+            if let Err(err) = look_at(turns, &space.id, &schedule, now) {
+                error!(event = %schedule.event, error = %format!("{err:#}"), "failed to raise the event of a schedule");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The event comes before the next time: after a stop in between, the same event is raised again
+/// and dropped as a repeat. However many times passed while Polvo was down, it is one event.
+fn look_at(
+    turns: &Turns,
+    space_id: &SpaceId,
+    schedule: &Schedule,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    // The page says what is wrong with it.
+    let Ok(time) = ScheduleTime::try_from(schedule.time.clone()) else {
+        return Ok(());
+    };
+    let due = schedule.next_at;
+    if due <= now {
+        let event = event_at(schedule, &time, due);
+        // One waits at most, or a workflow that was held for a week would then run seven times.
+        let waits = turns.storage.has_event_not_started(
+            space_id,
+            &event.event.extension,
+            &event.conversation,
+        )?;
+        if !waits {
+            raise_event(turns, space_id, &event)?;
+        }
+    }
+    // Also when it is not due: the rules of its zone may have changed since `next_at` was saved.
+    let next = time.next_after(now);
+    if next != due {
+        turns.storage.move_schedule(schedule.id, due, next)?;
+    }
+    Ok(())
+}
+
+fn event_at(schedule: &Schedule, time: &ScheduleTime, due: DateTime<Utc>) -> ReceivedEvent {
+    let id = schedule.id.0;
+    ReceivedEvent {
+        event: schedule.event.clone(),
+        id: format!("{id}@{}", due.to_rfc3339_opts(SecondsFormat::Secs, true)),
+        conversation: format!("schedule-{id}"),
+        from: "schedule".to_string(),
+        text: format!("Scheduled for {}", time.in_words(due)),
+        data: Value::Null,
+        restricted: false,
+    }
+}
