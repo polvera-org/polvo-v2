@@ -150,6 +150,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         listed["extensions"][0]["events"],
         json!([{ "name": "slack.mention", "description": "Someone mentions the bot" }])
     );
+    assert_eq!(listed["extensions"][0]["takes_webhooks"], true);
     let closed = json!({
         "v": 1, "subscriptions": [], "webhook_url": null, "open_to_everyone": false, "senders": [],
         "last_event_at": null, "last_error": null, "waiting_error": null, "paused_until": null,

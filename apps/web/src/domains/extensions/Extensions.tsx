@@ -124,7 +124,9 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
                     e.error ??
                     (e.events_stuck
                       ? 'An event cannot start its workflow now.'
-                      : e.actions.map((a) => a.name).join(', ') || 'No actions')}
+                      : e.has_schedules
+                        ? 'Schedules, and what happens in this space'
+                        : e.actions.map((a) => a.name).join(', ') || 'No actions')}
                 </small>
               </span>
               <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} stuck={e.events_stuck} />

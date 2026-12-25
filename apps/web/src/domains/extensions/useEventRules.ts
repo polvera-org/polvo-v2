@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getEventRules, listenToSpace, type EventRules } from '../../api'
+import { getEventRules, listenToSpace, listSchedules, type EventRules, type Schedule } from '../../api'
 import { alone, changing } from './drafts'
 
 /** The first two can change whether a workflow that is on can still start. The last says that an event came. */
 export const CHANGES = ['files.changed', 'agents.changed', 'extensions.changed']
 
-export type Rules = {
-  rules: EventRules | undefined
+/** Something that the space saved: it follows the space, and one change of it is sent at a time. */
+export type Followed<T> = {
+  saved: T | undefined
   /** Why nothing could be loaded. */
   error: string | undefined
   load: () => Promise<void>
@@ -15,33 +16,53 @@ export type Rules = {
    * Sends one change and shows its answer. Gives back why it failed, if it did. `next` finds what gets the
    * focus when the button that asked is gone; without it that is the heading of its section.
    */
-  change: (request: () => Promise<EventRules>, next?: () => HTMLElement | null | undefined) => Promise<Error | undefined>
+  change: (request: () => Promise<T>, next?: () => HTMLElement | null | undefined) => Promise<Error | undefined>
+}
+
+export type Rules = Omit<Followed<EventRules>, 'saved'> & { rules: EventRules | undefined }
+
+/** The rules for the events of a connected extension. They follow the files and the agents of the space. */
+export function useEventRules(spaceId: string, id: string): Rules {
+  const get = useCallback(() => getEventRules(spaceId, id), [spaceId, id])
+  const { saved: rules, ...rest } = useFollowed(spaceId, `${id}/events`, get)
+  return { rules, ...rest }
+}
+
+/** The schedules of the space, or none for an extension that has no schedules. */
+export function useSchedules(spaceId: string, has: boolean, { load }: Rules): Followed<Schedule[]> {
+  const get = useCallback(async () => {
+    if (!has) return []
+    const schedules = await listSchedules(spaceId)
+    // A schedule goes together with its rules. Without this the page could show the rules of one that is gone.
+    await load()
+    return schedules
+  }, [spaceId, has, load])
+  return useFollowed(spaceId, 'schedules', get)
 }
 
 const errorOf = (err: unknown) => (err instanceof Error ? err : new Error('Polvo did not answer.'))
 
-/** The rules for the events of a connected extension. They follow the files and the agents of the space. */
-export function useEventRules(spaceId: string, id: string): Rules {
-  const [rules, setRules] = useState<EventRules>()
+/** `lock` names what is saved: no two changes of it run at once. */
+function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): Followed<T> {
+  const [saved, setSaved] = useState<T>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   // The last request that may show its answer: one that was asked before a change would show what was there before it.
   const last = useRef(0)
-  const lock = `${id}/events`
 
   const load = useCallback(async () => {
     let running
     while ((running = changing(spaceId, lock))) await running
     const mine = ++last.current
     try {
-      const next = await getEventRules(spaceId, id)
+      const next = await get()
       if (mine !== last.current) return
-      setRules(next)
+      setSaved(next)
       setError(undefined)
     } catch (err) {
       if (mine === last.current) setError(errorOf(err).message)
     }
-  }, [spaceId, id, lock])
+  }, [spaceId, lock, get])
 
   useEffect(() => {
     void load()
@@ -66,7 +87,7 @@ export function useEventRules(spaceId: string, id: string): Rules {
     else (from.isConnected ? from : heading)?.focus({ preventScroll: true })
   }, [busy])
 
-  async function change(request: () => Promise<EventRules>, next?: () => HTMLElement | null | undefined) {
+  async function change(request: () => Promise<T>, next?: () => HTMLElement | null | undefined) {
     const sent = alone(spaceId, lock, request)
     if (!sent) return new Error('Polvo is still saving the last change. Try again in a moment.')
     last.current++
@@ -76,7 +97,7 @@ export function useEventRules(spaceId: string, id: string): Rules {
     }
     setBusy(true)
     try {
-      setRules(await sent)
+      setSaved(await sent)
     } catch (err) {
       void load()
       return errorOf(err)
@@ -85,5 +106,5 @@ export function useEventRules(spaceId: string, id: string): Rules {
     }
   }
 
-  return { rules, error, load, busy, change }
+  return { saved, error, load, busy, change }
 }

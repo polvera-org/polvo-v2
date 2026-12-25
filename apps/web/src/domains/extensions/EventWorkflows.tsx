@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { PlusIcon } from '@phosphor-icons/react'
 import { turnWorkflowOff, type EventSubscription, type ExtensionInfo } from '../../api'
 import type { Agent } from '../../shared/model'
@@ -16,7 +16,11 @@ export function EventWorkflows({
   extensionId,
   extensions,
   event,
-  on,
+  schedule,
+  details,
+  menu,
+  children,
+  on: loaded,
   workflows,
   agents,
   events,
@@ -27,7 +31,14 @@ export function EventWorkflows({
   extensionId: string
   extensions: ExtensionInfo[]
   event: ExtensionInfo['events'][number]
-  on: EventSubscription[]
+  /** The schedule in words, when the event is one: its own name says nothing to the owner. */
+  schedule?: string
+  /** What a schedule adds: when it is due, what can be done with it, and what stands under that. */
+  details?: ReactNode
+  menu?: ReactNode
+  children?: ReactNode
+  /** Undefined while nobody knows. */
+  on: EventSubscription[] | undefined
   workflows: string[]
   agents: Agent[]
   events: Rules
@@ -36,7 +47,8 @@ export function EventWorkflows({
   setDraft: (draft: Picks | undefined) => void
 }) {
   const opener = useRef<HTMLButtonElement>(null)
-  const off = workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
+  const on = loaded ?? []
+  const off = !loaded ? [] : workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
   // All workflows of a message run in this order before the next message, so one that cannot start holds the others.
   const stuck = on.findIndex(({ state }) => state !== 'approved')
   const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
@@ -45,10 +57,15 @@ export function EventWorkflows({
       <div className="event-head">
         <span className="pref-copy">
           <strong>{event.description}</strong>
-          <small>
-            <code>{event.name}</code>
-            {!on.length && ' · starts nothing'}
-          </small>
+          {details}
+          {schedule ? (
+            loaded?.length === 0 && <small>No workflow is on</small>
+          ) : (
+            <small>
+              <code>{event.name}</code>
+              {loaded?.length === 0 && ' · starts nothing'}
+            </small>
+          )}
         </span>
         {off.length > 0 && (
           <Button
@@ -63,7 +80,9 @@ export function EventWorkflows({
             {on.length ? 'Turn on another' : 'Turn on a workflow'}
           </Button>
         )}
+        {menu}
       </div>
+      {children}
       {on.map((subscription, at) => (
         <Subscription
           key={subscription.workflow}
@@ -71,6 +90,7 @@ export function EventWorkflows({
           extensionId={extensionId}
           extensions={extensions}
           subscription={subscription}
+          schedule={schedule}
           heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
           agents={agents}
           events={events}
@@ -107,6 +127,7 @@ export function EventWorkflows({
               extensionId={extensionId}
               extensions={extensions}
               event={event.name}
+              schedule={schedule}
               workflow={picked}
               agentId={draft.agent}
               agents={agents}
@@ -133,6 +154,7 @@ function Subscription({
   extensionId,
   extensions,
   subscription: { event, workflow, agent_id, state, error },
+  schedule,
   heldBy,
   agents,
   events,
@@ -141,6 +163,7 @@ function Subscription({
   extensionId: string
   extensions: ExtensionInfo[]
   subscription: EventSubscription
+  schedule: string | undefined
   /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
   heldBy: { workflow: string; first: boolean } | undefined
   agents: Agent[]
@@ -215,6 +238,7 @@ function Subscription({
             extensionId={extensionId}
             extensions={extensions}
             event={event}
+            schedule={schedule}
             workflow={workflow}
             agentId={agent_id}
             agents={agents}

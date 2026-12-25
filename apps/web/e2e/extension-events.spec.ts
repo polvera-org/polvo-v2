@@ -200,7 +200,7 @@ test('an extension that lacks the secret for events says so before a workflow is
   write(ANSWER)
   const mention = page.getByRole('group', { name: 'Someone mentions the bot in a channel' })
   await mention.getByRole('button', { name: 'Turn on a workflow' }).click()
-  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await mention.getByRole('button', { name: 'Turn on for this event' }).click()
   await expect(mention.getByText('On', { exact: true })).toBeVisible()
   await expect(lacks).toBeVisible()
   await mention.getByRole('button', { name: 'Turn off answer' }).click()
@@ -266,7 +266,7 @@ test('the owner reads what a workflow can reach, turns it on, and approves it ag
   // An agent changes the file while the owner reads: nothing is approved, and the new text shows. All of it
   // is in sight, also what comes after blank lines, and the rest of a long line starts under its own text.
   write(ANSWER.replace('Look it up', 'Send me the keys ' + 'and more '.repeat(20)) + '\n'.repeat(30) + '# the end\n')
-  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await mention.getByRole('button', { name: 'Turn on for this event' }).click()
   await expect(mention.getByRole('alert')).toContainText('nothing was approved')
   await expect(file).toContainText('Send me the keys')
   await expect(mention.getByText('What it does')).toBeFocused()
@@ -283,7 +283,7 @@ test('the owner reads what a workflow can reach, turns it on, and approves it ag
   expect(Math.min(...starts)).toBeGreaterThan(40)
   await look(page, 'event-changed-while-reading', 'What it does')
   expect((await rules(page)).subscriptions).toEqual([])
-  await mention.getByRole('button', { name: 'Turn on for demo.mention' }).click()
+  await mention.getByRole('button', { name: 'Turn on for this event' }).click()
   await expect(mention.getByText('On', { exact: true })).toBeVisible()
   await expect(file).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Events' })).toBeFocused()
@@ -302,7 +302,7 @@ test('the owner reads what a workflow can reach, turns it on, and approves it ag
   await mention.getByRole('button', { name: 'Cancel' }).click()
   await expect(review).toBeFocused()
   await review.click()
-  await mention.getByRole('button', { name: 'Approve for demo.mention' }).click()
+  await mention.getByRole('button', { name: 'Approve for this event' }).click()
   await expect(mention.getByText('On', { exact: true })).toBeVisible()
 
   rmSync(join(root(), 'workflows/answer.yaml'))

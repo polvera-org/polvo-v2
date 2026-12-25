@@ -190,7 +190,15 @@ pub struct ExtensionInfo {
     pub credentials: Vec<CredentialFieldInfo>,
     pub settings: Vec<SettingFieldInfo>,
     pub actions: Vec<ActionInfo>,
+    /// Those of its manifest. The events of schedules are listed with the schedules.
     pub events: Vec<EventInfo>,
+    /// Whether a service sends its events, so that it has an address and rules on who may start
+    /// work. Else Polvo raises them itself.
+    pub takes_webhooks: bool,
+    /// Whether the events of the space's schedules are its events too.
+    pub has_schedules: bool,
+    /// Whether the owner can change and remove its connection.
+    pub removable: bool,
     /// An event cannot start its workflow now. The page of the extension says which and why.
     pub events_stuck: bool,
     /// Why Polvo cannot read the extension or what the space saved for it.

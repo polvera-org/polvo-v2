@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { connectExtension, disconnectExtension, type ExtensionInfo } from '../../api'
 import type { Agent, Doc } from '../../shared/model'
-import { Sheet } from '../../shared/Preferences'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { Input } from '../../ui/Input'
 import { SecretField } from '../credentials/SecretField'
+import { ConfirmRemoval } from './ConfirmRemoval'
 import {
   alone,
   canSave,
@@ -81,8 +81,9 @@ export function ExtensionPage({
     before.current = connected
   }, [connected])
   const fields = extension.credentials.length + extension.settings.length
-  // An extension or a connection that cannot be read has no fields: there is nothing to fill in.
-  const fillable = !extension.error || fields > 0
+  // An extension or a connection that cannot be read has no fields: there is nothing to fill in. One that asks
+  // for nothing only has to be connected.
+  const fillable = fields > 0 || (!extension.error && !connected)
   // The secrets that are neither saved nor typed, and that a connection needs.
   const typed = changeOf(extension, draft).credentials ?? {}
   const missing = extension.credentials.filter((field) => !field.optional && !field.set && !typed[field.key]).length
@@ -211,7 +212,7 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
-      {connected && (
+      {connected && extension.removable && (
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>
           <div>
@@ -222,8 +223,9 @@ export function ExtensionPage({
         </section>
       )}
       {removing && (
-        <RemoveConnection
-          title={extension.title}
+        <ConfirmRemoval
+          title={`Remove the connection of ${extension.title}?`}
+          action="Remove connection"
           remove={async () => {
             const sent = alone(spaceId, extension.id, () => disconnectExtension(spaceId, extension.id))
             if (!sent) throw new Error('Polvo is still saving this connection. Try again in a moment.')
@@ -239,52 +241,11 @@ export function ExtensionPage({
             }
           }}
           close={() => setRemoving(false)}
-        />
-      )}
-    </div>
-  )
-}
-
-/** Asks before a connection and its secrets are removed. */
-function RemoveConnection({
-  title,
-  remove,
-  close,
-}: {
-  title: string
-  remove: () => Promise<void>
-  close: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  return (
-    <Sheet title={`Remove the connection of ${title}?`} close={close}>
-      <div className="stack">
-        <p>
+        >
           This deletes the secrets and settings that this space saved for it, which workflows its events start, and
           the list of who may start them. Its actions and events stop working here until you connect it again.
-        </p>
-        {error && <p role="alert">{error}</p>}
-        <footer className="pref-actions">
-          <Button variant="quiet" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true)
-              setError('')
-              remove().then(close, (err: unknown) => {
-                setError(err instanceof Error ? err.message : 'Polvo did not answer.')
-                setBusy(false)
-              })
-            }}
-          >
-            Remove connection
-          </Button>
-        </footer>
-      </div>
-    </Sheet>
+        </ConfirmRemoval>
+      )}
+    </div>
   )
 }
