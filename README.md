@@ -55,20 +55,15 @@ Polvo opens in your browser and walks you through the rest: a password, a folder
 
 ```mermaid
 flowchart TD
-  you(["You, in a browser or on your phone"]) <--> polvo
-  subgraph machine["Your computer or server"]
-    polvo["Polvo<br/>web app, chats, encrypted keys"]
-    polvo -- "starts" --> main
-    polvo -- "starts" --> mate
-    subgraph box1["Sandbox"]
-      main["Main agent"]
-    end
-    subgraph box2["Sandbox"]
-      mate["Teammate"]
-    end
-    main <--> files[("Your folders<br/>projects, wiki, skills")]
-    mate <--> files
-  end
+  you(["You<br/>in a browser or on your phone"]) <--> polvo["Polvo<br/>on your computer or server"]
+  polvo --> main["Main agent<br/>in a sandbox"]
+  polvo --> mate1["Teammate<br/>in a sandbox"]
+  polvo --> mate2["Teammate<br/>in a sandbox"]
+  main <--> files[("Your folders<br/>projects, wiki, skills")]
+  mate1 <--> files
+  mate2 <--> files
+  classDef sandbox stroke-dasharray: 5 4
+  class main,mate1,mate2 sandbox
 ```
 
 Polvo is one Rust program with the React app inside. For each turn of an agent it starts a sandbox, a Docker container run by [Sandcrab](https://github.com/polvera-org/sandcrab), and mounts only the folders that agent may use. When an agent needs a teammate, it asks Polvo, which starts the teammate in a sandbox of its own. The agents run on Crab, Claude Code or Antigravity, with the AI account you connected.
