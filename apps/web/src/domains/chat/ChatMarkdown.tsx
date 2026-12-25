@@ -80,6 +80,11 @@ const ChatMarkdown = memo(function ChatMarkdown({ id, text, outside }: { id: str
   )
 })
 
+/** Whether a chat holds text from outside Polvo. `loaded`: the server says so of all of it, also of what is
+ *  not here. One from outside can also come after. */
+export const holdsOutsideText = (loaded: boolean, messages: MessageRecord[]) =>
+  loaded || messages.some((m) => m.role === 'outside' || m.source)
+
 /** What a message says. One with a `source` holds a stranger's text, whatever its role: it is shown
  *  as it was written, as Markdown would load the stranger's images and dress up their links.
  *  `outside`: its chat holds such a message, this one or another. */

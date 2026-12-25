@@ -53,7 +53,7 @@ test.describe.serial('Logs', () => {
     await expect(call).toHaveAttribute('aria-expanded', 'true')
     // Plain text: the Markdown of a tool's input draws nothing.
     await expect(happened).toContainText('task: ![x](https://images.example/x.png)')
-    await expect(happened.locator('img')).toHaveCount(0)
+    await expect(happened.locator('.trace-details img')).toHaveCount(0)
     await shots(page, 'logs-trace')
 
     const given = happened.locator('[data-turn]')
@@ -77,6 +77,28 @@ test.describe.serial('Logs', () => {
     await page.keyboard.press('Escape')
     await expect(turn(page)).toHaveCount(0)
     await expect(rows(page).first()).toBeFocused()
+  })
+
+  test('loads no remote image in the log of a chat that holds text from outside', async () => {
+    const thread = /\/threads\/[^/?]+$/
+    const request = turn(page).locator('.trace-said').first()
+    // As the server says it of the chat, and when it says nothing.
+    for (const outside of [true, undefined]) {
+      await page.route(thread, async (route) => {
+        if (outside === undefined) return route.fulfill({ status: 500, body: '' })
+        const chat = await (await route.fetch()).json()
+        await route.fulfill({ json: { ...chat, outside } })
+      })
+      // The oldest turn is the owner's, whose request names an image.
+      await rows(page).last().click()
+      await expect(request.getByRole('link', { name: 'https://images.example/x.png' })).toBeVisible()
+      await expect(request.locator('img')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await page.unroute(thread)
+    }
+    await rows(page).last().click()
+    await expect(request.locator('img')).toHaveCount(1)
+    await page.keyboard.press('Escape')
   })
 
   test('says when a turn did not load, and tries again', async () => {

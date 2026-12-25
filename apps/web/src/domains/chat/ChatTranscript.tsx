@@ -4,7 +4,7 @@ import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import type { ThreadState } from '../../api/reducer'
 import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
-import { MessageText } from './ChatMarkdown'
+import { holdsOutsideText, MessageText } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
@@ -42,8 +42,7 @@ export function ChatTranscript({
       </div>
     )
   }
-  // One can also come after the chat was loaded.
-  const outside = state.outside || state.messages.some((m) => m.role === 'outside' || m.source)
+  const outside = holdsOutsideText(state.outside, state.messages)
   // The messages of a run stay together, also when the owner sent the next one meanwhile.
   const turns = new Map<string, MessageRecord[]>()
   for (const message of state.messages) {

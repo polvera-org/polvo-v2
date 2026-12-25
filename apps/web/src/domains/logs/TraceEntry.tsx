@@ -6,17 +6,20 @@ import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { fadeIn } from '../../ui/enter'
 import { splitAttachments } from '../chat/attachmentLinks'
+import { MessageText } from '../chat/ChatMarkdown'
 import { TOOL_ICONS } from '../chat/ToolCalls'
 import { inputLines, kindOf, took, toolTime, toolWords } from '../chat/toolWords'
 import { count } from '../overview/words'
 import { LongText, Names } from './text'
 import { workedFor, type Entry } from './timeline'
 import { TurnState } from './TurnState'
-import { priceWords, sinceStart, usageWords } from './words'
+import { firstPart, priceWords, sinceStart, usageWords } from './words'
 
 type Shared = {
   /** The turn has ended. */
   over: boolean
+  /** The turn's chat holds text from outside Polvo. */
+  outside: boolean
   /** Whose turn it is. */
   agentId: string
   agents: Agent[]
@@ -50,7 +53,7 @@ function partsOf(entry: Entry, shared: Shared): { mark: ReactNode; body: ReactNo
   switch (entry.kind) {
     case 'message': {
       const { mark, name, what } = sender(entry.message, shared)
-      return { mark, body: <Message message={entry.message} name={name} what={what} /> }
+      return { mark, body: <Message message={entry.message} name={name} what={what} outside={shared.outside} /> }
     }
     case 'tool': {
       const Icon = TOOL_ICONS[kindOf(entry.tool)]
@@ -101,7 +104,17 @@ function sender(message: TraceMessage, { agentId, agents, threads }: Shared) {
   }
 }
 
-function Message({ message, name, what }: { message: TraceMessage; name: string; what?: string }) {
+function Message({
+  message,
+  name,
+  what,
+  outside,
+}: {
+  message: TraceMessage
+  name: string
+  what?: string
+  outside: boolean
+}) {
   const { text, names } = splitAttachments(message.text)
   return (
     <>
@@ -111,13 +124,36 @@ function Message({ message, name, what }: { message: TraceMessage; name: string;
         </b>{' '}
         {what && <bdi>{what}</bdi>}
       </p>
-      {text && <LongText text={text} />}
+      {text && <Said message={{ ...message, text }} outside={outside} />}
       {names.length > 0 && (
         <p className="trace-hint">
           With <Names names={names} />
         </p>
       )}
       {message.cut && <Cut>The rest of this text is not shown: the turn is too long to load whole.</Cut>}
+    </>
+  )
+}
+
+/** A message as the chat shows it. A long one is cut off until asked: all of it is there, so what shows stays put. */
+function Said({ message, outside }: { message: TraceMessage; outside: boolean }) {
+  const [whole, setWhole] = useState(false)
+  const long = firstPart(message.text) !== null
+  return (
+    <>
+      <div
+        className="trace-said"
+        data-folded={(long && !whole) || undefined}
+        // Who gets to a link by keyboard sees it.
+        onFocus={(event) => event.target.matches(':focus-visible') && setWhole(true)}
+      >
+        <MessageText message={message} outside={outside} />
+      </div>
+      {long && (
+        <Button variant="link" className="trace-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+          {whole ? 'Show less' : 'Show all'}
+        </Button>
+      )}
     </>
   )
 }

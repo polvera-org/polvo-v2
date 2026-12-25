@@ -7,6 +7,7 @@ import type { Agent, Open } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { chatInfo } from '../chat/chatInfo'
+import { holdsOutsideText } from '../chat/ChatMarkdown'
 import { took } from '../chat/toolWords'
 import { useNow } from '../overview/useNow'
 import { RailButton } from '../workspace/sidebarShared'
@@ -129,7 +130,7 @@ function Trace({
   threads,
   show,
 }: {
-  trace: RunTrace
+  trace: RunTrace & { outside: boolean }
   agents: Agent[]
   threads?: ThreadInfo[]
   show: (runId: string) => void
@@ -137,6 +138,7 @@ function Trace({
   const now = useNow()
   const entries = useMemo(() => entriesOf(trace), [trace])
   const { turn, tools, used, left_out } = trace
+  const outside = holdsOutsideText(trace.outside, trace.messages)
   const start = Date.parse(turn.started_at ?? turn.created_at)
   const waited = start - Date.parse(turn.created_at)
   const failedTools = tools.filter(({ is_error }) => is_error).length
@@ -206,6 +208,7 @@ function Trace({
             key={entry.key}
             entry={entry}
             start={start}
+            outside={outside}
             over={!!turn.outcome}
             agentId={turn.agent_id}
             agents={agents}

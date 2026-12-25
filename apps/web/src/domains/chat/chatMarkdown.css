@@ -1,49 +1,50 @@
-.pv-content .pv-content-plain,
-.pv-content .pv-content-chat-markdown {
+/* A message's text, in a chat and in the log of a turn. */
+:is(.pv-content, .trace) .pv-content-plain,
+:is(.pv-content, .trace) .pv-content-chat-markdown {
   font-size: 0.875rem;
   line-height: 1.52;
   overflow-wrap: anywhere;
 }
-.pv-content .pv-content-plain {
+:is(.pv-content, .trace) .pv-content-plain {
   white-space: pre-wrap;
 }
-.pv-content .pv-content-chat-markdown > * + * {
+:is(.pv-content, .trace) .pv-content-chat-markdown > * + * {
   margin-top: 10px;
 }
-.pv-content .pv-content-chat-markdown p {
+:is(.pv-content, .trace) .pv-content-chat-markdown p {
   max-width: var(--pv-measure);
 }
-.pv-content .pv-content-chat-markdown h1,
-.pv-content .pv-content-chat-markdown h2,
-.pv-content .pv-content-chat-markdown h3,
-.pv-content .pv-content-chat-markdown h4 {
+:is(.pv-content, .trace) .pv-content-chat-markdown h1,
+:is(.pv-content, .trace) .pv-content-chat-markdown h2,
+:is(.pv-content, .trace) .pv-content-chat-markdown h3,
+:is(.pv-content, .trace) .pv-content-chat-markdown h4 {
   line-height: 1.28;
   font-weight: 675;
   letter-spacing: -0.02em;
   max-width: var(--pv-measure);
 }
-.pv-content .pv-content-chat-markdown h1 {
+:is(.pv-content, .trace) .pv-content-chat-markdown h1 {
   font-size: 1.125rem;
 }
-.pv-content .pv-content-chat-markdown h2 {
+:is(.pv-content, .trace) .pv-content-chat-markdown h2 {
   font-size: 1rem;
 }
-.pv-content .pv-content-chat-markdown h3,
-.pv-content .pv-content-chat-markdown h4 {
+:is(.pv-content, .trace) .pv-content-chat-markdown h3,
+:is(.pv-content, .trace) .pv-content-chat-markdown h4 {
   font-size: 0.875rem;
 }
-.pv-content .pv-content-chat-markdown a {
+:is(.pv-content, .trace) .pv-content-chat-markdown a {
   color: var(--accent);
 }
-.pv-content .pv-content-chat-markdown ul,
-.pv-content .pv-content-chat-markdown ol {
+:is(.pv-content, .trace) .pv-content-chat-markdown ul,
+:is(.pv-content, .trace) .pv-content-chat-markdown ol {
   padding-left: 20px;
   max-width: var(--pv-measure);
 }
-.pv-content .pv-content-chat-markdown li + li {
+:is(.pv-content, .trace) .pv-content-chat-markdown li + li {
   margin-top: 3px;
 }
-.pv-content .pv-content-chat-markdown blockquote {
+:is(.pv-content, .trace) .pv-content-chat-markdown blockquote {
   margin-inline: 0;
   padding: 4px 10px;
   border-left: 2px solid var(--sky);
@@ -51,19 +52,19 @@
   color: var(--muted);
   max-width: var(--pv-measure);
 }
-.pv-content .pv-content-chat-markdown code {
+:is(.pv-content, .trace) .pv-content-chat-markdown code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--soft);
   font-size: 0.92em;
 }
-.pv-content .pv-code-block {
+:is(.pv-content, .trace) .pv-code-block {
   display: flex;
   align-items: flex-start;
   background: var(--soft);
   border-radius: 12px;
 }
-.pv-content .pv-code-block pre {
+:is(.pv-content, .trace) .pv-code-block pre {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -71,55 +72,55 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.pv-content .pv-code-block .tool {
+:is(.pv-content, .trace) .pv-code-block .tool {
   flex: none;
   margin: 4px;
 }
-.pv-content .pv-content-chat-markdown pre code {
+:is(.pv-content, .trace) .pv-content-chat-markdown pre code {
   padding: 0;
   background: transparent;
 }
-.pv-content .pv-content-chat-markdown hr {
+:is(.pv-content, .trace) .pv-content-chat-markdown hr {
   border: 0;
   border-top: 1px solid var(--line);
 }
-.pv-content .pv-content-chat-markdown img {
+:is(.pv-content, .trace) .pv-content-chat-markdown img {
   max-width: 100%;
   height: auto;
 }
-.pv-content .pv-content-chat-table {
+:is(.pv-content, .trace) .pv-content-chat-table {
   overflow-x: auto;
   max-width: 100%;
 }
-.pv-content .pv-content-chat-markdown table,
-.pv-content .pv-content-markdown table {
+:is(.pv-content, .trace) .pv-content-chat-markdown table,
+:is(.pv-content, .trace) .pv-content-markdown table {
   width: max-content;
   min-width: min(100%, 28rem);
   border-collapse: collapse;
   font-size: 0.75rem;
   line-height: 1.4;
 }
-.pv-content .pv-content-chat-markdown th,
-.pv-content .pv-content-chat-markdown td,
-.pv-content .pv-content-markdown th,
-.pv-content .pv-content-markdown td {
+:is(.pv-content, .trace) .pv-content-chat-markdown th,
+:is(.pv-content, .trace) .pv-content-chat-markdown td,
+:is(.pv-content, .trace) .pv-content-markdown th,
+:is(.pv-content, .trace) .pv-content-markdown td {
   padding: 6px 10px;
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
   overflow-wrap: break-word;
 }
-.pv-content .pv-content-chat-markdown th:first-child,
-.pv-content .pv-content-chat-markdown td:first-child {
+:is(.pv-content, .trace) .pv-content-chat-markdown th:first-child,
+:is(.pv-content, .trace) .pv-content-chat-markdown td:first-child {
   white-space: nowrap;
 }
-.pv-content .pv-content-chat-markdown th,
-.pv-content .pv-content-markdown th {
+:is(.pv-content, .trace) .pv-content-chat-markdown th,
+:is(.pv-content, .trace) .pv-content-markdown th {
   background: var(--soft);
   font-weight: 650;
 }
-.pv-content .pv-content-chat-markdown tbody tr:nth-child(even) td,
-.pv-content .pv-content-markdown thead + tbody tr:nth-child(even) td,
-.pv-content .pv-content-markdown tbody:first-child tr:nth-child(odd) td {
+:is(.pv-content, .trace) .pv-content-chat-markdown tbody tr:nth-child(even) td,
+:is(.pv-content, .trace) .pv-content-markdown thead + tbody tr:nth-child(even) td,
+:is(.pv-content, .trace) .pv-content-markdown tbody:first-child tr:nth-child(odd) td {
   background: color-mix(in srgb, var(--soft) 55%, var(--surface));
 }
