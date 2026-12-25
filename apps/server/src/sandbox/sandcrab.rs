@@ -16,9 +16,6 @@ use tracing::warn;
 use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
 use crate::config;
 
-const MEMORY_MB: u64 = 4096;
-// Sandcrab's default is 2, which slows test suites to a crawl; the host has room for more.
-const VCPUS: u32 = 3;
 const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
@@ -151,6 +148,7 @@ impl SandcrabInstall {
         data_dir: &Path,
         env: &SandboxEnvironment,
     ) -> Result<SpaceSandboxSpawner> {
+        let limits = config::sandbox_limits()?;
         let mut config = SandboxConfig::from_template(SANDBOX_TEMPLATE)
             .ttl(None)
             .default_cwd(&env.default_cwd)
@@ -160,8 +158,8 @@ impl SandcrabInstall {
                 NetworkPolicy::Disabled
             })
             .resources(ResourceOverrides {
-                vcpu: Some(VCPUS),
-                memory_mb: Some(MEMORY_MB),
+                vcpu: Some(limits.cpus),
+                memory_mb: Some(u64::from(limits.memory_gb) * 1024),
                 ..Default::default()
             })
             .tmp_exec(true);
