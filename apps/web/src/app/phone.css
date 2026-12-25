@@ -99,10 +99,18 @@
     gap: 4px;
     padding: 4px 14px max(10px, calc(env(safe-area-inset-bottom) - 6px));
     background: var(--surface);
-    /* It comes back a moment after a field is left. At once, it would move the page between the press and the
-       release of a tap on a button, and the tap would do nothing. Reduced motion keeps this: nothing moves. */
     max-height: 100px;
     overflow: hidden;
+  }
+  /* It comes back a moment after a field is left. At once, it would move the page between the press and the
+     release of a tap on a button, and the tap would do nothing. Not when the message box is left: that shrinks
+     at once, and would move twice. Unless something in the chat took the press. Reduced motion keeps this:
+     nothing moves. */
+  .app-body:where(
+      :not(:has(.work-shell:not([hidden]) .pv-content-compose:not(:focus-within))),
+      :has(.pv-content :is(button, a, summary):focus)
+    )
+    > .phone-nav {
     transition-property: max-height, padding, visibility !important;
     transition-duration: 0s !important;
     transition-delay: 0.3s !important;

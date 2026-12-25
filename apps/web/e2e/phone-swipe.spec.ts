@@ -292,3 +292,32 @@ test('with reduced motion a swipe opens the menu, and nothing slides', async ({ 
   await expectOpen(page, MENU)
   expect((await place(page, MENU)).left).toBe(0)
 })
+
+test('leaving the message box moves it once at most', async ({ page }) => {
+  const box = page.getByRole('textbox', { name: 'Message Polvo' })
+  const bar = page.getByRole('navigation', { name: 'Pages' })
+  // Without the box's own short animation. The pages' bar waits all the same, if it waits.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const text of ['', 'Typed and left']) {
+    await box.fill(text)
+    await box.tap()
+    await expect(bar).toBeHidden()
+    // Every place that the message box has from now on, frame by frame.
+    const places = await page.locator('.pv-content-compose').evaluateHandle((form) => {
+      const seen = [form.getBoundingClientRect().top]
+      const look = () => {
+        const { top } = form.getBoundingClientRect()
+        if (Math.abs(top - seen.at(-1)!) > 0.5) seen.push(top)
+        requestAnimationFrame(look)
+      }
+      look()
+      return seen
+    })
+    await page.touchscreen.tap(195, 300)
+    await expect(bar).toBeVisible()
+    // Longer than the bar ever waits.
+    await page.waitForTimeout(600)
+    const seen = await places.jsonValue()
+    expect(seen.length, `places of the box with "${text}": ${seen}`).toBeLessThanOrEqual(2)
+  }
+})
