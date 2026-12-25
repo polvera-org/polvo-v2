@@ -257,13 +257,14 @@ pub(super) fn read_outside_service(
 pub(super) fn starts_no_event(
     conn: &Connection,
     space_id: &SpaceId,
+    thread_id: &ThreadId,
     run_id: &RunId,
 ) -> rusqlite::Result<bool> {
+    if read_outside_service(conn, space_id, thread_id)?.is_some() {
+        return Ok(true);
+    }
     conn.query_row(
-        "SELECT (m.role = 'teammate' AND m.step_outcome IS NULL AND r.parent_thread_id IS NULL)
-             OR EXISTS (SELECT 1 FROM messages o
-                        WHERE o.space_id = ?1 AND o.thread_id = r.thread_id
-                          AND (o.role = 'outside' OR o.source_service IS NOT NULL))
+        "SELECT m.role = 'teammate' AND m.step_outcome IS NULL AND r.parent_thread_id IS NULL
          FROM runs r JOIN messages m ON m.id = r.user_message_id
          WHERE r.space_id = ?1 AND r.id = ?2",
         params![space_id, run_id],

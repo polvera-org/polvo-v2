@@ -5,6 +5,7 @@ use serde_json::json;
 use tracing::error;
 
 use super::events::save_event;
+use crate::delegation::title_of;
 use crate::extensions::ReceivedEvent;
 use crate::storage::{DoneTask, Storage};
 use crate::types::{SpaceId, TaskStatus};
@@ -34,6 +35,8 @@ fn event_of_task(done: &DoneTask) -> Result<ReceivedEvent> {
         title,
         actor,
     } = done;
+    // A very long one would take the event over its limit, and the event would be lost.
+    let title = title_of(title);
     Ok(ReceivedEvent {
         event: "polvo.task-done".parse().map_err(Error::msg)?,
         id: change_id.to_string(),

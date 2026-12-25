@@ -30,7 +30,8 @@ impl Storage {
     /// task in a tool call. In any other case the row says that it was an agent, and not which.
     ///
     /// Returns the tasks that moved to done, without those that a workflow's turn moved, or may
-    /// have moved: a workflow that such a change starts could start itself again and again.
+    /// have moved: a workflow that such a change starts could start itself again and again. Without
+    /// those that were gone at the last look too: a restored folder is old work.
     pub fn record_task_changes(
         &self,
         space_id: &SpaceId,
@@ -49,13 +50,15 @@ impl Storage {
         let mut changes = Vec::new();
         for task in tasks {
             let status = NotedTaskStatus::from(task.status);
-            if last.remove(&task.id).map(|(_, status)| status) != Some(status) {
-                changes.push((task.id.clone(), task.title.clone(), status));
+            let before = last.remove(&task.id).map(|(_, status)| status);
+            if before != Some(status) {
+                let is_back = before == Some(NotedTaskStatus::Deleted);
+                changes.push((task.id.clone(), task.title.clone(), status, is_back));
             }
         }
         for (id, (title, status)) in last {
             if status != NotedTaskStatus::Deleted {
-                changes.push((id, title, NotedTaskStatus::Deleted));
+                changes.push((id, title, NotedTaskStatus::Deleted, false));
             }
         }
 
@@ -67,7 +70,7 @@ impl Storage {
             active_runs(&tx, space_id)?
         };
         let mut done = Vec::new();
-        for (id, title, status) in changes {
+        for (id, title, status, is_back) in changes {
             let mut naming = runs
                 .iter()
                 .filter(|run| run.inputs.iter().any(|input| names_task(input, &id)));
@@ -99,7 +102,7 @@ impl Storage {
                     now
                 ],
             )?;
-            if status == NotedTaskStatus::Done && may_start_work && !is_first {
+            if status == NotedTaskStatus::Done && may_start_work && !is_first && !is_back {
                 done.push(DoneTask {
                     change_id: tx.last_insert_rowid(),
                     task_id: id,
@@ -187,7 +190,7 @@ fn active_runs(conn: &Connection, space_id: &SpaceId) -> Result<Vec<ActiveRun>> 
         return Ok(runs);
     }
     for run in &mut runs {
-        run.starts_no_event = starts_no_event(conn, space_id, &run.id)?;
+        run.starts_no_event = starts_no_event(conn, space_id, &run.thread_id, &run.id)?;
     }
     let mut stmt = conn.prepare(
         "SELECT run_id, data_json FROM events WHERE kind = 'tool.started' AND run_id IN

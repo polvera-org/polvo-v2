@@ -365,6 +365,41 @@ async fn a_restart_starts_the_run_of_a_change_once() {
 }
 
 #[tokio::test]
+async fn a_done_task_that_was_gone_and_is_back_raises_nothing() {
+    let (fx, _) = setup(ANSWER).await;
+    owner_moves(&fx, "a", "done").await;
+    assert_eq!(events(&fx).0, 1);
+    let (tasks, away) = (fx.space_dir.join("tasks"), fx.space_dir.join("away"));
+    std::fs::rename(&tasks, &away).unwrap();
+    note(&fx);
+    std::fs::rename(&away, &tasks).unwrap();
+    note(&fx);
+    // Written down as done again, and that is all.
+    assert_eq!(noted_done(&fx), 2);
+    assert_eq!(events(&fx).0, 1);
+    // One that moves after that counts, also one that was gone.
+    owner_moves(&fx, "b", "done").await;
+    assert_eq!(events(&fx).0, 2);
+}
+
+#[tokio::test]
+async fn a_very_long_title_is_cut_and_loses_no_event() {
+    let (fx, _) = setup(ANSWER).await;
+    dispatch(&fx);
+    // Three bytes each, so the cut falls inside one unless it looks for the boundary.
+    let title = "語".repeat(40_000);
+    let text = format!("---\nstatus: done\n---\n# {title}\n");
+    std::fs::write(fx.space_dir.join("tasks/a/a.md"), text).unwrap();
+    note(&fx);
+    all_done(&fx, 1).await;
+    let input = runs(&fx.turns)[0].input.clone();
+    let cut = input["data"]["title"].as_str().unwrap();
+    let start = cut.strip_suffix('…').unwrap();
+    assert!(!start.is_empty() && title.starts_with(start), "{cut}");
+    assert!(input["text"].as_str().unwrap().contains(cut));
+}
+
+#[tokio::test]
 async fn the_first_look_at_a_space_raises_nothing() {
     let (fx, _) = setup(ANSWER).await;
     // As in a space from before Polvo wrote changes down.

@@ -28,9 +28,10 @@ An event of an extension, such as a mention in Slack, can start a workflow ([the
 
 Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for a task that moved to done. The owner turns a workflow on for it in the same way, and all of this section holds for its runs too.
 
-- Polvo raises it when it sees the change: at once for one that the owner makes in the app, or an agent with a tool call that names a task, and otherwise at the start or the end of a turn. So the workflow can start before the agent's turn has ended. A task file that was changed in any other way counts at the next of these moments.
-- Each task has one chat. The event's `data` has `task`, `title`, `status` and `actor`: `owner`, the id of an agent, or `agent` when Polvo cannot tell which one.
-- What a workflow does raises nothing, so no workflow starts itself again and again: not the turn of a step, and not a turn in the chat of an event. When Polvo cannot tell who moved a task while such a turn is active, it raises nothing either. What the owner moves always counts.
+- Polvo raises it when it sees the change: at once for one that the owner makes in the app, after any tool call of an agent whose input mentions `tasks`, and at the start and the end of every turn. So the workflow can start before the agent's turn has ended. A task file that was changed in any other way counts at the next of these moments. A done task that was gone at one look and is back at the next, as in a restored folder, did not move and raises nothing.
+- What the owner moves in the app always raises it, and starts work up to the limit per hour. Polvo does not know who edited a file on disk: such a change counts as an agent's, also when the owner made it.
+- Each task has one chat. The event's `data` has `task`, `title`, `status` and `actor`: `owner`, the id of an agent, or `agent` when Polvo cannot tell which one. A `title` over 200 bytes is cut.
+- What a workflow does raises nothing, so no workflow starts itself again and again: not the turn of a step, and not a turn in the chat of an event. When Polvo cannot tell who moved a task while such a turn is active, it raises nothing either. In a rare case it is wrong about who: when a step changes a task with a command that does not name it, and one other active turn named that task, the change is credited to that other chat and raises the event. The limit per hour then ends a loop.
 
 ```yaml
 - id: answer
@@ -46,7 +47,7 @@ Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for
 - The end of the run is silent: no message and no turn. When it failed, the settings of the extension say why, until another event starts a run.
 - At most two runs of events at once in a space; further events wait. An event starts only if its sender may start work at that moment, also when it waited.
 - One run at a time in a conversation: every workflow that is on for the first message, in the order of their names, then those for the next message. A failed run holds nothing. A workflow that is not what the owner approved does: its event and the later ones of that conversation wait until it is approved again or turned off.
-- The events of an extension start at most 60 runs an hour in a space. An event over that is dropped, and the settings say until when.
+- The events of an extension start at most 60 runs an hour in a space. An event over that is dropped, and the settings say until when. `polvo.task-done` and all schedules share one such limit: many tasks done at once can use it up, and a schedule that is due in that hour is dropped.
 - The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the message.
 - Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again. So does the step of a second workflow for the same event with the same agent.
 
@@ -54,7 +55,7 @@ Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for
 
 A schedule is days of the week, one time and one time zone, such as Monday to Friday at 08:00 in `Europe/Lisbon`. It keeps its local time when the clocks change: a time that they skip counts at the end of the gap, and one that comes twice counts once. The zone rules are the ones of the computer that runs Polvo, so the updates of its system keep them current (`tzdata` on Linux). A computer that does not get them runs schedules by old rules, and Polvo does not warn: the data of the system wins, even over a newer copy in Polvo. A computer with no zone data uses the copy Polvo was built with. A second time is a second schedule. Each has an event of its own, `polvo.schedule-<id>`, and the owner turns a workflow on for it as for `polvo.task-done`. Removing the schedule turns it off. Only the owner makes one, under Settings, Extensions, Polvo; there is no agent tool for it.
 
-Polvo looks every 30 seconds for schedules that are due, also with no browser open. The event says the day and the time in the schedule's zone, and every one of a schedule goes to the same chat. The rules above hold for it: one run at a time, the approval of the file, and the limit per hour. Times that passed while Polvo was not running are one run at its next start. So are those that pass while an earlier one still waits, such as for the approval of a changed file: at most one waits. A schedule with no workflow turned on starts nothing. The event says only when, so give the step a `task` that says what to do.
+Polvo looks every 30 seconds for schedules that are due, also with no browser open. The event says the day and the time in the schedule's zone, and every one of a schedule goes to the same chat. The rules above hold for it: one run at a time, the approval of the file, and the limit per hour, which it shares with `polvo.task-done`. Times that passed while Polvo was not running are one run at its next start. So are those that pass while an earlier one still waits, such as for the approval of a changed file: at most one waits. A schedule with no workflow turned on starts nothing. The event says only when, so give the step a `task` that says what to do.
 
 ## An action as a step
 
