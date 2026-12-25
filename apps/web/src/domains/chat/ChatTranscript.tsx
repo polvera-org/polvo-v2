@@ -8,6 +8,7 @@ import { MessageText } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
+import { stateOf } from '../logs/words'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
 import { DelegationCards, TeammateMessage, TeammatesWorking, type Team } from './Delegations'
@@ -179,7 +180,7 @@ function Turn({
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>
-                {failure}
+                {stateOf({ outcome: failure }).word}
               </span>
             )}
             {failure && run?.error?.message && <p className="pv-run-why">{run.error.message}</p>}
