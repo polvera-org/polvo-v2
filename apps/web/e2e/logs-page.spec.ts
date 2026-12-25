@@ -39,7 +39,7 @@ test.describe.serial('Logs', () => {
     })
     await page.reload()
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
-    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('delegate to ada: ![x](https://images.example/x.png)')
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('delegate to ada: ![x](https://images.example/x.png)\nsecond line\nthird line')
     await chat.getByRole('button', { name: 'Send message' }).click()
     await chat.getByRole('button', { name: 'Log of this turn' }).first().click()
 
@@ -53,7 +53,13 @@ test.describe.serial('Logs', () => {
     await expect(call).toHaveAttribute('aria-expanded', 'true')
     // Plain text: the Markdown of a tool's input draws nothing.
     await expect(happened).toContainText('task: ![x](https://images.example/x.png)')
-    await expect(happened.locator('img')).toHaveCount(0)
+    await expect(happened.locator('.trace-details img')).toHaveCount(0)
+    // The owner's message is as typed, as in the chat: its lines are kept, and it draws nothing that loads.
+    const asked = happened.locator('.trace-said').first()
+    await expect(asked).toHaveText('delegate to ada: ![x](https://images.example/x.png)\nsecond line\nthird line', {
+      useInnerText: true,
+    })
+    await expect(asked.locator('img, a')).toHaveCount(0)
     await shots(page, 'logs-trace')
 
     const given = happened.locator('[data-turn]')
@@ -77,6 +83,29 @@ test.describe.serial('Logs', () => {
     await page.keyboard.press('Escape')
     await expect(turn(page)).toHaveCount(0)
     await expect(rows(page).first()).toBeFocused()
+  })
+
+  test('loads no remote image in the log of a chat that holds text from outside', async () => {
+    const thread = /\/threads\/[^/?]+$/
+    const task = turn(page).locator('.trace-said').first()
+    const teammate = rows(page).filter({ hasText: 'Ada' })
+    // As the server says it of the chat, and when it says nothing.
+    for (const outside of [true, undefined]) {
+      await page.route(thread, async (route) => {
+        if (outside === undefined) return route.fulfill({ status: 500, body: '' })
+        const chat = await (await route.fetch()).json()
+        await route.fulfill({ json: { ...chat, outside } })
+      })
+      // Ada's task names an image.
+      await teammate.click()
+      await expect(task.getByRole('link', { name: 'https://images.example/x.png' })).toBeVisible()
+      await expect(task.locator('img')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await page.unroute(thread)
+    }
+    await teammate.click()
+    await expect(task.locator('img')).toHaveCount(1)
+    await page.keyboard.press('Escape')
   })
 
   test('says when a turn did not load, and tries again', async () => {
@@ -164,5 +193,35 @@ test.describe.serial('Logs', () => {
     expect(await page.locator('.trace').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await back.click()
     await expect(rows(page).first()).toBeFocused()
+  })
+
+  test("shows the files of the owner's message as the chat does", async () => {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await nav(page).getByRole('button', { name: 'Workspace' }).click()
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    await chat.locator('input[type="file"]').setInputFiles([
+      { name: 'dot.png', mimeType: 'image/png', buffer: png },
+      { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') },
+    ])
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('two files')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(chat.locator('.pv-content-agent-message').last()).toContainText('Acknowledged: two files')
+    await chat.getByRole('button', { name: 'Log of this turn' }).last().click()
+
+    const files = turn(page).getByRole('list', { name: 'Attached files' })
+    await expect(files).toContainText('notes.txt')
+    await expect(turn(page).locator('.trace-said').first()).toHaveText('two files')
+    await shots(page, 'logs-files')
+    await files.getByRole('button', { name: 'Open dot.png' }).click()
+    const picture = page.getByRole('dialog', { name: 'dot.png' })
+    await expect(picture).toBeVisible()
+    // Escape closes the picture, and the turn stays.
+    await page.keyboard.press('Escape')
+    await expect(picture).toHaveCount(0)
+    await expect(files).toBeVisible()
   })
 })

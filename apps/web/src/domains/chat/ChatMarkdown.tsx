@@ -1,9 +1,12 @@
 import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { pictureUrl } from '../../api/client'
 import type { MessageRecord } from '../../api/types'
 import { WebLink } from '../../shared/markdown/WebLink'
+import { splitAttachments } from './attachmentLinks'
 import { CodeBlock } from './CodeBlock'
+import { FileChips, isPicture } from './FileChips'
 import './chatMarkdown.css'
 
 const remarkPlugins = [remarkGfm]
@@ -80,10 +83,37 @@ const ChatMarkdown = memo(function ChatMarkdown({ id, text, outside }: { id: str
   )
 })
 
-/** What a message says. One with a `source` holds a stranger's text, whatever its role: it is shown
- *  as it was written, as Markdown would load the stranger's images and dress up their links.
- *  `outside`: its chat holds such a message, this one or another. */
+/** Whether a chat holds text from outside Polvo. `loaded`: the server says so of all of it, also of what is
+ *  not here. One from outside can also come after. */
+export const holdsOutsideText = (loaded: boolean, messages: MessageRecord[]) =>
+  loaded || messages.some((m) => m.role === 'outside' || m.source)
+
+/** The words of a message. The owner's message also names its files, which `MessageFiles` shows. */
+export const messageText = ({ role, text }: MessageRecord) => (role === 'user' ? splitAttachments(text).text : text)
+
+/**
+ * What a message says, the same in a chat and in the log of a turn. The owner's is shown as typed. So is one
+ * from outside, or with a `source`: it holds a stranger's text, and Markdown would load the stranger's images
+ * and dress up their links. The rest is Markdown. `outside`: its chat holds text from outside.
+ */
 export function MessageText({ message, outside }: { message: MessageRecord; outside: boolean }) {
-  if (message.source) return <p className="pv-content-plain" data-message={message.id}>{message.text}</p>
-  return <ChatMarkdown id={message.id} text={message.text} outside={outside} />
+  const text = messageText(message)
+  // A chat marks these on the element around the text.
+  const wrapped = message.role === 'user' || message.role === 'outside'
+  if (wrapped || message.source) {
+    return text ? (
+      <p className="pv-content-plain" data-message={wrapped ? undefined : message.id}>
+        {text}
+      </p>
+    ) : null
+  }
+  return <ChatMarkdown id={message.id} text={text} outside={outside} />
+}
+
+/** The files that the owner attached to a message. */
+export function MessageFiles({ message, spaceId, threadId }: { message: MessageRecord; spaceId: string; threadId: string }) {
+  const names = message.role === 'user' ? splitAttachments(message.text).names : []
+  if (!names.length) return null
+  const files = names.map((name) => ({ name, src: isPicture(name) ? pictureUrl(spaceId, threadId, name) : undefined }))
+  return <FileChips files={files} />
 }

@@ -4,10 +4,8 @@ import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import type { ThreadState } from '../../api/reducer'
 import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
-import { MessageText } from './ChatMarkdown'
-import { pictureUrl, toolImageUrl } from '../../api/client'
-import { FileChips, isPicture } from './FileChips'
-import { splitAttachments } from './attachmentLinks'
+import { holdsOutsideText, MessageFiles, MessageText } from './ChatMarkdown'
+import { toolImageUrl } from '../../api/client'
 import { stateOf, whyStopped } from '../logs/words'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
@@ -42,8 +40,7 @@ export function ChatTranscript({
       </div>
     )
   }
-  // One can also come after the chat was loaded.
-  const outside = state.outside || state.messages.some((m) => m.role === 'outside' || m.source)
+  const outside = holdsOutsideText(state.outside, state.messages)
   // The messages of a run stay together, also when the owner sent the next one meanwhile.
   const turns = new Map<string, MessageRecord[]>()
   for (const message of state.messages) {
@@ -125,29 +122,19 @@ function Turn({
     <>
       {messages
         .filter((m) => m.role === 'user')
-        .map((message) => {
-          const { text, names } = splitAttachments(message.text)
-          return (
-            <div className="pv-content-user" key={message.id} data-message={message.id}>
-              <div className="pv-content-user-label">You</div>
-              <div className="pv-content-bubble">
-                {text && <p>{text}</p>}
-                {names.length > 0 && (
-                  <FileChips
-                    files={names.map((name) => ({
-                      name,
-                      src: isPicture(name) ? pictureUrl(state.spaceId, state.threadId, name) : undefined,
-                    }))}
-                  />
-                )}
-              </div>
+        .map((message) => (
+          <div className="pv-content-user" key={message.id} data-message={message.id}>
+            <div className="pv-content-user-label">You</div>
+            <div className="pv-content-bubble">
+              <MessageText message={message} outside={outside} />
+              <MessageFiles message={message} spaceId={state.spaceId} threadId={state.threadId} />
             </div>
-          )
-        })}
+          </div>
+        ))}
       {messages
         .filter((m) => m.role === 'outside')
         .map((message) => (
-          <OutsideMessage key={message.id} message={message} />
+          <OutsideMessage key={message.id} message={message} outside={outside} />
         ))}
       {messages
         .filter((m) => m.role === 'teammate')
@@ -196,8 +183,8 @@ function Turn({
 }
 
 /** What a person outside Polvo wrote, through an extension. It names the service and the sender,
- *  sits on the agent's side, and is shown as plain text: it is not the owner's, and not trusted. */
-function OutsideMessage({ message }: { message: MessageRecord }) {
+ *  and sits on the agent's side: it is not the owner's, and not trusted. */
+function OutsideMessage({ message, outside }: { message: MessageRecord; outside: boolean }) {
   const source = message.source
   return (
     <div className="pv-content-agent-message pv-outside" data-message={message.id}>
@@ -207,7 +194,7 @@ function OutsideMessage({ message }: { message: MessageRecord }) {
           <b>{source?.service ?? 'Outside'}</b> {source && <span>· {source.sender}</span>}
         </div>
         <div className="pv-content-bubble">
-          <p>{message.text}</p>
+          <MessageText message={message} outside={outside} />
         </div>
       </div>
     </div>
