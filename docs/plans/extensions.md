@@ -171,7 +171,7 @@ Each step is something people can use.
 2. **Actions.** The folder, credentials, the settings page, `run_action` and the `action` step. Agents and workflows can post to Slack. No public address is needed yet.
 3. **Slack events.** Workflow runs are already in Polvo's main database (#143), so events, runs and chats are saved together. An answer to a mention or a direct message, one chat per thread, and the allowlist. The owner pastes a bot token and a signing secret; there is no OAuth.
 4. **Schedules, then Polvo's own events,** start workflows by the same path: every morning, a turn that ended, a task that moved. They are part of the core and need no extension: the owner picks the time or the event, the workflow and the agent. A turn that a workflow started raises no event, so a workflow cannot start itself again and again.
-5. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. A second real extension comes first, as the test: Cal.com or Chatwoot.
+5. **Fix the format** as `api: 1` and write the guide, so that others and agents can build their own. A second real extension comes first, as the test: Cal.com or Chatwoot. [The guide for `api: 0`](../extensions.md) describes the format as the code reads it today, and lists where it bent: start from that list.
 6. **Pages,** with Logs as the first one.
 
 Events arrive by webhook only, so Polvo needs a public address. Slack's Socket Mode, which works without one, is a second way to receive events and is left out.

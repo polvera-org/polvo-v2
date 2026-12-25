@@ -1,0 +1,262 @@
+# Extensions: the format as it is today
+
+How to write an extension for `api: 0`, exactly as the code on `main` reads it. [The plan](plans/extensions.md) says why it is this way and where it goes; where the two differ, this guide follows the code, and [the last section](#where-the-format-bent) lists the difference. Slack is the worked example: its folder is [`extensions/slack/`](../extensions/slack), and [docs/slack.md](slack.md) says how to set it up and what `slack.post` takes.
+
+`api: 0` may still change. Nothing here was tried with a real sandbox, a real Slack or a live model: see [Receive messages](slack.md#receive-messages).
+
+## The folder
+
+An extension is a folder in `extensions/` of Polvo's [data folder](install.md#data-locations), once for the whole install. Each space connects it for itself.
+
+```
+extensions/slack/
+  extension.yaml              the manifest: the one file that Polvo reads
+  actions/post.py             the program of the action slack.post
+  receive.py                  turns a request of Slack into an event
+  skills/slack/SKILL.md       how an agent posts well
+  workflows/*.yaml            examples to copy into a space
+```
+
+- **The id is the folder's name:** lowercase letters, digits and `-` ([`types/extensions.rs`](../apps/server/src/types/extensions.rs)). A folder with another kind of name is not listed. Actions and events are `<id>.<name>`: `slack.post`, `slack.mention`.
+- **Only `extension.yaml` has a fixed name.** The programs are where the manifest says. Polvo reads nothing else: `skills/` and `workflows/` are for people ([below](#workflows-and-skills)).
+- **Every part is optional.** `api` and `title` alone are a valid manifest.
+- **No links at the top.** If `extensions/<id>` or its `extension.yaml` is a link, the extension is listed with that as its error and nothing of it runs. A link inside the folder is followed in the sandbox, which holds only the folder ([`extensions/mod.rs`](../apps/server/src/extensions/mod.rs), `load`).
+- **The manifest is read at each use:** each call of an action, each request, each look at the settings page. A change needs no restart.
+- **No agent's sandbox mounts `extensions/`.** The owner puts the folder there, on the machine.
+- **`extensions/slack` is Polvo's.** Each start writes it again, whole ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A copy under another name is yours.
+
+## The manifest
+
+`extension.yaml` is YAML. A key that is not in this table is refused, at every level, so an extension written for a later Polvo fails when it is read and not in the middle of its work.
+
+| Key | Type | Rules |
+| --- | --- | --- |
+| `api` | number | Needed. Must be the number `0`; `"0"` as text is refused. Checked first. |
+| `title` | text | Needed, not empty. The name on the settings page. |
+| `credentials` | list of fields | Optional. The secrets a space gives. |
+| `settings` | list of fields | Optional. Plain text a space may set. |
+| `actions` | map, by name | Optional. Each: `description` (text) and `run` (list of texts), both needed and not empty. |
+| `events` | map, by name | Each: `description` (text), needed and not empty. |
+| `webhook` | map | `signing`: only `slack-v0`. `secret`: the `key` of one of the `credentials`. Both needed. |
+| `receive` | map | `run` (list of texts), needed and not empty. |
+
+- **A field** is `key`, `label` and an optional `help`. `key` is lowercase letters, digits and `_`, once per list. `label` is not empty. `help` is one line under the field; one of spaces only counts as none. There is no `type`: the list says what a field is.
+- **A name** of an action or an event is lowercase letters, digits and `-`.
+- **`run`** is the program and its arguments, such as `[python3, actions/post.py]`. It is started in the extension's folder, with no shell. The first text must not be empty.
+- **`webhook`, `events` and `receive` come together:** with one of them, all three are needed, and `events` names at least one event.
+- **A `description`** is plain text, not Markdown. Agents read that of an action when they list the actions; the owner reads that of an event before turning it on. It is the only place that says what an action reads as `input`.
+
+**When it is wrong,** the whole extension is refused with one sentence that names the key, such as ``unknown field `page` `` or ``extension.yaml has `api: 1`, and this Polvo reads only `api: 0` ``. The settings page lists the extension with that sentence, a call of one of its actions fails with it, and a webhook request for it gets `401` with the reason in the server's log. The checks and their words are in `read_manifest` and its tests in [`extensions/mod.rs`](../apps/server/src/extensions/mod.rs).
+
+[Slack's manifest](../extensions/slack/extension.yaml) uses every key.
+
+## Credentials, settings and data
+
+- **A space connects an extension** on its page (Settings, Extensions), which Polvo draws from the manifest: one secret field for each of `credentials`, one text field for each of `settings`.
+- **Connected means every credential is given,** except the one that `webhook.secret` names: without that one the space receives no events and its actions run ([`Manifest::is_optional`](../apps/server/src/extensions/mod.rs)). So an action must not need that secret. Every setting may stay empty.
+- **Values are text,** trimmed. One that is not sent stays as it was, an empty one is removed, and a key that the manifest does not have is refused ([`extensions/connection.rs`](../apps/server/src/extensions/connection.rs)).
+- **Secrets are encrypted** in Polvo's database, as one value for the connection, and never go back to the page: it learns only that one is set.
+- **When a newer manifest asks for one more credential,** no action of the extension runs in a space until its owner gives it. The page and the refusal both say `<label> is needed`.
+- **Removing the connection** deletes the secrets, the settings, the webhook address, the workflows that were on, the allowlist and the saved requests. A connection whose folder is gone stays listed, so that it can be removed.
+- **An extension has no data of its own.** There is no `data` key and no folder that a program can write: its own folder is read-only, and each sandbox is gone after the call. What an action must remember is in the service.
+
+## An action
+
+An action is a program that reads one JSON object on stdin and prints JSON. It is written once and called two ways:
+
+- **By an agent,** with the tool `run_action { action: "slack.post", input: … }`, the same on every harness. Without `action` the tool lists the actions that the space can run now, each with its description. The agent gets `{ ok: true, answer }`, or `{ ok: true, skipped: "<why>" }`, or the error ([`runtime/action_tool.rs`](../apps/server/src/runtime/action_tool.rs)).
+- **By a workflow,** as a step: `type: action` with `with: { action: slack.post, input: … }`. The step's output is the answer, as JSON text. [An action as a step](workflows/README.md#an-action-as-a-step) has the rest.
+
+Both ask the same question first, in the same words: the space connected the extension, the connection has every needed credential, and the extension has the action (`connection_for`).
+
+**What it gets** on stdin ([`extensions/action.rs`](../apps/server/src/extensions/action.rs), `ActionCall`):
+
+| Key | What it holds |
+| --- | --- |
+| `input` | What the agent passed, or the step's `input`. `null` without one. At most 64 KiB as JSON. |
+| `event` | In a run that an event started: the event, as [`receive` answered it](#receive). Else `null`, also for every call of an agent. |
+| `results` | In a workflow: the output of each step in the step's `depends_on`, as text, by step id. Else `{}`. |
+| `settings` | The settings of the space, as texts by key. One that is not set is missing. |
+| `credentials` | The secrets of the space, as texts by key. |
+
+Read each with a fallback, and ignore keys you do not know: Polvo may add some. [`post.py`](../extensions/slack/actions/post.py) shows the way, from `call.get("input")` on.
+
+**What it must print:** one JSON value on stdout, as UTF-8, and end with exit code 0.
+
+- `{"skip": "<why>"}`, with that one key and a text, means that there was nothing to do. In a workflow the step is skipped, and so is every step that depends on it.
+- Any other JSON is the answer.
+- **To fail,** print the reason to stderr and end with another exit code. The caller gets `<name> failed:` and the last 400 characters of stderr. Output that is no JSON is a failure too.
+
+**The sandbox:**
+
+- A fresh one for each call, gone when the call returns.
+- It holds the extension's folder, read-only, at `/extension`, where the program starts, and nothing of a space: no project, no wiki, no agent's files.
+- The only variables are `HOME=/tmp` and `PATH`. The secrets come on stdin only.
+- The network is that of the space: with the space's network off, the action has none.
+- The programs are those of the image that agents get. Slack uses its `python3` with the standard library only; nothing is installed for an extension.
+
+**The limits:**
+
+| Limit | Value |
+| --- | --- |
+| Time | 60 seconds, counted from the start of the program. Then it is stopped. |
+| Output | 1 MiB of stdout. Over it, the program is stopped. |
+| At once | Two actions in the whole server. The others wait; none is refused. |
+| The tool's wait to start | 60 seconds. Then the call fails and says that nothing was run. |
+| A tool call in all | 170 seconds, on every harness. |
+
+- **Secrets are masked.** Each credential of four characters or more becomes `***` in every text, key and number of the answer, and in the error. Shorter ones are not masked.
+- **An action is never repeated by itself,** because it may post or pay. An `action` step with `retry` is refused. A step that a restart cut off after its program started fails and says that it may already have had its effect. A turn in which an action ran is not tried again by a fallback model or by a step's `retry` (`NOT_TRIED_AGAIN` in [`types/protocol.rs`](../apps/server/src/types/protocol.rs)). The owner decides, with Retry.
+- **So say what happened.** An error that reads "nothing was posted" or "the first two parts are posted" lets the owner or the agent decide. `post.py` does this for a long text that fails in the middle.
+
+## `receive`
+
+`receive` turns one request of the service into one event, or into nothing. It is the only code that knows the service's own format. The path of a request has two parts.
+
+**The webhook route** ([`http/webhooks.rs`](../apps/server/src/http/webhooks.rs)) checks and saves, and runs nothing:
+
+- **The address** is `<public address>/webhooks/<token>`, by `POST`, with no login. The token is 256 random bits, made when the space connects. A change of the connection keeps it and removing the connection ends it. The settings page shows the address when Polvo was started with `--public-url`.
+- **The signature is checked in the core** ([`extensions/signature.rs`](../apps/server/src/extensions/signature.rs)). `slack-v0` is HMAC-SHA256 over `v0:<time>:<raw body>` with the credential that `webhook.secret` names, from the headers `x-slack-signature` and `x-slack-request-timestamp`, at most five minutes old or ahead.
+- **Every refusal is the same `401`:** an unknown token, an extension that cannot be read, a missing secret, a wrong signature or time, a body that is not UTF-8. Only a body over 256 KiB gets another answer, `413`, before anything is checked.
+- **A setup challenge** (Slack's `url_verification`) is echoed as plain text, after the check, and not saved.
+- **What is saved of a request:** the body, and three headers if they came: the two of the signature, and `content-type`. Nothing else, since a proxy may add secrets of its own. The same signed request sent again is answered with `200` and not saved twice.
+- **The answer is `200` with no body,** at once. If Polvo cannot save, it is `500`, so that the service sends again.
+- **The body and the headers are erased** when `receive` has read them. An event that may start work is kept as `receive` answered it until its last run has ended. Its `id` stays for two days, to know a repeat.
+
+**The program** ([`extensions/receive.rs`](../apps/server/src/extensions/receive.rs)) runs later, from what was saved, one request after the other in the order they came.
+
+It gets `{ "headers": {…}, "body": "<the raw body>" }` on stdin. The header names are lowercase. Only the body and the time are signed, so trust no header.
+
+It must print `null` to drop the request, or one object:
+
+| Key | Rules |
+| --- | --- |
+| `event` | `<id>.<name>` of this extension, declared in `events`. |
+| `id` | The service's id of the event. A second event with the same `id` in the same connection is dropped. |
+| `conversation` | What is one chat in Polvo: for Slack, a thread or a direct message. |
+| `from` | The service's id of the sender, not a name. The allowlist holds these. |
+| `text` | What the agent reads. May be empty. |
+| `data` | Optional, any JSON. Polvo does not look inside; it reaches the actions of the run as `event.data`. |
+| `restricted` | Optional, `false` without it. `true`: only the allowlist may start work with this event. |
+
+- `id`, `conversation` and `from` are trimmed, and each must be not empty, at most 256 characters, and without a control or an invisible character.
+- `text` loses its control characters other than new lines and tabs.
+- An unknown key, a key given twice, a list in place of the object, and an event that the manifest does not declare are refused.
+
+**Its sandbox** has the extension's folder, read-only, and nothing else: no network, whatever the space's setting is, no credentials and no settings. It has 15 seconds and 64 KiB of output, and two run at once in the whole server, apart from the two actions.
+
+**When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, because the sandbox did not start, the request waits and is tried again each minute.
+
+[`receive.py`](../extensions/slack/receive.py) is 95 lines; [What is read of a message](slack.md#what-is-read-of-a-message) says what it makes of Slack's requests.
+
+## Events and who may start work
+
+An event starts nothing by itself. Three things decide, all on the settings page of the extension, all in the database where no agent can change them.
+
+**The allowlist** ([`storage/sqlite/event_rules.rs`](../apps/server/src/storage/sqlite/event_rules.rs), `may_start_work`). An event starts work only if:
+
+- its `from` is on the allowlist of that extension in that space, or
+- the owner opened the extension to everyone, and the event is not `restricted`.
+
+The list starts empty and holds ids. It is asked when the event is read and again when each run starts. A sender who was refused shows on the page with **Allow**: the last 50, each with the first 200 characters of what they wrote. The refused event stays refused.
+
+**The approval of a workflow by its exact bytes** ([`workflows/event_rules.rs`](../apps/server/src/workflows/event_rules.rs)). The owner turns a workflow of the space on for an event and picks the agent. Agents can write workflow files, so:
+
+- The page shows the file and what its agents can reach, and sends back the SHA-256 of the bytes that the owner read. A file that changed in between is not approved.
+- At each start the file is read once and its hash compared. When it differs, the event waits until the owner approves again or turns the workflow off.
+- A file with an invisible character, or with a YAML code for one, is refused. So is one over 64 KiB.
+- Several workflows may be on for one event. They run one after the other.
+
+**The limits on outside work** ([`workflows/events.rs`](../apps/server/src/workflows/events.rs)):
+
+| Limit | Value |
+| --- | --- |
+| In one conversation | One run at a time, in the order the events came. |
+| In one space | Two runs of events at once. |
+| Per extension in a space | 60 runs started within an hour. Over it, events are dropped, not kept, and the page says until when. |
+| A repeat | Known by its `id` for two days. |
+
+A workflow that changed or cannot run holds the later events of its conversation. The page says which one waits and why.
+
+**What an outside chat can and cannot do.** The run belongs to the chat of the conversation: a step with `chat: origin` runs its turn there ([A run that an event starts](workflows/README.md#a-run-that-an-event-starts)). The event's text is a message with the role `outside`, with the service and the sender, also when the sender is on the allowlist.
+
+- **It cannot** call `delegate_task`, `run_workflow`, `run_action` or `create_agent`, also after the owner replies in it. The agent is not told of these tools, and a call is refused ([`runtime/tools.rs`](../apps/server/src/runtime/tools.rs), `in_outside_chats`).
+- **So the answer to the service is never the agent's call.** It is an `action` step of the workflow that the owner approved, as in [`answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml).
+- **It can** do all else that its agent can: use its sandbox, its projects, the wiki and its memory. An agent that strangers can write to belongs in a space of its own.
+- **The end of the run is silent:** no message and no turn. When it fails, the service hears nothing, and the reason is in Polvo.
+
+## Workflows and skills
+
+Polvo reads neither folder. They are files for people to copy.
+
+- **`workflows/`** holds examples. The owner copies one into `workflows/` of a space and, for an event, turns it on ([Turn the workflow on](slack.md#turn-the-workflow-on)). A workflow names an action by its full name, `slack.post`.
+- **`skills/<name>/SKILL.md`** tells an agent how to use the service well. It does not reach the agents by itself: the owner adds it to a space as a skill, with the content of the file, and assigns it ([The skill and the examples](slack.md#the-skill-and-the-examples)). Without it an agent still reads each action's `description`.
+
+## Test without the service
+
+From quick to whole:
+
+1. **Run the program by hand.** It only reads stdin and prints, so this needs no Polvo:
+
+   ```sh
+   cd extensions/slack
+   echo '{"input": {"text": " "}}' | python3 actions/post.py
+   # {"skip": "there is no text to post"}
+   printf '%s' '{"headers": {}, "body": "{\"type\": \"event_callback\", \"event_id\": \"Ev1\", \"team_id\": \"T1\", \"event\": {\"type\": \"app_mention\", \"user\": \"U1\", \"text\": \"hi\", \"ts\": \"1.2\", \"channel\": \"C1\"}}"}' | python3 receive.py
+   # {"event": "slack.mention", "id": "Ev1", "conversation": "C1:1.2", "from": "U1", "text": "hi", "data": {"channel": "C1", "thread": "1.2"}, "restricted": true}
+   ```
+
+2. **Through Polvo's own checks, with a stand-in for the sandbox.** `POLVO_SANDBOX_COMMAND` names a program that runs in place of every sandbox of Polvo's own jobs: it gets `<guest folder>=<host folder>` for each folder, then `--` and what to run. [`fake_action_sandbox.sh`](../apps/server/tests/fixtures/fake_action_sandbox.sh) runs the program on the host, in the extension's folder. With it, `run_action` and `run_receive` apply the limits, the masking and the checks of the answer: [`tests/slack_extension.rs`](../apps/server/tests/slack_extension.rs) and [`tests/slack_receive.rs`](../apps/server/tests/slack_receive.rs) are the models.
+3. **A stand-in for the service.** The action needs an address to call. `post.py` reads `SLACK_API_URL` for that, and [`tests/support/fake_slack.rs`](../apps/server/tests/support/fake_slack.rs) is a small server that answers as Slack does. This works only under the stand-in for the sandbox, which passes the server's variables on. A real sandbox gets none.
+4. **A signed request by hand.** `signed_request` in [`tests/support/mod.rs`](../apps/server/tests/support/mod.rs) builds one for `slack-v0`; [`tests/event_dispatch.rs`](../apps/server/tests/event_dispatch.rs) sends it through the webhook route to a run.
+5. **In the browser:** the server with `--runtime scripted` on a fresh data folder, with `POLVO_SANDBOX_COMMAND` set, and the extension's folder in `extensions/` of that data folder. [`e2e/extension-events.spec.ts`](../apps/web/e2e/extension-events.spec.ts) does this with a made-up extension.
+
+None of these is a real sandbox. The one test that is, [`tests/live_extension_actions.rs`](../apps/server/tests/live_extension_actions.rs), needs Docker and is marked `ignore`, so no usual test run includes it.
+
+## Arriving with #173 and #181
+
+Not on `main` yet. Read from the branches `polvo-events-declared` and `own-events-page`.
+
+- **A second built-in extension, `extensions/polvo/`,** whose manifest has only `api`, `title` and `events` (`task-done`). It is for the events that Polvo raises itself, so it has no `webhook` and no `receive`. The loader allows `events` without the other two for the id `polvo` only.
+- **Every space has `polvo` connected,** open to everyone, with no webhook address. It cannot be removed or closed: those calls answer `409 always_connected`. A folder of your own named `polvo` is replaced at the next start.
+- **Each schedule of a space is an event,** `polvo.schedule-<id>`, though no manifest declares it. The owner sets schedules on the page of `polvo` and turns workflows on for them with the same review and approval.
+- **Nothing raises these events yet,** and the page says so.
+- **The list of extensions gains three facts** for the page: `takes_webhooks`, `has_schedules` and `removable`.
+- **An event's bounds move to one place** (`ReceivedEvent::bounded`), with the same rules as above, and an event is at most 64 KiB as JSON.
+
+## Where the format bent
+
+Every place where `api: 0` is shaped by Slack alone, or is known to be unfinished. This is the starting list for `api: 1`.
+
+**Shaped by Slack**
+
+1. **The name of the folder is in the code.** A renamed copy must change `action: slack.post` in its workflows, the event names in `receive.py` and the `"slack."` in `post.py` ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A program is not told its own id.
+2. **One signing scheme.** `webhook.signing` takes only `slack-v0`: the header names, what is signed and the setup challenge are Slack's, in the core. A second service needs a change of the core.
+3. **Unsigned webhooks are not possible.** `events` needs `webhook`, and `webhook` needs a scheme and a secret. Whether to take a service that does not sign is open.
+4. **`receive` sees three headers:** Slack's two and `content-type`. A service that says the kind of event in a header cannot tell `receive`.
+5. **One request is one event.** `receive` answers one object or `null`. A service that sends several events in one request cannot be read.
+6. **Every event needs a person and a conversation.** `from` and `conversation` must not be empty, and an event without a sender starts nothing. An event that no person sent, such as a booking, has to make both up.
+7. **The answer to a request is fixed:** `200` with no body, or Slack's challenge. A service that wants something in the answer gets nothing.
+8. **`restricted` is one bit,** made for Slack's kinds of channel.
+9. **The optional credential is found, not declared.** Only the secret that `webhook` names may be missing. A field has no `optional`, and nothing checks that an action does not need that secret.
+10. **Every action gets every credential.** The manifest does not say which action uses which.
+11. **The page names Slack.** The line "This address is not HTTPS. Slack, like most services, takes only HTTPS." and the link to the Slack guide, which shows for the id `slack` only, are in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
+12. **Limits with Slack's numbers.** A request body of 256 KiB ("an event of Slack is a few KiB") and two days of known ids ("Slack tries again for a day at most") are constants in the core.
+13. **The stand-in for the service is a variable in one program** (`SLACK_API_URL`), which works only where the sandbox is a stand-in too. And the tests of Slack are in the server's tests, not in its folder.
+
+**In the plan, not in the code**
+
+14. **`icon` and `page` are not keys.** The plan's folder lists both; the loader refuses them, and a test holds `page` to that. Nothing serves a file of an extension.
+15. **`data: true` is not a key.** The plan gives an extension a folder of its own for each space; an action's sandbox mounts only the extension's folder, read-only.
+16. **`input` is `null` when none is given,** not an empty object. `post.py` reads anything that is no object as empty.
+17. **`results` holds the steps in `depends_on`,** not every step before it.
+18. **An agent cannot propose an extension.** The plan says it can, as a proposal that the owner accepts. No such path exists.
+19. **`skills/` and `workflows/` are not read.** A skill does not reach the agents, and an example is copied by hand. No key lists either.
+
+**Unfinished**
+
+20. **An action's `input` has no shape.** The `description` is all that an agent and the page learn of it.
+21. **Fields are text or secret.** No other kind, no check of a value, and no setting that must be set.
+22. **The limits are constants.** No key changes a time, a size or a count; `timeout` and `retry` are refused as unknown keys.
+23. **Events of Polvo itself are an exception by id** (with #173): `events` without `webhook` is allowed for `polvo` only, and a schedule's event is declared by no manifest.
+24. **Never run for real.** A real sandbox, a real Slack and a live model in an outside chat are all untried ([Not checked with a real Slack](slack.md#not-checked-with-a-real-slack)).
