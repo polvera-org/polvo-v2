@@ -356,8 +356,30 @@ button.logs-row[aria-current] {
 :is(.trace-text, .trace-code)[data-folded] {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), rgb(0 0 0 / 0.25));
 }
+.trace-said {
+  --pv-measure: 70ch;
+  min-width: 0;
+}
+/* The log is a list itself, which would give a text's first bullets the shape of nested ones. */
+.trace-said ul {
+  list-style-type: disc;
+}
+.trace-said li ul {
+  list-style-type: circle;
+}
+.trace-said li li ul {
+  list-style-type: square;
+}
+.trace-said[data-folded] {
+  max-height: 16rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), rgb(0 0 0 / 0.25));
+}
 .trace-more {
   font-size: 0.75rem;
+}
+.trace-body .pv-chips {
+  margin-top: 7px;
 }
 .trace-usage {
   color: var(--polvo-text-muted);
