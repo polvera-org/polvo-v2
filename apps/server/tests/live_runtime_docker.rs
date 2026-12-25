@@ -379,7 +379,8 @@ async fn d_docker_kill_reports_sandbox_lost() {
         agent_id: "agent_test".into(),
         thread_id: "thread_d".into(),
         run_id: "run_d1".into(),
-        text: "Run `sleep 60 && echo SHOULD_NOT_FINISH` using the bash tool.".to_string(),
+        // The killed command alone does not end the turn: the next one finds the sandbox gone.
+        text: "Run `sleep 60 && echo SHOULD_NOT_FINISH` using the bash tool. If it fails, run `echo again` with the same tool before you answer.".to_string(),
         native_session_id: None,
         project_dir: project_dir.to_string_lossy().to_string(),
         readonly_dir: readonly_dir.to_string_lossy().to_string(),

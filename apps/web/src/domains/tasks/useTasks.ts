@@ -107,8 +107,6 @@ export function useTasks(
     /** The list without changes that are on their way or failed. Read it after `tasks` changed. */
     saved,
     loadError,
-    /** Loads the list again, as after a load that failed. */
-    reload,
     error: saves.errors.at(-1)?.why,
     /** Whether a change is on its way. */
     saving: Boolean(saves.tasks),
