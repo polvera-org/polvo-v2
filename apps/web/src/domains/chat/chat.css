@@ -1,4 +1,7 @@
+/* It lies over the chat, where the context line is, so that nothing moves when it comes or goes. */
 .pv-status {
+  position: absolute;
+  z-index: 1;
   align-self: center;
   margin-block: 8px;
   display: inline-flex;
@@ -13,11 +16,24 @@
   font-weight: 550;
   white-space: nowrap;
 }
+.pv-status ~ .pv-content-scroll > .pv-context {
+  visibility: hidden;
+}
 /* They hold the focus of "Try again" while there is no button. */
 .pv-status > span,
-.pv-chat-loading,
-.pv-content-scroll[tabindex] {
+.pv-chat-loading {
   outline: none;
+}
+/* The chat itself, or a message of it, holds it when the retry has loaded. */
+.pv-content-scroll[tabindex]:focus-visible,
+.pv-content-scroll [data-message][tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+/* A message has no room of its own inside, so its ring goes around it. */
+.pv-content-scroll [data-message][tabindex]:focus-visible {
+  outline-offset: 4px;
 }
 /* Easier to hit than it is high: the area around it is not part of its box, so the focus ring stays at the words. */
 .pv-status .link {

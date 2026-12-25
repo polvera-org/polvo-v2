@@ -199,6 +199,8 @@ test('what scrolls goes on scrolling, and opens nothing', async ({ page }) => {
   await chat.getByRole('button', { name: 'Send message' }).click()
   await expect(chat.getByText('Scripted reply complete')).toBeVisible()
   await chat.getByRole('textbox').blur()
+  // The pages' bar comes back a moment later and makes the chat smaller: only then is anything measured.
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
 
   const scrolled = await chat.locator('pre, table').evaluateAll((all) =>
     all.map((el, i) => {

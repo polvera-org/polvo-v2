@@ -91,7 +91,9 @@ test.describe.serial('A chat that is loading', () => {
     await expect(again).toBeFocused()
     await page.unroute(MESSAGES)
     await again.press('Enter')
-    await expect(chatPane.locator('.pv-content-scroll')).toBeFocused()
+    const newest = chatPane.locator('[data-message]').last()
+    await expect(newest).toBeFocused()
+    await expect(newest).toHaveCSS('outline-style', 'solid')
     await expect(composer).toHaveValue('Typed while it failed')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeVisible({ timeout: 10_000 })
   })
@@ -135,7 +137,7 @@ test.describe.serial('A chat that is loading', () => {
 
     await page.unroute(MESSAGES)
     const load = page.waitForRequest(MESSAGES)
-    await again.click()
+    await again.press('Enter')
     // It asks for the newest messages, not only for those since the reply.
     expect((await load).url()).not.toContain('from=')
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeAttached({ timeout: 10_000 })
@@ -144,6 +146,10 @@ test.describe.serial('A chat that is loading', () => {
     await expect(reply).toHaveCount(1)
     await expect(reply).toBeInViewport()
     await expect(composer).toHaveValue('Typed while it failed')
+    // Tab goes on from the end, so the reader stays there.
+    await expect(chatPane.locator('[data-message]').last()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(reply).toBeInViewport()
     await composer.fill('')
   })
 
@@ -187,6 +193,9 @@ test.describe.serial('A chat that is loading', () => {
     })
     await page.reload()
     await expect(chatPane).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    const first = chatPane.locator('[data-message]').first()
+    await chatPane.locator('.pv-content-scroll').evaluate((box) => (box.scrollTop = 0))
+    const place = (await first.boundingBox())!.y
     let hold = Promise.resolve()
     await page.route(MESSAGES, async (route) => {
       if (route.request().method() !== 'GET') return route.fulfill({ status: 500, body: '' })
@@ -199,9 +208,11 @@ test.describe.serial('A chat that is loading', () => {
     await expect(pill).toHaveText('Reconnecting…')
     await expect(pill).toHaveText('Some messages did not loadTry again', { timeout: 10_000 })
     await expect(chatPane.getByRole('alert')).toHaveCount(0)
-    // The pill has its own row: the chat starts below it.
-    const row = (await pill.boundingBox())!
-    expect((await chatPane.locator('.pv-content-scroll').boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
+    // The pill moves nothing and covers no message.
+    await chatPane.locator('.pv-content-scroll').evaluate((box) => (box.scrollTop = 0))
+    expect((await first.boundingBox())!.y).toBe(place)
+    const over = (await pill.boundingBox())!
+    expect(over.y + over.height).toBeLessThan(place)
 
     // The pill says nothing of a message that was not sent, so that has its own words, also after a retry.
     await page.route('**/commands', (route) => route.fulfill({ status: 500, body: '' }))

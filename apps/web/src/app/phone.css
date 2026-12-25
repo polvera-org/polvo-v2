@@ -53,12 +53,12 @@
   .pw-workspace:not(:has(.pw-screens)):has(.pw-pane:only-child .pv-content-compose-area) {
     padding-top: 0;
   }
-  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content-scroll:not(.pv-status ~ *):has(~ .pv-content-compose-area) {
+  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content-scroll:has(~ .pv-content-compose-area) {
     padding-top: var(--head);
     scroll-padding-top: var(--head);
   }
   .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content > .pv-status {
-    /* It has its own row under the header, and the chat starts below it. */
+    /* Under the header, which the chat scrolls behind. */
     margin-top: calc(var(--head) + 8px);
   }
   .side-list > .side-scroll {
@@ -99,6 +99,13 @@
     gap: 4px;
     padding: 4px 14px max(10px, calc(env(safe-area-inset-bottom) - 6px));
     background: var(--surface);
+    /* It comes back a moment after a field is left. At once, it would move the page between the press and the
+       release of a tap on a button, and the tap would do nothing. Reduced motion keeps this: nothing moves. */
+    max-height: 100px;
+    overflow: hidden;
+    transition-property: max-height, padding, visibility !important;
+    transition-duration: 0s !important;
+    transition-delay: 0.3s !important;
   }
   .phone-nav button {
     display: grid;
@@ -121,9 +128,16 @@
     background: var(--soft);
     color: var(--text);
   }
+  /* By keyboard there is no press to wait for, and the bar must be there before the focus scrolls into view. */
+  .app-body:has(:focus-visible) > .phone-nav {
+    transition: none !important;
+  }
   /* The keyboard is open, or about to be: its place is needed. */
   .app-body:has(:is(textarea, input, [contenteditable='true']):focus) > .phone-nav {
-    display: none;
+    visibility: hidden;
+    max-height: 0;
+    padding-block: 0;
+    transition: none !important;
   }
 
   /* The composer: one row at rest, a card once it is tapped or holds something. */
