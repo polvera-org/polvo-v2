@@ -264,7 +264,7 @@
   color: var(--muted);
   opacity: 1;
 }
-.pv-content .pv-chips {
+:is(.pv-content, .trace) .pv-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -282,7 +282,7 @@
 .pv-content .pv-content-bubble > p + .pv-chips {
   margin-top: 7px;
 }
-.pv-content .pv-chips li {
+:is(.pv-content, .trace) .pv-chips li {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -295,16 +295,16 @@
   color: var(--text);
   font-size: 0.75rem;
 }
-.pv-content .pv-chips li > svg {
+:is(.pv-content, .trace) .pv-chips li > svg {
   flex: none;
   color: var(--muted);
 }
-.pv-content .pv-chips li > span {
+:is(.pv-content, .trace) .pv-chips li > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pv-content .pv-chips button {
+:is(.pv-content, .trace) .pv-chips button {
   display: grid;
   place-items: center;
   flex: none;
@@ -314,21 +314,21 @@
   border-radius: 5px;
   color: var(--muted);
 }
-.pv-content .pv-chips button:hover {
+:is(.pv-content, .trace) .pv-chips button:hover {
   background: var(--hover);
   color: var(--text);
 }
-.pv-content .pv-chips li > small {
+:is(.pv-content, .trace) .pv-chips li > small {
   flex: none;
   color: var(--muted);
   font-size: inherit;
 }
 /* A file that opens: all of its chip is the button. */
-.pv-content .pv-chips li:has(> .pv-chip) {
+:is(.pv-content, .trace) .pv-chips li:has(> .pv-chip) {
   padding: 0;
   overflow: hidden;
 }
-.pv-content .pv-chips .pv-chip {
+:is(.pv-content, .trace) .pv-chips .pv-chip {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -341,23 +341,23 @@
   padding: 0 8px;
   color: var(--text);
 }
-.pv-content .pv-chips .pv-chip > svg {
+:is(.pv-content, .trace) .pv-chips .pv-chip > svg {
   flex: none;
   color: var(--muted);
 }
-.pv-content .pv-chips .pv-chip > span {
+:is(.pv-content, .trace) .pv-chips .pv-chip > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pv-content .pv-chips li.pv-thumb {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb {
   position: relative;
   max-width: none;
   padding: 0;
   overflow: hidden;
   border-radius: var(--polvo-radius-md);
 }
-.pv-content .pv-chips li.pv-thumb > button:first-child {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb > button:first-child {
   display: block;
   width: var(--thumb, 64px);
   height: var(--thumb, 64px);
@@ -365,16 +365,16 @@
   border-radius: 0;
   cursor: zoom-in;
 }
-.pv-content .pv-content-bubble .pv-chips {
+:is(.pv-content .pv-content-bubble, .trace) .pv-chips {
   --thumb: 120px;
 }
-.pv-content .pv-chips li.pv-thumb img {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.pv-content .pv-chips li.pv-thumb > button + button {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb > button + button {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -382,10 +382,10 @@
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--text);
 }
-.pv-content .pv-chips li.pv-thumb > button + button:hover {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb > button + button:hover {
   background: var(--surface);
 }
-.pv-content .pv-chips li.pv-thumb > button:first-child:focus-visible {
+:is(.pv-content, .trace) .pv-chips li.pv-thumb > button:first-child:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -741,12 +741,12 @@
   .pv-file-bar {
     min-height: 48px;
   }
-  .pv-content .pv-chips button,
+  :is(.pv-content, .trace) .pv-chips button,
   .pv-content .pv-content-compose-tools .tool {
     width: 32px;
     height: 32px;
   }
-  .pv-content .pv-chips li {
+  :is(.pv-content, .trace) .pv-chips li {
     min-height: 34px;
   }
 }

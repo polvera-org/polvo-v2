@@ -236,16 +236,16 @@ None of these is a real sandbox. The one test that is, [`tests/live_extension_ac
 
 ## Polvo's own extension and schedules
 
-A second extension comes with Polvo: [`extensions/polvo/`](../extensions/polvo/extension.yaml). It is for the events that the server raises itself, and it is the one exception to the rules above.
+A second extension comes with Polvo: [`extensions/polvo/`](../extensions/polvo/extension.yaml). It is for the events that the server raises itself, and it is the one exception to the rules above. It is how they are stored, not how they are shown: the owner finds them on the page **Automations** in the left strip, and the list in Settings, Extensions leaves `polvo` out.
 
 It raises `polvo.task-done` ([when, and when not](workflows/README.md#a-run-that-an-event-starts)) and an event for each schedule ([At a time](workflows/README.md#at-a-time)). Both share one limit of 60 runs an hour in a space, because the limit is per extension: many tasks done at once can use it up, and a schedule that is due in that hour is then dropped, not kept.
 
 - **Its manifest has only `api`, `title` and `events`** (`task-done`). No service sends these events, so it has no `webhook` and no `receive`. The loader allows events without the other two for the id `polvo` only (`read_manifest`).
 - **Every space has it connected,** by a trigger in the database: open to everyone, with no secret and no webhook address. Connecting it, removing it and changing "open to everyone" answer `409 always_connected` ([`http/extensions.rs`](../apps/server/src/http/extensions.rs), `check_owners`).
 - **The folder is Polvo's,** as `extensions/slack` is: a folder of your own named `polvo` is replaced at the next start.
-- **Each schedule of a space is an event,** `polvo.schedule-<id>`, though no manifest declares it ([`types/schedules.rs`](../apps/server/src/types/schedules.rs)). A schedule is days of the week, one time and one time zone. The owner makes one on the page of `polvo`, and turns a workflow on for it with the same review and approval as for any event ([At a time](workflows/README.md#at-a-time)). No agent tool makes one.
+- **Each schedule of a space is an event,** `polvo.schedule-<id>`, though no manifest declares it ([`types/schedules.rs`](../apps/server/src/types/schedules.rs)). A schedule is days of the week, one time and one time zone. The owner makes one on the page Automations, and turns a workflow on for it with the same review and approval as for any event ([At a time](workflows/README.md#at-a-time)). No agent tool makes one.
 - **The server raises an event with `raise_event`** ([`workflows/events.rs`](../apps/server/src/workflows/events.rs)), which takes only events of `polvo` and none that is `restricted`. The event passes the same cleaning as one of `receive`, must fit in 64 KiB as JSON, and then goes the same way: the approval, one run at a time in a conversation, the limits. For `receive`, the 64 KiB are a limit on what it prints.
-- **Three facts of the list of extensions** tell the page what to draw: `takes_webhooks` (the manifest has a `webhook`), `has_schedules` and `removable` (the id is, or is not, `polvo`).
+- **Three facts of the list of extensions** say what is special about `polvo`: `takes_webhooks` (the manifest has a `webhook`), `has_schedules` and `removable` (the id is, or is not, `polvo`). The list in Settings leaves out what `has_schedules`.
 
 ## Where the format bent
 

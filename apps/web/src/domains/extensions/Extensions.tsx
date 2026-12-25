@@ -27,7 +27,8 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
       // A save that still runs ends first, so the list never shows what it is about to change.
       await settled()
       const { extensions } = await listExtensions(spaceId)
-      if (mine === last.current) setExtensions(extensions)
+      // What comes with Polvo itself is no other service: it is the page Automations.
+      if (mine === last.current) setExtensions(extensions.filter((e) => !e.has_schedules))
     } catch (err) {
       if (mine === last.current) setError(err instanceof Error ? err.message : 'Polvo did not answer.')
     }
@@ -124,9 +125,7 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
                     e.error ??
                     (e.events_stuck
                       ? 'An event cannot start its workflow now.'
-                      : e.has_schedules
-                        ? 'Schedules, and what happens in this space'
-                        : e.actions.map((a) => a.name).join(', ') || 'No actions')}
+                      : e.actions.map((a) => a.name).join(', ') || 'No actions')}
                 </small>
               </span>
               <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} stuck={e.events_stuck} />

@@ -1,0 +1,10 @@
+.automations {
+  background: var(--surface);
+}
+/* Nothing is wrong and nothing came yet: no room is kept for it. */
+.automations-status:not(:empty) {
+  margin-top: 18px;
+}
+.automations-status + p {
+  margin-top: 18px;
+}

@@ -1,22 +1,59 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { PlusIcon } from '@phosphor-icons/react'
 import { turnWorkflowOff, type EventSubscription, type ExtensionInfo } from '../../api'
-import type { Agent } from '../../shared/model'
+import type { Agent, Doc } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { SearchSelect } from '../../ui/SearchSelect'
-import type { EventDraft } from './drafts'
+import { eventDraftOf, keepEventDraft, type EventDraft } from './drafts'
 import type { Rules } from './useEventRules'
-import { WorkflowReview } from './WorkflowReview'
+import { WorkflowReview, type Automation } from './WorkflowReview'
 
 type Picks = Omit<NonNullable<EventDraft['turnOn']>, 'event'>
+type Card = ComponentProps<typeof EventWorkflows>
+
+/** The cards of the events of an extension. A workflow is being turned on in one of them at a time. */
+export function useEventCards({
+  files,
+  ...shared
+}: Pick<Card, 'spaceId' | 'extensionId' | 'extensions' | 'agents' | 'events'> & { files: Doc[] }) {
+  const { spaceId, extensionId, events } = shared
+  const [turnOn, setTurnOn] = useState(() => eventDraftOf(spaceId, extensionId).turnOn)
+  const workflows = files.flatMap(({ path }) => /^workflows\/([\w-]+)\.yaml$/.exec(path)?.[1] ?? [])
+  const card = (event: Card['event'], parts?: Partial<Card>) => (
+    <EventWorkflows
+      key={event.name}
+      {...shared}
+      event={event}
+      on={events.rules?.subscriptions.filter((on) => on.event === event.name)}
+      workflows={workflows}
+      draft={turnOn?.event === event.name ? turnOn : undefined}
+      setDraft={(draft) => {
+        const next = draft && { event: event.name, ...draft }
+        setTurnOn(next)
+        keepEventDraft(spaceId, extensionId, { turnOn: next })
+      }}
+      {...parts}
+    />
+  )
+  return { card, workflows }
+}
+
+export function NoWorkflow() {
+  return (
+    <p>
+      <b>This space has no workflow yet.</b> A workflow says what the agents do, step by step. Ask an agent to write
+      one, then turn it on here.
+    </p>
+  )
+}
 
 /** One event with the workflows that are on for it, and the way to turn on another. */
-export function EventWorkflows({
+function EventWorkflows({
   spaceId,
   extensionId,
   extensions,
   event,
-  schedule,
+  automation,
   details,
   menu,
   children,
@@ -31,8 +68,8 @@ export function EventWorkflows({
   extensionId: string
   extensions: ExtensionInfo[]
   event: ExtensionInfo['events'][number]
-  /** The schedule in words, when the event is one: its own name says nothing to the owner. */
-  schedule?: string
+  /** Set when Polvo itself raises the event: its own name then says nothing to the owner. */
+  automation?: Automation
   /** What a schedule adds: when it is due, what can be done with it, and what stands under that. */
   details?: ReactNode
   menu?: ReactNode
@@ -52,7 +89,7 @@ export function EventWorkflows({
   // All workflows of a message run in this order before the next message, so one that cannot start holds the others.
   const stuck = on.findIndex(({ state }) => state !== 'approved')
   // The one that the oldest time of a schedule waits for.
-  const missed = schedule ? on.findIndex(({ event_waits }) => event_waits) : -1
+  const missed = automation?.kind === 'schedule' ? on.findIndex(({ event_waits }) => event_waits) : -1
   const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
   return (
     <div className="event" role="group" aria-label={event.description}>
@@ -60,7 +97,7 @@ export function EventWorkflows({
         <span className="pref-copy">
           <strong>{event.description}</strong>
           {details}
-          {schedule ? (
+          {automation ? (
             loaded?.length === 0 && <small>No workflow is on</small>
           ) : (
             <small>
@@ -92,7 +129,7 @@ export function EventWorkflows({
           extensionId={extensionId}
           extensions={extensions}
           subscription={subscription}
-          schedule={schedule}
+          automation={automation}
           heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
           missed={missed === at || (missed >= 0 && subscription.state === 'approved')}
           agents={agents}
@@ -110,7 +147,7 @@ export function EventWorkflows({
                 options={off.map((name) => ({ value: name, label: name }))}
                 change={(workflow) => setDraft({ ...draft, workflow })}
               />
-              <small>What the event starts.</small>
+              <small>What starts.</small>
             </div>
             <div className="stack">
               <strong>Agent</strong>
@@ -120,7 +157,7 @@ export function EventWorkflows({
                 options={agents.map(({ id, name }) => ({ value: id, label: name }))}
                 change={(agent) => setDraft({ ...draft, agent })}
               />
-              <small>Whose chat the event goes to.</small>
+              <small>Whose chat it starts in.</small>
             </div>
           </div>
           {picked ? (
@@ -130,7 +167,7 @@ export function EventWorkflows({
               extensionId={extensionId}
               extensions={extensions}
               event={event.name}
-              schedule={schedule}
+              automation={automation}
               workflow={picked}
               agentId={draft.agent}
               agents={agents}
@@ -157,7 +194,7 @@ function Subscription({
   extensionId,
   extensions,
   subscription: { event, workflow, agent_id, state, error },
-  schedule,
+  automation,
   heldBy,
   missed,
   agents,
@@ -167,7 +204,7 @@ function Subscription({
   extensionId: string
   extensions: ExtensionInfo[]
   subscription: EventSubscription
-  schedule: string | undefined
+  automation: Automation | undefined
   /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
   heldBy: { workflow: string; first: boolean } | undefined
   /** A time of the schedule passed, and waits for this workflow or for the one that holds it. */
@@ -210,10 +247,14 @@ function Subscription({
             <>
               Waits for <b>{heldBy.workflow}</b>, which has to run first.
             </>
-          ) : schedule ? (
+          ) : automation?.kind === 'schedule' ? (
             <>
               {missed ? 'Waits for' : 'Runs once more, then waits for'} <b>{heldBy.workflow}</b>. Of the times it misses,
               only one runs later.
+            </>
+          ) : automation ? (
+            <>
+              Runs once for each task. If the same task is done again, it waits for <b>{heldBy.workflow}</b>.
             </>
           ) : (
             <>
@@ -229,14 +270,14 @@ function Subscription({
       )}
       {state === 'unusable' && (
         <p className="extension-error" role="status">
-          <b>The event does not start this workflow, because it cannot run:</b> {error}
+          <b>This workflow does not start, because it cannot run:</b> {error}
         </p>
       )}
       {state === 'changed' && (
         <div className="extension-error event-changed" role="status">
           <span>
-            <b>This workflow, or one of its agents, changed after you approved it.</b> The event does not start it
-            until you read it again and approve it.
+            <b>This workflow, or one of its agents, changed after you approved it.</b> It does not start until
+            you read it again and approve it.
             {missed && ' Approving starts a run for the oldest missed time; later ones may be dropped.'}
           </span>
           <Button ref={opener} variant="primary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>
@@ -251,7 +292,7 @@ function Subscription({
             extensionId={extensionId}
             extensions={extensions}
             event={event}
-            schedule={schedule}
+            automation={automation}
             workflow={workflow}
             agentId={agent_id}
             agents={agents}
