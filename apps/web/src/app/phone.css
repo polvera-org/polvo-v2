@@ -53,14 +53,13 @@
   .pw-workspace:not(:has(.pw-screens)):has(.pw-pane:only-child .pv-content-compose-area) {
     padding-top: 0;
   }
-  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content-scroll:has(~ .pv-content-compose-area) {
+  .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content-scroll:not(.pv-status ~ *):has(~ .pv-content-compose-area) {
     padding-top: var(--head);
     scroll-padding-top: var(--head);
   }
   .pw-workspace:not(:has(.pw-screens)) .pw-pane:only-child .pv-content > .pv-status {
-    position: absolute;
-    z-index: 3;
-    top: var(--head);
+    /* It has its own row under the header, and the chat starts below it. */
+    margin-top: calc(var(--head) + 8px);
   }
   .side-list > .side-scroll {
     padding-top: calc(var(--head) + 6px);

@@ -24,16 +24,18 @@ export interface UseThreadResult {
   takeQueued: (id: string) => Promise<QueuedMessage | null>
   cancel: (runIdOverride?: string) => Promise<boolean>
   clearError: () => void
-  /**
-   * Loads the messages before the oldest one on the page. `insert` gets the function that puts
-   * them on the page, to do something just before and after.
-   */
-  loadOlder: (insert?: (show: () => void) => void) => Promise<void>
+  /** Loads the messages before the oldest one on the page. */
+  loadOlder: () => Promise<void>
   /** Loads the chat once more, after a load that failed. */
   reload: () => void
 }
 
-export function useThread(spaceId: string | null, threadId: string | null): UseThreadResult {
+/** `insert` gets each function that puts what was loaded on the page, to do something just before and after. */
+export function useThread(
+  spaceId: string | null,
+  threadId: string | null,
+  insert: (show: () => void) => void,
+): UseThreadResult {
   const [state, dispatch] = useReducer(
     threadReducer,
     { spaceId: spaceId ?? '', threadId: threadId ?? '' },
@@ -44,10 +46,10 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
   const stateRef = useRef(state)
   stateRef.current = state
 
-  const reload = useThreadSync(spaceId, threadId, dispatch, stateRef)
+  const reload = useThreadSync(spaceId, threadId, dispatch, stateRef, insert)
 
   const loadOlder = useCallback(
-    async (insert: (show: () => void) => void = (show) => show()) => {
+    async () => {
       const before = stateRef.current.messages[0]?.id
       if (!spaceId || !threadId || !before || stateRef.current.older === 'loading') return
       dispatch({ type: 'older.loading' })
@@ -58,7 +60,7 @@ export function useThread(spaceId: string | null, threadId: string | null): UseT
         dispatch({ type: 'older.failed' })
       }
     },
-    [spaceId, threadId],
+    [spaceId, threadId, insert],
   )
 
   const { setDraft, clearError, send, sendQueued, takeQueued, cancel } = useThreadActions({

@@ -1,6 +1,6 @@
 .pv-status {
   align-self: center;
-  margin-top: 8px;
+  margin-block: 8px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -12,6 +12,26 @@
   font-size: 0.6875rem;
   font-weight: 550;
   white-space: nowrap;
+}
+/* They hold the focus of "Try again" while there is no button. */
+.pv-status > span,
+.pv-chat-loading,
+.pv-content-scroll[tabindex] {
+  outline: none;
+}
+/* Easier to hit than it is high: the area around it is not part of its box, so the focus ring stays at the words. */
+.pv-status .link {
+  position: relative;
+  padding: 0;
+  border-radius: 3px;
+  font-size: inherit;
+  line-height: 1;
+  color: var(--accent);
+}
+.pv-status .link::after {
+  content: '';
+  position: absolute;
+  inset: -11px -7px -11px -5px;
 }
 .pv-dot {
   width: 6px;

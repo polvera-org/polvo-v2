@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { WikiLinkItem } from '../../api'
-import { readNoteLink } from '../../shared/markdown/noteLink'
+import { isAddress, readNoteLink } from '../../shared/markdown/noteLink'
+import { leavesPolvo, WebLink } from '../../shared/markdown/WebLink'
 import type { Doc, Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { targetPath } from './noteGraph'
@@ -29,7 +30,7 @@ function splitText(text: string): Node[] {
   return text.split(/\[\[([^\]]+)\]\]/).flatMap((part, i): Node[] => {
     if (i % 2 === 0) return part ? [{ type: 'text', value: part }] : []
     const { name, href, words } = readNoteLink(part)
-    if (!name) return [{ type: 'text', value: `[[${part}]]` }]
+    if (!name || isAddress(name)) return [{ type: 'text', value: `[[${part}]]` }]
     return [{ type: 'link', url: href, children: [{ type: 'text', value: words }] }]
   })
 }
@@ -68,7 +69,7 @@ export function NoteLink({
   docs: Doc[]
   open: Open
 }) {
-  if (!href || href.startsWith('#') || /^[a-z][a-z\d+.-]+:/i.test(href)) return <a href={href}>{children}</a>
+  if (!href || href.startsWith('#') || leavesPolvo(href)) return <WebLink href={href}>{children}</WebLink>
   const file = linkedFile(href, links, docs)
   if (!file)
     return (

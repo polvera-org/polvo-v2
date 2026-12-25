@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+import { join } from 'node:path'
+import { PASSWORD, shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 let folder: string
@@ -21,6 +22,58 @@ const middle = async (page: Page, title: string) => {
   const { x, y, width, height } = (await card(page, title).boundingBox())!
   return [x + width / 2, y + height / 2] as const
 }
+const foot = async (page: Page, status: Status) => {
+  const { x, y, width, height } = (await column(page, status).boundingBox())!
+  return [x + width / 2, y + height - 60] as const
+}
+const saving = (page: Page) => page.getByRole('status').filter({ hasText: 'Saving…' })
+/** Holds the first save of a file until it is let go. */
+async function holdSave(page: Page) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route('**/api/v1/spaces/*/file', async (route) => {
+    if (first && route.request().method() !== 'GET') {
+      first = false
+      await held
+    }
+    await route.continue()
+  })
+  return () => release()
+}
+/** A second space, to switch to and back. */
+async function addSpace(page: Page) {
+  const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+    headers: { Origin: polvo.url },
+    data: { root_path: join(polvo.dataDir, 'Other'), name: 'Other' },
+  })
+  expect(created.ok()).toBe(true)
+  await page.reload()
+  await openTasks(page)
+}
+async function switchSpace(page: Page, from: string, to: string) {
+  await page.getByRole('button', { name: from, exact: true }).first().click()
+  await page.getByRole('menuitem', { name: to }).or(page.getByRole('button', { name: to, exact: true })).first().click()
+  await expect(page.getByRole('button', { name: to, exact: true }).first()).toBeVisible()
+}
+/** What a change of page can be: another page of the space, or another space. */
+const aways = [
+  {
+    name: 'the page was left',
+    prepare: async (_: Page) => {},
+    leave: (page: Page) => page.getByRole('button', { name: 'Overview', exact: true }).first().click(),
+    back: openTasks,
+  },
+  {
+    name: 'another space was shown',
+    prepare: addSpace,
+    leave: (page: Page) => switchSpace(page, 'My space', 'Other'),
+    back: async (page: Page) => {
+      await switchSpace(page, 'Other', 'My space')
+      await openTasks(page)
+    },
+  },
+]
 /** Picks a card up and holds it over a place on the screen. */
 async function carry(page: Page, title: string, x: number, y: number) {
   await page.mouse.move(...(await middle(page, title)))
@@ -74,14 +127,10 @@ test('a card goes to an empty column, and to the top of done', async ({ page }) 
   write('a', 'Alpha', 'todo', 1000)
   write('b', 'Beta', 'done', null)
   await expect(cards(page, 'done')).toHaveText(['Beta'])
-  const at = async (status: Status) => {
-    const { x, y, width, height } = (await column(page, status).boundingBox())!
-    return [x + width / 2, y + height - 60] as const
-  }
-  await carry(page, 'Alpha', ...(await at('doing')))
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
   await page.mouse.up()
   await expect.poll(() => read('a')).toBe(text('Alpha', 'doing', 1000))
-  await carry(page, 'Alpha', ...(await at('done')))
+  await carry(page, 'Alpha', ...(await foot(page, 'done')))
   await page.mouse.up()
   await expect(cards(page, 'done')).toHaveText(['Alpha', 'Beta'])
   await expect.poll(() => read('a')).toBe(text('Alpha', 'done', null))
@@ -168,6 +217,8 @@ test('a long column scrolls at its edge', async ({ page }) => {
 })
 
 test('many quick drags leave the files as the board is', async ({ page }) => {
+  // Each move is saved after the one before it, and a busy machine takes a while for twenty.
+  test.slow()
   await seeded(page)
   const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']
   const middles = await Promise.all(
@@ -186,25 +237,152 @@ test('many quick drags leave the files as the board is', async ({ page }) => {
     done: (await cards(page, 'done').allTextContents()).sort(),
   })
   const shown = await board()
-  await expect
-    .poll(() => {
-      const tasks = Object.values(files()).map((file) => ({
-        title: /^# (.*)/m.exec(file)![1],
-        status: /status: (.*)/.exec(file)![1],
-        order: Number(/order: (.*)/.exec(file)?.[1]),
-      }))
-      const of = (status: Status) =>
-        tasks
-          .filter((task) => task.status === status)
-          .sort((a, b) => a.order - b.order)
-          .map(({ title }) => title)
-      return { todo: of('todo'), doing: of('doing'), done: of('done').sort() }
-    })
-    .toEqual(shown)
+  await expect(saving(page)).toHaveCount(0, { timeout: 60_000 })
+  const saved = () => {
+    const tasks = Object.values(files()).map((file) => ({
+      title: /^# (.*)/m.exec(file)![1],
+      status: /status: (.*)/.exec(file)![1],
+      order: Number(/order: (.*)/.exec(file)?.[1]),
+    }))
+    const of = (status: Status) =>
+      tasks
+        .filter((task) => task.status === status)
+        .sort((a, b) => a.order - b.order)
+        .map(({ title }) => title)
+    return { todo: of('todo'), doing: of('doing'), done: of('done').sort() }
+  }
+  expect(saved()).toEqual(shown)
   await page.reload()
   await openTasks(page)
   await expect(cards(page, 'todo')).toHaveText(shown.todo)
   await expect(cards(page, 'doing')).toHaveText(shown.doing)
+})
+
+for (const away of aways) {
+  test(`a move waits for the ones before it, also after ${away.name}`, async ({ page }) => {
+    // A second space takes its time on a busy machine.
+    test.slow()
+    await away.prepare(page)
+    await seeded(page)
+    const release = await holdSave(page)
+    await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+    await page.mouse.up()
+    await carry(page, 'Beta', ...(await foot(page, 'doing')))
+    await page.mouse.up()
+    await away.leave(page)
+    await away.back(page)
+    await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha', 'Beta'])
+    await expect(saving(page)).toBeVisible()
+    await carry(page, 'Beta', ...(await foot(page, 'done')))
+    await page.mouse.up()
+    // Time for a save that does not wait.
+    await page.waitForTimeout(500)
+    release()
+    await expect(saving(page)).toHaveCount(0)
+    expect(read('a')).toBe(text('Alpha', 'doing', 3000))
+    expect(read('b')).toBe(text('Beta', 'done', null))
+    await expect(cards(page, 'done')).toHaveText(['Beta'])
+  })
+
+  test(`the browser asks before a reload that would lose a move, after ${away.name}`, async ({ page }) => {
+    // A second space takes its time on a busy machine.
+    test.slow()
+    await away.prepare(page)
+    await seeded(page)
+    const release = await holdSave(page)
+    await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+    await page.mouse.up()
+    await away.leave(page)
+    const asked = page.waitForEvent('dialog')
+    void page.evaluate(() => location.reload())
+    const dialog = await asked
+    expect(dialog.type()).toBe('beforeunload')
+    await dialog.dismiss()
+    release()
+    await expect.poll(() => read('a')).toBe(text('Alpha', 'doing', 3000))
+    await away.back(page)
+    await expect(saving(page)).toHaveCount(0)
+    // Nothing is left to lose: a question now would fail the test.
+    page.on('dialog', (dialog) => {
+      throw new Error(`Asked: ${dialog.type()}`)
+    })
+    await page.reload()
+    await openTasks(page)
+    await expect(cards(page, 'doing')).toHaveText(['Delta', 'Epsilon', 'Alpha'])
+  })
+}
+
+test('a move that fails after the page was left is undone, and Tasks says so', async ({ page }) => {
+  await seeded(page)
+  const before = files()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/spaces/*/file', async (route) => {
+    if (route.request().method() === 'GET') return route.continue()
+    await held
+    await route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full.' } } })
+  })
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Overview', exact: true }).first().click()
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  release()
+  await failed
+  await openTasks(page)
+  const alert = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('alert')
+  await expect(alert).toHaveText('Not saved. The disk is full.')
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  expect(files()).toEqual(before)
+})
+
+test('a list that did not load is loaded again when Tasks opens', async ({ page }) => {
+  await seeded(page)
+  let fail = true
+  await page.route('**/api/v1/spaces/*/tasks', (route) => (fail ? route.abort() : route.continue()))
+  const failed = page.waitForEvent('requestfailed')
+  await page.reload()
+  await failed
+  await expect(page.getByRole('button', { name: 'Tasks', exact: true }).first()).toBeVisible()
+  // The stream asks once more as it opens.
+  await page.waitForTimeout(1000)
+  fail = false
+  await openTasks(page)
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+})
+
+test('after signing out, nothing that waited is sent', async ({ page }) => {
+  await seeded(page)
+  const before = files()
+  // Holds the read that comes before the first write.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route('**/api/v1/spaces/*/file?*', async (route) => {
+    if (first && route.request().url().includes('a%2Fa.md')) {
+      first = false
+      await held
+    }
+    await route.continue()
+  })
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/file') && request.method() === 'PUT') writes.push(request.url())
+  })
+  await carry(page, 'Alpha', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  await carry(page, 'Beta', ...(await foot(page, 'doing')))
+  await page.mouse.up()
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  release()
+  await openTasks(page)
+  await expect(cards(page, 'todo')).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  await page.waitForTimeout(500)
+  expect(writes).toEqual([])
+  expect(files()).toEqual(before)
 })
 
 test('the keyboard moves cards, and the focus goes with them', async ({ page }) => {

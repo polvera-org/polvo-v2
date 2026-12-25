@@ -69,7 +69,8 @@ async fn open_a_pull_request(harness: &str, api_key: String, claude_login: Optio
 
     // Checked with the account of the space, in a sandbox like that of the agent.
     let env = crab.prepare_turn(&request).await.unwrap().env;
-    let spawner = crab.sandbox_spawner(&env).await.unwrap();
+    let (_turn, cancel) = tokio::sync::watch::channel(false);
+    let spawner = crab.sandbox_spawner(&env, &cancel).await.unwrap();
     let sandbox = spawner.spawn().await.unwrap();
     let show = format!("gh pr view {branch} --repo {repo} --json title,body,files,commits");
     let shown = sandbox.bash(&show).await.unwrap();

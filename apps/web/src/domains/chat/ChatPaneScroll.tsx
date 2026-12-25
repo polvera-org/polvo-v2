@@ -18,10 +18,12 @@ export function ChatPaneScroll({
   state,
   activeRun,
   activeRunId,
+  unknown,
   team,
   scroll,
-  showOlder,
+  loadOlder,
   reload,
+  loadFocus,
   suggest,
 }: {
   agent: Agent
@@ -30,10 +32,14 @@ export function ChatPaneScroll({
   state: ThreadState
   activeRun: ThreadState['runs'][number] | undefined
   activeRunId: string | null | undefined
+  /** There is nothing to show, and no load has said that the chat is empty. */
+  unknown: boolean
   team: Team
   scroll: RefObject<HTMLDivElement | null>
-  showOlder: () => void
+  loadOlder: () => void
   reload: () => void
+  /** What stands where the owner last pressed "Try again". */
+  loadFocus: RefObject<HTMLButtonElement | null>
   suggest: (prompt: string) => void
 }) {
   // The projects the agent sees in a run, as the context line names them.
@@ -42,8 +48,6 @@ export function ChatPaneScroll({
   const delegations = useDelegations(space.id, thread.id)
   const workflowRuns = useWorkflowRuns(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
-  // Until the first answer of the server, nobody knows whether the chat has messages.
-  const unknown = empty && !state.thread
   return (
     <div className="pv-content-scroll" ref={scroll}>
       <ChatContextSummary summary={state.contextSummary} />
@@ -51,13 +55,13 @@ export function ChatPaneScroll({
         state.status === 'error' ? (
           <div className="pv-content-empty" role="status">
             <strong>This conversation did not load</strong>
-            <Button className="pv-suggestion" onClick={reload}>
+            <Button className="pv-suggestion" ref={loadFocus} onClick={reload}>
               Try again
             </Button>
           </div>
         ) : (
           <>
-            <span className="pv-chat-loading" role="status">
+            <span className="pv-chat-loading" role="status" ref={loadFocus} tabIndex={-1}>
               Loading the conversation…
             </span>
             <ChatBones agent={agent} />
@@ -73,7 +77,7 @@ export function ChatPaneScroll({
         </div>
       ) : (
         <>
-          <OlderMessages older={state.older} load={showOlder} scroll={scroll} />
+          <OlderMessages older={state.older} load={loadOlder} scroll={scroll} />
           {!empty && (
             <ChatTranscript
               agent={agent}
