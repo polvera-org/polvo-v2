@@ -57,6 +57,7 @@ impl Storage {
                 now_rfc3339()
             ],
         )?;
+        self.announce_events(space_id);
         Ok(())
     }
 
@@ -85,6 +86,9 @@ impl Storage {
                 as_text(next_at)
             ],
         )?;
+        if changed == 1 {
+            self.announce_events(space_id);
+        }
         Ok(changed == 1)
     }
 
@@ -104,6 +108,9 @@ impl Storage {
             params![space_id, event.extension, event.to_string()],
         )?;
         tx.commit()?;
+        if deleted == 1 {
+            self.announce_events(space_id);
+        }
         Ok(deleted == 1)
     }
 }

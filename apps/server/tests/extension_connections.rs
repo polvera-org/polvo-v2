@@ -63,7 +63,8 @@ async fn a_space_sees_the_installed_extensions_and_why_one_cannot_be_read() {
         json!([
             {
                 "id": "broken", "title": "broken", "state": "not_connected",
-                "credentials": [], "settings": [], "actions": [], "events": [], "events_stuck": false,
+                "credentials": [], "settings": [], "actions": [], "events": [],
+                "takes_webhooks": false, "has_schedules": false, "removable": true, "events_stuck": false,
                 "error": "extension broken: extension.yaml has `api: 7`, and this Polvo reads only `api: 0`",
             },
             {
@@ -73,7 +74,8 @@ async fn a_space_sees_the_installed_extensions_and_why_one_cannot_be_read() {
                 }],
                 "settings": [{ "key": "channel", "label": "Channel", "value": "" }],
                 "actions": [{ "name": "slack.post", "description": "Post a message" }],
-                "events": [], "events_stuck": false,
+                "events": [],
+                "takes_webhooks": false, "has_schedules": false, "removable": true, "events_stuck": false,
             },
         ])
     );
@@ -447,12 +449,14 @@ async fn a_connection_whose_extension_is_gone_is_listed_and_can_be_removed() {
         json!([
             {
                 "id": "slack", "title": "slack", "state": "connected",
-                "credentials": [], "settings": [], "actions": [], "events": [], "events_stuck": false,
+                "credentials": [], "settings": [], "actions": [], "events": [],
+                "takes_webhooks": false, "has_schedules": false, "removable": true, "events_stuck": false,
                 "error": "there is no extension slack",
             },
             {
                 "id": "zulip", "title": "Zulip", "state": "not_connected",
-                "credentials": [], "settings": [], "actions": [], "events": [], "events_stuck": false,
+                "credentials": [], "settings": [], "actions": [], "events": [],
+                "takes_webhooks": false, "has_schedules": false, "removable": true, "events_stuck": false,
             },
         ])
     );

@@ -1,4 +1,4 @@
-import type { ExtensionConnection, ExtensionInfo } from '../../api'
+import type { ExtensionConnection, ExtensionInfo, ScheduleTime } from '../../api'
 
 /**
  * What the owner typed for an extension and did not save: only the fields that they changed. A secret is
@@ -24,8 +24,16 @@ export function keepDraft(spaceId: string, extension: ExtensionInfo, draft: Draf
   else drafts.delete(key(spaceId, extension.id))
 }
 
-/** What the owner began about its events and did not send: a sender to allow, and a workflow to turn on. */
-export type EventDraft = { sender?: string; turnOn?: { event: string; workflow: string; agent: string } }
+/** What the owner began about its events and did not send: a sender to allow, a workflow to turn on, and schedules. */
+export type EventDraft = {
+  sender?: string
+  turnOn?: { event: string; workflow: string; agent: string }
+  /**
+   * The open forms by the id of the schedule, and that of one to add under `new`: only what the owner changed.
+   * `at` is as they typed it.
+   */
+  schedules?: Record<string, Partial<ScheduleTime>>
+}
 
 const eventDrafts = new Map<string, EventDraft>()
 

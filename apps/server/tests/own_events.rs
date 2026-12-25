@@ -95,7 +95,7 @@ async fn every_space_has_polvos_own_events_and_keeps_them() {
             "id": "polvo", "title": "Polvo", "state": "connected",
             "credentials": [], "settings": [], "actions": [],
             "events": [{ "name": "polvo.task-done", "description": "A task of this space moved to done." }],
-            "events_stuck": false,
+            "takes_webhooks": false, "has_schedules": true, "removable": false, "events_stuck": false,
         })
     );
     // No service sends them, so there is no address and nobody to allow.

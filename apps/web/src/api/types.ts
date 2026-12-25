@@ -629,8 +629,14 @@ export interface ExtensionInfo {
   credentials: (ExtensionFieldInfo & { set: boolean; optional: boolean })[]
   settings: (ExtensionFieldInfo & { value: string })[]
   actions: { name: string; description: string }[]
-  /** What it can receive, which the owner can turn a workflow on for. */
+  /** What it can receive, which the owner can turn a workflow on for. The events of schedules are listed with those. */
   events: { name: string; description: string }[]
+  /** Whether a service sends its events: it then has an address, and rules on who may start work. */
+  takes_webhooks: boolean
+  /** Whether the events of the space's schedules are its events too. */
+  has_schedules: boolean
+  /** Whether the owner can change and remove its connection. */
+  removable: boolean
   /** An event cannot start its workflow now. The page of the extension says which and why. */
   events_stuck: boolean
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
