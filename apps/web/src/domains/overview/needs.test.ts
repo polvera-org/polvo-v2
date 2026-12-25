@@ -27,7 +27,7 @@ describe('stopped chats', () => {
     expect(why({ outcome: 'interrupted' })).toMatchObject({
       why: 'Polvo restarted while Polvo was working. Reply to carry on.',
     })
-    expect(why({ outcome: 'sandbox_lost' })).toMatchObject({ why: 'The sandbox was lost. Reply to carry on.' })
+    expect(why({ outcome: 'sandbox_lost' })).toMatchObject({ why: 'It could not use its sandbox. Check that Docker is running, then reply.' })
     expect(why({ outcome: 'failed', limit_reached: true, error_message: '429' })).toMatchObject({
       why: 'Limit reached. Reply to carry on.',
     })

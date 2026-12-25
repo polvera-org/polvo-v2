@@ -383,6 +383,20 @@ async fn a_done_task_that_was_gone_and_is_back_raises_nothing() {
 }
 
 #[tokio::test]
+async fn a_task_that_was_not_done_when_it_went_and_is_back_as_done_raises_its_event() {
+    let (fx, _) = setup(ANSWER).await;
+    // It was done once, and open again when it went.
+    owner_moves(&fx, "a", "done").await;
+    owner_moves(&fx, "a", "todo").await;
+    assert_eq!(events(&fx).0, 1);
+    std::fs::remove_dir_all(fx.space_dir.join("tasks/a")).unwrap();
+    note(&fx);
+    write_task(&fx.space_dir, "a", "done");
+    note(&fx);
+    assert_eq!(events(&fx).0, 2);
+}
+
+#[tokio::test]
 async fn a_very_long_title_is_cut_and_loses_no_event() {
     let (fx, _) = setup(ANSWER).await;
     dispatch(&fx);
