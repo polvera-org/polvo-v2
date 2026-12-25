@@ -33,7 +33,7 @@ impl Turns {
 
     /// The turn did not take what it was offered: the owner can edit and remove it again.
     pub(super) fn end_offer(&self, space_id: &SpaceId, thread_id: &ThreadId, run_id: &RunId) {
-        if let Err(err) = self.storage.end_offer(space_id, thread_id, run_id) {
+        if let Err(err) = self.storage.end_offer(space_id, thread_id) {
             error!(error = %err, %run_id, "failed to end the offer of the queued messages");
         }
     }

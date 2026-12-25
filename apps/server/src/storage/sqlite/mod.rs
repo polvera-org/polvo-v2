@@ -24,6 +24,7 @@ mod trace;
 mod usage;
 mod usage_summary;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +40,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use crate::events::EventHub;
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentId, AgentInfo, EventEnvelope, RunId, SpaceId, SpaceInfo, SpaceRecord,
-    ThreadId, ThreadInfo,
+    API_VERSION, AgentId, AgentInfo, EventEnvelope, QueuedMessageId, RunId, SpaceId, SpaceInfo,
+    SpaceRecord, ThreadId, ThreadInfo,
 };
 
 impl From<rusqlite::Error> for StorageError {
@@ -64,6 +65,9 @@ pub struct Storage {
     /// write. It sees every write that has ended. A database in memory has one connection, and
     /// this is the same one.
     reads: Arc<Mutex<Connection>>,
+    /// The waiting messages that a running turn is asked to take now. Only in memory: after a restart
+    /// no turn runs.
+    offered: Arc<Mutex<HashSet<QueuedMessageId>>>,
     pub hub: EventHub,
 }
 
@@ -85,6 +89,7 @@ impl Storage {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             reads: Arc::new(Mutex::new(reads)),
+            offered: Default::default(),
             hub: EventHub::default(),
         })
     }
@@ -97,6 +102,7 @@ impl Storage {
         Ok(Self {
             reads: conn.clone(),
             conn,
+            offered: Default::default(),
             hub: EventHub::default(),
         })
     }

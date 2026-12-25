@@ -262,7 +262,8 @@ async fn steer(how: &str, stop: Option<Stop>) -> (Steered, Result<TurnOutcome, S
         if stop == Some(Stop::BeforeTheOffer) {
             cancel.send_replace(true);
         }
-        steers.steer(&req.run_id, "and this").await
+        let text = " and\r\nthis:\n\n[a b.png](/workspace/attachments/a b.png) \n";
+        steers.steer(&req.run_id, text).await
     };
     let turn = async { tokio::join!(run, offer) };
     let (outcome, steered) = tokio::select! {
@@ -282,10 +283,27 @@ enum Stop {
 }
 
 #[tokio::test]
-async fn a_message_is_taken_only_when_claude_code_says_that_the_agent_has_it() {
-    let (steered, outcome) = steer("taken", None).await;
-    assert_eq!(steered, Steered::Taken);
-    assert_eq!(outcome, Ok(TurnOutcome::Done));
+async fn a_message_is_taken_when_claude_code_repeats_it() {
+    for how in [
+        "between tools",
+        "after the answer",
+        "after another",
+        "with another",
+    ] {
+        let (steered, outcome) = steer(how, None).await;
+        assert_eq!(steered, Steered::Taken, "{how}");
+        assert_eq!(outcome, Ok(TurnOutcome::Done), "{how}");
+    }
+}
+
+/// It is then sent at the end of the turn: at worst the agent gets it twice, but it is never lost.
+#[tokio::test]
+async fn another_text_that_claude_code_repeats_does_not_make_the_message_taken() {
+    for how in ["only another", "changed"] {
+        let (steered, outcome) = steer(how, None).await;
+        assert_eq!(steered, Steered::NotTaken, "{how}");
+        assert_eq!(outcome, Ok(TurnOutcome::Done), "{how}");
+    }
 }
 
 #[tokio::test]

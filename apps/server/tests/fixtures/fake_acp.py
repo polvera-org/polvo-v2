@@ -63,10 +63,11 @@ def use_tools():
     say("One more thing.", "m3")
 
 
-def report(command, state):
-    """What Claude Code says about a message that it got, when it is asked to."""
-    if {"type": "command_lifecycle"} in raw_messages:
-        message = {"type": "command_lifecycle", "command_uuid": command, "state": state}
+def echo(*texts, plain=False):
+    """What Claude Code repeats of the messages that the agent has now, when it is asked to."""
+    if {"type": "user", "origin": "human"} in raw_messages:
+        content = texts[0] if plain else [{"type": "text", "text": text} for text in texts]
+        message = {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": content}}
         send({"method": "_claude/sdkMessage", "params": {"sessionId": session, "message": message}})
 
 
@@ -77,18 +78,18 @@ def use_tool(tool_id):
 
 def get_steered(how):
     """Uses a tool, gets a message in the middle of the turn, and answers it as `how` says."""
-    report("prompt", "queued")
-    report("prompt", "started")
+    echo("steered: " + how)
     use_tool("t1")
     if how == "after a stop":
         assert json.loads(next(lines))["method"] == "session/cancel"
         use_tool("t2")
         return {"stopReason": "cancelled"}
     steer = json.loads(next(lines))
+    text = steer["params"]["prompt"][0]["text"]
     assert steer["method"] == "_session/steering", steer
     assert steer["params"] == {
         "sessionId": session,
-        "prompt": [{"type": "text", "text": "and this"}],
+        "prompt": [{"type": "text", "text": text}],
         "_meta": {"steering": {"idleBehavior": "promptRequired"}},
     }, steer
     if how == "unknown":
@@ -97,15 +98,23 @@ def get_steered(how):
         send({"id": steer["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
     else:
         send({"id": steer["id"], "result": {"outcome": "injected"}})
-        report("steer", "queued")
-        report("prompt", "completed")
         use_tool("t2")
-    if how == "taken":
-        report("steer", "started")
-        say("Yes, that too.")
+    # As Claude Code 2.1.356 does it.
+    if how == "between tools":
+        echo(text.strip())
+    elif how == "after the answer":
+        echo(text, plain=True)
+    elif how == "after another":
+        echo("Time to look at the build")
+        echo(text.strip())
+    elif how == "with another":
+        echo("Time to look at the build\n", text)
+    elif how == "only another":
+        echo("Time to look at the build")
+    elif how == "changed":
+        echo("/polvo:x (MCP) " + text)
     elif how == "stopped":
         assert json.loads(next(lines))["method"] == "session/cancel"
-        report("steer", "cancelled")
         return {"stopReason": "cancelled"}
     elif how == "crash":
         sys.exit("boom: no space left")

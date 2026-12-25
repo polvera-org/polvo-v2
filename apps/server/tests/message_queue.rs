@@ -585,6 +585,19 @@ async fn what_the_turn_does_not_take_is_offered_again_and_goes_at_its_end() {
     assert!(fx.queued().await.is_empty());
 }
 
+/// Claude Code would run it after the turn and not repeat it, so it would run twice.
+#[tokio::test]
+async fn a_command_waits_for_the_end_of_the_turn() {
+    let (fx, agent, tell) = Steerable::start();
+    fx.say("q1", "First").await;
+    fx.say("q2", "/compact").await;
+    tell.send(Step::Work).unwrap();
+    tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    wait_until(SOON, || agent.got().len() == 2).await;
+    assert_eq!(agent.got(), ["First", "/compact"]);
+    assert!(agent.offered().is_empty());
+}
+
 #[tokio::test]
 async fn a_message_taken_just_as_the_turn_ends_is_not_sent_again() {
     for outcome in [RunOutcome::Succeeded, RunOutcome::Failed] {
@@ -716,7 +729,7 @@ async fn a_restart_neither_loses_an_offered_message_nor_repeats_a_taken_one() {
         let waits: &[&str] = if take { &[] } else { &["Second"] };
         assert_eq!(fx.queued().await, waits);
         // The owner can take it out: its turn is over.
-        let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+        let chat = (turns.storage).get_thread_snapshot(&fx.space_id, &fx.thread_id);
         assert!(chat.unwrap().queued.iter().all(|m| !m.offered));
         assert_eq!(fx.said().1, 1);
 

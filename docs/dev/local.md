@@ -68,7 +68,7 @@ Pinned versions:
 - Claude adapter `@agentclientprotocol/claude-agent-acp` `0.119.2` with CLI `2.1.356`
 - Antigravity CLI `1.6.1` via `agy acp --gemini-dir /auth/antigravity`
 
-The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on `command_lifecycle` events: without them a message that Claude Code took in the middle of a turn is sent again at the end.
+The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on the `user` messages with the origin `human`, and that they repeat a steered text as `Offered` in `runtime/acp/client.rs` expects: else a message that Claude Code took in the middle of a turn is sent again at the end.
 
 ACP protocol tests use `apps/server/tests/fixtures/fake_acp.py`. Set `POLVO_ACP_COMMAND` only for local fake-process experiments. Every setting of the server is in `apps/server/src/config.rs`: add a new one there, never read the environment elsewhere.
 

@@ -147,40 +147,34 @@ async fn open_session<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
 /// A text that the agent was asked to take into its turn.
 struct Offered {
     request: u64,
-    /// The id that Claude Code gave the text.
-    command: Option<String>,
+    text: String,
     reply: oneshot::Sender<Steered>,
 }
 
 impl Offered {
     /// What a message of the agent says about the text, once that is certain.
-    fn outcome(&mut self, message: &RpcMessage) -> Option<Steered> {
+    fn outcome(&self, message: &RpcMessage) -> Option<Steered> {
         if message.method.is_none() && message.id == Some(json!(self.request)) {
             // `injected` only says that it waits in Claude Code. A stop can still drop it there.
             let waits = message.error.is_none() && message.result["outcome"] == "injected";
             return (!waits).then_some(Steered::NotTaken);
         }
         let event = &message.params["message"];
-        if event["type"] != "command_lifecycle" {
-            return None;
-        }
-        let command = event["command_uuid"].as_str()?;
-        let state = event["state"].as_str()?;
-        // The prompt was queued before the agent did anything, so the first one now is this text. That
-        // is a guess: the adapter does not say which command it made of our text. If Claude Code
-        // queued one of its own in the milliseconds between, a stop could lose this text.
-        if state == "queued" && self.command.is_none() {
-            self.command = Some(command.to_string());
-        }
-        if self.command.as_deref() != Some(command) {
-            return None;
-        }
-        match state {
-            // From here it is in the session, just before the request to the model that has it.
-            "started" | "completed" => Some(Steered::Taken),
-            "cancelled" | "discarded" | "refused" => Some(Steered::NotTaken),
-            _ => None,
-        }
+        (event["type"] == "user" && self.is_in(&event["message"]["content"]))
+            .then_some(Steered::Taken)
+    }
+
+    /// Claude Code repeats a text when it is in the session, so the next request to the model has
+    /// it. Between tools it trims the text. After the answer it can put several texts that waited
+    /// into one message, a block for each. A text that it changed in another way does not count, so
+    /// it is sent again at the end of the turn: twice is better than never.
+    fn is_in(&self, content: &Value) -> bool {
+        let is_ours = |text: &Value| {
+            text.as_str()
+                .is_some_and(|text| text.trim() == self.text.trim())
+        };
+        let mut blocks = content.as_array().into_iter().flatten();
+        is_ours(content) || blocks.any(|block| is_ours(&block["text"]))
     }
 }
 
@@ -210,12 +204,12 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
             Some(steer) = steers.next(), if !cancel_sent && offered.is_none() => {
                 let params = session_steering_params(session_id, &steer.text);
                 let request = agent.start_call("_session/steering", params).await?;
-                offered = Some(Offered { request, command: None, reply: steer.reply });
+                offered = Some(Offered { request, text: steer.text, reply: steer.reply });
                 continue;
             }
             message = agent.read() => message?,
         };
-        if let Some(outcome) = offered.as_mut().and_then(|text| text.outcome(&message))
+        if let Some(outcome) = offered.as_ref().and_then(|text| text.outcome(&message))
             && let Some(text) = offered.take()
         {
             let _ = text.reply.send(outcome);

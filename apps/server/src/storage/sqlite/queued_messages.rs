@@ -71,7 +71,7 @@ impl Storage {
         let (sent, event) = match sent {
             Ok(started) => (Sent::Started(started), None),
             Err(StorageError::RunActive { .. }) => {
-                let (queued, event) = insert_queued_tx(&tx, space_id, thread_id, text)?;
+                let (queued, event) = self.insert_queued_tx(&tx, space_id, thread_id, text)?;
                 let ack = QueuedAck {
                     v: API_VERSION,
                     space_id: space_id.clone(),
@@ -115,7 +115,7 @@ impl Storage {
         let Some(text) = text else {
             return Ok(());
         };
-        let (_, event) = insert_queued_tx(&tx, space_id, thread_id, text)?;
+        let (_, event) = self.insert_queued_tx(&tx, space_id, thread_id, text)?;
         tx.commit()?;
         self.hub.publish(event);
         Ok(())
@@ -131,14 +131,14 @@ impl Storage {
     ) -> std::result::Result<QueuedMessage, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let waiting = list_queued(&tx, space_id, thread_id)?;
-        let removed = waiting.into_iter().find(|message| message.id == *id);
-        let removed = removed.ok_or(StorageError::QueuedMessageNotFound)?;
+        let mut waiting = self.list_queued(&tx, space_id, thread_id)?;
+        let place = waiting.iter().position(|message| message.id == *id);
+        let removed = waiting.remove(place.ok_or(StorageError::QueuedMessageNotFound)?);
         if removed.offered {
             return Err(StorageError::QueuedMessageOffered);
         }
         tx.execute("DELETE FROM queued_messages WHERE id = ?1", params![id])?;
-        let event = queue_changed_tx(&tx, space_id, thread_id)?;
+        let event = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
         tx.commit()?;
         self.hub.publish(event);
         Ok(removed)
@@ -157,7 +157,7 @@ impl Storage {
     ) -> std::result::Result<Option<(String, EnqueueSendResult)>, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let waiting = list_queued(&tx, space_id, thread_id)?;
+        let waiting = self.list_queued(&tx, space_id, thread_id)?;
         let Some(first) = waiting.first() else {
             return Ok(None);
         };
@@ -188,7 +188,7 @@ impl Storage {
             "DELETE FROM queued_messages WHERE space_id = ?1 AND thread_id = ?2",
             params![space_id, thread_id],
         )?;
-        let emptied = queue_changed_tx(&tx, space_id, thread_id)?;
+        let emptied = queue_changed_tx(&tx, space_id, thread_id, &[])?;
         tx.commit()?;
         // Not left to the turn, which starts later: a message queued meanwhile would be told
         // first, and the empty queue after it.
@@ -204,7 +204,8 @@ impl Storage {
     /// [`Storage::record_steered`] or [`Storage::end_offer`] nobody can take it out. `None` when
     /// nothing waits, when it waits for the owner after a stop or a failure, or when the last reply
     /// of the turn is for somebody else, who would get the answer to the owner instead: whoever gave
-    /// the turn its task, or people outside.
+    /// the turn its task, or people outside. Nor is a command such as `/compact` offered: Claude Code
+    /// runs it only after the turn, and does not repeat its text, which would say that it has it.
     pub fn offer_queue(
         &self,
         space_id: &SpaceId,
@@ -213,11 +214,14 @@ impl Storage {
     ) -> Result<Option<String>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let waiting = list_queued(&tx, space_id, thread_id)?;
+        let mut waiting = self.list_queued(&tx, space_id, thread_id)?;
         let text = as_one_message(&waiting);
-        let Some(first) = waiting.first().filter(|_| !text.is_empty()) else {
+        let Some(first) = waiting.first() else {
             return Ok(None);
         };
+        if text.is_empty() || text.starts_with('/') {
+            return Ok(None);
+        }
         // A task has no outcome; the result of one has.
         let replies_to_another: bool = tx.query_row(
             "SELECT m.role = 'outside' OR (m.role = 'teammate' AND m.step_outcome IS NULL)
@@ -228,34 +232,28 @@ impl Storage {
         if replies_to_another || is_held(&tx, space_id, thread_id, first)? {
             return Ok(None);
         }
-        tx.execute(
-            "UPDATE queued_messages SET offered_to_run_id = ?1 WHERE space_id = ?2 AND thread_id = ?3",
-            params![run_id, space_id, thread_id],
-        )?;
-        let event = queue_changed_tx(&tx, space_id, thread_id)?;
+        waiting.iter_mut().for_each(|m| m.offered = true);
+        let event = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
+        // Held over the commit: a page that already reads this change also reads the marks.
+        let mut offered = self.offered.lock().expect("offered mutex poisoned");
         tx.commit()?;
+        offered.extend(waiting.into_iter().map(|message| message.id));
+        drop(offered);
         self.hub.publish(event);
         Ok(Some(text))
     }
 
     /// The turn did not take what it was offered: that goes on waiting, as before.
-    pub fn end_offer(
-        &self,
-        space_id: &SpaceId,
-        thread_id: &ThreadId,
-        run_id: &RunId,
-    ) -> Result<()> {
+    pub fn end_offer(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let ended = tx.execute(
-            "UPDATE queued_messages SET offered_to_run_id = NULL
-             WHERE space_id = ?1 AND thread_id = ?2 AND offered_to_run_id = ?3",
-            params![space_id, thread_id, run_id],
-        )?;
-        if ended == 0 {
+        let mut waiting = self.list_queued(&tx, space_id, thread_id)?;
+        if !waiting.iter().any(|message| message.offered) {
             return Ok(());
         }
-        let event = queue_changed_tx(&tx, space_id, thread_id)?;
+        self.forget_offered(&waiting);
+        waiting.iter_mut().for_each(|m| m.offered = false);
+        let event = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
         tx.commit()?;
         self.hub.publish(event);
         Ok(())
@@ -272,6 +270,8 @@ impl Storage {
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
+        let waiting = self.list_queued(&tx, space_id, thread_id)?;
+        let (taken, waiting): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|m| m.offered);
         let now = now_rfc3339();
         let message_id = format!("msg_{}", Uuid::new_v4().simple());
         let role = MessageRole::User;
@@ -280,11 +280,12 @@ impl Storage {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'completed', ?7, ?7)",
             params![message_id, space_id, thread_id, run_id, role, text, now],
         )?;
-        tx.execute(
-            "DELETE FROM queued_messages
-             WHERE space_id = ?1 AND thread_id = ?2 AND offered_to_run_id = ?3",
-            params![space_id, thread_id, run_id],
-        )?;
+        for message in &taken {
+            tx.execute(
+                "DELETE FROM queued_messages WHERE id = ?1",
+                params![message.id],
+            )?;
+        }
         let created = insert_event_tx(
             &tx,
             space_id,
@@ -299,8 +300,9 @@ impl Storage {
             }),
             &now,
         )?;
-        let changed = queue_changed_tx(&tx, space_id, thread_id)?;
+        let changed = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
         tx.commit()?;
+        self.forget_offered(&taken);
         [created, changed]
             .into_iter()
             .for_each(|event| self.hub.publish(event));
@@ -314,6 +316,64 @@ impl Storage {
             conn.prepare("SELECT DISTINCT thread_id FROM queued_messages WHERE space_id = ?1")?;
         let rows = stmt.query_map(params![space_id], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What waits in a chat, oldest first.
+    pub(super) fn list_queued(
+        &self,
+        conn: &Connection,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+    ) -> rusqlite::Result<Vec<QueuedMessage>> {
+        let mut stmt = conn.prepare(
+            "SELECT id, text, created_at FROM queued_messages
+             WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
+        )?;
+        let rows = stmt.query_map(params![space_id, thread_id], |row| {
+            Ok(QueuedMessage {
+                id: row.get(0)?,
+                text: row.get(1)?,
+                created_at: row.get(2)?,
+                offered: false,
+            })
+        })?;
+        let mut waiting: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+        // After the rows, so that the marks are never older than they are.
+        let offered = self.offered.lock().expect("offered mutex poisoned");
+        for message in &mut waiting {
+            message.offered = offered.contains(&message.id);
+        }
+        Ok(waiting)
+    }
+
+    fn insert_queued_tx(
+        &self,
+        tx: &Connection,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        text: &str,
+    ) -> Result<(QueuedMessage, EventEnvelope)> {
+        let queued = QueuedMessage {
+            id: format!("queued_{}", Uuid::new_v4().simple()).into(),
+            text: text.to_string(),
+            created_at: now_rfc3339(),
+            offered: false,
+        };
+        tx.execute(
+            "INSERT INTO queued_messages (id, space_id, thread_id, text, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![queued.id, space_id, thread_id, text, queued.created_at],
+        )?;
+        let waiting = self.list_queued(tx, space_id, thread_id)?;
+        let event = queue_changed_tx(tx, space_id, thread_id, &waiting)?;
+        Ok((queued, event))
+    }
+
+    fn forget_offered(&self, messages: &[QueuedMessage]) {
+        let mut offered = self.offered.lock().expect("offered mutex poisoned");
+        for message in messages {
+            offered.remove(&message.id);
+        }
     }
 }
 
@@ -349,66 +409,21 @@ fn as_one_message(waiting: &[QueuedMessage]) -> String {
     texts.join("\n\n")
 }
 
-/// What waits in a chat, oldest first. A turn that has ended takes nothing more, also one that a
-/// stop of the server cut off.
-pub(super) fn list_queued(
-    conn: &Connection,
-    space_id: &SpaceId,
-    thread_id: &ThreadId,
-) -> rusqlite::Result<Vec<QueuedMessage>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, text, created_at, EXISTS (
-             SELECT 1 FROM runs WHERE id = offered_to_run_id AND outcome IS NULL
-         ) FROM queued_messages
-         WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
-    )?;
-    let rows = stmt.query_map(params![space_id, thread_id], |row| {
-        Ok(QueuedMessage {
-            id: row.get(0)?,
-            text: row.get(1)?,
-            created_at: row.get(2)?,
-            offered: row.get(3)?,
-        })
-    })?;
-    rows.collect()
-}
-
-fn insert_queued_tx(
-    tx: &Connection,
-    space_id: &SpaceId,
-    thread_id: &ThreadId,
-    text: &str,
-) -> Result<(QueuedMessage, EventEnvelope)> {
-    let queued = QueuedMessage {
-        id: format!("queued_{}", Uuid::new_v4().simple()).into(),
-        text: text.to_string(),
-        created_at: now_rfc3339(),
-        offered: false,
-    };
-    tx.execute(
-        "INSERT INTO queued_messages (id, space_id, thread_id, text, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![queued.id, space_id, thread_id, text, queued.created_at],
-    )?;
-    let event = queue_changed_tx(tx, space_id, thread_id)?;
-    Ok((queued, event))
-}
-
 /// The event that tells open pages all that waits in a chat now. It is not saved: a page that
 /// opens later reads the same in the snapshot.
 fn queue_changed_tx(
     tx: &Connection,
     space_id: &SpaceId,
     thread_id: &ThreadId,
+    waiting: &[QueuedMessage],
 ) -> Result<EventEnvelope> {
-    let queued = list_queued(tx, space_id, thread_id)?;
     insert_event_tx(
         tx,
         space_id,
         thread_id,
         None,
         "queue.changed",
-        &json!({ "queued": queued }),
+        &json!({ "queued": waiting }),
         &now_rfc3339(),
     )
 }
