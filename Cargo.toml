@@ -4,7 +4,7 @@ members = ["apps/server"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.17"
+version = "0.1.18"
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
@@ -48,3 +48,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 sandcrab-agent = { git = "https://github.com/polvera-org/sandcrab", tag = "v0.5.4", default-features = false, features = ["docker", "libkrun"] }
 sandcrab-sdk = { git = "https://github.com/polvera-org/sandcrab", tag = "v0.5.4", default-features = false, features = ["docker", "libkrun"] }
 sandcrab-workflow = { git = "https://github.com/polvera-org/sandcrab", tag = "v0.5.4" }
+
+# Backtraces still name the file and line. Full debug info makes every test program huge, and fills
+# the disk of the Linux runner in CI.
+[profile.dev]
+debug = "line-tables-only"
