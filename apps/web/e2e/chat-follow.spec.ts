@@ -48,10 +48,10 @@ test('a chat follows an arriving reply only while the reader is at the end', asy
       await expect(chat.locator('[data-message]').last()).toContainText('Acknowledged:', { timeout: 15_000 })
       await frames()
       const place = await scroll.evaluate((box, to) => (box.scrollTop = Number(to)), await scroll.evaluate(up))
-      await expect(newest).toBeVisible()
       await done(count)
       await frames()
       expect(await scroll.evaluate((box) => box.scrollTop)).toBe(place)
+      await expect(newest).toBeVisible()
     }
     await shots(page, 'chat-scrolled-up')
     await scroll.evaluate((box) => (box.scrollTop = 0))
