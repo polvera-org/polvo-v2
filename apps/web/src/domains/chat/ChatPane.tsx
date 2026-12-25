@@ -82,9 +82,13 @@ export function ChatPane({
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
 
-  // Messages rise as they arrive. Those that were there when the chat opened are just there: by now they are laid out.
+  // Messages rise as they arrive. Those that were there when the chat opened are just there.
   useEffect(() => {
-    if (state.status === 'connected') scroll.current?.setAttribute('data-open', '')
+    const box = scroll.current
+    if (state.status !== 'connected' || !box) return
+    // Lays them out first: one that is styled for the first time after this would rise.
+    box.getBoundingClientRect()
+    box.setAttribute('data-open', '')
   }, [state.status])
 
   // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that say that it
