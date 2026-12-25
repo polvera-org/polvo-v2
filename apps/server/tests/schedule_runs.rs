@@ -390,6 +390,14 @@ async fn new_zone_rules_after_the_run_of_a_day_do_not_run_it_again() {
 }
 
 #[tokio::test]
+async fn a_look_by_a_clock_far_ahead_does_not_silence_the_schedule() {
+    let clock = Clock::new(5).await;
+    clock.look("2027-04-05T12:00:00Z");
+    clock.look("2027-01-04T10:00:00Z");
+    assert_eq!(clock.next().await, [TUESDAY]);
+}
+
+#[tokio::test]
 async fn a_schedule_that_cannot_be_read_does_not_stop_those_of_the_other_spaces() {
     let clock = Clock::new(5).await;
     let body = json!({ "root_path": clock.fx.tmp.path().join("other"), "name": "Other" });

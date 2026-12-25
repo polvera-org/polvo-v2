@@ -71,8 +71,9 @@ fn look_at(
             raise_event(turns, space_id, &event)?;
         }
     }
-    // Not today's time again when new rules move it to later than the run of today.
-    let next = if due <= now {
+    // Not today's time again when new rules move it to later than the run of today. One further
+    // ahead than the time after the next was saved while the clock was wrong.
+    let next = if due <= now || due > time.next_after(time.next_after(now)) {
         time.next_after(now)
     } else {
         due
