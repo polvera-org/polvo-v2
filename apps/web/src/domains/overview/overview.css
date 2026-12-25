@@ -26,6 +26,7 @@
 /* The box of bones says how high its section was the last time. */
 .overview-part > .bones {
   height: inherit;
+  min-height: inherit;
   overflow-y: clip;
 }
 .overview-page > *,

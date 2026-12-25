@@ -161,6 +161,43 @@ test('a new space does not move when its answers come, also the first time', asy
   }
 })
 
+for (const width of WIDTHS)
+  test(`agents that were added since the last visit do not move the page at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    await openOverview(page)
+    const bones = page.locator('.overview .bones')
+    await expect(page.locator('.overview')).toContainText('No account is billed to this space.')
+    await expect(bones).toHaveCount(0)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    for (const name of ['Nuva', 'Mia', 'Rex']) {
+      const added = await page.request.post(`${polvo.url}/api/v1/spaces/${spaces[0].id}/agents`, {
+        headers: { Origin: polvo.url },
+        data: { name, role: 'Helps' },
+      })
+      expect(added.ok()).toBe(true)
+    }
+    expect(await moves(page)).toBeLessThanOrEqual(2)
+  })
+
+test('the Overview opens when the browser keeps nothing', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.includes('overview-')) localStorage.removeItem(key)
+  })
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('The storage is full', 'QuotaExceededError')
+    }
+  })
+  await page.reload()
+  await openOverview(page)
+  await expect(page.locator('.overview')).toContainText('No account is billed to this space.')
+  await expect(page.locator('.overview .bones')).toHaveCount(0)
+})
+
 test.describe('with two weeks behind it', () => {
   const now = new Date()
   /** A time some days ago, where the browser is. */
@@ -595,6 +632,8 @@ test.describe('with two weeks behind it', () => {
   async function openWaiting(page: Page) {
     // The page remembers how much needed the owner.
     await expect(page.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
+    // And how high each section was, from the moment it is there.
+    await expect(page.locator('.overview .bones')).toHaveCount(0)
     const free = { activity: hold('activity'), tasks: hold('tasks'), usage: hold('usage') }
     await page.reload()
     await openOverview(page)
@@ -704,6 +743,20 @@ test.describe('with two weeks behind it', () => {
         expect(await moves(page), `at ${width} px, after it was unfolded`).toBeLessThanOrEqual(2)
       }
     })
+
+  test('a height from a window of another width is not used', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.reload()
+    await openOverview(page)
+    await expect(page.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
+    await expect(page.locator('.overview .bones')).toHaveCount(0)
+    // The Overview is closed while the window changes, or it would be measured again.
+    await page.reload()
+    await expect(page.locator('.overview')).toHaveCount(0)
+    await page.setViewportSize({ width: 1300, height: 900 })
+    // As at a first visit: only by the line under the chart that says since when the tasks are counted.
+    expect(await moves(page)).toBeLessThan(26)
+  })
 
   test('with reduced motion the bones still wait a blink, so a fast answer does not flash them', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })

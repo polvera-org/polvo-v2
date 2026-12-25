@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { listTasks, useSpaceData, type SpaceUsageSummaryResponse } from '../../api'
 import { useStored, type Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
@@ -24,17 +24,21 @@ const TASK_CHANGES = ['files.changed', 'tasks.changed']
 /**
  * One section of the page, which waits for nothing but its own answers: its bones until they are there,
  * and words when one of them did not come. What comes after bones is told to arrive, until it has.
- * The bones take the height that the section had the last time, so that the page below stays where it is.
+ * The bones take the height that the section had the last time, so that the page below stays where it is. A
+ * window of another width wraps the words elsewhere, so there that height says nothing.
  */
 function Part({
   name,
+  grows,
   what,
   failed,
   bones,
   children,
 }: {
-  /** Its height is stored under this. */
-  name: string
+  /** Its height is stored under this. The last section has none, because nothing stands below it. */
+  name?: string
+  /** The bones know of rows that came since the last time, so they can be higher than the section was. */
+  grows?: boolean
   what: string
   failed: boolean
   bones: ReactNode
@@ -43,19 +47,22 @@ function Part({
 }) {
   const waited = useRef(false)
   const [arrived, setArrived] = useState(false)
-  const [height, setHeight] = useStored<number | null>(`overview-height-${name}`, null)
+  const [last, setLast] = useStored<{ width: number; height: number } | null>(`overview-height-${name}`, null)
   const part = useRef<HTMLDivElement>(null)
   const there = !!children
-  useEffect(() => {
+  // Before the section is painted, so that the owner cannot leave before it is stored.
+  useLayoutEffect(() => {
     const section = part.current?.firstElementChild
-    if (!there || !(section instanceof HTMLElement)) return
-    const resized = new ResizeObserver(() => {
+    if (!name || !there || !(section instanceof HTMLElement)) return
+    const measure = () => {
       // The next visit starts with it folded.
-      if (section.dataset.unfolded !== 'true') setHeight(section.offsetHeight)
-    })
+      if (section.dataset.unfolded !== 'true') setLast({ width: window.innerWidth, height: section.offsetHeight })
+    }
+    measure()
+    const resized = new ResizeObserver(measure)
     resized.observe(section)
     return () => resized.disconnect()
-  }, [there, setHeight])
+  }, [name, there, setLast])
   if (children)
     return (
       <div
@@ -75,8 +82,9 @@ function Part({
       </p>
     )
   waited.current = true
+  const height = last?.width === window.innerWidth ? last.height : undefined
   return (
-    <div key="bones" className="overview-part" style={{ height: height ?? undefined }}>
+    <div key="bones" className="overview-part" style={grows ? { minHeight: height } : { height }}>
       {bones}
     </div>
   )
@@ -133,13 +141,13 @@ export function Overview({
   // time, a space whose chats nobody used yet has no chart.
   const [rows, setRows] = useStored('overview-needs-rows', 0)
   const waiting = needs ? needs.length : rows
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (waiting !== rows) setRows(waiting)
   }, [rows, setRows, waiting])
   const unused = !!current?.threads.every(({ created_at, updated_at }) => created_at === updated_at)
   const [quiet, setQuiet] = useStored('overview-quiet', unused)
   const nothingYet = activity && tasks ? isQuiet(activity, tasks, now) : quiet
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (nothingYet !== quiet) setQuiet(nothingYet)
   }, [nothingYet, quiet, setQuiet])
 
@@ -163,6 +171,7 @@ export function Overview({
         </Part>
         <Part
           name="agents"
+          grows
           what="The agents and tasks"
           failed={usageFailed || tasksFailed}
           bones={<AgentsBones agents={agents.length} />}
@@ -193,7 +202,7 @@ export function Overview({
             />
           )}
         </Part>
-        <Part name="month" what="The costs" failed={usageFailed || !accounts} bones={<MonthBones now={now} />}>
+        <Part what="The costs" failed={usageFailed || !accounts} bones={<MonthBones now={now} />}>
           {usage && month && accounts && (
             <MonthSpend
               spend={monthSpend(accounts, spaceId, usage)}
