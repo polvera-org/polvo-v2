@@ -249,6 +249,9 @@ test.describe.serial('Logs', () => {
   }
 
   test('folds no text that fits, also when it is long', async () => {
+    // Wide enough that the turn has its full width, whatever stands beside it.
+    const wide = { width: 1600, height: 900 }
+    await page.setViewportSize(wide)
     await logOf('word '.repeat(220).trim())
     const { text, fade, more } = asked()
     await expect(text).toContainText('word word')
@@ -260,9 +263,10 @@ test.describe.serial('Logs', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(more).toHaveText('Show all')
     expect(await fade()).toBe(true)
-    await page.setViewportSize({ width: 1300, height: 900 })
+    await page.setViewportSize(wide)
     await expect(more).toHaveCount(0)
     expect(await fade()).toBe(false)
+    await page.setViewportSize({ width: 1300, height: 900 })
   })
 
   test('folds a text that is higher than the cut, and opens it in place', async () => {
