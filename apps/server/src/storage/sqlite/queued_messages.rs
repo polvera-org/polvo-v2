@@ -14,7 +14,7 @@ use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{EnqueueSendResult, NewMessage, Sent, StorageError};
 use crate::types::{
     API_VERSION, EventEnvelope, MessageRole, QueuedAck, QueuedMessage, QueuedMessageId, RequestId,
-    RunOutcome, SpaceId, ThreadId,
+    RunId, RunOutcome, SpaceId, ThreadId,
 };
 
 /// Who writes the command of a queue that is sent. No request of a client can have its id.
@@ -185,13 +185,7 @@ impl Storage {
                 return Ok(None);
             }
         }
-        // The texts in the order they were written, a blank line apart.
-        let text = waiting
-            .iter()
-            .map(|message| message.text.as_str())
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let text = as_one_message(&waiting);
         let message = NewMessage {
             role: MessageRole::User,
             from_thread_id: None,
@@ -227,6 +221,81 @@ impl Storage {
         Ok(Some((text, queued)))
     }
 
+    /// What waits in a chat and may go to its running turn, as one message. Nothing for a turn about
+    /// something from outside: its reply can go to people outside, and the owner did not write to
+    /// them.
+    pub fn queue_for_run(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+    ) -> Result<(Vec<QueuedMessageId>, String)> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let from_outside: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs r JOIN messages m ON m.id = r.user_message_id
+                            WHERE r.id = ?1 AND m.source_service IS NOT NULL)",
+            params![run_id],
+            |row| row.get(0),
+        )?;
+        if from_outside {
+            return Ok(Default::default());
+        }
+        let waiting = list_queued(&conn, space_id, thread_id)?;
+        let text = as_one_message(&waiting);
+        Ok((
+            waiting.into_iter().map(|message| message.id).collect(),
+            text,
+        ))
+    }
+
+    /// Makes one message of a running turn of the queued messages that its agent took, and tells
+    /// the open pages.
+    pub fn record_steered(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+        ids: &[QueuedMessageId],
+        text: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let now = now_rfc3339();
+        let message_id = format!("msg_{}", Uuid::new_v4().simple());
+        let role = MessageRole::User;
+        tx.execute(
+            "INSERT INTO messages (id, space_id, thread_id, run_id, role, text, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'completed', ?7, ?7)",
+            params![message_id, space_id, thread_id, run_id, role, text, now],
+        )?;
+        for id in ids {
+            tx.execute(
+                "DELETE FROM queued_messages WHERE id = ?1 AND space_id = ?2 AND thread_id = ?3",
+                params![id, space_id, thread_id],
+            )?;
+        }
+        let created = insert_event_tx(
+            &tx,
+            space_id,
+            thread_id,
+            Some(run_id),
+            "message.created",
+            &json!({
+                "message_id": message_id,
+                "role": role,
+                "text": text,
+                "status": "completed"
+            }),
+            &now,
+        )?;
+        let changed = queue_changed_tx(&tx, space_id, thread_id)?;
+        tx.commit()?;
+        [created, changed]
+            .into_iter()
+            .for_each(|event| self.hub.publish(event));
+        Ok(())
+    }
+
     /// The chats of a space in which a message waits.
     pub fn threads_with_queue(&self, space_id: &SpaceId) -> Result<Vec<ThreadId>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
@@ -235,6 +304,13 @@ impl Storage {
         let rows = stmt.query_map(params![space_id], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// The texts in the order they were written, a blank line apart.
+fn as_one_message(waiting: &[QueuedMessage]) -> String {
+    let texts = waiting.iter().map(|message| message.text.as_str());
+    let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+    texts.join("\n\n")
 }
 
 /// What waits in a chat, oldest first.

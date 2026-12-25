@@ -63,6 +63,55 @@ def use_tools():
     say("One more thing.", "m3")
 
 
+def report(command, state):
+    """What Claude Code says about a message that it got, when it is asked to."""
+    if {"type": "command_lifecycle"} in raw_messages:
+        message = {"type": "command_lifecycle", "command_uuid": command, "state": state}
+        send({"method": "_claude/sdkMessage", "params": {"sessionId": session, "message": message}})
+
+
+def use_tool(tool_id):
+    update("tool_call", toolCallId=tool_id, name="Bash", rawInput={"command": "ls"}, status="pending")
+    update("tool_call_update", toolCallId=tool_id, status="completed", rawOutput="README.md")
+
+
+def get_steered(how):
+    """Uses a tool, gets a message in the middle of the turn, and answers it as `how` says."""
+    report("prompt", "queued")
+    report("prompt", "started")
+    use_tool("t1")
+    if how == "after a stop":
+        assert json.loads(next(lines))["method"] == "session/cancel"
+        use_tool("t2")
+        return {"stopReason": "cancelled"}
+    steer = json.loads(next(lines))
+    assert steer["method"] == "_session/steering", steer
+    assert steer["params"] == {
+        "sessionId": session,
+        "prompt": [{"type": "text", "text": "and this"}],
+        "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+    }, steer
+    if how == "unknown":
+        send({"id": steer["id"], "error": {"code": -32601, "message": "Method not found: _session/steering"}})
+    elif how == "no turn runs":
+        send({"id": steer["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+    else:
+        send({"id": steer["id"], "result": {"outcome": "injected"}})
+        report("steer", "queued")
+        report("prompt", "completed")
+        use_tool("t2")
+    if how == "taken":
+        report("steer", "started")
+        say("Yes, that too.")
+    elif how == "stopped":
+        assert json.loads(next(lines))["method"] == "session/cancel"
+        report("steer", "cancelled")
+        return {"stopReason": "cancelled"}
+    elif how == "crash":
+        sys.exit("boom: no space left")
+    return {"stopReason": "end_turn"}
+
+
 def wait_for_cancel():
     say("Working")
     assert json.loads(next(lines))["method"] == "session/cancel"
@@ -122,6 +171,8 @@ for line in lines:
                 {"model": "small", "token_count": tokens(1, 0, 0, 2, "cachedInputTokens")},
             ]
             result["_meta"] = {"quota": {"model_usage": models}}
+        elif text.startswith("steered: "):
+            result = get_steered(text.removeprefix("steered: "))
         elif text == "wait":
             wait_for_cancel()
             result["stopReason"] = "cancelled"

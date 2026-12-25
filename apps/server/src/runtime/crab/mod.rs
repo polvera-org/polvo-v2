@@ -20,6 +20,7 @@ use crate::config::{DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES, subq_api_key};
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::limits::{LimitReads, read_limits_after_turn};
 use crate::runtime::providers::build_provider_client;
+use crate::runtime::steers::Steers;
 use crate::runtime::tools::ToolServices;
 use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
@@ -152,6 +153,7 @@ pub struct CrabRuntime {
     config: CrabRuntimeConfig,
     services: Option<CrabRuntimeServices>,
     pub(crate) cancels: Cancels,
+    pub(crate) steers: Steers,
 }
 
 impl CrabRuntime {
@@ -179,6 +181,7 @@ impl CrabRuntime {
             config,
             services: None,
             cancels: Cancels::default(),
+            steers: Steers::default(),
         })
     }
 

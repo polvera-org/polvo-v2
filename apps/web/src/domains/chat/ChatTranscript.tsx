@@ -53,20 +53,32 @@ export function ChatTranscript({
   return (
     <div className="pv-content-transcript" role="log" aria-label="Conversation">
       <div className="pv-content-date">Today</div>
-      {[...turns].map(([runId, messages]) => (
-        <Turn
-          key={runId}
-          agent={agent}
-          state={state}
-          runId={runId}
-          messages={messages}
-          live={runId === activeRun?.id}
-          outside={outside}
-          team={team}
-          delegations={delegations.filter((d) => d.parent_run_id === runId)}
-          workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId)}
-        />
-      ))}
+      {[...turns].flatMap(([runId, messages]) =>
+        partsOf(messages).map((part, i, parts) => {
+          const next = parts[i + 1]?.[0].created_at
+          return (
+            <Turn
+              key={i ? part[0].id : runId}
+              agent={agent}
+              state={state}
+              runId={runId}
+              messages={part}
+              tools={state.tools.filter(
+                (t) =>
+                  t.run_id === runId &&
+                  (!i || t.started_at >= part[0].created_at) &&
+                  (!next || t.started_at < next),
+              )}
+              ends={!next}
+              live={runId === activeRun?.id}
+              outside={outside}
+              team={team}
+              delegations={delegations.filter((d) => d.parent_run_id === runId)}
+              workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId)}
+            />
+          )
+        }),
+      )}
       {activeRun && !isBusy(state, activeRun) && (
         <div className="pv-content-thinking">
           <CircleNotchIcon size={14} />{' '}
@@ -78,6 +90,16 @@ export function ChatTranscript({
   )
 }
 
+/** The messages of a turn, cut before each one that the user sent while the agent worked. */
+function partsOf(messages: MessageRecord[]): MessageRecord[][] {
+  const parts: MessageRecord[][] = []
+  for (const message of messages) {
+    if (message.role === 'user' || !parts.length) parts.push([message])
+    else parts[parts.length - 1].push(message)
+  }
+  return parts
+}
+
 /** Whether the transcript already shows the agent at work: it writes, or a tool runs. */
 function isBusy(state: ThreadState, run: ThreadState['runs'][number]): boolean {
   if (run.status === 'cancelling') return false
@@ -87,12 +109,15 @@ function isBusy(state: ThreadState, run: ThreadState['runs'][number]): boolean {
   )
 }
 
-/** What the owner said or a teammate brought, then what the agent said and did, in the order it happened. */
+/** What the owner said or a teammate brought, then what the agent said and did, in the order it happened. Or a
+ *  part of a turn, when the owner said more in its middle: its last part shows how it ended and what it left. */
 function Turn({
   agent,
   state,
   runId,
   messages,
+  tools,
+  ends,
   live,
   outside,
   team,
@@ -103,6 +128,9 @@ function Turn({
   state: ThreadState
   runId: string
   messages: MessageRecord[]
+  tools: ToolRecord[]
+  /** This is the last part of the turn. */
+  ends: boolean
   live: boolean
   /** The chat holds text from outside Polvo. */
   outside: boolean
@@ -112,12 +140,13 @@ function Turn({
 }) {
   const steps = stepsOf(
     messages.filter((m) => m.role === 'assistant'),
-    state.tools.filter((t) => t.run_id === runId),
+    tools,
   )
-  const files = fileItemsForRun(state.fileSyncs, runId)
+  const files = ends ? fileItemsForRun(state.fileSyncs, runId) : []
   const run = state.runs.find((r) => r.id === runId)
-  const outcome = run?.outcome
+  const outcome = ends && run?.outcome
   const failure = outcome !== 'succeeded' && outcome
+  const cards = ends && delegations.length + workflowRuns.length > 0
   return (
     <>
       {messages
@@ -151,7 +180,7 @@ function Turn({
         .map((message) => (
           <TeammateMessage key={message.id} message={message} team={team} outside={outside} />
         ))}
-      {(steps.length > 0 || files.length > 0 || delegations.length > 0 || workflowRuns.length > 0 || failure) && (
+      {(steps.length > 0 || files.length > 0 || cards || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
           <div className="pv-content-agent-copy">
@@ -175,8 +204,12 @@ function Turn({
                 <MessageText key={step.id} message={step} outside={outside} />
               ),
             )}
-            <DelegationCards delegations={delegations} team={team} />
-            <WorkflowCards runs={workflowRuns} team={team} spaceId={state.spaceId} />
+            {cards && (
+              <>
+                <DelegationCards delegations={delegations} team={team} />
+                <WorkflowCards runs={workflowRuns} team={team} spaceId={state.spaceId} />
+              </>
+            )}
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>

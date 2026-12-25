@@ -1,4 +1,4 @@
-use super::missed_messages::with_missed_messages;
+use super::missed_messages::{active_run, with_missed_messages};
 use crate::storage::Storage;
 use crate::types::{MessageRecord, MessageRole, OutsideSource, RunOutcome, SpaceId, ThreadId};
 
@@ -19,13 +19,25 @@ pub fn maybe_handoff_prompt(
     let Ok(snapshot) = storage.get_thread_snapshot(space_id, thread_id) else {
         return user_text.to_string();
     };
+    // Another model may have tried this turn before, and got more from the owner while it worked.
+    // This one starts the turn again, so it gets that with the message that started it.
+    let taken_since: Vec<&MessageRecord> = active_run(&snapshot).map_or(Vec::new(), |run| {
+        let of_the_run = |m: &&MessageRecord| m.run_id.as_ref() == Some(&run.id);
+        let messages = snapshot.messages.iter().filter(of_the_run);
+        messages
+            .filter(|m| m.role == MessageRole::User && m.id != run.user_message_id)
+            .collect()
+    });
+    let texts = taken_since.iter().map(|m| m.text.as_str());
+    let user_text: Vec<&str> = std::iter::once(user_text).chain(texts).collect();
+    let user_text = &user_text.join("\n\n");
     if native_session_id.is_some_and(|id| !id.trim().is_empty()) {
         return with_missed_messages(storage, &snapshot, user_text);
     }
     let mut prior: Vec<_> = snapshot
         .messages
         .iter()
-        .filter(|m| !m.text.trim().is_empty())
+        .filter(|m| !m.text.trim().is_empty() && !taken_since.iter().any(|t| t.id == m.id))
         .collect();
     // The current message, the owner's, a teammate's result or one from outside, comes last in the
     // prompt. An attempt with another model may have replied to it.
@@ -315,6 +327,24 @@ mod tests {
             )
             .unwrap();
         assert_eq!(prompt(), format!("{history}assistant: comecei\n{current}"));
+    }
+
+    #[test]
+    fn another_try_of_a_turn_gets_what_the_agent_took_in_its_middle() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (space, thread) = storage.upsert_dev_space("demo", "", "").unwrap();
+        let sent = storage.enqueue_send(&space.id, "test", &"r1".into(), &thread, "Build it", "h");
+        let run = sent.unwrap().ack.run_id;
+        (storage.queue_message(&space.id, &thread, Some("In blue"))).unwrap();
+        let (ids, text) = storage.queue_for_run(&space.id, &thread, &run).unwrap();
+        (storage.record_steered(&space.id, &thread, &run, &ids, &text)).unwrap();
+
+        // With the session or without it, each text once.
+        for session in [Some("session"), None] {
+            let prompt =
+                maybe_handoff_prompt(Some(&storage), &space.id, &thread, session, "Build it");
+            assert_eq!(prompt, "Build it\n\nIn blue");
+        }
     }
 
     #[test]

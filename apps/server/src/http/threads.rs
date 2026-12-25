@@ -168,7 +168,7 @@ pub(super) async fn remove_queued_handler(
     Path((space_id, thread_id, id)): Path<(SpaceId, ThreadId, QueuedMessageId)>,
 ) -> ApiResult<QueuedMessage> {
     let removed = state
-        .storage
+        .turns
         .remove_queued(&space_id, &thread_id, &id)
         .map_err(|_| ApiError::internal("Failed to remove the queued message"))?;
     let removed = removed.ok_or_else(|| {

@@ -2,7 +2,7 @@
 
 use super::handoff::{compact_tail, outside_prompt, result_prompt, workflow_end_prompt};
 use crate::storage::Storage;
-use crate::types::{MessageRecord, MessageRole, RunState, ThreadSnapshot};
+use crate::types::{MessageRecord, MessageRole, RunRecord, RunState, ThreadSnapshot};
 
 const HEADER: &str = "These earlier messages may not have reached you: their turns ended before you did anything. Each is here as its own turn would have given it.\n\n";
 const OLDER_LEFT_OUT: &str =
@@ -53,12 +53,16 @@ pub(super) fn with_missed_messages(
     )
 }
 
+/// The turn whose prompt is being made.
+pub(super) fn active_run(chat: &ThreadSnapshot) -> Option<&RunRecord> {
+    let is_active = |state| matches!(state, RunState::Queued | RunState::Running);
+    chat.runs.iter().find(|run| is_active(run.status))
+}
+
 /// The messages before the current one that the agent never got, newest first, back to the last
 /// turn that reached it: that one brought what was missed before it.
 fn missed_messages(chat: &ThreadSnapshot) -> Vec<&MessageRecord> {
-    let is_active = |state| matches!(state, RunState::Queued | RunState::Running);
-    let current = chat.runs.iter().find(|run| is_active(run.status));
-    let current = current.and_then(|run| {
+    let current = active_run(chat).and_then(|run| {
         let is_its_message = |m: &MessageRecord| m.id == run.user_message_id;
         chat.messages.iter().position(is_its_message)
     });

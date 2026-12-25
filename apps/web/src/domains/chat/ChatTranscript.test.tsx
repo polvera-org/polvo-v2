@@ -99,6 +99,30 @@ it('shows what the agent said and did in order, and folds the calls between two 
   expect(places).toEqual(places.toSorted((a, b) => a - b))
 })
 
+it('shows what the owner sent while the agent worked where the agent got it', () => {
+  const state = {
+    ...createInitialThreadState('space', 'thread'),
+    messages: [
+      message('r', 'question', 'user', '1'),
+      message('r', 'first words', 'assistant', '2'),
+      message('r', 'one more thing', 'user', '4'),
+      message('r', 'last words', 'assistant', '6'),
+    ],
+    runs: [run('r', 'cancelled')],
+    tools: [tool('r', 'bash', '3'), tool('r', 'Read', '5')],
+    fileSyncs: [files('r')],
+  }
+  const html = renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />,
+  )
+  const inOrder = ['question', 'first words', 'Running a command', 'one more thing', 'Reading a file', 'last words', 'memory/r.md', 'data-outcome="cancelled"']
+  const places = inOrder.map((text) => html.indexOf(text))
+  expect(places).not.toContain(-1)
+  expect(places).toEqual(places.toSorted((a, b) => a - b))
+  // The turn has two parts. Each call is in one of them, and only the last says how the turn ended.
+  for (const text of [inOrder[2], inOrder[4], ...inOrder.slice(6)]) expect(html.split(text).length - 1, text).toBe(1)
+})
+
 it('shows the attached pictures of the owner, and the other files by name', () => {
   const sent: MessageRecord = {
     ...message('r', 'u', 'user'),

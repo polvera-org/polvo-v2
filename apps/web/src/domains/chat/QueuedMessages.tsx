@@ -116,9 +116,9 @@ export function QueuedMessages({
             </Button>
           </>
         ) : count === 1 ? (
-          `Queued · sends when ${agentName} is done`
+          `Queued · sends when ${agentName} is ready`
         ) : (
-          `${count} queued · sent as one message when ${agentName} is done`
+          `${count} queued · sent as one message when ${agentName} is ready`
         )}
       </div>
       <ul ref={list} data-hidden={rowsHidden}>

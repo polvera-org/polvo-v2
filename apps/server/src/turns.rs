@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::Result;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, FutureExt};
 use sandcrab_workflow::Engine;
 use serde_json::json;
 use tokio::sync::{Notify, mpsc};
@@ -16,11 +16,12 @@ use tracing::{error, warn};
 use crate::chat_folders::keep_tool_image;
 use crate::runtime::handoff::outside_prompt;
 use crate::runtime::team_tools::{Delegate, DelegatedTask, StartWorkflow, WorkflowCall};
-use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::runtime::{Runtime, RuntimeEvent, Steered, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{DoneTask, EnqueueSendResult, Storage};
 use crate::types::{
-    EventEnvelope, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId, ToolImage,
+    EventEnvelope, QueuedMessage, QueuedMessageId, RunError, RunId, RunOutcome, SpaceId, Started,
+    ThreadId, ToolImage,
 };
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
@@ -40,6 +41,9 @@ pub struct Turns {
     /// The chats whose queued messages the owner asked to send now: the end of the turn that was
     /// stopped for it sends them, though it did not succeed. See `message_queue`.
     pub(crate) send_now: Arc<Mutex<HashSet<ThreadId>>>,
+    /// The queued messages that a running turn is asked to take now. Until it answers they go on
+    /// waiting, but nobody can take one out: the agent may already have it.
+    offered: Arc<Mutex<HashSet<QueuedMessageId>>>,
     /// Woken when there may be work for the events of extensions: a webhook saved one, the run of
     /// one ended, or the owner changed what they start. See `workflows::dispatch_events`.
     pub events_due: Arc<Notify>,
@@ -77,6 +81,7 @@ impl Turns {
             data_dir,
             workflows: Arc::default(),
             send_now: Arc::default(),
+            offered: Arc::default(),
             events_due: Arc::default(),
         }
     }
@@ -135,6 +140,39 @@ impl Turns {
         ));
     }
 
+    /// Takes a waiting message out. `None` when it does not wait any more: it was sent, removed, or
+    /// offered to the running turn.
+    pub fn remove_queued(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        id: &QueuedMessageId,
+    ) -> Result<Option<QueuedMessage>> {
+        let offered = self.offered.lock().unwrap_or_else(|e| e.into_inner());
+        if offered.contains(id) {
+            return Ok(None);
+        }
+        self.storage.remove_queued(space_id, thread_id, id)
+    }
+
+    /// Offers all that waits in a chat to its running turn, as one message. Once the agent has it,
+    /// it is a message of the turn; else it goes on waiting for the end of the turn.
+    async fn offer_queue(self, space_id: SpaceId, thread_id: ThreadId, run_id: RunId) {
+        let offer = match Offer::of_all_that_waits(&self, &space_id, &thread_id, &run_id) {
+            Ok(offer) => offer,
+            Err(err) => return error!(error = %err, %run_id, "failed to read the queued messages"),
+        };
+        if offer.text.is_empty() || self.runtime.steer(&run_id, &offer.text).await != Steered::Taken
+        {
+            return;
+        }
+        let saved =
+            (self.storage).record_steered(&space_id, &thread_id, &run_id, &offer.ids, &offer.text);
+        if let Err(err) = saved {
+            error!(error = %err, %run_id, "failed to save a message that the agent took");
+        }
+    }
+
     /// Where this server keeps its data.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
@@ -165,6 +203,37 @@ impl Turns {
     pub fn start_workflow(&self) -> StartWorkflow {
         let turns = self.clone();
         Arc::new(move |call| (turns.hooks.start_workflow)(&turns, call))
+    }
+}
+
+/// Queued messages that nobody can take out while a turn is asked to take them.
+struct Offer<'a> {
+    turns: &'a Turns,
+    ids: Vec<QueuedMessageId>,
+    text: String,
+}
+
+impl<'a> Offer<'a> {
+    fn of_all_that_waits(
+        turns: &'a Turns,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+    ) -> Result<Self> {
+        // Held over the read, so that none is taken out in between.
+        let mut offered = turns.offered.lock().unwrap_or_else(|e| e.into_inner());
+        let (ids, text) = (turns.storage).queue_for_run(space_id, thread_id, run_id)?;
+        offered.extend(ids.iter().cloned());
+        Ok(Self { turns, ids, text })
+    }
+}
+
+impl Drop for Offer<'_> {
+    fn drop(&mut self) {
+        let mut offered = self.turns.offered.lock().unwrap_or_else(|e| e.into_inner());
+        self.ids.iter().for_each(|id| {
+            offered.remove(id);
+        });
     }
 }
 
@@ -199,7 +268,19 @@ async fn run_turn(
     let mut close_deadline = None;
     // The tool calls that can change a task.
     let mut task_calls = HashSet::new();
-    while let Some(ev) = next_event(&mut rx, close_deadline, &run_id).await {
+    let mut open_calls = HashSet::new();
+    let mut offer: Option<BoxFuture<'static, ()>> = None;
+    loop {
+        // What the agent did before it took a message comes first in the chat.
+        let ev = tokio::select! {
+            biased;
+            ev = next_event(&mut rx, close_deadline, &run_id) => ev,
+            () = async { offer.as_mut().expect("there is one").await }, if offer.is_some() => {
+                offer = None;
+                continue;
+            }
+        };
+        let Some(ev) = ev else { break };
         match ev {
             RuntimeEvent::RunStarted => {
                 match storage.record_run_started(&space_id, &thread_id, &run_id) {
@@ -257,6 +338,7 @@ async fn run_turn(
                 name,
                 input,
             } => {
+                open_calls.insert(tool_call_id.clone());
                 if input.to_string().contains("tasks") {
                     task_calls.insert(tool_call_id.clone());
                 }
@@ -312,6 +394,14 @@ async fn run_turn(
                     // Not awaited: the reply goes on while a slow disk is read.
                     drop(note_changed_tasks(&turns, &space_id));
                 }
+                open_calls.remove(&tool_call_id);
+                if open_calls.is_empty() && offer.is_none() {
+                    let (space_id, thread_id) = (space_id.clone(), thread_id.clone());
+                    let offered = turns
+                        .clone()
+                        .offer_queue(space_id, thread_id, run_id.clone());
+                    offer = Some(offered.boxed());
+                }
             }
             RuntimeEvent::RunUsage {
                 input_tokens,
@@ -360,6 +450,10 @@ async fn run_turn(
         }
     }
     drop(rx);
+    // The runtime has returned, so an offer has its answer, which must not be missed: the end of the
+    // run sends what still waits. So this comes before it, and outside the budget of Tokio, which
+    // can hold back an answer that is there. Without an answer the messages go on waiting.
+    offer.and_then(|offer| tokio::task::unconstrained(offer).now_or_never());
 
     let (outcome, run_error) = finished.unwrap_or_else(|| {
         let err = RunError {
