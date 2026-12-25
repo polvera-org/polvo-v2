@@ -70,17 +70,16 @@ Polvo is one Rust program with the React app inside. For each turn of an agent i
 
 **The sandbox is the boundary.** Inside it, an agent has the network and the keys of the accounts you gave it. Give each one only what its job needs. You can turn the network off for a whole space; agents on Claude Code and Antigravity need it on.
 
-[Architecture](docs/architecture.md) has the full map of the code.
+[How Polvo works](docs/how-it-works.md) has the details, and [architecture](docs/architecture.md) is the map of the code.
 
 ## Contribute
 
 ```sh
 npm ci
-npm run build
-cargo run -p polvo -- --runtime scripted
+npm run dev:all
 ```
 
-That runs Polvo from source with scripted replies, so you need neither Docker nor an AI account. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change, and the [documentation index](docs/README.md) lists everything else. Coding agents start at [AGENTS.md](AGENTS.md).
+That runs Polvo from source on [localhost:3000](http://localhost:3000) with scripted replies, so you need neither Docker nor an AI account. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change, and the [documentation index](docs/README.md) lists everything else. Coding agents start at [AGENTS.md](AGENTS.md).
 
 Found a security problem? Report it privately, as [SECURITY.md](SECURITY.md) says.
 

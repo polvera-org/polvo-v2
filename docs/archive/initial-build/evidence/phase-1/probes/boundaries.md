@@ -3,7 +3,7 @@
 # Phase 1 Wave 4 — Boundary Probes
 
 **Base revision:** `e43efa6` on `main` (Sandcrab pinned at `d616b4c06034d88e441772438627055faa7573aa`)
-**Test file:** [sandbox_boundaries_live.rs](file:///Users/nicolas/workspace/code/polvera-org/polvo-v2/apps/server/tests/sandbox_boundaries_live.rs) (`#[ignore]` integration test suite)
+**Test file:** [sandbox_boundaries_live.rs](../../../../../../apps/server/tests/sandbox_boundaries_live.rs) (`#[ignore]` integration test suite)
 **Command:**
 
 ```bash

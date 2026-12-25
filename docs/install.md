@@ -12,7 +12,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 ## Prerequisites
 
 - macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
-- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template
+- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template. The two commands of step 4 of [Run on a VPS](#run-on-a-vps) install both, on macOS too.
 - A model account in Settings → Credentials, or [`SUBQ_API_KEY`](#settings)
 
 The server starts in live mode by default. Sign-in, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
@@ -182,4 +182,4 @@ cargo build --release -p polvo
 ./target/release/polvo
 ```
 
-See [local development](dev/local.md) for the contributor workflow and [release packaging](release.md) for CI artifacts.
+See [local development](dev/local.md) for the contributor workflow and [release packaging](release.md) for CI artifacts. [How Polvo works](how-it-works.md) says what agents get in their sandbox and what Polvo saves.
