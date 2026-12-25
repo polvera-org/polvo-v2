@@ -17,7 +17,7 @@ export type Need = { key: string; at: number } & (
 )
 
 export function whyStopped(turn: Turn, agent: string) {
-  if (turn.outcome === 'sandbox_lost') return 'The sandbox was lost. Reply to carry on.'
+  if (turn.outcome === 'sandbox_lost') return 'It could not use its sandbox. Check that Docker is running, then reply.'
   if (turn.outcome === 'interrupted') return `Polvo restarted while ${agent} was working. Reply to carry on.`
   if (turn.limit_reached) return 'Limit reached. Reply to carry on.'
   const text = turn.error_message?.replace(/\s+/g, ' ').trim()

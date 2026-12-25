@@ -99,7 +99,7 @@ Slack stays silent when something fails. Look in Polvo, first on the Slack page 
 
 | What happened | Where you see it | What to do |
 | --- | --- | --- |
-| No request came | **Last event** is old, or **No event has come yet** | Check the address and the two events in Slack |
+| No request came | **Last event** is old, or **No event has come yet** | Check the address and the two events in Slack, and that the **Signing secret** in Polvo is the one of the Slack app |
 | Polvo could not read a request, or a run failed | **Last error** | For a run, open the chat of the conversation: the failed step says why and has **Retry**. `not_in_channel` means that the bot must be invited to the channel |
 | The person is not allowed | **Refused lately**, under **Who may start work** | Choose **Allow**. They write again |
 | The workflow was changed after you approved it, or cannot be used, such as a file that is gone | The workflow under its event: **Waits for you**, or **Cannot run** with the reason | **Review** and approve it, repair what the reason names, or turn it off. The messages wait until then |

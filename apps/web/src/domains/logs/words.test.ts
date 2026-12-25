@@ -18,6 +18,10 @@ it('says what is not sure about a cost', () => {
   expect(costWords({ ...used, cost_nanousd: 0, without_cost: 2 })).toBe('$0.00, without 2 answers that came with no price')
 })
 
+it('names a turn that could not use its sandbox', () => {
+  expect(stateOf({ outcome: 'sandbox_lost' })).toEqual({ word: 'No sandbox', tone: 'failed' })
+})
+
 it('says why a turn stopped in plain words, with what else is known', () => {
   const failed = { code: 'turn_failed', message: '503 upstream' }
   expect(whyStopped(failed)).toEqual({ words: 'The model stopped with an error.', more: '503 upstream' })
