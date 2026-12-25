@@ -63,11 +63,16 @@ test('the model picker opens and closes in an open message box, and opens again 
 
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
   const pages = page.getByRole('navigation', { name: 'Pages' })
-  for (const name of ['Overview', 'Tasks', 'Wiki', 'Logs', 'Settings', 'Workspace']) {
+  for (const name of ['Overview', 'Tasks', 'Wiki', 'Automations', 'Settings', 'Workspace']) {
     const button = pages.getByRole('button', { name, exact: true })
     await button.tap()
     await expect(button).toHaveAttribute('aria-current', 'page')
-    expect((await page.getByRole('button', { name: 'Open menu' }).boundingBox())!.y).toBeLessThan(10)
+    const menu = (await page.getByRole('button', { name: 'Open menu' }).boundingBox())!
+    expect(menu.y).toBeLessThan(10)
+    if (name === 'Automations') {
+      const title = (await page.getByRole('heading', { name }).boundingBox())!
+      expect(title.y).toBeGreaterThan(menu.y + menu.height)
+    }
   }
 })
 

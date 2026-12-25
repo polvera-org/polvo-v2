@@ -27,7 +27,7 @@ That starts the live server and opens [http://127.0.0.1:4141](http://127.0.0.1:4
 
 ## Workspace
 
-After sign-in, Workspace is home. The left strip leads to Overview, Workspace, Wiki and Settings.
+After sign-in, Workspace is home. The left strip leads to Overview, Workspace, Tasks, Wiki, Automations and Settings.
 
 - Click an agent or file to open it in a tab, or to go to its tab if it is already open. The + menu offers the five most recent items and global search. Use the space dropdown to switch spaces.
 - Expand an agent with its caret to see up to five recent conversations. **Show more** reveals older threads; **Show less** returns to the latest five. Use the three-dot menu to start a chat or edit the agent.

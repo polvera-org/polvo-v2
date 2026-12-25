@@ -9,6 +9,9 @@ import { Button } from '../../ui/Button'
 import { fadeIn } from '../../ui/enter'
 import type { Rules } from './useEventRules'
 
+/** What starts a workflow when Polvo itself raises the event. `by` begins a sentence about it. */
+export type Automation = { kind: 'schedule' | 'task'; by: string }
+
 /**
  * What the owner reads before a workflow is turned on or approved again: what its agents can reach, and its
  * file. What is approved is exactly the text that is shown.
@@ -18,7 +21,7 @@ export function WorkflowReview({
   extensionId,
   extensions,
   event,
-  schedule,
+  automation,
   workflow,
   agentId,
   agents,
@@ -31,8 +34,7 @@ export function WorkflowReview({
   extensionId: string
   extensions: ExtensionInfo[]
   event: string
-  /** The schedule in words, when the event is one. */
-  schedule: string | undefined
+  automation: Automation | undefined
   workflow: string
   agentId: string
   agents: Agent[]
@@ -128,7 +130,7 @@ export function WorkflowReview({
             review={review}
             agents={agents}
             extensions={extensions}
-            outside={!!extensions.find((e) => e.id === extensionId)?.takes_webhooks}
+            outside={!automation}
           />
           <div className="event-note">
             <strong className="event-text" ref={text} tabIndex={-1}>
@@ -144,14 +146,14 @@ export function WorkflowReview({
             </pre>
             <small>
               You approve exactly this text. If a person or an agent changes it, or an agent makes one of its agents
-              anew, the event no longer starts it until you approve it again.
+              anew, it no longer starts until you approve it again.
             </small>
           </div>
         </div>
       )}
       {review && (
         <p>
-          {schedule ? <b>{schedule}</b> : <>The event <code>{event}</code></>} will start <b>{workflow}</b> in a chat with{' '}
+          {automation ? <b>{automation.by}</b> : <>The event <code>{event}</code></>} will start <b>{workflow}</b> in a chat with{' '}
           <b>{agents.find(({ id }) => id === agentId)?.name ?? agentId}</b>.
         </p>
       )}
@@ -167,7 +169,7 @@ export function WorkflowReview({
           </Button>
         ) : (
           <Button variant="primary" disabled={!review || events.busy} onClick={() => review && void send(review.sha256)}>
-            {approve} for this {schedule ? 'schedule' : 'event'}
+            {approve} for this {!automation ? 'event' : automation.kind === 'task' ? 'automation' : 'schedule'}
           </Button>
         )}
         <Button variant="quiet" onClick={cancel}>

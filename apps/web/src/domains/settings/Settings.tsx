@@ -6,6 +6,7 @@ import {
   SparkleIcon,
   KeyIcon,
   PuzzlePieceIcon,
+  ScrollIcon,
   SunIcon,
   LockIcon,
 } from '@phosphor-icons/react'
@@ -15,6 +16,7 @@ import type { Selection } from '../credentials/Models'
 import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
 import { Extensions } from '../extensions/Extensions'
+import { LogsPage } from '../logs/LogsPage'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
 import { AccountSettings } from './AccountSettings'
@@ -30,6 +32,7 @@ const sections = [
   ['Skills', SparkleIcon],
   ['Credentials', KeyIcon],
   ['Extensions', PuzzlePieceIcon],
+  ['Logs', ScrollIcon],
   ['Appearance', SunIcon],
   ['Account', LockIcon],
 ] as const
@@ -61,6 +64,11 @@ export type SettingsProps = {
   /** The provider whose editor opens at once. */
   provider?: string
   providerOpened: () => void
+  /** Logs shows its list or a turn, not both. */
+  narrow: boolean
+  /** The turn that Logs shows, after the ones that led to it. */
+  trail: string[]
+  setTrail: (trail: string[]) => void
 }
 
 export function Settings(props: SettingsProps) {
@@ -88,81 +96,93 @@ export function Settings(props: SettingsProps) {
           </Button>
         ))}
       </Sidebar>
-      <div className="prefs-scroll" key={section}>
-        <div className="prefs">
-          <div className="pref-heading settings-title">
-            <h1>{section}</h1>
-            {section === 'Agents' && agent.id !== agents[0].id && (
-              <Button
-                variant="quiet"
-                title={`Make ${agent.name} the main agent instead of ${agents[0].name}`}
-                onClick={() => props.makeMain(agent.id)}
-              >
-                <CrownSimpleIcon size={16} />
-                Set as main
-              </Button>
+      {section === 'Logs' ? (
+        <LogsPage
+          key={current}
+          narrow={props.narrow}
+          spaceId={current}
+          agents={agents}
+          trail={props.trail}
+          setTrail={props.setTrail}
+          open={open}
+        />
+      ) : (
+        <div className="prefs-scroll" key={section}>
+          <div className="prefs">
+            <div className="pref-heading settings-title">
+              <h1>{section}</h1>
+              {section === 'Agents' && agent.id !== agents[0].id && (
+                <Button
+                  variant="quiet"
+                  title={`Make ${agent.name} the main agent instead of ${agents[0].name}`}
+                  onClick={() => props.makeMain(agent.id)}
+                >
+                  <CrownSimpleIcon size={16} />
+                  Set as main
+                </Button>
+              )}
+            </div>
+            {section === 'Space' && (
+              <SpaceSettings
+                spaceId={current}
+                space={props.space}
+                rename={props.rename}
+                setDefaultModel={props.setDefaultModel}
+                openGitAccount={() => {
+                  setGitOpen(true)
+                  choose('Credentials')
+                }}
+              />
             )}
-          </div>
-          {section === 'Space' && (
-            <SpaceSettings
-              spaceId={current}
-              space={props.space}
-              rename={props.rename}
-              setDefaultModel={props.setDefaultModel}
-              openGitAccount={() => {
-                setGitOpen(true)
-                choose('Credentials')
-              }}
-            />
-          )}
-          {section === 'Agents' && (
-            <>
-              <AgentPicker agents={agents} selected={agent.id} select={props.select} create={props.create} />
-              <AgentEditor
-                key={agent.id}
-                agent={agent}
+            {section === 'Agents' && (
+              <>
+                <AgentPicker agents={agents} selected={agent.id} select={props.select} create={props.create} />
+                <AgentEditor
+                  key={agent.id}
+                  agent={agent}
+                  agents={agents}
+                  deleteAgent={props.deleteAgent}
+                  current={current}
+                  spaces={props.memberships(agent)}
+                  update={update}
+                  open={open}
+                  skills={skills}
+                  files={files}
+                  addSkill={saveSkill}
+                  choose={choose}
+                />
+              </>
+            )}
+            {section === 'Skills' && (
+              <Skills
                 agents={agents}
-                deleteAgent={props.deleteAgent}
-                current={current}
-                spaces={props.memberships(agent)}
-                update={update}
-                open={open}
                 skills={skills}
                 files={files}
-                addSkill={saveSkill}
-                choose={choose}
+                saveSkill={saveSkill}
+                deleteSkill={props.deleteSkill}
+                open={open}
               />
-            </>
-          )}
-          {section === 'Skills' && (
-            <Skills
-              agents={agents}
-              skills={skills}
-              files={files}
-              saveSkill={saveSkill}
-              deleteSkill={props.deleteSkill}
-              open={open}
-            />
-          )}
-          {section === 'Credentials' && (
-            <CredentialsPanel
-              spaceId={current}
-              agents={agents}
-              gitOpen={gitOpen}
-              setGitOpen={setGitOpen}
-              provider={props.provider}
-              providerOpened={props.providerOpened}
-            />
-          )}
-          {section === 'Extensions' && (
-            <Extensions key={current} spaceId={current} agents={agents} files={files} />
-          )}
-          {section === 'Appearance' && (
-            <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
-          )}
-          {section === 'Account' && <AccountSettings />}
+            )}
+            {section === 'Credentials' && (
+              <CredentialsPanel
+                spaceId={current}
+                agents={agents}
+                gitOpen={gitOpen}
+                setGitOpen={setGitOpen}
+                provider={props.provider}
+                providerOpened={props.providerOpened}
+              />
+            )}
+            {section === 'Extensions' && (
+              <Extensions key={current} spaceId={current} agents={agents} files={files} />
+            )}
+            {section === 'Appearance' && (
+              <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
+            )}
+            {section === 'Account' && <AccountSettings />}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

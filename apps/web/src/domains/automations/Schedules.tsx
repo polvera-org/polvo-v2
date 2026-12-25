@@ -9,12 +9,11 @@ import {
   type Schedule,
   type ScheduleTime,
 } from '../../api'
-import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { Menu } from '../../ui/Menu'
 import { useNow } from '../overview/useNow'
-import { ConfirmRemoval } from './ConfirmRemoval'
-import { eventDraftOf, keepEventDraft } from './drafts'
+import { ConfirmRemoval } from '../extensions/ConfirmRemoval'
+import { eventDraftOf, keepEventDraft } from '../extensions/drafts'
 import { ScheduleForm } from './ScheduleForm'
 import {
   browserZone,
@@ -26,11 +25,12 @@ import {
   timeOfSchedule,
   zoneText,
 } from './scheduleWords'
-import type { Followed, Rules } from './useEventRules'
+import type { Followed } from '../extensions/useEventRules'
+import type { Automation } from '../extensions/WorkflowReview'
 import './schedules.css'
 
 /** What a schedule adds to the card of its event. */
-export type ScheduleParts = { schedule: string; details: ReactNode; menu: ReactNode; children: ReactNode }
+export type ScheduleParts = { automation: Automation; details: ReactNode; menu: ReactNode; children: ReactNode }
 
 /** The draft of a schedule to add; the others have the id of theirs. */
 const NEW = 'new'
@@ -41,20 +41,15 @@ export function Schedules({
   spaceId,
   extensionId,
   schedules,
-  rules,
   card,
-  children,
 }: {
   spaceId: string
   extensionId: string
   schedules: Followed<Schedule[]>
-  rules: Rules
   card: (event: ExtensionInfo['events'][number], parts: ScheduleParts) => ReactNode
-  /** What the owner should know before they add one. */
-  children: ReactNode
 }) {
   const now = useNow()
-  const { saved, error, busy, load, change } = schedules
+  const { saved, busy, change } = schedules
   const [drafts, setDrafts] = useState(() => eventDraftOf(spaceId, extensionId).schedules ?? {})
   const [removing, setRemoving] = useState<Schedule>()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -108,8 +103,6 @@ export function Schedules({
       async () => {
         const left = await removeSchedule(spaceId, id)
         setDraft(`${id}`, undefined)
-        // Its workflows are off now. Without this the page would show them once more, for an event that is gone.
-        await rules.load()
         return left
       },
       () => heading.current,
@@ -127,27 +120,6 @@ export function Schedules({
         Schedules
       </h3>
       <p>A schedule is a time that starts work here, such as every morning. Add one, then turn a workflow on for it.</p>
-      {children}
-      {!saved && error && (
-        <div className="extension-failed" role="alert">
-          <p>
-            <b>The schedules did not load.</b> {error}
-          </p>
-          <Button variant="quiet" onClick={() => void load()}>
-            Try again
-          </Button>
-        </div>
-      )}
-      {!saved && !error && (
-        <div className="bones stack" aria-hidden>
-          <div className="event">
-            <span className="pref-copy">
-              <Bone width={170} at={0.1} />
-              <Bone width={130} at={0.2} />
-            </span>
-          </div>
-        </div>
-      )}
       {saved && ids.length > 0 && (
         <div className="stack" ref={cards}>
           {ids.map((id) => {
@@ -168,7 +140,7 @@ export function Schedules({
             return card(
               { name: schedule.event, description: name },
               {
-                schedule: name,
+                automation: { kind: 'schedule', by: name },
                 details: (
                   <>
                     <small>Time zone: {zoneText(schedule.zone)}</small>

@@ -1,7 +1,7 @@
 import { useContext, useMemo } from 'react'
 import { flushSync } from 'react-dom'
 import { LogsArt } from '../../app/emptyArt'
-import { PageEmpty, SidePage, type PageFrame } from '../../app/SidePage'
+import { PageEmpty, SidePage } from '../../app/SidePage'
 import type { Agent, Open } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { useListedThreads } from '../backend/useListedThreads'
@@ -15,16 +15,17 @@ import './logs.css'
 const rowOf = (runId: string) =>
   [...document.querySelectorAll<HTMLElement>(`[data-turn="${CSS.escape(runId)}"]`)].findLast((row) => row.offsetParent)
 
-/** The turns of a space, and one of them as a trace. It reads what is stored anyway and records nothing. */
+/** The part of Settings with the turns of a space, and one of them as a trace. It reads what is stored anyway and records nothing. */
 export function LogsPage({
-  frame,
+  narrow,
   spaceId,
   agents,
   trail,
   setTrail,
   open,
 }: {
-  frame: PageFrame
+  /** There is room for the list or for a turn, not for both. */
+  narrow: boolean
   spaceId: string
   agents: Agent[]
   /** The turn on screen, after the ones that led to it. */
@@ -52,11 +53,11 @@ export function LogsPage({
   )
   return (
     <SidePage
-      frame={frame}
+      frame={{ compact: narrow, head: () => <h1 className="logs-title">Logs</h1> }}
       label="Turns"
       showDetail={trail.length > 0}
       list={
-        frame.compact && empty ? (
+        narrow && empty ? (
           empty
         ) : (
           <TurnList {...list} agents={agents} chatOf={chatOf} current={trail.at(-1)} show={(id) => setTrail([id])} />
@@ -78,7 +79,7 @@ export function LogsPage({
           hidden={at < trail.length - 1}
           agents={agents}
           threads={space?.threads}
-          back={(frame.compact || at > 0) && { label: at ? 'Back to the turn before' : 'Back to turns', click: back }}
+          back={(narrow || at > 0) && { label: at ? 'Back to the turn before' : 'Back to turns', click: back }}
           close={back}
           show={(next) => setTrail([...trail, next])}
           open={open}
