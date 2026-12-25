@@ -16,13 +16,15 @@ use tracing::{error, warn};
 use crate::chat_folders::keep_tool_image;
 use crate::runtime::handoff::outside_prompt;
 use crate::runtime::team_tools::{Delegate, DelegatedTask, StartWorkflow, WorkflowCall};
-use crate::runtime::{Runtime, RuntimeEvent, Steered, TurnRequest};
+use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{DoneTask, EnqueueSendResult, Storage};
 use crate::types::{
-    EventEnvelope, QueuedMessage, QueuedMessageId, RunError, RunId, RunOutcome, SpaceId, Started,
-    ThreadId, ToolImage,
+    EventEnvelope, QueuedMessageId, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId,
+    ToolImage,
 };
+
+mod offer;
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
 const RUNTIME_CLOSE_LIMIT: Duration = Duration::from_secs(10);
@@ -140,39 +142,6 @@ impl Turns {
         ));
     }
 
-    /// Takes a waiting message out. `None` when it does not wait any more: it was sent, removed, or
-    /// offered to the running turn.
-    pub fn remove_queued(
-        &self,
-        space_id: &SpaceId,
-        thread_id: &ThreadId,
-        id: &QueuedMessageId,
-    ) -> Result<Option<QueuedMessage>> {
-        let offered = self.offered.lock().unwrap_or_else(|e| e.into_inner());
-        if offered.contains(id) {
-            return Ok(None);
-        }
-        self.storage.remove_queued(space_id, thread_id, id)
-    }
-
-    /// Offers all that waits in a chat to its running turn, as one message. Once the agent has it,
-    /// it is a message of the turn; else it goes on waiting for the end of the turn.
-    async fn offer_queue(self, space_id: SpaceId, thread_id: ThreadId, run_id: RunId) {
-        let offer = match Offer::of_all_that_waits(&self, &space_id, &thread_id, &run_id) {
-            Ok(offer) => offer,
-            Err(err) => return error!(error = %err, %run_id, "failed to read the queued messages"),
-        };
-        if offer.text.is_empty() || self.runtime.steer(&run_id, &offer.text).await != Steered::Taken
-        {
-            return;
-        }
-        let saved =
-            (self.storage).record_steered(&space_id, &thread_id, &run_id, &offer.ids, &offer.text);
-        if let Err(err) = saved {
-            error!(error = %err, %run_id, "failed to save a message that the agent took");
-        }
-    }
-
     /// Where this server keeps its data.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
@@ -203,37 +172,6 @@ impl Turns {
     pub fn start_workflow(&self) -> StartWorkflow {
         let turns = self.clone();
         Arc::new(move |call| (turns.hooks.start_workflow)(&turns, call))
-    }
-}
-
-/// Queued messages that nobody can take out while a turn is asked to take them.
-struct Offer<'a> {
-    turns: &'a Turns,
-    ids: Vec<QueuedMessageId>,
-    text: String,
-}
-
-impl<'a> Offer<'a> {
-    fn of_all_that_waits(
-        turns: &'a Turns,
-        space_id: &SpaceId,
-        thread_id: &ThreadId,
-        run_id: &RunId,
-    ) -> Result<Self> {
-        // Held over the read, so that none is taken out in between.
-        let mut offered = turns.offered.lock().unwrap_or_else(|e| e.into_inner());
-        let (ids, text) = (turns.storage).queue_for_run(space_id, thread_id, run_id)?;
-        offered.extend(ids.iter().cloned());
-        Ok(Self { turns, ids, text })
-    }
-}
-
-impl Drop for Offer<'_> {
-    fn drop(&mut self) {
-        let mut offered = self.turns.offered.lock().unwrap_or_else(|e| e.into_inner());
-        self.ids.iter().for_each(|id| {
-            offered.remove(id);
-        });
     }
 }
 
@@ -517,78 +455,4 @@ async fn next_event(
 }
 
 #[cfg(test)]
-mod tests {
-    use async_trait::async_trait;
-    use tempfile::TempDir;
-
-    use super::*;
-    use crate::types::RunState;
-
-    /// Reports two endings, then never returns.
-    struct NeverReturns;
-
-    #[async_trait]
-    impl Runtime for NeverReturns {
-        async fn run_turn(&self, _req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-            for outcome in [RunOutcome::Succeeded, RunOutcome::Failed] {
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome,
-                        error: None,
-                    })
-                    .await;
-            }
-            std::future::pending::<()>().await;
-        }
-
-        async fn cancel(&self, _run_id: &RunId) {}
-    }
-
-    #[tokio::test]
-    async fn run_ends_with_its_first_outcome_when_the_runtime_never_returns() {
-        let tmp = TempDir::new().unwrap();
-        let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
-        let dir = tmp.path().to_string_lossy().to_string();
-        let (space, thread_id) = storage.upsert_dev_space("dev", &dir, &dir).unwrap();
-        let sent = storage
-            .enqueue_send(
-                &space.id,
-                "owner",
-                &"q1".into(),
-                &thread_id,
-                "hello",
-                "hash",
-            )
-            .unwrap();
-
-        let hooks = TurnHooks {
-            after_turn: |_, _| Box::pin(async {}),
-            delegate: |_, _| anyhow::bail!("this test has no teammates"),
-            start_workflow: |_, _| anyhow::bail!("this test has no workflows"),
-            tasks_done: |_, _, _| {},
-        };
-        tokio::spawn(run_turn(
-            Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),
-            TurnRequest {
-                space_id: space.id.clone(),
-                thread_id: thread_id.clone(),
-                run_id: sent.ack.run_id,
-                ..Default::default()
-            },
-            sent.events,
-            Duration::from_millis(20),
-        ));
-
-        let status = || {
-            let snapshot = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
-            snapshot.runs[0].status
-        };
-        for _ in 0..200 {
-            if status() != RunState::Queued {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert_eq!(status(), RunState::Succeeded);
-    }
-}
+mod tests;
