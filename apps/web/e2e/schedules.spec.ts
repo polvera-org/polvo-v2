@@ -27,19 +27,17 @@ async function api(page: Page, method: string, path: string, data?: unknown) {
 }
 const saved = async (page: Page) => (await api(page, 'GET', `/${spaceId}/schedules`)).schedules
 
-async function openPolvo(page: Page) {
+async function openAutomations(page: Page) {
   await page.goto(polvo.url)
   const password = page.getByLabel('Password', { exact: true })
-  const settings = page.getByRole('button', { name: 'Settings', exact: true })
-  await expect(password.or(settings).first()).toBeVisible()
+  const automations = page.getByRole('button', { name: 'Automations', exact: true })
+  await expect(password.or(automations).first()).toBeVisible()
   if (await password.isVisible()) {
     await password.fill(PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
   }
-  await settings.click()
-  await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  await page.getByRole('button', { name: /^Polvo/ }).click()
-  await expect(page.getByRole('heading', { name: 'Schedules' })).toBeVisible()
+  await automations.click()
+  await expect(page.getByRole('heading', { name: 'Automations' })).toBeVisible()
 }
 
 /** Pictures, and nothing wider than a phone. */
@@ -59,30 +57,33 @@ async function choose(page: Page, inside: Locator, label: string, query: string)
   await page.keyboard.press('Enter')
 }
 
-test('the page of Polvo has only what is true for it', async ({ page }) => {
+test('the page says what an automation is, in words for who never heard of extensions', async ({ page }) => {
   await signIn(page, polvo)
   spaceId = (await api(page, 'POST', '', { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' })).id
   // The page hears of no change, so only the button loads again.
   await page.route('**/spaces/*/events', (route) => route.abort())
   await page.route('**/schedules', (route) => route.abort())
-  await openPolvo(page)
-  await expect(page.getByText('The schedules did not load.')).toBeVisible()
+  await openAutomations(page)
+  await expect(page.getByText('The automations did not load.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0)
+  await look(page, 'failed', page.getByRole('heading', { name: 'Automations' }))
   await page.unroute('**/schedules')
-  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.getByRole('button', { name: 'Try again' }).press('Enter')
   await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Automations' })).toBeFocused()
 
   await expect(page.getByText('This space has no workflow yet.')).toHaveCount(1)
-  await expect(page.getByRole('group', { name: 'A task of this space moved to done.' })).toBeVisible()
-  expect(await page.locator('.extension-page h3').allTextContents()).toEqual(['Schedules', 'Events'])
-  await expect(page.getByText(/webhook|public address|who may start work/i)).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'When a task is done' })).toBeVisible()
+  expect(await page.locator('.automations h3').allTextContents()).toEqual(['Schedules', 'Tasks'])
+  await expect(page.locator('main')).not.toContainText(/webhook|public address|who may start work|event|extension|connected|no actions|polvo\./i)
   await expect(page.getByRole('button', { name: /Remove connection|^Save$|^Connect$/ })).toHaveCount(0)
-  await look(page, 'empty', page.getByRole('heading', { name: 'Polvo' }))
+  await look(page, 'empty', page.getByRole('heading', { name: 'Automations' }))
 })
 
 test('the owner adds a schedule and turns a workflow on for it', async ({ page }) => {
   mkdirSync(join(polvo.dataDir, 'my-space/workflows'), { recursive: true })
   writeFileSync(join(polvo.dataDir, 'my-space/workflows/report.yaml'), REPORT)
-  await openPolvo(page)
+  await openAutomations(page)
   await page.getByRole('button', { name: 'Add a schedule' }).press('Enter')
   const form = page.getByRole('group', { name: 'New schedule' })
   await expect(form.getByRole('button', { name: 'Monday' })).toBeFocused()
@@ -112,9 +113,9 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   await expect(time).toHaveValue('07:45')
 
   // What was chosen stays while the owner is away.
-  await page.getByRole('button', { name: 'All extensions' }).click()
-  await expect(page.getByText('Schedules, and what happens in this space')).toBeVisible()
-  await page.getByRole('button', { name: /^Polvo/ }).click()
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await page.getByRole('button', { name: 'Automations', exact: true }).click()
   await expect(time).toHaveValue('07:45')
   await expect(form.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false')
 
@@ -139,15 +140,17 @@ test('the owner adds a schedule and turns a workflow on for it', async ({ page }
   // It is on for the schedule only, and stands once.
   await expect(page.getByText('On', { exact: true })).toHaveCount(1)
 
-  const done = page.getByRole('group', { name: 'A task of this space moved to done.' })
+  const done = page.getByRole('group', { name: 'When a task is done' })
   await done.getByRole('button', { name: 'Turn on a workflow' }).click()
-  await done.getByRole('button', { name: 'Turn on for this event' }).click()
+  await expect(done.getByText('Each task that is done will start report in a chat with Polvo.')).toBeVisible()
+  await done.getByRole('button', { name: 'Turn on for this automation' }).click()
   await expect(done.getByText('On', { exact: true })).toBeVisible()
+  await expect(done).not.toContainText(/event|polvo\./)
   await look(page, 'on', page.getByRole('heading', { name: 'Schedules' }))
 })
 
 test('a schedule is changed, and a save without a change sends nothing', async ({ page }) => {
-  await openPolvo(page)
+  await openAutomations(page)
   const [before] = await saved(page)
   const card = page.getByRole('group', { name: 'Monday to Friday at 07:45' })
   const menu = card.getByRole('button', { name: /^Change or remove/ })
@@ -194,7 +197,7 @@ test('a schedule with a problem says so, and removing it turns its workflow off'
     const { schedules } = await answer.json()
     await route.fulfill({ response: answer, json: { schedules: schedules.map((one: object) => ({ ...one, problem: why })) } })
   })
-  await openPolvo(page)
+  await openAutomations(page)
   const card = page.getByRole('group', { name: 'Monday to Friday at 07:45' })
   await expect(card.getByRole('status')).toHaveText(`This schedule cannot start: ${why}`)
   await expect(card.getByText('Next time')).toHaveCount(0)
@@ -212,14 +215,13 @@ test('a schedule with a problem says so, and removing it turns its workflow off'
   await dialog.getByRole('button', { name: 'Remove schedule' }).click()
   await expect(card).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Schedules' })).toBeFocused()
-  await expect(page.getByText('no longer has this event')).toHaveCount(0)
   expect(await saved(page)).toEqual([])
   const { subscriptions } = await api(page, 'GET', `/${spaceId}/extensions/polvo/events`)
   expect(subscriptions).toMatchObject([{ event: 'polvo.task-done' }])
 })
 
 test('a schedule that another window adds or removes shows here too', async ({ page }) => {
-  await openPolvo(page)
+  await openAutomations(page)
   await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
   const time = { days: ['mon'], at: '08:00', zone: 'Asia/Kolkata' }
   const add = async () => (await api(page, 'POST', `/${spaceId}/schedules`, time)).schedules.at(-1).id
@@ -297,7 +299,7 @@ test('the schedules show while files change faster than Polvo answers', async ({
   let count = 0
   const writing = setInterval(() => writeFileSync(join(polvo.dataDir, 'my-space/notes.md'), `${count++}`), 100)
   try {
-    await openPolvo(page)
+    await openAutomations(page)
     await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
   } finally {
     clearInterval(writing)
@@ -305,7 +307,7 @@ test('the schedules show while files change faster than Polvo answers', async ({
 })
 
 test('the card says what a changed workflow does to the times of its schedule', async ({ page }) => {
-  await openPolvo(page)
+  await openAutomations(page)
   const time = { days: ['mon'], at: '08:00', zone: 'Asia/Kolkata' }
   const { id, event } = (await api(page, 'POST', `/${spaceId}/schedules`, time)).schedules.at(-1)
   type On = { workflow: string; state: string; event_waits: boolean }
@@ -320,7 +322,7 @@ test('the card says what a changed workflow does to the times of its schedule', 
   const approving = 'Approving starts a run for the oldest missed time; later ones may be dropped.'
   const show = async (next: On[]) => {
     on = next
-    await openPolvo(page)
+    await openAutomations(page)
     await expect(card.getByText('changed after you approved it')).toBeVisible()
   }
 
@@ -347,7 +349,7 @@ test('the card says what a changed workflow does to the times of its schedule', 
 test('a schedule that comes runs its workflow, and its card moves on by itself', async ({ page }) => {
   // It waits for the next minute of the real clock, and up to 30 seconds more for Polvo to look.
   test.setTimeout(150_000)
-  await openPolvo(page)
+  await openAutomations(page)
   const start = new Date(Date.now() + 65_000)
   const at = start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York' })
   const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -361,7 +363,7 @@ test('a schedule that comes runs its workflow, and its card moves on by itself',
 
   await expect(card.locator('time')).not.toHaveAttribute('datetime', first, { timeout: 110_000 })
   await expect(card.getByText(`Next time: tomorrow at ${at}`)).toBeVisible()
-  await expect(page.getByText(/^Last event: /)).toBeVisible()
+  await expect(page.getByText(/^Last scheduled time or finished task: /)).toBeVisible()
   await look(page, 'came', page.getByRole('heading', { name: 'Schedules' }))
   await api(page, 'DELETE', `/${spaceId}/schedules/${event.split('-').at(-1)}`)
   await page.goto(polvo.url)
@@ -371,7 +373,7 @@ test('a schedule that comes runs its workflow, and its card moves on by itself',
 test.describe('on a 12-hour clock', () => {
   test.use({ locale: 'en-US', timezoneId: 'Asia/Kolkata' })
   test('any time that is typed is read, shown and saved to the minute', async ({ page }) => {
-    await openPolvo(page)
+    await openAutomations(page)
     await page.getByRole('button', { name: 'Add a schedule' }).click()
     const form = page.getByRole('group', { name: 'New schedule' })
     const time = form.getByLabel('Time', { exact: true })
@@ -404,7 +406,7 @@ test.describe('on a 12-hour clock', () => {
 
   test('the longest schedule fits a small phone, and goes together with its workflow', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
-    await openPolvo(page)
+    await openAutomations(page)
     const days = ['mon', 'tue', 'wed', 'thu', 'sat', 'sun']
     const { schedules } = await api(page, 'POST', `/${spaceId}/schedules`, { days, at: '20:00', zone: 'Asia/Kolkata' })
     const card = page.getByRole('group', { name: 'Monday, Tuesday, Wednesday, Thursday, Saturday, and Sunday at 08:00' })
@@ -427,23 +429,8 @@ test.describe('on a 12-hour clock', () => {
     await expect(card.getByRole('button', { name: /^Approve for/ })).toBeEnabled()
     await fits()
 
-    // Another window removes it, and the rules answer long after the schedules.
-    await page.evaluate(() => {
-      const look = () => {
-        if (document.body.innerText.includes('no longer has this event')) document.body.dataset.flashed = ''
-      }
-      new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true })
-    })
-    let answers = 0
-    await page.route('**/extensions/polvo/events', async (route) => {
-      await new Promise((done) => setTimeout(done, 400))
-      await route.continue()
-      answers++
-    })
+    // Another window removes it.
     await api(page, 'DELETE', `/${spaceId}/schedules/${schedules.at(-1).id}`)
     await expect(card).toHaveCount(0)
-    await expect.poll(() => answers).toBeGreaterThan(0)
-    await expect(page.getByText('no longer has this event')).toHaveCount(0)
-    await expect(page.locator('body[data-flashed]')).toHaveCount(0)
   })
 })

@@ -432,7 +432,7 @@ dialog header {
 }
 @media (min-width: 360px) and (max-width: 760px) {
   .app {
-    --dock-w: 136px;
+    --dock-w: 150px;
   }
   .dock {
     align-items: stretch;

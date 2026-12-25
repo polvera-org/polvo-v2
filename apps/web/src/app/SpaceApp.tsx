@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatsIcon, ListIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { Automations } from '../domains/automations/Automations'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
-import { LogsPage } from '../domains/logs/LogsPage'
 import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
 import { listSkills, type Skill } from '../domains/skills/skill'
@@ -131,7 +131,7 @@ export function SpaceApp({
   }
   const openLog = (runId: string) => {
     setTrail([runId])
-    go('Logs')
+    openSettings('Logs')
   }
   const editAgent = (id: string) => {
     setAgentId(id)
@@ -220,7 +220,7 @@ export function SpaceApp({
           )}
         </div>
         <div className="app-body" inert={drawer === 'left'}>
-          {(page === 'Overview' || page === 'Settings' || !agents.length) && frame.head()}
+          {(page === 'Overview' || page === 'Automations' || page === 'Settings' || !agents.length) && frame.head()}
           {agents.length ? (
             <>
               <WorkspacePage
@@ -293,8 +293,8 @@ export function SpaceApp({
                   createFile={space.createFile}
                 />
               )}
-              {page === 'Logs' && (
-                <LogsPage frame={frame} spaceId={current} agents={agents} trail={trail} setTrail={setTrail} open={open} />
+              {page === 'Automations' && (
+                <Automations key={current} spaceId={current} agents={agents} files={docs} />
               )}
               {page === 'Settings' && (
                 <Settings
@@ -318,6 +318,9 @@ export function SpaceApp({
                   setDefaultModel={space.setDefaultModel}
                   provider={provider}
                   providerOpened={() => setProvider(undefined)}
+                  narrow={rails.narrow}
+                  trail={trail}
+                  setTrail={setTrail}
                 />
               )}
             </>

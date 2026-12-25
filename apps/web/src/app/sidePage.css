@@ -61,11 +61,15 @@
   color: var(--muted);
   font-size: 0.75rem;
 }
-@media (max-width: 760px) {
-  .side.side-list {
-    width: auto;
-    flex: 1;
+/* The list fills the page while there is no room for the detail beside it. */
+.side.side-list:has(+ .side-page-main[hidden]) {
+  width: auto;
+  flex: 1;
+  > .sidebar-edge {
+    display: none;
   }
+}
+@media (max-width: 760px) {
   /* The last row can scroll clear of the round button. */
   .side-list .side-scroll:has(+ .fab-spot) {
     padding-bottom: 88px;

@@ -3,6 +3,10 @@ import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 const TRACE = /\/runs\/[^/]+\/trace$/
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const openLogs = async (page: Page) => {
+  await nav(page).getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Logs' }).click()
+}
 const rows = (page: Page) => page.getByRole('complementary', { name: 'Turns' }).locator('[data-turn]')
 const turn = (page: Page) => page.getByRole('region', { name: 'Turn', exact: true })
 const title = (page: Page) => turn(page).getByRole('heading', { level: 1 })
@@ -25,8 +29,8 @@ test.describe.serial('Logs', () => {
   })
 
   test('says that a new space has no turns, and what is kept', async () => {
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
-    await expect(page).toHaveTitle(/^Logs · /)
+    await openLogs(page)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible()
     await expect(page.getByText('No turns yet', { exact: true })).toBeVisible()
     await expect(page.getByText(/^Polvo keeps every turn: .* main chat cannot be deleted\.$/)).toBeVisible()
   })
@@ -45,6 +49,8 @@ test.describe.serial('Logs', () => {
 
     await expect(title(page)).toHaveText(/^Done in /)
     await expect(title(page)).toBeFocused()
+    await expect(page).toHaveTitle(/^Settings · /)
+    await expect(page.getByRole('button', { name: 'Logs' })).toHaveAttribute('aria-current', 'page')
     const happened = turn(page).getByRole('list', { name: 'What happened' })
     await expect(happened.getByRole('listitem').first()).toContainText('You')
     await expect(happened).toContainText('scripted-v1')
@@ -70,7 +76,7 @@ test.describe.serial('Logs', () => {
   })
 
   test('lists the turns, and Escape gives the focus back to the row', async () => {
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await openLogs(page)
     await expect(rows(page).first()).toContainText(/Done.*tokens/)
     await rows(page).first().press('Enter')
     await expect(title(page)).toBeFocused()
@@ -101,7 +107,7 @@ test.describe.serial('Logs', () => {
       await route.fulfill({ json: { ...answer, turns } })
     })
     await page.reload()
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await openLogs(page)
     await expect(rows(page)).toHaveCount(100)
     await page.getByRole('button', { name: 'Show older turns' }).press('Enter')
     await expect(rows(page)).toHaveCount(150)
@@ -109,7 +115,7 @@ test.describe.serial('Logs', () => {
 
     // Who scrolls up while they load is left there.
     await page.reload()
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await openLogs(page)
     await expect(rows(page)).toHaveCount(100)
     let load = () => {}
     const loading = new Promise<void>((done) => (load = done))
@@ -127,7 +133,7 @@ test.describe.serial('Logs', () => {
     await expect(rows(page).nth(100)).not.toBeFocused()
     await page.unroute(/\/activity\?/)
     await page.reload()
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    await openLogs(page)
   })
 
   test('a long turn that failed says its whole cost and why it stopped, and stays in its place', async () => {
@@ -161,8 +167,19 @@ test.describe.serial('Logs', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     const back = turn(page).getByRole('button', { name: 'Back to turns' })
     await expect(rows(page).first()).toBeHidden()
+    await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden()
     expect(await page.locator('.trace').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await back.click()
     await expect(rows(page).first()).toBeFocused()
+
+    // The row of sections still shows where the owner is after a turn filled the screen.
+    const pages = page.getByRole('navigation', { name: 'Pages' })
+    await pages.getByRole('button', { name: 'Tasks' }).click()
+    await pages.getByRole('button', { name: 'Settings' }).click()
+    const tab = page.getByRole('button', { name: 'Logs' })
+    await expect(tab).toBeInViewport({ ratio: 1 })
+    await rows(page).first().click()
+    await back.click()
+    await expect(tab).toBeInViewport({ ratio: 1 })
   })
 })

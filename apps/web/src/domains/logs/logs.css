@@ -1,4 +1,37 @@
 /* Logs: the turns on the left, one of them as a line of time on the right. */
+.logs-title {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--bar-h);
+  padding: 0 16px;
+  box-shadow: inset 0 -1px var(--line);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  /* As in the other parts of Settings. */
+  .logs-title {
+    height: auto;
+    padding: 24px 17px 6px;
+    box-shadow: none;
+    font-size: 1.625rem;
+    font-weight: 760;
+    letter-spacing: -0.028em;
+  }
+  /* A turn fills the screen, under a header of its own. The row of sections keeps how far it was scrolled. */
+  .app-body:has(> .settings .side-page-main:not([hidden])) > .bar {
+    display: none;
+  }
+  .settings:has(.side-page-main:not([hidden])) {
+    padding-top: 0;
+    > nav {
+      position: absolute;
+      inset-inline: 0;
+      visibility: hidden;
+    }
+  }
+}
 .logs-list {
   container-type: inline-size;
 }

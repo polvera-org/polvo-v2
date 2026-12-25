@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
-const pages = ['Overview', 'Workspace', 'Tasks', 'Wiki', 'Logs', 'Settings']
+const pages = ['Overview', 'Workspace', 'Tasks', 'Wiki', 'Automations', 'Settings']
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const strip = (page: Page) =>
@@ -170,6 +170,9 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
     for (const name of pages) {
       await page.getByRole('button', { name: 'Open menu' }).click()
       expect(await strip(page)).toEqual(['Search', ...pages])
+      // The longest name fits its button.
+      const button = nav(page).getByRole('button', { name, exact: true })
+      expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
       await goTo(page, name)
       await expect(nav(page)).toHaveCount(0)
       expect(
