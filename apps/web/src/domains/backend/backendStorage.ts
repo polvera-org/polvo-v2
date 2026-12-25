@@ -10,6 +10,10 @@ export function readSelectedSpaceId(): string | null {
 }
 
 export function writeSelectedSpaceId(id: string | null) {
-  if (!id) localStorage.removeItem(KEY)
-  else localStorage.setItem(KEY, JSON.stringify(id))
+  try {
+    if (!id) localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, JSON.stringify(id))
+  } catch {
+    // The storage is full or refused: the next visit does not know this one.
+  }
 }

@@ -75,7 +75,11 @@ export function NeedsYou({
       </section>
     )
   return (
-    <section className="overview-wide overview-needs" aria-labelledby="overview-needs">
+    <section
+      className="overview-wide overview-needs"
+      aria-labelledby="overview-needs"
+      data-unfolded={all && needs.length > FIRST}
+    >
       <h2 id="overview-needs" ref={heading} tabIndex={-1}>
         Needs you <span className="overview-count">{needs.length}</span>
       </h2>
