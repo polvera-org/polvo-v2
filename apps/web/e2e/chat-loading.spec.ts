@@ -259,6 +259,9 @@ test.describe.serial('A chat that is loading', () => {
     await composer.fill('Not sent')
     await composer.press('Enter')
     await expect(chatPane.getByRole('alert')).toContainText('HTTP 500')
+    // The reader had scrolled up, and nothing was sent: the error brings them nowhere.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    expect(await chatPane.locator('.pv-content-scroll').evaluate((box) => box.scrollTop)).toBe(0)
     let fail = () => {}
     hold = new Promise<void>((resolve) => (fail = resolve))
     await again.click()

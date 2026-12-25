@@ -48,6 +48,7 @@ test('a chat opens with its last messages and loads older ones at the top', asyn
     held = new Promise<void>((resolve) => (arrive = resolve))
     await again.press('Enter')
     await expect(row.getByText('Loading older messages…')).toBeFocused()
+    await expect(row.getByText('Loading older messages…')).toHaveCSS('outline-style', 'none')
     arrive()
     await expect(again).toBeFocused()
     fail = false

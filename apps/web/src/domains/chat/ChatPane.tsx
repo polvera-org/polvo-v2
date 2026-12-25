@@ -216,7 +216,12 @@ export function ChatPane({
     // answers: a reader who scrolls up meanwhile stays there.
     if (state.status !== 'connected') atBottom.current = true
     // The server sends it now, or keeps it above the composer while the agent works.
-    if (!(await send(text, (body) => withFiles(body, files)))) return
+    if (!(await send(text, (body) => withFiles(body, files)))) {
+      // Nothing was sent, so there is nothing new to see: the reader is wherever they are.
+      const box = scroll.current
+      if (box) atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24
+      return
+    }
     setDraft('')
     remove(files)
     input.current?.focus()
