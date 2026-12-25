@@ -71,7 +71,12 @@ fn look_at(
             raise_event(turns, space_id, &event)?;
         }
     }
-    let next = time.next_after(now);
+    // Not today's time again when new rules move it to later than the run of today.
+    let next = if due <= now {
+        time.next_after(now)
+    } else {
+        due
+    };
     if next != schedule.next_at {
         let storage = &turns.storage;
         storage.move_schedule(schedule.id, schedule.next_at, next)?;

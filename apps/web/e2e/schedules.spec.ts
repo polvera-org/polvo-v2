@@ -317,7 +317,7 @@ test('the card says what a changed workflow does to the times of its schedule', 
   })
   const card = page.getByRole('group', { name: 'Monday at 08:00' })
   const changed = (workflow: string, event_waits: boolean) => ({ workflow, state: 'changed', event_waits })
-  const approving = 'Approving it starts one run at once, for the oldest missed time'
+  const approving = 'Approving starts a run for the oldest missed time; later ones may be dropped.'
   const show = async (next: On[]) => {
     on = next
     await openPolvo(page)
@@ -325,21 +325,21 @@ test('the card says what a changed workflow does to the times of its schedule', 
   }
 
   await show([changed('report', false)])
-  await expect(card).not.toContainText('Approving it')
+  await expect(card).not.toContainText('Approving')
   await show([changed('report', true)])
-  await expect(card).toContainText(`${approving}; the others are dropped.`)
+  await expect(card).toContainText(approving)
   await look(page, 'missed', card)
 
   const report = { workflow: 'report', state: 'approved', event_waits: false }
-  const until = 'until zeta can run or is turned off. Of the times it misses until then, one runs and the others are dropped.'
+  const held = 'zeta. Of the times it misses, only one runs later.'
   await show([report, changed('zeta', false)])
-  await expect(card.getByText(`Runs once more, then not again ${until}`)).toBeVisible()
+  await expect(card.getByText(`Runs once more, then waits for ${held}`, { exact: true })).toBeVisible()
   await expect(card.getByText('On', { exact: true })).toBeVisible()
-  await expect(card).not.toContainText('Approving it')
+  await expect(card).not.toContainText('Approving')
   await show([report, changed('zeta', true)])
-  await expect(card.getByText(`Does not run again ${until}`)).toBeVisible()
+  await expect(card.getByText(`Waits for ${held}`, { exact: true })).toBeVisible()
   await expect(card.getByText('Waiting', { exact: true })).toBeVisible()
-  await expect(card).toContainText(`${approving}.`)
+  await expect(card).toContainText(approving)
   await look(page, 'held', card)
   await api(page, 'DELETE', `/${spaceId}/schedules/${id}`)
 })

@@ -376,6 +376,19 @@ async fn new_zone_rules_and_a_stop_neither_skip_a_day_nor_run_it_twice() {
     assert_eq!(clock.next().await, [WEDNESDAY]);
 }
 
+/// The old rules put the run of Monday at 07:00, and the new ones come before 08:00.
+#[tokio::test]
+async fn new_zone_rules_after_the_run_of_a_day_do_not_run_it_again() {
+    let clock = Clock::new(5).await;
+    clock.set_next(1, "2027-01-05T07:00:00Z");
+    clock.look("2027-01-04T07:30:00Z");
+    assert_eq!(clock.next().await, [TUESDAY]);
+    clock.look(MONDAY);
+    assert!(clock.states().is_empty());
+    clock.look(TUESDAY);
+    assert_eq!(clock.states().len(), 1);
+}
+
 #[tokio::test]
 async fn a_schedule_that_cannot_be_read_does_not_stop_those_of_the_other_spaces() {
     let clock = Clock::new(5).await;

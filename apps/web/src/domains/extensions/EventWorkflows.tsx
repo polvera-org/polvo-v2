@@ -94,7 +94,7 @@ export function EventWorkflows({
           subscription={subscription}
           schedule={schedule}
           heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
-          missed={missed === at || (missed >= 0 && subscription.state === 'approved') ? { first: missed === 0 } : undefined}
+          missed={missed === at || (missed >= 0 && subscription.state === 'approved')}
           agents={agents}
           events={events}
         />
@@ -170,11 +170,8 @@ function Subscription({
   schedule: string | undefined
   /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
   heldBy: { workflow: string; first: boolean } | undefined
-  /**
-   * A time of the schedule passed, and waits for this workflow or for the one that holds it. `first`: no workflow
-   * ran for that time, and then no later one is kept.
-   */
-  missed: { first: boolean } | undefined
+  /** A time of the schedule passed, and waits for this workflow or for the one that holds it. */
+  missed: boolean
   agents: Agent[]
   events: Rules
 }) {
@@ -215,8 +212,8 @@ function Subscription({
             </>
           ) : schedule ? (
             <>
-              {missed ? 'Does not run again' : 'Runs once more, then not again'} until <b>{heldBy.workflow}</b> can run or
-              is turned off. Of the times it misses until then, one runs and the others are dropped.
+              {missed ? 'Waits for' : 'Runs once more, then waits for'} <b>{heldBy.workflow}</b>. Of the times it misses,
+              only one runs later.
             </>
           ) : (
             <>
@@ -240,8 +237,7 @@ function Subscription({
           <span>
             <b>This workflow, or one of its agents, changed after you approved it.</b> The event does not start it
             until you read it again and approve it.
-            {missed && ' Approving it starts one run at once, for the oldest missed time'}
-            {missed && (missed.first ? '; the others are dropped.' : '.')}
+            {missed && ' Approving starts a run for the oldest missed time; later ones may be dropped.'}
           </span>
           <Button ref={opener} variant="primary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>
             Review
