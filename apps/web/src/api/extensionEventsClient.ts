@@ -15,6 +15,8 @@ export interface EventSubscription {
   state: SubscriptionState
   /** Why it is unusable. */
   error?: string
+  /** It cannot start now, and the oldest event that is not done has not started it yet. */
+  event_waits: boolean
 }
 
 /** Someone whom the owner allowed, or who was refused. */

@@ -6,7 +6,9 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Storage, now_rfc3339};
 use crate::storage::{AcceptedEvent, SavedRequest};
-use crate::types::{ExtensionId, ReceivedEventId, ReceivedEventState, SpaceId, WorkflowName};
+use crate::types::{
+    EventName, ExtensionId, ReceivedEventId, ReceivedEventState, SpaceId, WorkflowName,
+};
 
 impl Storage {
     /// Saves a webhook request whose signature was checked, for `receive` to read later.
@@ -154,6 +156,31 @@ impl Storage {
                   AND json_extract(event_json, '$.conversation') = ?3
                   AND id NOT IN (SELECT received_event FROM event_runs))",
             params![space_id, extension_id, conversation],
+            |row| row.get(0),
+        )?;
+        Ok(has)
+    }
+
+    /// Whether the oldest accepted event with this name has not started this workflow yet.
+    pub fn has_event_for(
+        &self,
+        space_id: &SpaceId,
+        event: &EventName,
+        workflow: &WorkflowName,
+    ) -> Result<bool> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let has = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM received_events
+                WHERE id = (SELECT MIN(id) FROM received_events
+                            WHERE state = 'accepted' AND space_id = ?1 AND extension_id = ?2
+                              AND json_extract(event_json, '$.event') = ?3)
+                  AND id NOT IN (SELECT received_event FROM event_runs WHERE workflow = ?4))",
+            params![
+                space_id,
+                event.extension,
+                event.to_string(),
+                workflow.as_str()
+            ],
             |row| row.get(0),
         )?;
         Ok(has)

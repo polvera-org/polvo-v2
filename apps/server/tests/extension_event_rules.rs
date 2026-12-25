@@ -175,6 +175,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
         on["subscriptions"],
         json!([{
             "event": "slack.mention", "workflow": "answer", "agent_id": "polvo", "state": "approved",
+            "event_waits": false,
         }])
     );
 

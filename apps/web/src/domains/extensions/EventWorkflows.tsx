@@ -51,6 +51,8 @@ export function EventWorkflows({
   const off = !loaded ? [] : workflows.filter((name) => !on.some(({ workflow }) => workflow === name))
   // All workflows of a message run in this order before the next message, so one that cannot start holds the others.
   const stuck = on.findIndex(({ state }) => state !== 'approved')
+  // The one that the oldest time of a schedule waits for.
+  const missed = schedule ? on.findIndex(({ event_waits }) => event_waits) : -1
   const picked = draft && off.includes(draft.workflow) ? draft.workflow : ''
   return (
     <div className="event" role="group" aria-label={event.description}>
@@ -92,6 +94,7 @@ export function EventWorkflows({
           subscription={subscription}
           schedule={schedule}
           heldBy={stuck < 0 || subscription.state !== 'approved' ? undefined : { workflow: on[stuck].workflow, first: stuck < at }}
+          missed={missed === at || (missed >= 0 && subscription.state === 'approved')}
           agents={agents}
           events={events}
         />
@@ -156,6 +159,7 @@ function Subscription({
   subscription: { event, workflow, agent_id, state, error },
   schedule,
   heldBy,
+  missed,
   agents,
   events,
 }: {
@@ -166,6 +170,8 @@ function Subscription({
   schedule: string | undefined
   /** The workflow that cannot start and that this one waits for. `first`: it comes before this one. */
   heldBy: { workflow: string; first: boolean } | undefined
+  /** A time of the schedule passed, and waits for this workflow or for the one that holds it. */
+  missed: boolean
   agents: Agent[]
   events: Rules
 }) {
@@ -174,6 +180,7 @@ function Subscription({
   const opener = useRef<HTMLButtonElement>(null)
   const agent = agents.find(({ id }) => id === agent_id)?.name ?? agent_id
   const stuck = state !== 'approved'
+  const waiting = heldBy && (heldBy.first || missed)
   return (
     <div className="event-on">
       <div className="event-row">
@@ -181,8 +188,8 @@ function Subscription({
           <strong>{workflow}</strong>
           <small>in a chat with {agent}</small>
         </span>
-        <span className={`extension-state ${stuck || heldBy?.first ? 'extension-stuck' : 'connection-ok'}`}>
-          {heldBy?.first ? 'Waiting' : state === 'approved' ? 'On' : state === 'changed' ? 'Waits for you' : 'Cannot run'}
+        <span className={`extension-state ${stuck || waiting ? 'extension-stuck' : 'connection-ok'}`}>
+          {waiting ? 'Waiting' : state === 'approved' ? 'On' : state === 'changed' ? 'Waits for you' : 'Cannot run'}
         </span>
         <Button
           variant="quiet"
@@ -202,6 +209,11 @@ function Subscription({
           {heldBy.first ? (
             <>
               Waits for <b>{heldBy.workflow}</b>, which has to run first.
+            </>
+          ) : schedule ? (
+            <>
+              {missed ? 'Waits for' : 'Runs once more, then waits for'} <b>{heldBy.workflow}</b>. Of the times it misses,
+              only one runs later.
             </>
           ) : (
             <>
@@ -225,6 +237,7 @@ function Subscription({
           <span>
             <b>This workflow, or one of its agents, changed after you approved it.</b> The event does not start it
             until you read it again and approve it.
+            {missed && ' Approving starts a run for the oldest missed time; later ones may be dropped.'}
           </span>
           <Button ref={opener} variant="primary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>
             Review

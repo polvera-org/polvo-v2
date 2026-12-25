@@ -47,8 +47,10 @@ function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): F
   const [saved, setSaved] = useState<T>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
-  // The last request that may show its answer: one that was asked before a change would show what was there before it.
+  // Requests are numbered as they are asked. An answer shows unless a later one did: files can change faster than
+  // Polvo answers, and only the last request of all could then show nothing for long.
   const last = useRef(0)
+  const shown = useRef(0)
 
   const load = useCallback(async () => {
     let running
@@ -56,7 +58,8 @@ function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): F
     const mine = ++last.current
     try {
       const next = await get()
-      if (mine !== last.current) return
+      if (mine < shown.current) return
+      shown.current = mine
       setSaved(next)
       setError(undefined)
     } catch (err) {
@@ -90,7 +93,8 @@ function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): F
   async function change(request: () => Promise<T>, next?: () => HTMLElement | null | undefined) {
     const sent = alone(spaceId, lock, request)
     if (!sent) return new Error('Polvo is still saving the last change. Try again in a moment.')
-    last.current++
+    // What was asked before the change would show what was there before it.
+    shown.current = ++last.current
     const from = document.activeElement
     if (from instanceof HTMLElement) {
       asked.current = { from, heading: from.closest('section')?.querySelector('h3'), next }
