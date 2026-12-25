@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowsSplitIcon, CaretRightIcon, PuzzlePieceIcon, SparkleIcon, UserIcon } from '@phosphor-icons/react'
 import type { ThreadInfo, TraceMessage, TraceTeammateTurn, TraceToolCall } from '../../api'
 import { Avatar } from '../../shared/Avatar'
@@ -12,7 +12,7 @@ import { count } from '../overview/words'
 import { LongText } from './text'
 import { workedFor, type Entry } from './timeline'
 import { TurnState } from './TurnState'
-import { firstPart, priceWords, sinceStart, usageWords } from './words'
+import { priceWords, sinceStart, usageWords } from './words'
 
 type Shared = {
   /** The turn has ended. */
@@ -132,19 +132,42 @@ function Message({
   )
 }
 
-/** A message as the chat shows it. A long one is cut off until asked: all of it is there, so what shows stays put. */
+/**
+ * A message as the chat shows it. One that is higher than the cut in `logs.css` is folded until asked: all of
+ * it is there, so what shows stays put.
+ */
 function Said({ message, outside }: { message: TraceMessage; outside: boolean }) {
   const [whole, setWhole] = useState(false)
-  const long = firstPart(messageText(message)) !== null
+  const [long, setLong] = useState(false)
+  const text = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const content = text.current!
+    // The stylesheet's cut, read while it applies: an opened text has none.
+    let cut = Infinity
+    const measure = () => {
+      // Not on screen, as behind a turn that this one led to.
+      if (!content.offsetHeight) return
+      cut = parseFloat(getComputedStyle(content.parentElement!).maxHeight) || cut
+      setLong(content.offsetHeight > cut)
+    }
+    measure()
+    // For a window that is resized, and a picture that loads late.
+    const resized = new ResizeObserver(measure)
+    resized.observe(content)
+    return () => resized.disconnect()
+  }, [])
   return (
     <>
       <div
         className="trace-said"
+        data-whole={whole || undefined}
         data-folded={(long && !whole) || undefined}
         // Who gets to a link by keyboard sees it.
-        onFocus={(event) => event.target.matches(':focus-visible') && setWhole(true)}
+        onFocus={(event) => long && event.target.matches(':focus-visible') && setWhole(true)}
       >
-        <MessageText message={message} outside={outside} />
+        <div ref={text} className="trace-said-text">
+          <MessageText message={message} outside={outside} />
+        </div>
       </div>
       {long && (
         <Button variant="link" className="trace-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>

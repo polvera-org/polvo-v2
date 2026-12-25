@@ -224,4 +224,113 @@ test.describe.serial('Logs', () => {
     await expect(picture).toHaveCount(0)
     await expect(files).toBeVisible()
   })
+
+  /** Sends a message in the chat and opens the log of its turn. */
+  const logOf = async (text: string) => {
+    await nav(page).getByRole('button', { name: 'Workspace' }).click()
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const logs = chat.getByRole('button', { name: 'Log of this turn' })
+    await expect(logs.first()).toBeVisible()
+    const before = await logs.count()
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill(text)
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(logs).toHaveCount(before + 1)
+    await logs.last().click()
+    await expect(title(page)).toHaveText(/^Done in /)
+  }
+  /** The owner's message in the open turn, its fade and its button. */
+  const asked = () => {
+    const entry = turn(page).getByRole('list', { name: 'What happened' }).getByRole('listitem').first()
+    return {
+      text: entry.locator('.trace-said'),
+      fade: () => entry.locator('.trace-said').evaluate((el) => getComputedStyle(el).maskImage !== 'none'),
+      more: entry.getByRole('button', { name: /^Show (all|less)$/ }),
+    }
+  }
+
+  test('folds no text that fits, also when it is long', async () => {
+    await logOf('word '.repeat(220).trim())
+    const { text, fade, more } = asked()
+    await expect(text).toContainText('word word')
+    await expect(more).toHaveCount(0)
+    expect(await fade()).toBe(false)
+    await shots(page, 'logs-fits')
+
+    // On a phone the same paragraph is higher than the cut, and on the wide screen again not.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(more).toHaveText('Show all')
+    expect(await fade()).toBe(true)
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await expect(more).toHaveCount(0)
+    expect(await fade()).toBe(false)
+  })
+
+  test('folds a text that is higher than the cut, and opens it in place', async () => {
+    await logOf('word '.repeat(600).trim())
+    const { text, fade, more } = asked()
+    await expect(more).toHaveText('Show all')
+    expect(await fade()).toBe(true)
+    const folded = (await text.boundingBox())!
+    await shots(page, 'logs-folded')
+    await more.click()
+    await expect(more).toHaveText('Show less')
+    expect(await fade()).toBe(false)
+    const whole = (await text.boundingBox())!
+    expect(whole.y).toBe(folded.y)
+    expect(whole.height).toBeGreaterThan(folded.height)
+  })
+
+  test('folds an answer once a picture that loads late makes it higher than the cut', async () => {
+    let load = () => {}
+    const loading = new Promise<void>((done) => (load = done))
+    await page.route('https://images.example/tall.svg', async (route) => {
+      await loading
+      const body = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="600"/>'
+      await route.fulfill({ contentType: 'image/svg+xml', body })
+    })
+    await logOf('![tall](https://images.example/tall.svg)')
+    const answer = turn(page).getByRole('listitem').filter({ has: page.locator('.trace-said img') })
+    const more = answer.getByRole('button', { name: 'Show all' })
+    await expect(answer).toHaveCount(1)
+    await expect(more).toHaveCount(0)
+    load()
+    await expect(more).toBeVisible()
+    await page.unroute('https://images.example/tall.svg')
+  })
+
+  test('asks once whether the chat holds text from outside, while its turn goes on', async () => {
+    let traces = 0
+    let chats = 0
+    let chat = ''
+    // As a turn that has started and not ended.
+    await page.route(TRACE, async (route) => {
+      const trace = await (await route.fetch()).json()
+      traces += 1
+      chat = `/threads/${trace.turn.thread_id}`
+      await route.fulfill({ json: { ...trace, turn: { ...trace.turn, outcome: undefined, status: 'running' } } })
+    })
+    await page.reload()
+    await nav(page).getByRole('button', { name: 'Logs' }).click()
+    page.on('request', (request) => {
+      if (chat && new URL(request.url()).pathname.endsWith(chat)) chats += 1
+    })
+    await rows(page).first().click()
+    await expect(asked().text).toBeVisible()
+    await expect.poll(() => chats).toBe(1)
+    const before = traces
+    // Another turn of the space, which makes the open log load again.
+    await page.evaluate(async (threadId) => {
+      const { spaces } = await (await fetch('/api/v1/spaces')).json()
+      await fetch(`/api/v1/spaces/${spaces[0].id}/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, command: 'send', space_id: spaces[0].id, thread_id: threadId, request_id: crypto.randomUUID(), text: 'again' }),
+      })
+    }, chat.split('/').at(-1)!)
+    await expect.poll(() => traces).toBeGreaterThan(before)
+    // The answer of the last trace is on the page before the count is read.
+    await page.waitForLoadState('networkidle')
+    expect(chats).toBe(1)
+    await page.unroute(TRACE)
+  })
 })

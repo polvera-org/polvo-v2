@@ -337,8 +337,15 @@ button.logs-row[aria-current] {
 .trace-said li li ul {
   list-style-type: square;
 }
-.trace-said[data-folded] {
+/* The cut. `TraceEntry` folds a text that is higher than this. */
+.trace-said:not([data-whole]) {
   max-height: 16rem;
+}
+/* Holds the margins of what is in it, so that its height is all of the text's. */
+.trace-said-text {
+  display: flow-root;
+}
+.trace-said[data-folded] {
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), rgb(0 0 0 / 0.25));
 }
