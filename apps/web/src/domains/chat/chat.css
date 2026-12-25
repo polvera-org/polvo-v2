@@ -19,6 +19,10 @@
 .pv-status ~ .pv-content-scroll > .pv-context {
   visibility: hidden;
 }
+/* A chat that never loaded has no context line, so it makes room. Nothing that was loaded moves. */
+.pv-content .pv-status ~ .pv-content-scroll > .pv-content-transcript:first-child {
+  padding-top: 40px;
+}
 /* They hold the focus of "Try again" while there is no button. */
 .pv-status > span,
 .pv-chat-loading {

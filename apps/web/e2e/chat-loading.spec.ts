@@ -121,6 +121,10 @@ test.describe.serial('A chat that is loading', () => {
     const reply = chatPane.getByText('Acknowledged: Live turn')
     await expect(reply).toBeVisible({ timeout: 10_000 })
     await composer.fill('Typed while it failed')
+    // It has no context line for the pill to lie on, and the pill still covers nothing.
+    const under = (await chatPane.locator('.pv-status').boundingBox())!
+    const date = (await chatPane.locator('.pv-content-date').first().boundingBox())!
+    expect(under.y + under.height).toBeLessThanOrEqual(date.y)
 
     // It fails once more: the reply and the button stay.
     const again = chatPane.getByRole('status').getByRole('button', { name: 'Try again' })
