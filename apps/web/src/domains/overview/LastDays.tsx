@@ -28,6 +28,7 @@ const height = (value: number, top: number): CSSProperties => ({
 export function LastDays({
   activity,
   tasks,
+  quiet,
   agents,
   main,
   now,
@@ -37,6 +38,8 @@ export function LastDays({
 }: {
   activity: ActivityResponse
   tasks: TaskSummary[]
+  /** Nothing happened yet, so there is no chart. */
+  quiet: boolean
   agents: Agent[]
   /** The name of the main agent. */
   main: string
@@ -136,7 +139,7 @@ export function LastDays({
     </p>
   )
 
-  if (!everDone && !sum.turns)
+  if (quiet)
     return (
       <section aria-labelledby="overview-days">
         <h2 id="overview-days">Last 14 days</h2>
@@ -146,7 +149,7 @@ export function LastDays({
     )
   const stop = picked ?? days.at(-1)!
   return (
-    <section aria-labelledby="overview-days">
+    <section aria-labelledby="overview-days" data-unfolded={!!picked}>
       <h2 id="overview-days">Last 14 days</h2>
       <div
         ref={chart}

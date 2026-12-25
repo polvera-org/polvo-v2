@@ -1,10 +1,49 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 const openOverview = (page: Page) => page.getByRole('button', { name: 'Overview', exact: true }).first().click()
+
+/** Waits until what rises has risen. The tide of the bones never ends. */
+const settled = (page: Page) =>
+  page.locator('.overview').evaluate((overview) =>
+    Promise.all(
+      overview
+        .getAnimations({ subtree: true })
+        .filter((rise) => rise.effect?.getComputedTiming().endTime !== Infinity)
+        .map((rise) => rise.finished),
+    ),
+  )
+
+/** Reloads, holds the answers back until the bones stand, and tells how far the titles below "Needs you" then move. */
+async function moves(page: Page) {
+  let free = () => {}
+  const freed = new Promise<void>((done) => (free = done))
+  const answers = /\/(activity\?since=.*|tasks|usage)$/
+  const wait = async (route: Route) => {
+    await freed
+    await route.fallback()
+  }
+  const overview = page.locator('.overview')
+  const tops = async () => {
+    await settled(page)
+    const titles = await overview.locator('h2').evaluateAll((all) => all.map((h2) => h2.getBoundingClientRect().top))
+    return titles.slice(-3)
+  }
+  await page.route(answers, wait)
+  await page.reload()
+  await openOverview(page)
+  await expect(overview.locator('.bones')).toHaveCount(4)
+  const before = await tops()
+  free()
+  await expect(overview.locator('.bones')).toHaveCount(0)
+  const after = await tops()
+  await page.unroute(answers, wait)
+  return Math.max(...after.map((top, n) => Math.abs(top - before[n])))
+}
+const WIDTHS = [1300, 390]
 
 test.beforeEach(async () => {
   polvo = await startPolvo(4289, 40)
@@ -107,6 +146,56 @@ test('a new space says that nothing happened yet, and then shows what does', asy
   await expect(overview).toContainText(/Counting since today, \d+ \w+\. The days before are left open/)
   await expect(overview.locator('.overview-day:disabled')).toHaveCount(13)
   await shots(page, 'overview-first-day')
+})
+
+test('a new space does not move when its answers come, also the first time', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key.includes('overview-')) localStorage.removeItem(key)
+    })
+    expect(await moves(page), `the first time at ${width} px`).toBeLessThanOrEqual(2)
+    expect(await moves(page), `the next time at ${width} px`).toBeLessThanOrEqual(2)
+  }
+})
+
+for (const width of WIDTHS)
+  test(`agents that were added since the last visit do not move the page at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    await openOverview(page)
+    const bones = page.locator('.overview .bones')
+    await expect(page.locator('.overview')).toContainText('No account is billed to this space.')
+    await expect(bones).toHaveCount(0)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    for (const name of ['Nuva', 'Mia', 'Rex']) {
+      const added = await page.request.post(`${polvo.url}/api/v1/spaces/${spaces[0].id}/agents`, {
+        headers: { Origin: polvo.url },
+        data: { name, role: 'Helps' },
+      })
+      expect(added.ok()).toBe(true)
+    }
+    expect(await moves(page)).toBeLessThanOrEqual(2)
+  })
+
+test('the Overview opens when the browser keeps nothing', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.includes('overview-')) localStorage.removeItem(key)
+  })
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('The storage is full', 'QuotaExceededError')
+    }
+  })
+  await page.reload()
+  await openOverview(page)
+  await expect(page.locator('.overview')).toContainText('No account is billed to this space.')
+  await expect(page.locator('.overview .bones')).toHaveCount(0)
 })
 
 test.describe('with two weeks behind it', () => {
@@ -543,6 +632,8 @@ test.describe('with two weeks behind it', () => {
   async function openWaiting(page: Page) {
     // The page remembers how much needed the owner.
     await expect(page.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
+    // And how high each section was, from the moment it is there.
+    await expect(page.locator('.overview .bones')).toHaveCount(0)
     const free = { activity: hold('activity'), tasks: hold('tasks'), usage: hold('usage') }
     await page.reload()
     await openOverview(page)
@@ -622,31 +713,49 @@ test.describe('with two weeks behind it', () => {
       )
     // The box of what needs the owner is as high as it was at the last visit.
     const same = ['.overview-needs', '.overview-needs .overview-row', 'h2', '.overview-band', '.overview-axis']
-    const monthTop = async () => (await places('.overview-month'))[0][1]
     await expect(overview.locator('.bones')).toHaveCount(4)
     // The page rises as it opens, and so does what comes.
-    const settled = () =>
-      overview.evaluate((page) =>
-        Promise.all(
-          page
-            .getAnimations({ subtree: true })
-            // The tide of the bones never ends.
-            .filter((rise) => rise.effect?.getComputedTiming().endTime !== Infinity)
-            .map((rise) => rise.finished),
-        ),
-      )
-    await settled()
+    await settled(page)
     const before = await Promise.all(same.map(places))
-    const month = await monthTop()
     for (const name of ['usage', 'tasks', 'activity'] as const) free[name]()
     await expect(overview.locator('.bones')).toHaveCount(0)
-    await settled()
+    await settled(page)
     const after = await Promise.all(same.map(places))
-    // Only the month stands lower, by the line under the chart that says since when the tasks are counted.
-    const note = (await monthTop()) - month
-    expect(note).toBeLessThan(26)
-    after[2][3][1] -= note
     expect(after).toEqual(before)
+  })
+
+  for (const more of [0, 9])
+    test(`the page does not move when the answers come, with ${2 + more} that need you`, async ({ page }) => {
+      for (let i = 1; i <= more; i++)
+        tasks.push({ id: `t${i}`, title: `Call supplier ${i} about the order`, status: 'todo', assignee: 'mia', updated_at: at(4), comments: 0 })
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.reload()
+        await openOverview(page)
+        await expect(page.getByRole('heading', { name: `Needs you ${2 + more}` })).toBeVisible()
+        await expect(page.locator('.overview .bones')).toHaveCount(0)
+        expect(await moves(page), `at ${width} px`).toBeLessThanOrEqual(2)
+
+        // What was opened is folded again at the next visit.
+        await page.locator('.overview-day:enabled').last().click()
+        if (more) await page.getByRole('button', { name: /^Show all/ }).click()
+        await expect(page.locator('.overview-picked')).toBeVisible()
+        expect(await moves(page), `at ${width} px, after it was unfolded`).toBeLessThanOrEqual(2)
+      }
+    })
+
+  test('a height from a window of another width is not used', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.reload()
+    await openOverview(page)
+    await expect(page.getByRole('heading', { name: 'Needs you 2' })).toBeVisible()
+    await expect(page.locator('.overview .bones')).toHaveCount(0)
+    // The Overview is closed while the window changes, or it would be measured again.
+    await page.reload()
+    await expect(page.locator('.overview')).toHaveCount(0)
+    await page.setViewportSize({ width: 1300, height: 900 })
+    // As at a first visit: only by the line under the chart that says since when the tasks are counted.
+    expect(await moves(page)).toBeLessThan(26)
   })
 
   test('with reduced motion the bones still wait a blink, so a fast answer does not flash them', async ({ page }) => {
