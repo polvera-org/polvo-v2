@@ -182,7 +182,15 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
       ).toBe(false)
     }
 
-    await goToFromMenu(page, 'Wiki')
+    // The strip leaves room for the agents beside it, also on a small phone.
+    await page.setViewportSize({ width: 375, height: 844 })
+    await goToFromMenu(page, 'Workspace')
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    const role = nav(page).locator('xpath=..').getByText('Orchestrator', { exact: true })
+    await expect(role).toBeVisible()
+    expect(await role.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    await goTo(page, 'Wiki')
+    await page.setViewportSize({ width: 390, height: 844 })
     const add = page.getByRole('button', { name: 'New note' })
     await expect(add).toHaveCount(1)
     const box = (await add.boundingBox())!

@@ -346,6 +346,35 @@ test('the card says what a changed workflow does to the times of its schedule', 
   await api(page, 'DELETE', `/${spaceId}/schedules/${id}`)
 })
 
+test('an error names what started the workflow as the page does', async ({ page }) => {
+  await openAutomations(page)
+  const time = { days: ['mon'], at: '08:00', zone: 'Asia/Kolkata' }
+  const { id, event } = (await api(page, 'POST', `/${spaceId}/schedules`, time)).schedules.at(-1)
+  let errors = {}
+  await page.route('**/extensions/polvo/events', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), ...errors } })
+  })
+  const limit = (name: string) => `60 runs started within an hour, so ${name} did not start report`
+  const main = page.locator('main')
+
+  errors = {
+    waiting_error: `${event} could not start its workflow: no space left`,
+    last_error: limit('polvo.task-done'),
+    paused_until: new Date(Date.now() + 1_800_000).toISOString(),
+  }
+  await openAutomations(page)
+  await expect(main).toContainText('“Monday at 08:00” could not start its workflow: no space left')
+  await expect(main).toContainText(limit('“When a task is done”'))
+  await expect(main).not.toContainText('polvo.')
+  await look(page, 'errors', page.getByRole('heading', { name: 'Automations' }))
+
+  errors = { last_error: limit(event) }
+  await api(page, 'DELETE', `/${spaceId}/schedules/${id}`)
+  await openAutomations(page)
+  await expect(main).toContainText(limit('a schedule that was removed'))
+})
+
 test('a schedule that comes runs its workflow, and its card moves on by itself', async ({ page }) => {
   // It waits for the next minute of the real clock, and up to 30 seconds more for Polvo to look.
   test.setTimeout(150_000)
