@@ -54,23 +54,24 @@ Polvo opens in your browser and walks you through the rest: a password, a folder
 ## How it works
 
 ```mermaid
-flowchart LR
-  you(["You<br/>browser or phone"]) --> polvo
+flowchart TD
+  you(["You, in a browser or on your phone"]) <--> polvo
   subgraph machine["Your computer or server"]
-    polvo["Polvo<br/>one program: web app, API,<br/>chats and encrypted keys"]
-    subgraph box["A sandbox for each turn"]
-      agent["Agent<br/>Crab, Claude Code<br/>or Antigravity"]
+    polvo["Polvo<br/>web app, chats, encrypted keys"]
+    polvo -- "starts" --> main
+    polvo -- "starts" --> mate
+    subgraph box1["Sandbox"]
+      main["Main agent"]
     end
-    files[("Your folders<br/>projects, wiki, skills")]
-    polvo -- "starts" --> agent
-    agent -- "asks for a teammate" --> polvo
-    agent <-- "reads and writes" --> files
-    polvo -- "shows" --> files
+    subgraph box2["Sandbox"]
+      mate["Teammate"]
+    end
+    main <--> files[("Your folders<br/>projects, wiki, skills")]
+    mate <--> files
   end
-  agent <--> model["The AI account<br/>you connected"]
 ```
 
-Polvo is one Rust program with the React app inside. For each turn of an agent it starts a sandbox, a Docker container run by [Sandcrab](https://github.com/polvera-org/sandcrab), and mounts only the folders that agent may use. When an agent needs a teammate, it asks Polvo, which starts the teammate in a sandbox of its own.
+Polvo is one Rust program with the React app inside. For each turn of an agent it starts a sandbox, a Docker container run by [Sandcrab](https://github.com/polvera-org/sandcrab), and mounts only the folders that agent may use. When an agent needs a teammate, it asks Polvo, which starts the teammate in a sandbox of its own. The agents run on Crab, Claude Code or Antigravity, with the AI account you connected.
 
 **The sandbox is the boundary.** Inside it, an agent has the network and the keys of the accounts you gave it. Give each one only what its job needs. You can turn the network off for a whole space; agents on Claude Code and Antigravity need it on.
 
