@@ -16,6 +16,7 @@ mod events;
 mod origin;
 mod runs;
 mod saved;
+mod schedules;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +44,7 @@ pub use end::deliver_ends;
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
 pub use events::{MAX_EVENT_RUNS_PER_HOUR, dispatch_events, raise_event, start_from_event};
 pub use runs::{run_of, runs_of};
+pub use schedules::{raise_due_schedules, run_schedules};
 
 /// An agent's turn as a step. A teammate's: `with: { agent, task, artifact? }`. In the chat of
 /// the event that started the run: `with: { chat: origin, task? }`.
