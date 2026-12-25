@@ -308,11 +308,9 @@ test('a schedule that comes runs its workflow, and its card moves on by itself',
   await expect(card.getByText(`Next time: tomorrow at ${at}`)).toBeVisible()
   await expect(page.getByText(/^Last event: /)).toBeVisible()
   await look(page, 'came', page.getByRole('heading', { name: 'Schedules' }))
-  const { threads } = await api(page, 'GET', `/${spaceId}/threads`)
-  expect(threads.map(({ title }: { title: string }) => title)).toContainEqual(
-    expect.stringMatching(new RegExp(`^polvo: Scheduled for .* at ${at}, America/New_York$`)),
-  )
   await api(page, 'DELETE', `/${spaceId}/schedules/${event.split('-').at(-1)}`)
+  await page.goto(polvo.url)
+  await expect(page.getByText(new RegExp(`^polvo: Scheduled for .* at ${at}, America/New_York$`)).first()).toBeVisible()
 })
 
 test.describe('on a 12-hour clock', () => {
