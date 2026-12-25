@@ -60,7 +60,7 @@ export function useFollowEnd(scroll: RefObject<HTMLDivElement | null>) {
     const parts = new MutationObserver(watch)
     // What the reader opens stays where they pressed, also at the end.
     const onClick = (event: Event) => {
-      if ((event.target as Element).closest('[aria-expanded]')) set(false)
+      if ((event.target as Element).closest('[aria-expanded], summary')) set(false)
     }
     box.addEventListener('scroll', onScroll)
     box.addEventListener('click', onClick, true)

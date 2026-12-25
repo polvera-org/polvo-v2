@@ -115,7 +115,7 @@ export function TeammateMessage({ message, team, outside }: { message: MessageRe
         </div>
         <div className="pv-teammate-actions">
           {long && (
-            <Button variant="link" onClick={() => setWhole(!whole)}>
+            <Button variant="link" aria-expanded={whole} onClick={() => setWhole(!whole)}>
               {whole ? 'Show less' : 'Show all'}
             </Button>
           )}
