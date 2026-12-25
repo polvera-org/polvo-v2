@@ -171,7 +171,7 @@ async fn chats(fx: &Fixture, id: &str) -> Value {
 }
 
 fn note(fx: &Fixture) {
-    note_tasks_of_space(&fx.storage, &fx.space_id);
+    let _ = note_tasks_of_space(&fx.storage, &fx.space_id);
 }
 
 const NAME_A: &str = "call sed -i s/todo/doing/ /workspace/tasks/a/a.md";

@@ -42,6 +42,19 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// False when an event with this `id` was raised in the last days, or the space is gone. An event
 /// that could never start work is an error, and nothing is saved: the worker would try it for ever.
 pub fn raise_event(turns: &Turns, space_id: &SpaceId, event: &ReceivedEvent) -> Result<bool> {
+    let raised = save_event(&turns.storage, space_id, event)?;
+    if raised {
+        turns.events_due.notify_one();
+    }
+    Ok(raised)
+}
+
+/// [`raise_event`] without waking the worker, for the start of the server, when there is none yet.
+pub(super) fn save_event(
+    storage: &Storage,
+    space_id: &SpaceId,
+    event: &ReceivedEvent,
+) -> Result<bool> {
     let extension_id = &event.event.extension;
     if !extension_id.is_polvo() {
         bail!("{} is not an event of Polvo", event.event);
@@ -55,11 +68,9 @@ pub fn raise_event(turns: &Turns, space_id: &SpaceId, event: &ReceivedEvent) -> 
     if json.len() > MAX_EVENT_BYTES {
         bail!("{} is larger than 64 KiB", event.event);
     }
-    let storage = &turns.storage;
     let raised = storage.save_accepted_event(space_id, extension_id, &event.id, &json)?;
     if raised {
         storage.note_event(space_id, extension_id)?;
-        turns.events_due.notify_one();
     }
     Ok(raised)
 }

@@ -64,9 +64,11 @@ pub async fn delete_task_handler(
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
-        note_task_changes(&state.storage, &space.id, &space.root, None);
+        let done = note_task_changes(&state.storage, &space.id, &space.root, None);
+        state.turns.tasks_done(&space.id, &done);
         let deleted = delete_task(&space.root, &id)?;
-        note_task_changes(&state.storage, &space.id, &space.root, Some(&id));
+        let done = note_task_changes(&state.storage, &space.id, &space.root, Some(&id));
+        state.turns.tasks_done(&space.id, &done);
         commit(&space, &format!("Delete tasks/{id}"), &deleted);
         Ok(StatusCode::NO_CONTENT)
     })

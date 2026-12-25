@@ -16,6 +16,7 @@ mod events;
 mod origin;
 mod runs;
 mod saved;
+mod task_done;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +44,7 @@ pub use end::deliver_ends;
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
 pub use events::{MAX_EVENT_RUNS_PER_HOUR, dispatch_events, raise_event, start_from_event};
 pub use runs::{run_of, runs_of};
+pub use task_done::save_tasks_done;
 
 /// An agent's turn as a step. A teammate's: `with: { agent, task, artifact? }`. In the chat of
 /// the event that started the run: `with: { chat: origin, task? }`.
@@ -67,6 +69,11 @@ pub const TURN_HOOKS: TurnHooks = TurnHooks {
     },
     delegate: delegation::delegate,
     start_workflow: start,
+    tasks_done: |turns, space_id, done| {
+        if save_tasks_done(&turns.storage, space_id, done) {
+            turns.events_due.notify_one();
+        }
+    },
 };
 
 /// What stands before the end of a step's result that was too long for a task or for the

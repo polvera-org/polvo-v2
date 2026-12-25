@@ -26,7 +26,11 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 
 An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). The owner turns a workflow on for an event. Such a run belongs to the chat that the agent has for the conversation: the first message starts it, and the next ones go on in it. Its input is the event. Only a workflow that the owner approved for that event starts.
 
-Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for a task that moved to done. (Nothing raises it yet.) The owner turns a workflow on for it in the same way, and all of this section holds for its runs too.
+Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for a task that moved to done. The owner turns a workflow on for it in the same way, and all of this section holds for its runs too.
+
+- Polvo raises it when it sees the change: at once for one that the owner makes in the app, or an agent with a tool call that names a task, and otherwise at the start or the end of a turn. So the workflow can start before the agent's turn has ended. A task file that was changed in any other way counts at the next of these moments.
+- Each task has one chat. The event's `data` has `task`, `title`, `status` and `actor`: `owner`, the id of an agent, or `agent` when Polvo cannot tell which one.
+- What a workflow does raises nothing, so no workflow starts itself again and again: not the turn of a step, and not a turn in the chat of an event. When Polvo cannot tell who moved a task while such a turn is active, it raises nothing either. What the owner moves always counts.
 
 ```yaml
 - id: answer
