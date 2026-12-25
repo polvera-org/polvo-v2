@@ -6,7 +6,7 @@
 
 ## Reading order and boundaries
 
-1. Read the [hub](initial-plan.md) for product decisions, scope and phase dependencies. The [brief](../../../BRIEF.md) is historical intent. Read the active phase and its acceptance gate, not all eight phases for every task.
+1. Read the [hub](initial-plan.md) for product decisions, scope and phase dependencies. The [brief](brief.md) is historical intent. Read the active phase and its acceptance gate, not all eight phases for every task.
 2. Run the [prototype](../../../README.md). Preserve v2 gestures, layout and visible outcomes unless a confirmed decision supersedes them. A missing screen is not a cancellation of a planned feature: e.g. History, backlinks, proposal cards, run controls and first-use recovery still need implementation. Never infer security, persistence or scheduling policy from the demo.
 3. Verify APIs against the exact Sandcrab revision under test. Keep the dependency pin and any overrides separate. Study `../polvo-bot` for specific behavioral questions only; [ACP study](initial-plan-phase-7.md#70-required-study-before-probes-and-implementation) is mandatory before vendor probes. Neither sibling is an edit target. If a reference is missing, report the affected check, not a fabricated result.
 4. The contracts below are **working implementation defaults**, not existing APIs. The orchestrator records changes and updates affected tests and phases together. Escalate conflicts in product intent, permissions or data ownership rather than silently choosing a default.
