@@ -171,6 +171,8 @@ pub struct SubscriptionInfo {
     /// Why it is unusable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// It cannot start now, and the oldest event that is not done has not started it yet.
+    pub event_waits: bool,
 }
 
 /// Answer of `GET …/extensions/{extension_id}/events`, and of every change under it.

@@ -154,7 +154,7 @@ function WebhookAddress({ extension, url }: { extension: ExtensionInfo; url: str
           </div>
           {!url.startsWith('https:') && (
             <p>
-              <b>This address is not HTTPS. Slack, like most services, takes only HTTPS.</b> Start Polvo with an{' '}
+              <b>This address is not HTTPS. Most services take only HTTPS.</b> Start Polvo with an{' '}
               <code>https://</code> address as <code>--public-url</code> or <code>POLVO_PUBLIC_URL</code>.
             </p>
           )}

@@ -263,7 +263,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 8. **`restricted` is one bit,** made for Slack's kinds of channel.
 9. **The optional credential is found, not declared.** Only the secret that `webhook` names may be missing. A field has no `optional`, and nothing checks that an action does not need that secret.
 10. **Every action gets every credential.** The manifest does not say which action uses which.
-11. **The page names Slack.** The line "This address is not HTTPS. Slack, like most services, takes only HTTPS." and the link to the Slack guide, which shows for the id `slack` only, are in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
+11. **The page names Slack.** The link to the Slack guide, which shows for the id `slack` only, is in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
 12. **Limits with Slack's numbers.** A request body of 256 KiB ("an event of Slack is a few KiB") and two days of known ids ("Slack tries again for a day at most") are constants in the core.
 13. **One connection per extension in a space,** so one Slack workspace per space: the key of a connection is the space and the extension.
 14. **`receive` cannot look anything up.** It has no settings, no credentials and no network, so it does not know its own bot id, a user's name or the rest of a thread, beyond what the request says.

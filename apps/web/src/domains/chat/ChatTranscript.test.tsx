@@ -61,8 +61,8 @@ it('shows the rows and outcome of every run once, with or without an answer', ()
     'memory/failed.md',
     'Tool long',
     'Tool silent',
-    'data-outcome="cancelled"',
-    'data-outcome="failed"',
+    'data-outcome="cancelled">Stopped<',
+    'data-outcome="failed">Failed<',
     '<p class="pv-run-why">It reached the limit.</p>',
   ]) {
     expect(shown(text), text).toBe(1)

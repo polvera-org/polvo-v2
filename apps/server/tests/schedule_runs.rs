@@ -58,14 +58,22 @@ impl Clock {
     }
 
     fn write(&self, workflow: &str) {
+        self.write_as("report", workflow);
+    }
+
+    fn write_as(&self, name: &str, workflow: &str) {
         let dir = self.fx.space_dir.join("workflows");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("report.yaml"), workflow).unwrap();
+        std::fs::write(dir.join(format!("{name}.yaml")), workflow).unwrap();
     }
 
     /// The owner reads the workflow and turns it on for a schedule.
     async fn turn_on(&self, id: i64) {
-        let path = format!("/extensions/polvo/events/polvo.schedule-{id}/workflows/report");
+        self.turn_on_as("report", id).await;
+    }
+
+    async fn turn_on_as(&self, name: &str, id: i64) {
+        let path = format!("/extensions/polvo/events/polvo.schedule-{id}/workflows/{name}");
         let review = format!("{path}?agent_id=polvo");
         let read = self.ok("GET", &review, None).await;
         let body = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
@@ -74,6 +82,15 @@ impl Clock {
 
     async fn status(&self) -> Value {
         self.ok("GET", "/extensions/polvo/events", None).await
+    }
+
+    /// Whether an event waits for each workflow that is on, by its name.
+    async fn event_waits(&self) -> Vec<bool> {
+        let status = self.status().await;
+        let on = status["subscriptions"].as_array().unwrap();
+        on.iter()
+            .map(|on| on["event_waits"].as_bool().unwrap())
+            .collect()
     }
 
     /// The next time of every schedule, as the page gets it.
@@ -235,6 +252,7 @@ async fn a_changed_file_starts_nothing_and_one_event_waits_for_the_approval() {
     clock.turn_on(1).await;
     clock.write(&format!("{REPORT}\n"));
     clock.dispatch();
+    assert_eq!(clock.event_waits().await, [false]);
     for now in [MONDAY, TUESDAY, WEDNESDAY] {
         clock.look(now);
     }
@@ -246,10 +264,46 @@ async fn a_changed_file_starts_nothing_and_one_event_waits_for_the_approval() {
     assert!(clock.runs().is_empty());
     let status = clock.status().await;
     assert_eq!(status["subscriptions"][0]["state"], "changed");
+    assert_eq!(clock.event_waits().await, [true]);
 
     clock.turn_on(1).await;
+    assert_eq!(clock.event_waits().await, [false]);
     clock.all_done(2).await;
     assert_eq!(ids(&clock.runs()), [format!("1@{MONDAY}")]);
+}
+
+/// What the page says of two workflows on one schedule when the file of the second changed.
+#[tokio::test]
+async fn a_changed_second_workflow_holds_the_first_after_one_run_and_one_later_time_is_kept() {
+    let clock = Clock::new(5).await;
+    clock.write_as("zeta", REPORT);
+    clock.turn_on(1).await;
+    clock.turn_on_as("zeta", 1).await;
+    clock.write_as("zeta", &format!("{REPORT}\n"));
+    clock.dispatch();
+    clock.look(MONDAY);
+    let sql = "SELECT COUNT(*) FROM event_runs";
+    let noted = || {
+        let count = clock.db().query_row(sql, [], |row| row.get::<_, i64>(0));
+        count.unwrap() == 1
+    };
+    wait_until(SOON, noted).await;
+    clock.look(TUESDAY);
+    clock.look(WEDNESDAY);
+    assert_eq!(clock.states(), ["accepted", "accepted"]);
+    // The first one changes too: what waits still waits for the second.
+    clock.write(&format!("{REPORT}\n"));
+    assert_eq!(clock.event_waits().await, [false, true]);
+    clock.write(REPORT);
+    assert_eq!(clock.runs().len(), 1);
+
+    clock.turn_on_as("zeta", 1).await;
+    clock.all_done(2).await;
+    let (monday, tuesday) = (format!("1@{MONDAY}"), format!("1@{TUESDAY}"));
+    assert_eq!(
+        ids(&clock.runs()),
+        [&monday, &monday, &tuesday, &tuesday].map(String::as_str)
+    );
 }
 
 #[tokio::test]
@@ -298,6 +352,70 @@ async fn a_next_time_by_old_zone_rules_is_corrected_before_it_comes() {
     assert_eq!(clock.next().await, [MONDAY]);
     clock.look("2027-01-04T07:00:00Z");
     assert!(clock.states().is_empty());
+}
+
+/// As after new zone data and a stop: the first look comes between the old time and the true one.
+#[tokio::test]
+async fn new_zone_rules_and_a_stop_neither_skip_a_day_nor_run_it_twice() {
+    let clock = Clock::new(5).await;
+    clock.set_next(1, "2027-01-04T09:00:00Z");
+    clock.look("2027-01-04T08:30:00Z");
+    assert_eq!(clock.states().len(), 1);
+    assert_eq!(clock.next().await, [TUESDAY]);
+    clock.look("2027-01-04T09:00:00Z");
+    assert_eq!(clock.states().len(), 1);
+
+    clock.set_next(1, "2027-01-05T07:00:00Z");
+    clock.look("2027-01-05T07:30:00Z");
+    assert_eq!(clock.states().len(), 1);
+    assert_eq!(clock.next().await, [TUESDAY]);
+    clock.dispatch();
+    clock.all_done(1).await;
+    clock.look(TUESDAY);
+    assert_eq!(clock.states().len(), 2);
+    assert_eq!(clock.next().await, [WEDNESDAY]);
+}
+
+/// The old rules put the run of Monday at 07:00, and the new ones come before 08:00.
+#[tokio::test]
+async fn new_zone_rules_after_the_run_of_a_day_do_not_run_it_again() {
+    let clock = Clock::new(5).await;
+    clock.set_next(1, "2027-01-05T07:00:00Z");
+    clock.look("2027-01-04T07:30:00Z");
+    assert_eq!(clock.next().await, [TUESDAY]);
+    clock.look(MONDAY);
+    assert!(clock.states().is_empty());
+    clock.look(TUESDAY);
+    assert_eq!(clock.states().len(), 1);
+}
+
+#[tokio::test]
+async fn a_look_by_a_clock_far_ahead_does_not_silence_the_schedule() {
+    let clock = Clock::new(5).await;
+    clock.look("2027-04-05T12:00:00Z");
+    clock.look("2027-01-04T10:00:00Z");
+    assert_eq!(clock.next().await, [TUESDAY]);
+}
+
+#[tokio::test]
+async fn a_schedule_that_cannot_be_read_does_not_stop_those_of_the_other_spaces() {
+    let clock = Clock::new(5).await;
+    let body = json!({ "root_path": clock.fx.tmp.path().join("other"), "name": "Other" });
+    let (_, other) = clock.fx.http("POST", "/api/v1/spaces", Some(body)).await;
+    let uri = format!("/api/v1/spaces/{}/schedules", other["id"].as_str().unwrap());
+    let time = json!({ "days": ["mon"], "at": "08:00", "zone": "Europe/Lisbon" });
+    let (status, _) = clock.fx.http("POST", &uri, Some(time)).await;
+    assert_eq!(status, StatusCode::OK);
+    clock.set_next(2, MONDAY);
+    // Whichever space is looked at first, one of the two comes after the broken one.
+    for (broken, good) in [(1, 2), (2, 1)] {
+        clock.set_next(good, MONDAY);
+        let raised = clock.states().len();
+        let days = "UPDATE schedules SET days = CASE id WHEN ?1 THEN 'broken' ELSE '[\"mon\"]' END";
+        clock.db().execute(days, [broken]).unwrap();
+        clock.look(MONDAY);
+        assert_eq!(clock.states().len(), raised + 1, "{broken} is broken");
+    }
 }
 
 #[tokio::test]

@@ -22,9 +22,10 @@ use crate::types::ActionName;
 /// A call that waited this long has started nothing, so the agent can safely call again.
 const START_LIMIT: Duration = Duration::from_secs(60);
 
-/// How long a call of a Polvo tool may take, on every harness. The shortest wait of a harness
-/// for a tool is Antigravity's 180 seconds (Sandcrab waits 300), so the MCP proxy gives up
-/// here, a little before, and the bridge then stops the call. The longest tool fits in it:
+/// How long a call of a Polvo tool may take on Claude Code and Antigravity, which call through the
+/// MCP proxy. Antigravity itself waits 180 seconds for a tool, so the proxy gives up here, a little
+/// before, and the bridge then stops the call. On Sandcrab, which has no proxy, a call may take the
+/// 300 seconds that Sandcrab allows. The longest tool fits in both:
 /// `run_action` waits `START_LIMIT`, runs the action's minute and stops its sandbox. Calls of
 /// one turn run side by side on every harness, so each has this time for itself.
 pub const TOOL_CALL_LIMIT: Duration = Duration::from_secs(170);

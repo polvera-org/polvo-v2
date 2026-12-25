@@ -31,7 +31,7 @@ impl Storage {
     ///
     /// Returns the tasks that moved to done, without those that a workflow's turn moved, or may
     /// have moved: a workflow that such a change starts could start itself again and again. Without
-    /// those that were gone at the last look too: a restored folder is old work.
+    /// those too that were done when they went and are back: a restored folder is old work.
     pub fn record_task_changes(
         &self,
         space_id: &SpaceId,
@@ -52,8 +52,10 @@ impl Storage {
             let status = NotedTaskStatus::from(task.status);
             let before = last.remove(&task.id).map(|(_, status)| status);
             if before != Some(status) {
-                let is_back = before == Some(NotedTaskStatus::Deleted);
-                changes.push((task.id.clone(), task.title.clone(), status, is_back));
+                let is_restored = before == Some(NotedTaskStatus::Deleted)
+                    && status == NotedTaskStatus::Done
+                    && was_done_when_deleted(&tx, space_id, &task.id)?;
+                changes.push((task.id.clone(), task.title.clone(), status, is_restored));
             }
         }
         for (id, (title, status)) in last {
@@ -70,7 +72,7 @@ impl Storage {
             active_runs(&tx, space_id)?
         };
         let mut done = Vec::new();
-        for (id, title, status, is_back) in changes {
+        for (id, title, status, is_restored) in changes {
             let mut naming = runs
                 .iter()
                 .filter(|run| run.inputs.iter().any(|input| names_task(input, &id)));
@@ -102,7 +104,7 @@ impl Storage {
                     now
                 ],
             )?;
-            if status == NotedTaskStatus::Done && may_start_work && !is_first && !is_back {
+            if status == NotedTaskStatus::Done && may_start_work && !is_first && !is_restored {
                 done.push(DoneTask {
                     change_id: tx.last_insert_rowid(),
                     task_id: id,
@@ -167,6 +169,17 @@ fn last_statuses(
         Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether the task was done in its last row before it was deleted.
+fn was_done_when_deleted(conn: &Connection, space_id: &SpaceId, id: &TaskId) -> Result<bool> {
+    let status: NotedTaskStatus = conn.query_row(
+        "SELECT status FROM task_changes
+         WHERE space_id = ?1 AND task_id = ?2 AND status != 'deleted' ORDER BY id DESC LIMIT 1",
+        params![space_id, id],
+        |row| row.get(0),
+    )?;
+    Ok(status == NotedTaskStatus::Done)
 }
 
 /// The runs that have not ended, with their tool calls.
