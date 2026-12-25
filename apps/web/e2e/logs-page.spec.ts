@@ -309,12 +309,12 @@ test.describe.serial('Logs', () => {
       chat = `/threads/${trace.turn.thread_id}`
       await route.fulfill({ json: { ...trace, turn: { ...trace.turn, outcome: undefined, status: 'running' } } })
     })
-    await page.reload()
-    await nav(page).getByRole('button', { name: 'Logs' }).click()
     page.on('request', (request) => {
       if (chat && new URL(request.url()).pathname.endsWith(chat)) chats += 1
     })
-    await rows(page).first().click()
+    // From the chat, which is on the page already and does not load again for an event.
+    await nav(page).getByRole('button', { name: 'Workspace' }).click()
+    await page.getByRole('region', { name: 'Chat with Polvo' }).getByRole('button', { name: 'Log of this turn' }).last().click()
     await expect(asked().text).toBeVisible()
     await expect.poll(() => chats).toBe(1)
     const before = traces
