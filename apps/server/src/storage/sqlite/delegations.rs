@@ -251,3 +251,23 @@ pub(super) fn read_outside_service(
     )
     .optional()
 }
+
+/// Whether what a run does raises no event of Polvo: it is the turn of a workflow's step, or any
+/// turn in a chat that holds text from outside, as the chat of an event does.
+pub(super) fn starts_no_event(
+    conn: &Connection,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+) -> rusqlite::Result<bool> {
+    if read_outside_service(conn, space_id, thread_id)?.is_some() {
+        return Ok(true);
+    }
+    conn.query_row(
+        "SELECT m.role = 'teammate' AND m.step_outcome IS NULL AND r.parent_thread_id IS NULL
+         FROM runs r JOIN messages m ON m.id = r.user_message_id
+         WHERE r.space_id = ?1 AND r.id = ?2",
+        params![space_id, run_id],
+        |row| row.get(0),
+    )
+}

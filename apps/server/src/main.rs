@@ -134,7 +134,8 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
 
     // While the runs of the last process still count as active.
     for space in storage.list_spaces()? {
-        note_tasks_of_space(&storage, &space.id);
+        let done = note_tasks_of_space(&storage, &space.id);
+        polvo::workflows::save_tasks_done(&storage, &space.id, &done);
     }
     let interrupted = storage.mark_interrupted_on_startup()?;
     if !interrupted.is_empty() {

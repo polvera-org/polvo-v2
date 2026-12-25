@@ -1,0 +1,55 @@
+//! The event of Polvo's own for a task that moved to done.
+
+use anyhow::{Error, Result};
+use serde_json::json;
+use tracing::error;
+
+use super::events::save_event;
+use crate::delegation::title_of;
+use crate::extensions::ReceivedEvent;
+use crate::storage::{DoneTask, Storage};
+use crate::types::{SpaceId, TaskStatus};
+
+/// Saves a `polvo.task-done` for each task. Returns whether there is work for the worker on events.
+/// One that cannot be saved is lost, and only logged: the task has moved all the same.
+pub fn save_tasks_done(storage: &Storage, space_id: &SpaceId, done: &[DoneTask]) -> bool {
+    let mut saved = false;
+    for task in done {
+        match event_of_task(task).and_then(|event| save_event(storage, space_id, &event)) {
+            Ok(is_new) => saved |= is_new,
+            Err(err) => {
+                let (task, error) = (&task.task_id, format!("{err:#}"));
+                error!(%space_id, %task, %error, "a task that is done raised no event");
+            }
+        }
+    }
+    saved
+}
+
+/// The title and the id are what an agent wrote. They reach a prompt only as the text and the data
+/// of an event, which are quoted there as from outside.
+fn event_of_task(done: &DoneTask) -> Result<ReceivedEvent> {
+    let DoneTask {
+        change_id,
+        task_id,
+        title,
+        actor,
+    } = done;
+    // A very long one would take the event over its limit, and the event would be lost.
+    let title = title_of(title);
+    Ok(ReceivedEvent {
+        event: "polvo.task-done".parse().map_err(Error::msg)?,
+        id: change_id.to_string(),
+        // Not the bare id: a task can have the name of another event's conversation.
+        conversation: format!("task-{task_id}"),
+        from: actor.clone(),
+        text: format!("The task \"{title}\" ({task_id}) moved to done. Moved by: {actor}."),
+        data: json!({
+            "task": task_id,
+            "title": title,
+            "status": TaskStatus::Done,
+            "actor": actor,
+        }),
+        restricted: false,
+    })
+}

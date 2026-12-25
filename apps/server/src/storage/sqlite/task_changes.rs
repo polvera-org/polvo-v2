@@ -4,7 +4,9 @@ use anyhow::Result;
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
+use super::delegations::starts_no_event;
 use super::{Storage, now_rfc3339};
+use crate::storage::DoneTask;
 use crate::types::{
     AgentId, EventEnvelope, NotedTaskStatus, RunId, SpaceId, TaskChat, TaskId, TaskSummary,
     ThreadId,
@@ -16,6 +18,8 @@ struct ActiveRun {
     agent_id: AgentId,
     /// What its tool calls were given.
     inputs: Vec<Value>,
+    /// See [`starts_no_event`].
+    starts_no_event: bool,
 }
 
 impl Storage {
@@ -24,12 +28,16 @@ impl Storage {
     ///
     /// A change belongs to a run if that run is active and is the only active one that named the
     /// task in a tool call. In any other case the row says that it was an agent, and not which.
+    ///
+    /// Returns the tasks that moved to done, without those that a workflow's turn moved, or may
+    /// have moved: a workflow that such a change starts could start itself again and again. Without
+    /// those that were gone at the last look too: a restored folder is old work.
     pub fn record_task_changes(
         &self,
         space_id: &SpaceId,
         tasks: &[TaskSummary],
         by_owner: Option<&TaskId>,
-    ) -> Result<()> {
+    ) -> Result<Vec<DoneTask>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
@@ -42,13 +50,15 @@ impl Storage {
         let mut changes = Vec::new();
         for task in tasks {
             let status = NotedTaskStatus::from(task.status);
-            if last.remove(&task.id).map(|(_, status)| status) != Some(status) {
-                changes.push((task.id.clone(), task.title.clone(), status));
+            let before = last.remove(&task.id).map(|(_, status)| status);
+            if before != Some(status) {
+                let is_back = before == Some(NotedTaskStatus::Deleted);
+                changes.push((task.id.clone(), task.title.clone(), status, is_back));
             }
         }
         for (id, (title, status)) in last {
             if status != NotedTaskStatus::Deleted {
-                changes.push((id, title, NotedTaskStatus::Deleted));
+                changes.push((id, title, NotedTaskStatus::Deleted, false));
             }
         }
 
@@ -59,7 +69,8 @@ impl Storage {
         } else {
             active_runs(&tx, space_id)?
         };
-        for (id, title, status) in changes {
+        let mut done = Vec::new();
+        for (id, title, status, is_back) in changes {
             let mut naming = runs
                 .iter()
                 .filter(|run| run.inputs.iter().any(|input| names_task(input, &id)));
@@ -71,6 +82,10 @@ impl Storage {
                 Some(run) => run.agent_id.as_str(),
                 None if is_owners(&id) => "owner",
                 None => "agent",
+            };
+            let may_start_work = match run {
+                Some(run) => !run.starts_no_event,
+                None => is_owners(&id) || !runs.iter().any(|run| run.starts_no_event),
             };
             tx.execute(
                 "INSERT INTO task_changes
@@ -87,6 +102,14 @@ impl Storage {
                     now
                 ],
             )?;
+            if status == NotedTaskStatus::Done && may_start_work && !is_first && !is_back {
+                done.push(DoneTask {
+                    change_id: tx.last_insert_rowid(),
+                    task_id: id,
+                    title,
+                    actor: actor.to_string(),
+                });
+            }
         }
         tx.commit()?;
         if any_changed {
@@ -94,7 +117,7 @@ impl Storage {
             self.hub
                 .publish(EventEnvelope::change(space_id, "tasks.changed"));
         }
-        Ok(())
+        Ok(done)
     }
 
     /// The chats that changed the status of each task, the latest first. Those of an earlier task with
@@ -159,11 +182,15 @@ fn active_runs(conn: &Connection, space_id: &SpaceId) -> Result<Vec<ActiveRun>> 
                 thread_id: row.get(1)?,
                 agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                 inputs: Vec::new(),
+                starts_no_event: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if runs.is_empty() {
         return Ok(runs);
+    }
+    for run in &mut runs {
+        run.starts_no_event = starts_no_event(conn, space_id, &run.thread_id, &run.id)?;
     }
     let mut stmt = conn.prepare(
         "SELECT run_id, data_json FROM events WHERE kind = 'tool.started' AND run_id IN
