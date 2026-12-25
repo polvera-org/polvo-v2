@@ -82,7 +82,6 @@ struct TurnState<'a> {
     /// the answer or gives up on the call. The chat gets only the end that the tool itself had.
     caller_calls: HashSet<String>,
     last_error: Option<String>,
-    sandbox_transport_lost: Option<String>,
 }
 
 impl TurnState<'_> {
@@ -108,7 +107,6 @@ pub async fn drain_turn_events(
         calls: JoinSet::new(),
         caller_calls: HashSet::new(),
         last_error: None,
-        sandbox_transport_lost: None,
     };
     let mut result = None;
     while result.is_none() {
@@ -176,12 +174,6 @@ async fn handle_event(
         }
         EventKind::ToolCallFinished { outcome, .. } if state.caller_calls.remove(&outcome.id) => {}
         EventKind::ToolCallFinished { outcome, .. } => {
-            if outcome.is_error
-                && let Some(err_msg) = detect_sandbox_transport_loss(&outcome.output)
-            {
-                warn!(run_id = %ctx.turn.run_id, error = %err_msg, "sandbox transport lost during tool call");
-                state.sandbox_transport_lost = Some(err_msg);
-            }
             let images = outcome
                 .image
                 .iter()
@@ -208,11 +200,9 @@ async fn handle_event(
                     })
                     .await;
             }
-            let effective_outcome = match (outcome, state.sandbox_transport_lost.take()) {
-                (TurnOutcome::Done, Some(msg)) => TurnOutcome::SandboxLost(msg),
-                (other, _) => other,
-            };
-            let (outcome, error) = map_turn_outcome(effective_outcome, state.last_error.take());
+            // Sandcrab itself ends a turn as lost when its sandbox is gone. The connection to one
+            // command can also be lost: that is a result for the model, which can go on.
+            let (outcome, error) = map_turn_outcome(outcome, state.last_error.take());
             return Some(TurnResult::new(outcome, error));
         }
         EventKind::Closed { .. } => return Some(state.stopped_early()),
@@ -342,19 +332,6 @@ pub fn map_turn_outcome(
             }),
         ),
     }
-}
-
-fn detect_sandbox_transport_loss(output: &Value) -> Option<String> {
-    let err = output.get("error")?;
-    let code = err.get("code").and_then(Value::as_str)?;
-    if code == "transport_error" || code == "sandbox_unavailable" {
-        let message = err
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("sandbox transport connection closed");
-        return Some(message.to_string());
-    }
-    None
 }
 
 #[cfg(test)]
