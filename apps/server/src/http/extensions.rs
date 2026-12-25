@@ -5,7 +5,7 @@ use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
 use crate::extensions::{
-    Connection, ConnectionError, Extension, installed, load, needed, save_connection,
+    Connection, ConnectionError, Extension, Manifest, installed, load, needed, save_connection,
     saved_connection,
 };
 use crate::http::extension_events::are_events_stuck;
@@ -13,7 +13,7 @@ use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
     API_VERSION, ActionInfo, ActionName, ConnectionState, CredentialFieldInfo, EventInfo,
-    EventName, ExtensionId, ExtensionInfo, SettingFieldInfo, SpaceId,
+    EventName, ExtensionId, ExtensionInfo, ScheduleTimeText, SettingFieldInfo, SpaceId,
 };
 
 /// Every installed extension, with what this space saved for it. No secret is in the answer.
@@ -55,6 +55,7 @@ pub async fn connect_extension_handler(
     Json(sent): Json<Connection>,
 ) -> ApiResult<ExtensionInfo> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     blocking(move || {
         let extension = readable(&state, &id)?;
         save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
@@ -72,6 +73,7 @@ pub async fn disconnect_extension_handler(
     Path((_, id)): Path<(SpaceId, String)>,
 ) -> ApiResult<Value> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     let removed = state
         .storage
         .delete_extension_connection(&space.id, &id)
@@ -85,6 +87,19 @@ pub async fn disconnect_extension_handler(
 pub(super) fn readable(state: &AppState, id: &ExtensionId) -> Result<Extension, ApiError> {
     load(&state.data_dir, id)
         .map_err(|err| ApiError::fixable("invalid_extension", format!("{err:#}")))
+}
+
+/// Whether the connection is the owner's to change, close or remove. That of Polvo's own extension
+/// takes nothing from outside: it holds nothing they gave, and nobody to keep out. Removed or not
+/// open to everyone, it would drop Polvo's events.
+pub(super) fn check_owners(id: &ExtensionId) -> Result<(), ApiError> {
+    match id.is_polvo() {
+        true => Err(ApiError::conflict(
+            "always_connected",
+            "Polvo's own events are part of every space. Turn their workflows off instead",
+        )),
+        false => Ok(()),
+    }
 }
 
 pub(super) fn not_connected() -> ApiError {
@@ -149,6 +164,7 @@ fn info(
         info.error = needed(&manifest, &connection.credentials);
     }
     info.title = manifest.title.clone();
+    info.events = events_to_turn_on(app, space, &info.id, &manifest)?;
     // Nothing can be saved over a connection that cannot be read, so it has no fields to fill in.
     let (credentials, settings) = match unreadable {
         true => Default::default(),
@@ -180,13 +196,35 @@ fn info(
             });
         }
     }
-    for (event, spec) in manifest.events {
-        if let Ok(name) = EventName::of(&info.id, &event) {
-            info.events.push(EventInfo {
+    Ok(info)
+}
+
+/// The events of the manifest. Polvo's own extension also has one for each schedule of the space.
+pub(super) fn events_to_turn_on(
+    state: &AppState,
+    space: &Space,
+    id: &ExtensionId,
+    manifest: &Manifest,
+) -> Result<Vec<EventInfo>, ApiError> {
+    let mut events = Vec::new();
+    for (event, spec) in &manifest.events {
+        // The manifest was read, so the name is one.
+        if let Ok(name) = EventName::of(id, event) {
+            events.push(EventInfo {
                 name,
-                description: spec.description,
+                description: spec.description.clone(),
             });
         }
     }
-    Ok(info)
+    if id.is_polvo() {
+        let schedules = state.storage.schedules(&space.id);
+        for schedule in schedules.map_err(ApiError::internal)? {
+            let ScheduleTimeText { days, at, zone } = schedule.time;
+            events.push(EventInfo {
+                name: schedule.event,
+                description: format!("A schedule: {} at {at}, {zone}.", days.join(", ")),
+            });
+        }
+    }
+    Ok(events)
 }

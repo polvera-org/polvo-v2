@@ -8,7 +8,9 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use crate::http::extensions::{extension_id, not_connected, readable};
+use crate::http::extensions::{
+    check_owners, events_to_turn_on, extension_id, not_connected, readable,
+};
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::types::{
@@ -53,6 +55,7 @@ async fn open_to_everyone_handler(
     Json(sent): Json<OpenToEveryoneRequest>,
 ) -> ApiResult<ExtensionEventsResponse> {
     let id = extension_id(&id)?;
+    check_owners(&id)?;
     blocking(move || {
         let storage = &state.storage;
         connected(storage.set_open_to_everyone(&space.id, &id, sent.open_to_everyone))?;
@@ -75,7 +78,7 @@ async fn review_workflow_handler(
 ) -> ApiResult<WorkflowReview> {
     let (event, workflow) = subscription_key(&id, &event, &workflow)?;
     blocking(move || {
-        check_declared(&state, &event)?;
+        check_declared(&state, &space, &event)?;
         reviewed(&state, &space, &workflow, &query.agent_id).map(Json)
     })
     .await
@@ -91,7 +94,7 @@ async fn approve_workflow_handler(
 ) -> ApiResult<ExtensionEventsResponse> {
     let (event, workflow) = subscription_key(&id, &event, &workflow)?;
     blocking(move || {
-        check_declared(&state, &event)?;
+        check_declared(&state, &space, &event)?;
         let now = reviewed(&state, &space, &workflow, &sent.agent_id)?;
         if now.sha256 != sent.sha256 {
             return Err(ApiError::conflict(
@@ -174,13 +177,11 @@ fn events_of(
         .map_err(ApiError::internal)?
         .ok_or_else(not_connected)?;
     let token = state.storage.webhook_token(&space.id, id);
-    let token = token
-        .map_err(ApiError::internal)?
-        .ok_or_else(not_connected)?;
+    let token = token.map_err(ApiError::internal)?;
     Ok(Json(ExtensionEventsResponse {
         v: API_VERSION,
         subscriptions: subscriptions_of(state, space, &rules),
-        webhook_url: state.auth.webhook_url(&token),
+        webhook_url: token.and_then(|token| state.auth.webhook_url(&token)),
         rules,
     }))
 }
@@ -259,9 +260,10 @@ fn subscription_key(
     Ok((event, workflow))
 }
 
-fn check_declared(state: &AppState, event: &EventName) -> Result<(), ApiError> {
+fn check_declared(state: &AppState, space: &Space, event: &EventName) -> Result<(), ApiError> {
     let manifest = readable(state, &event.extension)?.manifest;
-    match manifest.events.contains_key(event.event()) {
+    let events = events_to_turn_on(state, space, &event.extension, &manifest)?;
+    match events.iter().any(|declared| declared.name == *event) {
         true => Ok(()),
         false => Err(ApiError::fixable(
             "invalid_event",

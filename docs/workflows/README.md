@@ -26,6 +26,8 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 
 An event of an extension, such as a mention in Slack, can start a workflow ([the plan](../plans/extensions.md#events)). The owner turns a workflow on for an event. Such a run belongs to the chat that the agent has for the conversation: the first message starts it, and the next ones go on in it. Its input is the event. Only a workflow that the owner approved for that event starts.
 
+Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for a task that moved to done. (Nothing raises it yet.) The owner turns a workflow on for it in the same way, and all of this section holds for its runs too.
+
 ```yaml
 - id: answer
   type: agent_turn
@@ -46,7 +48,7 @@ An event of an extension, such as a mention in Slack, can start a workflow ([the
 
 ### At a time
 
-A schedule is days of the week, one time and one time zone, such as Monday to Friday at 08:00 in `Europe/Lisbon`. It keeps its local time when the clocks change: a time that they skip counts at the end of the gap, and one that comes twice counts once. The zone rules are the ones of the computer that runs Polvo, so the updates of its system keep them current (`tzdata` on Linux). A computer that does not get them runs schedules by old rules, and Polvo does not warn: the data of the system wins, even over a newer copy in Polvo. A computer with no zone data uses the copy Polvo was built with. A second time is a second schedule. Each has an event of its own, `polvo.schedule-<id>`. Only the owner makes one, with the routes in [the contract](../../contracts/v1/CHANGES.md); there is no agent tool for it. Not yet: a page for schedules, and the clock that raises their events, so a schedule starts nothing today.
+A schedule is days of the week, one time and one time zone, such as Monday to Friday at 08:00 in `Europe/Lisbon`. It keeps its local time when the clocks change: a time that they skip counts at the end of the gap, and one that comes twice counts once. The zone rules are the ones of the computer that runs Polvo, so the updates of its system keep them current (`tzdata` on Linux). A computer that does not get them runs schedules by old rules, and Polvo does not warn: the data of the system wins, even over a newer copy in Polvo. A computer with no zone data uses the copy Polvo was built with. A second time is a second schedule. Each has an event of its own, `polvo.schedule-<id>`, and the owner turns a workflow on for it as for `polvo.task-done`. Removing the schedule turns it off. Only the owner makes one, with the routes in [the contract](../../contracts/v1/CHANGES.md); there is no agent tool for it. Not yet: a page for schedules, and the clock that raises their events, so a schedule starts nothing today.
 
 ## An action as a step
 

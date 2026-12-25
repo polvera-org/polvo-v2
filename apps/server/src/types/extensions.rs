@@ -9,6 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[serde(transparent)]
 pub struct ExtensionId(String);
 
+/// The extension that holds Polvo's own events. Its folder comes with Polvo, and every space has a
+/// connection for it from the start.
+pub const POLVO_EXTENSION: &str = "polvo";
+
 /// An action of an extension, such as `slack.post`. Both parts follow the rule of the id.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActionName {
@@ -33,6 +37,10 @@ fn is_name(text: &str) -> bool {
 impl ExtensionId {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub fn is_polvo(&self) -> bool {
+        self.0 == POLVO_EXTENSION
     }
 }
 
@@ -230,6 +238,6 @@ pub struct EventInfo {
 pub struct StoredExtensionConnection {
     /// A JSON object of texts.
     pub settings_json: String,
-    /// A JSON object of texts, encrypted as one secret.
+    /// A JSON object of texts, encrypted as one secret. Empty when there is nothing to encrypt.
     pub encrypted_credentials: String,
 }

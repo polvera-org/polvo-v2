@@ -26,7 +26,7 @@ pub use connection::{
     Connection, ConnectionError, connected_actions, connection_for, needed, save_connection,
     saved_connection, webhook_connection,
 };
-pub use receive::{ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+pub use receive::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
 pub use write_built_in::write_built_in;
 
@@ -246,7 +246,15 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
             bail!("action {name}: `description` and `run` must not be empty");
         }
     }
-    if manifest.webhook.is_some() || !manifest.events.is_empty() || manifest.receive.is_some() {
+    for (event, spec) in &manifest.events {
+        let name = EventName::of(id, event).map_err(|err| anyhow!(err))?;
+        if spec.description.trim().is_empty() {
+            bail!("event {name}: `description` must not be empty");
+        }
+    }
+    // Polvo raises its own events. Those of any other extension only come through a webhook.
+    let comes_by_webhook = !manifest.events.is_empty() && !id.is_polvo();
+    if manifest.webhook.is_some() || manifest.receive.is_some() || comes_by_webhook {
         let Some(webhook) = manifest.webhook.as_ref() else {
             bail!("`webhook` is needed to receive events");
         };
@@ -265,12 +273,6 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
                 "`webhook.secret`: `{}` is not in `credentials`",
                 webhook.secret
             );
-        }
-        for (event, spec) in &manifest.events {
-            let name = EventName::of(id, event).map_err(|err| anyhow!(err))?;
-            if spec.description.trim().is_empty() {
-                bail!("event {name}: `description` must not be empty");
-            }
         }
         let no_program = receive
             .run
@@ -414,6 +416,11 @@ receive:
             manifest.receive.as_ref().unwrap().run,
             ["python3", "receive.py"]
         );
+
+        // Only the events of Polvo itself need no webhook.
+        let alone = "api: 0\ntitle: X\nevents: { mention: { description: Mention } }\n";
+        assert!(refused(alone).contains("`webhook` is needed"));
+        assert!(read_manifest(&"polvo".parse().unwrap(), alone).is_ok());
 
         let base = "api: 0\ntitle: Slack\ncredentials: [{ key: signing_secret, label: Secret }]\n";
         let valid_webhook = "webhook: { signing: slack-v0, secret: signing_secret }\n";

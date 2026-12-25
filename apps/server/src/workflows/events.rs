@@ -2,21 +2,22 @@
 //!
 //! A webhook saves a request in `received_events` and wakes [`dispatch_events`]. It lets
 //! `receive` read the requests in the order they came, drops what may not start work, and starts
-//! the workflows that the owner turned on for the others. A conversation has one run at a time:
+//! the workflows that the owner turned on for the others. An event of Polvo itself comes through
+//! [`raise_event`] and goes the same way from there. A conversation has one run at a time:
 //! all workflows of its first event, one after the other, then those of the next event. All that
 //! it knows is in the database, so after a restart it goes on where it was.
 
 use std::collections::HashSet;
 use std::time::Duration;
 
-use anyhow::{Context, Error, Result, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use chrono::{TimeDelta, Utc};
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 use tracing::error;
 
 use super::{ApprovedWorkflow, approved_workflow, event_of, event_origin, origin_of, start_run};
 use crate::delegation::{MAX_OUTSIDE_TURNS, title_of};
-use crate::extensions::{ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+use crate::extensions::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 use crate::storage::{AcceptedEvent, OutsideMessage, SavedRequest, Storage};
 use crate::turns::Turns;
 use crate::types::{OutsideSource, ReceivedEventId, SenderId, SpaceId, one_line};
@@ -31,6 +32,37 @@ const KNOWN_FOR: TimeDelta = TimeDelta::days(2);
 /// What nobody tells the worker, such as a workflow's file that is again what the owner approved,
 /// or a sandbox that can start again, it finds after this time.
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+/// Takes an event that Polvo raises itself, and starts its workflows as those of any other event:
+/// what the owner approved, one run at a time in a conversation, and the limit per hour. There is
+/// no request to check and nothing for `receive` to read, so it is saved as one that may start
+/// work. Its `from` says who caused it. The connection of Polvo's extension is open to everyone,
+/// so the one rule for who may start work lets it through.
+///
+/// False when an event with this `id` was raised in the last days, or the space is gone. An event
+/// that could never start work is an error, and nothing is saved: the worker would try it for ever.
+pub fn raise_event(turns: &Turns, space_id: &SpaceId, event: &ReceivedEvent) -> Result<bool> {
+    let extension_id = &event.event.extension;
+    if !extension_id.is_polvo() {
+        bail!("{} is not an event of Polvo", event.event);
+    }
+    if event.restricted {
+        bail!("{} has no allowlist to be restricted to", event.event);
+    }
+    let event = event.clone().bounded();
+    let event = event.map_err(|why| anyhow!("an event of Polvo has {why}"))?;
+    let json = serde_json::to_string(&event)?;
+    if json.len() > MAX_EVENT_BYTES {
+        bail!("{} is larger than 64 KiB", event.event);
+    }
+    let storage = &turns.storage;
+    let raised = storage.save_accepted_event(space_id, extension_id, &event.id, &json)?;
+    if raised {
+        storage.note_event(space_id, extension_id)?;
+        turns.events_due.notify_one();
+    }
+    Ok(raised)
+}
 
 /// Works on the saved events for as long as the server runs. Start it once, after `resume`. It must
 /// be the only one on a data folder: nothing stops two workers from starting the same run twice.

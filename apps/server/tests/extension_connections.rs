@@ -321,7 +321,9 @@ async fn slack_connects_and_can_post_without_the_signing_secret() {
     let body = json!({ "credentials": { "bot_token": TOKEN } });
     let (status, answer) = call(&fx, "PUT", "/slack", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let slack = &list(&fx).await[0];
+    let listed = list(&fx).await;
+    let mut listed = listed.as_array().unwrap().iter();
+    let slack = listed.find(|listed| listed["id"] == "slack").unwrap();
     assert_eq!(slack["state"], "connected");
     assert!(slack.get("error").is_none(), "{slack}");
     let fields = slack["credentials"].as_array().unwrap().iter();
