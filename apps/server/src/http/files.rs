@@ -140,11 +140,14 @@ async fn change_file<T: Send + 'static>(
         let task = path.split('/').next().filter(|_| root == "tasks");
         let _guard = lock_agent_files(&space.root);
         if task.is_some() {
-            note_task_changes(&state.storage, &space.id, &space.root, None);
+            let done = note_task_changes(&state.storage, &space.id, &space.root, None);
+            state.turns.tasks_done(&space.id, &done);
         }
         let changed = change(&space, &projects)?;
         if let Some(task) = task {
-            note_task_changes(&state.storage, &space.id, &space.root, Some(&task.into()));
+            let task = task.into();
+            let done = note_task_changes(&state.storage, &space.id, &space.root, Some(&task));
+            state.turns.tasks_done(&space.id, &done);
         }
         if matches!(
             root.as_str(),
