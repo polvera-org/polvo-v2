@@ -78,8 +78,27 @@ test('the section says what an extension is, and each installed one shows its st
   await shots(page, 'extension-slack')
   // Who only posts gives the bot token, and the page is content without the signing secret.
   await page.getByLabel('Bot token').fill('xoxb-made-up-token')
-  await page.getByRole('button', { name: 'Connect' }).click()
+  // On a small phone, with the button at the bottom edge and a field still focused. The pages' bar comes back
+  // when the field is left, and must not do so before the click has landed.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 360, height: 800 })
+  // By keyboard the bar is back before the button is scrolled into view, so it does not end up under it.
+  await page.getByLabel('Bot token').focus()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab')
+  const bar = page.getByRole('navigation', { name: 'Pages' })
+  await expect(page.getByRole('button', { name: 'Connect' })).toBeFocused()
+  await expect(bar).toBeVisible()
+  const low = (await page.getByRole('button', { name: 'Connect' }).boundingBox())!
+  expect(low.y + low.height).toBeLessThanOrEqual((await bar.boundingBox())!.y)
+  await page.getByLabel('Bot token').focus()
+  const connect = page.getByRole('button', { name: 'Connect' })
+  await connect.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  const at = (await connect.boundingBox())!
+  expect(at.y + at.height).toBeGreaterThan(790)
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
   await expect(page.getByRole('status')).toHaveText('Connected.')
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
+  await page.setViewportSize(size)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByLabel('Signing secret')).toHaveAttribute('placeholder', '')
   await shots(page, 'extension-slack-posts-only')
