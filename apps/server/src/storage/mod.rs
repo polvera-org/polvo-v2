@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use crate::types::{
     AgentId, CancelAck, EventEnvelope, ExtensionId, MessageRole, OutsideSource, QueuedAck,
-    ReceivedEventId, RunId, RunOutcome, SendAck, SpaceId, ThreadId,
+    ReceivedEventId, RunId, RunOutcome, SendAck, SpaceId, TaskId, ThreadId,
 };
 
 pub use secrets::SecretStore;
@@ -70,6 +70,17 @@ pub struct SavedRequest {
     pub extension_id: ExtensionId,
     pub headers_json: String,
     pub body: String,
+}
+
+/// A task that has just moved to done, in a change that may start work.
+#[derive(Debug)]
+pub struct DoneTask {
+    /// The row of the change.
+    pub change_id: i64,
+    pub task_id: TaskId,
+    pub title: String,
+    /// See `TaskChange::actor`.
+    pub actor: String,
 }
 
 /// An event whose workflows have to run.

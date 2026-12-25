@@ -18,7 +18,7 @@ use crate::runtime::handoff::outside_prompt;
 use crate::runtime::team_tools::{Delegate, DelegatedTask, StartWorkflow, WorkflowCall};
 use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
-use crate::storage::{EnqueueSendResult, Storage};
+use crate::storage::{DoneTask, EnqueueSendResult, Storage};
 use crate::types::{
     EventEnvelope, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId, ToolImage,
 };
@@ -52,6 +52,8 @@ pub struct TurnHooks {
     pub after_turn: fn(Turns, FinishedTurn) -> BoxFuture<'static, ()>,
     pub delegate: fn(&Turns, DelegatedTask<'_>) -> Result<Started>,
     pub start_workflow: fn(&Turns, WorkflowCall<'_>) -> Result<sandcrab_workflow::RunId>,
+    /// Raises the event of each task that moved to done.
+    pub tasks_done: fn(&Turns, &SpaceId, &[DoneTask]),
 }
 
 pub struct FinishedTurn {
@@ -148,6 +150,11 @@ impl Turns {
         self.workflows.set(Arc::downgrade(engine)).is_ok()
     }
 
+    /// Raises the events of what `spaces::task_changes` found.
+    pub fn tasks_done(&self, space_id: &SpaceId, done: &[DoneTask]) {
+        (self.hooks.tasks_done)(self, space_id, done);
+    }
+
     /// Lets an agent give a task to a teammate during a turn.
     pub fn delegate(&self) -> Delegate {
         let turns = self.clone();
@@ -180,7 +187,7 @@ async fn run_turn(
         hub.publish(event);
     }
     // What changed before this run is not its work.
-    let _ = note_changed_tasks(storage, &space_id).await;
+    let _ = note_changed_tasks(&turns, &space_id).await;
 
     let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(64);
     let runtime = turns.runtime.clone();
@@ -303,7 +310,7 @@ async fn run_turn(
                 }
                 if task_calls.remove(&tool_call_id) {
                     // Not awaited: the reply goes on while a slow disk is read.
-                    drop(note_changed_tasks(storage, &space_id));
+                    drop(note_changed_tasks(&turns, &space_id));
                 }
             }
             RuntimeEvent::RunUsage {
@@ -367,7 +374,7 @@ async fn run_turn(
         run_error
     };
     // All its tool calls are saved by now, and it still counts as active.
-    let _ = note_changed_tasks(storage, &space_id).await;
+    let _ = note_changed_tasks(&turns, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
         Ok(Some(env)) => hub.publish(env),
         Ok(None) => {}
@@ -386,9 +393,12 @@ async fn run_turn(
     after_turn(turns, finished).await;
 }
 
-fn note_changed_tasks(storage: &Storage, space_id: &SpaceId) -> JoinHandle<()> {
-    let (storage, space_id) = (storage.clone(), space_id.clone());
-    tokio::task::spawn_blocking(move || note_tasks_of_space(&storage, &space_id))
+fn note_changed_tasks(turns: &Turns, space_id: &SpaceId) -> JoinHandle<()> {
+    let (turns, space_id) = (turns.clone(), space_id.clone());
+    tokio::task::spawn_blocking(move || {
+        let done = note_tasks_of_space(&turns.storage, &space_id);
+        turns.tasks_done(&space_id, &done);
+    })
 }
 
 /// The next event, or `None` once the runtime returns or misses its deadline to close.
@@ -461,6 +471,7 @@ mod tests {
             after_turn: |_, _| Box::pin(async {}),
             delegate: |_, _| anyhow::bail!("this test has no teammates"),
             start_workflow: |_, _| anyhow::bail!("this test has no workflows"),
+            tasks_done: |_, _, _| {},
         };
         tokio::spawn(run_turn(
             Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),
