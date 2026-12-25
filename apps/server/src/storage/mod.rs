@@ -21,8 +21,14 @@ pub enum StorageError {
     ThreadNotFound,
     RunNotFound,
     RequestConflict,
-    RunActive { run_id: RunId },
+    RunActive {
+        run_id: RunId,
+    },
     MainChat,
+    /// It does not wait any more: it was sent or removed.
+    QueuedMessageNotFound,
+    /// The running turn is asked to take it.
+    QueuedMessageOffered,
     Other(anyhow::Error),
 }
 

@@ -115,6 +115,11 @@ pub trait Runtime: Send + Sync {
     async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>);
     async fn cancel(&self, run_id: &RunId);
 
+    /// Whether a running turn may take a text now. False for a harness that never does.
+    fn can_steer(&self, _run_id: &RunId) -> bool {
+        false
+    }
+
     /// Offers a text to a running turn. The agent takes it between two of its steps, so the answer
     /// can take as long as its next tool calls. It is there at the latest when the turn ends.
     async fn steer(&self, _run_id: &RunId, _text: &str) -> Steered {

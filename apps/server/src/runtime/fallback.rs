@@ -53,6 +53,10 @@ impl Runtime for FallbackRuntime {
         self.inner.cancel(run_id).await;
     }
 
+    fn can_steer(&self, run_id: &RunId) -> bool {
+        self.inner.can_steer(run_id)
+    }
+
     async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
         self.inner.steer(run_id, text).await
     }

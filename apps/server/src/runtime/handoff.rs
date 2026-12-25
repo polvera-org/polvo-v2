@@ -336,8 +336,8 @@ mod tests {
         let sent = storage.enqueue_send(&space.id, "test", &"r1".into(), &thread, "Build it", "h");
         let run = sent.unwrap().ack.run_id;
         (storage.queue_message(&space.id, &thread, Some("In blue"))).unwrap();
-        let (ids, text) = storage.queue_for_run(&space.id, &thread, &run).unwrap();
-        (storage.record_steered(&space.id, &thread, &run, &ids, &text)).unwrap();
+        let text = storage.offer_queue(&space.id, &thread, &run).unwrap();
+        (storage.record_steered(&space.id, &thread, &run, &text.unwrap())).unwrap();
 
         // With the session or without it, each text once.
         for session in [Some("session"), None] {

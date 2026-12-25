@@ -168,15 +168,9 @@ pub(super) async fn remove_queued_handler(
     Path((space_id, thread_id, id)): Path<(SpaceId, ThreadId, QueuedMessageId)>,
 ) -> ApiResult<QueuedMessage> {
     let removed = state
-        .turns
+        .storage
         .remove_queued(&space_id, &thread_id, &id)
-        .map_err(|_| ApiError::internal("Failed to remove the queued message"))?;
-    let removed = removed.ok_or_else(|| {
-        ApiError::not_found(
-            "queued_message_not_found",
-            "This message does not wait any more: it was sent or removed",
-        )
-    })?;
+        .map_err(|e| ApiError::storage(e, "Failed to remove the queued message"))?;
     Ok(Json(removed))
 }
 

@@ -25,6 +25,7 @@ const ERROR_TITLES: Record<string, string> = {
   thread_not_found: 'Thread not found',
   run_not_found: 'Run not found',
   queued_message_not_found: 'Already sent',
+  queued_message_offered: 'On its way to the agent',
   space_not_found: 'Space not found',
   proposal_not_found: 'Proposal not found',
   proposal_not_pending: 'Proposal already resolved',

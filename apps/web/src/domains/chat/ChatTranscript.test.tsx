@@ -123,6 +123,25 @@ it('shows what the owner sent while the agent worked where the agent got it', ()
   for (const text of [inOrder[2], inOrder[4], ...inOrder.slice(6)]) expect(html.split(text).length - 1, text).toBe(1)
 })
 
+it('keeps the cards of a turn above what the owner sent after them', () => {
+  const state = {
+    ...createInitialThreadState('space', 'thread'),
+    messages: [message('r', 'question', 'user', '1'), message('r', 'one more thing', 'user', '4'), message('r', 'last words', 'assistant', '7')],
+    runs: [run('r', 'succeeded')],
+  }
+  const delegation = (title: string, created_at: string): Delegation => ({ ...given('d' + created_at, 'ada', 'succeeded'), title, created_at, parent_run_id: 'r' })
+  const started = { id: 'w', name: 'nightly', state: 'done', parent_run_id: 'r', stopping: false, created_at: '3', steps: [] } as WorkflowRun
+  const html = renderToStaticMarkup(
+    <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[delegation('early task', '2'), delegation('late task', '5')]} workflowRuns={[started]} />,
+  )
+  const inOrder = ['question', 'early task', 'nightly', 'one more thing', 'last words', 'late task']
+  const places = inOrder.map((text) => html.indexOf(text))
+  expect(places).not.toContain(-1)
+  expect(places).toEqual(places.toSorted((a, b) => a - b))
+  for (const text of ['early task', 'late task']) expect(html.split(text).length - 1, text).toBe(1)
+  expect(html.lastIndexOf('nightly')).toBeLessThan(html.indexOf('one more thing'))
+})
+
 it('shows the attached pictures of the owner, and the other files by name', () => {
   const sent: MessageRecord = {
     ...message('r', 'u', 'user'),
@@ -178,6 +197,7 @@ const given = (run_id: string, agent_id: string, status: string): Delegation => 
   thread_id: `chat-${run_id}`,
   title: `Task ${run_id}`,
   parent_run_id: 'gave',
+  created_at: '',
 })
 
 it('shows the work given to teammates in the turn that gave it, and how many work now', () => {

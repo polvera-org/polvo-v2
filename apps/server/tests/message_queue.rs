@@ -8,6 +8,7 @@ use http::StatusCode;
 use polvo::message_queue;
 use polvo::runtime::handoff::maybe_handoff_prompt;
 use polvo::runtime::steers::{Steer, Steers};
+use polvo::runtime::team_tools::DelegatedTask;
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, Steered, TurnRequest};
 use polvo::storage::{NewMessage, Sent, Storage};
 use polvo::turns::Turns;
@@ -392,6 +393,7 @@ enum Step {
     /// Takes the message that it was offered.
     Take,
     Refuse,
+    Say(&'static str),
     End(RunOutcome),
 }
 
@@ -476,6 +478,17 @@ impl Runtime for Steerable {
                 Step::Refuse => {
                     let _ = held.take().unwrap().reply.send(Steered::NotTaken);
                 }
+                Step::Say(text) => {
+                    calls += 1;
+                    let (message_id, text) = (format!("{}-{calls}", req.run_id), text.to_string());
+                    let started = RuntimeEvent::MessageCreated {
+                        message_id: message_id.clone(),
+                        text: String::new(),
+                    };
+                    let _ = sink.send(started).await;
+                    let said = RuntimeEvent::MessageCompleted { message_id, text };
+                    let _ = sink.send(said).await;
+                }
                 Step::End(outcome) => break outcome,
             }
         };
@@ -489,6 +502,10 @@ impl Runtime for Steerable {
 
     async fn cancel(&self, _: &RunId) {
         self.stop.notify_one();
+    }
+
+    fn can_steer(&self, run_id: &RunId) -> bool {
+        self.steers.is_open(run_id)
     }
 
     async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
@@ -602,7 +619,9 @@ async fn a_stop_or_a_failure_before_the_answer_leaves_the_message_waiting_for_th
         }
         fx.free().await;
         message_queue::deliver(&fx.turns, &fx.space_id);
-        assert_eq!(fx.queued().await, ["Second"]);
+        let (_, chat) = fx.http("GET", &fx.chat(), None).await;
+        assert_eq!(chat["queued"][0]["text"], "Second");
+        assert!(chat["queued"][0].get("offered").is_none(), "it is free");
         assert_eq!(agent.got(), ["First"]);
 
         let send = format!("{}/queue/send", fx.chat());
@@ -639,11 +658,19 @@ async fn a_message_that_was_offered_cannot_be_taken_out_unless_the_turn_refuses_
     };
     tell.send(Step::Work).unwrap();
     agent.is_offered(&["Second"]).await;
-    // As for a message that was just sent. One that came after the offer is free.
+    let taking = async || {
+        let (_, chat) = fx.http("GET", &fx.chat(), None).await;
+        let queued = chat["queued"].as_array().unwrap().clone();
+        let taking = queued.iter().map(|m| m["offered"] == true);
+        taking.collect::<Vec<_>>()
+    };
+    assert_eq!(taking().await, [true]);
     let (status, error) = fx.http("DELETE", &of(&second), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(error["error"]["code"], "queued_message_not_found");
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["code"], "queued_message_offered");
+    // One that came after the offer is free.
     let third = fx.say("q3", "Third").await;
+    assert_eq!(taking().await, [true, false]);
     let (status, _) = fx.http("DELETE", &of(&third), None).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -688,6 +715,9 @@ async fn a_restart_neither_loses_an_offered_message_nor_repeats_a_taken_one() {
         message_queue::deliver(&turns, &fx.space_id);
         let waits: &[&str] = if take { &[] } else { &["Second"] };
         assert_eq!(fx.queued().await, waits);
+        // The owner can take it out: its turn is over.
+        let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+        assert!(chat.unwrap().queued.iter().all(|m| !m.offered));
         assert_eq!(fx.said().1, 1);
 
         // The next turn does not bring the message that the agent took as one it missed.
@@ -699,31 +729,130 @@ async fn a_restart_neither_loses_an_offered_message_nor_repeats_a_taken_one() {
     }
 }
 
-/// Its reply can go to people outside, and the owner did not write to them.
+/// The last reply of a turn that somebody else gave goes to them: it must not be the answer to the
+/// owner. So the owner's message waits for the end of such a turn.
 #[tokio::test]
-async fn the_owners_message_is_not_put_into_a_turn_about_something_from_outside() {
-    let (fx, agent, tell) = Steerable::start();
+async fn the_owners_message_is_put_only_into_a_turn_whose_reply_is_for_the_owner() {
     let source = OutsideSource {
         service: "slack".parse().unwrap(),
         sender: "U1".to_string(),
     };
-    let message = NewMessage {
-        role: MessageRole::Outside,
-        from_thread_id: None,
-        step_outcome: None,
+    let other = ThreadId::from("thread_other");
+    let message = |role, from, step_outcome, source| NewMessage {
+        role,
+        from_thread_id: from,
+        step_outcome,
         delegated_by: None,
-        source: Some(&source),
+        source,
         posted_as: None,
         text: "Hello?",
     };
+    let (teammate, done) = (MessageRole::Teammate, Some(RunOutcome::Succeeded));
+    for (message, offered) in [
+        // A message from outside, answered in its own chat, and a workflow's task about one.
+        (
+            message(MessageRole::Outside, None, None, Some(&source)),
+            false,
+        ),
+        (message(teammate, Some(&other), None, Some(&source)), false),
+        // A task of `delegate_task` or of a workflow step.
+        (message(teammate, Some(&other), None, None), false),
+        // The result of a teammate, and the end of a workflow.
+        (message(teammate, Some(&other), done, None), true),
+        (message(teammate, None, done, None), true),
+    ] {
+        let what = format!("{message:?}");
+        let (fx, agent, tell) = Steerable::start();
+        let (space, thread) = (&fx.space_id, &fx.thread_id);
+        let queued = (fx.storage).enqueue(space, "test", &"e1".into(), thread, message, "h");
+        fx.turns
+            .start(space, thread, "Hello?".to_string(), queued.unwrap());
+        fx.say("q1", "For you only").await;
+        tell.send(Step::Work).unwrap();
+        if offered {
+            agent.is_offered(&["For you only"]).await;
+            tell.send(Step::Take).unwrap();
+        }
+        tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+        wait_until(SOON, || agent.got().len() == 2).await;
+        assert_eq!(agent.got()[1], "For you only", "{what}");
+        assert_eq!(!agent.offered().is_empty(), offered, "{what}");
+        assert_eq!(fx.said().1, if offered { 1 } else { 2 }, "{what}");
+    }
+}
+
+/// Also in the turn that a teammate's result starts, which the owner did not ask for.
+#[tokio::test]
+async fn a_queue_that_waits_for_the_owner_is_not_put_into_the_next_turn() {
+    let (fx, agent, tell) = Steerable::start();
+    fx.say("q1", "First").await;
+    fx.say("q2", "Paused").await;
+    tell.send(Step::End(RunOutcome::Failed)).unwrap();
+    fx.free().await;
+    message_queue::deliver(&fx.turns, &fx.space_id);
+    let result = NewMessage {
+        role: MessageRole::Teammate,
+        from_thread_id: None,
+        step_outcome: Some(RunOutcome::Succeeded),
+        delegated_by: None,
+        source: None,
+        posted_as: None,
+        text: "Done",
+    };
     let (space, thread) = (&fx.space_id, &fx.thread_id);
-    let queued = (fx.storage).enqueue(space, "extension", &"e1".into(), thread, message, "h");
+    let queued = (fx.storage).enqueue(space, "test", &"r1".into(), thread, result, "h");
     fx.turns
-        .start(space, thread, "Hello?".to_string(), queued.unwrap());
-    fx.say("q1", "For you only").await;
+        .start(space, thread, "Done".to_string(), queued.unwrap());
     tell.send(Step::Work).unwrap();
+    tell.send(Step::End(RunOutcome::Failed)).unwrap();
+    wait_until(SOON, || {
+        agent.got().len() == 2 && fx.last_outcome().is_some()
+    })
+    .await;
+    assert!(agent.offered().is_empty());
+    assert_eq!(fx.queued().await, ["Paused"]);
+}
+
+/// What the parent chat gets is what the teammate said in the turn of the task.
+#[tokio::test]
+async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_task() {
+    let (fx, agent, tell) = Steerable::start();
+    fx.add_agent("ada", "Ada");
+    let asked = fx.say("q1", "Delegate it").await;
+    let task = DelegatedTask {
+        space_id: &fx.space_id,
+        thread_id: &fx.thread_id,
+        run_id: &asked["run_id"].as_str().unwrap().into(),
+        caller: &"polvo".into(),
+        agent: &"ada".into(),
+        task: "Build it",
+        artifact: None,
+    };
+    let given = (fx.turns.delegate())(task).unwrap();
+    // One turn at a time takes the steps of the test: first the main chat's.
     tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     wait_until(SOON, || agent.got().len() == 2).await;
+    let queued = (fx.storage).send_or_queue(
+        &fx.space_id,
+        "owner",
+        &"q2".into(),
+        &given.thread_id,
+        "What is your name?",
+        "h",
+    );
+    assert!(matches!(queued, Ok(Sent::Queued(_))));
+    tell.send(Step::Work).unwrap();
+    tell.send(Step::Say("FINAL REPORT")).unwrap();
+    tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    for reply in ["One", "Two"] {
+        tell.send(Step::Say(reply)).unwrap();
+        tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    }
+    wait_until(SOON, || agent.got().len() == 4).await;
     assert!(agent.offered().is_empty());
-    assert_eq!(agent.got()[1], "For you only");
+    assert!(agent.got().contains(&"What is your name?".to_string()));
+    let chat = (fx.storage).get_thread_snapshot(&fx.space_id, &fx.thread_id);
+    let mut messages = chat.unwrap().messages.into_iter();
+    let result = messages.find(|m| m.role == MessageRole::Teammate).unwrap();
+    assert_eq!(result.text, "FINAL REPORT");
 }

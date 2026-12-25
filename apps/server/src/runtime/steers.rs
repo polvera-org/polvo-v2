@@ -30,6 +30,10 @@ impl Steers {
         }
     }
 
+    pub fn is_open(&self, run_id: &RunId) -> bool {
+        self.0.lock().unwrap().contains_key(run_id)
+    }
+
     pub async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
         let (reply, answer) = oneshot::channel();
         let text = text.to_string();

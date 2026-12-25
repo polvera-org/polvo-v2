@@ -20,8 +20,7 @@ use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use crate::spaces::task_changes::note_tasks_of_space;
 use crate::storage::{DoneTask, EnqueueSendResult, Storage};
 use crate::types::{
-    EventEnvelope, QueuedMessageId, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId,
-    ToolImage,
+    EventEnvelope, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId, ToolImage,
 };
 
 mod offer;
@@ -43,9 +42,6 @@ pub struct Turns {
     /// The chats whose queued messages the owner asked to send now: the end of the turn that was
     /// stopped for it sends them, though it did not succeed. See `message_queue`.
     pub(crate) send_now: Arc<Mutex<HashSet<ThreadId>>>,
-    /// The queued messages that a running turn is asked to take now. Until it answers they go on
-    /// waiting, but nobody can take one out: the agent may already have it.
-    offered: Arc<Mutex<HashSet<QueuedMessageId>>>,
     /// Woken when there may be work for the events of extensions: a webhook saved one, the run of
     /// one ended, or the owner changed what they start. See `workflows::dispatch_events`.
     pub events_due: Arc<Notify>,
@@ -83,7 +79,6 @@ impl Turns {
             data_dir,
             workflows: Arc::default(),
             send_now: Arc::default(),
-            offered: Arc::default(),
             events_due: Arc::default(),
         }
     }
@@ -391,7 +386,11 @@ async fn run_turn(
     // The runtime has returned, so an offer has its answer, which must not be missed: the end of the
     // run sends what still waits. So this comes before it, and outside the budget of Tokio, which
     // can hold back an answer that is there. Without an answer the messages go on waiting.
-    offer.and_then(|offer| tokio::task::unconstrained(offer).now_or_never());
+    if let Some(offer) = offer
+        && tokio::task::unconstrained(offer).now_or_never().is_none()
+    {
+        turns.end_offer(&space_id, &thread_id, &run_id);
+    }
 
     let (outcome, run_error) = finished.unwrap_or_else(|| {
         let err = RunError {

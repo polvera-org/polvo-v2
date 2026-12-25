@@ -166,7 +166,9 @@ impl Offered {
         }
         let command = event["command_uuid"].as_str()?;
         let state = event["state"].as_str()?;
-        // The prompt was queued before the agent did anything, so the first one now is this text.
+        // The prompt was queued before the agent did anything, so the first one now is this text. That
+        // is a guess: the adapter does not say which command it made of our text. If Claude Code
+        // queued one of its own in the milliseconds between, a stop could lose this text.
         if state == "queued" && self.command.is_none() {
             self.command = Some(command.to_string());
         }

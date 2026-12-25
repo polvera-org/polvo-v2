@@ -121,30 +121,27 @@ impl Storage {
         Ok(())
     }
 
-    /// Takes a waiting message out. `None` when it does not wait any more: it was sent or removed.
+    /// Takes a waiting message out. Not while the running turn is asked to take it: the agent may
+    /// already have it.
     pub fn remove_queued(
         &self,
         space_id: &SpaceId,
         thread_id: &ThreadId,
         id: &QueuedMessageId,
-    ) -> Result<Option<QueuedMessage>> {
+    ) -> std::result::Result<QueuedMessage, StorageError> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
-        let removed = tx
-            .query_row(
-                "DELETE FROM queued_messages WHERE id = ?1 AND space_id = ?2 AND thread_id = ?3
-                 RETURNING id, text, created_at",
-                params![id, space_id, thread_id],
-                queued_from_row,
-            )
-            .optional()?;
-        let Some(removed) = removed else {
-            return Ok(None);
-        };
+        let waiting = list_queued(&tx, space_id, thread_id)?;
+        let removed = waiting.into_iter().find(|message| message.id == *id);
+        let removed = removed.ok_or(StorageError::QueuedMessageNotFound)?;
+        if removed.offered {
+            return Err(StorageError::QueuedMessageOffered);
+        }
+        tx.execute("DELETE FROM queued_messages WHERE id = ?1", params![id])?;
         let event = queue_changed_tx(&tx, space_id, thread_id)?;
         tx.commit()?;
         self.hub.publish(event);
-        Ok(Some(removed))
+        Ok(removed)
     }
 
     /// Makes one message of all that waits in a chat and queues its run. `None` when nothing
@@ -164,26 +161,8 @@ impl Storage {
         let Some(first) = waiting.first() else {
             return Ok(None);
         };
-        if !even_after_a_stop {
-            // What holds the queue is a turn that did not succeed while a message waited. Another
-            // one that succeeded lets it go. The turn of a message from outside does neither: the
-            // owner did not ask for it. Only when it was stopped does it hold the queue, as any
-            // stop does. A run that has not ended has no outcome and counts for neither:
-            // `enqueue_tx` says that the chat is busy.
-            let last: Option<RunOutcome> = tx
-                .query_row(
-                    "SELECT r.outcome FROM runs r JOIN messages m ON m.id = r.user_message_id
-                     WHERE r.space_id = ?1 AND r.thread_id = ?2
-                       AND (m.role <> 'outside' OR r.outcome = 'cancelled')
-                       AND (r.outcome = 'succeeded' OR r.finished_at >= ?3)
-                     ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
-                    params![space_id, thread_id, first.created_at],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if last.is_some_and(|outcome| outcome != RunOutcome::Succeeded) {
-                return Ok(None);
-            }
+        if !even_after_a_stop && is_held(&tx, space_id, thread_id, first)? {
+            return Ok(None);
         }
         let text = as_one_message(&waiting);
         let message = NewMessage {
@@ -221,41 +200,74 @@ impl Storage {
         Ok(Some((text, queued)))
     }
 
-    /// What waits in a chat and may go to its running turn, as one message. Nothing for a turn about
-    /// something from outside: its reply can go to people outside, and the owner did not write to
-    /// them.
-    pub fn queue_for_run(
+    /// Offers all that waits in a chat to its running turn, and gives it as one message. Until
+    /// [`Storage::record_steered`] or [`Storage::end_offer`] nobody can take it out. `None` when
+    /// nothing waits, when it waits for the owner after a stop or a failure, or when the last reply
+    /// of the turn is for somebody else, who would get the answer to the owner instead: whoever gave
+    /// the turn its task, or people outside.
+    pub fn offer_queue(
         &self,
         space_id: &SpaceId,
         thread_id: &ThreadId,
         run_id: &RunId,
-    ) -> Result<(Vec<QueuedMessageId>, String)> {
-        let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let from_outside: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs r JOIN messages m ON m.id = r.user_message_id
-                            WHERE r.id = ?1 AND m.source_service IS NOT NULL)",
+    ) -> Result<Option<String>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let waiting = list_queued(&tx, space_id, thread_id)?;
+        let text = as_one_message(&waiting);
+        let Some(first) = waiting.first().filter(|_| !text.is_empty()) else {
+            return Ok(None);
+        };
+        // A task has no outcome; the result of one has.
+        let replies_to_another: bool = tx.query_row(
+            "SELECT m.role = 'outside' OR (m.role = 'teammate' AND m.step_outcome IS NULL)
+             FROM runs r JOIN messages m ON m.id = r.user_message_id WHERE r.id = ?1",
             params![run_id],
             |row| row.get(0),
         )?;
-        if from_outside {
-            return Ok(Default::default());
+        if replies_to_another || is_held(&tx, space_id, thread_id, first)? {
+            return Ok(None);
         }
-        let waiting = list_queued(&conn, space_id, thread_id)?;
-        let text = as_one_message(&waiting);
-        Ok((
-            waiting.into_iter().map(|message| message.id).collect(),
-            text,
-        ))
+        tx.execute(
+            "UPDATE queued_messages SET offered_to_run_id = ?1 WHERE space_id = ?2 AND thread_id = ?3",
+            params![run_id, space_id, thread_id],
+        )?;
+        let event = queue_changed_tx(&tx, space_id, thread_id)?;
+        tx.commit()?;
+        self.hub.publish(event);
+        Ok(Some(text))
     }
 
-    /// Makes one message of a running turn of the queued messages that its agent took, and tells
-    /// the open pages.
+    /// The turn did not take what it was offered: that goes on waiting, as before.
+    pub fn end_offer(
+        &self,
+        space_id: &SpaceId,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let tx = conn.unchecked_transaction()?;
+        let ended = tx.execute(
+            "UPDATE queued_messages SET offered_to_run_id = NULL
+             WHERE space_id = ?1 AND thread_id = ?2 AND offered_to_run_id = ?3",
+            params![space_id, thread_id, run_id],
+        )?;
+        if ended == 0 {
+            return Ok(());
+        }
+        let event = queue_changed_tx(&tx, space_id, thread_id)?;
+        tx.commit()?;
+        self.hub.publish(event);
+        Ok(())
+    }
+
+    /// Makes one message of a running turn of what it was offered and its agent took, and tells the
+    /// open pages.
     pub fn record_steered(
         &self,
         space_id: &SpaceId,
         thread_id: &ThreadId,
         run_id: &RunId,
-        ids: &[QueuedMessageId],
         text: &str,
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -268,12 +280,11 @@ impl Storage {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'completed', ?7, ?7)",
             params![message_id, space_id, thread_id, run_id, role, text, now],
         )?;
-        for id in ids {
-            tx.execute(
-                "DELETE FROM queued_messages WHERE id = ?1 AND space_id = ?2 AND thread_id = ?3",
-                params![id, space_id, thread_id],
-            )?;
-        }
+        tx.execute(
+            "DELETE FROM queued_messages
+             WHERE space_id = ?1 AND thread_id = ?2 AND offered_to_run_id = ?3",
+            params![space_id, thread_id, run_id],
+        )?;
         let created = insert_event_tx(
             &tx,
             space_id,
@@ -306,6 +317,31 @@ impl Storage {
     }
 }
 
+/// Whether what waits in a chat waits for the owner, because the last turn did not succeed.
+fn is_held(
+    conn: &Connection,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    first: &QueuedMessage,
+) -> rusqlite::Result<bool> {
+    // What holds the queue is a turn that did not succeed while a message waited. Another one that
+    // succeeded lets it go. The turn of a message from outside does neither: the owner did not ask
+    // for it. Only when it was stopped does it hold the queue, as any stop does. A run that has not
+    // ended has no outcome and counts for neither.
+    let last: Option<RunOutcome> = conn
+        .query_row(
+            "SELECT r.outcome FROM runs r JOIN messages m ON m.id = r.user_message_id
+             WHERE r.space_id = ?1 AND r.thread_id = ?2
+               AND (m.role <> 'outside' OR r.outcome = 'cancelled')
+               AND (r.outcome = 'succeeded' OR r.finished_at >= ?3)
+             ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
+            params![space_id, thread_id, first.created_at],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(last.is_some_and(|outcome| outcome != RunOutcome::Succeeded))
+}
+
 /// The texts in the order they were written, a blank line apart.
 fn as_one_message(waiting: &[QueuedMessage]) -> String {
     let texts = waiting.iter().map(|message| message.text.as_str());
@@ -313,26 +349,28 @@ fn as_one_message(waiting: &[QueuedMessage]) -> String {
     texts.join("\n\n")
 }
 
-/// What waits in a chat, oldest first.
+/// What waits in a chat, oldest first. A turn that has ended takes nothing more, also one that a
+/// stop of the server cut off.
 pub(super) fn list_queued(
     conn: &Connection,
     space_id: &SpaceId,
     thread_id: &ThreadId,
 ) -> rusqlite::Result<Vec<QueuedMessage>> {
     let mut stmt = conn.prepare(
-        "SELECT id, text, created_at FROM queued_messages
+        "SELECT id, text, created_at, EXISTS (
+             SELECT 1 FROM runs WHERE id = offered_to_run_id AND outcome IS NULL
+         ) FROM queued_messages
          WHERE space_id = ?1 AND thread_id = ?2 ORDER BY created_at ASC, rowid ASC",
     )?;
-    let rows = stmt.query_map(params![space_id, thread_id], queued_from_row)?;
+    let rows = stmt.query_map(params![space_id, thread_id], |row| {
+        Ok(QueuedMessage {
+            id: row.get(0)?,
+            text: row.get(1)?,
+            created_at: row.get(2)?,
+            offered: row.get(3)?,
+        })
+    })?;
     rows.collect()
-}
-
-fn queued_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedMessage> {
-    Ok(QueuedMessage {
-        id: row.get(0)?,
-        text: row.get(1)?,
-        created_at: row.get(2)?,
-    })
 }
 
 fn insert_queued_tx(
@@ -345,6 +383,7 @@ fn insert_queued_tx(
         id: format!("queued_{}", Uuid::new_v4().simple()).into(),
         text: text.to_string(),
         created_at: now_rfc3339(),
+        offered: false,
     };
     tx.execute(
         "INSERT INTO queued_messages (id, space_id, thread_id, text, created_at)

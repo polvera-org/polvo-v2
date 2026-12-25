@@ -56,6 +56,7 @@ export function ChatTranscript({
       {[...turns].flatMap(([runId, messages]) =>
         partsOf(messages).map((part, i, parts) => {
           const next = parts[i + 1]?.[0].created_at
+          const isHere = (at: string) => (!i || at >= part[0].created_at) && (!next || at < next)
           return (
             <Turn
               key={i ? part[0].id : runId}
@@ -63,18 +64,13 @@ export function ChatTranscript({
               state={state}
               runId={runId}
               messages={part}
-              tools={state.tools.filter(
-                (t) =>
-                  t.run_id === runId &&
-                  (!i || t.started_at >= part[0].created_at) &&
-                  (!next || t.started_at < next),
-              )}
+              tools={state.tools.filter((t) => t.run_id === runId && isHere(t.started_at))}
               ends={!next}
               live={runId === activeRun?.id}
               outside={outside}
               team={team}
-              delegations={delegations.filter((d) => d.parent_run_id === runId)}
-              workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId)}
+              delegations={delegations.filter((d) => d.parent_run_id === runId && isHere(d.created_at))}
+              workflowRuns={workflowRuns.filter((run) => run.parent_run_id === runId && isHere(run.created_at))}
             />
           )
         }),
@@ -110,7 +106,7 @@ function isBusy(state: ThreadState, run: ThreadState['runs'][number]): boolean {
 }
 
 /** What the owner said or a teammate brought, then what the agent said and did, in the order it happened. Or a
- *  part of a turn, when the owner said more in its middle: its last part shows how it ended and what it left. */
+ *  part of a turn, when the owner said more in its middle: its last part shows how it ended and its files. */
 function Turn({
   agent,
   state,
@@ -146,7 +142,6 @@ function Turn({
   const run = state.runs.find((r) => r.id === runId)
   const outcome = ends && run?.outcome
   const failure = outcome !== 'succeeded' && outcome
-  const cards = ends && delegations.length + workflowRuns.length > 0
   return (
     <>
       {messages
@@ -180,7 +175,7 @@ function Turn({
         .map((message) => (
           <TeammateMessage key={message.id} message={message} team={team} outside={outside} />
         ))}
-      {(steps.length > 0 || files.length > 0 || cards || failure) && (
+      {(steps.length > 0 || files.length > 0 || delegations.length > 0 || workflowRuns.length > 0 || failure) && (
         <div className="pv-content-agent-message">
           <Avatar agent={agent} size={28} />
           <div className="pv-content-agent-copy">
@@ -204,12 +199,8 @@ function Turn({
                 <MessageText key={step.id} message={step} outside={outside} />
               ),
             )}
-            {cards && (
-              <>
-                <DelegationCards delegations={delegations} team={team} />
-                <WorkflowCards runs={workflowRuns} team={team} spaceId={state.spaceId} />
-              </>
-            )}
+            <DelegationCards delegations={delegations} team={team} />
+            <WorkflowCards runs={workflowRuns} team={team} spaceId={state.spaceId} />
             <FileRows files={files} />
             {failure && (
               <span className="pv-run-outcome" data-outcome={failure}>
