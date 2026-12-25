@@ -12,6 +12,7 @@ import { splitAttachments, uploaded, withAttachments } from './attachmentLinks'
 import { isQueueHeld } from './isQueueHeld'
 import { QueuedMessages } from './QueuedMessages'
 import { useAttachments, type ComposerFile } from './useAttachments'
+import { useFollowEnd } from './useFollowEnd'
 import { Button } from '../../ui/Button'
 import './chat.css'
 
@@ -27,22 +28,22 @@ export function ChatPane({
   team: Team
 }) {
   const scroll = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
+  const end = useFollowEnd(scroll)
   /** Shows what was loaded. A reader at the end stays there, any other keeps the message on screen where it is. */
   const keepPlace = useCallback((show: () => void) => {
     const box = scroll.current
     if (!box) return show()
-    const end = atBottom.current
+    const follow = end.atEnd.current
     const seen = [...box.querySelectorAll<HTMLElement>('[data-message]')].find(
       (el) => el.getBoundingClientRect().bottom > box.getBoundingClientRect().top,
     )
     const top = seen?.getBoundingClientRect().top ?? 0
     flushSync(show)
-    if (end) box.scrollTop = box.scrollHeight
+    if (follow) end.toEnd()
     // The page may have drawn the message anew, so it is found by its id.
     const now = seen && box.querySelector(`[data-message="${CSS.escape(seen.dataset.message!)}"]`)
-    if (!end && now) box.scrollTop += now.getBoundingClientRect().top - top
-  }, [])
+    if (!follow && now) box.scrollTop += now.getBoundingClientRect().top - top
+  }, [end.atEnd, end.toEnd])
   const {
     state,
     activeRunId,
@@ -65,10 +66,7 @@ export function ChatPane({
   useEffect(() => {
     if (state.status !== 'connected') setSendingQueued([])
   }, [state.status])
-  // Scrolled up by more than half a screen: a button leads back to the newest message.
-  const [far, setFar] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
-  const newest = useRef('')
 
   const { dropping, onDrag } = useFileDrop((files) => {
     add(files)
@@ -84,48 +82,14 @@ export function ChatPane({
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
 
-  useEffect(() => {
-    // Only what is new at the end brings the reader down, not older messages above.
-    const last = state.messages.at(-1)
-    const sig = `${last?.id} ${last?.text.length}`
-    if (sig !== newest.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
-    newest.current = sig
-  }, [state.messages])
-
-  // Messages rise as they arrive. Those that were there when the chat opened are just there: by now they are laid out.
-  useEffect(() => {
-    if (state.status === 'connected') scroll.current?.setAttribute('data-open', '')
-  }, [state.status])
-
-  // When the chat changes size, as when a message is queued or a sidebar slides, the newest
-  // message stays in view.
+  // Messages rise as they arrive. Those that were there when the chat opened are just there.
   useEffect(() => {
     const box = scroll.current
-    if (!box) return
-    let size = ''
-    const measure = () => {
-      const { width, height } = box.getBoundingClientRect()
-      return `${width} ${height}`
-    }
-    const onScroll = () => {
-      // While the pane slides, the next size is here before `resized` has put the chat back at
-      // the bottom. That is not the reader leaving it.
-      if (measure() !== size) return
-      const below = box.scrollHeight - box.scrollTop - box.clientHeight
-      atBottom.current = below < 24
-      setFar(below > box.clientHeight / 2)
-    }
-    const resized = new ResizeObserver(() => {
-      size = measure()
-      if (atBottom.current) box.scrollTop = box.scrollHeight
-    })
-    box.addEventListener('scroll', onScroll)
-    resized.observe(box)
-    return () => {
-      box.removeEventListener('scroll', onScroll)
-      resized.disconnect()
-    }
-  }, [])
+    if (state.status !== 'connected' || !box) return
+    // Lays them out first: one that is styled for the first time after this would rise.
+    box.getBoundingClientRect()
+    box.setAttribute('data-open', '')
+  }, [state.status])
 
   // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that say that it
   // loads, the button again, and at last a message, so that Tab goes on from there: the newest in sight, or after
@@ -161,13 +125,20 @@ export function ChatPane({
         (el) => el.getBoundingClientRect().top < bottom,
       )
       const first = what === 'older' && seen.find((el) => el.getBoundingClientRect().top >= top)
-      const end = first || (seen.at(-1) ?? box)
-      // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
-      end.tabIndex = -1
-      end.addEventListener('blur', () => end.removeAttribute('tabindex'), { once: true })
-      end.focus({ preventScroll: true })
+      holdFocus(first || (seen.at(-1) ?? box))
     })
   }, [state.status, state.older])
+
+  /** The button goes when it is pressed, so a keyboard goes on from the newest message. */
+  function goToNewest(button: HTMLButtonElement) {
+    const box = scroll.current
+    if (!box) return
+    const focused = document.activeElement === button
+    end.set(true)
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    if (focused) holdFocus([...box.querySelectorAll<HTMLElement>('[data-message]')].at(-1) ?? box)
+  }
 
   /** The text for the agent: the files are uploaded first, and it names them. */
   async function withFiles(text: string, attached: ComposerFile[]) {
@@ -185,9 +156,11 @@ export function ChatPane({
     const text = state.draft.trim()
     const more = written && Boolean(text || files.length)
     setSendingQueued(state.queued.map((item) => item.id))
+    const failed = end.expect()
     if (!(await sendQueued(more ? () => withFiles(text, files) : undefined))) {
       // The error shows above; the messages wait as before.
       setSendingQueued([])
+      failed()
       return
     }
     if (!more) return
@@ -212,14 +185,13 @@ export function ChatPane({
     const text = state.draft.trim()
     // A message is on its way: a second Enter would send or queue it again.
     if (isSending || (!text && !files.length)) return
-    // The message shows when the chat has loaded, and its sender wants to see it. This is said before the server
+    // Its sender wants to see their message, unless it only joins the queue. This is said before the server
     // answers: a reader who scrolls up meanwhile stays there.
-    if (state.status !== 'connected') atBottom.current = true
+    const failed = activeRunId ? end.look : end.expect()
     // The server sends it now, or keeps it above the composer while the agent works.
     if (!(await send(text, (body) => withFiles(body, files)))) {
       // Nothing was sent, so there is nothing new to see: the reader is wherever they are.
-      const box = scroll.current
-      if (box) atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24
+      failed()
       return
     }
     setDraft('')
@@ -307,11 +279,13 @@ export function ChatPane({
           input.current?.focus()
         }}
       />
-      {far && (
+      {end.away && (
         <div className="pv-to-newest">
           <Button
             aria-label="Go to the newest message"
-            onClick={() => scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' })}
+            // A press leaves the focus in the message box, so a phone's keyboard stays and the tap is not lost.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => goToNewest(event.currentTarget)}
           >
             <ArrowDownIcon size={18} />
           </Button>
@@ -353,4 +327,12 @@ export function ChatPane({
       />
     </section>
   )
+}
+
+/** Gives the focus to the chat or a message of it. */
+function holdFocus(element: HTMLElement) {
+  // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
+  element.tabIndex = -1
+  element.addEventListener('blur', () => element.removeAttribute('tabindex'), { once: true })
+  element.focus({ preventScroll: true })
 }

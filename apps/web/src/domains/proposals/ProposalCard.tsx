@@ -78,6 +78,7 @@ function ProposalPendingActions({
         </Button>
         <Button
           disabled={decision.busy}
+          aria-expanded={decision.steerOpen}
           onClick={() => decision.setSteerOpen((open) => !open)}
         >
           Steer
