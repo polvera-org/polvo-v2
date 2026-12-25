@@ -161,15 +161,31 @@ describe('threadReducer', () => {
     })
     let state = threadReducer(loadedState(42), { type: 'loading' })
     state = applyThreadEvent(state, delta(43, ' and'))
-    const error = mapUnknownError(new Error('Down'))
-    state = threadReducer(state, { type: 'snapshot.failed', error })
+    state = threadReducer(state, { type: 'snapshot.failed' })
     expect(state.status).toBe('error')
-    expect(state.error).toEqual(error)
     expect(state.messages[1].text).toBe('World and')
 
     state = applyThreadEvent(state, delta(44, ' more'))
     expect(state.held).toBeNull()
     expect(state.messages[1].text).toBe('World and more')
+  })
+
+  it('loads again after a failed load, and keeps why a message was not sent', () => {
+    const error = mapUnknownError(new Error('Not sent'))
+    let state = threadReducer(loadedState(42), { type: 'loading' })
+    state = threadReducer(state, { type: 'snapshot.failed' })
+    // The status says it: there is no second message.
+    expect(state.error).toBeNull()
+
+    state = threadReducer(state, { type: 'error.set', error })
+    state = threadReducer(state, { type: 'loading' })
+    expect(state.status).toBe('loading')
+    state = threadReducer(state, { type: 'snapshot.failed' })
+    expect(state.error).toEqual(error)
+
+    state = threadReducer(state, { type: 'connection.status', status: 'reconnecting' })
+    state = threadReducer(state, { type: 'loading' })
+    expect(state.status).toBe('reconnecting')
   })
 
   it('applies a full streaming turn lifecycle sequentially without duplicating messages', () => {

@@ -8,6 +8,7 @@ use tracing::error;
 
 use super::{AGENT_TURN, START_OMITTED, event_of, is_event_run, origin_of, skip_reason};
 use crate::delegation::{self, MAX_RESULT_CHARS, result_text};
+use crate::runtime::handoff::workflow_end_prompt;
 use crate::storage::{NewMessage, StorageError, TEAMMATE_CALLER, payload_hash};
 use crate::turns::Turns;
 use crate::types::{MessageRole, RunOutcome};
@@ -87,11 +88,7 @@ fn deliver_end(turns: &Turns, run: &RunRecord) -> Result<bool> {
         &hash,
     ) {
         Ok(queued) => {
-            let prompt = format!(
-                "{END_PROMPT}\n\n{text}\n\n\
-                 Verify the outcome against the owner's request. \
-                 Do not present a failure as success."
-            );
+            let prompt = workflow_end_prompt(&text);
             turns.start(&space_id, &thread_id, prompt, queued);
             Ok(true)
         }
@@ -116,9 +113,6 @@ fn failure_of(run: &RunRecord) -> String {
 fn said(text: &Option<String>) -> Option<&str> {
     text.as_deref().map(str::trim).filter(|t| !t.is_empty())
 }
-
-/// The first line of what the agent reads when a run it started has ended.
-pub const END_PROMPT: &str = "A workflow you started has ended.";
 
 /// What the chat reads: how the run and each step ended, why a step skipped itself, why a step
 /// failed, and what the last steps said. A last step is a done step that no done step depends on.

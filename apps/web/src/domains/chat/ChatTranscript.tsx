@@ -124,7 +124,7 @@ function Turn({
         .map((message) => {
           const { text, names } = splitAttachments(message.text)
           return (
-            <div className="pv-content-user" key={message.id}>
+            <div className="pv-content-user" key={message.id} data-message={message.id}>
               <div className="pv-content-user-label">You</div>
               <div className="pv-content-bubble">
                 {text && <p>{text}</p>}
@@ -195,7 +195,7 @@ function Turn({
 function OutsideMessage({ message }: { message: MessageRecord }) {
   const source = message.source
   return (
-    <div className="pv-content-agent-message pv-outside">
+    <div className="pv-content-agent-message pv-outside" data-message={message.id}>
       <PuzzlePieceIcon size={24} />
       <div className="pv-content-agent-copy">
         <div className="pv-content-byline">
