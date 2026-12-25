@@ -128,7 +128,8 @@ export function ChatPane({
   }, [])
 
   // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that the chat
-  // loads, the button again, and at last the chat. Not the message box: a second Enter would send what is in it.
+  // loads, the button again, and at last the newest message in sight, so that Tab goes on from there. Not the
+  // message box: a second Enter would send what is in it.
   const loadFocus = useRef<HTMLButtonElement>(null)
   const retried = useRef(false)
   function retry() {
@@ -141,10 +142,18 @@ export function ChatPane({
     if (document.activeElement !== document.body) return
     const box = scroll.current
     if (loadFocus.current || !box) return loadFocus.current?.focus()
-    // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
-    box.tabIndex = -1
-    box.addEventListener('blur', () => box.removeAttribute('tabindex'), { once: true })
-    box.focus({ preventScroll: true })
+    // After this commit: `keepPlace` has not put the reader back in place yet.
+    queueMicrotask(() => {
+      const { bottom } = box.getBoundingClientRect()
+      const seen = [...box.querySelectorAll<HTMLElement>('[data-message]')].filter(
+        (el) => el.getBoundingClientRect().top < bottom,
+      )
+      const end = seen.at(-1) ?? box
+      // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
+      end.tabIndex = -1
+      end.addEventListener('blur', () => end.removeAttribute('tabindex'), { once: true })
+      end.focus({ preventScroll: true })
+    })
   }, [state.status])
 
   /** The text for the agent: the files are uploaded first, and it names them. */

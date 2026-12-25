@@ -199,6 +199,8 @@ test('what scrolls goes on scrolling, and opens nothing', async ({ page }) => {
   await chat.getByRole('button', { name: 'Send message' }).click()
   await expect(chat.getByText('Scripted reply complete')).toBeVisible()
   await chat.getByRole('textbox').blur()
+  // The pages' bar comes back a moment later and makes the chat smaller: only then is anything measured.
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
 
   const scrolled = await chat.locator('pre, table').evaluateAll((all) =>
     all.map((el, i) => {
@@ -289,4 +291,41 @@ test('with reduced motion a swipe opens the menu, and nothing slides', async ({ 
   await touch.up()
   await expectOpen(page, MENU)
   expect((await place(page, MENU)).left).toBe(0)
+})
+
+test('leaving the message box moves it once at most', async ({ page }) => {
+  const box = page.getByRole('textbox', { name: 'Message Polvo' })
+  const bar = page.getByRole('navigation', { name: 'Pages' })
+  // Without the box's own short animation. The pages' bar waits all the same, if it waits.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const text of ['', 'Typed and left']) {
+    await box.fill(text)
+    await box.tap()
+    await expect(bar).toBeHidden()
+    // Every place that the message box has from now on, frame by frame.
+    const places = await page.locator('.pv-content-compose').evaluateHandle((form) => {
+      const seen = [form.getBoundingClientRect().top]
+      const look = () => {
+        const { top } = form.getBoundingClientRect()
+        if (Math.abs(top - seen.at(-1)!) > 0.5) seen.push(top)
+        requestAnimationFrame(look)
+      }
+      look()
+      return seen
+    })
+    await page.touchscreen.tap(195, 300)
+    await expect(bar).toBeVisible()
+    // Longer than the bar ever waits.
+    await page.waitForTimeout(600)
+    const seen = await places.jsonValue()
+    expect(seen.length, `places of the box with "${text}": ${seen}`).toBeLessThanOrEqual(2)
+  }
+})
+
+test('a button under the message box still takes its tap after typing', async ({ page }) => {
+  // Filled, not tapped first: a second tap right after one is faster than a person, and finds no :active yet.
+  await page.getByRole('textbox', { name: 'Message Polvo' }).fill('A draft')
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden()
+  await page.getByRole('button', { name: 'Connect a model' }).tap()
+  await expect(page.getByTestId('credentials-panel')).toBeVisible()
 })
