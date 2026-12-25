@@ -8,7 +8,6 @@ import { when } from '../overview/words'
 import { Allowlist } from './Allowlist'
 import { eventDraftOf, keepEventDraft } from './drafts'
 import { EventWorkflows } from './EventWorkflows'
-import { NothingStartsYet, NotYet } from './notYet'
 import { Schedules, type ScheduleParts } from './Schedules'
 import { useEventRules, useSchedules } from './useEventRules'
 import './events.css'
@@ -68,7 +67,6 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
       extensionId={extension.id}
       extensions={extensions}
       event={event}
-      details={extension.has_schedules && <small><NotYet /></small>}
       {...schedule}
       on={rules?.subscriptions.filter((on) => on.event === event.name)}
       // Nothing new can be turned on for an event that is gone.
@@ -92,12 +90,9 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
   return (
     <>
       {extension.has_schedules && (
-        <>
-          <NothingStartsYet />
-          <Schedules spaceId={spaceId} extensionId={extension.id} schedules={schedules} rules={events} card={card}>
-            {noWorkflow}
-          </Schedules>
-        </>
+        <Schedules spaceId={spaceId} extensionId={extension.id} schedules={schedules} rules={events} card={card}>
+          {noWorkflow}
+        </Schedules>
       )}
       <section className="stack pref-group">
         <h3 tabIndex={-1}>Events</h3>
