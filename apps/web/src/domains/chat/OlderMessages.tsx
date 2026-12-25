@@ -10,10 +10,15 @@ import { Button } from '../../ui/Button'
 export function OlderMessages({
   older,
   load,
+  retry,
+  focus,
   scroll,
 }: {
   older: Older
   load: () => void
+  retry: () => void
+  /** What takes the focus of "Try again" while it loads, and after it failed again. */
+  focus: RefObject<HTMLButtonElement | null>
   scroll: RefObject<HTMLDivElement | null>
 }) {
   const row = useRef<HTMLDivElement>(null)
@@ -39,7 +44,7 @@ export function OlderMessages({
       {older === 'failed' ? (
         <>
           Older messages did not load ·{' '}
-          <Button variant="link" onClick={load}>
+          <Button variant="link" ref={focus} onClick={retry}>
             Try again
           </Button>
         </>
@@ -47,7 +52,10 @@ export function OlderMessages({
         // Empty until they load, so a reader who is not at the top is told nothing.
         older === 'loading' && (
           <>
-            <CircleNotchIcon size={14} /> Loading older messages…
+            <CircleNotchIcon size={14} />
+            <span ref={focus} tabIndex={-1}>
+              Loading older messages…
+            </span>
           </>
         )
       )}
