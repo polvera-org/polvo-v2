@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use serde_json::Value;
 use tracing::error;
 
@@ -28,7 +28,14 @@ pub async fn run_schedules(turns: Turns) {
 /// fails is tried again at the next look, and holds back no other one.
 pub fn raise_due_schedules(turns: &Turns, now: DateTime<Utc>) -> Result<()> {
     for space in turns.storage.list_spaces()? {
-        for schedule in turns.storage.schedules(&space.id)? {
+        let schedules = match turns.storage.schedules(&space.id) {
+            Ok(schedules) => schedules,
+            Err(err) => {
+                error!(space = %space.id, error = %format!("{err:#}"), "failed to read the schedules of a space");
+                continue;
+            }
+        };
+        for schedule in schedules {
             if let Err(err) = look_at(turns, &space.id, &schedule, now) {
                 error!(event = %schedule.event, error = %format!("{err:#}"), "failed to raise the event of a schedule");
             }
@@ -49,7 +56,9 @@ fn look_at(
     let Ok(time) = ScheduleTime::try_from(schedule.time.clone()) else {
         return Ok(());
     };
-    let due = schedule.next_at;
+    // The rules of its zone may have changed since `next_at` was saved: this is the same time by
+    // the rules of now, up to half a day earlier or later.
+    let due = time.next_after(schedule.next_at - TimeDelta::hours(12));
     if due <= now {
         let event = event_at(schedule, &time, due);
         // One waits at most, or a workflow that was held for a week would then run seven times.
@@ -62,10 +71,10 @@ fn look_at(
             raise_event(turns, space_id, &event)?;
         }
     }
-    // Also when it is not due: the rules of its zone may have changed since `next_at` was saved.
     let next = time.next_after(now);
-    if next != due {
-        turns.storage.move_schedule(schedule.id, due, next)?;
+    if next != schedule.next_at {
+        let storage = &turns.storage;
+        storage.move_schedule(schedule.id, schedule.next_at, next)?;
     }
     Ok(())
 }

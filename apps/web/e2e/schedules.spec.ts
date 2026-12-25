@@ -62,12 +62,12 @@ async function choose(page: Page, inside: Locator, label: string, query: string)
 test('the page of Polvo has only what is true for it', async ({ page }) => {
   await signIn(page, polvo)
   spaceId = (await api(page, 'POST', '', { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' })).id
-  // Fails until the click: the page also loads by itself, and that would take the button away.
-  const clicked = () => page.evaluate(() => 'clicked' in document.body.dataset)
-  await page.route('**/schedules', async (route) => ((await clicked()) ? route.continue() : route.abort()))
+  // The page hears of no change, so only the button loads again.
+  await page.route('**/spaces/*/events', (route) => route.abort())
+  await page.route('**/schedules', (route) => route.abort())
   await openPolvo(page)
   await expect(page.getByText('The schedules did not load.')).toBeVisible()
-  await page.evaluate(() => addEventListener('click', () => (document.body.dataset.clicked = ''), true))
+  await page.unroute('**/schedules')
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
 
@@ -287,6 +287,61 @@ test('a schedule that another window adds or removes shows here too', async ({ p
   await expect(card).toHaveCount(0)
   await expect(dismiss).toBeFocused()
   expect(await saved(page)).toEqual([])
+})
+
+test('the schedules show while files change faster than Polvo answers', async ({ page }) => {
+  await page.route(/\/(schedules|extensions\/polvo\/events)$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 700))
+    await route.continue()
+  })
+  let count = 0
+  const writing = setInterval(() => writeFileSync(join(polvo.dataDir, 'my-space/notes.md'), `${count++}`), 100)
+  try {
+    await openPolvo(page)
+    await expect(page.getByRole('button', { name: 'Add a schedule' })).toBeVisible()
+  } finally {
+    clearInterval(writing)
+  }
+})
+
+test('the card says what a changed workflow does to the times of its schedule', async ({ page }) => {
+  await openPolvo(page)
+  const time = { days: ['mon'], at: '08:00', zone: 'Asia/Kolkata' }
+  const { id, event } = (await api(page, 'POST', `/${spaceId}/schedules`, time)).schedules.at(-1)
+  type On = { workflow: string; state: string; event_waits: boolean }
+  let on: On[] = []
+  await page.route('**/extensions/polvo/events', async (route) => {
+    const response = await route.fetch()
+    const subscriptions = on.map((one) => ({ event, agent_id: 'polvo', ...one }))
+    await route.fulfill({ response, json: { ...(await response.json()), subscriptions } })
+  })
+  const card = page.getByRole('group', { name: 'Monday at 08:00' })
+  const changed = (workflow: string, event_waits: boolean) => ({ workflow, state: 'changed', event_waits })
+  const approving = 'Approving it starts one run at once, for the oldest missed time'
+  const show = async (next: On[]) => {
+    on = next
+    await openPolvo(page)
+    await expect(card.getByText('changed after you approved it')).toBeVisible()
+  }
+
+  await show([changed('report', false)])
+  await expect(card).not.toContainText('Approving it')
+  await show([changed('report', true)])
+  await expect(card).toContainText(`${approving}; the others are dropped.`)
+  await look(page, 'missed', card)
+
+  const report = { workflow: 'report', state: 'approved', event_waits: false }
+  const until = 'until zeta can run or is turned off. Of the times it misses until then, one runs and the others are dropped.'
+  await show([report, changed('zeta', false)])
+  await expect(card.getByText(`Runs once more, then not again ${until}`)).toBeVisible()
+  await expect(card.getByText('On', { exact: true })).toBeVisible()
+  await expect(card).not.toContainText('Approving it')
+  await show([report, changed('zeta', true)])
+  await expect(card.getByText(`Does not run again ${until}`)).toBeVisible()
+  await expect(card.getByText('Waiting', { exact: true })).toBeVisible()
+  await expect(card).toContainText(`${approving}.`)
+  await look(page, 'held', card)
+  await api(page, 'DELETE', `/${spaceId}/schedules/${id}`)
 })
 
 test('a schedule that comes runs its workflow, and its card moves on by itself', async ({ page }) => {

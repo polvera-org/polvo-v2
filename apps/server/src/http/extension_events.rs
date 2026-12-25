@@ -178,7 +178,7 @@ fn events_of(
     let token = token.map_err(ApiError::internal)?;
     Ok(Json(ExtensionEventsResponse {
         v: API_VERSION,
-        subscriptions: subscriptions_of(state, space, &rules),
+        subscriptions: subscriptions_of(state, space, &rules).map_err(ApiError::internal)?,
         webhook_url: token.and_then(|token| state.auth.webhook_url(&token)),
         rules,
     }))
@@ -191,16 +191,21 @@ pub(super) fn are_events_stuck(
     space: &Space,
     id: &ExtensionId,
 ) -> anyhow::Result<bool> {
-    let rules = state.storage.event_rules(&space.id, id)?;
-    Ok(rules.is_some_and(|rules| {
-        rules.waiting_error.is_some()
-            || subscriptions_of(state, space, &rules)
-                .iter()
-                .any(|on| on.state != SubscriptionState::Approved)
-    }))
+    let Some(rules) = state.storage.event_rules(&space.id, id)? else {
+        return Ok(false);
+    };
+    Ok(rules.waiting_error.is_some()
+        || subscriptions_of(state, space, &rules)?
+            .iter()
+            .any(|on| on.state != SubscriptionState::Approved))
 }
 
-fn subscriptions_of(state: &AppState, space: &Space, rules: &EventRules) -> Vec<SubscriptionInfo> {
+fn subscriptions_of(
+    state: &AppState,
+    space: &Space,
+    rules: &EventRules,
+) -> anyhow::Result<Vec<SubscriptionInfo>> {
+    let storage = &state.storage;
     let subscriptions = rules.subscriptions.iter().map(|subscription| {
         let approved = approved_workflow(&state.turns, &space.id, &space.root, subscription);
         let (state, error) = match approved {
@@ -208,13 +213,16 @@ fn subscriptions_of(state: &AppState, space: &Space, rules: &EventRules) -> Vec<
             Err(NotApproved::Changed) => (SubscriptionState::Changed, None),
             Err(NotApproved::Unusable(why)) => (SubscriptionState::Unusable, Some(why)),
         };
-        SubscriptionInfo {
-            event: subscription.event.clone(),
-            workflow: subscription.workflow.clone(),
+        let (event, workflow) = (&subscription.event, &subscription.workflow);
+        Ok(SubscriptionInfo {
+            event_waits: state != SubscriptionState::Approved
+                && storage.has_event_for(&space.id, event, workflow)?,
+            event: event.clone(),
+            workflow: workflow.clone(),
             agent_id: subscription.agent_id.clone(),
             state,
             error,
-        }
+        })
     });
     subscriptions.collect()
 }
