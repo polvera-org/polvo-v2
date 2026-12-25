@@ -238,7 +238,7 @@ None of these is a real sandbox. The one test that is, [`tests/live_extension_ac
 
 A second extension comes with Polvo: [`extensions/polvo/`](../extensions/polvo/extension.yaml). It is for the events that the server raises itself, and it is the one exception to the rules above.
 
-**Declared, not raised yet: `polvo.task-done` and the events of schedules start nothing today.**
+**Raised today: `polvo.task-done`** ([when, and when not](workflows/README.md#a-run-that-an-event-starts)). **Declared, not raised yet:** the events of schedules start nothing today.
 
 - **Its manifest has only `api`, `title` and `events`** (`task-done`). No service sends these events, so it has no `webhook` and no `receive`. The loader allows events without the other two for the id `polvo` only (`read_manifest`).
 - **Every space has it connected,** by a trigger in the database: open to everyone, with no secret and no webhook address. Connecting it, removing it and changing "open to everyone" answer `409 always_connected` ([`http/extensions.rs`](../apps/server/src/http/extensions.rs), `check_owners`).
