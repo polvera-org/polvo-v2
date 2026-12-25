@@ -15,12 +15,18 @@
   display: grid;
   grid-template-columns: 372px minmax(0, 1fr);
   gap: 44px 56px;
+  align-items: start;
   max-width: 1040px;
   margin: 0 auto;
 }
-/* A section that came after its bones stands in a box of its own, which the grid does not see. */
+/* A section stands in a box of its own, which the grid does not see. */
 .overview-part {
   display: contents;
+}
+/* The box of bones says how high its section was the last time. */
+.overview-part > .bones {
+  height: inherit;
+  overflow-y: clip;
 }
 .overview-page > *,
 .overview-part > * {

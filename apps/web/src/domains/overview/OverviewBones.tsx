@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { Bone } from '../../ui/Bone'
 import { DAYS } from './days'
 import { LimitBones } from './Limits'
+import { FIRST } from './NeedsYou'
 import { OverviewRow } from './OverviewRow'
 import { dayStart, month, weekday } from './words'
 
@@ -10,16 +11,16 @@ import { dayStart, month, weekday } from './words'
  * the labels. The rest is bones in the places and sizes of the real thing, so nothing moves when it comes.
  */
 
-/** As many rows as waited the last time, or the line that says that nothing does. */
-export function NeedsBones({ rows }: { rows: number }) {
-  if (rows)
+/** As many rows as showed the last time, or the line that says that nothing does. */
+export function NeedsBones({ needs }: { needs: number }) {
+  if (needs)
     return (
       <section className="overview-wide overview-needs bones" aria-hidden>
         <h2>
           Needs you <Bone width={20} height={20} />
         </h2>
         <ul>
-          {Array.from({ length: rows }, (_, n) => (
+          {Array.from({ length: Math.min(needs, FIRST) }, (_, n) => (
             <OverviewRow
               key={n}
               picture={<Bone width={28} height={28} />}
@@ -31,6 +32,11 @@ export function NeedsBones({ rows }: { rows: number }) {
             </OverviewRow>
           ))}
         </ul>
+        {needs > FIRST && (
+          <div className="overview-show-all">
+            <Bone width="5.75rem" height={34} at={0.05} />
+          </div>
+        )}
       </section>
     )
   return (
@@ -74,7 +80,27 @@ export function AgentsBones({ agents }: { agents: number }) {
 /** How high the bar of a day stands while nothing is known: one swell across the 14 days. */
 const swell = (day: number, shift: number) => 34 + 22 * Math.sin((day / DAYS) * 2 * Math.PI + shift)
 
-export function DaysBones({ now }: { now: number }) {
+export function DaysBones({ now, quiet }: { now: number; quiet: boolean }) {
+  // As long as the two sentences that stand here instead of a chart, so that they wrap where those do.
+  if (quiet)
+    return (
+      <section className="bones" aria-hidden>
+        <h2>Last 14 days</h2>
+        <p className="overview-caption">
+          <b>
+            <Bone width="7.5rem" at={0.4} />
+          </b>
+          <span>
+            <Bone width="14.5rem" at={0.6} />
+          </span>
+        </p>
+        <p className="overview-caption">
+          <span>
+            <Bone width="15.5rem" at={0.45} />
+          </span>
+        </p>
+      </section>
+    )
   return (
     <section className="bones" aria-hidden>
       <h2>Last 14 days</h2>

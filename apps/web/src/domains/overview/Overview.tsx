@@ -7,10 +7,11 @@ import { chatInfo } from '../chat/chatInfo'
 import type { Account } from '../credentials/Models'
 import { agentRows } from './agentRows'
 import { AgentsNow } from './AgentsNow'
+import { isQuiet } from './days'
 import { LastDays } from './LastDays'
 import { MonthSpend } from './MonthSpend'
 import { needsOwner } from './needs'
-import { FIRST, NeedsYou } from './NeedsYou'
+import { NeedsYou } from './NeedsYou'
 import { AgentsBones, DaysBones, MonthBones, NeedsBones } from './OverviewBones'
 import { monthSpend } from './spend'
 import { useActivity } from './useActivity'
@@ -23,13 +24,17 @@ const TASK_CHANGES = ['files.changed', 'tasks.changed']
 /**
  * One section of the page, which waits for nothing but its own answers: its bones until they are there,
  * and words when one of them did not come. What comes after bones is told to arrive, until it has.
+ * The bones take the height that the section had the last time, so that the page below stays where it is.
  */
 function Part({
+  name,
   what,
   failed,
   bones,
   children,
 }: {
+  /** Its height is stored under this. */
+  name: string
   what: string
   failed: boolean
   bones: ReactNode
@@ -38,9 +43,28 @@ function Part({
 }) {
   const waited = useRef(false)
   const [arrived, setArrived] = useState(false)
+  const [height, setHeight] = useStored<number | null>(`overview-height-${name}`, null)
+  const part = useRef<HTMLDivElement>(null)
+  const there = !!children
+  useEffect(() => {
+    const section = part.current?.firstElementChild
+    if (!there || !(section instanceof HTMLElement)) return
+    const resized = new ResizeObserver(() => {
+      // The next visit starts with it folded.
+      if (section.dataset.unfolded !== 'true') setHeight(section.offsetHeight)
+    })
+    resized.observe(section)
+    return () => resized.disconnect()
+  }, [there, setHeight])
   if (children)
     return (
-      <div className="overview-part" data-arrives={waited.current && !arrived} onAnimationEnd={() => setArrived(true)}>
+      <div
+        key="section"
+        ref={part}
+        className="overview-part"
+        data-arrives={waited.current && !arrived}
+        onAnimationEnd={() => setArrived(true)}
+      >
         {children}
       </div>
     )
@@ -51,7 +75,11 @@ function Part({
       </p>
     )
   waited.current = true
-  return bones
+  return (
+    <div key="bones" className="overview-part" style={{ height: height ?? undefined }}>
+      {bones}
+    </div>
+  )
 }
 
 /** What waits for the owner, what the agents do, the last 14 days, and what the month costs. */
@@ -101,12 +129,19 @@ export function Overview({
     activity && tasks && !proposalsLoading && !proposalsFailed
       ? needsOwner({ activity, tasks, proposals, agents }, now)
       : null
-  // The bones of the next visit take the room of the rows of this one, so that the page below stays where it is.
+  // The bones of the next visit show as many rows as this one, and the chart only when there was one. The first
+  // time, a space whose chats nobody used yet has no chart.
   const [rows, setRows] = useStored('overview-needs-rows', 0)
-  const shown = needs ? Math.min(needs.length, FIRST) : rows
+  const waiting = needs ? needs.length : rows
   useEffect(() => {
-    if (shown !== rows) setRows(shown)
-  }, [rows, setRows, shown])
+    if (waiting !== rows) setRows(waiting)
+  }, [rows, setRows, waiting])
+  const unused = !!current?.threads.every(({ created_at, updated_at }) => created_at === updated_at)
+  const [quiet, setQuiet] = useStored('overview-quiet', unused)
+  const nothingYet = activity && tasks ? isQuiet(activity, tasks, now) : quiet
+  useEffect(() => {
+    if (nothingYet !== quiet) setQuiet(nothingYet)
+  }, [nothingYet, quiet, setQuiet])
 
   const loading =
     (!activity && !activityFailed) || (!tasks && !tasksFailed) || (!usage && !usageFailed) || proposalsLoading
@@ -119,13 +154,15 @@ export function Overview({
       </p>
       <div className="overview-page">
         <Part
+          name="needs"
           what="What waits for you"
           failed={activityFailed || tasksFailed || proposalsFailed}
-          bones={<NeedsBones rows={rows} />}
+          bones={<NeedsBones needs={rows} />}
         >
           {needs && <NeedsYou needs={needs} agents={agents} dismiss={dismiss} {...links} />}
         </Part>
         <Part
+          name="agents"
           what="The agents and tasks"
           failed={usageFailed || tasksFailed}
           bones={<AgentsBones agents={agents.length} />}
@@ -139,18 +176,24 @@ export function Overview({
             />
           )}
         </Part>
-        <Part what="The last 14 days" failed={activityFailed || tasksFailed} bones={<DaysBones now={now} />}>
+        <Part
+          name="days"
+          what="The last 14 days"
+          failed={activityFailed || tasksFailed}
+          bones={<DaysBones now={now} quiet={nothingYet} />}
+        >
           {activity && tasks && (
             <LastDays
               activity={activity}
               tasks={tasks}
+              quiet={nothingYet}
               agents={agents}
               main={(agents.find(({ id }) => id === 'polvo') ?? agents[0]).name}
               {...links}
             />
           )}
         </Part>
-        <Part what="The costs" failed={usageFailed || !accounts} bones={<MonthBones now={now} />}>
+        <Part name="month" what="The costs" failed={usageFailed || !accounts} bones={<MonthBones now={now} />}>
           {usage && month && accounts && (
             <MonthSpend
               spend={monthSpend(accounts, spaceId, usage)}

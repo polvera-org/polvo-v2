@@ -1,4 +1,4 @@
-import type { ActivityResponse, Turn } from '../../api'
+import type { ActivityResponse, TaskSummary, Turn } from '../../api'
 import { didNotFinish, doneTasks, groupBy, spanOf, workedTime, type DoneTask, type Span } from './turns'
 import { dayStart } from './words'
 
@@ -75,4 +75,10 @@ export function totals(days: Day[], activity: ActivityResponse, now: number) {
     turns: turns.length,
     unfinished: turns.filter(didNotFinish).length,
   }
+}
+
+/** Whether there is nothing to draw: no task was ever done, and no agent worked in these days. */
+export function isQuiet(activity: ActivityResponse, tasks: TaskSummary[], now: number) {
+  const { done, turns } = totals(lastDays(activity, now), activity, now)
+  return !done && !turns && !tasks.some(({ status }) => status === 'done')
 }
