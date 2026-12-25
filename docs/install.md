@@ -47,6 +47,15 @@ POLVO_CLAUDE_COMMAND_LIMIT_MINUTES=60
 
 A flag wins over the environment, and the environment wins over the file. Polvo reads no other `.env` file, because agents can write in your projects. The file can hold a key, so let only your user read it: `chmod 600`.
 
+Each turn of an agent runs in a sandbox that can use up to 3 CPUs and 4 GB of memory. Two variables change that:
+
+```sh
+POLVO_SANDBOX_CPUS=6
+POLVO_SANDBOX_MEMORY_GB=8
+```
+
+They are limits for one sandbox, and nothing is set aside. Several agents can work at once and share the computer. At the CPU limit work gets slower; at the memory limit programs in the sandbox are killed, so all sandboxes together should fit in the memory. Docker does not start a sandbox with more CPUs than it has: on a computer with 2, set `POLVO_SANDBOX_CPUS=2`.
+
 ## Password
 
 The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.

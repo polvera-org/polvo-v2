@@ -19,6 +19,7 @@ pub mod crab;
 pub mod fallback;
 pub mod handoff;
 pub mod limits;
+mod missed_messages;
 pub mod prompt;
 pub mod providers;
 pub mod team_tools;

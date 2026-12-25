@@ -40,7 +40,7 @@ use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
 use origin::{event_of, event_origin, is_event_run, origin_of};
 use saved::{MAX_WORKFLOW_BYTES, saved_workflow};
 
-pub use end::{END_PROMPT, deliver_ends};
+pub use end::deliver_ends;
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
 pub use events::{MAX_EVENT_RUNS_PER_HOUR, dispatch_events, raise_event, start_from_event};
 pub use runs::{run_of, runs_of};

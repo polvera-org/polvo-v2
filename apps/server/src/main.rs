@@ -8,7 +8,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use polvo::auth::{AuthService, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
-use polvo::config::{Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file};
+use polvo::config::{
+    Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file, sandbox_limits,
+};
 use polvo::http::{AppState, build_router};
 use polvo::proposals::save_leftover_copies;
 use polvo::runtime::crab::CrabRuntimeServices;
@@ -67,6 +69,8 @@ fn main() -> Result<()> {
         load_env_file(&data_dir_or_default(config.data_dir.clone())?)?;
         // Again, now with the variables of the file.
         cli = Cli::parse();
+        // A wrong value stops the start here, not each turn later.
+        sandbox_limits()?;
     }
     tracing_subscriber::fmt()
         .with_env_filter(

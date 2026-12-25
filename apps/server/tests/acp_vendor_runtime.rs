@@ -60,8 +60,10 @@ async fn run(
     let turn = AcpTurn {
         cwd: ".",
         system_prompt: "system",
-        text,
-        text_with_history: &format!("history, {text}"),
+        text: &|session| match session {
+            Some(_) => text.to_string(),
+            None => format!("history, {text}"),
+        },
         resume_session,
         model: "asked-model",
         mcp_servers: &json!([]),

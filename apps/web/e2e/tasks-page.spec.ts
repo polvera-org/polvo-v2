@@ -304,9 +304,11 @@ test('new tasks that wait for a slow server are not lost with the page, and none
   // Another page of the app is no reason to send them again.
   await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
   await openTasks(page)
-  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk'])
+  await expect(titles(page, 'To do')).toHaveText(['Alpha', 'Buy milk', 'Call the bank', 'Write the news'])
   await expect(page.getByRole('alert')).toBeHidden()
 
+  // The browser asks first, and the owner leaves anyway.
+  page.once('dialog', (dialog) => dialog.accept())
   await page.reload()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await openTasks(page)
