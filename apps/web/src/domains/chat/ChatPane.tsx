@@ -127,34 +127,47 @@ export function ChatPane({
     }
   }, [])
 
-  // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that the chat
-  // loads, the button again, and at last the newest message in sight, so that Tab goes on from there. Not the
-  // message box: a second Enter would send what is in it.
+  // "Try again" goes when it is pressed. The focus stays with what stands in its place: the words that say that it
+  // loads, the button again, and at last a message, so that Tab goes on from there: the newest in sight, or after
+  // older ones came in the first that begins in sight, where the reader is. Not the message box: a second Enter
+  // would send what is in it.
   const loadFocus = useRef<HTMLButtonElement>(null)
-  const retried = useRef(false)
+  const olderFocus = useRef<HTMLButtonElement>(null)
+  /** Which "Try again" was pressed, until its load has worked. */
+  const retried = useRef<'chat' | 'older'>(undefined)
   function retry() {
-    retried.current = true
+    retried.current = 'chat'
     reload()
   }
+  function retryOlder() {
+    retried.current = 'older'
+    loadOlder()
+  }
   useLayoutEffect(() => {
-    if (!retried.current) return
-    if (state.status === 'connected') retried.current = false
+    const what = retried.current
+    if (!what) return
+    const loaded =
+      what === 'chat' ? state.status === 'connected' : state.older === 'more' || state.older === 'none'
+    if (loaded) retried.current = undefined
     if (document.activeElement !== document.body) return
     const box = scroll.current
-    if (loadFocus.current || !box) return loadFocus.current?.focus()
+    const stand = (what === 'chat' ? loadFocus : olderFocus).current
+    // The reader may have scrolled away from it meanwhile.
+    if (stand || !box) return stand?.focus({ preventScroll: true })
     // After this commit: `keepPlace` has not put the reader back in place yet.
     queueMicrotask(() => {
-      const { bottom } = box.getBoundingClientRect()
+      const { top, bottom } = box.getBoundingClientRect()
       const seen = [...box.querySelectorAll<HTMLElement>('[data-message]')].filter(
         (el) => el.getBoundingClientRect().top < bottom,
       )
-      const end = seen.at(-1) ?? box
+      const first = what === 'older' && seen.find((el) => el.getBoundingClientRect().top >= top)
+      const end = first || (seen.at(-1) ?? box)
       // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
       end.tabIndex = -1
       end.addEventListener('blur', () => end.removeAttribute('tabindex'), { once: true })
       end.focus({ preventScroll: true })
     })
-  }, [state.status])
+  }, [state.status, state.older])
 
   /** The text for the agent: the files are uploaded first, and it names them. */
   async function withFiles(text: string, attached: ComposerFile[]) {
@@ -199,10 +212,11 @@ export function ChatPane({
     const text = state.draft.trim()
     // A message is on its way: a second Enter would send or queue it again.
     if (isSending || (!text && !files.length)) return
+    // The message shows when the chat has loaded, and its sender wants to see it. This is said before the server
+    // answers: a reader who scrolls up meanwhile stays there.
+    if (state.status !== 'connected') atBottom.current = true
     // The server sends it now, or keeps it above the composer while the agent works.
     if (!(await send(text, (body) => withFiles(body, files)))) return
-    // The message shows when the chat has loaded, and its sender wants to see it.
-    if (state.status !== 'connected') atBottom.current = true
     setDraft('')
     remove(files)
     input.current?.focus()
@@ -281,6 +295,8 @@ export function ChatPane({
         loadOlder={loadOlder}
         reload={retry}
         loadFocus={loadFocus}
+        retryOlder={retryOlder}
+        olderFocus={olderFocus}
         suggest={(prompt) => {
           setDraft(prompt)
           input.current?.focus()

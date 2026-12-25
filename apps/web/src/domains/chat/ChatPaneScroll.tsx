@@ -24,6 +24,8 @@ export function ChatPaneScroll({
   loadOlder,
   reload,
   loadFocus,
+  retryOlder,
+  olderFocus,
   suggest,
 }: {
   agent: Agent
@@ -38,8 +40,11 @@ export function ChatPaneScroll({
   scroll: RefObject<HTMLDivElement | null>
   loadOlder: () => void
   reload: () => void
-  /** What stands where the owner last pressed "Try again". */
+  /** What stands where the owner pressed "Try again" for the chat. */
   loadFocus: RefObject<HTMLButtonElement | null>
+  retryOlder: () => void
+  /** The same for the older messages. */
+  olderFocus: RefObject<HTMLButtonElement | null>
   suggest: (prompt: string) => void
 }) {
   // The projects the agent sees in a run, as the context line names them.
@@ -77,7 +82,13 @@ export function ChatPaneScroll({
         </div>
       ) : (
         <>
-          <OlderMessages older={state.older} load={loadOlder} scroll={scroll} />
+          <OlderMessages
+            older={state.older}
+            load={loadOlder}
+            retry={retryOlder}
+            focus={olderFocus}
+            scroll={scroll}
+          />
           {!empty && (
             <ChatTranscript
               agent={agent}

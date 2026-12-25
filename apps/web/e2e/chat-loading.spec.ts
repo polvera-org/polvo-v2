@@ -171,7 +171,7 @@ test.describe.serial('A chat that is loading', () => {
     await expect(chatPane.getByText('Acknowledged: First live turn')).toBeVisible({ timeout: 10_000 })
     await expect(chatPane.getByRole('button', { name: 'Stop run' })).toHaveCount(0)
 
-    // The answer to the send goes to the newest message, so it has to be in before the place is read.
+    // The answer to the send is in too, so that only the load can move the chat from here.
     await expect(composer).toHaveValue('')
 
     // At the very top the browser itself does not keep the place.
@@ -183,6 +183,39 @@ test.describe.serial('A chat that is loading', () => {
     await chatPane.getByRole('button', { name: 'Try again' }).click()
     await expect(chatPane.getByText('Acknowledged: Loading turn.')).toBeAttached({ timeout: 10_000 })
     expect(Math.abs((await first.boundingBox())!.y - place)).toBeLessThan(2)
+  })
+
+  test('does not move a reader who scrolled up when the answer to a send comes late', async () => {
+    const chatPane = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chatPane.getByRole('textbox', { name: 'Message Polvo' })
+    const scroll = chatPane.locator('.pv-content-scroll')
+    await page.route(MESSAGES, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 500, body: '' }) : route.continue(),
+    )
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    // The server takes the message at once, and only its answer is late.
+    await page.route('**/commands', async (route) => {
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    await page.reload()
+    await expect(chatPane.getByText('This conversation did not load')).toBeVisible({ timeout: 10_000 })
+    await composer.fill(`Late turn\n\n${'A line\n\n'.repeat(30)}`)
+    await composer.press('Enter')
+    await expect(chatPane.getByText('Acknowledged: Late turn')).toBeVisible({ timeout: 10_000 })
+    await expect(chatPane.getByRole('button', { name: 'Stop run' })).toHaveCount(0)
+
+    // Two frames, so that the page has heard of the scroll.
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await scroll.evaluate((box) => (box.scrollTop = 0))
+    await frames()
+    answer()
+    await expect(composer).toHaveValue('')
+    await frames()
+    expect(await scroll.evaluate((box) => box.scrollTop)).toBe(0)
+    await page.unrouteAll()
   })
 
   test('says that a chat that had loaded loads again, and still why a message was not sent', async () => {

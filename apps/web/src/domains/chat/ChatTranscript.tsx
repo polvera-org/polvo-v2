@@ -8,7 +8,7 @@ import { MessageText } from './ChatMarkdown'
 import { pictureUrl, toolImageUrl } from '../../api/client'
 import { FileChips, isPicture } from './FileChips'
 import { splitAttachments } from './attachmentLinks'
-import { stateOf } from '../logs/words'
+import { stateOf, whyStopped } from '../logs/words'
 import { FileRows, fileItemsForRun } from './FileSyncRows'
 import { ToolCalls } from './ToolCalls'
 import { DelegationCards, TeammateMessage, TeammatesWorking, type Team } from './Delegations'
@@ -118,6 +118,9 @@ function Turn({
   const run = state.runs.find((r) => r.id === runId)
   const outcome = run?.outcome
   const failure = outcome !== 'succeeded' && outcome
+  const error = run?.error
+  // The server's words for a restart are those of a program, so the page says it as Logs does.
+  const why = error?.code === 'server_restarted' ? whyStopped(error) : { words: undefined, more: error?.message }
   return (
     <>
       {messages
@@ -183,7 +186,8 @@ function Turn({
                 {stateOf({ outcome: failure }).word}
               </span>
             )}
-            {failure && run?.error?.message && <p className="pv-run-why">{run.error.message}</p>}
+            {failure && why.words && <p className="pv-run-why">{why.words}</p>}
+            {failure && why.more && <p className="pv-run-why">{why.more}</p>}
           </div>
         </div>
       )}
