@@ -4,50 +4,44 @@
 //! The push is first made to a trial, a repository without files that borrows the commits of the
 //! space. What it brings is read there. Only then is the same request made to the space.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, BufReader, Read};
+use std::ops::ControlFlow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
 use tracing::info;
 
 use super::git::{
-    GitRequest, checkpoint_space, git_run, git_run_with, is_git_operation_in_progress,
-    lock_for_repo, serve_git,
+    checkpoint_space, git_each, git_run, is_git_operation_in_progress, lock_for_repo,
 };
 use super::lock::lock_agent_files;
+use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
+use super::serve_git::{GitRequest, serve_git};
 
-/// What a push may write into the space. A small upload can unpack to very much.
-const MAX_FILES_BYTES: u64 = 500 * 1024 * 1024;
 /// A sandbox holds these folders open, so they stay when their last file goes.
 const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
-const UNFINISHED: &str = "A merge or a rebase is unfinished in the folder of this space. Finish it on the hub, then push again.";
+const PULL_AND_PUSH: &str = "Pull, then push again: git pull --rebase && git push";
 
 /// Holds what has arrived of each push. Only a push that a stop of Polvo cut off leaves something.
 pub fn pushes_folder(data_dir: &Path) -> PathBuf {
     data_dir.join("pushes")
 }
 
-/// Whether a push may not change this path: what an agent may reach, the network switch, and the
-/// file that has Git change or run something for other files. `path` is in small letters, because
-/// some disks do not tell `Agent.yaml` from `agent.yaml`.
-fn only_the_hub_changes(path: &str) -> bool {
-    match path.split('/').collect::<Vec<_>>().as_slice() {
-        [.., ".gitattributes"] => true,
-        ["agents", _, "agent.yaml" | "soul.md"] => true,
-        // These are folders: a file in their place would stop every turn.
-        ["space.yaml" | "agents" | "skills" | "wiki" | "tasks" | "workflows"] => true,
-        _ => false,
-    }
+fn unfinished() -> String {
+    format!(
+        "A merge or a rebase is unfinished in the folder of this space. Finish it on the hub. {PULL_AND_PUSH}"
+    )
 }
 
 /// Commits all that is uncommitted in the space, so that a push finds the last commit and the
 /// files the same. `Some` says why no push can be taken now.
-pub fn commit_before_push(space: &Path) -> Result<Option<&'static str>> {
+pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
     if is_git_operation_in_progress(space) {
-        return Ok(Some(UNFINISHED));
+        return Ok(Some(unfinished()));
     }
     let _files = lock_agent_files(space);
     checkpoint_space(space, "polvo", "Save everything before a push", None)?;
@@ -74,6 +68,14 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
         info.join("alternates"),
         [objects.as_os_str().as_bytes(), b"\n"].concat(),
     )?;
+    // So that Git keeps the upload as one pack, where `pushed_commits.rs` sees what came.
+    git_run(trial, &["config", "receive.unpackLimit", "1"])?;
+    let objects = objects_in(request)?;
+    if objects > MAX_ENTRIES {
+        return Ok(refusal(&format!(
+            "The push brings more than {MAX_ENTRIES} files, folders and commits. Push less at once."
+        )));
+    }
     let base = main_of(space)?;
     git_run(trial, &["update-ref", "refs/heads/main", &base])?;
     let answer = receive(trial, request)?;
@@ -82,10 +84,10 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
         // Git refused it, or `git` only asked whether it may push.
         return Ok(answer);
     }
-    let changes = changes(trial, &format!("{pushed} {base}\n"))?;
-    if let Some(reason) = refuse_what_it_brings(trial, &base, &pushed, &changes)? {
-        return Ok(refusal(&reason));
-    }
+    let changes = match read_push(trial, &base, &pushed, objects)? {
+        Ok(changes) => changes,
+        Err(reason) => return Ok(refusal(&reason)),
+    };
 
     let _files = lock_agent_files(space);
     let lock = lock_for_repo(space);
@@ -116,9 +118,9 @@ fn main_of(repo: &Path) -> Result<String> {
 /// Lets Git take the push into one repository, under the settings of `serve_git`.
 fn receive(repo: &Path, request: &Path) -> Result<Vec<u8>> {
     if starts_from_another_commit(request, &main_of(repo)?)? {
-        return Ok(refusal(
-            "The hub has a newer commit. Pull first, then push again.",
-        ));
+        return Ok(refusal(&format!(
+            "The hub has a newer commit. {PULL_AND_PUSH}"
+        )));
     }
     let length = std::fs::metadata(request)?.len();
     let output = serve_git(repo, &GitRequest::Push { length })
@@ -145,116 +147,32 @@ fn starts_from_another_commit(request: &Path, main: &str) -> Result<bool> {
     Ok(branch == Some("refs/heads/main") && old != Some(main))
 }
 
-struct Change {
-    /// `000000` for a file that is new.
-    old_mode: String,
-    /// `000000` for a file that is gone.
-    mode: String,
-    path: String,
-}
-
-/// What each commit of `list` changes, one commit on a line. A line can name the commit to compare
-/// with. A merge changes only what is as in none of the commits it joins.
-fn changes(trial: &Path, list: &str) -> Result<Vec<Change>> {
-    let file = trial.join("commits");
-    std::fs::write(&file, list)?;
-    let options = [
-        "diff-tree",
-        "--stdin",
-        "-r",
-        "-c",
-        "--root",
-        "--raw",
-        "-z",
-        "--no-renames",
-        "--no-commit-id",
-        "--ignore-submodules=none",
-    ];
-    let output = git_run_with(trial, &options, File::open(&file)?)?;
-    let mut changes = Vec::new();
-    let mut parts = output.split_terminator('\0');
-    // `:<old mode> <new mode> <ids and a letter>`, with a colon and an old mode for each commit
-    // that a merge joins, and then the path.
-    while let (Some(about), Some(path)) = (parts.next(), parts.next()) {
-        let modes = about.trim_start_matches(':');
-        let joined = about.len() - modes.len();
-        let mut modes = modes.split(' ').map(str::to_string);
-        let (Some(old_mode), Some(mode)) = (modes.next(), modes.nth(joined.saturating_sub(1)))
-        else {
-            bail!("git diff-tree wrote {about:?}");
+/// How many objects a request says it brings. They follow its lines, which end with `0000`, as
+/// `PACK`, a version and the count. None is there when `git` only asks whether it may push.
+fn objects_in(request: &Path) -> Result<usize> {
+    let mut request = BufReader::new(File::open(request)?);
+    let mut length = [0; 4];
+    while request.read_exact(&mut length).is_ok() {
+        let length = std::str::from_utf8(&length).ok();
+        match length.and_then(|length| u64::from_str_radix(length, 16).ok()) {
+            Some(0) => break,
+            Some(length @ 4..) => io::copy(&mut (&mut request).take(length - 4), &mut io::sink())?,
+            _ => return Ok(0),
         };
-        let path = path.to_string();
-        changes.push(Change {
-            old_mode,
-            mode,
-            path,
-        });
     }
-    Ok(changes)
-}
-
-/// Refuses for what is in the commits. `all` is what the push changes from `base` to `pushed`.
-fn refuse_what_it_brings(
-    trial: &Path,
-    base: &str,
-    pushed: &str,
-    all: &[Change],
-) -> Result<Option<String>> {
-    // Also what a later commit of the push takes back: the history keeps it.
-    let commits = git_run(trial, &["rev-list", &format!("{base}..{pushed}")])?;
-    let each = changes(trial, &commits)?;
-    for change in all.iter().chain(&each) {
-        let path = shown(&change.path);
-        if matches!(change.mode.as_str(), "120000" | "160000") {
-            return Ok(Some(format!(
-                "A push cannot bring a link or a submodule, in any of its commits: {path}. To leave it out: git reset --soft origin/main, then commit without it."
-            )));
-        }
-        if only_the_hub_changes(&folded(&change.path)) {
-            return Ok(Some(format!(
-                "A push cannot change {path}, in any of its commits. Change it on the hub. To leave it out here: git reset --soft origin/main, then commit without it."
-            )));
-        }
+    let mut start = [0; 12];
+    if request.read_exact(&mut start).is_err() || !start.starts_with(b"PACK") {
+        return Ok(0);
     }
-
-    let (before, after) = (Tree::read(trial, base)?, Tree::read(trial, pushed)?);
-    for change in all.iter().filter(|change| change.mode != "000000") {
-        if let ["agents", agent, _, ..] = change.path.split('/').collect::<Vec<_>>().as_slice()
-            && !before
-                .files
-                .contains_key(&format!("agents/{agent}/agent.yaml"))
-        {
-            let agent = shown(agent);
-            return Ok(Some(format!(
-                "There is no agent {agent} on the hub, and a push cannot add one. Add it on the hub."
-            )));
-        }
-    }
-    let twins = after.names_that_differ_only_in_case();
-    let old_twins = before.names_that_differ_only_in_case();
-    if let Some(name) = twins.difference(&old_twins).next() {
-        let name = shown(name);
-        return Ok(Some(format!(
-            "{name} differs from another name only in small and capital letters, and some disks take both for one file. Give it another name."
-        )));
-    }
-    let sizes = all
-        .iter()
-        .filter_map(|change| after.files.get(&change.path));
-    if sizes.fold(0, |sum, size| size.saturating_add(sum)) > MAX_FILES_BYTES {
-        let limit = MAX_FILES_BYTES >> 20;
-        return Ok(Some(format!(
-            "The changed files are larger than {limit} MB together. Push less at once."
-        )));
-    }
-    Ok(None)
+    let count = u32::from_be_bytes([start[8], start[9], start[10], start[11]]);
+    Ok(usize::try_from(count)?)
 }
 
 /// Refuses for what is in the space now and not in its last commit. The caller holds the locks, but
 /// a running agent writes without them.
 fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<String>> {
     if is_git_operation_in_progress(space) {
-        return Ok(Some(UNFINISHED.to_string()));
+        return Ok(Some(unfinished()));
     }
     let status = [
         "status",
@@ -264,81 +182,42 @@ fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<Strin
         "--untracked-files=all",
         "--ignored",
     ];
-    let status = git_run(space, &status)?;
     let mut uncommitted = BTreeSet::new();
-    for entry in status.split_terminator('\0') {
+    let changed = git_each(space, &status, Stdio::null(), b'\0', |entry| {
         // A nested repository ends with a slash.
         let path = entry.get(3..).unwrap_or_default().trim_end_matches('/');
         if !entry.starts_with("??") && !entry.starts_with("!!") {
             let path = shown(path);
-            return Ok(Some(format!(
-                "{path} was changed on the hub during your push. Push again."
-            )));
+            return ControlFlow::Break(format!(
+                "{path} was changed on the hub during your push. {PULL_AND_PUSH}"
+            ));
         }
-        uncommitted.insert(path);
+        uncommitted.insert(path.to_string());
+        ControlFlow::Continue(())
+    })?;
+    if changed.is_some() {
+        return Ok(changed);
     }
     // Git would write over a file that a .gitignore names.
     for change in changes.iter().filter(|change| change.old_mode == "000000") {
         let inside = format!("{}/", change.path);
-        let below = uncommitted.range(inside.as_str()..).next();
+        let below = uncommitted.range(inside.clone()..).next();
         let below = below.filter(|path| path.starts_with(&inside));
-        let on_the_way = with_folders(&change.path).find(|path| uncommitted.contains(path));
-        if let Some(path) = on_the_way.or(below.copied()) {
+        let on_the_way = with_folders(&change.path).find(|path| uncommitted.contains(*path));
+        if let Some(path) = on_the_way.or(below.map(String::as_str)) {
             let path = shown(path);
             return Ok(Some(format!(
-                "The hub has its own {path}, which is not committed. Push again. If this comes back, a .gitignore names it: give yours another name."
+                "The hub has its own {path}, which is not committed. {PULL_AND_PUSH}. If this comes back, a .gitignore names it: give yours another name."
             )));
         }
     }
     Ok(None)
 }
 
-/// The files of a commit, with their sizes.
-struct Tree {
-    files: HashMap<String, u64>,
-}
-
-impl Tree {
-    fn read(repo: &Path, commit: &str) -> Result<Self> {
-        let list = git_run(repo, &["ls-tree", "-r", "-l", "-z", "--full-tree", commit])?;
-        // `<mode> <type> <id> <size>\t<path>`; a submodule has no size.
-        let files = list.split_terminator('\0').filter_map(|line| {
-            let (about, path) = line.split_once('\t')?;
-            let size = about.rsplit(' ').next()?.parse().unwrap_or(0);
-            Some((path.to_string(), size))
-        });
-        Ok(Self {
-            files: files.collect(),
-        })
-    }
-
-    fn names_that_differ_only_in_case(&self) -> BTreeSet<&str> {
-        let mut spelled: HashMap<String, BTreeSet<&str>> = HashMap::new();
-        for path in self.files.keys().flat_map(|path| with_folders(path)) {
-            spelled.entry(folded(path)).or_default().insert(path);
-        }
-        let twins = spelled.into_values().filter(|names| names.len() > 1);
-        twins.flatten().collect()
-    }
-}
-
 /// `a`, `a/b` and `a/b/c` for `a/b/c`.
 fn with_folders(path: &str) -> impl Iterator<Item = &str> {
     let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
     folders.chain([path])
-}
-
-/// First to capital letters, because some small letters have the same capital one: `ſ` and `s`.
-fn folded(path: &str) -> String {
-    path.to_uppercase().to_lowercase()
-}
-
-/// A path as it can stand in a sentence on a terminal.
-fn shown(path: &str) -> String {
-    path.chars()
-        .take(200)
-        .flat_map(char::escape_debug)
-        .collect()
 }
 
 /// Git's answer to a push that was not taken, with the sentence as `remote: …` on the terminal.

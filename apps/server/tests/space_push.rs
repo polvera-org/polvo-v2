@@ -45,6 +45,36 @@ fn commit_all(clone: &Path) {
     git(clone, &["commit", "-m", "Mine"]);
 }
 
+/// Writes a folder that `git add` does not make, and gives its id. Git checks no name here.
+fn tree(clone: &Path, entries: String) -> String {
+    let list = clone.join(".git/list");
+    std::fs::write(&list, entries).unwrap();
+    let make = format!("git mktree --missing < '{}'", list.display());
+    let made = std::process::Command::new("sh")
+        .args(["-c", &make])
+        .current_dir(clone)
+        .output()
+        .unwrap();
+    works(&made).trim().to_string()
+}
+
+/// Commits the folder `wiki` in place of the one of the clone, and moves `main` there.
+fn commit_wiki(clone: &Path, wiki: &str, parents: &[&str]) {
+    let root = git(clone, &["ls-tree", "origin/main"]);
+    let root = root.lines().map(|line| match line.ends_with("\twiki") {
+        true => format!("040000 tree {wiki}\twiki\n"),
+        false => format!("{line}\n"),
+    });
+    let root = tree(clone, root.collect());
+    let parents = parents.iter().flat_map(|parent| ["-p", parent]);
+    let commit: Vec<_> = ["commit-tree", &root, "-m", "x"]
+        .into_iter()
+        .chain(parents)
+        .collect();
+    let commit = git(clone, &commit);
+    git(clone, &["update-ref", "refs/heads/main", commit.trim()]);
+}
+
 /// The files of the space, without Git's own.
 fn files(space: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
@@ -95,6 +125,20 @@ impl Setup {
         let pushes = self.hub.data.path().join("pushes");
         let left = std::fs::read_dir(pushes).map_or(0, |entries| entries.count());
         assert_eq!(left, 0);
+    }
+
+    /// Pushes `commit` with a pack that `git` would not send.
+    async fn refuses_pack(&self, commit: &str, pack: &[u8]) -> bool {
+        let (main, commit) = (self.commit(), commit.trim());
+        let line = format!("{} {commit} refs/heads/main\0report-status\n", main.trim());
+        let mut body = format!("{:04x}{line}0000", line.len() + 4).into_bytes();
+        body.extend(pack);
+        let request = Client::new()
+            .post(format!("{}/git-receive-pack", self.address()))
+            .header(header::AUTHORIZATION, basic(&self.token));
+        let (status, _, said) = answer(request.body(body)).await;
+        println!("{status} {said}");
+        status == StatusCode::OK && said.contains("which is not on main")
     }
 
     /// Pushes `main` of the clone, which must be refused with `sentence` and change nothing.
@@ -218,7 +262,7 @@ async fn what_an_agent_writes_during_a_push_is_never_lost() {
         (
             "echo agent > wiki/index.md",
             "wiki/index.md",
-            "wiki/index.md was changed on the hub during your push. Push again.",
+            "wiki/index.md was changed on the hub during your push. Pull, then push again: git pull --rebase && git push",
         ),
         (
             "echo agent > wiki/mine.md",
@@ -243,7 +287,7 @@ async fn what_an_agent_writes_during_a_push_is_never_lost() {
         (
             &format!("echo agent > wiki/index.md && {commit}"),
             "wiki/index.md",
-            "The hub has a newer commit. Pull first, then push again.",
+            "The hub has a newer commit. Pull, then push again: git pull --rebase && git push",
         ),
     ] {
         let start = git(&clone, &["rev-parse", "HEAD"]);
@@ -574,21 +618,6 @@ async fn a_path_that_leads_into_git_or_out_of_the_space_is_refused() {
     let setup = Setup::new().await;
     let clone = setup.clone().await;
     let note = git(&clone, &["rev-parse", "HEAD:wiki/index.md"]);
-    let tree = |entries: String| {
-        let list = clone.join(".git/list");
-        std::fs::write(&list, entries).unwrap();
-        // `mktree` does not check names.
-        let make = format!("git mktree < '{}'", list.display());
-        let made = std::process::Command::new("sh")
-            .args(["-c", &make])
-            .current_dir(&clone)
-            .output()
-            .unwrap();
-        String::from_utf8(works(&made).into_bytes())
-            .unwrap()
-            .trim()
-            .to_string()
-    };
     for name in [
         ".git",
         ".GIT",
@@ -598,22 +627,156 @@ async fn a_path_that_leads_into_git_or_out_of_the_space_is_refused() {
         ".g\u{200c}it",
         "..",
     ] {
-        let config = tree(format!("100644 blob {}\tconfig\n", note.trim()));
-        let wiki = tree(format!("040000 tree {config}\t{name}\n"));
-        let root = git(&clone, &["ls-tree", "HEAD"]);
-        let root = root.lines().map(|line| match line.ends_with("\twiki") {
-            true => format!("040000 tree {wiki}\twiki\n"),
-            false => format!("{line}\n"),
-        });
-        let root = tree(root.collect());
-        let commit = git(
-            &clone,
-            &["commit-tree", &root, "-p", "origin/main", "-m", "x"],
-        );
-        git(&clone, &["update-ref", "refs/heads/main", commit.trim()]);
+        let config = tree(&clone, format!("100644 blob {}\tconfig\n", note.trim()));
+        let wiki = tree(&clone, format!("040000 tree {config}\t{name}\n"));
+        commit_wiki(&clone, &wiki, &["origin/main"]);
         println!("{name:?}");
         setup.refuses(&clone, "remote rejected").await;
     }
+    setup.is_whole();
+}
+
+/// A few folders that repeat one another stand for more paths than any computer can list.
+#[tokio::test]
+async fn a_small_push_that_stands_for_endless_paths_is_refused() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    let file = git(&clone, &["rev-parse", "HEAD:wiki/index.md"]);
+    let files = (0..100).map(|n| format!("100644 blob {}\t{n:02}\n", file.trim()));
+    let files = tree(&clone, files.collect());
+    // Git lists no path at all for folders without a file.
+    for lowest in [files, tree(&clone, String::new())] {
+        let mut wiki = lowest;
+        for _ in 0..5 {
+            let folders = (0..100).map(|n| format!("040000 tree {wiki}\t{n:02}\n"));
+            wiki = tree(&clone, folders.collect());
+        }
+        commit_wiki(&clone, &wiki, &["origin/main"]);
+        let sentence = "more than 100000 files and folders";
+        let refused = setup.refuses(&clone, sentence);
+        let refused = tokio::time::timeout(Duration::from_secs(60), refused);
+        refused.await.expect("an answer");
+        // Also when the next commit takes it back.
+        let bomb = git(&clone, &["rev-parse", "HEAD"]);
+        let wiki = git(&clone, &["rev-parse", "origin/main:wiki"]);
+        commit_wiki(&clone, wiki.trim(), &[bomb.trim()]);
+        let refused = setup.refuses(&clone, sentence);
+        let refused = tokio::time::timeout(Duration::from_secs(60), refused);
+        refused.await.expect("an answer");
+    }
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn a_push_of_very_many_commits_is_refused_and_a_part_of_it_is_taken() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
+    let mut commit = git(&clone, &["rev-parse", "HEAD"]);
+    for _ in 0..1001 {
+        let next = ["commit-tree", root.trim(), "-p", commit.trim(), "-m", "x"];
+        commit = git(&clone, &next);
+    }
+    git(&clone, &["update-ref", "refs/heads/main", commit.trim()]);
+    setup.refuses(&clone, "more than 1000 commits").await;
+    let part = ["push", "origin", "main~500:main"];
+    works(&setup.arm.git_in(&clone, &part).await);
+    works(&setup.push(&clone).await);
+    setup.is_whole();
+}
+
+/// A disk that does not take such a path would leave the push half made.
+#[tokio::test]
+async fn a_path_that_a_disk_may_not_take_is_refused() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    let note = git(&clone, &["rev-parse", "HEAD:wiki/index.md"]);
+    let file = |name: &str| tree(&clone, format!("100644 blob {}\t{name}\n", note.trim()));
+    let long_name = file(&"n".repeat(256));
+    let mut deep = file("note.md");
+    for _ in 0..5 {
+        deep = tree(&clone, format!("040000 tree {deep}\t{}\n", "d".repeat(100)));
+    }
+    let longer = file(&"n".repeat(2000));
+    for wiki in [long_name, deep, longer] {
+        commit_wiki(&clone, &wiki, &["origin/main"]);
+        setup.refuses(&clone, "is too long").await;
+    }
+    setup.is_whole();
+}
+
+/// Git takes a push that names what the hub has and the client never sent. On `main` it could then
+/// be fetched.
+#[tokio::test]
+async fn a_push_cannot_bring_out_what_is_not_on_main() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    setup.hide_a_branch_and_a_tag();
+    git_run(&setup.space, &["checkout", "other"]).unwrap();
+    let lines: String = (0..2000_u64)
+        .map(|n| format!("{}\n", n * n * 7919))
+        .collect();
+    write(&setup.space, "wiki/hidden.md", &lines);
+    setup.end_turn();
+    let hidden = setup.commit().trim().to_string();
+    git_run(&setup.space, &["checkout", "main"]).unwrap();
+    let main = setup.commit().trim().to_string();
+    // So that the commits can be made here. They are sent without what they name.
+    let space = setup.space.to_string_lossy().to_string();
+    git(&clone, &["fetch", &space, "other"]);
+    let wiki = git(&clone, &["rev-parse", "origin/main:wiki"]);
+    let hidden_wiki = git(&clone, &["rev-parse", &format!("{hidden}:wiki")]);
+    let hidden_file = git(&clone, &["rev-parse", &format!("{hidden}:wiki/hidden.md")]);
+    let names_the_file = tree(
+        &clone,
+        format!("100644 blob {}\tmine.md\n", hidden_file.trim()),
+    );
+    for (what, wiki, parents) in [
+        ("a commit", wiki.trim(), vec!["origin/main", &hidden]),
+        ("a folder", hidden_wiki.trim(), vec!["origin/main"]),
+        ("a file", names_the_file.as_str(), vec!["origin/main"]),
+    ] {
+        commit_wiki(&clone, wiki, &parents);
+        let commit = git(&clone, &["rev-parse", "HEAD"]);
+        let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
+        let list = clone.join(".git/list");
+        std::fs::write(&list, format!("{commit}{root}{names_the_file}\n")).unwrap();
+        let pack = format!("git pack-objects --stdout -q < '{}'", list.display());
+        let pack = std::process::Command::new("sh")
+            .args(["-c", &pack])
+            .current_dir(&clone)
+            .output()
+            .unwrap();
+        works(&pack);
+        assert!(setup.refuses_pack(&commit, &pack.stdout).await, "{what}");
+        assert_eq!(setup.commit().trim(), main, "{what}");
+    }
+    // A new file, sent only as a difference from the hidden one.
+    let mine = git(&clone, &["show", &format!("{hidden}:wiki/hidden.md")]) + "mine\n";
+    git(&clone, &["checkout", "-B", "main", "origin/main"]);
+    write(&clone, "wiki/hidden.md", &mine);
+    commit_all(&clone);
+    let commit = git(&clone, &["rev-parse", "HEAD"]);
+    let pack = format!(
+        "printf '%s\\n' {} ^{hidden} | git pack-objects --stdout -q --revs --thin --shallow",
+        commit.trim()
+    );
+    let pack = std::process::Command::new("sh")
+        .args(["-c", &pack])
+        .current_dir(&clone)
+        .output()
+        .unwrap();
+    works(&pack);
+    assert!(pack.stdout.len() < 2000, "it was sent whole");
+    assert!(
+        setup.refuses_pack(&commit, &pack.stdout).await,
+        "a difference"
+    );
+    assert_eq!(setup.commit().trim(), main);
+    // Who has it all can push it.
+    commit_wiki(&clone, hidden_wiki.trim(), &["origin/main", &hidden]);
+    works(&setup.push(&clone).await);
+    assert_eq!(read(&setup.space, "wiki/hidden.md"), lines);
     setup.is_whole();
 }
 

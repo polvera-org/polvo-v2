@@ -24,8 +24,9 @@ use crate::auth::{AuthService, sha256_hex};
 use crate::http::attachments::save_upload;
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, AppState};
-use crate::spaces::git::{GitRequest, is_on_main, serve_git};
+use crate::spaces::git::is_on_main;
 use crate::spaces::push::{commit_before_push, pushes_folder, take_push};
+use crate::spaces::serve_git::{GitRequest, serve_git};
 use crate::types::{RetryPolicy, SpaceId};
 
 /// The longest body of a request: the ids of some 20,000 commits that the clone has.
