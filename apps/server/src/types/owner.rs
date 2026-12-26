@@ -8,8 +8,6 @@ use crate::types::Language;
 pub struct OwnerName(String);
 
 impl OwnerName {
-    const MAX_CHARS: usize = 80;
-
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -19,16 +17,21 @@ impl TryFrom<String> for OwnerName {
     type Error = &'static str;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        let name = text.trim();
-        if name.chars().count() > Self::MAX_CHARS {
-            return Err("A name has at most 80 characters.");
-        }
-        // The line and paragraph separators break a line too, but are not control characters.
-        if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
-            return Err("A name is one line, without control characters.");
-        }
-        Ok(Self(name.to_string()))
+        one_line_name(&text).map(Self)
     }
+}
+
+/// Trims a name and checks that it is one line of at most 80 characters.
+pub(super) fn one_line_name(text: &str) -> Result<String, &'static str> {
+    let name = text.trim();
+    if name.chars().count() > 80 {
+        return Err("A name has at most 80 characters.");
+    }
+    // The line and paragraph separators break a line too, but are not control characters.
+    if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err("A name is one line, without control characters.");
+    }
+    Ok(name.to_string())
 }
 
 /// What Polvo knows about its owner.

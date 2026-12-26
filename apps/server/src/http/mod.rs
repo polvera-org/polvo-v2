@@ -1,4 +1,5 @@
 pub mod agents;
+mod arms;
 mod attachments;
 mod context;
 pub mod credentials;
@@ -35,6 +36,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
+use crate::arms::JoinCodes;
 use crate::auth::AuthService;
 use crate::oauth::OAuthHub;
 use crate::runtime::Runtime;
@@ -53,6 +55,7 @@ pub struct AppState {
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
     pub oauth: OAuthHub,
+    pub join_codes: JoinCodes,
     pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
@@ -89,6 +92,7 @@ impl AppState {
             secrets: services.secrets,
             data_dir_writable: is_dir_writable(&services.data_dir),
             oauth: OAuthHub::new(services.data_dir.clone()),
+            join_codes: JoinCodes::default(),
             data_dir: services.data_dir,
             runtime_mode: runtime_mode.to_string(),
             workflows,
@@ -112,6 +116,9 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/profile",
             get(profile::get_profile_handler).put(profile::save_profile_handler),
         )
+        .route("/api/v1/arms", get(arms::list_arms_handler))
+        .route("/api/v1/arms/codes", post(arms::make_code_handler))
+        .route("/api/v1/arms/{arm_id}", delete(arms::remove_arm_handler))
         .route("/api/v1/wiki-search", get(wiki::wiki_search_setup_handler))
         .route(
             "/api/v1/wiki-search/install",
@@ -342,6 +349,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth", get(security::auth_status_handler))
         .route("/api/v1/auth/setup", post(security::setup_handler))
         .route("/api/v1/auth/sign-in", post(security::sign_in_handler))
+        // A computer that joins has no login: it has a code that the owner made.
+        .route("/api/v1/arms/join", post(arms::join_handler))
         // A service that sends events has no login: the signature of each request is checked.
         .route(
             "/webhooks/{token}",

@@ -41,6 +41,8 @@ id_types! {
     /// The agent's folder name in the space.
     AgentId
     ProposalId
+    /// A computer that joined this hub.
+    ArmId
     /// The name of the task's folder in `tasks/`.
     TaskId
     /// Chosen by the caller, so that a repeated request runs once.

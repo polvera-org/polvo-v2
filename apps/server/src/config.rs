@@ -85,6 +85,26 @@ pub struct Config {
     pub readonlys: Vec<PathBuf>,
 }
 
+/// The settings of `polvo arm`. No `Debug`: the code is a secret.
+#[derive(Args)]
+pub struct ArmConfig {
+    /// The hub's address, such as https://polvo.example.com
+    #[arg(long, requires = "code", value_parser = parse_public_url)]
+    pub hub: Option<Url>,
+
+    /// A one-time code that the owner made on the hub. It replaces a hub joined before
+    #[arg(long, requires = "hub")]
+    pub code: Option<String>,
+
+    /// What the hub calls this arm (defaults to the computer's name)
+    #[arg(long, requires = "code")]
+    pub name: Option<String>,
+
+    /// The folder for the hub's address and this arm's token (defaults to one of its own)
+    #[arg(long)]
+    pub data_dir: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum RuntimeKind {
     Scripted,
@@ -93,6 +113,13 @@ pub enum RuntimeKind {
 
 pub fn default_data_dir() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("org", "polvera", "Polvo")
+        .context("could not determine platform data directory")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+/// Not the folder of a Polvo that serves on the same computer.
+pub fn default_arm_dir() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("org", "polvera", "Polvo-Arm")
         .context("could not determine platform data directory")?;
     Ok(dirs.data_dir().to_path_buf())
 }

@@ -1,0 +1,62 @@
+use serde::{Deserialize, Serialize};
+
+use crate::types::owner::one_line_name;
+use crate::types::{ArmId, ArmState};
+
+/// What an arm is called: one trimmed line of 1 to 80 characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArmName(String);
+
+impl ArmName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ArmName {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let name = one_line_name(&text)?;
+        if name.is_empty() {
+            return Err("An arm needs a name.");
+        }
+        Ok(Self(name))
+    }
+}
+
+/// A computer that joined the hub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arm {
+    pub id: ArmId,
+    pub name: String,
+    pub state: ArmState,
+    pub joined_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ArmsResponse {
+    pub v: u32,
+    pub arms: Vec<Arm>,
+}
+
+// The bodies below hold a secret, so they have no `Debug`: no log can print one.
+
+#[derive(Serialize, Deserialize)]
+pub struct ArmCodeResponse {
+    pub v: u32,
+    pub code: String,
+    pub expires_at: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct JoinRequest {
+    pub code: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct JoinResponse {
+    pub v: u32,
+    pub token: String,
+}

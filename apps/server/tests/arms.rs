@@ -1,0 +1,267 @@
+//! A computer joins the hub with a one-time code: a real hub on a socket, and `polvo arm` as the
+//! owner starts it.
+
+mod support;
+
+use std::path::Path;
+use std::process::Output;
+use std::sync::Arc;
+use std::time::Duration;
+
+use polvo::auth::{AuthService, sha256_hex};
+use polvo::http::{AppState, build_router};
+use polvo::runtime::ScriptedRuntime;
+use polvo::runtime::crab::CrabRuntimeServices;
+use reqwest::{Client, Method, StatusCode};
+use serde_json::{Value, json};
+use support::Fixture;
+use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tokio::process::Command;
+
+/// Longer than the wait after one wrong try.
+const AFTER_ONE_WRONG_TRY: Duration = Duration::from_millis(300);
+
+struct Hub {
+    data: TempDir,
+    url: String,
+    install_key: String,
+}
+
+impl Hub {
+    async fn start() -> Self {
+        let data = TempDir::new().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let auth = AuthService::initialize(data.path(), port, false).unwrap();
+        auth.set_password("correct horse").unwrap();
+        let install_key = auth.install_key().to_string();
+        let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
+        let runtime = Arc::new(ScriptedRuntime::new(0));
+        let app = build_router(AppState::new(auth, services, runtime, "scripted").unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self {
+            data,
+            url: format!("http://127.0.0.1:{port}"),
+            install_key,
+        }
+    }
+
+    /// Sends a request as the owner.
+    async fn owner(&self, method: Method, path: &str) -> (StatusCode, Value) {
+        let request = Client::new()
+            .request(method, format!("{}/api/v1{path}", self.url))
+            .bearer_auth(&self.install_key);
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        (status, response.json().await.unwrap_or_default())
+    }
+
+    async fn make_code(&self) -> String {
+        let (status, body) = self.owner(Method::POST, "/arms/codes").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["code"].as_str().unwrap().to_string()
+    }
+
+    async fn arms(&self) -> Vec<Value> {
+        let (status, body) = self.owner(Method::GET, "/arms").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["arms"].as_array().unwrap().clone()
+    }
+
+    /// Everything in the hub's data folder, the database and its log included.
+    fn files_hold(&self, text: &str) -> bool {
+        std::fs::read_dir(self.data.path()).unwrap().any(|entry| {
+            let bytes = std::fs::read(entry.unwrap().path()).unwrap_or_default();
+            bytes
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        })
+    }
+
+    async fn join(&self, folder: &Path, code: &str) -> Output {
+        polvo_arm(folder, &["--hub", &self.url, "--code", code]).await
+    }
+}
+
+async fn polvo_arm(folder: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_polvo"))
+        .arg("arm")
+        .arg("--data-dir")
+        .arg(folder)
+        .args(args)
+        .output()
+        .await
+        .unwrap()
+}
+
+fn said(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+fn refusal(output: &Output) -> String {
+    assert!(!output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+#[tokio::test]
+async fn a_computer_joins_with_a_code_and_then_needs_none() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("arm");
+    let code = hub.make_code().await;
+    assert_eq!(hub.arms().await, Vec::<Value>::new());
+
+    let args = ["--hub", &hub.url, "--code", &code, "--name", "Studio"];
+    let joined = polvo_arm(&folder, &args).await;
+    assert!(joined.status.success(), "{joined:?}");
+    assert!(said(&joined).contains(&hub.url), "{joined:?}");
+
+    let arms = hub.arms().await;
+    assert_eq!(arms.len(), 1);
+    assert_eq!(arms[0]["name"], "Studio");
+    assert_eq!(arms[0]["state"], "offline");
+    let joined_at = arms[0]["joined_at"].as_str().unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(joined_at).is_ok());
+
+    // The arm keeps the hub's address and its token, and nothing of a Polvo that serves.
+    let files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(files, ["hub.json"]);
+    let saved = std::fs::read_to_string(folder.join("hub.json")).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    let token = saved["token"].as_str().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder.join("hub.json")), 0o600);
+        assert_eq!(mode(&folder), 0o700);
+    }
+
+    // The hub has only the hash, and nobody prints the token.
+    assert!(hub.files_hold(&sha256_hex(token)));
+    assert!(!hub.files_hold(token));
+    assert!(!hub.files_hold(&code));
+    assert!(!format!("{joined:?}").contains(token));
+
+    let again = polvo_arm(&folder, &[]).await;
+    assert!(again.status.success(), "{again:?}");
+    assert!(said(&again).contains(&hub.url), "{again:?}");
+    assert_eq!(hub.arms().await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_arm_is_named_after_its_computer_and_a_name_that_is_refused_keeps_the_code() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+
+    let args = ["--hub", &hub.url, "--code", &code, "--name", " "];
+    let refused = refusal(&polvo_arm(computer.path(), &args).await);
+    assert!(refused.contains("name"), "{refused}");
+
+    assert!(hub.join(computer.path(), &code).await.status.success());
+    let host = Command::new("uname").arg("-n").output().await.unwrap();
+    let host = String::from_utf8(host.stdout).unwrap();
+    let name = hub.arms().await[0]["name"].as_str().unwrap().to_string();
+    assert!(!name.is_empty() && host.starts_with(&name), "{name} {host}");
+}
+
+#[tokio::test]
+async fn a_wrong_a_used_and_an_expired_code_each_say_so() {
+    let hub = Hub::start().await;
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    let old = hub.make_code().await;
+
+    let wrong = refusal(&hub.join(second.path(), "0000-0000-0000").await);
+    assert!(wrong.contains("does not know this code"), "{wrong}");
+    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+
+    assert!(hub.join(first.path(), &code).await.status.success());
+    let used = refusal(&hub.join(second.path(), &code).await);
+    assert!(used.contains("was used"), "{used}");
+    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10 * 60)).await;
+    tokio::time::resume();
+    let expired = refusal(&hub.join(second.path(), &old).await);
+    assert!(expired.contains("expired"), "{expired}");
+
+    assert_eq!(hub.arms().await.len(), 1);
+    assert!(!second.path().join("hub.json").exists());
+}
+
+#[tokio::test]
+async fn a_refused_code_makes_the_next_try_wait_also_when_it_was_right_once() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let (used, code) = (hub.make_code().await, hub.make_code().await);
+    let join = |code: &str| {
+        let body = json!({ "code": code, "name": "Studio" });
+        let request = Client::new().post(format!("{}/api/v1/arms/join", hub.url));
+        async move { request.json(&body).send().await.unwrap().status() }
+    };
+    assert!(hub.join(computer.path(), &used).await.status.success());
+
+    assert_eq!(join("wrong").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(join(&code).await, StatusCode::TOO_MANY_REQUESTS);
+    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+    // A used code does not start the count again: this is the second wrong try, so 500 ms.
+    assert_eq!(join(&used).await, StatusCode::UNAUTHORIZED);
+    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+    assert_eq!(join(&code).await, StatusCode::TOO_MANY_REQUESTS);
+    tokio::time::sleep(AFTER_ONE_WRONG_TRY).await;
+    assert_eq!(join(&code).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_removed_arm_is_gone_with_its_hash() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    assert!(hub.join(computer.path(), &code).await.status.success());
+    let arm = format!("/arms/{}", hub.arms().await[0]["id"].as_str().unwrap());
+
+    assert_eq!(
+        hub.owner(Method::DELETE, &arm).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(hub.arms().await, Vec::<Value>::new());
+    let (status, body) = hub.owner(Method::DELETE, &arm).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "arm_not_found");
+}
+
+#[tokio::test]
+async fn only_the_owner_makes_codes_and_sees_or_removes_arms() {
+    let fx = Fixture::new(0);
+    for (method, uri) in [
+        ("POST", "/api/v1/arms/codes"),
+        ("GET", "/api/v1/arms"),
+        ("DELETE", "/api/v1/arms/any"),
+    ] {
+        let request = http::Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(http::header::HOST, "127.0.0.1:4141")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let answer = tower::ServiceExt::oneshot(fx.app.clone(), request);
+        assert_eq!(answer.await.unwrap().status(), 401, "{method} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn an_arm_without_a_hub_says_how_to_join_one() {
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("arm");
+    let said = refusal(&polvo_arm(&folder, &[]).await);
+    assert!(said.contains("polvo arm --hub"), "{said}");
+    assert!(!folder.exists());
+}

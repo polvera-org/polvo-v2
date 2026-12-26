@@ -93,6 +93,12 @@ state_types! {
         Ready = "ready"
         Failed = "failed"
     }
+    /// Whether an arm can work for the hub now.
+    ArmState {
+        Offline = "offline"
+        Online = "online"
+        NeedsUpdate = "needs_update"
+    }
     ProposalState {
         Pending = "pending"
         Applied = "applied"
