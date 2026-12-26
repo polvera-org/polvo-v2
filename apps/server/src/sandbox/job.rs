@@ -227,8 +227,8 @@ fn why_it_ended(outcome: &ProcessOutcome, program: &str, cwd: &str) -> String {
         ProcessOutcome::Unavailable(reason) => said(
             reason,
             &format!(
-                "the program `{program}` did not run: the sandbox could not be reached. The \
-                 server log says why"
+                "the program `{program}` did not run: the sandbox could not be reached. Trying \
+                 again may work"
             ),
         ),
         ProcessOutcome::Lost(reason) => said(
@@ -459,8 +459,8 @@ mod tests {
     fn an_unreachable_sandbox_leaves_what_sandcrab_said_out() {
         assert_eq!(
             sentence(ProcessOutcome::Unavailable("TOKEN=hunter2".to_string())),
-            "the program `no-such-program` did not run: the sandbox could not be reached. The \
-             server log says why"
+            "the program `no-such-program` did not run: the sandbox could not be reached. Trying \
+             again may work"
         );
     }
 
