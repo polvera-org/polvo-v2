@@ -166,4 +166,11 @@ describe('opening beside what is open', () => {
     expect(shown(beside(closed, 'c', { clientWidth: 1600, clientHeight: 700 }))).toBe('((polvo | c) | a)')
     expect(shown(beside(closed, 'c', { clientWidth: 800, clientHeight: 700 }))).toBe('((polvo / c) | a)')
   })
+
+  it('splits the focused pane to the right on a phone', () => {
+    const phone = (s: Layout, id: string) => open(s, file(id), 'split', null, true)
+    const one = phone(start(), 'a')
+    // The new pane stays next to the chat it was opened from, so the two share a screen.
+    expect(shown(phone(focusFirst(one), 'b'))).toBe('((polvo | b) | a)')
+  })
 })

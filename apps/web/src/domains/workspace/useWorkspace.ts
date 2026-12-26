@@ -95,7 +95,7 @@ export function useWorkspace(props: WorkspaceProps) {
     renderItem,
   })
   layout.layoutPanes()
-  useWorkspaceOpenRequest(request, seq, set, show, layout.stageRef)
+  useWorkspaceOpenRequest(request, seq, set, show, layout.stageRef, compact)
 
   const openItem = (item: Item, mode: Mode) => (s: typeof state) => open(s, item, mode)
   return {

@@ -146,7 +146,8 @@ function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout {
   const next = leaf(item)
   return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
 }
-export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null): Layout {
+/** A phone shows panes two on a screen, so there a split goes right of the focused pane. */
+export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, phone = false): Layout {
   const active = current(s)
   const target = active && focused(active)
   if (target?.item.kind === 'pick' && mode !== 'new') return fill(s, target.id, item)
@@ -159,9 +160,9 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null): La
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
-  return mode === 'split' && active && leaves(active.root).length < maxPanes
-    ? beside(s, active, item, stage)
-    : insert(s, tabFor(leaf(item, mode === 'new')))
+  if (mode === 'split' && active && leaves(active.root).length < maxPanes)
+    return phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
+  return insert(s, tabFor(leaf(item, mode === 'new')))
 }
 export function agentOwner(item: Item) {
   return item.kind === 'chat' ? item.id : item.id.match(/^agents\/([^/]+)\/SOUL\.md$/)?.[1]
