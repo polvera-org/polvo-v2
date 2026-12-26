@@ -274,7 +274,15 @@ impl Storage {
         let tx = conn.unchecked_transaction()?;
         let waiting = self.list_queued(&tx, space_id, thread_id)?;
         let (taken, waiting): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|m| m.offered);
-        let now = now_rfc3339();
+        // The chat puts its rows in order by their time, to the millisecond. A message with the
+        // time of the tool call before it would stand above that call.
+        let after_tools: Option<String> = tx.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(created_at), '+0.001 seconds')
+             FROM events WHERE run_id = ?1 AND kind = 'tool.started'",
+            params![run_id],
+            |row| row.get(0),
+        )?;
+        let now = now_rfc3339().max(after_tools.unwrap_or_default());
         let message_id = format!("msg_{}", Uuid::new_v4().simple());
         let role = MessageRole::User;
         tx.execute(
@@ -428,4 +436,31 @@ fn queue_changed_tx(
         &json!({ "queued": waiting }),
         &now_rfc3339(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::storage::Storage;
+
+    #[test]
+    fn a_taken_message_is_later_than_the_tool_call_before_it() {
+        let storage = Storage::open_in_memory().unwrap();
+        let (space, thread) = storage.upsert_dev_space("demo", "", "").unwrap();
+        let sent = storage.enqueue_send(&space.id, "test", &"r1".into(), &thread, "Build it", "h");
+        let run = sent.unwrap().ack.run_id;
+        let call = json!({ "tool_call_id": "c1", "name": "bash", "input": {} });
+        (storage.record_simple_event(&space.id, &thread, Some(&run), "tool.started", &call))
+            .unwrap();
+        // As late as a call can be: a time that the clock has not reached.
+        let later = "UPDATE events SET created_at = '2999-01-01T00:00:00.999Z'";
+        storage.conn.lock().unwrap().execute(later, []).unwrap();
+
+        (storage.record_steered(&space.id, &thread, &run, "In blue")).unwrap();
+
+        let chat = storage.get_thread_snapshot(&space.id, &thread).unwrap();
+        let taken = chat.messages.last().unwrap();
+        assert_eq!(taken.created_at, "2999-01-01T00:00:01.000Z");
+    }
 }
