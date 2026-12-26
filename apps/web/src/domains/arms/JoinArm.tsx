@@ -10,6 +10,9 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
   const source = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const [expired, setExpired] = useState(false)
+  const local = onlyOnThisComputer(window.location.hostname)
+  // `polvo arm` sends a code over http only to its own computer.
+  const refused = window.location.protocol === 'http:' && !local
 
   useEffect(() => {
     heading.current?.focus()
@@ -25,7 +28,12 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       <h3 ref={heading} tabIndex={-1}>
         Join a computer
       </h3>
-      {expired ? (
+      {refused ? (
+        <p className="pref-warning">
+          A computer cannot join over http://. Start Polvo with a public HTTPS address (<code>--public-url</code>), open
+          it there and make the code.
+        </p>
+      ) : expired ? (
         <p role="status">This code has expired. Make a new one.</p>
       ) : (
         <>
@@ -38,7 +46,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
             The code works for one computer, for ten minutes (until {until}). It is shown only this time: if you leave
             this page, make a new one.
           </p>
-          {onlyOnThisComputer(window.location.hostname) && (
+          {local && (
             <p className="pref-warning">
               This address only works on the computer that runs Polvo. To join another computer, open Polvo at an address
               that it can reach, and make the code there.
@@ -48,13 +56,13 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
         </>
       )}
       <footer className="pref-actions">
-        {expired && (
+        {expired && !refused && (
           <Button variant="primary" onClick={renew}>
             Make a new code
           </Button>
         )}
         <Button variant="quiet" onClick={done}>
-          {expired ? 'Close' : 'Done'}
+          {expired || refused ? 'Close' : 'Done'}
         </Button>
       </footer>
     </section>
