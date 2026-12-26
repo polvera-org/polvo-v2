@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use polvo::arms::run_arm;
+use polvo::arms::{STOPPED_EXIT_CODE, run_arm};
 use polvo::auth::{AuthService, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
 use polvo::config::{
@@ -46,7 +46,7 @@ enum Commands {
     /// Run the loopback HTTP + SSE server
     #[command(after_help = MORE_VARIABLES)]
     Serve(Box<Config>),
-    /// Join this computer to a hub as an arm, or say which hub it joined
+    /// Join this computer to a hub as an arm, and stay connected to that hub
     Arm(ArmConfig),
     /// Delete the owner password. The next start signs every browser out and prints a pairing code
     ResetPassword {
@@ -91,7 +91,14 @@ fn data_dir_or_default(data_dir: Option<PathBuf>) -> Result<PathBuf> {
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Some(Commands::Serve(config)) => serve(*config, false).await,
-        Some(Commands::Arm(config)) => run_arm(config).await,
+        Some(Commands::Arm(config)) => {
+            // It tries again by itself after all that can pass, so what it returns is final.
+            if let Err(why) = run_arm(config).await {
+                eprintln!("Error: {why:#}");
+                std::process::exit(STOPPED_EXIT_CODE);
+            }
+            Ok(())
+        }
         Some(Commands::ResetPassword { data_dir }) => {
             let data_dir = data_dir_or_default(data_dir)?;
             if reset_password(&data_dir)? {

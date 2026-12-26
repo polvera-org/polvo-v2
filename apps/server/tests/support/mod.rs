@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod fake_slack;
+pub mod hub;
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};

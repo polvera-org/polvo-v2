@@ -205,11 +205,11 @@ pub fn parse_public_url(text: &str) -> Result<Url, String> {
 }
 
 /// The address of a hub. A code and a token go there, so plain http stays on this computer.
-fn parse_hub_url(text: &str) -> Result<Url, String> {
+pub fn parse_hub_url(text: &str) -> Result<Url, String> {
     let url = parse_public_url(text)?;
     if url.scheme() != "https" && !is_loopback(&url) {
         return Err(
-            "use https://, because http:// sends the code to the network where others can read it"
+            "use https://, because http:// sends the code and the token over the network, where others can read them"
                 .into(),
         );
     }

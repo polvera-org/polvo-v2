@@ -36,7 +36,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
-use crate::arms::JoinCodes;
+use crate::arms::{ConnectedArms, JoinCodes};
 use crate::auth::AuthService;
 use crate::oauth::OAuthSignIns;
 use crate::runtime::Runtime;
@@ -56,6 +56,7 @@ pub struct AppState {
     pub secrets: SecretStore,
     pub oauth: OAuthSignIns,
     pub join_codes: JoinCodes,
+    pub arms: ConnectedArms,
     pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
@@ -85,6 +86,7 @@ impl AppState {
         );
         let workflows = crate::workflows::open(&turns, &services.data_dir)?;
         Ok(Self {
+            arms: ConnectedArms::new(services.storage.clone()),
             storage: services.storage,
             auth,
             turns,
@@ -354,6 +356,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/arms/join",
             post(arms::join_handler).layer(DefaultBodyLimit::max(arms::MAX_JOIN_BYTES)),
         )
+        // Nor has an arm: it has the token it got for the code.
+        .route("/api/v1/arms/connect", get(arms::connect_handler))
         // A service that sends events has no login: the signature of each request is checked.
         .route(
             "/webhooks/{token}",

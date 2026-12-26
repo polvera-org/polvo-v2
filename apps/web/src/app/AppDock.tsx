@@ -1,12 +1,19 @@
-import { BookOpenIcon, GearSixIcon, HouseIcon, LightningIcon, ListChecksIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import {
+  BookOpenIcon,
+  ChatsIcon,
+  GearSixIcon,
+  HouseIcon,
+  LightningIcon,
+  ListChecksIcon,
+  MagnifyingGlassIcon,
+} from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
 import { team } from '../shared/model'
-import { TeamFolderIcon } from './TeamFolderIcon'
 import { Button } from '../ui/Button'
 
 const pages = [
   ['Overview', HouseIcon],
-  ['Workspace', TeamFolderIcon],
+  ['Workspace', ChatsIcon],
   ['Tasks', ListChecksIcon],
   ['Wiki', BookOpenIcon],
   ['Automations', LightningIcon],
