@@ -1,4 +1,5 @@
 import type { Arm, ArmState } from '../../api'
+import type { Space } from '../../shared/model'
 
 export const STATES: Record<ArmState, { words: string; dot: string }> = {
   online: { words: 'Online', dot: 'connection-ok' },
@@ -10,17 +11,28 @@ export const STATES: Record<ArmState, { words: string; dot: string }> = {
 export const joinCommand = (hub: string, code: string) => `polvo arm --hub ${hub} --code ${code}`
 
 /**
+ * The folder a clone of `space` goes into: the letters and numbers of its name, in any script, with one
+ * hyphen between the runs of them. So it is one plain name, never a path or an option.
+ */
+export function folderName({ id, name }: Space) {
+  const words = name.match(/(?:[\p{L}\p{N}]\p{M}*)+/gu) ?? []
+  // A file name holds 255 bytes: 60 characters always fit.
+  const folder = [...words.join('-')].slice(0, 60).join('').replace(/-$/, '')
+  return folder || id
+}
+
+/**
  * The command that clones a space onto an arm of the hub at `hub`. Git then asks `polvo arm` for the
  * token at each pull. The empty helper comes first: it takes the computer's own helpers away for this
  * address, so none of them keeps the token.
  */
-export function cloneCommand(hub: string, spaceId: string) {
+export function cloneCommand(hub: string, space: Space) {
   const helper = `credential.${hub}.helper=`
   // The installer's folder is often not on the PATH. It comes first: a PATH can also name the folder
   // Git is in, and a space can hold a file called `polvo`.
   const polvo = '!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential'
-  const address = `${hub}/git/${encodeURIComponent(spaceId)}`
-  return `git clone -c ${quoted(helper)} -c ${quoted(helper + polvo)} ${quoted(address)}`
+  const address = `${hub}/git/${encodeURIComponent(space.id)}`
+  return `git clone -c ${quoted(helper)} -c ${quoted(helper + polvo)} ${quoted(address)} ${quoted(folderName(space))}`
 }
 
 /** One word for a shell, whatever is in it. */
