@@ -61,7 +61,7 @@ impl Storage {
                     Ok(ThreadInfo {
                         id: row.get(0)?,
                         space_id: row.get(1)?,
-                        agent_id: row.get(2)?,
+                        agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                         title: row.get(3)?,
                         native_session_id: row.get(4)?,
                         created_at: row.get(5)?,
@@ -374,11 +374,12 @@ pub(super) fn message_from_row(row: &Row<'_>) -> rusqlite::Result<MessageRecord>
 pub(super) fn run_from_row(row: &Row<'_>) -> rusqlite::Result<RunRecord> {
     let error_code: Option<String> = row.get(7)?;
     let error_msg: Option<String> = row.get(8)?;
+    let space_id: SpaceId = row.get(1)?;
     Ok(RunRecord {
         id: row.get(0)?,
-        space_id: row.get(1)?,
         thread_id: row.get(2)?,
-        agent_id: row.get(3)?,
+        agent_id: row.get::<_, AgentId>(3)?.without_space(&space_id),
+        space_id,
         user_message_id: row.get(4)?,
         status: row.get(5)?,
         outcome: row.get(6)?,

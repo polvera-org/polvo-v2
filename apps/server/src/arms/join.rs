@@ -128,7 +128,7 @@ async fn trade_code(
         .with_context(|| format!("could not reach the hub at {hub}"))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(refusal(hub, response).await);
+        return Err(refusal(hub, response).await.1);
     }
     match response.json::<JoinResponse>().await {
         Ok(joined) => Ok(joined.token),
@@ -153,15 +153,21 @@ pub(super) fn hub_client(hub: &str) -> Result<Client> {
     Ok(client.build()?)
 }
 
-/// What the hub said when it refused.
-pub(super) async fn refusal(hub: &str, response: Response) -> Error {
+/// The hub's code for why it refused, and what it said. An answer that is not the hub's has no code.
+pub(super) async fn refusal(hub: &str, response: Response) -> (Option<String>, Error) {
     let status = response.status();
     match response.json::<ApiErrorEnvelope>().await {
-        Ok(refusal) => anyhow!(refusal.error.message),
-        Err(_) => not_a_hub(hub, status),
+        Ok(refusal) => (Some(refusal.error.code), anyhow!(refusal.error.message)),
+        Err(_) => (None, not_a_hub(hub, status)),
     }
 }
 
 fn not_a_hub(hub: &str, status: StatusCode) -> Error {
-    anyhow!("{hub} did not answer as a hub does (status {status}). Check the address.")
+    // A 502 or 503 comes from a proxy that is there: the address is right.
+    let advice = if status.is_server_error() {
+        ""
+    } else {
+        " Check the address."
+    };
+    anyhow!("{hub} did not answer as a hub does (status {status}).{advice}")
 }
