@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension, params};
 use super::Storage;
 use super::threads::{fold_tool_calls, message_from_row, run_from_row, tool_event_from_row};
 use crate::types::{
-    API_VERSION, CostProvenance, RunId, RunRecord, RunTrace, SpaceId, TraceLeftOut, TraceMessage,
+    API_VERSION, CostProvenance, RunId, RunTrace, SpaceId, TraceLeftOut, TraceMessage,
     TraceTeammateTurn, TraceToolCall, TraceUsage, TraceUsed,
 };
 
@@ -29,10 +29,9 @@ impl Storage {
                 run_from_row,
             )
             .optional()?;
-        let Some(mut turn) = turn else {
+        let Some(turn) = turn else {
             return Ok(None);
         };
-        turn.agent_id = turn.agent_id.without_space(space_id);
 
         let mut messages = conn
             .prepare(
@@ -91,11 +90,9 @@ impl Storage {
                  ORDER BY r.created_at, r.rowid",
             )?
             .query_map(params![space_id, turn.thread_id, run_id], |row| {
-                let mut turn: RunRecord = run_from_row(row)?;
-                turn.agent_id = turn.agent_id.without_space(space_id);
                 Ok(TraceTeammateTurn {
                     title: row.get(14)?,
-                    turn,
+                    turn: run_from_row(row)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
