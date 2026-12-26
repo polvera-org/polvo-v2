@@ -13,6 +13,8 @@ use crate::config::{ArmConfig, default_arm_dir, is_loopback};
 use crate::types::{ApiErrorEnvelope, JoinRequest, JoinResponse};
 
 const HUB_FILE: &str = "hub.json";
+/// The arm's own folder in a `--data-dir`, which can hold other things and keeps its mode.
+const ARM_FOLDER: &str = "polvo-arm";
 
 /// The hub this computer belongs to. No `Debug`: the token is a secret.
 #[derive(Serialize, Deserialize)]
@@ -23,7 +25,10 @@ struct SavedHub {
 
 /// What `polvo arm` does: joins a hub when it gets a code, and else says which hub it joined.
 pub async fn run_arm(config: ArmConfig) -> Result<()> {
-    let folder = config.data_dir.map_or_else(default_arm_dir, Ok)?;
+    let folder = match config.data_dir {
+        Some(parent) => parent.join(ARM_FOLDER),
+        None => default_arm_dir()?,
+    };
     let file = folder.join(HUB_FILE);
     let (Some(hub), Some(code)) = (config.hub, config.code) else {
         let Some(saved) = read_hub(&file)? else {
@@ -70,10 +75,18 @@ fn read_hub(file: &Path) -> Result<Option<SavedHub>> {
 
 fn create_folder(folder: &Path) -> Result<()> {
     let failed = || format!("failed to prepare the folder {}", folder.display());
-    fs::create_dir_all(folder).with_context(failed)?;
+    let mut create = fs::DirBuilder::new();
+    create.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        create.mode(0o700);
+    }
+    create.create(folder).with_context(failed)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        // The mode above applies only to a new folder.
         fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).with_context(failed)?;
     }
     Ok(())

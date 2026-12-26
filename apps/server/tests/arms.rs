@@ -126,19 +126,21 @@ async fn a_computer_joins_with_a_code_and_then_needs_none() {
     assert!(chrono::DateTime::parse_from_rfc3339(joined_at).is_ok());
 
     // The arm keeps the hub's address and its token, and nothing of a Polvo that serves.
-    let files: Vec<_> = std::fs::read_dir(&folder)
+    let own = folder.join("polvo-arm");
+    let files: Vec<_> = std::fs::read_dir(&own)
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(files, ["hub.json"]);
-    let saved = std::fs::read_to_string(folder.join("hub.json")).unwrap();
+    let saved = std::fs::read_to_string(own.join("hub.json")).unwrap();
     let saved: Value = serde_json::from_str(&saved).unwrap();
     let token = saved["token"].as_str().unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&folder.join("hub.json")), 0o600);
+        assert_eq!(mode(&own.join("hub.json")), 0o600);
+        assert_eq!(mode(&own), 0o700);
         assert_eq!(mode(&folder), 0o700);
     }
 
@@ -195,7 +197,7 @@ async fn a_wrong_a_used_and_an_expired_code_each_say_so() {
     assert!(expired.contains("expired"), "{expired}");
 
     assert_eq!(hub.arms().await.len(), 1);
-    assert!(!second.path().join("hub.json").exists());
+    assert!(!second.path().join("polvo-arm/hub.json").exists());
 }
 
 #[tokio::test]
@@ -293,6 +295,20 @@ async fn a_join_reads_a_body_of_at_most_1_kib() {
     // The longest name, as a client writes it that escapes all but ASCII.
     let longest = body.replace("Studio", &"\\ud83d\\udc19".repeat(80));
     assert_eq!(join(longest).await, StatusCode::OK);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_holds_other_things_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let hub = Hub::start().await;
+    let shared = TempDir::new().unwrap();
+    std::fs::set_permissions(shared.path(), PermissionsExt::from_mode(0o755)).unwrap();
+    let code = hub.make_code().await;
+    assert!(hub.join(shared.path(), &code).await.status.success());
+    let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(shared.path()), 0o755);
+    assert_eq!(mode(&shared.path().join("polvo-arm")), 0o700);
 }
 
 #[tokio::test]

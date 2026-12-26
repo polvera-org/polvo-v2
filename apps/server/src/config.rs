@@ -100,7 +100,8 @@ pub struct ArmConfig {
     #[arg(long, requires = "code")]
     pub name: Option<String>,
 
-    /// The folder for the hub's address and this arm's token (defaults to one of its own)
+    /// Where to keep the folder polvo-arm, with the hub's address and this arm's token (defaults to
+    /// the platform's folder for data)
     #[arg(long)]
     pub data_dir: Option<PathBuf>,
 }
