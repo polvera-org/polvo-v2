@@ -4,19 +4,20 @@
 //! The push is first made to a trial, a repository without files that borrows the commits of the
 //! space. What it brings is read there. Only then is the same request made to the space.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::ops::ControlFlow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use tracing::info;
 
 use super::git::{
-    checkpoint_space, git_each, git_run, is_git_operation_in_progress, lock_for_repo,
+    add_safe_settings, checkpoint_space, git_each, git_run, is_git_operation_in_progress,
+    lock_for_repo,
 };
 use super::lock::lock_agent_files;
 use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
@@ -27,6 +28,17 @@ use crate::types::TaskId;
 /// A sandbox holds these folders open, so they stay when their last file goes.
 const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
 const PULL_AND_PUSH: &str = "Pull, then push again: git pull --rebase && git push";
+/// Lists all that is not as in the last commit: `XY <path>`.
+const STATUS: [&str; 6] = [
+    "status",
+    "--porcelain",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+    "--ignored",
+];
+/// How many files one line of the log names.
+const MAX_NAMED: usize = 20;
 
 /// Holds what has arrived of each push. Only a push that a stop of Polvo cut off leaves something.
 pub fn pushes_folder(data_dir: &Path) -> PathBuf {
@@ -47,7 +59,7 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
     }
     if git_run(space, &["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
         return Ok(Some(
-            "The hub has only a part of the history of this space (a shallow clone), so it takes no push. Fetch the rest in its folder on the hub: git fetch --unshallow".to_string(),
+            "The hub has only a part of the history of this space (a shallow clone), so it takes no push. If its folder on the hub has a remote with the rest, run there: git fetch --unshallow".to_string(),
         ));
     }
     let _files = lock_agent_files(space);
@@ -118,19 +130,125 @@ pub fn take_push(
         let _ = std::fs::create_dir_all(folder);
     }
     let answer = receive(space, request);
+    let main = main_of(space)?;
+    // Git writes the files before it moves `main`, and leaves them when that fails.
+    let left = match main == base {
+        true => put_files_back(space, trial, &base, &pushed, &changes)?,
+        false => Vec::new(),
+    };
     for folder in &kept {
         let _ = std::fs::remove_dir(folder);
     }
     let mut done = Vec::new();
-    if main_of(space)? == pushed {
+    if main == pushed {
         info!(space = %space.display(), from = base, to = pushed, "took a push");
         done = note_tasks(&changes.iter().filter_map(task_of).collect());
+    } else if !left.is_empty() {
+        done = note_tasks(&left.iter().copied().filter_map(task_of).collect());
     }
     drop(commits);
     drop(files);
-    // A push can finish a thousand tasks, and to save their events takes seconds.
+    // A push can finish a thousand tasks, and nobody else has to wait for their events.
     raise(&done);
-    answer
+    if left.is_empty() {
+        return answer;
+    }
+    let answer = answer?;
+    let said = String::from_utf8_lossy(&answer);
+    let said = said.split_once("\r\n\r\n").map_or(&*said, |(_, body)| body);
+    bail!("{} Git said: {said:?}", how_to_take_out(space, &left))
+}
+
+/// Takes the files of a push that Git did not finish out of the space again, and returns those that
+/// stay. Git takes out all or none: none when it had stopped halfway, or when an agent has changed
+/// one of them since.
+fn put_files_back<'a>(
+    space: &Path,
+    trial: &Path,
+    base: &str,
+    pushed: &str,
+    changes: &'a [Change],
+) -> Result<Vec<&'a Change>> {
+    let left = files_of_push(space, trial, pushed, changes)?;
+    if left.is_empty() {
+        // Git refused the push before it wrote anything.
+        return Ok(left);
+    }
+    // What is there afterwards says whether it worked.
+    let _ = git_run(space, &["read-tree", "-u", "-m", pushed, base]);
+    files_of_push(space, trial, pushed, changes)
+}
+
+/// The changes of the push that are in the space and not in its last commit. Anything else that is
+/// not as in the last commit is what an agent wrote.
+fn files_of_push<'a>(
+    space: &Path,
+    trial: &Path,
+    pushed: &str,
+    changes: &'a [Change],
+) -> Result<Vec<&'a Change>> {
+    let changes: HashMap<_, _> = changes.iter().map(|c| (c.path.as_str(), c)).collect();
+    let mut uncommitted = BTreeMap::new();
+    git_each::<()>(space, &STATUS, Stdio::null(), b'\0', |entry| {
+        let change = entry.get(3..).and_then(|path| changes.get_key_value(path));
+        uncommitted.extend(change);
+        ControlFlow::Continue(())
+    })?;
+    let mut left = Vec::new();
+    for change in uncommitted.into_values() {
+        if is_as_pushed(space, trial, pushed, change)? {
+            left.push(change);
+        }
+    }
+    Ok(left)
+}
+
+/// Whether the space has at this path what the push brings: no file, or its file. The start of its
+/// file counts too, because a full disk stops Git in the middle of one.
+fn is_as_pushed(space: &Path, trial: &Path, pushed: &str, change: &Change) -> Result<bool> {
+    let path = space.join(&change.path);
+    let found = path.symlink_metadata().ok().filter(|found| !found.is_dir());
+    if change.mode == "000000" {
+        return Ok(found.is_none());
+    }
+    if !found.is_some_and(|found| found.is_file()) {
+        return Ok(false);
+    }
+    let mut git = Command::new("git");
+    git.current_dir(trial);
+    add_safe_settings(&mut git);
+    let file = format!("{pushed}:{}", change.path);
+    let file = git.args(["cat-file", "blob", &file]).output()?;
+    if !file.status.success() {
+        bail!("git cat-file: {}", String::from_utf8_lossy(&file.stderr));
+    }
+    Ok(file.stdout.starts_with(&std::fs::read(path)?))
+}
+
+/// For the owner, who reads the log on the hub.
+fn how_to_take_out(space: &Path, left: &[&Change]) -> String {
+    let named = |changes: Vec<&&Change>| {
+        let paths = changes.iter().take(MAX_NAMED).map(|c| shown(&c.path));
+        let paths = paths.collect::<Vec<_>>().join(", ");
+        match changes.len().saturating_sub(MAX_NAMED) {
+            0 => paths,
+            more => format!("{paths} and {more} more"),
+        }
+    };
+    let (new, old): (Vec<_>, Vec<_>) = left.iter().partition(|c| c.old_mode == "000000");
+    let mut steps = format!(
+        "Git failed during a push, and files of it are left in {}. The last commit is as before the push. Take them out before the next push, which commits all that is there. See them with `git status` in that folder.",
+        space.display()
+    );
+    if !old.is_empty() {
+        let old = named(old);
+        steps += &format!(" Bring back with `git restore --staged --worktree <file>`: {old}.");
+    }
+    if !new.is_empty() {
+        let new = named(new);
+        steps += &format!(" Delete, they are new: {new}.");
+    }
+    steps + " If Git says that index.lock exists and no Git runs there, delete that file first."
 }
 
 /// The task whose own file this is. Only that file says where a task stands.
@@ -203,16 +321,8 @@ fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<Strin
     if is_git_operation_in_progress(space) {
         return Ok(Some(unfinished()));
     }
-    let status = [
-        "status",
-        "--porcelain",
-        "-z",
-        "--no-renames",
-        "--untracked-files=all",
-        "--ignored",
-    ];
     let mut uncommitted = BTreeSet::new();
-    let changed = git_each(space, &status, Stdio::null(), b'\0', |entry| {
+    let changed = git_each(space, &STATUS, Stdio::null(), b'\0', |entry| {
         // A nested repository ends with a slash.
         let path = entry.get(3..).unwrap_or_default().trim_end_matches('/');
         if !entry.starts_with("??") && !entry.starts_with("!!") {
