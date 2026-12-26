@@ -15,6 +15,7 @@ use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::Command;
+use tokio::time::timeout;
 
 /// Longer than the wait after one wrong try.
 const AFTER_ONE_WRONG_TRY: Duration = Duration::from_millis(300);
@@ -253,6 +254,51 @@ async fn a_code_does_not_follow_a_redirect() {
     let refused = refusal(&polvo_arm(computer.path(), &args).await);
     assert!(refused.contains("308"), "{refused}");
     assert_eq!(hub.arms().await, Vec::<Value>::new());
+    assert!(!computer.path().join("polvo-arm/hub.json").exists());
+}
+
+/// A hub that gives this token to every computer that joins.
+async fn hub_that_gives(token: &str) -> String {
+    let joined = json!({ "v": 1, "token": token });
+    let hub = axum::Router::new().fallback(async move || axum::Json(joined));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, hub).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn a_computer_joins_only_with_a_plain_token() {
+    let computer = TempDir::new().unwrap();
+    let file = computer.path().join("polvo-arm/hub.json");
+    let longest = "x".repeat(256);
+    for token in [
+        "",
+        "secret\nname=value",
+        "secret\r",
+        "secret\0",
+        "sec ret",
+        "s\u{e9}cret",
+        &format!("{longest}x"),
+    ] {
+        let url = hub_that_gives(token).await;
+        let mut command = arm_command(computer.path(), &["--hub", &url, "--code", "0000"]);
+        // An arm that joined does not stop.
+        let output = timeout(Duration::from_secs(20), command.kill_on_drop(true).output());
+        let output = output
+            .await
+            .unwrap_or_else(|_| panic!("joined with {token:?}"));
+        let said = refusal(&output.unwrap());
+        assert!(said.contains("did not join"), "{said}");
+        assert_eq!(said.trim_end().lines().count(), 1, "{said}");
+        assert!(!said.contains("cret"), "{said}");
+        assert!(!file.exists(), "{token:?}");
+    }
+
+    let url = hub_that_gives(&longest).await;
+    let args = ["--hub", &url, "--code", "0000"];
+    RunningArm::start_until(&mut arm_command(computer.path(), &args), "Joined").await;
+    assert!(std::fs::read_to_string(file).unwrap().contains(&longest));
 }
 
 #[tokio::test]
