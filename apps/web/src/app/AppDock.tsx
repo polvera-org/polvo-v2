@@ -21,10 +21,15 @@ const pages = [
 ] as const
 export type Page = (typeof pages)[number][0]
 
-/** The pages at the bottom of a phone, under the thumb. The menu holds them too, with the search and the agents. */
-export function PhoneNav({ page, go }: { page: Page; go: (page: Page) => void }) {
+type Props = { page: Page; go: (page: Page) => void; search: () => void }
+
+/** The dock of a phone: the same buttons at the bottom, under the thumb. */
+export function PhoneNav({ page, go, search }: Props) {
   return (
     <nav className="phone-nav" aria-label="Pages">
+      <Button onClick={search} aria-label="Search">
+        <MagnifyingGlassIcon size={25} />
+      </Button>
       {pages.map(([name, Icon]) => (
         <Button
           key={name}
@@ -39,7 +44,8 @@ export function PhoneNav({ page, go }: { page: Page; go: (page: Page) => void })
   )
 }
 
-export function AppDock({ page, go, search }: { page: Page; go: (page: Page) => void; search: () => void }) {
+/** The strip at the left of a wide window. */
+export function AppDock({ page, go, search }: Props) {
   return (
     <nav className="dock" aria-label="Main">
       <div className="brand">
