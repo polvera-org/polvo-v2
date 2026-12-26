@@ -22,6 +22,7 @@ pub mod limits;
 mod missed_messages;
 pub mod prompt;
 pub mod providers;
+pub mod steers;
 pub mod team_tools;
 pub mod tools;
 pub mod tools_bridge;
@@ -99,10 +100,31 @@ pub enum RuntimeEvent {
     },
 }
 
+/// What became of a text that was offered to a running turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steered {
+    /// The agent has it, and goes on with it in the same turn.
+    Taken,
+    /// The agent does not have it. Also the answer when the harness cannot say: a text that comes
+    /// twice is better than one that is lost.
+    NotTaken,
+}
+
 #[async_trait]
 pub trait Runtime: Send + Sync {
     async fn run_turn(&self, req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>);
     async fn cancel(&self, run_id: &RunId);
+
+    /// Whether a running turn may take a text now. False for a harness that never does.
+    fn can_steer(&self, _run_id: &RunId) -> bool {
+        false
+    }
+
+    /// Offers a text to a running turn. The agent takes it between two of its steps, so the answer
+    /// can take as long as its next tool calls. It is there at the latest when the turn ends.
+    async fn steer(&self, _run_id: &RunId, _text: &str) -> Steered {
+        Steered::NotTaken
+    }
 }
 
 #[derive(Clone)]

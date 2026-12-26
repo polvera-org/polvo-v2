@@ -33,7 +33,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await expect(queue.getByRole('listitem')).toHaveText(['Second', 'Never mind', 'Third1'])
     await expect(queue.getByRole('img', { name: '1 file' })).toBeVisible()
     await expect(queue.locator('.pv-queue-caption')).toHaveText(
-      '3 queued · sent as one message when polvo is done',
+      '3 queued · sent as one message when polvo is ready',
     )
     await expect(chat.locator('form').getByRole('listitem')).toHaveCount(0)
     // The last one is open; the ones before it are one line each, which a press opens.
@@ -81,7 +81,7 @@ test('messages sent while the agent works wait above the composer', async ({ pag
     await composer.fill('Fifth')
     await composer.press('Enter')
     await expect(queue.getByRole('listitem')).toHaveText(['Fifth1'])
-    await expect(queue.locator('.pv-queue-caption')).toHaveText('Queued · sends when polvo is done')
+    await expect(queue.locator('.pv-queue-caption')).toHaveText('Queued · sends when polvo is ready')
     await stop.click()
     await expect(queue.getByText('Queue paused')).toBeVisible({ timeout: 10_000 })
     await shots(page, 'message-queue-paused')

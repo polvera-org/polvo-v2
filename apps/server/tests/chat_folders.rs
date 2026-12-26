@@ -44,13 +44,15 @@ async fn prepare(fx: &Fixture) -> (String, Vec<(PathBuf, PathBuf)>) {
 async fn an_attached_file_reaches_the_agent_of_the_chat() {
     let fx = Fixture::new(0);
     let thread = fx.thread_id.to_string();
+    // The folder is there before the first file, which can come while the agent works.
     let (prompt, mounts) = prepare(&fx).await;
-    assert!(!prompt.contains("/workspace/attachments"), "{prompt}");
-    assert!(
-        !mounts
-            .iter()
-            .any(|(guest, _)| guest.ends_with("attachments"))
+    let folder = attachments(&fx.services.data_dir, &fx.thread_id);
+    let mounted = (
+        "/workspace/attachments".into(),
+        folder.canonicalize().unwrap(),
     );
+    assert!(prompt.contains("/workspace/attachments"), "{prompt}");
+    assert!(mounts.contains(&mounted), "{mounts:?}");
 
     // Larger than the 2 MiB that axum reads by default.
     let large = vec![0_u8; 3 * 1024 * 1024];
@@ -61,21 +63,12 @@ async fn an_attached_file_reaches_the_agent_of_the_chat() {
     let (_, second) = attach(&fx, &thread, "my%20video.mp4", b"other".to_vec()).await;
     assert_eq!(second["name"], "my-video-2.mp4");
 
-    let folder = attachments(&fx.services.data_dir, &fx.thread_id);
     assert_eq!(std::fs::read(folder.join("my-video.mp4")).unwrap(), large);
     assert_eq!(
         std::fs::read(folder.join("my-video-2.mp4")).unwrap(),
         b"other"
     );
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
-
-    let (prompt, mounts) = prepare(&fx).await;
-    assert!(prompt.contains("/workspace/attachments"), "{prompt}");
-    let mounted = (
-        "/workspace/attachments".into(),
-        folder.canonicalize().unwrap(),
-    );
-    assert!(mounts.contains(&mounted), "{mounts:?}");
 }
 
 #[tokio::test]

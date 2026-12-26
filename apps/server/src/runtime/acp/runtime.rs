@@ -19,8 +19,9 @@ use crate::runtime::crab::{
 use crate::runtime::handoff::maybe_handoff_prompt;
 use crate::runtime::limits::read_limits_after_turn;
 use crate::runtime::prompt::append_vendor_tools;
+use crate::runtime::steers::Steers;
 use crate::runtime::turn_output::TurnOutput;
-use crate::runtime::{Runtime, RuntimeEvent, TurnRequest};
+use crate::runtime::{Runtime, RuntimeEvent, Steered, TurnRequest};
 use crate::spaces::schema::{atomic_write, normalize_harness};
 use crate::types::{RunError, RunId, RunOutcome};
 use crate::vendor::add_harness;
@@ -88,6 +89,17 @@ impl Runtime for RoutedRuntime {
     async fn cancel(&self, run_id: &RunId) {
         // Both runtimes wait for the same signal.
         self.live.cancel(run_id).await;
+    }
+
+    fn can_steer(&self, run_id: &RunId) -> bool {
+        self.live.steers.is_open(run_id)
+    }
+
+    async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
+        // As the signal, one place for both. A run of Crab does not open it: it takes nothing yet.
+        // When it does, it must answer every text before it closes the stream of the run: `turns`
+        // sends again, at the end of the turn, a text whose answer comes later.
+        self.live.steers.steer(run_id, text).await
     }
 }
 
@@ -206,6 +218,12 @@ impl AcpRuntime {
             resume_session: req.native_session_id.as_deref(),
             model: &model,
             mcp_servers: &mcp_servers,
+            run_id: &req.run_id,
+            steers: match harness.as_str() {
+                "claude" => &self.crab.steers,
+                // Antigravity does not know the method, so nobody can reach this turn.
+                _ => &Steers::default(),
+            },
         };
         let account_alias = prepared.chosen_alias.as_deref().unwrap_or(&harness);
         let mut output = TurnOutput::new(req, &harness, account_alias, sink);

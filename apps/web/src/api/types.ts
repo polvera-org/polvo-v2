@@ -132,6 +132,7 @@ export interface Delegation {
   title: string
   /** The turn that delegated. */
   parent_run_id: string
+  created_at: string
   /** `queued` or `running` while the teammate works, then the outcome. */
   status: string
   outcome?: RunOutcome
@@ -264,6 +265,8 @@ export interface QueuedMessage {
   id: string
   text: string
   created_at: string
+  /** The running turn is asked to take it now: it can't be edited or removed. */
+  offered?: boolean
 }
 
 export interface SendCommand {

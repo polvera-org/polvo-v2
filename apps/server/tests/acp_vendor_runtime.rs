@@ -1,10 +1,11 @@
 use polvo::runtime::acp::{AcpTurn, guest_argv, run_host_turn, vendor_model};
+use polvo::runtime::steers::Steers;
 use polvo::runtime::turn_output::TurnOutput;
-use polvo::runtime::{RuntimeEvent, TurnRequest};
+use polvo::runtime::{RuntimeEvent, Steered, TurnRequest};
 use polvo::spaces::schema::normalize_harness;
 use sandcrab_agent::engine::TurnOutcome;
 use serde_json::json;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 #[test]
 fn guest_argv_uses_pinned_payload_paths() {
@@ -67,6 +68,8 @@ async fn run(
         resume_session,
         model: "asked-model",
         mcp_servers: &json!([]),
+        run_id: &req.run_id,
+        steers: &Default::default(),
     };
     let (sink, mut events) = mpsc::channel(256);
     let mut output = TurnOutput::new(&req, "claude", "work", &sink);
@@ -211,4 +214,119 @@ async fn a_cancel_ends_the_turn_while_the_agent_starts() {
     let ((outcome, events), ()) = tokio::join!(silent, cancel_soon);
     assert_eq!(outcome, Ok(TurnOutcome::Interrupted));
     assert!(events.is_empty(), "{events:?}");
+}
+
+/// Runs a turn that gets a message after its first tool call. Returns what became of the message
+/// and how the turn ended.
+async fn steer(how: &str, stop: Option<Stop>) -> (Steered, Result<TurnOutcome, String>) {
+    let argv: Vec<String> = FAKE.iter().map(ToString::to_string).collect();
+    let req = TurnRequest {
+        run_id: "run".into(),
+        ..TurnRequest::default()
+    };
+    let steers = Steers::default();
+    let turn = AcpTurn {
+        cwd: ".",
+        system_prompt: "system",
+        text: &|_| format!("steered: {how}"),
+        resume_session: None,
+        model: "asked-model",
+        mcp_servers: &json!([]),
+        run_id: &req.run_id,
+        steers: &steers,
+    };
+    let (sink, mut events) = mpsc::channel(256);
+    let (cancel, mut cancelled) = watch::channel(false);
+    let run = async {
+        let mut output = TurnOutput::new(&req, "claude", "work", &sink);
+        let outcome = run_host_turn(&argv, &turn, &mut cancelled, &mut output).await;
+        drop(output);
+        outcome.map_err(|err| format!("{err:#}"))
+    };
+    let first_tool = Notify::new();
+    let watch = async {
+        let mut ended = 0;
+        while let Some(event) = events.recv().await {
+            if matches!(event, RuntimeEvent::ToolFinished { .. }) {
+                ended += 1;
+                if ended == 1 {
+                    first_tool.notify_one();
+                } else if stop == Some(Stop::AfterTheOffer) {
+                    cancel.send_replace(true);
+                }
+            }
+        }
+    };
+    let offer = async {
+        first_tool.notified().await;
+        if stop == Some(Stop::BeforeTheOffer) {
+            cancel.send_replace(true);
+        }
+        let text = " and\r\nthis:\n\n[a b.png](/workspace/attachments/a b.png) \n";
+        steers.steer(&req.run_id, text).await
+    };
+    let turn = async { tokio::join!(run, offer) };
+    let (outcome, steered) = tokio::select! {
+        ended = turn => ended,
+        () = async { watch.await; std::future::pending().await } => unreachable!(),
+    };
+    // The run takes nothing more.
+    let late = steers.steer(&req.run_id, "too late").await;
+    assert_eq!(late, Steered::NotTaken);
+    (steered, outcome)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stop {
+    BeforeTheOffer,
+    AfterTheOffer,
+}
+
+#[tokio::test]
+async fn a_message_is_taken_when_claude_code_repeats_it() {
+    for how in [
+        "between tools",
+        "after the answer",
+        "after another",
+        "with another",
+    ] {
+        let (steered, outcome) = steer(how, None).await;
+        assert_eq!(steered, Steered::Taken, "{how}");
+        assert_eq!(outcome, Ok(TurnOutcome::Done), "{how}");
+    }
+}
+
+/// It is then sent at the end of the turn: at worst the agent gets it twice, but it is never lost.
+#[tokio::test]
+async fn another_text_that_claude_code_repeats_does_not_make_the_message_taken() {
+    for how in ["only another", "changed"] {
+        let (steered, outcome) = steer(how, None).await;
+        assert_eq!(steered, Steered::NotTaken, "{how}");
+        assert_eq!(outcome, Ok(TurnOutcome::Done), "{how}");
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_the_agent_did_not_get_is_not_taken_and_is_no_error_of_the_turn() {
+    // Antigravity does not know the method. The third answers `injected` and says nothing more before
+    // the turn ends.
+    for how in ["no turn runs", "unknown", "silent"] {
+        let (steered, outcome) = steer(how, None).await;
+        assert_eq!(steered, Steered::NotTaken, "{how}");
+        assert_eq!(outcome, Ok(TurnOutcome::Done), "{how}");
+    }
+    let (steered, outcome) = steer("crash", None).await;
+    assert_eq!(steered, Steered::NotTaken);
+    assert!(outcome.unwrap_err().ends_with("boom: no space left"));
+}
+
+#[tokio::test]
+async fn a_message_that_meets_a_stop_is_not_taken() {
+    let (steered, outcome) = steer("stopped", Some(Stop::AfterTheOffer)).await;
+    assert_eq!(steered, Steered::NotTaken);
+    assert_eq!(outcome, Ok(TurnOutcome::Interrupted));
+    // Claude Code would work on it after the stop, so it is not even asked.
+    let (steered, outcome) = steer("after a stop", Some(Stop::BeforeTheOffer)).await;
+    assert_eq!(steered, Steered::NotTaken);
+    assert_eq!(outcome, Ok(TurnOutcome::Interrupted));
 }

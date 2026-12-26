@@ -13,6 +13,7 @@ pub struct Delegation {
     pub title: String,
     /// The turn that delegated.
     pub parent_run_id: RunId,
+    pub created_at: String,
     pub status: RunState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,

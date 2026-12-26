@@ -83,9 +83,12 @@ impl TurnEnvironment {
             }
         }
         let attachments = chat_folders::attachments(data_dir, thread_id);
-        if attachments.is_dir() {
-            self.sandbox
-                .mount(attachments, GUEST_ATTACHMENTS, MountMode::ReadOnly);
+        // Also without a file: the first one can come while the agent works, with a message for it.
+        match std::fs::create_dir_all(&attachments) {
+            Ok(()) => {
+                (self.sandbox).mount(attachments, GUEST_ATTACHMENTS, MountMode::ReadOnly);
+            }
+            Err(err) => warn!(%thread_id, error = %err, "the agent does not get attached files"),
         }
     }
 

@@ -329,6 +329,9 @@ pub struct QueuedMessage {
     pub id: QueuedMessageId,
     pub text: String,
     pub created_at: String,
+    /// The running turn is asked to take it now, so it cannot be taken out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

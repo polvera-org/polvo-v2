@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::Result;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, FutureExt};
 use sandcrab_workflow::Engine;
 use serde_json::json;
 use tokio::sync::{Notify, mpsc};
@@ -22,6 +22,8 @@ use crate::storage::{DoneTask, EnqueueSendResult, Storage};
 use crate::types::{
     EventEnvelope, RunError, RunId, RunOutcome, SpaceId, Started, ThreadId, ToolImage,
 };
+
+mod offer;
 
 /// How long a runtime may take to close its session after it reports the end of a turn.
 const RUNTIME_CLOSE_LIMIT: Duration = Duration::from_secs(10);
@@ -199,7 +201,19 @@ async fn run_turn(
     let mut close_deadline = None;
     // The tool calls that can change a task.
     let mut task_calls = HashSet::new();
-    while let Some(ev) = next_event(&mut rx, close_deadline, &run_id).await {
+    let mut open_calls = HashSet::new();
+    let mut offer: Option<BoxFuture<'static, ()>> = None;
+    loop {
+        // What the agent did before it took a message comes first in the chat.
+        let ev = tokio::select! {
+            biased;
+            ev = next_event(&mut rx, close_deadline, &run_id) => ev,
+            () = async { offer.as_mut().expect("there is one").await }, if offer.is_some() => {
+                offer = None;
+                continue;
+            }
+        };
+        let Some(ev) = ev else { break };
         match ev {
             RuntimeEvent::RunStarted => {
                 match storage.record_run_started(&space_id, &thread_id, &run_id) {
@@ -257,6 +271,7 @@ async fn run_turn(
                 name,
                 input,
             } => {
+                open_calls.insert(tool_call_id.clone());
                 if input.to_string().contains("tasks") {
                     task_calls.insert(tool_call_id.clone());
                 }
@@ -312,6 +327,14 @@ async fn run_turn(
                     // Not awaited: the reply goes on while a slow disk is read.
                     drop(note_changed_tasks(&turns, &space_id));
                 }
+                open_calls.remove(&tool_call_id);
+                if open_calls.is_empty() && offer.is_none() {
+                    let (space_id, thread_id) = (space_id.clone(), thread_id.clone());
+                    let offered = turns
+                        .clone()
+                        .offer_queue(space_id, thread_id, run_id.clone());
+                    offer = Some(offered.boxed());
+                }
             }
             RuntimeEvent::RunUsage {
                 input_tokens,
@@ -360,6 +383,14 @@ async fn run_turn(
         }
     }
     drop(rx);
+    // The runtime has returned, so an offer has its answer, which must not be missed: the end of the
+    // run sends what still waits. So this comes before it, and outside the budget of Tokio, which
+    // can hold back an answer that is there. Without an answer the messages go on waiting.
+    if let Some(offer) = offer
+        && tokio::task::unconstrained(offer).now_or_never().is_none()
+    {
+        turns.end_offer(&space_id, &thread_id, &run_id);
+    }
 
     let (outcome, run_error) = finished.unwrap_or_else(|| {
         let err = RunError {
@@ -423,78 +454,4 @@ async fn next_event(
 }
 
 #[cfg(test)]
-mod tests {
-    use async_trait::async_trait;
-    use tempfile::TempDir;
-
-    use super::*;
-    use crate::types::RunState;
-
-    /// Reports two endings, then never returns.
-    struct NeverReturns;
-
-    #[async_trait]
-    impl Runtime for NeverReturns {
-        async fn run_turn(&self, _req: TurnRequest, sink: mpsc::Sender<RuntimeEvent>) {
-            for outcome in [RunOutcome::Succeeded, RunOutcome::Failed] {
-                let _ = sink
-                    .send(RuntimeEvent::RunFinished {
-                        outcome,
-                        error: None,
-                    })
-                    .await;
-            }
-            std::future::pending::<()>().await;
-        }
-
-        async fn cancel(&self, _run_id: &RunId) {}
-    }
-
-    #[tokio::test]
-    async fn run_ends_with_its_first_outcome_when_the_runtime_never_returns() {
-        let tmp = TempDir::new().unwrap();
-        let storage = Storage::open(&tmp.path().join("polvo.sqlite3")).unwrap();
-        let dir = tmp.path().to_string_lossy().to_string();
-        let (space, thread_id) = storage.upsert_dev_space("dev", &dir, &dir).unwrap();
-        let sent = storage
-            .enqueue_send(
-                &space.id,
-                "owner",
-                &"q1".into(),
-                &thread_id,
-                "hello",
-                "hash",
-            )
-            .unwrap();
-
-        let hooks = TurnHooks {
-            after_turn: |_, _| Box::pin(async {}),
-            delegate: |_, _| anyhow::bail!("this test has no teammates"),
-            start_workflow: |_, _| anyhow::bail!("this test has no workflows"),
-            tasks_done: |_, _, _| {},
-        };
-        tokio::spawn(run_turn(
-            Turns::new(storage.clone(), Arc::new(NeverReturns), hooks, dir.into()),
-            TurnRequest {
-                space_id: space.id.clone(),
-                thread_id: thread_id.clone(),
-                run_id: sent.ack.run_id,
-                ..Default::default()
-            },
-            sent.events,
-            Duration::from_millis(20),
-        ));
-
-        let status = || {
-            let snapshot = storage.get_thread_snapshot(&space.id, &thread_id).unwrap();
-            snapshot.runs[0].status
-        };
-        for _ in 0..200 {
-            if status() != RunState::Queued {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert_eq!(status(), RunState::Succeeded);
-    }
-}
+mod tests;
