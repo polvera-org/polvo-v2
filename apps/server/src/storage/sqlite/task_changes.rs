@@ -116,7 +116,7 @@ impl Storage {
         tx.commit()?;
         if any_changed {
             // `files.changed` can come before these rows.
-            self.hub
+            self.event_streams
                 .publish(EventEnvelope::change(space_id, "tasks.changed"));
         }
         Ok(done)

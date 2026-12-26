@@ -151,7 +151,7 @@ impl Fixture {
         let event = self
             .storage
             .record_run_finished(&self.space_id, chat, run_id, ended, None);
-        self.storage.hub.publish(event.unwrap().unwrap());
+        self.storage.event_streams.publish(event.unwrap().unwrap());
     }
 
     /// The same database after a stop of the server, as `main` opens it.
@@ -564,7 +564,7 @@ async fn the_turn_of_an_event_does_not_release_what_the_owner_stopped() {
     let chat = &fx.chat_of(&run);
     let end = |run_id: &RunId, outcome| {
         let ended = (fx.storage).record_run_finished(&fx.space_id, chat, run_id, outcome, None);
-        fx.storage.hub.publish(ended.unwrap().unwrap());
+        fx.storage.event_streams.publish(ended.unwrap().unwrap());
     };
     let waiting = || {
         let chat = fx.storage.get_thread_snapshot(&fx.space_id, chat);

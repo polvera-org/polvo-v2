@@ -209,7 +209,7 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     if let Err(err) = polvo::extensions::write_built_in(&data_dir) {
         warn!(error = %format!("{err:#}"), "the extensions that come with Polvo were not written");
     }
-    let hub = storage.hub.clone();
+    let event_streams = storage.event_streams.clone();
     let state = AppState::new(auth, services, runtime, runtime_mode)?;
     // What the owner queued before a turn ended goes first. A teammate's turn that ended, or that
     // the restart cut off, still owes its result.
@@ -262,7 +262,7 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
-            hub.close();
+            event_streams.close();
         })
         .await
         .context("server error")?;

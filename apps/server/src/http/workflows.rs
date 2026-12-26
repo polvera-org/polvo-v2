@@ -108,11 +108,15 @@ pub async fn stop_workflow_run_handler(
     mark(&id, true);
     // Its own task: the mark comes off when the stop has returned, whoever still waits for it.
     let stop = tokio::spawn({
-        let (id, hub, space_id) = (id.clone(), state.storage.hub.clone(), space.id.clone());
+        let (id, event_streams, space_id) = (
+            id.clone(),
+            state.storage.event_streams.clone(),
+            space.id.clone(),
+        );
         async move {
             let stopped = engine.cancel(&id).await;
             mark(&id, false);
-            hub.publish(EventEnvelope::change(&space_id, "workflows.changed"));
+            event_streams.publish(EventEnvelope::change(&space_id, "workflows.changed"));
             stopped
         }
     });

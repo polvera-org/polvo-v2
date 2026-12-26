@@ -92,7 +92,7 @@ fn decision_response(
         && let Ok(Some(env)) =
             record_proposal_resolved(&state.storage, &proposal, proposal.state.as_str())
     {
-        state.storage.hub.publish(env);
+        state.storage.event_streams.publish(env);
     }
     Ok(Json(ProposalDecisionResponse {
         v: API_VERSION,

@@ -100,7 +100,7 @@ pub fn create_specialist_agent(
         // Open pages list the agents again; an agent made by a tool is not in them yet.
         if created || delegation_changed {
             storage
-                .hub
+                .event_streams
                 .publish(EventEnvelope::change(space_id, "agents.changed"));
         }
     }

@@ -150,7 +150,7 @@ impl AgentTurn {
         });
         let request_id = request_of(ctx.key());
         // Opened before the first look at the database, so that no end is missed.
-        let mut events = storage.hub.subscribe(&space_id);
+        let mut events = storage.event_streams.subscribe(&space_id);
         let started = loop {
             // In place, with no await before the turn is queued under the key: once the engine
             // has dropped this future, no turn starts, and `cancel` finds one that did.
@@ -242,7 +242,7 @@ impl AgentTurn {
             return Ok(());
         };
         let request_id = request_of(ctx.key());
-        let mut events = storage.hub.subscribe(&space_id);
+        let mut events = storage.event_streams.subscribe(&space_id);
         let Some(started) = storage.teammate_turn_of_request(&space_id, &request_id)? else {
             return Ok(());
         };
@@ -324,9 +324,9 @@ async fn a_turn_ended(events: &mut Receiver<EventEnvelope>, storage: &Storage, s
             Ok(event) if event.kind == "run.finished" => return,
             Ok(_) => {}
             Err(RecvError::Lagged(_)) => return,
-            // The hub ends its streams when the server stops.
+            // The streams end when the server stops.
             Err(RecvError::Closed) => {
-                *events = storage.hub.subscribe(space_id);
+                *events = storage.event_streams.subscribe(space_id);
                 return;
             }
         }
