@@ -127,3 +127,67 @@
 :is(.pv-content, .trace) .pv-content-markdown tbody:first-child tr:nth-child(odd) td {
   background: color-mix(in srgb, var(--soft) 55%, var(--surface));
 }
+
+/* A file that an agent made. One size in every state. */
+:is(.pv-content, .trace) .pv-file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 22rem);
+  height: 60px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+:is(.pv-content, .trace) .pv-file-card:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
+}
+:is(.pv-content, .trace) .pv-file-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--accent);
+}
+:is(.pv-content, .trace) .pv-file-card-words {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+:is(.pv-content, .trace) .pv-file-card-name,
+:is(.pv-content, .trace) .pv-file-card-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.pv-content, .trace) .pv-file-card-name {
+  font-weight: 600;
+}
+:is(.pv-content, .trace) .pv-file-card-about {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+:is(.pv-content, .trace) .pv-file-card:is([data-state='coming'], [data-state='gone']) {
+  border-style: dashed;
+}
+:is(.pv-content, .trace) .pv-file-card:is([data-state='coming'], [data-state='gone']) .pv-file-card-icon {
+  color: var(--muted);
+}
+/* A list of nothing but cards needs no bullets. */
+:is(.pv-content, .trace) .pv-content-chat-markdown ul > li:is(:has(> .pv-file-card), :has(> p:only-child > .pv-file-card)) {
+  margin-left: -20px;
+  list-style: none;
+}
+:is(.pv-content, .trace) .pv-content-chat-markdown li + li:is(:has(> .pv-file-card), :has(> p > .pv-file-card)) {
+  margin-top: 8px;
+}

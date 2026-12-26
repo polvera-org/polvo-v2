@@ -7,6 +7,9 @@ pub struct FileEntry {
     pub root: String, // "projects" | "wiki" | "tasks" | "workflows" | "skills" | "agents"
     pub path: String, // relative to root, e.g. "index.md" or "atlas/README.md"
     pub full_path: String, // logical path e.g. "wiki/index.md"
+    /// In bytes, only for the root `agents`: the chat shows it on a file that an agent made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
