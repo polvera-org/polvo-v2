@@ -463,6 +463,7 @@ fn contract_v1_examples_deserialize() {
         "event.run.finished.json",
         "event.agent_files.synced.json",
         "event.agents.changed.json",
+        "event.arms.changed.json",
         "event.files.changed.json",
         "event.limits.changed.json",
         "event.tasks.changed.json",

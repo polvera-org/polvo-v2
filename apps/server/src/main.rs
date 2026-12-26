@@ -46,7 +46,7 @@ enum Commands {
     /// Run the loopback HTTP + SSE server
     #[command(after_help = MORE_VARIABLES)]
     Serve(Box<Config>),
-    /// Join this computer to a hub as an arm, or say which hub it joined
+    /// Join this computer to a hub as an arm, and stay connected to that hub
     Arm(ArmConfig),
     /// Delete the owner password. The next start signs every browser out and prints a pairing code
     ResetPassword {

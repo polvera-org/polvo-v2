@@ -28,6 +28,13 @@ impl EventStreams {
         }
     }
 
+    /// For a change that belongs to no space.
+    pub fn publish_to_all(&self, kind: &str) {
+        for (space_id, sender) in self.channels().iter() {
+            let _ = sender.send(EventEnvelope::change(space_id, kind));
+        }
+    }
+
     /// Ends every open stream. A server that stops waits for them.
     pub fn close(&self) {
         self.channels().clear();
