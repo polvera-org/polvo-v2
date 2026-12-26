@@ -48,7 +48,8 @@ function Part({
 }) {
   const waited = useRef(false)
   const [arrived, setArrived] = useState(false)
-  const [last, setLast] = useStored<{ width: number; height: number; rows?: number } | null>(`overview-height-${name}`, null)
+  type Height = { width: number; height: number; rows?: number }
+  const [last, setLast] = useStored<Height | null>(`overview-height-${name}`, null)
   const part = useRef<HTMLDivElement>(null)
   const there = !!children
   // Before the section is painted, so that the owner cannot leave before it is stored.
@@ -57,7 +58,8 @@ function Part({
     if (!name || !there || !(section instanceof HTMLElement)) return
     const measure = () => {
       // The next visit starts with it folded.
-      if (section.dataset.unfolded !== 'true') setLast({ width: window.innerWidth, height: section.offsetHeight, rows: grows })
+      if (section.dataset.unfolded === 'true') return
+      setLast({ width: window.innerWidth, height: section.offsetHeight, rows: grows })
     }
     measure()
     const resized = new ResizeObserver(measure)
@@ -84,7 +86,7 @@ function Part({
     )
   waited.current = true
   const height =
-    last?.width === window.innerWidth && !((grows ?? 0) < (last.rows ?? 0)) ? last.height : undefined
+    last?.width === window.innerWidth && (grows ?? 0) >= (last.rows ?? 0) ? last.height : undefined
   return (
     <div key="bones" className="overview-part" style={grows === undefined ? { height } : { minHeight: height }}>
       {bones}

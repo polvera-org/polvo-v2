@@ -181,6 +181,39 @@ for (const width of WIDTHS)
     expect(await moves(page)).toBeLessThanOrEqual(2)
   })
 
+for (const width of WIDTHS)
+  test(`agents that were removed since the last visit do not move the page at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    await openOverview(page)
+    const overview = page.locator('.overview')
+    await expect(overview).toContainText('No account is billed to this space.')
+    await expect(overview.locator('.bones')).toHaveCount(0)
+    const headers = { Origin: polvo.url }
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    const api = `${polvo.url}/api/v1/spaces/${spaces[0].id}`
+    const ids: string[] = []
+    for (const name of ['Nuva', 'Mia', 'Rex']) {
+      const added = await page.request.post(`${api}/agents`, { headers, data: { name, role: 'Helps' } })
+      expect(added.ok()).toBe(true)
+      ids.push((await added.json()).id)
+    }
+    // Adding an agent over the API tells the open page nothing. Attaching a project makes it read the space again.
+    const project = join(polvo.home, 'app')
+    mkdirSync(project)
+    const attached = await page.request.post(`${api}/projects`, { headers, data: { local_path: project, alias: 'app' } })
+    expect(attached.ok()).toBe(true)
+    await expect(overview).toContainText('Rex')
+    // The owner leaves, and the agents are removed while the Overview is closed.
+    await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+    for (const id of ids) {
+      const removed = await page.request.delete(`${api}/agents/${id}`, { headers })
+      expect(removed.ok()).toBe(true)
+    }
+    expect(await moves(page)).toBeLessThanOrEqual(2)
+  })
+
 test('the Overview opens when the browser keeps nothing', async ({ page }) => {
   await signIn(page, polvo)
   await skipOnboarding(page)
