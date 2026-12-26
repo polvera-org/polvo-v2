@@ -7,15 +7,17 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::WebSocketUpgrade;
 use axum::routing::get;
-use futures_util::{SinkExt, StreamExt};
-use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE};
+use futures_util::{FutureExt, SinkExt, StreamExt};
+use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE, VERSION, run_arm_as};
+use polvo::config::ArmConfig;
 use polvo::storage::Storage;
 use polvo::types::{ArmId, ArmName, ArmState, SpaceId};
 use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
 use serde_json::{Value, json};
-use support::hub::{Hub, RunningArm, arm_command, polvo_arm, refusal};
+use support::hub::{Hub, RunningArm, arm_command, pass, polvo_arm, refusal};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -24,6 +26,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::Role;
+use tower::ServiceExt;
 
 /// The state of the only arm of the hub.
 async fn state(hub: &Hub) -> String {
@@ -62,16 +65,12 @@ async fn last_seen(hub: &Hub) -> Option<String> {
     Some(seen)
 }
 
-/// Joins without the program and returns the token.
-async fn token(hub: &Hub) -> String {
-    let body = json!({ "code": hub.make_code().await, "name": "Studio" });
-    let join = Client::new().post(format!("{}/api/v1/arms/join", hub.url));
-    let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
-    joined["token"].as_str().unwrap().to_string()
-}
-
 /// Asks for a connection as the program does.
 async fn connect(hub: &str, token: Option<&str>) -> Response {
+    connect_as(hub, token, Some(VERSION)).await
+}
+
+async fn connect_as(hub: &str, token: Option<&str>, version: Option<&str>) -> Response {
     let mut request = Client::new()
         .get(format!("{hub}/api/v1/arms/connect"))
         .header(header::CONNECTION, "Upgrade")
@@ -80,6 +79,9 @@ async fn connect(hub: &str, token: Option<&str>) -> Response {
         .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==");
     if let Some(token) = token {
         request = request.bearer_auth(token);
+    }
+    if let Some(version) = version {
+        request = request.header("x-polvo-version", version);
     }
     request.send().await.unwrap()
 }
@@ -140,15 +142,6 @@ async fn arm_through(way: &Way, hub: &Hub, folder: &Path) -> RunningArm {
     RunningArm::start(&mut arm_command(folder, &args)).await
 }
 
-async fn pass(seconds: u64) {
-    // The hub first reads what has arrived, so that its wait starts now.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(seconds)).await;
-    tokio::time::resume();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-}
-
 #[tokio::test]
 async fn an_arm_is_online_while_its_program_runs_and_every_space_hears_of_it() {
     let hub = Hub::start().await;
@@ -181,7 +174,7 @@ async fn an_arm_is_online_while_its_program_runs_and_every_space_hears_of_it() {
 #[tokio::test]
 async fn an_arm_that_says_nothing_for_half_a_minute_is_offline() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     assert_eq!(state(&hub).await, "offline");
     assert_eq!(last_seen(&hub).await, None);
 
@@ -325,6 +318,36 @@ async fn an_arm_whose_token_was_replaced_while_it_connected_does_not_stay() {
 }
 
 #[tokio::test]
+async fn a_join_that_is_cut_still_ends_the_connection_on_the_old_token() {
+    let hub = Hub::start().await;
+    let old = hub.token().await;
+    let _arm = quiet_arm(&hub.url, &old).await;
+    becomes(&hub, "online").await;
+    // The hub writes nothing more for the connection, so only the join waits for the lock below.
+    while last_seen(&hub).await.is_none() {}
+    let body = json!({ "code": hub.make_code().await, "name": "Studio" });
+    let join = axum::http::Request::post("/api/v1/arms/join")
+        .header(header::HOST, hub.url.trim_start_matches("http://"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, format!("Bearer {old}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+
+    // The save cannot end before the request is dropped.
+    let database = rusqlite::Connection::open(hub.data.path().join("polvo.sqlite3")).unwrap();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let answer = hub.app.clone().oneshot(join).now_or_never();
+    assert!(answer.is_none(), "{answer:?}");
+    drop(database);
+
+    let replaced =
+        async { while connect(&hub.url, Some(&old)).await.status() != StatusCode::UNAUTHORIZED {} };
+    let replaced = timeout(Duration::from_secs(10), replaced).await;
+    replaced.expect("the new token was not saved");
+    becomes(&hub, "offline").await;
+}
+
+#[tokio::test]
 async fn an_arm_removed_while_it_connected_hears_that_it_was_removed() {
     let code = closed_after(|storage, arms, arm| {
         assert!(storage.delete_arm(arm).unwrap());
@@ -398,7 +421,7 @@ async fn a_token_goes_only_to_the_hub_that_gave_it() {
 #[tokio::test]
 async fn nobody_connects_without_the_token_of_an_arm() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     let almost = format!("{}x", &token[..token.len() - 1]);
     // The key of the owner is not the token of an arm.
     for wrong in [
@@ -423,7 +446,7 @@ async fn nobody_connects_without_the_token_of_an_arm() {
 #[tokio::test]
 async fn a_frame_over_1_kib_is_refused_before_it_arrives() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     let mut arm = connect(&hub.url, Some(&token))
         .await
         .upgrade()
@@ -438,6 +461,123 @@ async fn a_frame_over_1_kib_is_refused_before_it_arrives() {
 }
 
 #[tokio::test]
+async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let mut arm = hub.arm(computer.path()).await;
+    arm.child.kill().await.unwrap();
+    becomes(&hub, "offline").await;
+    let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
+
+    let config = ArmConfig {
+        command: None,
+        hub: None,
+        code: None,
+        name: None,
+        data_dir: Some(computer.path().to_path_buf()),
+    };
+    let outdated = tokio::spawn(run_arm_as(config, "0.0.1"));
+    becomes(&hub, "needs_update").await;
+    assert_eq!(
+        hub.arms().await[0]["update"],
+        json!({ "arm_version": "0.0.1", "hub_version": VERSION })
+    );
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+    // It does not give up: an update of the hub alone brings it back.
+    assert!(!outdated.is_finished());
+    outdated.abort();
+
+    let _arm = RunningArm::start(&mut arm_command(computer.path(), &[])).await;
+    becomes(&hub, "online").await;
+    assert_eq!(hub.arms().await[0].get("update"), None);
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+}
+
+#[tokio::test]
+async fn an_arm_newer_than_its_hub_is_told_to_update_the_older_one() {
+    let hub = Hub::start().await;
+    let token = hub.token().await;
+    let refused = connect_as(&hub.url, Some(&token), Some("999.0.0")).await;
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(
+        body["error"]["message"],
+        format!(
+            "This computer runs Polvo 999.0.0 and the hub runs Polvo {VERSION}. Update the older \
+             one. After updating an arm, stop it and start it again."
+        )
+    );
+}
+
+/// Takes the next try of an arm and answers it, or hangs up when `answer` is empty.
+async fn answer_a_try(hub: &TcpListener, answer: &str) {
+    let dial = timeout(Duration::from_secs(70), hub.accept()).await;
+    let (mut connection, _) = dial.expect("the arm did not dial").unwrap();
+    assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+    connection.write_all(answer.as_bytes()).await.unwrap();
+}
+
+/// It takes up to a minute: that long the arm waits after a refusal for its version.
+#[tokio::test]
+async fn a_refused_arm_says_when_the_hub_goes_away_and_when_it_is_back() {
+    let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = hub.local_addr().unwrap();
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    let saved = json!({ "hub": format!("http://{address}"), "token": "secret" });
+    std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+    let body = r#"{"v":1,"error":{"code":"arm_needs_update","message":"Update the older one.","retry":"after_change"}}"#;
+    let refusal = format!(
+        "HTTP/1.1 409 Conflict\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+        body.len()
+    );
+
+    let mut command = arm_command(computer.path(), &[]);
+    let (mut arm, ()) = tokio::join!(
+        RunningArm::start_until(&mut command, "Cannot reach the hub"),
+        answer_a_try(&hub, "")
+    );
+    answer_a_try(&hub, &refusal).await;
+    assert_eq!(arm.says().await, "Update the older one.");
+
+    drop(hub);
+    let said = arm.says().await;
+    assert!(said.contains("Cannot reach the hub"), "{said}");
+    // Long enough for another try, which says nothing more.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let hub = TcpListener::bind(address).await.unwrap();
+    answer_a_try(&hub, &refusal).await;
+    assert_eq!(arm.says().await, "Update the older one.");
+}
+
+#[tokio::test]
+async fn an_arm_that_names_no_version_is_refused_and_told_what_to_do() {
+    let hub = Hub::start().await;
+    let token = hub.token().await;
+    let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
+
+    // An empty header and one too long to be a version name none either.
+    let too_long = "1".repeat(33);
+    for version in [None, Some(""), Some(too_long.as_str())] {
+        let refused = connect_as(&hub.url, Some(&token), version).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"]["code"], "arm_needs_update");
+        let said = body["error"]["message"].as_str().unwrap();
+        assert!(said.contains("an older Polvo"), "{said}");
+        assert!(said.contains("Update the older one."), "{said}");
+        assert_eq!(state(&hub).await, "needs_update");
+        assert_eq!(
+            hub.arms().await[0]["update"],
+            json!({ "hub_version": VERSION })
+        );
+    }
+    // Asking again is no news to the pages.
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+    assert!(page.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn a_saved_hub_with_plain_http_on_the_network_gets_no_token() {
     let computer = TempDir::new().unwrap();
     let folder: &Path = &computer.path().join("polvo-arm");
@@ -446,4 +586,24 @@ async fn a_saved_hub_with_plain_http_on_the_network_gets_no_token() {
     std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
     let said = refusal(&polvo_arm(computer.path(), &[]).await);
     assert!(said.contains("use https://"), "{said}");
+}
+
+#[tokio::test]
+async fn an_arm_does_not_connect_with_a_saved_token_that_is_not_plain() {
+    let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", hub.local_addr().unwrap());
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    for token in ["secret\nname=value", &"secret".repeat(50)] {
+        let saved = json!({ "hub": url, "token": token });
+        std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+        let mut command = arm_command(computer.path(), &[]);
+        let output = command.kill_on_drop(true).output();
+        let output = timeout(Duration::from_secs(20), output).await;
+        let said = refusal(&output.expect("the arm goes on").unwrap());
+        assert!(said.contains("is damaged. Join again"), "{said}");
+        assert!(!said.contains("secret"), "{said}");
+        assert!(hub.accept().now_or_never().is_none(), "the arm dialled");
+    }
 }

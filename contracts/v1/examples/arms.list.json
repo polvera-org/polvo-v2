@@ -1,5 +1,6 @@
 {
   "v": 1,
+  "public_url": "https://polvo.example.com",
   "arms": [
     {
       "id": "5b0f0a52-6f0e-4b0e-9d7f-1c2d3e4f5a6b",
@@ -7,6 +8,14 @@
       "state": "offline",
       "joined_at": "2026-12-26T09:30:00.000Z",
       "last_seen_at": "2026-12-26T11:05:00.000Z"
+    },
+    {
+      "id": "8c2d1f60-3b7a-4e19-a5c4-9f8e7d6c5b4a",
+      "name": "mini",
+      "state": "needs_update",
+      "joined_at": "2026-12-26T10:00:00.000Z",
+      "last_seen_at": "2026-12-26T10:40:00.000Z",
+      "update": { "arm_version": "0.2.1", "hub_version": "0.2.2" }
     }
   ]
 }

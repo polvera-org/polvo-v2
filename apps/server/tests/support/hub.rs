@@ -5,13 +5,15 @@ use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::crab::CrabRuntimeServices;
+use polvo::runtime::{Runtime, ScriptedRuntime};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use reqwest::{Client, Method, StatusCode};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::net::TcpListener;
@@ -20,9 +22,11 @@ use tokio::time::timeout;
 
 pub struct Hub {
     pub data: TempDir,
+    pub app: Router,
     pub url: String,
     pub install_key: String,
     pub storage: Storage,
+    pub turns: Turns,
 }
 
 impl Hub {
@@ -32,6 +36,10 @@ impl Hub {
 
     /// A hub that arms also reach by another address, as through a proxy.
     pub async fn start_behind(public_url: Option<&str>) -> Self {
+        Self::start_with(Arc::new(ScriptedRuntime::new(0)), public_url).await
+    }
+
+    pub async fn start_with(runtime: Arc<dyn Runtime>, public_url: Option<&str>) -> Self {
         let data = TempDir::new().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -41,22 +49,38 @@ impl Hub {
         let install_key = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
         let storage = services.storage.clone();
-        let runtime = Arc::new(ScriptedRuntime::new(0));
-        let app = build_router(AppState::new(auth, services, runtime, "scripted").unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = AppState::new(auth, services, runtime, "scripted").unwrap();
+        let turns = state.turns.clone();
+        let app = build_router(state);
+        let served = app.clone();
+        tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         Self {
             data,
+            app,
             url: format!("http://127.0.0.1:{port}"),
             install_key,
             storage,
+            turns,
         }
     }
 
     /// Sends a request as the owner.
     pub async fn owner(&self, method: Method, path: &str) -> (StatusCode, Value) {
-        let request = Client::new()
+        self.owner_sends(method, path, None).await
+    }
+
+    pub async fn owner_sends(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Client::new()
             .request(method, format!("{}/api/v1{path}", self.url))
             .bearer_auth(&self.install_key);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
         let response = request.send().await.unwrap();
         let status = response.status();
         (status, response.json().await.unwrap_or_default())
@@ -66,6 +90,14 @@ impl Hub {
         let (status, body) = self.owner(Method::POST, "/arms/codes").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["code"].as_str().unwrap().to_string()
+    }
+
+    /// Joins without the program and returns the token.
+    pub async fn token(&self) -> String {
+        let body = json!({ "code": self.make_code().await, "name": "Studio" });
+        let join = Client::new().post(format!("{}/api/v1/arms/join", self.url));
+        let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
+        joined["token"].as_str().unwrap().to_string()
     }
 
     pub async fn arms(&self) -> Vec<Value> {
@@ -111,11 +143,16 @@ pub struct RunningArm {
 
 impl RunningArm {
     pub async fn start(command: &mut Command) -> Self {
+        Self::start_until(command, "Connected to the hub").await
+    }
+
+    /// Starts it and reads what it prints up to `words`.
+    pub async fn start_until(command: &mut Command, words: &str) -> Self {
         let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.kill_on_drop(true).spawn().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut said = String::new();
-        while !said.contains("Connected to the hub") {
+        while !said.contains(words) {
             match lines.next_line().await.unwrap() {
                 Some(line) => said += &line,
                 None => panic!("{said} {:?}", child.wait_with_output().await),
@@ -126,7 +163,8 @@ impl RunningArm {
 
     /// The next line that it prints.
     pub async fn says(&mut self) -> String {
-        let line = timeout(Duration::from_secs(20), self.lines.next_line()).await;
+        // Longer than the arm's longest wait between two tries.
+        let line = timeout(Duration::from_secs(70), self.lines.next_line()).await;
         line.expect("the arm says nothing").unwrap().unwrap()
     }
 
@@ -149,4 +187,14 @@ pub fn arm_command(folder: &Path, args: &[&str]) -> Command {
 pub fn refusal(output: &Output) -> String {
     assert!(!output.status.success(), "{output:?}");
     String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+/// Lets time pass for a hub in this process.
+pub async fn pass(seconds: u64) {
+    // The hub first reads what has arrived, so that its wait starts now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(100)).await;
 }

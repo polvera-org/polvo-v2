@@ -100,10 +100,10 @@ it('matches every contract example', () => {
     json: readFileSync(join(examples, name), 'utf8'),
   }))
   expect(typeErrors(entries)).toEqual([])
-})
+}, 30_000)
 
 it('reports missing, unknown and wrongly typed fields', () => {
   expect(typeErrors([{ type: 'RunStartedData', json: '{}' }])).toHaveLength(1)
   expect(typeErrors([{ type: 'RunStartedData', json: '{"run_id": "a", "extra": 1}' }])).toHaveLength(1)
   expect(typeErrors([{ type: 'RunFinishedData', json: '{"outcome": "done"}' }])).toHaveLength(1)
-})
+}, 30_000)

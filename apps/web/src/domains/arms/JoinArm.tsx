@@ -1,30 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ArmCodeResponse } from '../../api'
 import { Button } from '../../ui/Button'
-import { CopyButton } from '../../ui/CopyButton'
-import { joinCommand, onlyOnThisComputer } from './arms'
+import { armRefuses, joinCommand, onlyOnThisComputer } from './arms'
+import { ShownCommand } from './ShownCommand'
 
-/** A code that was just made, in the command that uses it. */
-export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: () => void; done: () => void }) {
-  const command = joinCommand(window.location.origin, code.code)
-  const source = useRef<HTMLElement>(null)
+type Props = { hub: string; code: ArmCodeResponse; renew: () => void; done: () => void }
+
+/** A code that was just made, in the command that joins the hub at `hub` with it. */
+export function JoinArm({ hub, code, renew, done }: Props) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const [expired, setExpired] = useState(false)
-  const local = onlyOnThisComputer(window.location.hostname)
-  // `polvo arm` sends a code over http only to its own computer.
-  const refused = window.location.protocol === 'http:' && !local
+  const section = useRef<HTMLElement>(null)
+  // Set when the code has expired. The command then goes, and with it the focus if it was there.
+  const [expired, setExpired] = useState<{ tookFocus: boolean }>()
+  const local = onlyOnThisComputer(new URL(hub).hostname)
+  const refused = armRefuses(hub)
 
   useEffect(() => {
     heading.current?.focus()
     heading.current?.scrollIntoView({ block: 'nearest' })
-    setExpired(false)
-    const timer = setTimeout(() => setExpired(true), Date.parse(code.expires_at) - Date.now())
+    setExpired(undefined)
+    const expire = () => {
+      const command = section.current?.querySelector('.arm-command')
+      setExpired({ tookFocus: !!command?.contains(document.activeElement) })
+    }
+    const timer = setTimeout(expire, Date.parse(code.expires_at) - Date.now())
     return () => clearTimeout(timer)
   }, [code])
 
   const until = new Date(code.expires_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return (
-    <section className="stack pref-group arm-join">
+    <section ref={section} className="stack pref-group arm-join">
       <h3 ref={heading} tabIndex={-1}>
         Join a computer
       </h3>
@@ -40,10 +45,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       ) : (
         <>
           <p>Install Polvo on the other computer, then run this in its terminal:</p>
-          <div className="arm-command">
-            <code ref={source}>{command}</code>
-            <CopyButton label="Copy command" text={() => command} source={() => source.current!} />
-          </div>
+          <ShownCommand command={joinCommand(hub, code.code)} copyLabel="Copy join command" />
           <p>
             The code works for one computer, for ten minutes (until {until}). It is shown only this time: if you leave
             this page, make a new one.
@@ -61,7 +63,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       )}
       <footer className="pref-actions">
         {expired && !refused && (
-          <Button variant="primary" onClick={renew}>
+          <Button variant="primary" autoFocus={expired.tookFocus} onClick={renew}>
             Make a new code
           </Button>
         )}

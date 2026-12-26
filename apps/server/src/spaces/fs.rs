@@ -6,6 +6,9 @@ use crate::spaces::schema::{SpaceYaml, atomic_write, sha256_hex};
 use crate::types::{API_VERSION, FileEntry, FileReadResponse, FileSaveResponse, SpaceId};
 
 const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
+/// The folders in the root of a space. Files shows these, and no push puts a file in their place.
+pub(super) const SPACE_FOLDERS: [&str; 6] =
+    ["projects", "wiki", "tasks", "workflows", "skills", "agents"];
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".polvo-tmp", "dist"];
 
 /// Files shows no file or folder with such a name, and nothing inside such a folder.
@@ -162,7 +165,7 @@ pub fn list_files(
 ) -> Result<Vec<FileEntry>, SpaceFsError> {
     let roots: Vec<&str> = match root_filter {
         Some(r) => vec![r],
-        None => vec!["projects", "wiki", "tasks", "workflows", "skills", "agents"],
+        None => SPACE_FOLDERS.to_vec(),
     };
 
     let mut entries = Vec::new();

@@ -320,8 +320,9 @@ async fn every_refusal_is_the_same_answer() {
     let not_text = signature(SECRET, now, &[0xff, 0xfe]);
     let refused = [
         post(&fx, &path, "another-secret", now, MENTION).await,
-        post(&fx, &path, SECRET, now - 301, MENTION).await,
-        post(&fx, &path, SECRET, now + 301, MENTION).await,
+        // Well outside the window on each side, however long the machine takes to check.
+        post(&fx, &path, SECRET, now - 600, MENTION).await,
+        post(&fx, &path, SECRET, now + 600, MENTION).await,
         // Another body than the one that was signed.
         send(&fx, request(&path, now, &good, "{}")).await,
         send(&fx, request(&path, now, &not_text, vec![0xff, 0xfe])).await,

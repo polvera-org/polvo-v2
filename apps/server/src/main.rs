@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use polvo::arms::{STOPPED_EXIT_CODE, run_arm};
+use polvo::arms::{STOPPED_EXIT_CODE, answer_git, run_arm};
 use polvo::auth::{AuthService, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
 use polvo::config::{
-    ArmConfig, Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file, sandbox_limits,
+    ArmCommand, ArmConfig, Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file,
+    sandbox_limits,
 };
 use polvo::http::{AppState, build_router};
 use polvo::proposals::save_leftover_copies;
@@ -19,6 +20,7 @@ use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
     ToolsBridge,
 };
+use polvo::spaces::push::pushes_folder;
 use polvo::spaces::task_changes::note_tasks_of_space;
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -75,11 +77,14 @@ fn main() -> Result<()> {
         // A wrong value stops the start here, not each turn later.
         sandbox_limits()?;
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
+    let log = tracing_subscriber::fmt().with_env_filter(
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+    );
+    match cli.command {
+        // Git reads the stdout of `polvo arm git-credential` as the login.
+        Some(Commands::Arm(_)) => log.with_writer(std::io::stderr).init(),
+        _ => log.init(),
+    }
     run(cli)
 }
 
@@ -91,6 +96,14 @@ fn data_dir_or_default(data_dir: Option<PathBuf>) -> Result<PathBuf> {
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Some(Commands::Serve(config)) => serve(*config, false).await,
+        Some(Commands::Arm(ArmConfig {
+            command:
+                Some(ArmCommand::GitCredential {
+                    operation,
+                    data_dir,
+                }),
+            ..
+        })) => answer_git(&operation, data_dir),
         Some(Commands::Arm(config)) => {
             // It tries again by itself after all that can pass, so what it returns is final.
             if let Err(why) = run_arm(config).await {
@@ -142,6 +155,8 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
+
+    let _ = std::fs::remove_dir_all(pushes_folder(&data_dir));
 
     // While the runs of the last process still count as active.
     for space in storage.list_spaces()? {

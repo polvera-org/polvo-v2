@@ -14,22 +14,25 @@ impl OwnerName {
 }
 
 impl TryFrom<String> for OwnerName {
-    type Error = &'static str;
+    type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         one_line_name(&text).map(Self)
     }
 }
 
-/// Trims a name and checks that it is one line of at most 80 characters.
-pub(super) fn one_line_name(text: &str) -> Result<String, &'static str> {
+/// The longest name of the owner or of an arm.
+const MAX_NAME_CHARS: usize = 80;
+
+/// Trims a name and checks that it is one line of at most `MAX_NAME_CHARS` characters.
+pub(super) fn one_line_name(text: &str) -> Result<String, String> {
     let name = text.trim();
-    if name.chars().count() > 80 {
-        return Err("A name has at most 80 characters.");
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(format!("A name has at most {MAX_NAME_CHARS} characters."));
     }
     // The line and paragraph separators break a line too, but are not control characters.
     if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
-        return Err("A name is one line, without control characters.");
+        return Err("A name is one line, without control characters.".to_string());
     }
     Ok(name.to_string())
 }

@@ -3,6 +3,7 @@
 mod environment;
 mod job;
 mod sandcrab;
+mod why_it_ended;
 
 pub(crate) use environment::IMAGE_PATH;
 pub use environment::{MountEntry, SandboxEnvironment};

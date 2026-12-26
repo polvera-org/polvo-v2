@@ -20,7 +20,9 @@ use crate::delegation::{MAX_OUTSIDE_TURNS, title_of};
 use crate::extensions::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 use crate::storage::{AcceptedEvent, OutsideMessage, SavedRequest, Storage};
 use crate::turns::Turns;
-use crate::types::{OutsideSource, ReceivedEventId, SenderId, SpaceId, one_line};
+use crate::types::{
+    ExtensionId, OutsideSource, POLVO_EXTENSION, ReceivedEventId, SenderId, SpaceId, one_line,
+};
 
 /// How many runs the events of an extension start in a space within an hour. Those above it are
 /// dropped and not kept for later, or two bots that answer each other would go on for ever.
@@ -42,21 +44,17 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// False when an event with this `id` was raised in the last days, or the space is gone. An event
 /// that could never start work is an error, and nothing is saved: the worker would try it for ever.
 pub fn raise_event(turns: &Turns, space_id: &SpaceId, event: &ReceivedEvent) -> Result<bool> {
-    let raised = save_event(&turns.storage, space_id, event)?;
+    let event = event_to_save(event)?;
+    let raised = save_events(&turns.storage, space_id, &[event])?;
     if raised {
         turns.events_due.notify_one();
     }
     Ok(raised)
 }
 
-/// [`raise_event`] without waking the worker, for the start of the server, when there is none yet.
-pub(super) fn save_event(
-    storage: &Storage,
-    space_id: &SpaceId,
-    event: &ReceivedEvent,
-) -> Result<bool> {
-    let extension_id = &event.event.extension;
-    if !extension_id.is_polvo() {
+/// The id and the JSON of an event of Polvo, or why it could never start work.
+pub(super) fn event_to_save(event: &ReceivedEvent) -> Result<(String, String)> {
+    if !event.event.extension.is_polvo() {
         bail!("{} is not an event of Polvo", event.event);
     }
     if event.restricted {
@@ -68,9 +66,20 @@ pub(super) fn save_event(
     if json.len() > MAX_EVENT_BYTES {
         bail!("{} is larger than 64 KiB", event.event);
     }
-    let raised = storage.save_accepted_event(space_id, extension_id, &event.id, &json)?;
+    Ok((event.id, json))
+}
+
+/// Saves what [`event_to_save`] made, all or none, and does not wake the worker: there is none yet
+/// at the start of the server. Returns whether one is new.
+pub(super) fn save_events(
+    storage: &Storage,
+    space_id: &SpaceId,
+    events: &[(String, String)],
+) -> Result<bool> {
+    let polvo: ExtensionId = POLVO_EXTENSION.parse().map_err(Error::msg)?;
+    let raised = storage.save_accepted_events(space_id, &polvo, events)? > 0;
     if raised {
-        storage.note_event(space_id, extension_id)?;
+        storage.note_event(space_id, &polvo)?;
     }
     Ok(raised)
 }

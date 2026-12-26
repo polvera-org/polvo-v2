@@ -17,6 +17,7 @@ pub mod projects;
 pub mod proposals;
 mod schedules;
 mod security;
+mod space_git;
 pub mod spaces;
 mod static_assets;
 mod tasks;
@@ -34,7 +35,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::{delete, get, patch, post, put};
+use axum::routing::{any, delete, get, patch, post, put};
 
 use crate::arms::{ConnectedArms, JoinCodes};
 use crate::auth::AuthService;
@@ -362,6 +363,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Nor has an arm: it has the token it got for the code.
         .route("/api/v1/arms/connect", get(arms::connect_handler))
+        // `git` on an arm has that token too, and reads a space with it.
+        .route(
+            "/git/{space_id}/{*service}",
+            any(space_git::space_git_handler),
+        )
         // A service that sends events has no login: the signature of each request is checked.
         .route(
             "/webhooks/{token}",

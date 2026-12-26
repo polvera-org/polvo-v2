@@ -13,7 +13,7 @@ use polvo::extensions::write_built_in;
 use polvo::runtime::team_tools::WorkflowCall;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::task_changes::note_tasks_of_space;
-use polvo::storage::Storage;
+use polvo::storage::{DoneTask, Storage};
 use polvo::turns::Turns;
 use polvo::types::{RunId, RunOutcome, ThreadId};
 use polvo::workflows::{self, TURN_HOOKS, dispatch_events, save_tasks_done};
@@ -427,4 +427,29 @@ async fn the_first_look_at_a_space_raises_nothing() {
     write_task(&fx.space_dir, "b", "done");
     note(&fx);
     assert_eq!(events(&fx).0, 1);
+}
+
+/// One by one, a push that finishes a thousand tasks keeps every other writer waiting.
+#[tokio::test]
+async fn the_events_of_one_call_are_saved_all_or_none_and_once() {
+    let (fx, _) = setup(ANSWER).await;
+    let task = |change_id, task_id: &str| DoneTask {
+        change_id,
+        task_id: task_id.into(),
+        title: "A task".into(),
+        actor: "owner".into(),
+    };
+    // The second one can never be an event, and takes none of the others with it.
+    let done = [task(1, "a"), task(2, &"x".repeat(300)), task(3, "c")];
+    let fail = "CREATE TRIGGER fail BEFORE INSERT ON received_events WHEN NEW.event_id = '3'
+                BEGIN SELECT RAISE(ABORT, 'no'); END";
+    db(&fx).execute_batch(fail).unwrap();
+    assert!(!save_tasks_done(&fx.storage, &fx.space_id, &done));
+    assert_eq!(events(&fx).0, 0);
+
+    db(&fx).execute_batch("DROP TRIGGER fail").unwrap();
+    assert!(save_tasks_done(&fx.storage, &fx.space_id, &done));
+    assert_eq!(events(&fx).0, 2);
+    assert!(!save_tasks_done(&fx.storage, &fx.space_id, &done));
+    assert_eq!(events(&fx).0, 2);
 }

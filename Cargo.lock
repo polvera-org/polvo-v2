@@ -1631,7 +1631,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "polvo"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1654,6 +1654,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rust-embed",
+ "rustix",
  "sandcrab-agent",
  "sandcrab-sdk",
  "sandcrab-workflow",

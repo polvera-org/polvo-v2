@@ -7,6 +7,8 @@ use anyhow::{Context, Result};
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use http::HeaderMap;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -95,14 +97,16 @@ impl AuthService {
         self
     }
 
+    /// The public address as a browser names an origin, and as `polvo arm` keeps a hub's address.
+    pub fn public_origin(&self) -> Option<String> {
+        let url = self.public_url.as_ref()?;
+        Some(url.origin().ascii_serialization())
+    }
+
     /// Where a service sends its events: the path of the connection with this token, at the
     /// public address. None without one, since no service can reach this machine then.
     pub fn webhook_url(&self, token: &str) -> Option<String> {
-        let url = self.public_url.as_ref()?;
-        Some(format!(
-            "{}/webhooks/{token}",
-            url.origin().ascii_serialization()
-        ))
+        Some(format!("{}/webhooks/{token}", self.public_origin()?))
     }
 
     pub fn install_key(&self) -> &str {
@@ -234,6 +238,18 @@ impl AuthService {
             .or_else(|| value.strip_prefix("bearer "))
             .map(str::trim)
             .filter(|s| !s.is_empty())
+    }
+
+    /// The password of HTTP Basic, the one way in which `git` sends a secret. The user is ignored.
+    pub fn extract_basic_password(headers: &HeaderMap) -> Option<String> {
+        let value = headers.get(http::header::AUTHORIZATION)?.to_str().ok()?;
+        let (scheme, encoded) = value.split_once(' ')?;
+        if !scheme.eq_ignore_ascii_case("basic") {
+            return None;
+        }
+        let decoded = String::from_utf8(BASE64_STANDARD.decode(encoded.trim()).ok()?).ok()?;
+        let (_user, password) = decoded.split_once(':')?;
+        Some(password.to_string())
     }
 
     pub fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {

@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -8,14 +8,17 @@ use anyhow::{Context, Error, Result, anyhow, bail};
 use reqwest::{Client, Response, StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 
+use super::VERSION;
 use super::connect::stay_connected;
 use crate::auth::write_secret_file;
 use crate::config::{ArmConfig, default_arm_dir, is_loopback, parse_hub_url};
-use crate::types::{ApiErrorEnvelope, JoinRequest, JoinResponse};
+use crate::types::{ApiErrorEnvelope, ArmName, JoinRequest, JoinResponse};
 
 const HUB_FILE: &str = "hub.json";
 /// The arm's own folder in a `--data-dir`, which can hold other things and keeps its mode.
 const ARM_FOLDER: &str = "polvo-arm";
+/// A hub makes tokens of 64 characters. The rest is room for a later one that makes longer ones.
+const LONGEST_TOKEN: usize = 256;
 
 /// The hub this computer belongs to. No `Debug`: the token is a secret.
 #[derive(Serialize, Deserialize)]
@@ -26,36 +29,51 @@ pub(super) struct SavedHub {
 
 /// What `polvo arm` does: joins a hub when it gets a code, and stays connected to the hub it joined.
 pub async fn run_arm(config: ArmConfig) -> Result<()> {
-    let folder = match config.data_dir {
-        Some(parent) => parent.join(ARM_FOLDER),
-        None => default_arm_dir()?,
-    };
-    let file = folder.join(HUB_FILE);
+    run_arm_as(config, VERSION).await
+}
+
+/// The same, naming `version` to the hub. Only a test names another than its own: two processes of
+/// one build cannot differ.
+pub async fn run_arm_as(config: ArmConfig, version: &str) -> Result<()> {
+    let file = hub_file(config.data_dir)?;
     let (Some(hub), Some(code)) = (config.hub, config.code) else {
-        let Some(saved) = read_hub(&file)? else {
-            bail!(
-                "This computer has not joined a hub. Make a code on the hub, then run: polvo arm --hub <address> --code <code>"
-            );
-        };
+        let saved = joined_hub(&file)?;
         println!("This computer is an arm of the hub at {}", saved.hub);
-        return stay_connected(&saved).await;
+        return stay_connected(&saved, version).await;
     };
 
     let hub = hub.origin().ascii_serialization();
     let name = config.name.map_or_else(computer_name, Ok)?;
+    // The hub's own rule, asked here: a long name would not fit in the body that the hub reads.
+    let name =
+        ArmName::try_from(name).map_err(|why| anyhow!("{why} Give another name with --name."))?;
     // Before the code is used: a token that cannot be saved is lost.
-    create_folder(&folder)?;
+    create_folder(file.parent().context("the arm has no folder")?)?;
     // Only for the hub that gave it. A damaged file has none, and joining again is the way out.
     let old = read_hub(&file).ok().flatten();
     let old_token = old.filter(|old| old.hub == hub).map(|old| old.token);
-    let token = trade_code(&hub, code, name, old_token).await?;
+    let token = trade_code(&hub, code, name.as_str().to_string(), old_token).await?;
     let saved = SavedHub { hub, token };
     write_secret_file(&file, &serde_json::to_string_pretty(&saved)?)?;
     println!(
         "Joined. This computer is now an arm of the hub at {}",
         saved.hub
     );
-    stay_connected(&saved).await
+    stay_connected(&saved, version).await
+}
+
+pub(super) fn hub_file(data_dir: Option<PathBuf>) -> Result<PathBuf> {
+    let folder = match data_dir {
+        Some(parent) => parent.join(ARM_FOLDER),
+        None => default_arm_dir()?,
+    };
+    Ok(folder.join(HUB_FILE))
+}
+
+pub(super) fn joined_hub(file: &Path) -> Result<SavedHub> {
+    read_hub(file)?.context(
+        "This computer has not joined a hub. Make a code on the hub, then run: polvo arm --hub <address> --code <code>",
+    )
 }
 
 fn read_hub(file: &Path) -> Result<Option<SavedHub>> {
@@ -67,13 +85,19 @@ fn read_hub(file: &Path) -> Result<Option<SavedHub>> {
         }
     };
     match serde_json::from_str(&text) {
-        Ok(saved) => Ok(Some(saved)),
+        Ok(SavedHub { hub, token }) if is_plain(&token) => Ok(Some(SavedHub { hub, token })),
         // The error can hold a part of the token.
-        Err(_) => bail!(
+        _ => bail!(
             "{} is damaged. Join again with a new code from the hub.",
             file.display()
         ),
     }
+}
+
+/// Whether this can be a token. The hub chose it, and it goes into a header and to Git, which reads
+/// its answer line by line: so visible ASCII only.
+fn is_plain(token: &str) -> bool {
+    (1..=LONGEST_TOKEN).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn create_folder(folder: &Path) -> Result<()> {
@@ -125,13 +149,18 @@ async fn trade_code(
     let response = request
         .send()
         .await
+        // The cause can name what the other side showed, such as the names in its certificate.
+        .map_err(|why| anyhow!(printable(&format!("{:#}", Error::from(why)))))
         .with_context(|| format!("could not reach the hub at {hub}"))?;
     let status = response.status();
     if !status.is_success() {
         return Err(refusal(hub, response).await.1);
     }
     match response.json::<JoinResponse>().await {
-        Ok(joined) => Ok(joined.token),
+        Ok(joined) if is_plain(&joined.token) => Ok(joined.token),
+        Ok(_) => bail!(
+            "This computer did not join: the hub at {hub} gave it a token that no Polvo hub makes."
+        ),
         Err(_) => Err(not_a_hub(hub, status)),
     }
 }
@@ -157,9 +186,18 @@ pub(super) fn hub_client(hub: &str) -> Result<Client> {
 pub(super) async fn refusal(hub: &str, response: Response) -> (Option<String>, Error) {
     let status = response.status();
     match response.json::<ApiErrorEnvelope>().await {
-        Ok(refusal) => (Some(refusal.error.code), anyhow!(refusal.error.message)),
+        Ok(refusal) => {
+            let said = printable(&refusal.error.message);
+            (Some(refusal.error.code), anyhow!(said))
+        }
         Err(_) => (None, not_a_hub(hub, status)),
     }
+}
+
+/// Text from the hub's address, made safe to print. Whoever answers there must not steer the
+/// terminal, forge a line or fill the screen.
+pub(super) fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(500).collect()
 }
 
 fn not_a_hub(hub: &str, status: StatusCode) -> Error {
@@ -170,4 +208,16 @@ fn not_a_hub(hub: &str, status: StatusCode) -> Error {
         " Check the address."
     };
     anyhow!("{hub} did not answer as a hub does (status {status}).{advice}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_from_the_hub_cannot_steer_the_terminal_or_fill_it() {
+        let forged = "No.\x1b]0;title\x07\x1b[2J\r\nConnected\u{9b}2J";
+        assert_eq!(printable(forged), "No.]0;title[2JConnected2J");
+        assert_eq!(printable(&"é".repeat(1_000_000)), "é".repeat(500));
+    }
 }

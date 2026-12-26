@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Seek};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -14,7 +16,7 @@ const GIT_LOCK_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 static REPO_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
 
-fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
+pub(super) fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
     let canon = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let map_mutex = REPO_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = map_mutex.lock().expect("repo lock map poisoned");
@@ -34,23 +36,13 @@ const SAFE_CONFIG: [&str; 4] = [
 ];
 
 /// Agents can write the config of a project and put repositories in the wiki. So every Git command
-/// of Polvo on the host runs here, with settings that override what a config names. Filters, such
-/// as git-lfs, still run: never run a command that reads the working files, such as `git status`,
-/// in a project.
+/// of Polvo on the host runs here, in `git_each` or in `serve_git`, with settings that override what a config
+/// names. Filters, such as git-lfs, still run: never run a command that reads the working files,
+/// such as `git status`, in a project.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // Reads such as `git status` must not take the index lock that a commit needs.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // Paths are file names, so `[a].md` must not match `a.md`.
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        // A partial clone fetches missing objects with a command from its config.
-        .env("GIT_NO_LAZY_FETCH", "1");
-    for setting in SAFE_CONFIG {
-        command.args(["-c", setting]);
-    }
+    command.current_dir(repo).stdin(Stdio::null());
+    add_safe_settings(&mut command);
     let output = command
         .args(args)
         .output()
@@ -73,6 +65,85 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// No path and no line that Polvo reads from Git comes near it.
+const LONGEST_PART: u64 = 64 * 1024;
+
+/// Runs Git as `git_run` does, and gives `take` each part of the output as it arrives, up to the
+/// byte `end`. So nobody holds an output that has no limit. Git is stopped when `take` breaks. A
+/// part that is too long arrives cut, and is an error unless `take` breaks.
+pub(super) fn git_each<T>(
+    repo: &Path,
+    args: &[&str],
+    input: impl Into<Stdio>,
+    end: u8,
+    mut take: impl FnMut(&str) -> ControlFlow<T>,
+) -> Result<Option<T>> {
+    let mut errors = tempfile::tempfile()?;
+    let mut command = Command::new("git");
+    command.current_dir(repo).stdin(input);
+    add_safe_settings(&mut command);
+    let mut git = command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(errors.try_clone()?)
+        .spawn()
+        .with_context(|| format!("failed to spawn git {args:?}"))?;
+    let mut output = BufReader::new(git.stdout.take().context("git has no output")?);
+    let mut read = || -> Result<Option<T>> {
+        let mut part = Vec::new();
+        loop {
+            part.clear();
+            (&mut output)
+                .take(LONGEST_PART)
+                .read_until(end, &mut part)?;
+            if part.is_empty() {
+                return Ok(None);
+            }
+            let whole = part.pop_if(|last| *last == end).is_some();
+            if let ControlFlow::Break(found) = take(&String::from_utf8_lossy(&part)) {
+                return Ok(Some(found));
+            }
+            if !whole {
+                bail!("git {args:?} wrote a part that is too long or cut off");
+            }
+        }
+    };
+    let found = read();
+    if !matches!(found, Ok(None)) {
+        // It fails when Git has ended.
+        let _ = git.kill();
+        git.wait()?;
+        return found;
+    }
+    let status = git.wait()?;
+    if !status.success() {
+        let mut said = String::new();
+        errors.rewind()?;
+        errors.take(4096).read_to_string(&mut said)?;
+        bail!("git {args:?} failed ({status}): {}", said.trim());
+    }
+    Ok(None)
+}
+
+pub(super) fn add_safe_settings(command: &mut Command) {
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Reads such as `git status` must not take the index lock that a commit needs.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Paths are file names, so `[a].md` must not match `a.md`.
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        // A partial clone fetches missing objects with a command from its config.
+        .env("GIT_NO_LAZY_FETCH", "1");
+    for setting in SAFE_CONFIG {
+        command.args(["-c", setting]);
+    }
+}
+
+/// False also when a commit is checked out without a branch.
+pub fn is_on_main(repo: &Path) -> bool {
+    git_run(repo, &["symbolic-ref", "HEAD"]).is_ok_and(|head| head.trim() == "refs/heads/main")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,7 +348,19 @@ fn commit_changes(repo: &Path, message: &str, paths: Option<&[&str]>) -> Result<
         message,
         "--",
     ];
-    git_run(repo, &[&commit, changed.as_slice()].concat())?;
+    if let Err(err) = git_run(repo, &[&commit, changed.as_slice()].concat()) {
+        // A staged change that was taken back in the files shows as changed, and Git then finds
+        // nothing to commit.
+        let same = ["diff", "--quiet", "--no-ext-diff", "HEAD", "--"];
+        if git_run(repo, &[&same, changed.as_slice()].concat()).is_err() {
+            return Err(err);
+        }
+        git_run(
+            repo,
+            &[&["reset", "--quiet", "--"], changed.as_slice()].concat(),
+        )?;
+        return Ok(None);
+    }
     let sha = git_run(repo, &["rev-parse", "HEAD"])?.trim().to_string();
     Ok(Some(sha))
 }
