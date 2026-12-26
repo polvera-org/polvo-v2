@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -26,17 +26,9 @@ pub(super) struct SavedHub {
 
 /// What `polvo arm` does: joins a hub when it gets a code, and stays connected to the hub it joined.
 pub async fn run_arm(config: ArmConfig) -> Result<()> {
-    let folder = match config.data_dir {
-        Some(parent) => parent.join(ARM_FOLDER),
-        None => default_arm_dir()?,
-    };
-    let file = folder.join(HUB_FILE);
+    let file = hub_file(config.data_dir)?;
     let (Some(hub), Some(code)) = (config.hub, config.code) else {
-        let Some(saved) = read_hub(&file)? else {
-            bail!(
-                "This computer has not joined a hub. Make a code on the hub, then run: polvo arm --hub <address> --code <code>"
-            );
-        };
+        let saved = joined_hub(&file)?;
         println!("This computer is an arm of the hub at {}", saved.hub);
         return stay_connected(&saved).await;
     };
@@ -44,7 +36,7 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
     let hub = hub.origin().ascii_serialization();
     let name = config.name.map_or_else(computer_name, Ok)?;
     // Before the code is used: a token that cannot be saved is lost.
-    create_folder(&folder)?;
+    create_folder(file.parent().context("the arm has no folder")?)?;
     // Only for the hub that gave it. A damaged file has none, and joining again is the way out.
     let old = read_hub(&file).ok().flatten();
     let old_token = old.filter(|old| old.hub == hub).map(|old| old.token);
@@ -56,6 +48,20 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
         saved.hub
     );
     stay_connected(&saved).await
+}
+
+pub(super) fn hub_file(data_dir: Option<PathBuf>) -> Result<PathBuf> {
+    let folder = match data_dir {
+        Some(parent) => parent.join(ARM_FOLDER),
+        None => default_arm_dir()?,
+    };
+    Ok(folder.join(HUB_FILE))
+}
+
+pub(super) fn joined_hub(file: &Path) -> Result<SavedHub> {
+    read_hub(file)?.context(
+        "This computer has not joined a hub. Make a code on the hub, then run: polvo arm --hub <address> --code <code>",
+    )
 }
 
 fn read_hub(file: &Path) -> Result<Option<SavedHub>> {

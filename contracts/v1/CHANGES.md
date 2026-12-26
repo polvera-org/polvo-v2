@@ -132,7 +132,7 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
 
 `/git/{space_id}` is an address for `git clone`, `git fetch` and `git pull`, over Git's smart HTTP: `GET …/info/refs?service=git-upload-pack` and `POST …/git-upload-pack`. It is not JSON: a refusal is one sentence of plain text, which `git` shows.
 
-- It needs the token of an arm, as the password of HTTP Basic; the user name is ignored. The token opens every space of the hub, until the arm is removed or joins again. Everything else, the login and the install key too, gets the same `401` with `WWW-Authenticate: Basic`, whether the space exists or not. A request with the `Origin` of another site is `403`, also a `GET`.
+- It needs the token of an arm, as the password of HTTP Basic; the user name is ignored. On an arm, `polvo arm git-credential` gives it to `git` ([how](../../docs/install.md#a-space-on-an-arm)). The token opens every space of the hub, until the arm is removed or joins again. Everything else, the login and the install key too, gets the same `401` with `WWW-Authenticate: Basic`, whether the space exists or not. A request with the `Origin` of another site is `403`, also a `GET`.
 - Only `main` is offered, as it was last committed: what a turn is still writing is not in it. While the folder of the space is on another branch the answer is `409`. A space inside a project, or one that holds a project, is `400`, as on every route of a space.
 - Every version of `git` works. The hub answers in version 0 of the protocol, and sends all of a clone that asks for a part with `--filter`.
 - A push is refused with `403`. An unknown space or any other path is `404`.
