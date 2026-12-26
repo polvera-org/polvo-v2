@@ -152,6 +152,12 @@ describe('opening beside what is open', () => {
     expect(shown(beside(hand, 'b'))).toBe('((polvo | h) | (a / b))')
   })
 
+  it('starts again with right when the tab is down to one pane', () => {
+    const one = beside(start(), 'a')
+    const closed = remove(one, one.tabs[0], leaves(one.tabs[0].root)[1])
+    expect(shown(beside(closed, 'b', { clientWidth: 700, clientHeight: 800 }))).toBe('(polvo | b)')
+  })
+
   it('splits the focused pane along its longer side when the newest one is gone', () => {
     const two = beside(beside(start(), 'a'), 'b')
     const closed = focusFirst(remove(two, two.tabs[0], leaves(two.tabs[0].root)[2]))

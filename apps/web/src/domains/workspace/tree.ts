@@ -134,14 +134,15 @@ function wide(n: Tree, id: string, width: number, height: number): boolean | und
 }
 /**
  * Opens a pane beside the newest one that was opened this way, or else beside the focused one.
- * The turn goes right, then down, then right. When the newest pane is gone, the longer side is split.
+ * The turn goes right, then down, then right, and starts again with right in a tab of one pane.
+ * When the newest pane is gone and several are left, the longer side of the focused one is split.
  */
 function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout {
   const newest = leaves(tab.root).find((p) => p.id === tab.newest)
   const target = newest ?? focused(tab)
   const down = newest
     ? parent(tab.root, newest.id)?.vertical === false
-    : !!tab.newest && !!stage && !wide(tab.root, target.id, stage.clientWidth, stage.clientHeight)
+    : !('item' in tab.root) && !!tab.newest && !!stage && !wide(tab.root, target.id, stage.clientWidth, stage.clientHeight)
   const next = leaf(item)
   return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
 }
