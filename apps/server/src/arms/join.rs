@@ -4,12 +4,13 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
-use reqwest::redirect;
+use anyhow::{Context, Error, Result, anyhow, bail};
+use reqwest::{Client, Response, StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 
+use super::connect::stay_connected;
 use crate::auth::write_secret_file;
-use crate::config::{ArmConfig, default_arm_dir, is_loopback};
+use crate::config::{ArmConfig, default_arm_dir, is_loopback, parse_hub_url};
 use crate::types::{ApiErrorEnvelope, JoinRequest, JoinResponse};
 
 const HUB_FILE: &str = "hub.json";
@@ -18,12 +19,12 @@ const ARM_FOLDER: &str = "polvo-arm";
 
 /// The hub this computer belongs to. No `Debug`: the token is a secret.
 #[derive(Serialize, Deserialize)]
-struct SavedHub {
-    hub: String,
-    token: String,
+pub(super) struct SavedHub {
+    pub hub: String,
+    pub token: String,
 }
 
-/// What `polvo arm` does: joins a hub when it gets a code, and else says which hub it joined.
+/// What `polvo arm` does: joins a hub when it gets a code, and stays connected to the hub it joined.
 pub async fn run_arm(config: ArmConfig) -> Result<()> {
     let folder = match config.data_dir {
         Some(parent) => parent.join(ARM_FOLDER),
@@ -37,22 +38,24 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
             );
         };
         println!("This computer is an arm of the hub at {}", saved.hub);
-        return Ok(());
+        return stay_connected(&saved).await;
     };
 
-    let on_this_computer = is_loopback(&hub);
     let hub = hub.origin().ascii_serialization();
     let name = config.name.map_or_else(computer_name, Ok)?;
     // Before the code is used: a token that cannot be saved is lost.
     create_folder(&folder)?;
-    let token = trade_code(&hub, on_this_computer, code, name).await?;
-    let saved = serde_json::to_string_pretty(&SavedHub {
-        hub: hub.clone(),
-        token,
-    })?;
-    write_secret_file(&file, &saved)?;
-    println!("Joined. This computer is now an arm of the hub at {hub}");
-    Ok(())
+    // Only for the hub that gave it. A damaged file has none, and joining again is the way out.
+    let old = read_hub(&file).ok().flatten();
+    let old_token = old.filter(|old| old.hub == hub).map(|old| old.token);
+    let token = trade_code(&hub, code, name, old_token).await?;
+    let saved = SavedHub { hub, token };
+    write_secret_file(&file, &serde_json::to_string_pretty(&saved)?)?;
+    println!(
+        "Joined. This computer is now an arm of the hub at {}",
+        saved.hub
+    );
+    stay_connected(&saved).await
 }
 
 fn read_hub(file: &Path) -> Result<Option<SavedHub>> {
@@ -105,36 +108,60 @@ fn computer_name() -> Result<String> {
         .to_string())
 }
 
-/// Gives the hub the code and returns the arm's token.
+/// Gives the hub the code and returns the arm's token. The old token tells the hub that this is an
+/// arm it knows, which then keeps its place in the list.
 async fn trade_code(
     hub: &str,
-    on_this_computer: bool,
     code: String,
     name: String,
+    old_token: Option<String>,
 ) -> Result<String> {
-    let mut client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        // The code goes to the address the owner typed and to no other.
-        .redirect(redirect::Policy::none());
-    if on_this_computer {
-        // A proxy would read the code. Any other hub has https, and there a proxy only passes on
-        // what it cannot read; some networks have no other way out.
-        client = client.no_proxy();
-    }
-    let response = client
-        .build()?
+    let mut request = hub_client(hub)?
         .post(format!("{hub}/api/v1/arms/join"))
-        .json(&JoinRequest { code, name })
+        .json(&JoinRequest { code, name });
+    if let Some(token) = old_token {
+        request = request.bearer_auth(token);
+    }
+    let response = request
         .send()
         .await
         .with_context(|| format!("could not reach the hub at {hub}"))?;
     let status = response.status();
-    if status.is_success() {
-        if let Ok(joined) = response.json::<JoinResponse>().await {
-            return Ok(joined.token);
-        }
-    } else if let Ok(refusal) = response.json::<ApiErrorEnvelope>().await {
-        bail!(refusal.error.message);
+    if !status.is_success() {
+        return Err(refusal(hub, response).await);
     }
-    bail!("{hub} did not answer as a hub does (status {status}). Check the address.")
+    match response.json::<JoinResponse>().await {
+        Ok(joined) => Ok(joined.token),
+        Err(_) => Err(not_a_hub(hub, status)),
+    }
+}
+
+/// Sends the code and the token to the hub's address and to no other.
+pub(super) fn hub_client(hub: &str) -> Result<Client> {
+    // Checked again here: the address can come from the saved file.
+    let url = parse_hub_url(hub).map_err(|why| anyhow!("{hub}: {why}"))?;
+    let mut client = Client::builder()
+        .timeout(Duration::from_secs(30))
+        // HTTP/2 has no upgrade to a WebSocket as HTTP/1.1 has it.
+        .http1_only()
+        .redirect(redirect::Policy::none());
+    if is_loopback(&url) {
+        // A proxy would read the secrets. Any other hub has https, and there a proxy only passes on
+        // what it cannot read; some networks have no other way out.
+        client = client.no_proxy();
+    }
+    Ok(client.build()?)
+}
+
+/// What the hub said when it refused.
+pub(super) async fn refusal(hub: &str, response: Response) -> Error {
+    let status = response.status();
+    match response.json::<ApiErrorEnvelope>().await {
+        Ok(refusal) => anyhow!(refusal.error.message),
+        Err(_) => not_a_hub(hub, status),
+    }
+}
+
+fn not_a_hub(hub: &str, status: StatusCode) -> Error {
+    anyhow!("{hub} did not answer as a hub does (status {status}). Check the address.")
 }
