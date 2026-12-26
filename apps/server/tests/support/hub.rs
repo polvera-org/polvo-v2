@@ -11,7 +11,7 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::storage::Storage;
 use reqwest::{Client, Method, StatusCode};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::net::TcpListener;
@@ -66,6 +66,14 @@ impl Hub {
         let (status, body) = self.owner(Method::POST, "/arms/codes").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["code"].as_str().unwrap().to_string()
+    }
+
+    /// Joins without the program and returns the token.
+    pub async fn token(&self) -> String {
+        let body = json!({ "code": self.make_code().await, "name": "Studio" });
+        let join = Client::new().post(format!("{}/api/v1/arms/join", self.url));
+        let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
+        joined["token"].as_str().unwrap().to_string()
     }
 
     pub async fn arms(&self) -> Vec<Value> {
@@ -149,4 +157,14 @@ pub fn arm_command(folder: &Path, args: &[&str]) -> Command {
 pub fn refusal(output: &Output) -> String {
     assert!(!output.status.success(), "{output:?}");
     String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+/// Lets time pass for a hub in this process.
+pub async fn pass(seconds: u64) {
+    // The hub first reads what has arrived, so that its wait starts now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(100)).await;
 }

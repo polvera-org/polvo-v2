@@ -26,6 +26,19 @@ pub(super) async fn check_request_source(
     req: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
+    match check_source(&state, &req) {
+        Ok(()) => Ok(next.run(req).await),
+        // `git` shows it to its user.
+        Err(refusal) if is_for_git(&req) => Ok(refusal.into_plain_text()),
+        Err(refusal) => Err(refusal),
+    }
+}
+
+fn is_for_git(req: &Request) -> bool {
+    req.uri().path().starts_with("/git/")
+}
+
+fn check_source(state: &AppState, req: &Request) -> Result<(), ApiError> {
     let forbidden = |message| {
         ApiError::new(
             StatusCode::FORBIDDEN,
@@ -37,8 +50,9 @@ pub(super) async fn check_request_source(
     if !state.auth.is_allowed_host(req.headers()) {
         return Err(forbidden("Host header is not an allowed loopback address"));
     }
-    let is_sse = req.uri().path().ends_with("/events");
-    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || is_sse;
+    // A browser may keep the password of a `/git/` address and send it for another site.
+    let read_too = req.uri().path().ends_with("/events") || is_for_git(req);
+    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || read_too;
     if enforce_origin && !state.auth.is_allowed_origin(req.headers()) {
         return Err(forbidden("Origin header is not allowed"));
     }
@@ -50,7 +64,7 @@ pub(super) async fn check_request_source(
             RetryPolicy::Never,
         ));
     }
-    Ok(next.run(req).await)
+    Ok(())
 }
 
 pub(super) async fn require_login(
