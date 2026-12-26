@@ -6,8 +6,6 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
-  push: # temporary: GitHub starts a new workflow by hand only after it has run once
-    branches: [live-docker-ci]
 
 permissions:
   contents: read
