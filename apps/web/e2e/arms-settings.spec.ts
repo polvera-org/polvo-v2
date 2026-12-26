@@ -25,7 +25,18 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await expect(page.getByText('No arms yet.')).toBeVisible()
   await shots(page, 'arms-empty')
 
-  await page.getByRole('button', { name: 'Add an arm' }).click()
+  // Closing the panel gives the focus back to the button that opened it, and so does a code that was not made.
+  const add = page.getByRole('button', { name: 'Add an arm' })
+  await add.press('Enter')
+  await page.getByRole('button', { name: 'Done' }).press('Enter')
+  await expect(add).toBeFocused()
+  await page.route('**/api/v1/arms/codes', (route) => route.abort())
+  await add.press('Enter')
+  await expect(page.getByText('No code was made.')).toBeVisible()
+  await expect(add).toBeFocused()
+  await page.unroute('**/api/v1/arms/codes')
+
+  await add.click()
   const command = await page.locator('.arm-command code').innerText()
   expect(command).toContain(`polvo arm --hub ${polvo.url} --code `)
   await shots(page, 'arms-code')

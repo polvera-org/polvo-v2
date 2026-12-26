@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { Arm } from '../../api'
 import { ArmRow } from './ArmRow'
-import { hasNewArm, joinCommand, onlyOnThisComputer } from './arms'
+import { newArm, joinCommand, onlyOnThisComputer } from './arms'
 
 const studio: Arm = { id: 'a', name: 'studio', state: 'offline', joined_at: '2026-12-26T09:30:00.000Z' }
 
@@ -30,6 +30,6 @@ it('knows an address that another computer cannot reach', () => {
 })
 
 it('sees that an arm joined, and not that one was removed', () => {
-  expect(hasNewArm([studio], new Set())).toBe(true)
-  expect(hasNewArm([studio], new Set(['a', 'b']))).toBe(false)
+  expect(newArm([studio], new Set())).toBe(studio)
+  expect(newArm([studio], new Set(['a', 'b']))).toBeUndefined()
 })

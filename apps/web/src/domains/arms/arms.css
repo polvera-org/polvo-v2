@@ -1,5 +1,6 @@
 /* They take the focus when what had it is gone; they are not controls. */
 .arm-intro:focus,
+.arm-list li:focus,
 .arm-join h3:focus {
   outline: none;
 }

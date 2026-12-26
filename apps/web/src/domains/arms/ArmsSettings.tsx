@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PlusIcon } from '@phosphor-icons/react'
 import { listArms, makeArmCode, removeArm, useSpaceData, type Arm, type ArmCodeResponse } from '../../api'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { ConfirmRemoval } from '../extensions/ConfirmRemoval'
 import { ArmRow } from './ArmRow'
-import { hasNewArm } from './arms'
+import { newArm } from './arms'
 import { JoinArm } from './JoinArm'
 import './arms.css'
 
@@ -19,20 +19,22 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
   const [making, setMaking] = useState(false)
   const [error, setError] = useState<string>()
   const [removing, setRemoving] = useState<Arm>()
-  // The row and its button are gone after a removal: the focus goes to the top.
-  const [removed, setRemoved] = useState(false)
-  const intro = useRef<HTMLParagraphElement>(null)
+  // The id of what takes the focus next, when what had it is gone or was disabled.
+  const [focusOn, setFocusOn] = useState<string>()
 
-  const joined = !!join && !!arms && hasNewArm(arms, join.before)
+  const joined = join && arms && newArm(arms, join.before)
   useEffect(() => {
-    if (joined) setJoin(undefined)
+    if (!joined) return
+    // Only from inside the panel: a join must not pull the focus from somewhere else.
+    if (document.querySelector('.arm-join')?.contains(document.activeElement)) setFocusOn(`arm-${joined.id}`)
+    setJoin(undefined)
   }, [joined])
 
   useEffect(() => {
-    if (!removed || removing) return
-    intro.current?.focus()
-    setRemoved(false)
-  }, [removed, removing])
+    if (!focusOn || removing) return
+    document.getElementById(focusOn)?.focus()
+    setFocusOn(undefined)
+  }, [focusOn, removing])
 
   async function add() {
     setMaking(true)
@@ -42,6 +44,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
       setJoin({ code, before: new Set(arms?.map((arm) => arm.id)) })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Polvo did not answer.')
+      setFocusOn('arm-add')
     } finally {
       setMaking(false)
     }
@@ -49,7 +52,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
 
   return (
     <>
-      <p className="arm-intro" ref={intro} tabIndex={-1}>
+      <p className="arm-intro" id="arm-intro" tabIndex={-1}>
         An arm is another computer of yours that you join to this Polvo, to lend it computing power. Your arms are the
         same in every space.
       </p>
@@ -84,7 +87,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
       )}
       {arms && !join && (
         <div className="arm-add">
-          <Button variant="primary" disabled={making} onClick={() => void add()}>
+          <Button id="arm-add" variant="primary" disabled={making} onClick={() => void add()}>
             <PlusIcon />
             Add an arm
           </Button>
@@ -101,6 +104,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
           renew={() => void add()}
           done={() => {
             setJoin(undefined)
+            setFocusOn('arm-add')
             reload()
           }}
         />
@@ -113,7 +117,8 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
           remove={async () => {
             await removeArm(removing.id)
             setArms((all) => all?.filter((arm) => arm.id !== removing.id) ?? null)
-            setRemoved(true)
+            // The row and its button are gone: the focus goes to the top.
+            setFocusOn('arm-intro')
           }}
         >
           Polvo forgets <b>{removing.name}</b> and no longer accepts it. Nothing on that computer is deleted. To join it
