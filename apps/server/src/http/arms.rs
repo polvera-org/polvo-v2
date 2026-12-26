@@ -18,7 +18,7 @@ use crate::types::{
 
 /// The longest body of a join: a code and a name of 80 characters, each written as `\u` escapes.
 pub(super) const MAX_JOIN_BYTES: usize = 1024;
-/// An arm sends only pings.
+/// An arm sends only pings. A frame has the same limit: room for a whole one is made when it starts.
 const MAX_MESSAGE_BYTES: usize = 1024;
 
 pub(super) async fn make_code_handler(State(state): State<AppState>) -> ApiResult<ArmCodeResponse> {
@@ -111,6 +111,7 @@ pub(super) async fn connect_handler(
     let token_hash = sha256_hex(AuthService::extract_bearer(&headers).unwrap_or_default());
     Ok(upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
+        .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(async move |socket| state.arms.hold(socket, arm, &token_hash).await))
 }
 

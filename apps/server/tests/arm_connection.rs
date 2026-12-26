@@ -297,6 +297,23 @@ async fn nobody_connects_without_the_token_of_an_arm() {
 }
 
 #[tokio::test]
+async fn a_frame_over_1_kib_is_refused_before_it_arrives() {
+    let hub = Hub::start().await;
+    let token = token(&hub).await;
+    let mut arm = connect(&hub.url, Some(&token))
+        .await
+        .upgrade()
+        .await
+        .unwrap();
+    becomes(&hub, "online").await;
+    // Only the start of a masked binary frame, which says that 1025 bytes follow.
+    arm.write_all(&[0x82, 0xfe, 0x04, 0x01, 0, 0, 0, 0])
+        .await
+        .unwrap();
+    becomes(&hub, "offline").await;
+}
+
+#[tokio::test]
 async fn a_saved_hub_with_plain_http_on_the_network_gets_no_token() {
     let computer = TempDir::new().unwrap();
     let folder: &Path = &computer.path().join("polvo-arm");
