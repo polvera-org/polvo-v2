@@ -560,6 +560,29 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
             }),
         ),
         (
+            "a file for the memory of an agent",
+            "A push cannot change agents/polvo/memory",
+            Box::new(|clone| {
+                std::fs::remove_dir_all(clone.join("agents/polvo/memory")).unwrap();
+                set("agents/polvo/memory")(clone);
+            }),
+        ),
+        (
+            "a file for the skills of an agent",
+            "A push cannot change agents/polvo/skills",
+            Box::new(set("agents/polvo/skills")),
+        ),
+        (
+            "a file for the drafts of an agent",
+            "A push cannot change agents/polvo/drafts",
+            Box::new(set("agents/polvo/drafts")),
+        ),
+        (
+            "a file for the folder of a later agent",
+            "A push cannot change agents/spy",
+            Box::new(set("agents/spy")),
+        ),
+        (
             "a file for the folder of unfinished files",
             "A push cannot change .polvo-tmp",
             Box::new(set(".polvo-tmp")),

@@ -10,6 +10,7 @@ use std::process::Stdio;
 
 use anyhow::{Result, anyhow};
 
+use super::fs::SPACE_FOLDERS;
 use super::git::git_each;
 
 /// How many files and folders one commit may hold, and how many objects a push may bring. A space
@@ -36,8 +37,11 @@ fn only_the_hub_changes(path: &str) -> bool {
         [.., ".gitattributes" | ".gitignore"] => true,
         ["agents", _, "agent.yaml" | "soul.md"] => true,
         ["space.yaml"] => true,
-        // These are folders: with a file in their place, turns or new projects and agents fail.
-        ["agents" | "projects" | "skills" | "wiki" | "tasks" | "workflows"] => true,
+        // The rest are folders: with a file in their place, turns or new projects and agents fail.
+        [folder] if SPACE_FOLDERS.contains(folder) => true,
+        ["agents", _] => true,
+        // `kind_of` and `unit_of` in `proposals/save_files.rs` know the same three.
+        ["agents", _, "memory" | "skills" | "drafts"] => true,
         [.., ".polvo-tmp"] => true,
         _ => false,
     }
@@ -349,4 +353,34 @@ pub(super) fn shown(path: &str) -> String {
         .take(4096)
         .flat_map(char::escape_debug)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spaces::schema::bootstrap_space;
+
+    /// So that a folder which a new space gets later is not forgotten here.
+    #[test]
+    fn no_file_can_take_the_place_of_a_folder_of_a_new_space() {
+        let dir = tempfile::tempdir().unwrap();
+        bootstrap_space(dir.path(), "New").unwrap();
+        let mut open = Vec::new();
+        let mut folders = vec![dir.path().to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if !path.is_dir() || path.ends_with(".git") {
+                    continue;
+                }
+                let name = path.strip_prefix(dir.path()).unwrap().to_str().unwrap();
+                if !only_the_hub_changes(name) {
+                    open.push(name.to_string());
+                }
+                folders.push(path);
+            }
+        }
+        // A skill is content: a push may also delete it.
+        assert_eq!(open, ["skills/starter"]);
+    }
 }
