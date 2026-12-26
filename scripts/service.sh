@@ -204,7 +204,6 @@ install_linux_arm_service() {
   cat >"$unit_path" <<EOF
 [Unit]
 Description=Polvo arm
-After=network.target
 
 [Service]
 ExecStart="$(polvo_unit_escape "$bin")" arm
