@@ -191,6 +191,9 @@ async fn without_a_whole_hub_file_git_gets_a_sentence_and_no_part_of_the_token()
         format!("\"{TOKEN}\""),
         json!({ "token": TOKEN }).to_string(),
         json!({ "hub": "https://polvo.example.com", "token": [TOKEN] }).to_string(),
+        json!({ "hub": "https://polvo.example.com", "token": "" }).to_string(),
+        json!({ "hub": "https://polvo.example.com", "token": format!("{TOKEN}\nname=value") })
+            .to_string(),
         String::new(),
     ];
     for text in damaged {
