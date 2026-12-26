@@ -1,0 +1,59 @@
+name: Live Docker tests
+
+# The ignored tests that need real sandboxes and no account. They take too long for every pull
+# request. docs/dev/local.md lists them, and the ones that still need a person.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  live-docker:
+    name: linux-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # As in docs/install.md, but the release that Cargo.toml pins instead of the newest one.
+      - name: Install Sandcrab and build the general template
+        id: sandcrab
+        run: |
+          tag="$(sed -n 's/^sandcrab-sdk = .*tag = "\([^"]*\)".*/\1/p' Cargo.toml)"
+          echo "Sandcrab ${tag:?not found in Cargo.toml}"
+          curl -fsSL "https://raw.githubusercontent.com/polvera-org/sandcrab/$tag/scripts/install.sh" |
+            SANDCRAB_VERSION="$tag" sh
+          ~/.sandcrab/dist/current/templates/build.sh base ts-dev general
+          df -h /
+
+      # Each suite runs also when an earlier one failed.
+      - name: Sandbox tests of the library
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: cargo test --locked -p polvo --lib sandbox -- --ignored --nocapture
+
+      - name: turn_environment
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: cargo test --locked -p polvo --test turn_environment -- --ignored --nocapture
+
+      - name: live_extension_actions
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: cargo test --locked -p polvo --test live_extension_actions -- --ignored --nocapture
+
+      # Its probe_provider tests need a model account.
+      - name: sandbox_boundaries_live
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: cargo test --locked -p polvo --test sandbox_boundaries_live -- --ignored --nocapture --skip probe_provider

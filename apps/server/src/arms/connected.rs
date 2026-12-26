@@ -79,8 +79,15 @@ impl ConnectedArms {
 
     /// Keeps an arm online until its connection ends. All that counts is that something arrives:
     /// nothing the arm sends is read.
-    pub async fn hold(&self, mut socket: WebSocket, arm: ArmId) {
-        let mut goodbye = self.enter(&arm);
+    pub async fn hold(&self, mut socket: WebSocket, arm: ArmId, token_hash: &str) {
+        let mut goodbye = match self.enter(&arm, token_hash) {
+            Ok(Ok(goodbye)) => goodbye,
+            Ok(Err(why)) => return say_goodbye(socket, why).await,
+            Err(err) => {
+                tracing::warn!(arm_id = %arm, error = %format!("{err:#}"), "failed to check the token of an arm");
+                return;
+            }
+        };
         self.save_seen(&arm);
         let mut saved = Instant::now();
         self.changed();
@@ -108,12 +115,21 @@ impl ConnectedArms {
     }
 
     /// A connection that the arm still has open is replaced: the arm knows better if it is gone.
-    fn enter(&self, arm: &ArmId) -> Receiver<Goodbye> {
+    ///
+    /// The token was checked before there was a connection, and may have ended since. Who ends one
+    /// calls `end` afterwards, so under the lock either this check sees it or `end` finds the arm.
+    fn enter(&self, arm: &ArmId, token_hash: &str) -> Result<Result<Receiver<Goodbye>, Goodbye>> {
         let (sender, goodbye) = channel();
-        if let Some(old) = self.open().insert(arm.clone(), sender) {
+        let mut open = self.open();
+        match self.storage.arm_token_hash(arm)? {
+            None => return Ok(Err(Goodbye::Removed)),
+            Some(known) if known != token_hash => return Ok(Err(Goodbye::Replaced)),
+            Some(_) => {}
+        }
+        if let Some(old) = open.insert(arm.clone(), sender) {
             let _ = old.send(Goodbye::Replaced);
         }
-        goodbye
+        Ok(Ok(goodbye))
     }
 
     /// False when the arm was taken out already, and perhaps has another connection by now.
@@ -126,14 +142,9 @@ impl ConnectedArms {
         still_here
     }
 
-    /// Also finds an arm that was removed after its token was checked and before it was in `open`.
     fn save_seen(&self, arm: &ArmId) {
-        match self.storage.save_arm_seen(arm) {
-            Ok(true) => {}
-            Ok(false) => self.end(arm, Goodbye::Removed),
-            Err(err) => {
-                tracing::warn!(arm_id = %arm, error = %format!("{err:#}"), "failed to save when an arm was last seen");
-            }
+        if let Err(err) = self.storage.save_arm_seen(arm) {
+            tracing::warn!(arm_id = %arm, error = %format!("{err:#}"), "failed to save when an arm was last seen");
         }
     }
 

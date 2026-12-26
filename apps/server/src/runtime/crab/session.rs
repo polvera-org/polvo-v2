@@ -2,18 +2,20 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use futures_util::future::{BoxFuture, FutureExt};
 use sandcrab_agent::catalog::unwrap_tool_call;
 use sandcrab_agent::engine::budget::limit_of;
-use sandcrab_agent::engine::{EngineHandle, EventKind, Events, TurnOutcome};
+use sandcrab_agent::engine::{self, EngineHandle, EventKind, Events, TurnOutcome};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 use crate::runtime::crab::CrabRuntimeServices;
+use crate::runtime::steers::{OpenSteers, Steer};
 use crate::runtime::tools::execute_turn_tool;
 use crate::runtime::turn_output::TurnOutput;
-use crate::runtime::{RuntimeEvent, TurnRequest};
+use crate::runtime::{RuntimeEvent, Steered, TurnRequest};
 use crate::sandbox::SpaceSandboxSpawner;
 use crate::types::{RunError, RunOutcome};
 
@@ -93,6 +95,16 @@ impl TurnState<'_> {
     }
 }
 
+/// Offers a text to the running turn and passes the answer on.
+async fn offer(handle: &EngineHandle, steer: Steer) {
+    let steered = match handle.steer(steer.text).await {
+        Ok(engine::Steered::Taken) => Steered::Taken,
+        // An error says that the session is over.
+        Ok(engine::Steered::NotTaken) | Err(_) => Steered::NotTaken,
+    };
+    let _ = steer.reply.send(steered);
+}
+
 /// Forward events until the turn ends. The session is still open afterwards. No Polvo tool of
 /// the turn is at work any more then: a cancelled turn stops its actions, and this waits until
 /// they and their sandboxes are gone.
@@ -100,6 +112,7 @@ pub async fn drain_turn_events(
     ctx: &TurnExecutionContext,
     handle: &EngineHandle,
     events: &mut Events,
+    mut steers: OpenSteers,
     output: TurnOutput<'_>,
 ) -> TurnResult {
     let mut state = TurnState {
@@ -109,19 +122,33 @@ pub async fn drain_turn_events(
         last_error: None,
     };
     let mut result = None;
+    let mut offered: Option<BoxFuture<'_, ()>> = None;
     while result.is_none() {
         tokio::select! {
-            Some(end) = state.calls.join_next() => {
-                finish_caller_tool(handle, end, &mut state).await;
-            }
+            // The session takes a text at the end of a step: the events of that step come first in
+            // the chat.
+            biased;
             event = events.recv() => {
                 let Some(event) = event else { break };
                 result = handle_event(ctx, event.kind, &mut state).await;
+            }
+            Some(end) = state.calls.join_next() => {
+                finish_caller_tool(handle, end, &mut state).await;
+            }
+            () = async { offered.as_mut().expect("there is one").await }, if offered.is_some() => {
+                offered = None;
+            }
+            Some(steer) = steers.next(), if offered.is_none() => {
+                offered = Some(offer(handle, steer).boxed());
             }
         }
     }
     while let Some(end) = state.calls.join_next().await {
         finish_caller_tool(handle, end, &mut state).await;
+    }
+    // The session says that it did not take a text only after it has ended the turn.
+    if let Some(offered) = offered {
+        offered.await;
     }
     state.output.finish_message().await;
     result.unwrap_or_else(|| state.stopped_early())
