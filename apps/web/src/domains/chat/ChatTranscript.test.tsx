@@ -258,6 +258,23 @@ it("shows a result as the teammate's message, not as the owner's", () => {
   expect(html).not.toContain('teammate working')
 })
 
+it('a link into "my folder" leads to the folder of the agent who wrote it', () => {
+  const link = '[Report](/workspace/self/deliverables/a.md)'
+  const result = { ...message('back', link, 'assistant'), role: 'teammate', from_thread_id: 'child', step_outcome: 'succeeded' } as MessageRecord
+  const own = { ...message('back', link, 'assistant'), id: 'own' }
+  const state = { ...createInitialThreadState('space', 'thread'), messages: [result, own], runs: [run('back', 'succeeded')] }
+  const backend = { projects: [], space: { id: 'space', threads: [{ id: 'child', agent_id: 'vero' }] } } as unknown as BackendContextValue
+  const html = renderToStaticMarkup(
+    <BackendContext.Provider value={backend}>
+      <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
+    </BackendContext.Provider>,
+  )
+  expect([...html.matchAll(/title="(agents[^"]+)"/g)].map(([, path]) => path)).toEqual([
+    'agents/vero/deliverables/a.md',
+    'agents/ada/deliverables/a.md',
+  ])
+})
+
 it("shows a task given by another agent as that agent's message", () => {
   const task = {
     ...message('work', 'Task `review`: Review PR #76', 'assistant'),

@@ -17,6 +17,7 @@ const shown = (message: Partial<TraceMessage>, outside = false) =>
       agentId="ada"
       agents={[]}
       show={() => {}}
+      open={() => {}}
     />,
   )
 

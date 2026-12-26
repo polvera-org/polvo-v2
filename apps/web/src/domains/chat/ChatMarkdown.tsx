@@ -1,10 +1,10 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useMemo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { pictureUrl } from '../../api/client'
 import type { MessageRecord } from '../../api/types'
-import { WebLink } from '../../shared/markdown/WebLink'
 import { splitAttachments } from './attachmentLinks'
+import { ChatLink, LinksContext, type Links } from './ChatLink'
 import { CodeBlock } from './CodeBlock'
 import { FileChips, isPicture } from './FileChips'
 import './chatMarkdown.css'
@@ -65,7 +65,7 @@ const imagesAsLinks = () => (tree: Hast) => {
 }
 const withoutImages = [imagesAsLinks]
 
-const components = { a: WebLink, table: ChatTable, pre: CodeBlock }
+const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
 
 /**
  * Kept until its text changes: a long chat is costly to parse again each time a pane or a sidebar moves.
@@ -95,8 +95,15 @@ export const messageText = ({ role, text }: MessageRecord) => (role === 'user' ?
  * What a message says, the same in a chat and in the log of a turn. The owner's is shown as typed. So is one
  * from outside, or with a `source`: it holds a stranger's text, and Markdown would load the stranger's images
  * and dress up their links. The rest is Markdown. `outside`: its chat holds text from outside.
+ * `author` is the agent who wrote it, and `open` lets its links open a file.
  */
-export function MessageText({ message, outside }: { message: MessageRecord; outside: boolean }) {
+export function MessageText({
+  message,
+  outside,
+  author,
+  open,
+}: { message: MessageRecord; outside: boolean } & Partial<Links>) {
+  const links = useMemo(() => (open ? { author, open } : null), [author, open])
   const text = messageText(message)
   // A chat marks these on the element around the text.
   const wrapped = message.role === 'user' || message.role === 'outside'
@@ -107,7 +114,11 @@ export function MessageText({ message, outside }: { message: MessageRecord; outs
       </p>
     ) : null
   }
-  return <ChatMarkdown id={message.id} text={text} outside={outside} />
+  return (
+    <LinksContext value={links}>
+      <ChatMarkdown id={message.id} text={text} outside={outside} />
+    </LinksContext>
+  )
 }
 
 /** The files that the owner attached to a message. */

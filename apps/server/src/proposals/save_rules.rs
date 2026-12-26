@@ -16,7 +16,7 @@ use crate::types::ProposalState;
 const CHANGED_MEANWHILE: &str = "It was changed elsewhere while the agent worked.";
 
 impl Save<'_> {
-    /// A memory file or an existing draft.
+    /// A memory file, a deliverable or an existing draft.
     pub(super) fn file(&mut self, path: &str, mine: &Files, base: &Files) -> Result<Outcome> {
         let target = self.agent_path(path);
         let live_path = self.live_path(&target)?;
@@ -62,10 +62,13 @@ impl Save<'_> {
 
     pub(super) fn other(&mut self, _: &str, mine: &Files, _: &Files) -> Result<Outcome> {
         Ok(match (mine.is_empty(), self.finished) {
-            (true, true) => Outcome::Refused("Only memory files and skills can be deleted."),
+            (true, true) => {
+                Outcome::Refused("Only memory files, skills and deliverables can be deleted.")
+            }
             (true, false) => Outcome::Unchanged,
             (false, _) => Outcome::Draft(
-                "Only memory, skills, SOUL.md and agent.yaml have a place here.".to_string(),
+                "Only memory, skills, deliverables, SOUL.md and agent.yaml have a place here."
+                    .to_string(),
             ),
         })
     }
