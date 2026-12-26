@@ -36,7 +36,7 @@ Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigr
 
 Vendor turns also get Polvo's tools, as an MCP server: wiki search, creating an agent, delegation, workflows and the actions of extensions. Its access ends with the run. A vendor's own subagents are not Polvo teammates.
 
-The pinned versions are in `apps/server/src/vendor/paths.rs`. The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on the `user` messages with the origin `human`, and that they repeat a steered text as `Offered` in `runtime/acp/client.rs` expects: else a message that Claude Code took in the middle of a turn is sent again at the end.
+The pinned versions are in `apps/server/src/vendor/paths.rs`. The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on the `user` messages with the origin `human`, and that they repeat a steered text as `Offered` in `runtime/acp/client.rs` expects: else a message that Claude Code took in the middle of a turn is sent again at the end. Check too that a subagent's prompt is not one of those messages: one with the same words as a queued message would count as taken, and the message would be lost.
 
 ## The sandbox of an agent
 
