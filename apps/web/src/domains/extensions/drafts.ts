@@ -104,7 +104,7 @@ export function changeOf(extension: ExtensionInfo, draft: Draft): ExtensionConne
 export function canSave(extension: ExtensionInfo, draft: Draft): boolean {
   const change = changeOf(extension, draft)
   const complete = extension.credentials.every((field) => field.optional || field.set || change.credentials?.[field.key])
-  return complete && (extension.state === 'not_connected' || Object.keys(change).length > 0)
+  return complete && (extension.state !== 'connected' || Object.keys(change).length > 0)
 }
 
 // The requests that change a connection and did not end yet. They outlive the page that started them.

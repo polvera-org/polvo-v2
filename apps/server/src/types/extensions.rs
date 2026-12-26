@@ -176,6 +176,8 @@ impl fmt::Display for EventName {
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
     NotConnected,
+    /// The space saved a part, and has a webhook address. Nothing can use the extension yet.
+    InSetup,
     /// The space gave its credentials, and its agents and workflows can use the actions.
     Connected,
 }
@@ -201,6 +203,14 @@ pub struct ExtensionInfo {
     pub removable: bool,
     /// An event cannot start its workflow now. The page of the extension says which and why.
     pub events_stuck: bool,
+    /// Where the service sends its events, from the first step of the setup on. For the owner
+    /// only: never in a log or a prompt. None without a public address of Polvo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_url: Option<String>,
+    /// When the service last checked that address and passed, with the signing secret that is
+    /// saved now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_checked_at: Option<String>,
     /// Why Polvo cannot read the extension or what the space saved for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -248,4 +258,8 @@ pub struct StoredExtensionConnection {
     pub settings_json: String,
     /// A JSON object of texts, encrypted as one secret. Empty when there is nothing to encrypt.
     pub encrypted_credentials: String,
+    /// False while the owner sets the extension up.
+    pub connected: bool,
+    /// When the service last checked the webhook address, with the signing secret of this row.
+    pub webhook_checked_at: Option<String>,
 }

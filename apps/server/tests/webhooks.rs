@@ -177,6 +177,83 @@ async fn a_setup_challenge_is_echoed_as_plain_text_only_when_it_is_signed() {
 }
 
 #[tokio::test]
+async fn the_service_can_check_the_address_during_the_setup_and_send_nothing_else() {
+    let fx = Fixture::new(0);
+    install(&fx, "slack", WEBHOOK);
+    let uri = format!("/api/v1/spaces/{}/extensions/slack", fx.space_id);
+    let step = async |body: Value| {
+        let (status, slack) = fx.http("PUT", &format!("{uri}/setup"), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{slack}");
+        slack
+    };
+    let secret = |secret: &str| json!({ "credentials": { "signing_secret": secret } });
+    let now = Utc::now().timestamp();
+    let challenge = r#"{"type":"url_verification","challenge":"abc123"}"#;
+
+    step(json!({})).await;
+    let token = fx
+        .storage
+        .webhook_token(&fx.space_id, &"slack".parse().unwrap());
+    let path = format!("/webhooks/{}", token.unwrap().unwrap());
+    let mut told = fx.storage.event_streams.subscribe(&fx.space_id);
+    // Without the signing secret nothing can be checked, and a wrong one is no check.
+    let early = post(&fx, &path, SECRET, now, challenge).await;
+    assert_eq!(early.0, StatusCode::UNAUTHORIZED);
+    step(secret(SECRET)).await;
+    let wrong = post(&fx, &path, "another-secret", now, challenge).await;
+    assert_eq!(wrong, early);
+    assert!(told.try_recv().is_err());
+    assert!(step(json!({})).await.get("webhook_checked_at").is_none());
+
+    // The bot token is not there yet.
+    let (status, _, text) = post(&fx, &path, SECRET, now, challenge).await;
+    assert_eq!((status, text.as_str()), (StatusCode::OK, "abc123"));
+    assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");
+    let slack = step(json!({})).await;
+    assert_eq!(slack["state"], "in_setup");
+    assert!(slack["webhook_checked_at"].is_string());
+
+    // An event is refused like any other bad request, and not kept.
+    assert_eq!(post(&fx, &path, SECRET, now, MENTION).await, early);
+    assert!(saved(&fx).is_empty());
+
+    // The same secret again keeps the check, another one forgets it.
+    let slack = step(secret(SECRET)).await;
+    assert!(slack["webhook_checked_at"].is_string());
+    let slack = step(secret("a-new-secret")).await;
+    assert!(slack.get("webhook_checked_at").is_none());
+
+    // The connection has the same address, and takes events.
+    assert_eq!(connect(&fx, "slack").await, path);
+    let event = post(&fx, &path, SECRET, now, MENTION).await;
+    assert_eq!(event.0, StatusCode::OK);
+    assert_eq!(saved(&fx).len(), 1);
+}
+
+#[tokio::test]
+async fn the_address_of_a_setup_ends_when_it_is_removed() {
+    let fx = Fixture::new(0);
+    install(&fx, "slack", WEBHOOK);
+    let uri = format!("/api/v1/spaces/{}/extensions/slack", fx.space_id);
+    let body = json!({ "credentials": { "signing_secret": SECRET } });
+    let set_up = fx.http("PUT", &format!("{uri}/setup"), Some(body)).await;
+    assert_eq!(set_up.0, StatusCode::OK);
+    let token = fx
+        .storage
+        .webhook_token(&fx.space_id, &"slack".parse().unwrap());
+    let path = format!("/webhooks/{}", token.unwrap().unwrap());
+    let now = Utc::now().timestamp();
+    let challenge = r#"{"type":"url_verification","challenge":"abc123"}"#;
+    let answer = post(&fx, &path, SECRET, now, challenge).await;
+    assert_eq!(answer.0, StatusCode::OK);
+
+    assert_eq!(fx.http("DELETE", &uri, None).await.0, StatusCode::OK);
+    let answer = post(&fx, &path, SECRET, now, challenge).await;
+    assert_eq!(answer.0, StatusCode::UNAUTHORIZED);
+    assert_ne!(connect(&fx, "slack").await, path);
+}
+
+#[tokio::test]
 async fn every_refusal_is_the_same_answer() {
     let (fx, path) = slack().await;
     install(&fx, "plain", "");

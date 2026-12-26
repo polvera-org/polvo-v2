@@ -637,7 +637,8 @@ export interface ServiceCredentialInfo {
   updated_at: string
 }
 
-export type ExtensionState = 'not_connected' | 'connected'
+/** `in_setup`: the space saved a part and has a webhook address. Nothing can use the extension yet. */
+export type ExtensionState = 'not_connected' | 'in_setup' | 'connected'
 
 /** One thing the owner fills in for an extension. `help` is a line to show under it. */
 export interface ExtensionFieldInfo {
@@ -665,6 +666,10 @@ export interface ExtensionInfo {
   removable: boolean
   /** An event cannot start its workflow now. The page of the extension says which and why. */
   events_stuck: boolean
+  /** Where the service sends its events, from the first step of the setup on. Missing without a public address of Polvo. */
+  webhook_url?: string
+  /** When the service last checked that address and passed, with the signing secret that is saved now. */
+  webhook_checked_at?: string
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
   error?: string
 }

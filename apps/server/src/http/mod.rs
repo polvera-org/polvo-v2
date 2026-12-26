@@ -288,6 +288,10 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(extensions::disconnect_extension_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/extensions/{extension_id}/setup",
+            put(extensions::set_up_extension_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/git-auth",
             get(credentials::get_space_git_auth_handler)
                 .put(credentials::upsert_space_git_auth_handler)

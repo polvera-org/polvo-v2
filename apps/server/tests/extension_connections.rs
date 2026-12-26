@@ -210,6 +210,8 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
     let stored = polvo::types::StoredExtensionConnection {
         settings_json: "{}".to_string(),
         encrypted_credentials: "v1:not-of-this-install".to_string(),
+        connected: true,
+        webhook_checked_at: None,
     };
     let slack_id = "slack".parse().unwrap();
     let saved = fx
@@ -238,6 +240,85 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
     );
     let (status, _) = call(&fx, "DELETE", "/slack", None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_setup_keeps_each_step_and_is_no_connection_until_the_space_connects() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    let slack_id = "slack".parse().unwrap();
+    let address = || fx.storage.webhook_token(&fx.space_id, &slack_id).unwrap();
+    let data_dir = &fx.services.data_dir;
+    let usable = || {
+        let (storage, secrets) = (&fx.storage, &fx.services.secrets);
+        let actions =
+            polvo::extensions::connected_actions(storage, secrets, data_dir, &fx.space_id);
+        let connected = storage.connected_extensions(&fx.space_id).unwrap();
+        (actions.unwrap().len(), connected.len())
+    };
+
+    // The first step may have nothing to save: it gives the address.
+    let (status, slack) = call(&fx, "PUT", "/slack/setup", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{slack}");
+    assert_eq!(slack["state"], "in_setup");
+    assert!(slack.get("error").is_none(), "{slack}");
+    let token = address().unwrap();
+
+    let body = json!({ "settings": { "channel": "C1" } });
+    let (status, _) = call(&fx, "PUT", "/slack/setup", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let slack = &list(&fx).await[0];
+    assert_eq!(slack["state"], "in_setup");
+    assert_eq!(slack["settings"][0]["value"], "C1");
+    let unknown = json!({ "settings": { "team": "T1" } });
+    let answer = refused(&fx, "PUT", "/slack/setup", unknown).await;
+    assert_eq!(answer.1, "invalid_connection");
+    let answer = refused(&fx, "PUT", "/slack", json!({})).await;
+    assert_eq!(answer.1, "invalid_connection");
+
+    // Also with every secret, only the owner's connect connects.
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (_, slack) = call(&fx, "PUT", "/slack/setup", Some(body)).await;
+    assert_eq!(slack["state"], "in_setup");
+    assert_eq!(slack["credentials"][0]["set"], true);
+    assert_eq!(usable(), (0, 0));
+
+    let (status, slack) = call(&fx, "PUT", "/slack", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{slack}");
+    assert_eq!(slack["state"], "connected");
+    assert_eq!(slack["settings"][0]["value"], "C1");
+    assert_eq!(usable(), (1, 1));
+    assert_eq!(address().unwrap(), token);
+
+    // A step does not take a connection apart.
+    let body = json!({ "credentials": { "bot_token": "" } });
+    let answer = refused(&fx, "PUT", "/slack/setup", body).await;
+    assert_eq!(answer.1, "invalid_connection");
+    let (_, slack) = call(&fx, "PUT", "/slack/setup", Some(json!({}))).await;
+    assert_eq!(slack["state"], "connected");
+    let answer = refused(&fx, "PUT", "/polvo/setup", json!({})).await;
+    assert_eq!(answer, (StatusCode::CONFLICT, "always_connected".into()));
+}
+
+#[tokio::test]
+async fn a_setup_can_be_removed_also_when_the_folder_of_the_extension_is_gone() {
+    let fx = Fixture::new(0);
+    install_slack(&fx);
+    let body = json!({ "credentials": { "bot_token": TOKEN } });
+    let (status, _) = call(&fx, "PUT", "/slack/setup", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    std::fs::remove_dir_all(fx.services.data_dir.join("extensions/slack")).unwrap();
+    let slack = &list(&fx).await[0];
+    assert_eq!(slack["state"], "in_setup");
+    assert!(slack["error"].is_string());
+
+    let (status, _) = call(&fx, "DELETE", "/slack", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let slack_id = "slack".parse().unwrap();
+    let stored = fx.storage.extension_connection(&fx.space_id, &slack_id);
+    assert!(stored.unwrap().is_none());
+    let token = fx.storage.webhook_token(&fx.space_id, &slack_id);
+    assert!(token.unwrap().is_none());
 }
 
 /// A change reads what is saved and writes it back with what was sent. A removal that came
