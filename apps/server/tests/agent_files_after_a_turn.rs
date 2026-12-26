@@ -220,6 +220,11 @@ fn chats_that_begin_the_log_of_a_day_together_both_keep_their_lines() {
             "memory not_saved {day} -> agents/polvo/drafts/{day}"
         )]
     );
+
+    let copy = fx.start();
+    std::fs::remove_file(copy.self_dir().join(day)).unwrap();
+    assert_eq!(lines(&fx.succeed(&copy)), [format!("memory deleted {day}")]);
+    assert!(!fx.agent("log").exists());
 }
 
 #[test]

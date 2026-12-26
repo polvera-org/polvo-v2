@@ -186,6 +186,12 @@ fn memory_over_the_limit_is_cut_between_lines_and_says_so() {
     assert!(shown.ends_with("bytes long."));
     assert!(note.contains(&format!("has {} bytes", long.trim().len())));
 
+    std::fs::write(dir.path().join("late.md"), "").unwrap();
+    let linked_late = format!("{long}- [Late](memory/late.md): later");
+    let index = compact_memory_for_launch(&linked_late, dir.path());
+    assert!(!index.contains("does not link"), "{index}");
+    std::fs::remove_file(dir.path().join("late.md")).unwrap();
+
     let one_line = "é".repeat(MEMORY_MD_BYTES);
     let index = compact_memory_for_launch(&one_line, dir.path());
     assert!(index.starts_with(&"é".repeat(MEMORY_MD_BYTES / 2)));
