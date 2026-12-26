@@ -118,19 +118,49 @@ pub fn take_push(
         let _ = std::fs::create_dir_all(folder);
     }
     let answer = receive(space, request);
+    let main = main_of(space)?;
+    // Git writes the files before it moves `main`, and leaves them when that fails.
+    let left = match main == base {
+        true => put_files_back(space, &base, &pushed, &changes)?,
+        false => None,
+    };
     for folder in &kept {
         let _ = std::fs::remove_dir(folder);
     }
     let mut done = Vec::new();
-    if main_of(space)? == pushed {
+    if main == pushed {
         info!(space = %space.display(), from = base, to = pushed, "took a push");
+    }
+    if main == pushed || left.is_some() {
         done = note_tasks(&changes.iter().filter_map(task_of).collect());
     }
     drop(commits);
     drop(files);
-    // A push can finish a thousand tasks, and to save their events takes seconds.
+    // A push can finish a thousand tasks, and nobody else has to wait for their events.
     raise(&done);
-    answer
+    let Some(left) = left else {
+        return answer;
+    };
+    let said = String::from_utf8_lossy(&answer?).into_owned();
+    bail!("Git failed during a push, and files of it are left in the space. {left} Git: {said:?}")
+}
+
+/// Takes the files of a push that Git did not finish out of the space again. Git writes over
+/// nothing that an agent changed since, and then goes back with no file. `Some` says what is not as
+/// in the last commit after that.
+fn put_files_back(
+    space: &Path,
+    base: &str,
+    pushed: &str,
+    changes: &[Change],
+) -> Result<Option<String>> {
+    let back = git_run(space, &["read-tree", "-u", "-m", pushed, base]);
+    // It also fails when Git had not come to the files, so only what is there counts.
+    let left = refuse_for_the_files(space, changes)?;
+    Ok(left.map(|left| match back {
+        Ok(_) => left,
+        Err(err) => format!("{left} {err:#}"),
+    }))
 }
 
 /// The task whose own file this is. Only that file says where a task stands.

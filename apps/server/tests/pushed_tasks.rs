@@ -3,6 +3,7 @@
 mod support;
 
 use std::cell::Cell;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, mpsc};
@@ -384,6 +385,62 @@ async fn a_refused_push_changes_no_record() {
     assert!(said.contains("tasks/b/b.md was changed"), "{said}");
     assert!(pushed.changes().is_empty());
     pushed.started(&[]).await;
+}
+
+/// Git writes the files first and moves `main` last.
+#[tokio::test]
+async fn a_push_that_git_fails_at_the_end_leaves_no_file_and_no_record() {
+    let pushed = Pushed::new().await;
+    let space = &pushed.setup.space;
+    write_task(&pushed.clone, "a", "done");
+    write_task(&pushed.clone, "new", "done");
+    std::fs::remove_dir_all(pushed.clone.join("tasks/b")).unwrap();
+    pushed.commit().await;
+    // What a Git that was stopped leaves.
+    let lock = space.join(".git/refs/heads/main.lock");
+    let make = format!("touch '{}'", lock.display());
+    let hook = pushed.clone.join(".git/hooks/pre-push");
+    write_program(&hook, &make);
+    let before = pushed.setup.commit();
+    let said = fails(&pushed.push().await);
+    assert!(said.contains("main.lock"), "{said}");
+    assert_eq!(pushed.setup.commit(), before);
+    assert_eq!(git_run(space, &["status", "--porcelain"]).unwrap(), "");
+    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
+    assert!(task.contains("status: todo"), "{task}");
+    assert!(space.join("tasks/b/b.md").exists());
+    assert!(!space.join("tasks/new").exists());
+    let _ = note_tasks_of_space(
+        &pushed.setup.hub.storage,
+        &pushed.setup.space_id.as_str().into(),
+    );
+    assert!(pushed.changes().is_empty());
+
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::remove_file(&hook).unwrap();
+    works(&pushed.push().await);
+    let rows = ["a done owner", "b deleted owner", "new done owner"];
+    assert_eq!(pushed.changes(), rows);
+    pushed.started(&["a owner", "new owner"]).await;
+}
+
+/// As with a full disk: Git writes some of the files and then cannot go on.
+#[tokio::test]
+async fn what_a_failed_push_leaves_in_the_space_is_the_owners() {
+    let pushed = Pushed::new().await;
+    write_task(&pushed.clone, "a", "done");
+    write(&pushed.clone, "wiki/index.md", "Mine\n");
+    pushed.commit().await;
+    let wiki = pushed.setup.space.join("wiki");
+    let close = format!("chmod a-w '{}'", wiki.display());
+    write_program(&pushed.clone.join(".git/hooks/pre-push"), &close);
+    let before = pushed.setup.commit();
+    let said = fails(&pushed.push().await);
+    std::fs::set_permissions(&wiki, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(said.contains("500"), "{said}");
+    assert_eq!(pushed.setup.commit(), before);
+    assert_eq!(pushed.changes(), ["a done owner"]);
+    pushed.started(&["a owner"]).await;
 }
 
 /// The tasks of a space, without the time.
