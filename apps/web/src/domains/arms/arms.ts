@@ -13,5 +13,5 @@ export const joinCommand = (hub: string, code: string) => `polvo arm --hub ${hub
 export const onlyOnThisComputer = (hostname: string) =>
   hostname === 'localhost' || hostname === '[::1]' || /^127(\.\d+){3}$/.test(hostname)
 
-/** An arm that joined and was not there before. */
-export const newArm = (arms: Arm[], before: ReadonlySet<string>) => arms.find((arm) => !before.has(arm.id))
+/** An arm that joined, or joined again, since `before`: the times at which the arms of then had joined. */
+export const newArm = (arms: Arm[], before: ReadonlySet<string>) => arms.find((arm) => !before.has(arm.joined_at))

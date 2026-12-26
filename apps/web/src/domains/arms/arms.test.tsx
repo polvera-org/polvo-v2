@@ -29,7 +29,10 @@ it('knows an address that another computer cannot reach', () => {
   }
 })
 
-it('sees that an arm joined, and not that one was removed', () => {
+it('sees that an arm joined or joined again, and not that one was removed or came online', () => {
+  const before = new Set([studio.joined_at, '2026-12-25T08:00:00.000Z'])
   expect(newArm([studio], new Set())).toBe(studio)
-  expect(newArm([studio], new Set(['a', 'b']))).toBeUndefined()
+  const again = { ...studio, joined_at: '2026-12-26T10:00:00.000Z' }
+  expect(newArm([again], before)).toBe(again)
+  expect(newArm([{ ...studio, state: 'online' }], before)).toBeUndefined()
 })

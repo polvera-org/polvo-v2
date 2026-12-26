@@ -16,7 +16,7 @@ const CODE_LIFETIME_MS = 10 * 60_000
 /** The arms of the hub. `spaceId` only says which stream of events to follow. */
 export function ArmsSettings({ spaceId }: { spaceId: string }) {
   const [arms, setArms, failed, reload] = useSpaceData(spaceId, KINDS, listArms)
-  // The code on screen, with the arms that were there when it was made.
+  // The code on screen, with when each arm that was there had joined.
   const [join, setJoin] = useState<{ code: ArmCodeResponse; before: Set<string> }>()
   const [making, setMaking] = useState(false)
   const [error, setError] = useState<string>()
@@ -44,7 +44,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
     try {
       // The browser's clock can be far from the hub's: the code's time counts from when it arrived.
       const code = { ...(await makeArmCode()), expires_at: new Date(Date.now() + CODE_LIFETIME_MS).toISOString() }
-      setJoin({ code, before: new Set(arms?.map((arm) => arm.id)) })
+      setJoin({ code, before: new Set(arms?.map((arm) => arm.joined_at)) })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Polvo did not answer.')
       setFocusOn('arm-add')
