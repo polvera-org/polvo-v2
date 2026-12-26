@@ -488,6 +488,16 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
             Box::new(set("wiki/.gitattributes")),
         ),
         (
+            "ignore rules of the space",
+            "A push cannot change .gitignore",
+            Box::new(set(".gitignore")),
+        ),
+        (
+            "ignore rules of a folder",
+            "A push cannot change wiki/deep/.gitignore",
+            Box::new(set("wiki/deep/.gitignore")),
+        ),
+        (
             "a new agent",
             "A push cannot change agents/spy/agent.yaml",
             Box::new(set("agents/spy/agent.yaml")),

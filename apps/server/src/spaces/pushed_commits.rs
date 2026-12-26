@@ -27,12 +27,13 @@ const MAX_PATH_BYTES: usize = 500;
 /// What a push may write into the space. A small upload can unpack to very much.
 const MAX_FILES_BYTES: u64 = 500 * 1024 * 1024;
 
-/// Whether a push may not change this path: what an agent may reach, the network switch, and the
-/// file that has Git change or run something for other files. `path` is in small letters, because
-/// some disks do not tell `Agent.yaml` from `agent.yaml`.
+/// Whether a push may not change this path: what an agent may reach, the network switch, the file
+/// that has Git change or run something for other files, and the one that keeps what agents write
+/// out of the commits. `path` is in small letters, because some disks do not tell `Agent.yaml` from
+/// `agent.yaml`.
 fn only_the_hub_changes(path: &str) -> bool {
     match path.split('/').collect::<Vec<_>>().as_slice() {
-        [.., ".gitattributes"] => true,
+        [.., ".gitattributes" | ".gitignore"] => true,
         ["agents", _, "agent.yaml" | "soul.md"] => true,
         // These are folders: a file in their place would stop every turn.
         ["space.yaml" | "agents" | "skills" | "wiki" | "tasks" | "workflows"] => true,
