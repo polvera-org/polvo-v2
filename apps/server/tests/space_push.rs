@@ -367,6 +367,23 @@ async fn an_unfinished_merge_on_the_hub_takes_no_push() {
         .await;
 }
 
+/// Only by hand: Polvo never cuts off a history.
+#[tokio::test]
+async fn a_space_without_its_whole_history_takes_no_push() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/index.md", "second\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    write(&clone, "wiki/mine.md", "mine\n");
+    commit_all(&clone);
+    let gone = git_run(&setup.space, &["rev-parse", "HEAD^"]).unwrap();
+    std::fs::write(setup.space.join(".git/shallow"), setup.commit()).unwrap();
+    let (folder, file) = gone.trim().split_at(2);
+    let gone = setup.space.join(".git/objects").join(folder).join(file);
+    std::fs::remove_file(gone).unwrap();
+    setup.refuses(&clone, "git fetch --unshallow").await;
+}
+
 /// A turn that writes and commits all the time, beside two computers that push all the time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_writing_turn_and_two_clones_lose_nothing() {
