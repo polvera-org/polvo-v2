@@ -16,7 +16,7 @@ use super::git::git_each;
 /// in daily use was measured at under a thousand.
 pub(super) const MAX_ENTRIES: usize = 100_000;
 /// Each commit is read by itself, so without a limit a small push keeps the hub busy for hours.
-const MAX_COMMITS: usize = 1000;
+const MAX_COMMITS: usize = 100;
 /// Git holds every changed path once for each commit that a merge joins, about 7 MB for each with
 /// `MAX_ENTRIES` paths. A merge joins two, and hardly anyone joins more than a few by hand.
 const MAX_PARENTS: usize = 16;
