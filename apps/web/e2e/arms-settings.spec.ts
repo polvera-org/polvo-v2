@@ -64,6 +64,13 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   const row = page.getByRole('listitem').filter({ hasText: 'studio' })
   await expect(row).toContainText('Offline')
 
+  // With an arm, the page shows how to clone the open space onto it.
+  const clone = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Clone this space' }) })
+  const { spaces } = await page.evaluate(async () => (await fetch('/api/v1/spaces')).json())
+  expect(spaces).toHaveLength(1)
+  await expect(clone.locator('code').first()).toContainText(`'${polvo.url}/git/${spaces[0].id}' '`)
+  await shots(page, 'arms-clone')
+
   await row.getByRole('button', { name: 'Remove studio' }).click()
   await shots(page, 'arms-remove')
   await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()

@@ -145,7 +145,7 @@ An arm can clone a space of its hub with your own `git`: the wiki, the tasks, th
 git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'
 ```
 
-Add a name at the end for the folder, or it is called after the id. After that, `git pull` in the folder needs nothing typed. A push is not taken yet.
+Add a name at the end for the folder, or it is called after the id. Settings → Arms shows this command for the open space, filled in and with a folder named after the space, once an arm has joined. After that, `git pull` in the folder needs nothing typed. A push is not taken yet.
 
 - The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
 - `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. For another address it says which hub this computer joined, and Git asks you for a user name.
