@@ -94,15 +94,29 @@ npx playwright test apps/web/e2e/tasks-page.spec.ts
 
 Each e2e file starts its own scripted server, on its own port and a temporary data folder (`startPolvo` in `apps/web/e2e/polvo.ts`). The e2e tests need two browsers, Chromium and WebKit (for the phone screen): install them once with `npx playwright install --with-deps chromium webkit`. Server tests that replace Claude Code or Antigravity use `apps/server/tests/fixtures/fake_acp.py`, through `POLVO_ACP_COMMAND`.
 
-Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. Run them with:
+Live Docker tests are ignored. These need Docker, `crabd` and the network, but no account. GitHub runs them every night ([`live-docker.yml`](../../.github/workflows/live-docker.yml)), on Linux with the Sandcrab release that `Cargo.toml` pins:
 
 ```sh
 cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
 cargo test -p polvo --test live_extension_actions -- --ignored --nocapture
+cargo test -p polvo --test sandbox_boundaries_live -- --ignored --nocapture --skip probe_provider
 ```
 
-These two need a SubQ key. Two teammates at once change one project in worktrees and merge them, and a simple chat makes no worktree:
+No pull request waits for them. See how the last nights went, or run them on a branch that changes sandboxes:
+
+```sh
+gh run list --workflow live-docker.yml --limit 5
+gh workflow run live-docker.yml --ref <branch>
+```
+
+The rest needs a person with an account. These four need a SubQ key. They write a file and resume the chat, try to change a read-only folder, stop a turn, and kill its sandbox:
+
+```sh
+SUBQ_API_KEY=... cargo test -p polvo --test live_runtime_docker -- --ignored --nocapture
+```
+
+These two need one too. Two teammates at once change one project in worktrees and merge them, and a simple chat makes no worktree:
 
 ```sh
 SUBQ_API_KEY=... cargo test -p polvo --test live_worktrees -- --ignored --nocapture

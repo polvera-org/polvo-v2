@@ -1,0 +1,90 @@
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+
+let polvo: Polvo
+let armDir: string
+
+test.beforeAll(async () => {
+  polvo = await startPolvo(4313, 40)
+  armDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-arm-'))
+})
+test.afterAll(async () => {
+  await polvo?.stop()
+  if (armDir) rmSync(armDir, { recursive: true, force: true })
+})
+
+test('a computer joins with a code, shows its state and is removed', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  await expect(page.getByText('No arms yet.')).toBeVisible()
+  await shots(page, 'arms-empty')
+
+  // Closing the panel gives the focus back to the button that opened it, and so does a code that was not made.
+  const add = page.getByRole('button', { name: 'Add an arm' })
+  await add.press('Enter')
+  await page.getByRole('button', { name: 'Done' }).press('Enter')
+  await expect(add).toBeFocused()
+  await page.route('**/api/v1/arms/codes', (route) => route.abort())
+  await add.press('Enter')
+  await expect(page.getByText('No code was made.')).toBeVisible()
+  await expect(add).toBeFocused()
+  await page.unroute('**/api/v1/arms/codes')
+
+  await add.click()
+  const command = await page.locator('.arm-command code').innerText()
+  expect(command).toContain(`polvo arm --hub ${polvo.url} --code `)
+  await shots(page, 'arms-code')
+
+  const [, , ...args] = command.split(' ')
+  // An arm that stays connected never exits: it is stopped once it has joined.
+  const joining = spawn(resolve(process.env.POLVO_BIN ?? 'target/debug/polvo'), [
+    'arm',
+    '--data-dir',
+    armDir,
+    '--name',
+    'studio',
+    ...args,
+  ])
+  try {
+    let out = ''
+    joining.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
+    await expect.poll(() => out).toContain('Joined.')
+  } finally {
+    joining.kill()
+  }
+  // The list is loaded again by coming back to it: the panel may already have closed by itself.
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'studio' })
+  await expect(row).toContainText('Offline')
+
+  await row.getByRole('button', { name: 'Remove studio' }).click()
+  await shots(page, 'arms-remove')
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByText('No arms yet.')).toBeVisible()
+
+  // The server cannot reach these two states yet.
+  const arm = (id: string, name: string, state: string) => ({ id, name, state, joined_at: '2026-12-26T09:30:00.000Z' })
+  await page.route('**/api/v1/arms', (route) =>
+    route.fulfill({
+      json: {
+        v: 1,
+        arms: [
+          arm('1', 'studio', 'online'),
+          arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update'),
+        ],
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  await expect(page.getByText('Online', { exact: true })).toBeVisible()
+  await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
+  await shots(page, 'arms-states')
+})
