@@ -108,9 +108,10 @@ pub(super) async fn connect_handler(
             RetryPolicy::AfterChange,
         )
     })?;
+    let token_hash = sha256_hex(AuthService::extract_bearer(&headers).unwrap_or_default());
     Ok(upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| async move { state.arms.hold(socket, arm).await }))
+        .on_upgrade(async move |socket| state.arms.hold(socket, arm, &token_hash).await))
 }
 
 /// The arm whose token the request carries.

@@ -1,7 +1,7 @@
 //! The arms of this hub.
 
 use anyhow::Result;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, now_rfc3339};
@@ -57,14 +57,20 @@ impl Storage {
         Ok(found)
     }
 
-    /// False when there is no such arm.
-    pub fn save_arm_seen(&self, id: &ArmId) -> Result<bool> {
+    /// Nothing when there is no such arm.
+    pub fn arm_token_hash(&self, id: &ArmId) -> Result<Option<String>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let query = "SELECT token_hash FROM arms WHERE id = ?1";
+        Ok(conn.query_row(query, [id], |row| row.get(0)).optional()?)
+    }
+
+    pub fn save_arm_seen(&self, id: &ArmId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let saved = conn.execute(
+        conn.execute(
             "UPDATE arms SET last_seen_at = ?2 WHERE id = ?1",
             params![id, now_rfc3339()],
         )?;
-        Ok(saved == 1)
+        Ok(())
     }
 
     /// False when there is no such arm.
