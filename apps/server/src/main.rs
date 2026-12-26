@@ -77,11 +77,14 @@ fn main() -> Result<()> {
         // A wrong value stops the start here, not each turn later.
         sandbox_limits()?;
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
+    let log = tracing_subscriber::fmt().with_env_filter(
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+    );
+    match cli.command {
+        // Git reads the stdout of `polvo arm git-credential` as the login.
+        Some(Commands::Arm(_)) => log.with_writer(std::io::stderr).init(),
+        _ => log.init(),
+    }
     run(cli)
 }
 
