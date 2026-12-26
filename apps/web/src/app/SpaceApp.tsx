@@ -89,12 +89,14 @@ export function SpaceApp({
   const rails = useRails()
   const { compact, left, setLeft, drawer, setDrawer } = rails
   const app = useRef<HTMLDivElement>(null)
-  useSwipe(app, compact, page === 'Workspace' && agents.length > 0, drawer, setDrawer)
+  useSwipe(app, compact && agents.length > 0, page === 'Workspace', drawer, setDrawer)
   const nav = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (drawer !== 'left') return
     const opener = document.activeElement as HTMLElement | null
-    nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({
+    const find = (button: string) => nav.current?.querySelector<HTMLButtonElement>(button)
+    // The open chat, or the way out when the list does not show it.
+    ;(find('[aria-current="page"]') ?? find('[aria-label="Hide agents"]'))?.focus({
       preventScroll: true,
       // Nobody has used a key or a button yet: a swipe opened it, which needs no ring.
       focusVisible: opener === document.body ? false : undefined,
@@ -162,6 +164,7 @@ export function SpaceApp({
   const skillActions = useSkillActions({ ...space, update, open })
   const saveSkill = (skill: Skill, assigned?: string[]) => run(skillActions.saveSkill(skill, assigned))
 
+  const dock = { page, go, search: () => setModal('Find anything') }
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
   const showLeft = (
     <RailButton
@@ -174,7 +177,7 @@ export function SpaceApp({
   )
   const frame: PageFrame = {
     compact,
-    head: (trail) => <SpaceBar {...bar} lead={compact && showLeft} trail={trail} />,
+    head: (trail) => <SpaceBar {...bar} lead={compact && agents.length > 0 && showLeft} trail={trail} />,
   }
 
   return (
@@ -195,7 +198,7 @@ export function SpaceApp({
           onClick={() => setDrawer(null)}
         />
         <div ref={nav} className="nav" inert={compact && !left}>
-          <AppDock page={page} go={go} search={() => setModal('Find anything')} />
+          {!compact && <AppDock {...dock} />}
           {agents.length > 0 && (compact || page === 'Workspace') && (
             <Roster
               inert={!compact && !left}
@@ -331,7 +334,7 @@ export function SpaceApp({
               <p>{space.error ?? 'No agents in this space.'}</p>
             </main>
           )}
-          {compact && <PhoneNav page={page} go={go} />}
+          {compact && <PhoneNav {...dock} />}
         </div>
         {failure && (
           <div className="pv-error app-failure" role="alert">

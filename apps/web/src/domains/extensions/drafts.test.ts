@@ -12,6 +12,7 @@ import {
   failureOf,
   keepDraft,
   keepEventDraft,
+  refusedBefore,
   saveDraft,
   settled,
 } from './drafts'
@@ -192,4 +193,19 @@ it('keeps what was begun about the events until the connection is removed or the
   keepEventDraft('space', 'demo', { sender: 'U1' })
   dropDrafts()
   expect(eventDraftOf('space', 'demo')).toEqual({})
+})
+
+it('remembers who was refused when a step of the setup opened, until another one opens', () => {
+  const before = (step: string | undefined, ...now: string[]) => refusedBefore('space', 'demo', step, now)
+  expect(before('Ask', 'U2 at 1')).toEqual(['U2 at 1'])
+  // The list loads again, or the page comes back.
+  expect(before('Ask', 'U2 at 1', 'U3 at 2')).toEqual(['U2 at 1'])
+  expect(before('Channel', 'U3 at 2')).toEqual(['U3 at 2'])
+  // A step that opens again starts anew, also when none was open in between.
+  expect(before('Ask', 'U2 at 3')).toEqual(['U2 at 3'])
+  before(undefined, 'U2 at 3')
+  expect(before('Ask', 'U2 at 4')).toEqual(['U2 at 4'])
+  dropDraft('space', 'demo')
+  expect(before('Ask')).toEqual([])
+  dropDrafts()
 })

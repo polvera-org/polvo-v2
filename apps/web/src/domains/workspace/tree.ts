@@ -6,7 +6,8 @@ export const maxPanes = 8
 export type Leaf = { id: string; item: Item }
 export type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
 export type Tree = Leaf | Branch
-export type Tab = { id: string; root: Tree; focus: string; group: string; title: string }
+/** `newest` is the pane that the app last opened beside another. */
+export type Tab = { id: string; root: Tree; focus: string; group: string; title: string; newest?: string }
 export type Layout = { tabs: Tab[]; active: string; folded: string[] }
 export type Edge = 'left' | 'right' | 'top' | 'bottom' | 'center'
 export type Choice = [ReactNode, () => void]
@@ -121,7 +122,32 @@ export function join(s: Layout, tab: Tab): Layout {
   const previous = s.tabs[s.tabs.indexOf(tab) - 1]
   return remove(split(s, previous, focused(previous), tab.root, 'right', tab.focus), tab)
 }
-export function open(s: Layout, item: Item, mode: Mode): Layout {
+type Size = { clientWidth: number; clientHeight: number }
+const parent = (n: Tree, id: string): Branch | undefined =>
+  'item' in n ? undefined : n.a.id === id || n.b.id === id ? n : (parent(n.a, id) ?? parent(n.b, id))
+/** Whether a pane is wider than tall, on a stage of this size. */
+function wide(n: Tree, id: string, width: number, height: number): boolean | undefined {
+  if (n.id === id) return width > height
+  if ('item' in n) return
+  const [w, h] = n.vertical ? [width, height * n.ratio] : [width * n.ratio, height]
+  return wide(n.a, id, w, h) ?? wide(n.b, id, n.vertical ? width : width - w, n.vertical ? height - h : height)
+}
+/**
+ * Opens a pane beside the newest one that was opened this way, or else beside the focused one.
+ * The turn goes right, then down, then right, and starts again with right in a tab of one pane.
+ * When the newest pane is gone and several are left, the longer side of the focused one is split.
+ */
+function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout {
+  const newest = leaves(tab.root).find((p) => p.id === tab.newest)
+  const target = newest ?? focused(tab)
+  const down = newest
+    ? parent(tab.root, newest.id)?.vertical === false
+    : !('item' in tab.root) && !!tab.newest && !!stage && !wide(tab.root, target.id, stage.clientWidth, stage.clientHeight)
+  const next = leaf(item)
+  return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
+}
+/** A phone shows panes two on a screen, so there a split goes right of the focused pane. */
+export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, phone = false): Layout {
   const active = current(s)
   const target = active && focused(active)
   if (target?.item.kind === 'pick' && mode !== 'new') return fill(s, target.id, item)
@@ -134,9 +160,9 @@ export function open(s: Layout, item: Item, mode: Mode): Layout {
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
-  return mode === 'split' && active && leaves(active.root).length < maxPanes
-    ? split(s, active, focused(active), leaf(item), 'right')
-    : insert(s, tabFor(leaf(item, mode === 'new')))
+  if (mode === 'split' && active && leaves(active.root).length < maxPanes)
+    return phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
+  return insert(s, tabFor(leaf(item, mode === 'new')))
 }
 /** An agent has another id: its chats and the files in its folder follow. */
 export function renameItem(item: Item, from: string, to: string): Item {

@@ -4,19 +4,15 @@ import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 const pages = ['Overview', 'Workspace', 'Tasks', 'Wiki', 'Automations', 'Settings']
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
-const strip = (page: Page) =>
-  nav(page)
+const bottomBar = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
+const names = (list: Locator) =>
+  list
     .getByRole('button')
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
 const goTo = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click()
-const goToFromMenu = async (page: Page, name: string) => {
-  await page.getByRole('button', { name: 'Open menu' }).click()
-  await expect(nav(page).getByText(name)).toBeVisible()
-  await goTo(page, name)
-}
 const files = (page: Page) => page.locator('aside.explorer')
 
-test.describe.serial('The left strip, the phone menu and the sidebars', () => {
+test.describe.serial('The left strip, the bottom bar of a phone and the sidebars', () => {
   let polvo: Polvo
   let page: Page
 
@@ -34,7 +30,7 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
   })
 
   test('the strip leads to the Wiki page, and the files panel stays in Workspace', async () => {
-    expect(await strip(page)).toEqual(['Search', ...pages])
+    expect(await names(nav(page))).toEqual(['Search', ...pages])
     await goTo(page, 'Wiki')
     await expect(page.getByRole('complementary', { name: 'Notes' })).toBeVisible()
     await expect(files(page)).toBeHidden()
@@ -165,46 +161,62 @@ test.describe.serial('The left strip, the phone menu and the sidebars', () => {
     await expect(place).toHaveText('All files')
   })
 
-  test('on a phone the menu holds the pages, and choosing one closes it', async () => {
-    await page.setViewportSize({ width: 390, height: 844 })
-    for (const name of pages) {
-      await page.getByRole('button', { name: 'Open menu' }).click()
-      expect(await strip(page)).toEqual(['Search', ...pages])
-      // The longest name fits its button.
-      const button = nav(page).getByRole('button', { name, exact: true })
-      expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
-      await goTo(page, name)
+  test('on a phone the bottom bar holds every button of the strip, each big enough for a thumb', async () => {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
       await expect(nav(page)).toHaveCount(0)
+      expect(await names(bottomBar(page))).toEqual(['Search', ...pages])
+      for (const button of await bottomBar(page).getByRole('button').all()) {
+        const box = (await button.boundingBox())!
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+      }
+    }
+    await bottomBar(page).getByRole('button', { name: 'Search' }).click()
+    await expect(page.getByRole('combobox', { name: 'Find anything' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(bottomBar(page).getByRole('button', { name: 'Search' })).toBeFocused()
+    for (const name of pages) {
+      const button = bottomBar(page).getByRole('button', { name, exact: true })
+      await button.click()
+      await expect(button).toHaveAttribute('aria-current', 'page')
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
         ),
       ).toBe(false)
     }
+  })
 
-    // The strip leaves room for the agents beside it, also on a small phone.
-    await page.setViewportSize({ width: 375, height: 844 })
-    await goToFromMenu(page, 'Workspace')
-    await page.getByRole('button', { name: 'Open menu' }).click()
-    const role = nav(page).locator('xpath=..').getByText('Orchestrator', { exact: true })
-    await expect(role).toBeVisible()
-    expect(await role.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
-    await goTo(page, 'Wiki')
-    await page.setViewportSize({ width: 390, height: 844 })
+  test('on a phone the drawer holds the agents alone, at its full width, on every page', async () => {
+    const drawer = page.locator('.nav')
+    const agents = page.locator('aside.roster')
+    for (const name of pages) {
+      await bottomBar(page).getByRole('button', { name, exact: true }).click()
+      await page.getByRole('button', { name: 'Open menu' }).click()
+      await expect(agents).toBeVisible()
+      await expect(nav(page)).toHaveCount(0)
+      const [outer, inner] = [(await drawer.boundingBox())!, (await agents.boundingBox())!]
+      // Up to the drawer's own line.
+      expect(outer.width - inner.width).toBeLessThanOrEqual(1)
+      await expect(agents.getByTitle('Switch space')).toBeVisible()
+      await shots(page, `phone-drawer-${name}`)
+      await page.keyboard.press('Escape')
+      await expect(agents).toBeHidden()
+      await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused()
+    }
+  })
+
+  test('on a phone the round button of a list stays clear of the bottom bar', async () => {
+    await bottomBar(page).getByRole('button', { name: 'Wiki' }).click()
     const add = page.getByRole('button', { name: 'New note' })
     await expect(add).toHaveCount(1)
     const box = (await add.boundingBox())!
     // Low on the page, and clear of the pages under it.
     expect(box.y).toBeGreaterThan(600)
-    const under = (await page.getByRole('navigation', { name: 'Pages' }).boundingBox())!
+    const under = (await bottomBar(page).boundingBox())!
     expect(box.y + box.height).toBeLessThan(under.y)
     expect(box.width).toBe(56)
-
-    // On a low window the strip scrolls instead of squeezing its buttons.
-    await page.setViewportSize({ width: 667, height: 375 })
-    await page.getByRole('button', { name: 'Open menu' }).click()
-    const settings = nav(page).getByRole('button', { name: 'Settings' })
-    await settings.click()
-    await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible()
   })
 })

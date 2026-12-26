@@ -37,7 +37,8 @@ impl Storage {
                      WHERE e.space_id = ?1 AND e.extension_id = ?2
                        AND state <> 'done' AND waiting_error IS NOT NULL
                      ORDER BY id LIMIT 1)
-                 FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2",
+                 FROM extension_connections
+                 WHERE space_id = ?1 AND extension_id = ?2 AND connected",
                 key,
                 |row| {
                     let paused_until: Option<String> = row.get(3)?;
@@ -108,7 +109,7 @@ impl Storage {
             "INSERT INTO event_subscriptions
                 (space_id, extension_id, event, workflow, agent_id, approved_sha256, agents)
              SELECT space_id, extension_id, ?3, ?4, ?5, ?6, ?7 FROM extension_connections
-             WHERE space_id = ?1 AND extension_id = ?2
+             WHERE space_id = ?1 AND extension_id = ?2 AND connected
              ON CONFLICT(space_id, extension_id, event, workflow) DO UPDATE SET
                 agent_id = excluded.agent_id,
                 approved_sha256 = excluded.approved_sha256,
@@ -168,7 +169,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let saved = conn.execute(
             "UPDATE extension_connections SET open_to_everyone = ?3
-             WHERE space_id = ?1 AND extension_id = ?2",
+             WHERE space_id = ?1 AND extension_id = ?2 AND connected",
             params![space_id, extension_id.as_str(), open],
         )?;
         Ok(saved == 1)
@@ -186,7 +187,7 @@ impl Storage {
         let saved = conn.execute(
             "INSERT INTO extension_senders (space_id, extension_id, sender, allowed)
              SELECT space_id, extension_id, ?3, 1 FROM extension_connections
-             WHERE space_id = ?1 AND extension_id = ?2
+             WHERE space_id = ?1 AND extension_id = ?2 AND connected
              ON CONFLICT(space_id, extension_id, sender) DO UPDATE SET allowed = 1",
             params![space_id, extension_id.as_str(), sender.as_str()],
         )?;

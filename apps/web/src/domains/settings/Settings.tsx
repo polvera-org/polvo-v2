@@ -179,7 +179,7 @@ export function Settings(props: SettingsProps) {
               />
             )}
             {section === 'Extensions' && (
-              <Extensions key={current} spaceId={current} agents={agents} files={files} />
+              <Extensions key={current} spaceId={current} agents={agents} files={files} open={open} />
             )}
             {section === 'Arms' && <ArmsSettings space={{ id: current, name: props.space }} />}
             {section === 'Appearance' && (

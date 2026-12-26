@@ -84,20 +84,12 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  /* Room for the names: the page names a step smaller, and the chats without their times. */
-  .dock button > span {
-    font-size: 0.8125rem;
-  }
-  .chat-tree time {
-    display: none;
-  }
-
   .phone-nav {
     display: flex;
     flex: none;
     justify-content: space-around;
-    gap: 4px;
-    padding: 4px 14px max(10px, calc(env(safe-area-inset-bottom) - 6px));
+    /* No gap: seven buttons of 44px fit a screen of 320px. */
+    padding: 4px 6px max(10px, calc(env(safe-area-inset-bottom) - 6px));
     background: var(--surface);
     max-height: 100px;
     overflow: hidden;
