@@ -145,6 +145,7 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
   - write over a file that changed on the hub, or that the hub has and did not commit: "Pull, then push again";
   - bring a commit with more than 100,000 files and folders, a name over 255 bytes or a path over 500, also when a later commit takes it back;
   - bring more than 1,000 commits, or more than 100,000 files, folders and commits, at once;
+  - bring a commit that joins more than 16 others;
   - name a commit, a folder or a file that it does not bring and that is not on `main`.
 - A push over 100 MB is `413`, one that takes longer than ten minutes to arrive `408`, and one that writes more than 500 MB of files is refused. Four pushes run at once. The token is checked again when the push has arrived. From then on it is made whole, also when the client is gone.
 

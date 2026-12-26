@@ -221,9 +221,8 @@ async fn a_relative_data_dir_is_refused() {
     works(&computer.shell(&format!("{ask} \"$PWD/data\"")).await);
 }
 
-/// Add a push to this test when the hub takes one.
 #[tokio::test]
-async fn an_arm_clones_and_pulls_with_the_command_of_the_docs_and_git_keeps_no_token() {
+async fn an_arm_clones_pulls_and_pushes_with_the_command_of_the_docs_and_git_keeps_no_token() {
     let hub = Hub::start().await;
     let space = hub.data.path().join("spaces/first");
     let request = Client::new()
@@ -291,6 +290,13 @@ async fn an_arm_clones_and_pulls_with_the_command_of_the_docs_and_git_keeps_no_t
     let second = computer.token();
     assert_ne!(first, second);
     said += &pull("two\n").await;
+
+    let push = r#"cd space && echo mine > wiki/mine.md && git add wiki &&
+        git -c user.name=Owner -c user.email=o@o commit --quiet -m Mine &&
+        PATH="$PATH:" && git pull --rebase 2>&1 && git push 2>&1"#;
+    said += &works(&computer.shell(push).await);
+    let pushed = std::fs::read_to_string(space.join("wiki/mine.md")).unwrap();
+    assert_eq!(pushed, "mine\n");
 
     assert!(!kept.exists(), "another program was asked");
     let config = git_run(&folder, &["config", "--local", "--list"]).unwrap();

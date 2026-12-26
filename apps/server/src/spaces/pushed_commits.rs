@@ -17,6 +17,9 @@ use super::git::git_each;
 pub(super) const MAX_ENTRIES: usize = 100_000;
 /// Each commit is read by itself, so without a limit a small push keeps the hub busy for hours.
 const MAX_COMMITS: usize = 1000;
+/// Git holds every changed path once for each commit that a merge joins, about 7 MB for each with
+/// `MAX_ENTRIES` paths. A merge joins two, and hardly anyone joins more than a few by hand.
+const MAX_PARENTS: usize = 16;
 /// What each disk takes as one name.
 const MAX_NAME_BYTES: usize = 255;
 /// A Mac takes 1024 together with the folder of the space.
@@ -55,8 +58,16 @@ pub(super) fn read_push(
 ) -> Result<Result<Vec<Change>, String>> {
     let mut commits = Vec::new();
     let new = format!("{base}..{pushed}");
-    let too_many = git_each(trial, &["rev-list", &new], Stdio::null(), b'\n', |commit| {
-        commits.push(commit.to_string());
+    let list = ["rev-list", "--parents", &new];
+    // `<commit> <parent> <parent> …`, cut off when it is very long.
+    let too_many = git_each(trial, &list, Stdio::null(), b'\n', |line| {
+        let mut ids = line.split(' ');
+        commits.extend(ids.next().map(str::to_string));
+        if ids.count() > MAX_PARENTS {
+            return ControlFlow::Break(format!(
+                "A commit of the push joins more than {MAX_PARENTS} others. Merge fewer at once."
+            ));
+        }
         if commits.len() > MAX_COMMITS {
             return ControlFlow::Break(format!(
                 "The push has more than {MAX_COMMITS} commits. Push a part of them first: git push origin HEAD~{MAX_COMMITS}:main"
@@ -124,7 +135,7 @@ fn refuse_too_much(trial: &Path, commit: &str) -> Result<Option<String>> {
         if path.len() > MAX_PATH_BYTES || name.len() > MAX_NAME_BYTES {
             let path = shown(path);
             return ControlFlow::Break(format!(
-                "This path is too long for some disks: {path}. A name can have {MAX_NAME_BYTES} bytes, and a path {MAX_PATH_BYTES}."
+                "This path is too long for some disks: {path}. If it is on the hub already, rename it there. A name can have {MAX_NAME_BYTES} bytes, and a path {MAX_PATH_BYTES}."
             ));
         }
         ControlFlow::Continue(())
@@ -324,10 +335,11 @@ fn folded(path: &str) -> String {
     path.to_uppercase().to_lowercase()
 }
 
-/// A path as it can stand in a sentence on a terminal.
+/// A path as it can stand in a sentence on a terminal. No disk takes a longer one, so only a path
+/// that a client made up is cut off.
 pub(super) fn shown(path: &str) -> String {
     path.chars()
-        .take(200)
+        .take(4096)
         .flat_map(char::escape_debug)
         .collect()
 }

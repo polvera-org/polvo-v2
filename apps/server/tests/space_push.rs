@@ -685,6 +685,45 @@ async fn a_push_of_very_many_commits_is_refused_and_a_part_of_it_is_taken() {
     setup.is_whole();
 }
 
+/// For a merge Git holds every changed path once for each parent, and the same parent can stand in a
+/// commit any number of times: a push of a few KB would take all the memory of the hub.
+#[tokio::test]
+async fn a_commit_with_very_many_parents_is_refused() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    let wiki = git(&clone, &["rev-parse", "HEAD:wiki"]);
+    let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
+    let sides: Vec<_> = (0..17)
+        .map(|side| {
+            let message = format!("Side {side}");
+            let commit = ["commit-tree", root.trim(), "-p", "HEAD", "-m", &message];
+            git(&clone, &commit).trim().to_string()
+        })
+        .collect();
+    let sides: Vec<_> = sides.iter().map(String::as_str).collect();
+    commit_wiki(&clone, wiki.trim(), &sides);
+    setup.refuses(&clone, "joins more than 16 others").await;
+
+    // `git commit-tree` leaves out a parent that it has already.
+    let parent = git(&clone, &["rev-parse", "origin/main"]);
+    let parents = format!("parent {}\n", parent.trim()).repeat(5000);
+    let who = "Owner <o@o> 1700000000 +0000";
+    let text = format!(
+        "tree {}\n{parents}author {who}\ncommitter {who}\n\nx\n",
+        root.trim()
+    );
+    let file = clone.join(".git/commit");
+    std::fs::write(&file, text).unwrap();
+    let write = ["hash-object", "-t", "commit", "-w", file.to_str().unwrap()];
+    let commit = git(&clone, &write);
+    git(&clone, &["update-ref", "refs/heads/main", commit.trim()]);
+    setup.refuses(&clone, "joins more than 16 others").await;
+
+    commit_wiki(&clone, wiki.trim(), &sides[..16]);
+    works(&setup.push(&clone).await);
+    setup.is_whole();
+}
+
 /// A disk that does not take such a path would leave the push half made.
 #[tokio::test]
 async fn a_path_that_a_disk_may_not_take_is_refused() {
@@ -693,15 +732,19 @@ async fn a_path_that_a_disk_may_not_take_is_refused() {
     let note = git(&clone, &["rev-parse", "HEAD:wiki/index.md"]);
     let file = |name: &str| tree(&clone, format!("100644 blob {}\t{name}\n", note.trim()));
     let long_name = file(&"n".repeat(256));
-    let mut deep = file("note.md");
-    for _ in 0..5 {
+    let name = format!("{}.md", "n".repeat(95));
+    let mut deep = file(&name);
+    for _ in 0..4 {
         deep = tree(&clone, format!("040000 tree {deep}\t{}\n", "d".repeat(100)));
     }
     let longer = file(&"n".repeat(2000));
-    for wiki in [long_name, deep, longer] {
+    for wiki in [long_name, longer] {
         commit_wiki(&clone, &wiki, &["origin/main"]);
         setup.refuses(&clone, "is too long").await;
     }
+    commit_wiki(&clone, &deep, &["origin/main"]);
+    let sentence = format!("/{name}. If it is on the hub already, rename it there.");
+    setup.refuses(&clone, &sentence).await;
     setup.is_whole();
 }
 
