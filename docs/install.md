@@ -200,7 +200,7 @@ Settings → Arms shows this command for the open space, filled in and with a fo
 
 After that, `git pull` and `git push` in the folder need nothing typed. When the hub changed something since your last pull, a push is refused: run `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds.
 
-A push goes to `main` only and only forward, and brings at most 100 commits and 100 MB. It cannot change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, or a `.gitattributes`, and it cannot add an agent, a link or a submodule. A refused push changes no file on the hub, and `git` shows the reason after `remote:`. [The contract](../contracts/v1/CHANGES.md#a-space-over-git) has the whole list.
+A push goes to `main` only and only forward, and brings at most 100 commits and 100 MB. It cannot change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, a `.gitattributes` or a `.gitignore`, and it cannot add an agent, a link or a submodule. It cannot put a file in the place of a folder that Polvo needs, such as `wiki`, but it can delete one that is there. A refused push changes no file on the hub, and `git` shows the reason after `remote:`. When `git` shows an error of the hub instead (`500`), as with a full disk, a part of the push can be left in the space: the hub's log names the files and says how to take them out. [The contract](../contracts/v1/CHANGES.md#a-space-over-git) has the whole list.
 
 - The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
 - `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. For another address it says which hub this computer joined, and Git asks you for a user name.
@@ -208,12 +208,16 @@ A push goes to `main` only and only forward, and brings at most 100 commits and 
 
 ### Not yet tried
 
-This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both. These were not tried:
+This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both.
 
-- **The arm's service, on a Mac and on Linux.** Nobody has run the LaunchAgent on a Mac yet, or `polvo-arm.service` under a real systemd: that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **Anything on a Mac.** Joining, the states and Git on an arm were tried on Linux only.
-- **An arm that reaches its hub through Caddy from another computer,** over the internet.
-- **A hub on your home network, macOS 15 or later.** macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
+On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind its HTTPS proxy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub.
+
+These were not tried:
+
+- **Git on an arm on a Mac.** Clone, pull and push were tried on Linux only: not with Apple's `git` or Homebrew's, and not beside the Keychain.
+- **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
+- **An update from one release to the next,** the hub first and then the arm, as in [Update](#update-the-hub-and-its-arms-together).
+- **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS
 
