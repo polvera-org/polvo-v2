@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ChatsIcon, ListIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { ListIcon, PlusIcon, UsersIcon, XIcon } from '@phosphor-icons/react'
 import { Automations } from '../domains/automations/Automations'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { ModelContext, type Account } from '../domains/credentials/Models'
@@ -170,7 +170,7 @@ export function SpaceApp({
       label={!compact && 'Agents'}
       click={() => setLeft(true)}
     >
-      {compact ? <ListIcon /> : <ChatsIcon />}
+      {compact ? <ListIcon /> : <UsersIcon />}
     </RailButton>
   )
   const frame: PageFrame = {

@@ -66,6 +66,8 @@ export interface Arm {
   name: string
   state: ArmState
   joined_at: string
+  /** The last time the hub heard from it. Absent when it never connected. */
+  last_seen_at?: string
 }
 
 /** `GET /api/v1/arms`. */
@@ -414,6 +416,7 @@ export type EventKind =
   | 'agent_files.synced'
   | 'queue.changed'
   | 'agents.changed'
+  | 'arms.changed'
   | 'extensions.changed'
   | 'files.changed'
   | 'limits.changed'

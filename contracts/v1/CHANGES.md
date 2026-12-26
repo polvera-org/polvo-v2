@@ -1,7 +1,7 @@
 # Polvo HTTP / SSE Contract v1 Changes
 
 - Initial frozen v1 contract fixtures established in Wave 1.
-- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three, the route with which [an arm joins](#arms) and the page itself:
+- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three, the two routes of [an arm](#arms) and the page itself:
   - `GET /api/v1/auth` returns `{v, password_set}`.
   - `POST /api/v1/auth/setup` with `{code, password}` is the first sign-in: the pairing code that the server printed, and a new password of at least 8 characters. It refuses with `409 password_set` once a password exists, `401 wrong_pairing_code` and `400 weak_password`.
   - `POST /api/v1/auth/sign-in` with `{password}`. It refuses with `401 wrong_password`, or `409 no_password` before the first sign-in.
@@ -118,12 +118,15 @@
 
 ## Arms
 
-An arm is another computer of the owner that joined this Polvo, its hub, with `polvo arm`. The arms belong to the hub, so these routes name no space. No event follows a change yet.
+An arm is another computer of the owner that joined this Polvo, its hub, with `polvo arm`. The arms belong to the hub, so these routes name no space.
+
+- Event `arms.changed`: an arm joined, connected, went offline or was removed; load `GET /api/v1/arms` again. It looks like `files.changed`. The stream of every space gets it, each with the `space_id` of its own space.
 
 - `POST /api/v1/arms/codes` has no body and answers `{v, code, expires_at}` (`arms.code.json`). The code joins one computer, within ten minutes. It is only in the memory of the hub: a restart or a new password ends it, and no route gives it again.
-- `GET /api/v1/arms` answers `{v, arms}` (`arms.list.json`), the oldest first. An arm has `id`, `name`, `state` and `joined_at`. The `state` is `offline`, `online` or `needs_update`. Until an arm keeps a connection to its hub, it is always `offline`.
-- `DELETE /api/v1/arms/{arm_id}` removes an arm and the hash of its token, and answers `204`, or `404 arm_not_found`.
-- `POST /api/v1/arms/join` with `{code, name}` (`arms.join.json`) is what `polvo arm` sends. It needs no login. It answers `{v, token}` (`arms.joined.json`), once: the hub keeps only a hash of the token. `name` is one line of 1 to 80 characters, or the answer is `400 invalid_name` and the code still works. A body over 1 KiB is refused with `413`. A refused code is `401 arm_code_wrong`, `401 arm_code_used` or `401 arm_code_expired`; after a restart of the hub or a new password an older code is a wrong one. Each of them makes the next try wait, as a wrong password does: `429 too_many_attempts`.
+- `GET /api/v1/arms` answers `{v, arms}` (`arms.list.json`), the oldest first. An arm has `id`, `name`, `state`, `joined_at` and, once it has connected, `last_seen_at`: when the hub last heard from it, which for an online arm can be some seconds ago. The `state` is `offline`, `online` or `needs_update`. It is `online` while its connection is open. No arm is `needs_update` yet.
+- `DELETE /api/v1/arms/{arm_id}` removes an arm and the hash of its token, ends its connection, and answers `204`, or `404 arm_not_found`.
+- `POST /api/v1/arms/join` with `{code, name}` (`arms.join.json`) is what `polvo arm` sends. It needs no login. It answers `{v, token}` (`arms.joined.json`), once: the hub keeps only a hash of the token. `name` is one line of 1 to 80 characters, or the answer is `400 invalid_name` and the code still works. A body over 1 KiB is refused with `413`. A refused code is `401 arm_code_wrong`, `401 arm_code_used` or `401 arm_code_expired`; after a restart of the hub or a new password an older code is a wrong one. Each of them makes the next try wait, as a wrong password does: `429 too_many_attempts`. With `Authorization: Bearer <token>` of an arm that this hub knows, the code gives that arm its new name and token: it keeps its `id`, and its open connection ends. With any other token the computer is a new arm.
+- `GET /api/v1/arms/connect` with `Authorization: Bearer <token>` is the WebSocket that `polvo arm` keeps open. It needs no login. Without the token of an arm it answers `401 arm_unknown` before there is a WebSocket. The arm sends a ping every 15 seconds. The hub reads nothing else, refuses a message or a frame over 1 KiB, and takes an arm that was silent for 30 seconds for offline. It ends a connection with the close code `4001` when the arm was removed and `4002` when the same arm joined or connected again; the reason is a sentence for the owner. After `401 arm_unknown`, `4001` or `4002` `polvo arm` stops with exit code `78`. After any other end, also another `401`, it connects again, after 1 to 2 seconds, then twice as long after each failed try, up to 60 seconds; a connection that held for a minute starts again at the short wait.
 
 ## A chat in pieces
 
