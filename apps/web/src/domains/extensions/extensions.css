@@ -58,7 +58,8 @@
   overflow-wrap: anywhere;
   flex: 1;
 }
-.extension-title + .extension-error {
+.extension-title + .extension-error,
+.extension-unfinished {
   margin-top: 14px;
 }
 .prefs .extension-error {

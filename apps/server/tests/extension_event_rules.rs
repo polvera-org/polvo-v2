@@ -108,7 +108,7 @@ fn may(storage: &Storage, fx: &Fixture, sender: &str, restricted: bool) -> bool 
 #[tokio::test]
 async fn the_webhook_address_is_the_public_one_with_the_token_of_the_connection() {
     let fx = connected().await;
-    let events = format!("/api/v1/spaces/{}/extensions/slack/events", fx.space_id);
+    let list = format!("/api/v1/spaces/{}/extensions", fx.space_id);
     let get = |public: &str, login: bool| {
         let auth = AuthService::initialize(&fx.services.data_dir, 4141, false).unwrap();
         let auth = auth.with_public_url(Some(parse_public_url(public).unwrap()));
@@ -116,7 +116,7 @@ async fn the_webhook_address_is_the_public_one_with_the_token_of_the_connection(
         let runtime = Arc::new(ScriptedRuntime::new(0));
         let state = AppState::new(auth, fx.services.clone(), runtime, "scripted").unwrap();
         let request = Request::builder()
-            .uri(&events)
+            .uri(&list)
             .header(header::HOST, "127.0.0.1:4141");
         let request = match login {
             true => request.header(header::AUTHORIZATION, bearer),
@@ -135,7 +135,8 @@ async fn the_webhook_address_is_the_public_one_with_the_token_of_the_connection(
         let answer = get(public, true).await.unwrap().into_body();
         let answer = axum::body::to_bytes(answer, 65536).await.unwrap();
         let answer: Value = serde_json::from_slice(&answer).unwrap();
-        assert_eq!(answer["webhook_url"], format!("{at}/webhooks/{token}"));
+        let slack = &answer["extensions"][0];
+        assert_eq!(slack["webhook_url"], format!("{at}/webhooks/{token}"));
     }
     let answer = get("https://polvo.example.com", false).await.unwrap();
     assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
@@ -152,7 +153,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
     );
     assert_eq!(listed["extensions"][0]["takes_webhooks"], true);
     let closed = json!({
-        "v": 1, "subscriptions": [], "webhook_url": null, "open_to_everyone": false, "senders": [],
+        "v": 1, "subscriptions": [], "open_to_everyone": false, "senders": [],
         "last_event_at": null, "last_error": null, "waiting_error": null, "paused_until": null,
     });
     assert_eq!(ok(&fx, "GET", "/events", None).await, closed);
@@ -511,20 +512,27 @@ async fn rules_live_and_end_with_the_connection() {
     let fx = fixture();
     let sha256 = review(&fx).await["sha256"].clone();
     let approval = || Some(json!({ "agent_id": "polvo", "sha256": sha256 }));
-    for (method, path, body) in [
-        ("GET", "/events", None),
-        (
-            "PATCH",
-            "/events",
-            Some(json!({ "open_to_everyone": true })),
-        ),
-        ("PUT", MENTION, approval()),
-        ("DELETE", MENTION, None),
-        ("PUT", "/allowlist/U1", None),
-        ("DELETE", "/allowlist/U1", None),
-    ] {
-        let refused = code(&fx, method, path, body).await;
-        assert_eq!(refused, "not_connected", "{method} {path}");
+    // Before the setup, and during it.
+    for in_setup in [false, true] {
+        if in_setup {
+            let body = json!({ "credentials": { "secret": "s3cret" } });
+            ok(&fx, "PUT", "/setup", Some(body)).await;
+        }
+        for (method, path, body) in [
+            ("GET", "/events", None),
+            (
+                "PATCH",
+                "/events",
+                Some(json!({ "open_to_everyone": true })),
+            ),
+            ("PUT", MENTION, approval()),
+            ("DELETE", MENTION, None),
+            ("PUT", "/allowlist/U1", None),
+            ("DELETE", "/allowlist/U1", None),
+        ] {
+            let refused = code(&fx, method, path, body).await;
+            assert_eq!(refused, "not_connected", "{method} {path}");
+        }
     }
 
     let connect = async || {

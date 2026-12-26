@@ -3,6 +3,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::types::WorkflowName;
+
 /// The name of an extension's folder in `extensions/`: lowercase letters, digits and `-`.
 /// Text becomes one only through `parse`, so an id is always safe as a folder name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -176,6 +178,8 @@ impl fmt::Display for EventName {
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
     NotConnected,
+    /// The space saved a part, and has a webhook address. Nothing can use the extension yet.
+    InSetup,
     /// The space gave its credentials, and its agents and workflows can use the actions.
     Connected,
 }
@@ -201,6 +205,23 @@ pub struct ExtensionInfo {
     pub removable: bool,
     /// An event cannot start its workflow now. The page of the extension says which and why.
     pub events_stuck: bool,
+    /// Where the service sends its events, from the first step of the setup on. For the owner
+    /// only: never in a log or a prompt. None without a public address of Polvo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_url: Option<String>,
+    /// When the service last checked that address and passed, with the signing secret that is
+    /// saved now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_checked_at: Option<String>,
+    /// When a request with a wrong signature came to that address, before any passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook_refused_at: Option<String>,
+    /// How to set it up, if its files describe that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<SetupInfo>,
+    /// Why Polvo cannot use the setup that they describe. The extension works all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_error: Option<String>,
     /// Why Polvo cannot read the extension or what the space saved for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -216,6 +237,93 @@ pub struct CredentialFieldInfo {
     pub set: bool,
     /// The space can connect without it: it is only for receiving events.
     pub optional: bool,
+    /// How a value of it starts. The page checks it, the server does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+}
+
+/// The setup of an extension, for the page to draw. Every text is plain, with `**bold**` as the
+/// only markup.
+#[derive(Debug, Serialize)]
+pub struct SetupInfo {
+    /// What to do to connect. Never empty.
+    pub connect: Vec<SetupPart>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<SetupAnswer>,
+    /// What to try once the workflow of `answer` is on.
+    pub r#try: Vec<SetupTry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupPart {
+    pub title: String,
+    pub text: String,
+    /// In its place when there is no address, so that nobody can write to the extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_without_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<SetupLink>,
+    /// Keys of the credentials and the settings that the part asks for.
+    pub fields: Vec<String>,
+    /// The part waits until the service checked the webhook address.
+    pub address_check: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<SetupHelp>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupLink {
+    pub label: String,
+    pub url: String,
+    /// The page adds `content` to the address under this name. One is never without the other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<String>,
+    /// `{{webhook_address}}` in it stands for the webhook address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// In its place when there is no address. Always there when `content` needs one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_without_address: Option<String>,
+}
+
+/// The workflow that answers what people write in the service.
+#[derive(Debug, Serialize)]
+pub struct SetupAnswer {
+    pub workflow: WorkflowName,
+    /// The extension's own file, for `workflows/<workflow>.yaml` of the space.
+    pub content: String,
+    pub events: Vec<EventName>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupTry {
+    pub title: String,
+    pub text: String,
+    pub event: EventName,
+    pub until: SetupUntil,
+    /// Texts for the owner to copy, in order.
+    pub copy: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<SetupHelp>,
+}
+
+/// When something to try is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupUntil {
+    /// The event came, and the owner put its sender on the allowlist.
+    SenderAllowed,
+    /// The run that the event started has ended well.
+    Answered,
+}
+
+/// What to look at when a part does not go on.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupHelp {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub text: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -248,4 +356,10 @@ pub struct StoredExtensionConnection {
     pub settings_json: String,
     /// A JSON object of texts, encrypted as one secret. Empty when there is nothing to encrypt.
     pub encrypted_credentials: String,
+    /// False while the owner sets the extension up.
+    pub connected: bool,
+    /// When the service last checked the webhook address, with the signing secret of this row.
+    pub webhook_checked_at: Option<String>,
+    /// When a request with a wrong signature came first, with that secret and before any passed.
+    pub webhook_refused_at: Option<String>,
 }

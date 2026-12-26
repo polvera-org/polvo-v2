@@ -4,7 +4,7 @@ use std::str::FromStr;
 use sandcrab_workflow::{RunId as WorkflowRunId, RunState as WorkflowRunState, StepId, StepState};
 use serde::{Deserialize, Serialize};
 
-use crate::types::{AgentId, RunId, SpaceId, ThreadId};
+use crate::types::{AgentId, EventName, RunId, SpaceId, ThreadId};
 
 /// The name of a saved workflow: the file `workflows/<name>.yaml` of a space. Text becomes one
 /// only through `parse`, so a name is always safe as a file name.
@@ -46,6 +46,9 @@ pub struct WorkflowRunView {
     /// The name of the workflow's file, without `.yaml`.
     pub name: String,
     pub state: WorkflowRunState,
+    /// The event that started the run, if one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<EventName>,
     /// The turn of the chat that started the run. It places the card. For the run of an event
     /// it is the id of the event's message while that has no turn.
     #[serde(skip_serializing_if = "Option::is_none")]

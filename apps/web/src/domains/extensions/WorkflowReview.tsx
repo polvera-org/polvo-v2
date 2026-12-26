@@ -12,6 +12,33 @@ import type { Rules } from './useEventRules'
 /** What starts a workflow when Polvo itself raises the event. `by` begins a sentence about it. */
 export type Automation = { kind: 'schedule' | 'task'; by: string }
 
+/** What the owner reads of a workflow before it is turned on: the file as it is now, and what it can reach. */
+export function useWorkflowReview(spaceId: string, extensionId: string, event: string, workflow: string, agentId: string) {
+  const [review, setReview] = useState<Review>()
+  const [error, setError] = useState<{ refused: boolean; text: string }>()
+  const last = useRef(0)
+  const load = useCallback(async () => {
+    const mine = ++last.current
+    setReview(undefined)
+    setError(undefined)
+    try {
+      const next = await reviewWorkflow(spaceId, extensionId, event, workflow, agentId)
+      if (mine === last.current) setReview(next)
+    } catch (err) {
+      if (mine === last.current) {
+        // Polvo read the workflow and refuses it, or there was no answer about it at all.
+        const refused = err instanceof PolvoApiError && err.mapped.status === 400
+        setError({ refused, text: err instanceof Error ? err.message : 'Polvo did not answer.' })
+      }
+    }
+  }, [spaceId, extensionId, event, workflow, agentId])
+  useEffect(() => {
+    void load()
+    return () => void last.current++
+  }, [load])
+  return { review, error, load }
+}
+
 /**
  * What the owner reads before a workflow is turned on or approved again: what its agents can reach, and its
  * file. What is approved is exactly the text that is shown.
@@ -44,31 +71,10 @@ export function WorkflowReview({
   done: () => void
   cancel: () => void
 }) {
-  const [review, setReview] = useState<Review>()
-  const [error, setError] = useState<{ refused: boolean; text: string }>()
+  const { review, error, load } = useWorkflowReview(spaceId, extensionId, event, workflow, agentId)
   /** The text is not the one that the owner began to read. */
   const [changed, setChanged] = useState(false)
   const [failure, setFailure] = useState<string>()
-  const last = useRef(0)
-  const load = useCallback(async () => {
-    const mine = ++last.current
-    setReview(undefined)
-    setError(undefined)
-    try {
-      const next = await reviewWorkflow(spaceId, extensionId, event, workflow, agentId)
-      if (mine === last.current) setReview(next)
-    } catch (err) {
-      if (mine === last.current) {
-        // Polvo read the workflow and refuses it, or there was no answer about it at all.
-        const refused = err instanceof PolvoApiError && err.mapped.status === 400
-        setError({ refused, text: err instanceof Error ? err.message : 'Polvo did not answer.' })
-      }
-    }
-  }, [spaceId, extensionId, event, workflow, agentId])
-  useEffect(() => {
-    void load()
-    return () => void last.current++
-  }, [load])
 
   const root = useRef<HTMLDivElement>(null)
   // A reload takes away the button that asked for it: the focus then goes to what came.
@@ -182,18 +188,8 @@ export function WorkflowReview({
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function Reach({
-  review,
-  agents,
-  extensions,
-  outside,
-}: {
-  review: Review
-  agents: Agent[]
-  extensions: ExtensionInfo[]
-  /** The event is a message that a service sends. */
-  outside: boolean
-}) {
+/** What an agent can do for whoever starts a workflow in its chat. */
+export function ReachList({ review, agents, extensions }: { review: Review; agents: Agent[]; extensions: ExtensionInfo[] }) {
   const { network, git_host } = review
   const connected = review.extensions.map((id) => extensions.find((e) => e.id === id)?.title ?? id)
   const shared = [
@@ -205,16 +201,7 @@ function Reach({
     ...(connected.length ? [`the actions of ${list.format(connected)}`] : []),
   ]
   return (
-    <div className="stack">
-      <div className="event-note">
-        <strong>What {outside ? 'a message from outside' : 'it'} can reach</strong>
-        <p>
-          {outside
-            ? 'The person who writes it can talk an agent into anything the agent is able to do.'
-            : 'It starts while nobody watches, and what an agent reads can talk it into anything it is able to do.'}{' '}
-          So turn this on only if you are fine with that for all of this:
-        </p>
-      </div>
+    <>
       <ul className="event-reach">
         {review.agents.map((reach) => {
           const agent = agents.find(({ id }) => id === reach.id)
@@ -240,6 +227,34 @@ function Reach({
           ))}
         </ul>
       </div>
+    </>
+  )
+}
+
+function Reach({
+  review,
+  agents,
+  extensions,
+  outside,
+}: {
+  review: Review
+  agents: Agent[]
+  extensions: ExtensionInfo[]
+  /** The event is a message that a service sends. */
+  outside: boolean
+}) {
+  return (
+    <div className="stack">
+      <div className="event-note">
+        <strong>What {outside ? 'a message from outside' : 'it'} can reach</strong>
+        <p>
+          {outside
+            ? 'The person who writes it can talk an agent into anything the agent is able to do.'
+            : 'It starts while nobody watches, and what an agent reads can talk it into anything it is able to do.'}{' '}
+          So turn this on only if you are fine with that for all of this:
+        </p>
+      </div>
+      <ReachList review={review} agents={agents} extensions={extensions} />
     </div>
   )
 }

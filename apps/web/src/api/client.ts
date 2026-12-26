@@ -565,6 +565,18 @@ export async function connectExtension(
   })
 }
 
+/** Saves a step of the setup. A credential can still be missing, and nothing at all gives it a webhook address. */
+export async function setUpExtension(
+  spaceId: string,
+  id: string,
+  step: ExtensionConnection,
+): Promise<ExtensionInfo> {
+  return requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}/setup`, {
+    method: 'PUT',
+    body: JSON.stringify(step),
+  })
+}
+
 export async function disconnectExtension(spaceId: string, id: string): Promise<void> {
   await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}`, {
     method: 'DELETE',

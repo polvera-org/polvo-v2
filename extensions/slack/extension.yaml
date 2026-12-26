@@ -3,10 +3,11 @@ title: Slack
 credentials:
   - key: bot_token
     label: Bot token
-    help: "It starts with xoxb-. Slack shows it under OAuth & Permissions, once the app is installed with the scope chat:write."
+    prefix: xoxb-
+    help: "It starts with xoxb-. Slack calls it **Bot User OAuth Token** and shows it on the page **OAuth & Permissions** of the app, once the app is installed."
   - key: signing_secret
     label: Signing secret
-    help: "Needed to receive messages from Slack. Posting works without it. Slack shows it under Basic Information, App Credentials."
+    help: "On the page **Basic Information** of the app, under **App Credentials**. The **Client Secret** beside it looks the same, but does not work here. Only answers need it: posting works without."
 settings:
   - key: channel
     label: Default channel
@@ -29,3 +30,85 @@ actions:
       the message. A failed call may already have posted a part of a long text: read the error
       before you call again.
     run: [python3, actions/post.py]
+# What the settings page shows to set Slack up. `**bold**` is the only markup.
+setup:
+  connect:
+    - title: Make the Slack app
+      text: >-
+        Slack opens in a new tab with the form filled in. Choose your workspace and create the
+        app. Then come back with its **Signing Secret**.
+      text_without_address: >-
+        Slack opens in a new tab with the form filled in. Choose your workspace and create the
+        app. It can post, and nobody can write to it.
+      link:
+        label: Create the app in Slack
+        url: https://api.slack.com/apps?new_app=1
+        parameter: manifest_yaml
+        file: slack-app.yaml
+        file_without_address: slack-app-only-posts.yaml
+      fields: [signing_secret]
+      help:
+        title: The form is empty, or you already have an app
+        text: |-
+          The text below describes the app. Slack calls it the **app manifest**.
+
+          For a new app, open api.slack.com/apps, create an app from a manifest, choose your workspace and paste the text.
+
+          For an app that you already have, open it there, go to its manifest and paste the text. It replaces what the app had: its name, its permissions and its address. Then install the app again.
+    - title: Let Slack check the address
+      text: >-
+        Slack sends messages only to an address that it has checked. In the app, open
+        **App Manifest** or **Event Subscriptions** and let Slack check the **Request URL**,
+        until it says **Verified**. If Slack then asks you to save the page, save it.
+      address_check: true
+      help:
+        text: |-
+          1. The **Request URL** in Slack is exactly the address below.
+          2. The secret that you gave Polvo is the **Signing Secret** of this app, not its **Client Secret**.
+          3. Slack can reach Polvo from the internet. To try it, open Polvo on a phone with its Wi-Fi off.
+    - title: Install the app
+      text: >-
+        In the app, open **OAuth & Permissions**, install the app to your workspace and allow it.
+        Then copy the **Bot User OAuth Token** from the same page.
+      text_without_address: |-
+        In the app, open **OAuth & Permissions**, install the app to your workspace and allow it. Then copy the **Bot User OAuth Token** from the same page.
+
+        The bot can post only in channels that it is in. In Slack, write **/invite @Polvo** in each of them.
+      fields: [bot_token]
+      help:
+        title: Slack wants an admin to approve the app
+        text: |-
+          Send the request, and come back when it is approved. Polvo keeps what you have done so far. You can write this to the admin:
+
+          “Please approve the Slack app “Polvo”. It is our own app. It reads messages that mention it or are sent to it directly, and it writes answers. It cannot read other messages.”
+  answer: { workflow: answer-in-slack, events: [dm, mention] }
+  try:
+    - title: Say hello to the bot
+      event: dm
+      until: sender_allowed
+      text: >-
+        In Slack, search for **Polvo** and send it a direct message. It does not answer yet: the
+        message only shows Polvo who you are.
+      copy: [hello]
+      help:
+        text: |-
+          1. You wrote to **Polvo** itself, in a direct message and not in a channel.
+          2. In the app, under **App Home**, the **Messages Tab** is on and people may write there.
+          3. In the app, under **Event Subscriptions**, events are on, the address is verified, and the bot events are **app_mention** and **message.im**.
+          4. After a change in the app, install it to the workspace again.
+    - title: Ask it something
+      event: dm
+      until: answered
+      text: Now you are on the list. Write to the bot again, and ask it something real.
+      copy: ["What can you do for me?"]
+    - title: Try it in a channel
+      event: mention
+      until: answered
+      text: >-
+        Invite the bot to a channel, then mention it there. The answer comes in a thread, and
+        everyone in the channel can read it.
+      copy: ["/invite @Polvo", "@Polvo what can you do here?"]
+      help:
+        text: |-
+          1. The bot is in the channel.
+          2. You picked its name from the list that Slack shows after the **@**. A name that is only typed is plain text.
