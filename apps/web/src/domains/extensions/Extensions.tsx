@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { listenToSpace, listExtensions, type ExtensionInfo } from '../../api'
-import { useStored, type Agent, type Doc, type Open } from '../../shared/model'
+import type { Agent, Doc, Open } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { changeOf, draftOf, failureOf, settled } from './drafts'
@@ -26,9 +26,8 @@ export function Extensions({
 }) {
   const [extensions, setExtensions] = useState<ExtensionInfo[]>()
   const [error, setError] = useState<string>()
-  // The one whose page is open, also after a reload: people leave a setup for the other service and come back.
-  // `setup`: at its setup, which stays open after it connected the space.
-  const [open, setOpen] = useStored<{ id: string; setup?: boolean } | null>('extension-open', null)
+  // The one whose page is open. `setup`: at its setup, which stays open after it connected the space.
+  const [open, setOpen] = useState<{ id: string; setup?: boolean } | null>(null)
   // The one whose row gets the focus when its page closes.
   const [left, setLeft] = useState<string>()
 

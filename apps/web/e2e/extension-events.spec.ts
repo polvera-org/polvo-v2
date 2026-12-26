@@ -78,10 +78,7 @@ async function openDemo(page: Page) {
   }
   await settings.click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  // An extension that was open is open again.
-  const row = page.getByRole('button', { name: /^Demo/ })
-  await expect(row.or(page.locator('.extension-page')).first()).toBeVisible()
-  if (await row.isVisible()) await row.click()
+  await page.getByRole('button', { name: /^Demo/ }).click()
 }
 
 /** Pictures with `text` near the top, and nothing wider than a phone. */

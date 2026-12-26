@@ -45,10 +45,6 @@ async function openExtensions(page: Page) {
   }
   await settings.click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  // An extension that was open is open again.
-  const back = page.getByRole('button', { name: 'All extensions' })
-  await expect(back.or(page.getByText('An extension gives the agents')).first()).toBeVisible()
-  if (await back.isVisible()) await back.click()
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -148,16 +144,13 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await expect(connect).toBeDisabled()
   await shots(page, 'extension-new')
 
-  // What is typed stays while the owner is on another page, which leads back here, and the list says that it
-  // is not saved.
+  // What is typed stays while the owner is on another page, and the list says that it is not saved.
   await field('Token').fill(TOKEN)
   await field('Default channel').fill('C1')
   await field('Display name').fill('Polvo')
   await expect(connect).toBeDisabled()
   await page.getByRole('button', { name: 'Space', exact: true }).click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  await expect(field('Token')).toHaveValue(TOKEN)
-  await page.getByRole('button', { name: 'All extensions' }).click()
   await expect(row).toContainText('Not saved')
   await row.click()
   await expect(field('Token')).toHaveValue(TOKEN)
@@ -172,6 +165,7 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   const size = page.viewportSize()!
   await page.setViewportSize({ width: 360, height: 800 })
   // By keyboard the bar is back before the button is scrolled into view, so it does not end up under it.
+  await page.locator('.prefs-scroll').evaluate((el) => el.scrollTo(0, 0))
   await field('Token').focus()
   for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
   const bar = page.getByRole('navigation', { name: 'Pages' })
