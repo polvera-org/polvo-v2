@@ -95,6 +95,6 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await page.getByRole('button', { name: 'Arms', exact: true }).click()
   await expect(page.getByText('Online', { exact: true })).toBeVisible()
   await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
-  await expect(page.getByText('That computer runs Polvo 0.2.1. Install Polvo 0.2.2 there')).toBeVisible()
+  await expect(page.getByText('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2. Update the older one.')).toBeVisible()
   await shots(page, 'arms-states')
 })

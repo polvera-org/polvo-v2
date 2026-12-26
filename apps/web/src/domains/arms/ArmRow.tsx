@@ -14,8 +14,8 @@ export function ArmRow({ arm, remove }: { arm: Arm; remove: () => void }) {
         <span className={`arm-state ${dot}`}>{words}</span>
         {arm.update && (
           <small>
-            That computer runs {arm.update.arm_version ? `Polvo ${arm.update.arm_version}` : 'an older Polvo'}. Install
-            Polvo {arm.update.hub_version} there, then stop the arm and start it again.
+            That computer runs {arm.update.arm_version ? `Polvo ${arm.update.arm_version}` : 'an older Polvo'} and the hub
+            runs Polvo {arm.update.hub_version}. Update the older one. After updating an arm, stop it and start it again.
           </small>
         )}
         <small>Joined {joined}</small>

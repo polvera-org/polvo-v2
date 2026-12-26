@@ -112,7 +112,10 @@ pub(super) async fn connect_handler(
         )
     })?;
     let version = headers.get(VERSION_HEADER);
-    let version = version.and_then(|version| version.to_str().ok());
+    // An empty or over-long one is no version: the hub keeps it and the page shows it.
+    let version = version
+        .and_then(|version| version.to_str().ok())
+        .filter(|version| !version.is_empty() && version.len() <= 32);
     if !state.arms.takes(&arm, version) {
         let theirs = version.map_or("an older Polvo".to_string(), |v| format!("Polvo {v}"));
         return Err(ApiError::conflict(

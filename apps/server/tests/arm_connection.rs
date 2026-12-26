@@ -499,20 +499,22 @@ async fn an_arm_that_names_no_version_is_refused_and_told_what_to_do() {
     let token = hub.token().await;
     let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
 
-    for _ in 0..2 {
-        let refused = connect_as(&hub.url, Some(&token), None).await;
+    // An empty header and one too long to be a version name none either.
+    let too_long = "1".repeat(33);
+    for version in [None, Some(""), Some(too_long.as_str())] {
+        let refused = connect_as(&hub.url, Some(&token), version).await;
         assert_eq!(refused.status(), StatusCode::CONFLICT);
         let body: Value = refused.json().await.unwrap();
         assert_eq!(body["error"]["code"], "arm_needs_update");
         let said = body["error"]["message"].as_str().unwrap();
         assert!(said.contains("an older Polvo"), "{said}");
         assert!(said.contains(&format!("Install Polvo {VERSION}")), "{said}");
+        assert_eq!(state(&hub).await, "needs_update");
+        assert_eq!(
+            hub.arms().await[0]["update"],
+            json!({ "hub_version": VERSION })
+        );
     }
-    assert_eq!(state(&hub).await, "needs_update");
-    assert_eq!(
-        hub.arms().await[0]["update"],
-        json!({ "hub_version": VERSION })
-    );
     // Asking again is no news to the pages.
     assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
     assert!(page.try_recv().is_err());
