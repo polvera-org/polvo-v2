@@ -116,6 +116,8 @@ Joining needs a code that you type once, so join by hand first:
 
    With the variable, the installer asks nothing: it does not offer Polvo's own service, and leaves one that is there as it is. Without the variable, it asks about Polvo's service first. Answer no, or it starts a Polvo server on the arm. Then it asks about the arm's, on a computer that has joined.
 
+**A hub on your home network, macOS 15 or later (not tried).** macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
+
 The service runs `polvo arm` as you, and reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
 
 | | macOS | Linux |
