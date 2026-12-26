@@ -38,7 +38,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       ) : (
         <>
           <p>Install Polvo on the other computer, then run this in its terminal:</p>
-          <ShownCommand command={joinCommand(window.location.origin, code.code)} />
+          <ShownCommand command={joinCommand(window.location.origin, code.code)} copyLabel="Copy join command" />
           <p>
             The code works for one computer, for ten minutes (until {until}). It is shown only this time: if you leave
             this page, make a new one.
