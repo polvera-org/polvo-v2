@@ -122,7 +122,7 @@ test('a file that an agent made is a card, also before it is there', async ({ pa
     await shots(page, 'cards')
 
     write('agents/polvo/deliverables/later.csv', 'week,orders\n50,120\n')
-    await expect(later).toContainText('Spreadsheet · 20 B')
+    await expect(later).toContainText('Spreadsheet · 19 B')
     expect(await later.boundingBox()).toEqual(before)
 
     const report = page.getByRole('region', { name: '20261226-1840-report.md' })
@@ -131,7 +131,8 @@ test('a file that an agent made is a card, also before it is there', async ({ pa
       await page.keyboard.press(key)
       await expect(report.getByRole('heading', { name: 'Sales in December' })).toBeVisible()
       await expect(report).toHaveCount(1)
-      await report.getByRole('button', { name: /close/i }).first().click().catch(() => {})
+      await page.getByRole('button', { name: 'Close pane' }).last().click()
+      await expect(report).toHaveCount(0)
     }
     await card.click()
     await expect(report).toHaveCount(1)
