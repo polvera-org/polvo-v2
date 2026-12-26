@@ -96,9 +96,8 @@ impl Runtime for RoutedRuntime {
     }
 
     async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
-        // As the signal, one place for both. A run of Crab does not open it: it takes nothing yet.
-        // When it does, it must answer every text before it closes the stream of the run: `turns`
-        // sends again, at the end of the turn, a text whose answer comes later.
+        // As the signal, one place for both. Each answers every text before it closes the stream of
+        // the run: `turns` sends again, at the end of the turn, a text whose answer comes later.
         self.live.steers.steer(run_id, text).await
     }
 }
