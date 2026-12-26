@@ -172,3 +172,120 @@ async fn a_turn_of_a_schedule_starts() {
     raise_due_schedules(&space.server.turns, Utc::now() + TimeDelta::days(8)).unwrap();
     space.turns_of(&["polvo"]).await;
 }
+
+impl SecondSpace {
+    async fn create_chat(&self, agent: &str, title: &str) -> (StatusCode, Value) {
+        let uri = format!("/api/v1/spaces/{}/threads", self.id);
+        let body = json!({ "agent_id": agent, "title": title });
+        self.server.http("POST", &uri, Some(body)).await
+    }
+
+    /// How many `agents` rows and chats all spaces have.
+    fn rows_and_chats(&self) -> (usize, usize) {
+        let spaces = self.server.storage.list_spaces().unwrap();
+        let rows = spaces.iter().map(|space| space.agents.len()).sum();
+        (rows, spaces.iter().map(|space| space.threads.len()).sum())
+    }
+}
+
+#[tokio::test]
+async fn a_chat_is_created_only_for_an_agent_of_the_space() {
+    let space = SecondSpace::new().await;
+    let spaces = space.server.storage.list_spaces().unwrap();
+    let first = &spaces.iter().find(|one| one.id != space.id).unwrap().id;
+    let before = space.rows_and_chats();
+    for agent in ["nobody", "", &format!("{first}:polvo")] {
+        for title in ["Main", "Notes"] {
+            let (status, answer) = space.create_chat(agent, title).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{agent}: {answer}");
+            assert_eq!(answer["error"]["code"], "agent_not_found");
+        }
+    }
+    assert_eq!(space.rows_and_chats(), before);
+
+    // An agent whose folder was just written has no row yet.
+    let folder = space.server.tmp.path().join("two/agents/nuva");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("agent.yaml"), "id: nuva\nname: Nuva\n").unwrap();
+    let (status, chat) = space.create_chat("nuva", "Main").await;
+    assert_eq!(status, StatusCode::OK, "{chat}");
+    assert_eq!(chat["agent_id"], "nuva");
+    assert_eq!(space.rows_and_chats(), (before.0 + 1, before.1 + 1));
+}
+
+#[tokio::test]
+async fn a_created_chat_has_the_plain_id_of_its_agent() {
+    let space = SecondSpace::new().await;
+    let long = format!("{}:polvo", space.id);
+    for title in ["Main", "Notes"] {
+        let (status, chat) = space.create_chat(&long, title).await;
+        assert_eq!(status, StatusCode::OK, "{chat}");
+        assert_eq!(chat["agent_id"], "polvo", "{title}");
+    }
+    // The first chat of an agent is a new one, also when it is the main chat.
+    let (_, chat) = space
+        .create_chat(&format!("{}:ada", space.id), "Main")
+        .await;
+    assert_eq!(chat["agent_id"], "ada");
+}
+
+/// `--dev-space` makes such a space, and so did builds from before spaces had folders.
+#[tokio::test]
+async fn a_space_without_a_folder_gets_its_chats() {
+    let server = Server::new(0);
+    let (space, main) = server.storage.upsert_dev_space("dev", "", "").unwrap();
+    let uri = format!("/api/v1/spaces/{}/threads", space.id);
+    for title in ["Main", "Notes"] {
+        let body = json!({ "agent_id": space.agents[0].id, "title": title });
+        let (status, chat) = server.http("POST", &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{chat}");
+        assert_eq!(chat["agent_id"], space.agents[0].id.as_str());
+        assert_eq!(chat["id"] == main.as_str(), title == "Main");
+    }
+}
+
+#[tokio::test]
+async fn a_broken_agent_file_refuses_only_the_chats_of_that_agent() {
+    let space = SecondSpace::new().await;
+    let root = space.server.tmp.path().join("two");
+    add_agent(&space.server.storage, &root, &space.id, "bob", "Bob");
+    std::fs::write(root.join("agents/ada/agent.yaml"), "id: [").unwrap();
+    let before = space.rows_and_chats();
+    let (status, answer) = space.create_chat("ada", "Main").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    assert_eq!(answer["error"]["code"], "agent_not_found");
+    let message = answer["error"]["message"].as_str().unwrap();
+    let sentence = "The agent `ada` cannot be loaded. Invalid YAML in agents/ada/agent.yaml: ";
+    assert!(message.starts_with(sentence), "{message}");
+    assert_eq!(space.rows_and_chats(), before);
+
+    for agent in ["polvo", "bob"] {
+        let (status, chat) = space.create_chat(agent, "Main").await;
+        assert_eq!(status, StatusCode::OK, "{agent}: {chat}");
+    }
+}
+
+/// Older builds made a row and a chat for any id that was sent.
+#[tokio::test]
+async fn a_space_with_a_chat_of_an_unknown_agent_still_works() {
+    let space = SecondSpace::new().await;
+    let storage = &space.server.storage;
+    let unknown = AgentId::from("space_other:polvo");
+    let main = storage.main_thread(&space.id, &unknown).unwrap();
+    let notes = storage.create_thread(&space.id, &unknown, "Notes").unwrap();
+    let file = space.server.services.data_dir.join("polvo.sqlite3");
+    let reopened = polvo::storage::Storage::open(&file).unwrap();
+    assert_eq!(reopened.list_threads(&space.id).unwrap().len(), 3);
+
+    let detail = space.ok("GET", "", None).await;
+    let agents = detail["agents"].as_array().unwrap();
+    assert!(agents.iter().all(|agent| agent["id"] != unknown.as_str()));
+    space
+        .ok("GET", &format!("/threads/{}", main.id), None)
+        .await;
+    let uri = format!("/api/v1/spaces/{}/threads/{}", space.id, notes.id);
+    let (status, _) = space.server.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    space.send("hello").await;
+    space.turns_of(&["polvo"]).await;
+}

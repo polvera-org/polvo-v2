@@ -11,6 +11,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
+use super::why_it_ended::why_it_ended;
 use super::{SandboxEnvironment, SandcrabInstall};
 use crate::config::sandbox_command;
 
@@ -61,7 +62,8 @@ impl JobSandbox {
                 let mut spec = ProcessSpec::new(argv.iter().copied()).stdin(StdinMode::Pipe);
                 spec.env = self.env.variables.clone();
                 let (process, chunks) = host.0.spawn(spec)?;
-                tokio::spawn(follow_process(process, chunks, stdin, stdout))
+                let names = names(argv, &self.env);
+                tokio::spawn(follow_process(process, chunks, stdin, stdout, names))
             }
             Host::StandIn(program) => {
                 let folders = self.env.mounts.iter().map(|mount| {
@@ -155,11 +157,18 @@ impl Drop for Program {
     }
 }
 
+/// The program and the folder it starts in, for [`why_it_ended`].
+fn names(argv: &[&str], env: &SandboxEnvironment) -> (String, String) {
+    let program = argv.first().copied().unwrap_or_default();
+    (program.to_string(), env.default_cwd.clone())
+}
+
 async fn follow_process(
     process: sandcrab_sdk::Process,
     mut chunks: sandcrab_sdk::OutputStream,
     mut stdin: UnboundedReceiver<String>,
     stdout: UnboundedSender<Vec<u8>>,
+    names: (String, String),
 ) -> End {
     let write = async {
         while let Some(text) = stdin.recv().await {
@@ -177,11 +186,11 @@ async fn follow_process(
         }
         process.exit().await
     };
-    let outcome = finish(write, read).await;
-    let error = match outcome.exit_record() {
-        Some(exit) => exit.stderr_tail.clone(),
-        None => format!("the program did not run to its end: {outcome:?}"),
-    };
+    ended(&finish(write, read).await, &names)
+}
+
+fn ended(outcome: &ProcessOutcome, (program, cwd): &(String, String)) -> End {
+    let error = why_it_ended(outcome, program, cwd);
     End {
         started: !matches!(outcome, ProcessOutcome::Unavailable(_)),
         success: outcome.success(),
@@ -239,8 +248,32 @@ mod tests {
     use std::time::Duration;
 
     use sandcrab_sdk::MountMode;
+    use sandcrab_sdk::protocol::SpawnTarget;
 
     use super::*;
+
+    #[test]
+    fn a_program_that_did_not_start_is_told_by_its_own_name_and_folder() {
+        let mut env = SandboxEnvironment::new(false);
+        env.default_cwd = "/extension".to_string();
+        let names = names(&["no-such-program", "an-argument"], &env);
+        let cases = [
+            (
+                SpawnTarget::Program,
+                "the program `no-such-program`, or something it needs to start, was not found in \
+                 the sandbox",
+            ),
+            (
+                SpawnTarget::Cwd,
+                "the working folder `/extension` was not found in the sandbox",
+            ),
+        ];
+        for (what, expected) in cases {
+            let errno = "ENOENT".to_string();
+            let end = ended(&ProcessOutcome::SpawnFailed { errno, what }, &names);
+            assert_eq!(end.error, expected);
+        }
+    }
 
     /// Waits until the program in the sandbox has stopped changing its file.
     async fn until_still(file: &Path) {

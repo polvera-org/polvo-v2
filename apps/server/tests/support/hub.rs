@@ -5,6 +5,7 @@ use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
 use polvo::runtime::ScriptedRuntime;
@@ -20,6 +21,7 @@ use tokio::time::timeout;
 
 pub struct Hub {
     pub data: TempDir,
+    pub app: Router,
     pub url: String,
     pub install_key: String,
     pub storage: Storage,
@@ -43,9 +45,11 @@ impl Hub {
         let storage = services.storage.clone();
         let runtime = Arc::new(ScriptedRuntime::new(0));
         let app = build_router(AppState::new(auth, services, runtime, "scripted").unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let served = app.clone();
+        tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         Self {
             data,
+            app,
             url: format!("http://127.0.0.1:{port}"),
             install_key,
             storage,
