@@ -7,12 +7,15 @@ import { newArm, joinCommand, onlyOnThisComputer } from './arms'
 const studio: Arm = { id: 'a', name: 'studio', state: 'offline', joined_at: '2026-12-26T09:30:00.000Z' }
 
 it('says the state of an arm in words, and what to do for an old one', () => {
-  const row = (state: Arm['state']) => renderToStaticMarkup(<ArmRow arm={{ ...studio, state }} remove={() => {}} />)
+  const row = (state: Arm['state'], update?: Arm['update']) =>
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state, update }} remove={() => {}} />)
   expect(row('online')).toContain('>Online</span>')
   expect(row('offline')).toContain('>Offline</span>')
-  expect(row('needs_update')).toContain('>Needs an update</span>')
-  expect(row('needs_update')).toContain('Update Polvo on that computer.')
-  expect(row('offline')).not.toContain('Update Polvo')
+  const old = row('needs_update', { arm_version: '0.2.1', hub_version: '0.2.2' })
+  expect(old).toContain('>Needs an update</span>')
+  expect(old).toContain('That computer runs Polvo 0.2.1. Install Polvo 0.2.2 there')
+  expect(row('needs_update', { hub_version: '0.2.2' })).toContain('runs an older Polvo. Install Polvo 0.2.2 there')
+  expect(row('offline')).not.toContain('Install Polvo')
   expect(row('offline')).toContain('aria-label="Remove studio"')
 })
 

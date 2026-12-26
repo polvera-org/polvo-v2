@@ -69,15 +69,24 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('No arms yet.')).toBeVisible()
 
-  // The server cannot reach these two states yet.
-  const arm = (id: string, name: string, state: string) => ({ id, name, state, joined_at: '2026-12-26T09:30:00.000Z' })
+  // These two states need an arm that stays connected, and one of another version.
+  const arm = (id: string, name: string, state: string, update?: object) => ({
+    id,
+    name,
+    state,
+    update,
+    joined_at: '2026-12-26T09:30:00.000Z',
+  })
   await page.route('**/api/v1/arms', (route) =>
     route.fulfill({
       json: {
         v: 1,
         arms: [
           arm('1', 'studio', 'online'),
-          arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update'),
+          arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update', {
+            arm_version: '0.2.1',
+            hub_version: '0.2.2',
+          }),
         ],
       },
     }),
@@ -86,5 +95,6 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await page.getByRole('button', { name: 'Arms', exact: true }).click()
   await expect(page.getByText('Online', { exact: true })).toBeVisible()
   await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
+  await expect(page.getByText('That computer runs Polvo 0.2.1. Install Polvo 0.2.2 there')).toBeVisible()
   await shots(page, 'arms-states')
 })

@@ -21,6 +21,7 @@ impl Storage {
                 state: ArmState::Offline,
                 joined_at: row.get(2)?,
                 last_seen_at: row.get(3)?,
+                update: None,
             })
         })?;
         Ok(arms.collect::<rusqlite::Result<_>>()?)

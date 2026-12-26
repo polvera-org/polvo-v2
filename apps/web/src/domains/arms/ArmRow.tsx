@@ -12,10 +12,13 @@ export function ArmRow({ arm, remove }: { arm: Arm; remove: () => void }) {
       <span className="pref-copy">
         <strong>{arm.name}</strong>
         <span className={`arm-state ${dot}`}>{words}</span>
-        <small>
-          {arm.state === 'needs_update' && 'Update Polvo on that computer. '}
-          Joined {joined}
-        </small>
+        {arm.update && (
+          <small>
+            That computer runs {arm.update.arm_version ? `Polvo ${arm.update.arm_version}` : 'an older Polvo'}. Install
+            Polvo {arm.update.hub_version} there, then stop the arm and start it again.
+          </small>
+        )}
+        <small>Joined {joined}</small>
       </span>
       <Button variant="quiet" aria-label={`Remove ${arm.name}`} onClick={remove}>
         Remove

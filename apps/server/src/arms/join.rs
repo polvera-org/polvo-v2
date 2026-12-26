@@ -8,6 +8,7 @@ use anyhow::{Context, Error, Result, anyhow, bail};
 use reqwest::{Client, Response, StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 
+use super::VERSION;
 use super::connect::stay_connected;
 use crate::auth::write_secret_file;
 use crate::config::{ArmConfig, default_arm_dir, is_loopback, parse_hub_url};
@@ -26,6 +27,12 @@ pub(super) struct SavedHub {
 
 /// What `polvo arm` does: joins a hub when it gets a code, and stays connected to the hub it joined.
 pub async fn run_arm(config: ArmConfig) -> Result<()> {
+    run_arm_as(config, VERSION).await
+}
+
+/// The same, naming `version` to the hub. Only a test names another than its own: two processes of
+/// one build cannot differ.
+pub async fn run_arm_as(config: ArmConfig, version: &str) -> Result<()> {
     let folder = match config.data_dir {
         Some(parent) => parent.join(ARM_FOLDER),
         None => default_arm_dir()?,
@@ -38,7 +45,7 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
             );
         };
         println!("This computer is an arm of the hub at {}", saved.hub);
-        return stay_connected(&saved).await;
+        return stay_connected(&saved, version).await;
     };
 
     let hub = hub.origin().ascii_serialization();
@@ -55,7 +62,7 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
         "Joined. This computer is now an arm of the hub at {}",
         saved.hub
     );
-    stay_connected(&saved).await
+    stay_connected(&saved, version).await
 }
 
 fn read_hub(file: &Path) -> Result<Option<SavedHub>> {

@@ -11,7 +11,8 @@ use axum::body::Body;
 use axum::extract::WebSocketUpgrade;
 use axum::routing::get;
 use futures_util::{FutureExt, SinkExt, StreamExt};
-use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE};
+use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE, VERSION, run_arm_as};
+use polvo::config::ArmConfig;
 use polvo::storage::Storage;
 use polvo::types::{ArmId, ArmName, ArmState, SpaceId};
 use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
@@ -66,6 +67,10 @@ async fn last_seen(hub: &Hub) -> Option<String> {
 
 /// Asks for a connection as the program does.
 async fn connect(hub: &str, token: Option<&str>) -> Response {
+    connect_as(hub, token, Some(VERSION)).await
+}
+
+async fn connect_as(hub: &str, token: Option<&str>, version: Option<&str>) -> Response {
     let mut request = Client::new()
         .get(format!("{hub}/api/v1/arms/connect"))
         .header(header::CONNECTION, "Upgrade")
@@ -74,6 +79,9 @@ async fn connect(hub: &str, token: Option<&str>) -> Response {
         .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==");
     if let Some(token) = token {
         request = request.bearer_auth(token);
+    }
+    if let Some(version) = version {
+        request = request.header("x-polvo-version", version);
     }
     request.send().await.unwrap()
 }
@@ -450,6 +458,63 @@ async fn a_frame_over_1_kib_is_refused_before_it_arrives() {
         .await
         .unwrap();
     becomes(&hub, "offline").await;
+}
+
+#[tokio::test]
+async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let mut arm = hub.arm(computer.path()).await;
+    arm.child.kill().await.unwrap();
+    becomes(&hub, "offline").await;
+    let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
+
+    let config = ArmConfig {
+        hub: None,
+        code: None,
+        name: None,
+        data_dir: Some(computer.path().to_path_buf()),
+    };
+    let outdated = tokio::spawn(run_arm_as(config, "0.0.1"));
+    becomes(&hub, "needs_update").await;
+    assert_eq!(
+        hub.arms().await[0]["update"],
+        json!({ "arm_version": "0.0.1", "hub_version": VERSION })
+    );
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+    // It does not give up: an update of the hub alone brings it back.
+    assert!(!outdated.is_finished());
+    outdated.abort();
+
+    let _arm = RunningArm::start(&mut arm_command(computer.path(), &[])).await;
+    becomes(&hub, "online").await;
+    assert_eq!(hub.arms().await[0].get("update"), None);
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+}
+
+#[tokio::test]
+async fn an_arm_that_names_no_version_is_refused_and_told_what_to_do() {
+    let hub = Hub::start().await;
+    let token = hub.token().await;
+    let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
+
+    for _ in 0..2 {
+        let refused = connect_as(&hub.url, Some(&token), None).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"]["code"], "arm_needs_update");
+        let said = body["error"]["message"].as_str().unwrap();
+        assert!(said.contains("an older Polvo"), "{said}");
+        assert!(said.contains(&format!("Install Polvo {VERSION}")), "{said}");
+    }
+    assert_eq!(state(&hub).await, "needs_update");
+    assert_eq!(
+        hub.arms().await[0]["update"],
+        json!({ "hub_version": VERSION })
+    );
+    // Asking again is no news to the pages.
+    assert_eq!(page.try_recv().unwrap().kind, "arms.changed");
+    assert!(page.try_recv().is_err());
 }
 
 #[tokio::test]

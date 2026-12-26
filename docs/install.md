@@ -135,6 +135,8 @@ The service runs `polvo arm` as you, and reads the address and the token where t
 
 To join again, stop the service, then do steps 2 to 4 with a new code. After an update, stop the service and start it again.
 
+**The hub and its arms run the same version.** After you update the hub, update Polvo on each arm too, then stop its service and start it again. Until then the hub refuses the arm, Settings → Arms shows it as **Needs an update** with both versions, and the arm asks again about once a minute.
+
 To remove the service alone, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. Removing the arm on the hub stops it for good, but leaves the service installed.
 
 ## Run on a VPS
