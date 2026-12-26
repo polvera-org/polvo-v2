@@ -9,7 +9,7 @@ license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "ws"] }
 tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
 http = "1"
 serde = { version = "1", features = ["derive"] }
@@ -26,7 +26,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
 dotenvy = "0.15"
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 # The bundled copy is for a system without zone data.
@@ -43,6 +43,9 @@ percent-encoding = "2"
 url = "2"
 notify = "9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# The arm's side of its connection. Only the frames: reqwest dials, with its TLS and proxy. Keep the
+# version that axum uses, or a second copy is built.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 
 # Pinned Sandcrab crates (no host-sandbox feature!)
 sandcrab-agent = { git = "https://github.com/polvera-org/sandcrab", tag = "v0.5.4", default-features = false, features = ["docker", "libkrun"] }

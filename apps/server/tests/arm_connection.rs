@@ -1,0 +1,268 @@
+//! The connection that an arm keeps open to its hub.
+
+mod support;
+
+use std::path::Path;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use polvo::types::SpaceId;
+use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
+use serde_json::{Value, json};
+use support::hub::{Hub, RunningArm, arm_command, polvo_arm, refusal};
+use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::Role;
+
+/// The state of the only arm of the hub.
+async fn state(hub: &Hub) -> String {
+    let arms = hub.arms().await;
+    assert_eq!(arms.len(), 1, "{arms:?}");
+    arms[0]["state"].as_str().unwrap().to_string()
+}
+
+async fn becomes(hub: &Hub, wanted: &str) {
+    for _ in 0..200 {
+        if state(hub).await == wanted {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the arm did not become {wanted}");
+}
+
+async fn remove(hub: &Hub) {
+    let id = hub.arms().await[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = hub.owner(Method::DELETE, &format!("/arms/{id}")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+fn last_seen(hub: &Hub) -> Option<String> {
+    let database = rusqlite::Connection::open(hub.data.path().join("polvo.sqlite3")).unwrap();
+    let query = "SELECT last_seen_at FROM arms";
+    database.query_row(query, [], |row| row.get(0)).unwrap()
+}
+
+/// Joins without the program and returns the token.
+async fn token(hub: &Hub) -> String {
+    let body = json!({ "code": hub.make_code().await, "name": "Studio" });
+    let join = Client::new().post(format!("{}/api/v1/arms/join", hub.url));
+    let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
+    joined["token"].as_str().unwrap().to_string()
+}
+
+/// Asks for a connection as the program does.
+async fn connect(hub: &Hub, token: Option<&str>) -> Response {
+    let mut request = Client::new()
+        .get(format!("{}/api/v1/arms/connect", hub.url))
+        .header(header::CONNECTION, "Upgrade")
+        .header(header::UPGRADE, "websocket")
+        .header(header::SEC_WEBSOCKET_VERSION, "13")
+        .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==");
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    request.send().await.unwrap()
+}
+
+/// A connection that sends only what the test sends.
+async fn quiet_arm(hub: &Hub, token: &str) -> WebSocketStream<Upgraded> {
+    let connection = connect(hub, Some(token)).await.upgrade().await.unwrap();
+    WebSocketStream::from_raw_socket(connection, Role::Client, None).await
+}
+
+async fn pass(seconds: u64) {
+    // The hub first reads what has arrived, so that its wait starts now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+#[tokio::test]
+async fn an_arm_is_online_while_its_program_runs_and_every_space_hears_of_it() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let spaces = [SpaceId::from("first"), SpaceId::from("second")];
+    let mut pages = spaces
+        .each_ref()
+        .map(|space| hub.storage.event_streams.subscribe(space));
+
+    let mut arm = hub.arm(computer.path()).await;
+    becomes(&hub, "online").await;
+    assert!(last_seen(&hub).is_some());
+    // SIGKILL: the program says no goodbye.
+    arm.child.kill().await.unwrap();
+    becomes(&hub, "offline").await;
+    remove(&hub).await;
+
+    // It joined, connected, went offline and was removed.
+    for (space, page) in spaces.iter().zip(&mut pages) {
+        for _ in 0..4 {
+            let event = page.try_recv().unwrap();
+            assert_eq!(event.kind, "arms.changed");
+            assert_eq!(&event.space_id, space);
+            assert_eq!(event.data, Value::Null);
+        }
+        assert!(page.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
+async fn an_arm_that_says_nothing_for_half_a_minute_is_offline() {
+    let hub = Hub::start().await;
+    let token = token(&hub).await;
+    assert_eq!(state(&hub).await, "offline");
+    assert_eq!(last_seen(&hub), None);
+
+    let mut arm = quiet_arm(&hub, &token).await;
+    becomes(&hub, "online").await;
+    let connected = last_seen(&hub);
+    pass(20).await;
+    arm.send(Message::Ping(Default::default())).await.unwrap();
+    pass(20).await;
+    assert_eq!(state(&hub).await, "online");
+    let pinged = last_seen(&hub);
+    assert!(pinged > connected, "{connected:?} {pinged:?}");
+
+    // The connection is still open on this side, as after a cut network.
+    pass(11).await;
+    assert_eq!(state(&hub).await, "offline");
+    assert_eq!(last_seen(&hub), pinged);
+}
+
+#[tokio::test]
+async fn removing_an_arm_ends_its_program_which_says_why() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let arm = hub.arm(computer.path()).await;
+    remove(&hub).await;
+    let said = arm.stopped().await;
+    assert!(said.contains("The hub removed this arm"), "{said}");
+
+    let again = refusal(&polvo_arm(computer.path(), &[]).await);
+    assert!(again.contains("does not know this arm"), "{again}");
+    assert_eq!(hub.arms().await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn an_arm_removed_while_it_connects_does_not_stay() {
+    let hub = Hub::start().await;
+    let token = token(&hub).await;
+    let mut arm = quiet_arm(&hub, &token).await;
+    becomes(&hub, "online").await;
+    // Only the row goes, as when the removal came just before the connection was known.
+    let id = hub.arms().await[0]["id"].as_str().unwrap().to_string();
+    assert!(hub.storage.delete_arm(&id.as_str().into()).unwrap());
+    pass(10).await;
+    arm.send(Message::Ping(Default::default())).await.unwrap();
+    while let Some(message) = arm.next().await {
+        if let Message::Close(frame) = message.unwrap() {
+            assert_eq!(u16::from(frame.unwrap().code), 4001);
+            return;
+        }
+    }
+    panic!("the hub did not say goodbye");
+}
+
+#[tokio::test]
+async fn a_second_connection_of_an_arm_replaces_the_first() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let first = hub.arm(computer.path()).await;
+    let second = RunningArm::start(&mut arm_command(computer.path(), &[])).await;
+    let said = first.stopped().await;
+    assert!(said.contains("took its place"), "{said}");
+    assert_eq!(state(&hub).await, "online");
+    drop(second);
+    becomes(&hub, "offline").await;
+}
+
+#[tokio::test]
+async fn a_computer_that_joins_again_keeps_its_place_in_the_list() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let first = hub.arm(computer.path()).await;
+    let before = hub.arms().await;
+
+    let code = hub.make_code().await;
+    let args = ["--hub", &hub.url, "--code", &code, "--name", "New name"];
+    let _second = RunningArm::start(&mut arm_command(computer.path(), &args)).await;
+    assert!(first.stopped().await.contains("took its place"));
+    let after = hub.arms().await;
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["id"], before[0]["id"]);
+    assert_eq!(after[0]["name"], "New name");
+
+    // Another computer with the same name is another arm.
+    let other = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    let args = ["--hub", &hub.url, "--code", &code, "--name", "New name"];
+    RunningArm::start(&mut arm_command(other.path(), &args)).await;
+    assert_eq!(hub.arms().await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_token_goes_only_to_the_hub_that_gave_it() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    hub.arm(computer.path()).await;
+
+    let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", other.local_addr().unwrap());
+    let request = async {
+        let (mut client, _) = other.accept().await.unwrap();
+        let mut got = vec![0; 4096];
+        let read = client.read(&mut got).await.unwrap();
+        client
+            .write_all(b"HTTP/1.1 500 No\r\ncontent-length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        String::from_utf8_lossy(&got[..read]).to_lowercase()
+    };
+    let args = ["--hub", &url, "--code", "0000"];
+    let (output, request) = tokio::join!(polvo_arm(computer.path(), &args), request);
+    refusal(&output);
+    assert!(request.contains("/api/v1/arms/join"), "{request}");
+    assert!(!request.contains("authorization"), "{request}");
+}
+
+#[tokio::test]
+async fn nobody_connects_without_the_token_of_an_arm() {
+    let hub = Hub::start().await;
+    let token = token(&hub).await;
+    let almost = format!("{}x", &token[..token.len() - 1]);
+    // The key of the owner is not the token of an arm.
+    for wrong in [
+        None,
+        Some(""),
+        Some(almost.as_str()),
+        Some(&hub.install_key),
+    ] {
+        let refused = connect(&hub, wrong).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"]["code"], "arm_unknown");
+    }
+    assert_eq!(state(&hub).await, "offline");
+
+    // And the token of an arm is not a login.
+    let list = Client::new().get(format!("{}/api/v1/arms", hub.url));
+    let list = list.bearer_auth(&token).send().await.unwrap();
+    assert_eq!(list.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_saved_hub_with_plain_http_on_the_network_gets_no_token() {
+    let computer = TempDir::new().unwrap();
+    let folder: &Path = &computer.path().join("polvo-arm");
+    std::fs::create_dir(folder).unwrap();
+    let saved = json!({ "hub": "http://polvo.example.com", "token": "secret" });
+    std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+    let said = refusal(&polvo_arm(computer.path(), &[]).await);
+    assert!(said.contains("use https://"), "{said}");
+}
