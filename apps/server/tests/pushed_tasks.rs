@@ -603,12 +603,15 @@ async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() 
             write(space, &format!("wiki/{note}.md"), "A note\n");
         }
     };
+    let before = pushed.setup.commit();
     let error = pushed.try_to_take(stopped, |_| {}).unwrap_err().to_string();
     let folder = format!("left in {}.", space.display());
+    let restore = format!("restore --source={} --staged --worktree", before.trim());
+    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md. Delete");
     for part in [
         folder.as_str(),
         "`git status`",
-        "`git restore --staged --worktree <file>`: tasks/a/a.md. Delete",
+        bring_back.as_str(),
         "new: wiki/10.md, wiki/11.md,",
         "wiki/29.md and 5 more.",
     ] {
@@ -617,6 +620,14 @@ async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() 
     assert!(!error.contains("tasks/b"), "{error}");
     assert!(!error.contains("Pull"), "{error}");
     assert_eq!(pushed.changes(), ["b doing agent"]);
+
+    // It works also when the next push or the end of a turn has committed what is left.
+    std::fs::remove_file(space.join(".git/index.lock")).unwrap();
+    checkpoint_space(space, "ada", "Work", None).unwrap();
+    let restore = restore.split(' ').chain(["tasks/a/a.md"]);
+    git_run(space, &restore.collect::<Vec<_>>()).unwrap();
+    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
+    assert!(task.contains("status: todo"), "{task}");
 }
 
 /// The tasks of a space, without the time.

@@ -157,7 +157,10 @@ pub fn take_push(
     let (answer, _) = received?;
     let said = String::from_utf8_lossy(&answer);
     let said = said.split_once("\r\n\r\n").map_or(&*said, |(_, body)| body);
-    bail!("{} Git said: {said:?}", how_to_take_out(space, &left))
+    bail!(
+        "{} Git said: {said:?}",
+        how_to_take_out(space, &base, &left)
+    )
 }
 
 /// Takes the files of a push that Git did not finish out of the space again, and returns those that
@@ -240,7 +243,7 @@ fn is_as_pushed(
 }
 
 /// For the owner, who reads the log on the hub.
-fn how_to_take_out(space: &Path, left: &[&Change]) -> String {
+fn how_to_take_out(space: &Path, base: &str, left: &[&Change]) -> String {
     let named = |changes: Vec<&&Change>| {
         let paths = changes.iter().take(MAX_NAMED).map(|c| shown(&c.path));
         let paths = paths.collect::<Vec<_>>().join(", ");
@@ -251,12 +254,14 @@ fn how_to_take_out(space: &Path, left: &[&Change]) -> String {
     };
     let (new, old): (Vec<_>, Vec<_>) = left.iter().partition(|c| c.old_mode == "000000");
     let mut steps = format!(
-        "Git failed during a push, and files of it are left in {}. The last commit is as before the push. Take them out before the next push, which commits all that is there. See them with `git status` in that folder.",
+        "Git failed during a push, and files of it are left in {}. The last commit before the push is {base}. Take them out in that folder. `git status` shows them until the next push or the end of an agent's turn commits them; these steps work after that too.",
         space.display()
     );
     if !old.is_empty() {
         let old = named(old);
-        steps += &format!(" Bring back with `git restore --staged --worktree <file>`: {old}.");
+        steps += &format!(
+            " Bring back with `git restore --source={base} --staged --worktree <file>`: {old}."
+        );
     }
     if !new.is_empty() {
         let new = named(new);
