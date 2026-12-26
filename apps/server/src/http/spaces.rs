@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 
@@ -9,8 +11,8 @@ use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::{checkpoint_space, read_git_history};
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
 use crate::types::{
-    CreateOrOpenSpaceRequest, CreateThreadRequest, GitHistoryResponse, SpaceDetailResponse,
-    SpaceId, ThreadInfo, UpdateSpaceRequest,
+    AgentId, CreateOrOpenSpaceRequest, CreateThreadRequest, GitHistoryResponse,
+    SpaceDetailResponse, SpaceId, ThreadInfo, UpdateSpaceRequest,
 };
 
 pub async fn create_or_open_space_handler(
@@ -102,16 +104,41 @@ pub async fn create_thread_handler(
     AxumPath(space_id): AxumPath<SpaceId>,
     Json(req): Json<CreateThreadRequest>,
 ) -> ApiResult<ThreadInfo> {
-    find_space(&state, &space_id)?;
-    let title = req.title.as_deref().unwrap_or("New conversation");
-    // "Main" is the title of the main chat, and an agent has one.
-    let thread = if title.trim() == "Main" {
-        state.storage.main_thread(&space_id, &req.agent_id)
-    } else {
-        state.storage.create_thread(&space_id, &req.agent_id, title)
+    let space = find_space(&state, &space_id)?;
+    blocking(move || {
+        // A space without a folder has no files that say who its agents are.
+        if !space.root_path.is_empty() {
+            let root = PathBuf::from(space.root_path);
+            refuse_folder_in_a_project(&state, &root.canonicalize().unwrap_or(root.clone()))?;
+            refuse_unknown_agent(&root, &space_id, &req.agent_id)?;
+        }
+        let title = req.title.as_deref().unwrap_or("New conversation");
+        // "Main" is the title of the main chat, and an agent has one.
+        if title.trim() == "Main" {
+            state.storage.main_thread(&space_id, &req.agent_id)
+        } else {
+            state.storage.create_thread(&space_id, &req.agent_id, title)
+        }
+        .map_err(ApiError::internal)
+    })
+    .await
+    .map(Json)
+}
+
+/// The files say who is an agent: one whose folder is new has no row yet.
+fn refuse_unknown_agent(root: &Path, space_id: &SpaceId, id: &AgentId) -> Result<(), ApiError> {
+    let loaded = load_and_validate_space(root, space_id)
+        .map_err(|e| ApiError::fixable("invalid_space", e))?;
+    let id = id.without_space(space_id);
+    if loaded.agents.iter().any(|agent| agent.id == id) {
+        return Ok(());
     }
-    .map_err(ApiError::internal)?;
-    Ok(Json(thread))
+    let file = format!("agents/{id}/agent.yaml");
+    let message = match loaded.diagnostics.iter().find(|item| item.file == file) {
+        Some(item) => format!("The agent `{id}` cannot be loaded. {}", item.message),
+        None => format!("This space has no agent `{id}`."),
+    };
+    Err(ApiError::not_found("agent_not_found", message))
 }
 
 pub async fn space_history_handler(space: Space) -> ApiResult<GitHistoryResponse> {
