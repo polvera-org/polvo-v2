@@ -7,7 +7,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use tokio::sync::oneshot::{Receiver, Sender, channel};
 use tokio::time::{Instant, timeout};
 
-use super::{PING_EVERY, SILENCE};
+use super::{PING_EVERY, REMOVED, REPLACED, SILENCE};
 use crate::storage::Storage;
 use crate::types::{Arm, ArmId, ArmState};
 
@@ -24,9 +24,9 @@ pub enum Goodbye {
 impl Goodbye {
     fn frame(self) -> CloseFrame {
         let (code, reason) = match self {
-            Self::Removed => (4001, "The hub removed this arm."),
+            Self::Removed => (REMOVED, "The hub removed this arm."),
             Self::Replaced => (
-                4002,
+                REPLACED,
                 "This arm joined or connected again, and that took its place.",
             ),
         };

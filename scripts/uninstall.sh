@@ -30,3 +30,5 @@ fi
 echo "Spaces, attached projects, and the Polvo data directory were left in place."
 echo "macOS data: ~/Library/Application Support/org.polvera.Polvo"
 echo "Linux data: \${XDG_DATA_HOME:-~/.local/share}/polvo"
+echo "An arm keeps its hub's address and its token in org.polvera.Polvo-Arm (macOS) or polvo-arm (Linux), beside those."
+echo "Remove the arm on its hub too."
