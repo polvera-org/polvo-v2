@@ -35,6 +35,8 @@ anyhow = "1"
 subtle = "2"
 argon2 = "0.5"
 tempfile = "3"
+# Ends a process group: the standard library and tokio can start one, but not signal it.
+rustix = { version = "1", features = ["process"] }
 tower = { version = "0.5", features = ["util"] }
 serde_yaml = "0.9"
 aes-gcm = "0.10"
