@@ -14,12 +14,12 @@ impl ArmName {
 }
 
 impl TryFrom<String> for ArmName {
-    type Error = &'static str;
+    type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         let name = one_line_name(&text)?;
         if name.is_empty() {
-            return Err("An arm needs a name.");
+            return Err("An arm needs a name.".to_string());
         }
         Ok(Self(name))
     }

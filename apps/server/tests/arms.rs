@@ -85,6 +85,34 @@ async fn an_arm_is_named_after_its_computer_and_a_name_that_is_refused_keeps_the
 }
 
 #[tokio::test]
+async fn an_arm_refuses_a_name_over_the_hubs_limit_before_it_dials() {
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("arm");
+    // No hub is there.
+    let long = "n".repeat(2000);
+    let args = [
+        "--hub",
+        "http://127.0.0.1:1",
+        "--code",
+        "0000",
+        "--name",
+        &long,
+    ];
+    let said = refusal(&polvo_arm(&folder, &args).await);
+    assert!(said.contains("at most 80 characters"), "{said}");
+    assert!(!folder.exists());
+
+    // The limit counts what the hub keeps: the name without the spaces around it.
+    let hub = Hub::start().await;
+    let code = hub.make_code().await;
+    let longest = "é".repeat(80);
+    let padded = format!("{longest}{}", " ".repeat(2000));
+    let args = ["--hub", &hub.url, "--code", &code, "--name", &padded];
+    RunningArm::start(&mut arm_command(&folder, &args)).await;
+    assert_eq!(hub.arms().await[0]["name"], longest.as_str());
+}
+
+#[tokio::test]
 async fn a_wrong_a_used_and_an_expired_code_each_say_so() {
     let hub = Hub::start().await;
     let first = TempDir::new().unwrap();

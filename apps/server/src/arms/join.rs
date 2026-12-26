@@ -12,7 +12,7 @@ use super::VERSION;
 use super::connect::stay_connected;
 use crate::auth::write_secret_file;
 use crate::config::{ArmConfig, default_arm_dir, is_loopback, parse_hub_url};
-use crate::types::{ApiErrorEnvelope, JoinRequest, JoinResponse};
+use crate::types::{ApiErrorEnvelope, ArmName, JoinRequest, JoinResponse};
 
 const HUB_FILE: &str = "hub.json";
 /// The arm's own folder in a `--data-dir`, which can hold other things and keeps its mode.
@@ -42,12 +42,15 @@ pub async fn run_arm_as(config: ArmConfig, version: &str) -> Result<()> {
 
     let hub = hub.origin().ascii_serialization();
     let name = config.name.map_or_else(computer_name, Ok)?;
+    // The hub's own rule, asked here: a long name would not fit in the body that the hub reads.
+    let name =
+        ArmName::try_from(name).map_err(|why| anyhow!("{why} Give another name with --name."))?;
     // Before the code is used: a token that cannot be saved is lost.
     create_folder(file.parent().context("the arm has no folder")?)?;
     // Only for the hub that gave it. A damaged file has none, and joining again is the way out.
     let old = read_hub(&file).ok().flatten();
     let old_token = old.filter(|old| old.hub == hub).map(|old| old.token);
-    let token = trade_code(&hub, code, name, old_token).await?;
+    let token = trade_code(&hub, code, name.as_str().to_string(), old_token).await?;
     let saved = SavedHub { hub, token };
     write_secret_file(&file, &serde_json::to_string_pretty(&saved)?)?;
     println!(
