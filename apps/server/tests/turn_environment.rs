@@ -837,8 +837,10 @@ fn worktree_commands(prompt: &str, project: &Path, task: &str) -> [String; 2] {
     let blocks: Vec<_> = prompt
         .split("```sh\n")
         .skip(1)
-        .map(|block| {
-            let commands = block.split("```").next().unwrap();
+        .map(|block| block.split("```").next().unwrap())
+        // The tasks part of the prompt has commands too.
+        .filter(|commands| commands.contains("<project>"))
+        .map(|commands| {
             commands
                 .replace("<project>", &project.to_string_lossy())
                 .replace("<task>", task)
