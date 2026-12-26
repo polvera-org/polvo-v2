@@ -258,6 +258,16 @@ async fn only_the_owner_makes_codes_and_sees_or_removes_arms() {
 }
 
 #[tokio::test]
+async fn a_hub_with_plain_http_on_the_network_is_refused_before_anything_is_sent() {
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("arm");
+    let args = ["--hub", "http://polvo.example.com", "--code", "0000"];
+    let said = refusal(&polvo_arm(&folder, &args).await);
+    assert!(said.contains("use https://"), "{said}");
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
 async fn an_arm_without_a_hub_says_how_to_join_one() {
     let computer = TempDir::new().unwrap();
     let folder = computer.path().join("arm");
