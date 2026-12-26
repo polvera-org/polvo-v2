@@ -13,6 +13,7 @@ use std::time::Duration;
 use polvo::extensions::ActionCall;
 use polvo::runtime::action_tool::{InTurn, TOOL_CALL_LIMIT, run_in_turn};
 use polvo::runtime::crab::session::{TurnExecutionContext, drain_turn_events};
+use polvo::runtime::steers::Steers;
 use polvo::runtime::tools::tool_definitions;
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{FallbackRuntime, Runtime, RuntimeEvent, ToolsBridge, TurnRequest};
@@ -475,13 +476,14 @@ async fn crab_turn(
     let (sink, mut sent) = mpsc::channel(256);
     handle.prompt("Say it.").unwrap();
     let output = TurnOutput::new(&ctx.turn, "test", "test", &sink);
+    let steers = Steers::default().open(&ctx.turn.run_id);
     let stop = async {
         let _ = cancel.wait_for(|cancelled| *cancelled).await;
         let _ = handle.cancel();
         std::future::pending().await
     };
     let result = tokio::select! {
-        result = drain_turn_events(&ctx, &handle, &mut events, output) => result,
+        result = drain_turn_events(&ctx, &handle, &mut events, steers, output) => result,
         result = stop => result,
     };
     drop(sink);
