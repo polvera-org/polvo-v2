@@ -30,8 +30,10 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       </h3>
       {refused ? (
         <p className="pref-warning">
-          A computer cannot join over http://. Start Polvo with a public HTTPS address (<code>--public-url</code>), open
-          it there and make the code.
+          <span>
+            A computer cannot join over http://. Start Polvo with a public HTTPS address (<code>--public-url</code>),
+            open it there and make the code.
+          </span>
         </p>
       ) : expired ? (
         <p role="status">This code has expired. Make a new one.</p>
@@ -48,8 +50,10 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
           </p>
           {local && (
             <p className="pref-warning">
-              This command only works on the computer that runs Polvo. To join another computer, start Polvo with a public
-              HTTPS address (<code>--public-url</code>), open it there and make the code.
+              <span>
+                This command only works on the computer that runs Polvo. To join another computer, start Polvo with a
+                public HTTPS address (<code>--public-url</code>), open it there and make the code.
+              </span>
             </p>
           )}
           <p>The command says “Joined” when it has worked.</p>
