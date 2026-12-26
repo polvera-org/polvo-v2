@@ -37,6 +37,8 @@ export function useRails() {
 
   return {
     compact: width <= 760,
+    /** A page with two sidebars has no room for a third column. */
+    narrow: width <= 1020,
     // Two stacked chats on a low window leave no room to read either.
     perScreen: height < 600 ? 1 : 2,
     left: width <= 760 ? drawer === 'left' : deskLeft,

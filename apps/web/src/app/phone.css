@@ -44,7 +44,7 @@
   .pw-bar::before {
     box-shadow: inset 0 -1px var(--line);
   }
-  .app-body > .settings,
+  .app-body > :is(.settings, .automations),
   .pw-workspace,
   .side-page-main {
     padding-top: var(--head);
@@ -61,7 +61,7 @@
     /* Under the header, which the chat scrolls behind. */
     margin-top: calc(var(--head) + 8px);
   }
-  .side-list > .side-scroll {
+  .side-list > .bar ~ .side-scroll {
     padding-top: calc(var(--head) + 6px);
   }
   .app-body > .overview {

@@ -212,7 +212,7 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
-      {connected && extension.removable && (
+      {connected && (
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>
           <div>

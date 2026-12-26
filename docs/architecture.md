@@ -3,14 +3,19 @@
 Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and runs agents in sandboxes.
 
 - `apps/server` is the Rust crate `polvo`.
-- `apps/web` is the React app. The build embeds it in the binary.
-- `contracts/v1/examples` holds sample JSON of the API. Tests on both sides read it.
+- `apps/web` is the React app. A release build embeds it in the binary; a debug build reads `apps/web/dist` from disk.
+- `contracts/v1/examples` holds sample JSON of the API. Tests on both sides read it. [`contracts/v1/CHANGES.md`](../contracts/v1/CHANGES.md) describes every route and event.
+- `extensions/` holds the extensions that come with Polvo. The build puts them in the binary.
+
+What the running product does, such as what an agent finds in its sandbox, is in [how Polvo works](how-it-works.md).
 
 ## Server modules
 
 ```mermaid
 flowchart TD
   main --> http --> workflows --> delegation --> turns --> runtime
+  http --> message_queue --> turns
+  workflows --> message_queue
   http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
@@ -27,13 +32,15 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
 | `workflows` | Runs a workflow, several steps for teammates as one unit of work, on the engine of `sandcrab-workflow`. Polvo brings the `agent_turn` step (a teammate's turn, started through `delegation`), the `action` step (an action of an extension that the space connected, never run a second time by itself: the table `started_action_steps` holds the tries that started one), the `run_workflow` tool, which runs a saved workflow (`workflows/<name>.yaml` of the space), and the one message that tells the chat that started a run how it ended. `start_from_event` starts a run for an event from outside and takes only what `approved_workflow` gives. It puts the message in the chat of its conversation first (`threads.service` and `threads.conversation`; the first message starts the chat), and the first turn for the message takes it over. The end of the run is told to nobody; a failure is also the `last_error` of the extension. An event of Polvo itself enters through `raise_event`, which saves it in `received_events` as one that may start work; from there it goes as any other. `run_schedules` does that every 30 seconds for the schedules that are due: it raises the event first and moves `next_at` after it, only if it is still the time it read. One worker, `dispatch_events`, turns the saved requests (`received_events`) into runs: it lets `receive` read them in order, drops a repeat by the event's id, checks the sender, and starts the workflows of each conversation's oldest event one after the other. It checks the sender again just before a start. A request stays while `receive` cannot run, as when the sandbox does not start. It must be the only worker on a data folder. `event_runs` says which it started: a restart starts none twice, and the limit per hour counts them. An event that is done keeps only its ids, for two days. That an event started a run is in the run's `origin`, `event:<chat>` where a chat's own run has `<chat>`: it is saved with the run, before its first step starts. The engine keeps its runs in two tables of its own in Polvo's database, through its own connection. Polvo's transactions take the write lock when they start, so the two wait for each other. For a workflow that the owner turned on for an event, `approved_workflow` gives its content only while the file has the SHA-256 that the owner approved. |
 | `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. A space runs at most five teammates' turns at once, whether `delegate_task` or a workflow step gave them: a delegation over the limit is refused, a step waits. At most two of the five are about something from outside, and a space has at most two runs of events at once. |
+| `message_queue` | What the owner sends to a busy chat waits in the table `queued_messages`, and goes to the agent as one message: into the running turn when the agent takes it there (see `turns`), else when the chat is free: at the end of a turn, when the server starts, or at once when the owner asks. |
 | `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. When the last open tool call of a batch ends, it offers what waits in the chat to the running agent (`Runtime::steer`). The messages stay in `queued_messages`, marked in memory so that nobody can take them out, until the agent has them; then one transaction makes them a `user` message of the run. A turn whose last reply is for somebody else is offered nothing, or they would get the answer to the owner: a delegated task, a step of a workflow, a message from outside. Nor is a queue that waits for the owner after a stop or a failure, or a command such as `/compact`, which Claude Code runs only after the turn. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools: `wiki_search`, `create_agent`, `delegate_task`, `run_workflow` and `run_action`. A tool runs on a thread that may block, and gets the signal of its turn: `run_action` waits for its action there, and stops it when the turn is cancelled or over; the turn ends when the action is gone. The calls of one turn run side by side. A turn in which an action ran is not tried again by `FallbackRuntime`. When a turn ended before the agent got its message, as when the sandbox did not start, the next turn of the chat brings that message (`missed_messages.rs`). |
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
 | `wiki` | Search of wiki notes (full-text, and qmd in a sandbox), links and renames. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, tasks, Git. |
-| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. At most two actions run at once in the server, and the others wait. `run_action` returns when the program and the sandbox are gone, also when it is told to stop, and tells its caller when the program starts. A space connects an extension with the fields of the manifest: `extensions` checks what the owner sent against it, and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. A change reads, merges and writes in one transaction of `storage`, so that no other change and no removal comes between. `extensions` is the one place that decrypts a connection, for `http`, for the `action` step and for the `run_action` tool. `connection_for` is the one rule for who runs an action for a space: the extension is connected, the connection is readable and has every credential of the manifest, and the extension has the action. `write_built_in` writes the extensions that come with Polvo (`extensions/` of the repository, built into the binary) into the data folder at each start, whole: such a folder is Polvo's. One of them, `polvo`, only declares Polvo's own events: a trigger on `spaces` gives every space its connection, so the rules, the approvals and the status of these events are rows like any other's. See [the plan](plans/extensions.md). |
+| `chat_folders` | The folders of one chat in the data folder: its `/tmp`, the files that the owner attached, and the pictures that its tools returned. |
+| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. At most two actions run at once in the server, and the others wait. `run_action` returns when the program and the sandbox are gone, also when it is told to stop, and tells its caller when the program starts. A space connects an extension with the fields of the manifest: `extensions` checks what the owner sent against it, and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. A change reads, merges and writes in one transaction of `storage`, so that no other change and no removal comes between. `extensions` is the one place that decrypts a connection, for `http`, for the `action` step and for the `run_action` tool. `connection_for` is the one rule for who runs an action for a space: the extension is connected, the connection is readable and has every credential of the manifest, and the extension has the action. `write_built_in` writes the extensions that come with Polvo (`extensions/` of the repository, built into the binary) into the data folder at each start, whole: such a folder is Polvo's. One of them, `polvo`, only declares Polvo's own events: a trigger on `spaces` gives every space its connection, so the rules, the approvals and the status of these events are rows like any other's. See [the format](extensions.md) and [the plan](plans/extensions.md). |
 | `storage` | The SQLite database and the encrypted secrets. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
@@ -46,9 +53,9 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders extensions storage auth vendor sandbox events types config`
+`http workflows delegation message_queue turns runtime oauth proposals wiki spaces chat_folders extensions storage auth vendor sandbox events types config`
 
-`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
+`scripts/check.sh` holds the same list, and fails on a dependency that goes the other way or on a module that the list lacks. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
 
 ## The sandbox of a turn
 
@@ -78,6 +85,19 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It watches only the folders that the Files tab shows, each on its own, so it never enters `target` or `node_modules`; a folder made later is watched from then on. Each folder is watched before it is read, so one made meanwhile is not missed. When the system allows no more watches, it warns once and watches what it has. The stream opens before the watch is ready, which takes a moment and longer with many folders on a slow disk; a change before that is not reported. It follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders and sends `files.changed` once when it does, for what changed in between, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. When a workflow run or one of its steps changes its state, `workflows` sends `workflows.changed`, and the chat loads the cards of its runs again. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched.
 
 The server ends the stream of a page that falls behind, and all streams when it stops.
+
+## The web app
+
+`apps/web/src` has six folders:
+
+| Folder | What it holds |
+| --- | --- |
+| `api/` | The calls to the server (`client.ts` and the `*Client.ts` files), the event stream, and the state of a chat (`reducer.ts`, `useThread.ts`). |
+| `app/` | The frame: sign-in, the left strip, the sidebars, the pages and the phone layout. |
+| `domains/<subject>/` | One folder for each subject, such as `chat`, `tasks`, `wiki` or `settings`. |
+| `ui/` | Our own controls: `Button`, `Input`, `Dialog`, `Menu`, `SearchSelect`, `Switch`. Use these, never a raw native control. |
+| `shared/` | Parts that several subjects use, such as the Markdown editor, code blocks and avatars. |
+| `character/` | How an agent is drawn. |
 
 ## Where things go
 

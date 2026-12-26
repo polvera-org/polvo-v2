@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getEventRules, listenToSpace, listSchedules, type EventRules, type Schedule } from '../../api'
+import { getEventRules, listenToSpace, type EventRules } from '../../api'
 import { alone, changing } from './drafts'
 
 /** The first two can change whether a workflow that is on can still start. The last says that an event came. */
@@ -28,22 +28,10 @@ export function useEventRules(spaceId: string, id: string): Rules {
   return { rules, ...rest }
 }
 
-/** The schedules of the space, or none for an extension that has no schedules. */
-export function useSchedules(spaceId: string, has: boolean, { load }: Rules): Followed<Schedule[]> {
-  const get = useCallback(async () => {
-    if (!has) return []
-    const schedules = await listSchedules(spaceId)
-    // A schedule goes together with its rules. Without this the page could show the rules of one that is gone.
-    await load()
-    return schedules
-  }, [spaceId, has, load])
-  return useFollowed(spaceId, 'schedules', get)
-}
-
 const errorOf = (err: unknown) => (err instanceof Error ? err : new Error('Polvo did not answer.'))
 
 /** `lock` names what is saved: no two changes of it run at once. */
-function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): Followed<T> {
+export function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): Followed<T> {
   const [saved, setSaved] = useState<T>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)

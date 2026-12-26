@@ -7,6 +7,7 @@ import type { Agent, Open } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { chatInfo } from '../chat/chatInfo'
+import { holdsOutsideText } from '../chat/ChatMarkdown'
 import { took } from '../chat/toolWords'
 import { useNow } from '../overview/useNow'
 import { RailButton } from '../workspace/sidebarShared'
@@ -56,7 +57,8 @@ export function TraceView({
       hidden={hidden}
       aria-label="Turn"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') close()
+        // Escape in a dialog, such as a large picture, closes that only.
+        if (event.key === 'Escape' && !(event.target as Element).closest('dialog')) close()
       }}
     >
       <DetailBar
@@ -92,7 +94,7 @@ export function TraceView({
             {found ? <Title trace={found} /> : trace ? 'This turn is gone' : failed ? 'Not loaded' : 'Loading the turn…'}
           </h1>
           {found ? (
-            <Trace trace={found} agents={agents} threads={threads} show={show} />
+            <Trace spaceId={spaceId} trace={found} agents={agents} threads={threads} show={show} />
           ) : trace ? (
             <PageEmpty icon={null} title="This turn is gone">
               <span>It was deleted with its chat.</span>
@@ -124,12 +126,14 @@ function Title({ trace }: { trace: RunTrace }) {
 }
 
 function Trace({
+  spaceId,
   trace,
   agents,
   threads,
   show,
 }: {
-  trace: RunTrace
+  spaceId: string
+  trace: RunTrace & { outside: boolean }
   agents: Agent[]
   threads?: ThreadInfo[]
   show: (runId: string) => void
@@ -137,6 +141,7 @@ function Trace({
   const now = useNow()
   const entries = useMemo(() => entriesOf(trace), [trace])
   const { turn, tools, used, left_out } = trace
+  const outside = holdsOutsideText(trace.outside, trace.messages)
   const start = Date.parse(turn.started_at ?? turn.created_at)
   const waited = start - Date.parse(turn.created_at)
   const failedTools = tools.filter(({ is_error }) => is_error).length
@@ -206,6 +211,9 @@ function Trace({
             key={entry.key}
             entry={entry}
             start={start}
+            outside={outside}
+            spaceId={spaceId}
+            threadId={turn.thread_id}
             over={!!turn.outcome}
             agentId={turn.agent_id}
             agents={agents}

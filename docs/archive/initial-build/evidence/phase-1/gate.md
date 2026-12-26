@@ -7,7 +7,7 @@ Each check records the revision, host, dependency versions, exact command, expec
 ## Environment Baseline
 
 - **Date:** 2026-12-19
-- **Repository:** `/Users/nicolas/workspace/code/polvera-org/polvo-v2`
+- **Repository:** `polvo-v2`
 - **Base revision:** `68784b7` (`main`, 3 commits ahead of origin)
 - **Host:** macOS `arm64` (Apple Silicon), CLT `/Library/Developer/CommandLineTools`
 - **Node:** `v22.19.0`
@@ -19,7 +19,7 @@ Each check records the revision, host, dependency versions, exact command, expec
 
 | ID | Check | Kind | Revision | Host | Deps / Versions | Command | Expected | Observed | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 1.1.a | Baseline repo & web build | fixture | `68784b7` | macOS arm64 | Node v22.19.0, Vite 7.3.8, TS 5.9.3 | `git rev-parse --show-toplevel && git status -sb && npm ci && npm run build` | Repo root confirmed, clean tree, `npm ci && npm run build` exits 0 | Repo root `/Users/nicolas/workspace/code/polvera-org/polvo-v2`, clean (`main...origin/main [ahead 3]`); 207 packages installed, 0 vulns; `tsc --noEmit && vite build apps/web` built 4911 modules in 6.96s | pass |
+| 1.1.a | Baseline repo & web build | fixture | `68784b7` | macOS arm64 | Node v22.19.0, Vite 7.3.8, TS 5.9.3 | `git rev-parse --show-toplevel && git status -sb && npm ci && npm run build` | Repo root confirmed, clean tree, `npm ci && npm run build` exits 0 | Repo root `polvo-v2`, clean (`main...origin/main [ahead 3]`); 207 packages installed, 0 vulns; `tsc --noEmit && vite build apps/web` built 4911 modules in 6.96s | pass |
 | 1.1.b | Rights & licensing inventory | fixture | `68784b7` | macOS arm64 | see `rights.md` | inspect `package.json`, `node_modules/*/package.json`, `apps/web/src/character/LICENSE`, `../sandcrab/LICENSE`, vendor terms check | Direct deps, adapted assets, and vendor terms catalogued; open owner decision recorded | Catalogued in `docs/evidence/phase-1/rights.md` (incl. owner position & vendor terms check; awaiting Anthropic/Google email replies) | done (open owner decision) |
 | 1.1.c | Rust server scaffold & embedded UI | fixture | `5e4d6cc` | macOS arm64 | Sandcrab `d616b4c`, Axum 0.8, rusqlite bundled | `cargo test -p polvo && cargo build --release -p polvo` | Builds cleanly without `host-sandbox` or `sandcrab-guest`, serves `apps/web/dist` | `cargo test -p polvo` 6/6 passed (0.11s); `host-sandbox` absent; `sandcrab-guest` absent; `npm run build` ok; release build embeds `apps/web/dist` and serves `GET /` 200, `0600` keys, safe `/api/v1/health` | pass |
 | 1.1.d | Fresh checkout build (no `polvo-bot`) | fixture | `5e4d6cc` | macOS arm64 | Node v22.19.0, Rust 1.100.1 | `git clone . /tmp/polvo-p1/fresh && npm ci && npm run build && cargo build --release -p polvo` | Clean build with no sibling references | Exit 0: `npm ci` 2.55s, `npm run build` 10.80s (4911 modules), `cargo build --release -p polvo` 87.35s; `polvo-bot`, `host-sandbox`, `sandcrab-guest` absent | pass |

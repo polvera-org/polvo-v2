@@ -1,4 +1,4 @@
-import { BookOpenIcon, GearSixIcon, HouseIcon, ListChecksIcon, MagnifyingGlassIcon, ScrollIcon } from '@phosphor-icons/react'
+import { BookOpenIcon, GearSixIcon, HouseIcon, LightningIcon, ListChecksIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Avatar } from '../shared/Avatar'
 import { team } from '../shared/model'
 import { TeamFolderIcon } from './TeamFolderIcon'
@@ -9,7 +9,7 @@ const pages = [
   ['Workspace', TeamFolderIcon],
   ['Tasks', ListChecksIcon],
   ['Wiki', BookOpenIcon],
-  ['Logs', ScrollIcon],
+  ['Automations', LightningIcon],
   ['Settings', GearSixIcon],
 ] as const
 export type Page = (typeof pages)[number][0]

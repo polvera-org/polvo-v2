@@ -395,7 +395,7 @@ it('shows a message from outside with its service and sender, never as the owner
   )
   expect(html).toContain('<b>slack</b> <span>· U123</span>')
   // As it was written: what comes from outside is not laid out as Markdown.
-  expect(html).toContain('<p>Please **review** the release</p>')
+  expect(html).toContain('<p class="pv-content-plain">Please **review** the release</p>')
   expect(html).not.toContain('You')
   expect(html).not.toContain('pv-content-user')
 })

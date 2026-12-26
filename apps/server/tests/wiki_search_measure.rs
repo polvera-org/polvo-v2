@@ -93,7 +93,7 @@ async fn measure_full_text_and_qmd() {
     std::thread::sleep(Duration::from_secs(15));
     println!("qmd:");
     let (median, max) = score(&qmd, &space, &wiki, &questions);
-    // The target in docs/plans/semantic-wiki-search.md.
+    // The target in docs/archive/plans/semantic-wiki-search.md.
     assert!(median < Duration::from_millis(100), "median {median:?}");
     assert!(max < Duration::from_secs(2), "max {max:?}");
 

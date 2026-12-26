@@ -6,7 +6,7 @@ import { Input } from '../../ui/Input'
 import { Switch } from '../../ui/Switch'
 import { fadeIn } from '../../ui/enter'
 import { eventDraftOf, keepEventDraft } from './drafts'
-import { When } from './ExtensionEvents'
+import { When } from './When'
 import type { Rules } from './useEventRules'
 import { useRowsInPlace } from './useRowsInPlace'
 

@@ -2,7 +2,7 @@
 
 # Polvo v2 · Initial plan
 
-**Implementation starts here.** Read the [orchestrator handoff](implementation-handoff.md) before splitting work. The [brief](../../../BRIEF.md) explains intent; the confirmed decisions here and specific phase contracts incorporate later decisions. `apps/web` is the working UX baseline, **not** evidence of production integration. Check off phase tasks only with the evidence in their acceptance gates. Technical defaults are proposals unless explicitly confirmed.
+**Implementation starts here.** Read the [orchestrator handoff](implementation-handoff.md) before splitting work. The [brief](brief.md) explains intent; the confirmed decisions here and specific phase contracts incorporate later decisions. `apps/web` is the working UX baseline, **not** evidence of production integration. Check off phase tasks only with the evidence in their acceptance gates. Technical defaults are proposals unless explicitly confirmed.
 
 ## The experience we are building
 

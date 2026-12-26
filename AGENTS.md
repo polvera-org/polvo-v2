@@ -43,3 +43,24 @@ Simple does not mean careless. Never trade away the user's data, the sandbox bou
 - Then open a draft pull request. GitHub runs every check there (`scripts/check.sh`, about 10 minutes on Linux). Work is done when they pass. Do not repeat the full run in a sandbox: it takes far longer there.
 - A reviewer reads the code and runs only the tests for what looks risky.
 - Before you open a PR that touches the web app, smoke test it in a real browser with `agent-browser` (start with `agent-browser skills get core`). Run the server on a fresh data folder with `--runtime scripted`, sign in, and click through every screen you changed: wide window and phone width, light and dark. Look for overflow, misalignment, cut-off text and native controls. Tests that pass do not catch these.
+
+## Find your way
+
+| You want to know | Read |
+| --- | --- |
+| Which modules there are, where new code goes, how to add an endpoint, a tool, a migration or a test | [docs/architecture.md](docs/architecture.md) |
+| How to run Polvo from source and run one test | [docs/dev/local.md](docs/dev/local.md) |
+| What the product does: spaces, sandboxes, the wiki, tasks | [docs/how-it-works.md](docs/how-it-works.md) |
+| What a route or an event looks like | [contracts/v1/CHANGES.md](contracts/v1/CHANGES.md) and `contracts/v1/examples` |
+| How a pull request gets merged | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Everything else | [docs/README.md](docs/README.md) |
+
+The quick checks:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy -p polvo --all-targets -- -D warnings
+npx tsc --noEmit
+```
+
+`docs/archive` is history. Do not follow it, and do not update it.
