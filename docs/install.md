@@ -103,11 +103,11 @@ If you installed the autostart service, stop it with `launchctl bootout gui/$(id
 
 A hub is the Polvo that holds your spaces, your chats and the database, and runs the agents' turns. An arm is another computer of yours that joined that hub with `polvo arm`, so that the hub can later use it to build and check.
 
-**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone and pull a space](#a-space-on-an-arm) on it. The hub runs nothing on it yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
+**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. The hub runs nothing on it yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs neither Docker nor a model account. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
-We offer an arm on a Mac with Apple Silicon. `polvo arm` and its service also run on Linux x86_64, where the tests run them and where the Linux column below comes from, but a Linux arm is not offered.
+An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The tests run `polvo arm` on Linux, but not its service, which has never run under a real systemd: the Linux column below is what the installer writes, [not yet tried](#not-yet-tried).
 
 ### What the hub needs
 
@@ -125,6 +125,8 @@ polvo.example.com {
 When Caddy loads a changed configuration it ends the connections that are open, and the arm connects again by itself.
 
 ### Join
+
+The hub and the arm need the same release of Polvo on both computers, and one that has `polvo arm`: when the command of step 3 answers `unrecognized subcommand 'arm'`, the release is too old for arms.
 
 The arm's program is kept running by a login service. Joining needs a code that you type once, so join by hand first:
 
@@ -147,7 +149,7 @@ The arm's program is kept running by a login service. Joining needs a code that 
    With the variable, the installer asks nothing: it does not offer Polvo's own service, and leaves one that is there as it is. Without the variable, it asks about Polvo's service first. Answer no, or it starts a Polvo server on the arm. Then it asks about the arm's, on a computer that has joined.
 6. Check on the hub: Settings → Arms shows the arm as **Online**.
 
-A code that the hub refuses counts as a [wrong password](#password). To join again, for example after the arm was removed, stop the service, then do steps 2 to 5 with a new code. A computer that joins the same hub again keeps its place in the list.
+A code that the hub refuses counts as a [wrong password](#password). To join again, for example after the arm was removed, stop the service, then do steps 2 to 5 with a new code. A computer that is still in the list keeps its place when it joins again. One that was removed comes back as a new arm, at the end of the list.
 
 ### Online, offline, needs an update
 
@@ -176,9 +178,9 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 
 ### Update the hub and its arms together
 
-The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update**, and the arm asks again about once a minute.
+The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
 
-If the arm is the newer of the two, update the hub instead of installing the older version that the arm's log names. The arm then comes online by itself.
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
 ### Remove an arm
 
@@ -188,13 +190,17 @@ The service stays installed. To remove it, stop it, then delete its file. On Lin
 
 ### A space on an arm
 
-An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Run this on the arm, with your hub's address in all three places, and the space's id, which is in its `space.yaml`:
+An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Copy the command from **Clone this space** in Settings → Arms, and run it on the arm. Open that page at the address that the arm joined, because the command carries the address of the page. It looks like this, with your hub's address in all three places:
 
 ```sh
 git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'
 ```
 
-Add a name at the end for the folder, or it is called after the id. After that, `git pull` in the folder needs nothing typed. The hub takes no push yet.
+Settings → Arms shows this command for the open space, filled in and with a folder named after the space, once an arm has joined. The id at its end is the one under which the hub serves the space. It is not the `id` in `space.yaml`: with that one, the hub answers `Space not found`. When you type the command yourself, add a name at the end for the folder, or it is called after the id.
+
+After that, `git pull` and `git push` in the folder need nothing typed. When the hub changed something since your last pull, a push is refused: run `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds.
+
+A push goes to `main` only and only forward, and brings at most 100 commits and 100 MB. It cannot change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, or a `.gitattributes`, and it cannot add an agent, a link or a submodule. A refused push changes no file on the hub, and `git` shows the reason after `remote:`. [The contract](../contracts/v1/CHANGES.md#a-space-over-git) has the whole list.
 
 - The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
 - `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. For another address it says which hub this computer joined, and Git asks you for a user name.
@@ -202,9 +208,10 @@ Add a name at the end for the folder, or it is called after the id. After that, 
 
 ### Not yet tried
 
-This part was built and tried with a hub and an arm on Linux, and the proxy with Caddy 2.11 on the same computer as both. These were not tried:
+This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both. These were not tried:
 
-- **The LaunchAgent on a Mac.** launchd has not run it yet: that it starts at login, stays stopped after exit code 78, and goes offline on `bootout`.
+- **The arm's service, on a Mac and on Linux.** Nobody has run the LaunchAgent on a Mac yet, or `polvo-arm.service` under a real systemd: that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
+- **Anything on a Mac.** Joining, the states and Git on an arm were tried on Linux only.
 - **An arm that reaches its hub through Caddy from another computer,** over the internet.
 - **A hub on your home network, macOS 15 or later.** macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 

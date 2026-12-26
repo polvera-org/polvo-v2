@@ -28,7 +28,7 @@ The Polvo described here is a hub: it holds the spaces, the chats and the databa
 
 An arm trades a one-time code from Settings → Arms for a token, keeps it with the hub's address in `hub.json`, and holds one WebSocket open to the hub, which it dials itself. The hub opens no connection to an arm. It keeps the hash of the token, and lists the arm as online while that connection is open.
 
-Today an arm joins, shows its state and connects again by itself, and Git on it can clone and pull every space of its hub with the arm's token. Nothing of an agent runs on an arm: workbenches, the sandboxes that agents will open there to build and check, come in a later release. Everything on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
+Today an arm joins, shows its state and connects again by itself, and Git on it can clone every space of its hub, pull it and push to it, with the arm's token. Nothing of an agent runs on an arm: workbenches, the sandboxes that agents will open there to build and check, come in a later release. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
 
 ## Harnesses
 

@@ -2,222 +2,21 @@
 
 mod support;
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::Duration;
 
-use polvo::spaces::git::{checkpoint_space, git_run};
+use polvo::spaces::git::git_run;
 use reqwest::{Client, Method, StatusCode, header};
 use serde_json::{Value, json};
-use support::hub::{Hub, pass};
+use support::hub::pass;
+use support::space_git::{
+    Computer, Setup, add_space, answer, basic, fails, has_a_pack, works, write_program,
+};
 use support::wait_until;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::process::Command;
 
 const REFS: &str = "info/refs?service=git-upload-pack";
-
-/// A hub with a space, and a computer that is an arm of it.
-struct Setup {
-    hub: Hub,
-    space: PathBuf,
-    space_id: String,
-    token: String,
-    arm: Computer,
-}
-
-impl Setup {
-    async fn new() -> Self {
-        let hub = Hub::start().await;
-        let space = hub.data.path().join("spaces/first");
-        let space_id = add_space(&hub.url, &hub.install_key, &space).await;
-        let token = hub.token().await;
-        let arm = Computer::new(&token);
-        Self {
-            hub,
-            space,
-            space_id,
-            token,
-            arm,
-        }
-    }
-
-    fn address(&self) -> String {
-        format!("{}/git/{}", self.hub.url, self.space_id)
-    }
-
-    async fn clone(&self) -> PathBuf {
-        let folder = self.arm.home.path().join("clone");
-        works(&self.arm.git(&["clone", &self.address(), "clone"]).await);
-        folder
-    }
-
-    /// What a turn does with the wiki when it has ended.
-    fn end_turn(&self) {
-        checkpoint_space(&self.space, "ada", "Update the wiki", Some(&["wiki"])).unwrap();
-    }
-
-    fn commit(&self) -> String {
-        git_run(&self.space, &["rev-parse", "HEAD"]).unwrap()
-    }
-
-    /// A branch with a commit that `main` does not hold, and a tag of `main`.
-    fn hide_a_branch_and_a_tag(&self) -> String {
-        let space = &self.space;
-        let who = ["-c", "user.name=a", "-c", "user.email=a@a"];
-        let tag = ["tag", "-a", "by-hand", "-m", "words of the tag"];
-        git_run(space, &[&who[..], &tag].concat()).unwrap();
-        git_run(space, &["checkout", "-b", "other"]).unwrap();
-        std::fs::write(space.join("wiki/hidden.md"), "hidden\n").unwrap();
-        self.end_turn();
-        let hidden = self.commit().trim().to_string();
-        git_run(space, &["checkout", "main"]).unwrap();
-        hidden
-    }
-
-    /// The commands that run in the space now: Git and what it started.
-    fn running_git(&self) -> Vec<String> {
-        let space = self.space.canonicalize().unwrap();
-        std::fs::read_dir("/proc")
-            .unwrap()
-            .map(|process| process.unwrap().path())
-            .filter(|process| {
-                std::fs::read_link(process.join("cwd")).is_ok_and(|cwd| cwd.starts_with(&space))
-            })
-            .filter_map(|process| std::fs::read_to_string(process.join("cmdline")).ok())
-            .map(|command| command.replace('\0', " "))
-            .collect()
-    }
-
-    /// Asks for commits without the checks that `git` makes before it asks.
-    async fn ask_with(&self, lines: &[String]) -> Vec<u8> {
-        let request = Client::new()
-            .post(format!("{}/git-upload-pack", self.address()))
-            .header(header::AUTHORIZATION, basic(&self.token))
-            .body(request_for(lines));
-        let answer = request.send().await.unwrap();
-        answer.bytes().await.unwrap().to_vec()
-    }
-
-    /// Sends the start of a request that the test then goes on with as it wants.
-    async fn open(&self, request_line: &str, headers: &str) -> TcpStream {
-        let address = self.hub.url.strip_prefix("http://").unwrap();
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        let login = basic(&self.token);
-        let head = format!(
-            "{request_line} HTTP/1.1\r\nHost: {address}\r\nAuthorization: {login}\r\n{headers}\r\n"
-        );
-        stream.write_all(head.as_bytes()).await.unwrap();
-        stream
-    }
-
-    /// Asks for all of `main`, and leaves the answer unread.
-    async fn ask_for_main(&self) -> TcpStream {
-        // `git` asks for no progress when nobody watches it.
-        let want = format!("want {} side-band-64k no-progress", self.commit().trim());
-        let body = request_for(&[want]);
-        let line = format!("POST /git/{}/git-upload-pack", self.space_id);
-        let length = format!("Content-Length: {}\r\n", body.len());
-        let mut stream = self.open(&line, &length).await;
-        stream.write_all(body.as_bytes()).await.unwrap();
-        stream
-    }
-
-    /// More than the buffers between Git and a client hold.
-    fn add_a_large_note(&self) {
-        let noise = vec![b'a'; 24 * 1024 * 1024];
-        git_run(&self.space, &["config", "core.compression", "0"]).unwrap();
-        std::fs::write(self.space.join("wiki/large.bin"), noise).unwrap();
-        self.end_turn();
-    }
-}
-
-/// Another computer, with a home of its own and a script that gives its `git` the token.
-struct Computer {
-    home: TempDir,
-    token: String,
-}
-
-impl Computer {
-    fn new(token: &str) -> Self {
-        let home = TempDir::new().unwrap();
-        let script = home.path().join("askpass");
-        write_program(&script, "echo \"$TOKEN\"");
-        let token = token.to_string();
-        Self { home, token }
-    }
-
-    async fn git(&self, args: &[&str]) -> Output {
-        self.git_in(self.home.path(), args).await
-    }
-
-    async fn git_in(&self, folder: &Path, args: &[&str]) -> Output {
-        Command::new("git")
-            .current_dir(folder)
-            .args(args)
-            .env("HOME", self.home.path())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", self.home.path().join("askpass"))
-            .env("TOKEN", &self.token)
-            .output()
-            .await
-            .unwrap()
-    }
-}
-
-fn write_program(path: &Path, line: &str) {
-    std::fs::write(path, format!("#!/bin/sh\n{line}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-fn request_for(lines: &[String]) -> String {
-    let lines = lines
-        .iter()
-        .map(|line| format!("{:04x}{line}\n", line.len() + 5));
-    format!("{}00000009done\n", lines.collect::<String>())
-}
-
-fn has_a_pack(answer: &[u8]) -> bool {
-    answer.windows(4).any(|part| part == b"PACK")
-}
-
-async fn add_space(hub: &str, key: &str, folder: &Path) -> String {
-    let request = Client::new()
-        .post(format!("{hub}/api/v1/spaces"))
-        .bearer_auth(key)
-        .json(&json!({ "root_path": folder, "name": "First" }));
-    let space: Value = request.send().await.unwrap().json().await.unwrap();
-    space["id"].as_str().expect("a space").to_string()
-}
-
-fn works(output: &Output) -> String {
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{said}");
-    String::from_utf8_lossy(&output.stdout).to_string()
-}
-
-fn fails(output: &Output) -> String {
-    assert!(!output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stderr).to_string()
-}
-
-fn basic(password: &str) -> String {
-    use base64::Engine;
-    let pair = format!("arm:{password}");
-    let encoded = base64::prelude::BASE64_STANDARD.encode(pair);
-    format!("Basic {encoded}")
-}
-
-/// Status, the header that makes `git` ask for a password, and the body.
-async fn answer(request: reqwest::RequestBuilder) -> (StatusCode, Option<String>, String) {
-    let response = request.send().await.unwrap();
-    let ask = response.headers().get(header::WWW_AUTHENTICATE);
-    let ask = ask.map(|value| value.to_str().unwrap().to_string());
-    (response.status(), ask, response.text().await.unwrap())
-}
 
 #[tokio::test]
 async fn an_arm_clones_a_space_and_pulls_what_a_turn_committed() {
@@ -546,28 +345,6 @@ async fn a_space_that_is_not_on_main_is_not_served() {
 }
 
 #[tokio::test]
-async fn a_push_is_refused_with_a_sentence() {
-    let setup = Setup::new().await;
-    let clone = setup.clone().await;
-    let before = setup.commit();
-    std::fs::write(clone.join("wiki/mine.md"), "mine\n").unwrap();
-    git_run(&clone, &["add", "-A"]).unwrap();
-    let who = ["-c", "user.name=a", "-c", "user.email=a@a"];
-    git_run(&clone, &[&who[..], &["commit", "-m", "Mine"]].concat()).unwrap();
-
-    let said = fails(&setup.arm.git_in(&clone, &["push"]).await);
-    assert!(
-        said.contains("remote: This hub takes no push yet"),
-        "{said}"
-    );
-    let request = Client::new()
-        .post(format!("{}/git-receive-pack", setup.address()))
-        .header(header::AUTHORIZATION, basic(&setup.token));
-    assert_eq!(answer(request.body("0000")).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(setup.commit(), before);
-}
-
-#[tokio::test]
 async fn a_space_in_a_project_is_not_served() {
     let setup = Setup::new().await;
     let parent = setup.space.parent().unwrap().canonicalize().unwrap();
@@ -696,6 +473,31 @@ async fn no_program_of_a_config_runs_and_the_log_has_no_token() {
             .git(&["clone", &address, "clone"])
             .await,
     );
+    assert!(
+        !mark.exists(),
+        "{}",
+        std::fs::read_to_string(&mark).unwrap()
+    );
+    // The filters of the owner's own config do run when the hub commits, as for every commit.
+    std::fs::remove_file(space.join(".gitattributes")).unwrap();
+    for (key, value) in [("gpg.program", &*program), ("commit.gpgSign", "true")] {
+        git_run(&space, &["config", key, value]).unwrap();
+    }
+    let clone = arm.home.path().join("clone");
+    for path in ["hooks/pre-receive", "wiki/repo/hooks/post-checkout"] {
+        std::fs::create_dir_all(clone.join(path).parent().unwrap()).unwrap();
+        write_program(&clone.join(path), &format!("touch '{}'", mark.display()));
+    }
+    let config = format!("[core]\n\tfsmonitor = {program}\n");
+    std::fs::write(clone.join("wiki/repo/config"), config).unwrap();
+    std::fs::write(clone.join("wiki/repo/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let submodule = format!("[submodule \"x\"]\n\tpath = x\n\turl = {address}\n");
+    std::fs::write(clone.join(".gitmodules"), submodule).unwrap();
+    git_run(&clone, &["add", "-A"]).unwrap();
+    let who = ["-c", "user.name=a", "-c", "user.email=a@a"];
+    git_run(&clone, &[&who[..], &["commit", "-m", "Mine"]].concat()).unwrap();
+    works(&arm.git_in(&clone, &["push"]).await);
+    assert!(space.join("wiki/repo/HEAD").is_file());
     assert!(
         !mark.exists(),
         "{}",
