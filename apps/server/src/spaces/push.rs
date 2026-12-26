@@ -47,7 +47,7 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
     }
     if git_run(space, &["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
         return Ok(Some(
-            "The hub has only a part of the history of this space (a shallow clone), so it takes no push. Fetch the rest in its folder on the hub: git fetch --unshallow".to_string(),
+            "The hub has only a part of the history of this space (a shallow clone), so it takes no push. If its folder on the hub has a remote with the rest, run there: git fetch --unshallow".to_string(),
         ));
     }
     let _files = lock_agent_files(space);
