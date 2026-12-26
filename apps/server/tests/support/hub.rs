@@ -13,9 +13,10 @@ use polvo::storage::Storage;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::net::TcpListener;
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdout, Command};
+use tokio::time::timeout;
 
 pub struct Hub {
     pub data: TempDir,
@@ -26,11 +27,17 @@ pub struct Hub {
 
 impl Hub {
     pub async fn start() -> Self {
+        Self::start_behind(None).await
+    }
+
+    /// A hub that arms also reach by another address, as through a proxy.
+    pub async fn start_behind(public_url: Option<&str>) -> Self {
         let data = TempDir::new().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let auth = AuthService::initialize(data.path(), port, false).unwrap();
         auth.set_password("correct horse").unwrap();
+        let auth = auth.with_public_url(public_url.map(|url| url.parse().unwrap()));
         let install_key = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
         let storage = services.storage.clone();
@@ -106,6 +113,8 @@ impl Hub {
 pub struct RunningArm {
     pub child: Child,
     pub said: String,
+    /// Stays open: the arm cannot print to a closed pipe.
+    lines: Lines<BufReader<ChildStdout>>,
 }
 
 impl RunningArm {
@@ -120,7 +129,13 @@ impl RunningArm {
                 None => panic!("{said} {:?}", child.wait_with_output().await),
             }
         }
-        Self { child, said }
+        Self { child, said, lines }
+    }
+
+    /// The next line that it prints.
+    pub async fn says(&mut self) -> String {
+        let line = timeout(Duration::from_secs(20), self.lines.next_line()).await;
+        line.expect("the arm says nothing").unwrap().unwrap()
     }
 
     /// Waits until it stops by itself, and returns why it did.

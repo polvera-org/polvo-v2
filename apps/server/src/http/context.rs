@@ -14,7 +14,6 @@ pub fn context_summary_for(
     if rec.root_path.is_empty() {
         return None;
     }
-    let agent_id = agent_id.without_space(space_id);
     let root = PathBuf::from(&rec.root_path);
     let bindings = state.storage.project_folders(space_id);
     let bound: HashSet<String> = state
@@ -24,7 +23,7 @@ pub fn context_summary_for(
         .into_iter()
         .map(|cred| cred.alias)
         .collect();
-    let snap = build_launch_snapshot(&root, space_id, &agent_id, &bindings, &bound).ok()?;
+    let snap = build_launch_snapshot(&root, space_id, agent_id, &bindings, &bound).ok()?;
     Some(ContextSummary {
         agent_name: snap.agent.name,
         model: snap.agent.model,
