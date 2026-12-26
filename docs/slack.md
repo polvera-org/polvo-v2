@@ -1,23 +1,24 @@
 # Slack
 
-Slack comes with Polvo as an extension (`extensions/slack` in this repository; [the plan](plans/extensions.md) says what an extension is). With it, the agents of a space post to Slack, and so does a step of a workflow. An agent can also answer what people write in Slack: [Receive messages](#receive-messages) says how to set that up, and what was never tried against a real Slack.
+Slack comes with Polvo as an extension (`extensions/slack` in this repository; [the plan](plans/extensions.md) says what an extension is). With it, the agents of a space post to Slack, and so does a step of a workflow. An agent can also answer what people write in Slack: [Set up Slack](#set-up-slack) is one short path for both, and [Receive messages](#receive-messages) says what was never tried against a real Slack.
 
-## Set up the Slack app
+## Set up Slack
 
-Once per Slack workspace. It takes about five minutes.
+In Polvo, open **Settings**, then **Extensions**, and choose **Slack**. The page leads you through it and sees when each part is done. What you gave is saved at once, so you can stop and go on later.
 
-1. Open <https://api.slack.com/apps> and choose **Create New App**, then **From scratch**. Give it the name the bot should have, and pick your workspace.
-2. In **OAuth & Permissions**, under **Scopes**, **Bot Token Scopes**, add `chat:write`. Posting needs nothing else.
-3. At the top of the same page, **Install to Workspace**, and allow it.
-4. Copy the **Bot User OAuth Token**. It starts with `xoxb-`.
-5. In Slack, invite the bot to each channel it should post in: `/invite @<the bot's name>`.
-6. In Polvo, open **Settings**, then **Extensions**, and choose **Slack**. Paste the token as **Bot token** and choose **Connect**. **Signing secret** is optional: without it the page says **Connected** all the same, and `slack.post` works. **Default channel** is optional: the id of the channel that gets a post which names none. The id is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
+1. **Connect Slack.** The page opens Slack with a form that makes the app: its name, its permissions, its two events and the address of this Polvo are filled in. You bring back the **Signing Secret**, let Slack check the address, install the app and bring back the **Bot User OAuth Token**.
+2. **Choose who answers.** You pick an agent, see what a message from Slack can reach, and approve the workflow that answers. Polvo then puts it into the space as `workflows/answer-in-slack.yaml`.
+3. **Try it.** You write to the bot, put yourself on the allowlist, and get an answer.
 
-Each space connects Slack for itself. On the same page you can replace the token, change the default channel, or remove the connection, which deletes the token.
+**To receive messages, Slack must reach Polvo from the internet.** Polvo needs a public HTTPS address, given with `--public-url` or `POLVO_PUBLIC_URL` ([Run on a VPS](install.md#run-on-a-vps)). The proxy in front of it must pass the `Host` header and the body on unchanged, as Caddy does. Without such an address the page sets up an app that only posts, with the one permission `chat:write`. To add answers later, open the setup again and give the app the new form.
 
-The token is kept encrypted in Polvo's database and is never shown again. No agent's sandbox holds it: the action runs in a sandbox of its own.
-
-The network of the space must be on (Settings of the space): the sandbox of the action reaches Slack only then. With it off, the call fails with "Slack could not be reached".
+- **The form** is [`slack-app.yaml`](../extensions/slack/slack-app.yaml), or [`slack-app-only-posts.yaml`](../extensions/slack/slack-app-only-posts.yaml) without an address. Of your Polvo it holds only the webhook address, which Slack needs. No secret is in it.
+- **The name of the bot** is Polvo in the form. Change it in Slack's form if you want another one, and write to that name.
+- **The bot posts only in channels that it is in:** `/invite @Polvo`.
+- **Default channel** is optional: the id of the channel for posts that name none. It is at the end of the channel's **About** in Slack and looks like `C0123ABCD`.
+- **The secrets** are kept encrypted in Polvo's database and are never shown again. No agent's sandbox holds them: an action runs in a sandbox of its own.
+- **The network of the space must be on** (Settings of the space). With it off, a post fails with "Slack could not be reached".
+- **Each space connects Slack for itself.** On the same page you can later replace a secret, change the default channel, or remove the connection, which deletes the secrets.
 
 ## slack.post
 
@@ -45,38 +46,9 @@ Someone mentions the bot in a channel, or writes to it directly, and an agent an
 
 **Never tried for real yet: no real Slack workspace, no real sandbox and no live model.** All of it is tested with requests made by hand after Slack's documentation, with a stand-in for Slack's API and one for the sandbox, and with scripted answers in place of a model's. What only a real request can show is under [Not checked with a real Slack](#not-checked-with-a-real-slack).
 
-### In Slack and in Polvo
+The address of a space is `https://<your address>/webhooks/<token>`. The token belongs to its connection: a change of the connection keeps it, and removing the connection ends it, so a new connection needs its new address in Slack. Keep it to yourself. Who knows it can send requests, and Polvo refuses those that are not signed with the **Signing Secret**.
 
-First [set up the Slack app](#set-up-the-slack-app). Slack must reach Polvo from the internet: Polvo needs a public HTTPS address, given with `--public-url` or `POLVO_PUBLIC_URL` ([Run on a VPS](install.md#run-on-a-vps)). The proxy in front of it must pass the `Host` header and the body on unchanged, as Caddy does.
-
-1. In **OAuth & Permissions**, the bot token scopes are `app_mentions:read` (mentions), `im:history` (direct messages) and `chat:write` (the answers). After adding one, install the app to the workspace again.
-2. In **App Home**, turn on the **Messages Tab** and allow messages from it. Without that, nobody can write to the bot directly.
-3. In **Basic Information**, under **App Credentials**, copy the **Signing Secret**. In Polvo, open **Settings**, **Extensions**, **Slack**, paste it as **Signing secret** and save. Polvo refuses every request that is not signed with it. Do this before the next step: Slack checks the address at once.
-4. On the same page of Polvo, copy the **Webhook address**. In Slack, in **Event Subscriptions**, turn events on and paste it as **Request URL**. Slack shows **Verified**.
-5. Under **Subscribe to bot events**, add `app_mention` and `message.im`, and save. Slack asks to install the app again if it needs to.
-
-The address is `https://<your address>/webhooks/<token>`. The token belongs to the connection of this space: a change of the connection keeps it, and removing the connection ends it, so a new connection needs its new address in Slack. Keep it to yourself. Who knows it can send requests, and Polvo refuses those that are not signed.
-
-### Turn the workflow on
-
-An event starts nothing until you turn a workflow on for it.
-
-1. Put [`answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml) into the folder `workflows` of the space, in one of these ways. A new space has no such folder yet: both make it.
-   - **On the machine that runs Polvo,** as the user that runs it. Put your [data folder](install.md#data-locations) and the folder of your space in the first two lines:
-
-     ```sh
-     data="$HOME/.local/share/polvo"
-     space="$HOME/Polvo/my-space"
-     mkdir -p "$space/workflows" &&
-       cp "$data/extensions/slack/workflows/answer-in-slack.yaml" "$space/workflows/"
-     ```
-
-   - **In the Files tab.** Choose **Create file** (the page with a plus), type `workflows/answer-in-slack.yaml` and choose **Create**. Paste the text of [the file](../extensions/slack/workflows/answer-in-slack.yaml) and save.
-
-   You read the exact file before you turn it on.
-2. On the Slack page of the settings, under **Events**, choose **Turn on a workflow** for `slack.mention`, for `slack.dm`, or for both. Choose `answer-in-slack` and the agent that answers. Read the file and what the agent can reach, then turn it on.
-
-Polvo runs the file only as you approved it. When it changes, messages wait until you approve it again or turn it off.
+A message starts nothing until a workflow is on for its event: `slack.mention` or `slack.dm`. The setup turns `answer-in-slack` on for both. On the Slack page of the settings, under **Events**, you can choose another workflow or agent, or turn it off. Polvo runs the file only as you approved it: when it changes, messages wait until you approve it again or turn it off.
 
 ### Who gets an answer
 
@@ -99,7 +71,7 @@ Slack stays silent when something fails. Look in Polvo, first on the Slack page 
 
 | What happened | Where you see it | What to do |
 | --- | --- | --- |
-| No request came | **Last event** is old, or **No event has come yet** | Check the address and the two events in Slack, and that the **Signing secret** in Polvo is the one of the Slack app |
+| No request came | **Last event** is old, or **No event has come yet** | Check the address and the two events in Slack, and that the **Signing secret** in Polvo is the one of the Slack app. If Slack asked and the secret did not match, the page says so |
 | Polvo could not read a request, or a run failed | **Last error** | For a run, open the chat of the conversation: the failed step says why and has **Retry**. `not_in_channel` means that the bot must be invited to the channel |
 | The person is not allowed | **Refused lately**, under **Who may start work** | Choose **Allow**. They write again |
 | The workflow was changed after you approved it, or cannot be used, such as a file that is gone | The workflow under its event: **Waits for you**, or **Cannot run** with the reason | **Review** and approve it, repair what the reason names, or turn it off. The messages wait until then |
@@ -126,6 +98,8 @@ What `receive.py` makes of a message:
 
 ### Not checked with a real Slack
 
+- Whether Slack's pages look as the setup describes them, and whether Slack takes the filled-in form as it is.
+- Whether Slack checks the address by itself when the app is made. The signing secret is not in Polvo by then, so the owner lets Slack check it again.
 - Whether a mention names the kind of channel (`channel_type`) and the team of the sender (`team`), and whether `is_ext_shared_channel` comes with it. If not, every mention is `restricted`.
 - Whether Slack names the bot in `authorizations`. If not, the mention of the bot stays in the text. The bot's own messages are dropped either way, by their `bot_id`.
 - Whether Slack's second try of a request keeps its `event_id`. If not, that message is answered twice.
@@ -136,12 +110,12 @@ What `receive.py` makes of a message:
 
 - `skills/slack/SKILL.md` tells an agent how to post well. It does not reach the agents by itself yet: add it to a space as a skill (Settings, Skills) with the content of that file, and assign it. Every agent already reads the short description of `slack.post` when it lists the actions.
 - [`workflows/post-the-answer.yaml`](../extensions/slack/workflows/post-the-answer.yaml): a teammate writes an answer and the next step posts it. Copy it into `workflows/` of the space.
-- [`workflows/answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml): an agent answers a message in Slack where it came from. [Turn the workflow on](#turn-the-workflow-on) says how.
+- [`workflows/answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml): an agent answers a message in Slack where it came from. The [setup](#set-up-slack) adds it and turns it on.
 
 ## The folder is Polvo's
 
 Polvo writes `extensions/slack` into its data folder each time it starts, whole, as that version has it. So an update of Polvo updates Slack, and whatever else was at that place is gone at the next start, without a warning: a file you changed, a file you added, or a folder or a link of your own with the name `slack`. The secrets and the default channel are not in the folder. They are in Polvo's database and stay.
 
-To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it. Its events are then `my-slack.mention` and `my-slack.dm`. To receive them and to answer where they came from, change `slack.` to `my-slack.` in the event names of its `receive.py` and in `"slack."` of its `actions/post.py`.
+To change the extension, copy the folder under another name, such as `extensions/my-slack`: that is an extension of its own, with the action `my-slack.post`, and Polvo never writes it. Its events are then `my-slack.mention` and `my-slack.dm`. To receive them and to answer where they came from, change `slack.` to `my-slack.` in the event names of its `receive.py` and in `"slack."` of its `actions/post.py`, and `slack.post` in its `workflows/answer-in-slack.yaml`. Its setup works as it is: it names events without the `slack.`.
 
 If `extensions` itself is a link, Polvo writes nothing there and says so in its log.

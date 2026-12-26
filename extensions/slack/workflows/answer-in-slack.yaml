@@ -1,6 +1,6 @@
 # Answers a message in Slack where it came from: in its thread, or in the direct message.
-# Copy this file into the folder workflows/ of a space that connected Slack. Then turn it on for
-# slack.mention, slack.dm or both, in Settings > Extensions > Slack.
+# The setup of Slack puts this file into the folder workflows/ of the space and turns it on for
+# slack.mention and slack.dm once you approve it: Settings > Extensions > Slack.
 description: An agent answers a message in Slack, in its thread or direct message.
 steps:
   - id: answer
