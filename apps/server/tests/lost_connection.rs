@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use http::StatusCode;
 use polvo::runtime::crab::session::{TurnExecutionContext, drain_turn_events};
+use polvo::runtime::steers::Steers;
 use polvo::runtime::tools::{ScopedToolExtras, execute_scoped_tool_with};
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
@@ -77,7 +78,8 @@ impl Runtime for LosesOneCommand {
             services: None,
         };
         let output = TurnOutput::new(&turn, "fake", "fake", &sink);
-        let end = drain_turn_events(&ctx, &handle, &mut events, output).await;
+        let steers = Steers::default().open(&turn.run_id);
+        let end = drain_turn_events(&ctx, &handle, &mut events, steers, output).await;
         let (outcome, error) = (end.outcome, end.error);
         let _ = sink
             .send(RuntimeEvent::RunFinished { outcome, error })
