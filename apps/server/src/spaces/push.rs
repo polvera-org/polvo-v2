@@ -1,0 +1,235 @@
+//! A push from an arm into a space. The hub never merges: a push continues from the hub's last
+//! commit, or it is refused before a file changes.
+//!
+//! The push is first made to a trial, a repository without files that borrows the commits of the
+//! space. What it brings is read there. Only then is the same request made to the space.
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{self, BufReader, Read};
+use std::ops::ControlFlow;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use anyhow::{Context, Result, bail};
+use tracing::info;
+
+use super::git::{
+    checkpoint_space, git_each, git_run, is_git_operation_in_progress, lock_for_repo,
+};
+use super::lock::lock_agent_files;
+use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
+use super::serve_git::{GitRequest, serve_git};
+
+/// A sandbox holds these folders open, so they stay when their last file goes.
+const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
+const PULL_AND_PUSH: &str = "Pull, then push again: git pull --rebase && git push";
+
+/// Holds what has arrived of each push. Only a push that a stop of Polvo cut off leaves something.
+pub fn pushes_folder(data_dir: &Path) -> PathBuf {
+    data_dir.join("pushes")
+}
+
+fn unfinished() -> String {
+    format!(
+        "A merge or a rebase is unfinished in the folder of this space. Finish it on the hub. {PULL_AND_PUSH}"
+    )
+}
+
+/// Commits all that is uncommitted in the space, so that a push finds the last commit and the
+/// files the same. `Some` says why no push can be taken now.
+pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
+    if is_git_operation_in_progress(space) {
+        return Ok(Some(unfinished()));
+    }
+    let _files = lock_agent_files(space);
+    checkpoint_space(space, "polvo", "Save everything before a push", None)?;
+    Ok(None)
+}
+
+/// Makes the push whose request is in the file `request`, and returns the answer for `git` as a CGI
+/// program writes it. `trial` is an empty folder that no agent can reach.
+pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> {
+    let init = [
+        "init",
+        "--quiet",
+        "--bare",
+        "--template=",
+        "--initial-branch=main",
+        ".git",
+    ];
+    git_run(trial, &init)?;
+    // Git finds here what the trial does not have itself.
+    let objects = space.join(".git/objects").canonicalize()?;
+    let info = trial.join(".git/objects/info");
+    std::fs::create_dir_all(&info)?;
+    std::fs::write(
+        info.join("alternates"),
+        [objects.as_os_str().as_bytes(), b"\n"].concat(),
+    )?;
+    // So that Git keeps the upload as one pack, where `pushed_commits.rs` sees what came.
+    git_run(trial, &["config", "receive.unpackLimit", "1"])?;
+    let objects = objects_in(request)?;
+    if objects > MAX_ENTRIES {
+        return Ok(refusal(&format!(
+            "The push brings more than {MAX_ENTRIES} files, folders and commits. Push less at once."
+        )));
+    }
+    let base = main_of(space)?;
+    git_run(trial, &["update-ref", "refs/heads/main", &base])?;
+    let answer = receive(trial, request)?;
+    let pushed = main_of(trial)?;
+    if pushed == base {
+        // Git refused it, or `git` only asked whether it may push.
+        return Ok(answer);
+    }
+    let changes = match read_push(trial, &base, &pushed, objects)? {
+        Ok(changes) => changes,
+        Err(reason) => return Ok(refusal(&reason)),
+    };
+
+    let _files = lock_agent_files(space);
+    let lock = lock_for_repo(space);
+    let _commits = lock.lock().expect("git repo lock poisoned");
+    if let Some(reason) = refuse_for_the_files(space, &changes)? {
+        return Ok(refusal(&reason));
+    }
+    // Git removes a folder with its last file, but not a folder with another one in it.
+    let kept = SHARED_FOLDERS.map(|folder| space.join(folder).join(".polvo-tmp"));
+    for folder in &kept {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let answer = receive(space, request);
+    for folder in &kept {
+        let _ = std::fs::remove_dir(folder);
+    }
+    if main_of(space)? == pushed {
+        info!(space = %space.display(), from = base, to = pushed, "took a push");
+    }
+    answer
+}
+
+fn main_of(repo: &Path) -> Result<String> {
+    let id = git_run(repo, &["rev-parse", "--verify", "refs/heads/main"])?;
+    Ok(id.trim().to_string())
+}
+
+/// Lets Git take the push into one repository, under the settings of `serve_git`.
+fn receive(repo: &Path, request: &Path) -> Result<Vec<u8>> {
+    if starts_from_another_commit(request, &main_of(repo)?)? {
+        return Ok(refusal(&format!(
+            "The hub has a newer commit. {PULL_AND_PUSH}"
+        )));
+    }
+    let length = std::fs::metadata(request)?.len();
+    let output = serve_git(repo, &GitRequest::Push { length })
+        .stdin(File::open(request)?)
+        .output()
+        .context("failed to start git")?;
+    // It fails also when it refused the push, and then the answer says why.
+    if output.stdout.is_empty() {
+        let errors = String::from_utf8_lossy(&output.stderr);
+        bail!("git http-backend gave no answer: {}", errors.trim());
+    }
+    Ok(output.stdout)
+}
+
+/// Git refuses this too, but its sentence does not say what to do. A request starts with
+/// `<length><old commit> <new commit> <branch>\0`.
+fn starts_from_another_commit(request: &Path, main: &str) -> Result<bool> {
+    let mut start = Vec::new();
+    File::open(request)?.take(256).read_to_end(&mut start)?;
+    let start = String::from_utf8_lossy(&start);
+    let line = start.split('\0').next().unwrap_or_default();
+    let mut words = line.get(4..).unwrap_or_default().split(' ');
+    let (old, branch) = (words.next(), words.nth(1));
+    Ok(branch == Some("refs/heads/main") && old != Some(main))
+}
+
+/// How many objects a request says it brings. They follow its lines, which end with `0000`, as
+/// `PACK`, a version and the count. None is there when `git` only asks whether it may push.
+fn objects_in(request: &Path) -> Result<usize> {
+    let mut request = BufReader::new(File::open(request)?);
+    let mut length = [0; 4];
+    while request.read_exact(&mut length).is_ok() {
+        let length = std::str::from_utf8(&length).ok();
+        match length.and_then(|length| u64::from_str_radix(length, 16).ok()) {
+            Some(0) => break,
+            Some(length @ 4..) => io::copy(&mut (&mut request).take(length - 4), &mut io::sink())?,
+            _ => return Ok(0),
+        };
+    }
+    let mut start = [0; 12];
+    if request.read_exact(&mut start).is_err() || !start.starts_with(b"PACK") {
+        return Ok(0);
+    }
+    let count = u32::from_be_bytes([start[8], start[9], start[10], start[11]]);
+    Ok(usize::try_from(count)?)
+}
+
+/// Refuses for what is in the space now and not in its last commit. The caller holds the locks, but
+/// a running agent writes without them.
+fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<String>> {
+    if is_git_operation_in_progress(space) {
+        return Ok(Some(unfinished()));
+    }
+    let status = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "--untracked-files=all",
+        "--ignored",
+    ];
+    let mut uncommitted = BTreeSet::new();
+    let changed = git_each(space, &status, Stdio::null(), b'\0', |entry| {
+        // A nested repository ends with a slash.
+        let path = entry.get(3..).unwrap_or_default().trim_end_matches('/');
+        if !entry.starts_with("??") && !entry.starts_with("!!") {
+            let path = shown(path);
+            return ControlFlow::Break(format!(
+                "{path} was changed on the hub during your push. {PULL_AND_PUSH}"
+            ));
+        }
+        uncommitted.insert(path.to_string());
+        ControlFlow::Continue(())
+    })?;
+    if changed.is_some() {
+        return Ok(changed);
+    }
+    // Git would write over a file that a .gitignore names.
+    for change in changes.iter().filter(|change| change.old_mode == "000000") {
+        let inside = format!("{}/", change.path);
+        let below = uncommitted.range(inside.clone()..).next();
+        let below = below.filter(|path| path.starts_with(&inside));
+        let on_the_way = with_folders(&change.path).find(|path| uncommitted.contains(*path));
+        if let Some(path) = on_the_way.or(below.map(String::as_str)) {
+            let path = shown(path);
+            return Ok(Some(format!(
+                "The hub has its own {path}, which is not committed. {PULL_AND_PUSH}. If this comes back, a .gitignore names it: give yours another name."
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// `a`, `a/b` and `a/b/c` for `a/b/c`.
+fn with_folders(path: &str) -> impl Iterator<Item = &str> {
+    let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+    folders.chain([path])
+}
+
+/// Git's answer to a push that was not taken, with the sentence as `remote: …` on the terminal.
+fn refusal(sentence: &str) -> Vec<u8> {
+    let line = |text: &str| format!("{:04x}{text}", text.len() + 4);
+    let report = [
+        &line("unpack ok\n"),
+        &line("ng refs/heads/main refused by the hub\n"),
+        "0000",
+    ];
+    let words = line(&format!("\u{2}{sentence}\n"));
+    let report = line(&format!("\u{1}{}", report.concat()));
+    let head = "Content-Type: application/x-git-receive-pack-result\r\nCache-Control: no-cache\r\n";
+    format!("{head}\r\n{words}{report}0000").into_bytes()
+}
