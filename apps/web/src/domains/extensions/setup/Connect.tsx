@@ -22,6 +22,7 @@ import { Bar, Copy, Failed, Fold, Frame, Notice, Part, Waiting, Words, type Way 
 import {
   begun,
   connectStates,
+  given,
   judge,
   linkContent,
   linkTarget,
@@ -201,7 +202,11 @@ export function Connect({
   const missing = missingOf(extension, parts)
   const unsent = [...Object.keys(draft.credentials), ...Object.keys(draft.settings)]
   const saveError = saving ? undefined : failureOf(spaceId, id)
-  const next = parts[states.indexOf('now')]?.title
+  const first = states.indexOf('now')
+  // More than one part can be open. A value that was not saved stands in one of them, or in the first.
+  const holding = parts.findIndex((part, at) => states[at] === 'now' && part.fields.some((key) => unsent.includes(key)))
+  const failedAt = holding < 0 ? first : holding
+  const next = parts[first]?.title
   const said = [
     ...parts.flatMap((part, at) => (states[at] === 'done' ? [`${part.title}: done.`] : [])),
     next ? `Next: ${next}.` : 'You can go on.',
@@ -246,7 +251,7 @@ export function Connect({
         required={false}
         readOnly={saving === key}
         value={typed(key)}
-        placeholder={'prefix' in info ? info.prefix : ''}
+        placeholder={given(extension, key) ? 'Saved. Paste a new one to replace it.' : 'prefix' in info ? info.prefix : ''}
         hint={hint}
         error={
           wrong?.key === key && (
@@ -358,7 +363,7 @@ export function Connect({
                 states[at] === 'done' &&
                 key && (
                   <Button variant="link" onClick={() => give(key)}>
-                    {part.fields.length === 1 ? `Replace the ${labelOf(key)}` : 'Change it'}
+                    {part.fields.length > 1 ? 'Change it' : `${given(extension, key) ? 'Replace' : 'Give'} the ${labelOf(key)}`}
                   </Button>
                 )
               }
@@ -376,7 +381,7 @@ export function Connect({
                 </div>
               )}
               {part.fields.map(field)}
-              {saveError && unsent.length > 0 && states.indexOf('now') === at && (
+              {saveError && unsent.length > 0 && failedAt === at && (
                 <Failed retry={() => void unsent.reduce<Promise<unknown>>((before, one) => before.then(() => save(one, typed(one))), Promise.resolve())}>
                   <b>Polvo did not save the {unsent.map(labelOf).join(' and the ')}.</b> {saveError}
                 </Failed>
@@ -387,10 +392,10 @@ export function Connect({
                   {content && <Copy text={content} label="Copy the text" />}
                 </Fold>
               )}
-              {redo && part.fields.includes(redo) && partSaved(extension, redo) && (
+              {redo && part.fields.includes(redo) && !missingOf(extension, [part]).length && (
                 <div>
                   <Button variant="link" onClick={() => setRedo(undefined)}>
-                    Keep the saved one
+                    {given(extension, redo) ? 'Keep the saved one' : 'Leave it empty'}
                   </Button>
                 </div>
               )}
@@ -453,6 +458,3 @@ export function Connect({
     </Frame>
   )
 }
-
-const partSaved = (extension: ExtensionInfo, key: string) =>
-  extension.credentials.some((field) => field.key === key && field.set)

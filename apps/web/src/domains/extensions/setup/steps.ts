@@ -1,5 +1,6 @@
 import type {
   EventRules,
+  EventSender,
   ExtensionInfo,
   ExtensionSetup,
   ExtensionSetupLink,
@@ -21,15 +22,16 @@ export const stagesOf = (setup: ExtensionSetup): Stage[] => [
   ...(setup.try.length ? (['try'] as const) : []),
 ]
 
-/** The workflow that is on for an event and can start. */
-export const onFor = (rules: EventRules | undefined, event: string) =>
-  rules?.subscriptions.find((on) => on.event === event && on.state === 'approved')
+/** The approval of this workflow for an event, if it can start. Others can be on for the same event. */
+export const onFor = (rules: EventRules | undefined, event: string, workflow: string | undefined) =>
+  rules?.subscriptions.find((on) => on.event === event && on.workflow === workflow && on.state === 'approved')
 
 /** The first stage that is not done. The last one stays open: it is where a connection can be tested again. */
 export function stageOf(extension: ExtensionInfo, setup: ExtensionSetup, rules: EventRules | undefined): Stage {
   // A space that only posts is connected too, but nothing can arrive in it.
   if (extension.state !== 'connected' || !setup.answer || missingOf(extension, setup.connect).length) return 'connect'
-  const answered = setup.answer.events.every((event) => onFor(rules, event))
+  const { events, workflow } = setup.answer
+  const answered = events.every((event) => onFor(rules, event, workflow))
   return answered && setup.try.length ? 'try' : 'answer'
 }
 
@@ -59,39 +61,41 @@ export function partsToPost(extension: ExtensionInfo, setup: ExtensionSetup): Ex
     .filter((part) => part.fields.length || part.link)
 }
 
-export function partDone(extension: ExtensionInfo, part: ExtensionSetupPart): boolean {
-  return (
-    part.fields.every(
-      (key) =>
-        extension.credentials.some((field) => field.key === key && field.set) ||
-        extension.settings.some((field) => field.key === key && field.value !== ''),
-    ) &&
-    (!part.address_check || !!extension.webhook_checked_at)
-  )
-}
-
-/** Whether there is anything in it that Polvo can see happen. */
-const waits = (part: ExtensionSetupPart) => part.fields.length > 0 || part.address_check
+/** Whether the space has a value for this field. */
+export const given = (extension: ExtensionInfo, key: string) =>
+  extension.credentials.some((field) => field.key === key && field.set) ||
+  extension.settings.some((field) => field.key === key && field.value !== '')
 
 /**
- * The first part that is not done is the one to do now. `late`: nothing comes for it, so the next one opens too.
- * A part with nothing to wait for holds nothing up, and counts as done with the ones after it.
+ * The secrets that these parts ask for and the setup cannot do without. A setting may always stay empty, and the
+ * signing secret too when the service sends nothing.
+ */
+export const missingOf = (extension: ExtensionInfo, parts: ExtensionSetupPart[]) =>
+  extension.credentials.filter(
+    (field) =>
+      !field.set &&
+      (!field.optional || (!!extension.setup && needsAddress(extension.setup))) &&
+      parts.some((part) => part.fields.includes(field.key)),
+  )
+
+/**
+ * The first part that still waits for something is the one to do now. `late`: nothing comes for it, so the next
+ * one opens too. A part that waits for nothing holds nothing up: it stays open, for what may be filled in there,
+ * until that is given or something after it happened.
  */
 export function connectStates(extension: ExtensionInfo, parts: ExtensionSetupPart[], late = false): PartState[] {
-  const done = parts.map((part) => waits(part) && partDone(extension, part))
-  const states: PartState[] = []
+  const checked = (part: ExtensionSetupPart) => part.address_check && !!extension.webhook_checked_at
+  const happened = parts.map((part) => checked(part) || part.fields.some((key) => given(extension, key)))
   let open = true
-  parts.forEach((part, at) => {
-    if (done[at] || (!waits(part) && done.slice(at).some(Boolean))) return void states.push('done')
-    states.push(open ? 'now' : 'later')
-    if (waits(part) && !(late && part.address_check && !part.fields.length)) open = false
+  return parts.map((part, at) => {
+    const waits = missingOf(extension, [part]).length > 0 || (part.address_check && !checked(part))
+    const whole = happened[at] && part.fields.every((key) => given(extension, key))
+    if (!waits && (whole || happened.slice(at + 1).some(Boolean))) return 'done'
+    const state = open ? 'now' : 'later'
+    if (waits && !(late && part.address_check && !part.fields.length)) open = false
+    return state
   })
-  return states
 }
-
-/** What a connection still needs of these parts: every secret that they ask for. */
-export const missingOf = (extension: ExtensionInfo, parts: ExtensionSetupPart[]) =>
-  extension.credentials.filter((field) => !field.set && parts.some((part) => part.fields.includes(field.key)))
 
 /** What to do next, for the row of a setup that was left in the middle. */
 export function nextOf(extension: ExtensionInfo): string | undefined {
@@ -154,13 +158,27 @@ export function lastAnswers(found: Answer[], since: string | undefined): Map<str
   return last
 }
 
+/**
+ * Who wrote for this step and may not start work: the owner can be one of them, also when someone else is allowed.
+ * Whoever is let in is so for every event. After that, only who wrote for the event of the step, and since its
+ * `last` answer.
+ */
+export const refusedFor = (step: ExtensionSetupTry, rules: EventRules, last: Answer | undefined): EventSender[] =>
+  rules.senders.filter(
+    ({ allowed, refused }) =>
+      !allowed &&
+      !!refused &&
+      (step.until === 'sender_allowed' ||
+        (refused.event === step.event && (!last || Date.parse(refused.at) > Date.parse(last.run.created_at)))),
+  )
+
 /** The first try that did not work yet is the one to do now. A new message can open one that was done. */
 export function tryStates(tries: ExtensionSetupTry[], rules: EventRules | undefined, answers: Map<string, Answer>): PartState[] {
   let open = true
   return tries.map((step) => {
     const run = answers.get(step.event)?.run
-    const done =
-      step.until === 'answered' ? run?.state === 'done' : !!rules && (rules.open_to_everyone || rules.senders.some((s) => s.allowed))
+    // Being open to everyone lets nobody in here: an extension can keep an event for the people on the list.
+    const done = step.until === 'answered' ? run?.state === 'done' : !!rules?.senders.some((s) => s.allowed)
     if (done) return 'done'
     const state = open ? 'now' : 'later'
     open = false

@@ -114,10 +114,8 @@ async function openDemo(page: Page) {
   }
   await settings.click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  // An extension that was open is open again.
-  const row = page.getByRole('button', { name: /^Demo/ })
-  await expect(row.or(page.locator('.extension-page')).first()).toBeVisible()
-  if (await row.isVisible()) await row.click()
+  // Without its folder it goes by its id.
+  await page.getByRole('button', { name: /^demo/i }).click()
 }
 
 /** Pastes as the browser does: the page saves it without another click. */
@@ -191,15 +189,14 @@ test('from not connected to a bot that answers', async ({ page }) => {
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(now(page).getByRole('heading')).toHaveText('Let Demo check the address')
 
-  // Going away and coming back, also with a reload, goes on at the same part.
+  // Going away and coming back, also after a reload, goes on at the same part.
   await page.getByRole('button', { name: 'Finish later' }).click()
   const row = page.getByRole('button', { name: /^Demo/ })
   await expect(row).toContainText('Setup not finished')
   await expect(row).toContainText('Next: Let Demo check the address')
   await expect(row).toBeFocused()
   await look(page, 'setup-left')
-  await row.click()
-  await page.reload()
+  await openDemo(page)
   await expect(now(page).getByRole('heading')).toHaveText('Let Demo check the address')
 
   // Demo asks, and the saved secret is another one: the page says it at once.
@@ -331,4 +328,95 @@ test('without a public address, a space can post, and learns what answers need',
   await expect(page.getByRole('heading', { name: 'Events' })).toBeVisible()
   await expect(page.getByText('Setup is not finished.')).toHaveCount(0)
   expect(await demo(page)).toMatchObject({ state: 'connected', credentials: [{ set: true }, { set: false }] })
+})
+
+test('when someone else is allowed already, the owner still sees their own message', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.clock.install()
+  await start(page, 4324, '--public-url', 'https://polvo.example.com')
+  await openDemo(page)
+  await paste(page, 'Signing secret', SECRET)
+  await expect(page.getByText('Waiting for Demo’s check…')).toBeVisible()
+  expect(await check(page)).toBe(200)
+  await paste(page, 'Bot token', TOKEN)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Let Polvo answer' }).click()
+
+  // A step without help has nothing to check.
+  await expect(page.getByText('Waiting for your message…')).toBeVisible()
+  await page.clock.runFor(61_000)
+  await expect(page.getByText('Waiting for your message…')).toBeVisible()
+  await expect(page.getByText('Check these')).toHaveCount(0)
+
+  // The owner allows the wrong person, and writes again.
+  await arrive(page, 'dm', 'BOB', 'hello from Bob')
+  await expect(page.getByText('hello from Bob')).toBeVisible()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Yes, allow me: BOB' }).click()
+  await expect(now(page).getByRole('heading')).toHaveText('Ask it something')
+  await expect(page.getByText('Is this you?')).toHaveCount(0)
+  await arrive(page, 'dm', 'ANN', 'hello from Ann')
+  await expect(now(page).getByText('Someone wrote. Is this you?')).toBeVisible()
+  await expect(now(page).getByText('Write once more.')).toBeVisible()
+  await expect(page).toHaveTitle('Message arrived · Polvo')
+  await look(page, 'setup-someone-else')
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Yes, allow me: ANN' }).click()
+  await expect(page.getByText('Is this you?')).toHaveCount(0)
+  await arrive(page, 'dm', 'ANN', 'What can you do?')
+  await expect(now(page).getByRole('heading')).toHaveText('Try it in a channel')
+})
+
+test('what a setup saved can be removed, also when the setup cannot go on', async ({ page }) => {
+  await start(page, 4325, '--public-url', 'https://polvo.example.com')
+  const begin = async () => {
+    await openDemo(page)
+    await paste(page, 'Signing secret', SECRET)
+    await expect(page.getByText('Waiting for Demo’s check…')).toBeVisible()
+    // The setup has its own way.
+    await expect(page.getByRole('button', { name: 'Start over' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove connection' })).toHaveCount(0)
+  }
+  const remove = async () => {
+    await page.getByRole('button', { name: 'Remove connection' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Remove the connection of' })
+    await sheet.getByRole('button', { name: 'Remove connection' }).click()
+    await expect(sheet).toHaveCount(0)
+  }
+
+  // Polvo cannot read what it saved: there is no field to fill in.
+  await begin()
+  const why = 'Polvo cannot read what this space saved for demo.'
+  await page.route(`**/spaces/${spaceId}/extensions`, async (route) => {
+    const answer = await route.fetch()
+    const { extensions, ...rest } = await answer.json()
+    const broken = (one: { state: string }) =>
+      one.state === 'in_setup' ? { ...one, credentials: [], settings: [], error: why } : one
+    await route.fulfill({ response: answer, json: { ...rest, extensions: extensions.map(broken) } })
+  })
+  await openDemo(page)
+  await expect(page.getByRole('alert')).toHaveText(why)
+  await look(page, 'setup-unreadable')
+  await remove()
+  await page.unrouteAll({ behavior: 'wait' })
+  expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+
+  // The steps are broken: the plain form is there, and so is the way out.
+  await begin()
+  const form = join(polvo.dataDir, 'extensions/demo/app.yaml')
+  rmSync(form)
+  await openDemo(page)
+  await expect(page.getByText('Polvo cannot show the steps of its setup:')).toBeVisible()
+  await look(page, 'setup-broken')
+  await remove()
+  expect(await demo(page)).toMatchObject({ state: 'not_connected', credentials: [{ set: false }, { set: false }] })
+  writeFileSync(form, 'address: {{webhook_address}}\n')
+
+  // The folder is gone, and the secrets are still saved.
+  await begin()
+  rmSync(join(polvo.dataDir, 'extensions/demo'), { recursive: true })
+  await openDemo(page)
+  await remove()
+  await expect(page.getByRole('button', { name: /^demo/i })).toHaveCount(0)
+  expect(await demo(page)).toBeUndefined()
 })

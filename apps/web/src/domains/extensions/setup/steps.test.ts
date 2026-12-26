@@ -9,7 +9,9 @@ import {
   linkTarget,
   missingOf,
   nextOf,
+  onFor,
   partsToPost,
+  refusedFor,
   stageOf,
   stagesOf,
   tryStates,
@@ -43,8 +45,8 @@ const setup: ExtensionSetup = {
   ],
 }
 
-type Has = { secret?: boolean; token?: boolean; checked?: boolean; connected?: boolean; url?: string }
-const chat = ({ secret, token, checked, connected, url = 'https://polvo.example.com/hook' }: Has = {}) =>
+type Has = { secret?: boolean; token?: boolean; checked?: boolean; connected?: boolean; url?: string; channel?: string }
+const chat = ({ secret, token, checked, connected, channel = '', url = 'https://polvo.example.com/hook' }: Has = {}) =>
   ({
     id: 'chat',
     title: 'Chat',
@@ -53,7 +55,7 @@ const chat = ({ secret, token, checked, connected, url = 'https://polvo.example.
       { key: 'token', label: 'Token', help: '', optional: false, set: !!token, prefix: 'xo-' },
       { key: 'secret', label: 'Secret', help: '', optional: true, set: !!secret },
     ],
-    settings: [{ key: 'channel', label: 'Channel', help: '', value: '' }],
+    settings: [{ key: 'channel', label: 'Channel', help: '', value: channel }],
     events: [],
     webhook_url: url || undefined,
     webhook_checked_at: checked ? '2026-12-26T10:00:00.000Z' : undefined,
@@ -96,6 +98,29 @@ describe('the current step', () => {
     expect(missingOf(chat(), parts).map((field) => field.key)).toEqual(['token'])
   })
 
+  test('does not wait for a field that may stay empty', () => {
+    const ask = (...fields: string[][]) =>
+      fields.map((keys) => ({ title: keys.join(), text: '', fields: keys, address_check: false }))
+    const shown = (has: Has, parts: ExtensionSetup['connect']) => connectStates(chat(has), parts).join(' ')
+    // It is open together with the next one, so it can be filled in or passed.
+    expect(shown({}, ask(['channel'], ['token']))).toBe('now now')
+    expect(shown({ token: true }, ask(['channel'], ['token']))).toBe('done done')
+    // The last one stays open: nothing says that the owner is done with it.
+    expect(shown({ token: true }, ask(['token'], ['channel']))).toBe('done now')
+    expect(shown({ token: true, channel: 'C1' }, ask(['token'], ['channel']))).toBe('done done')
+    // One next to a secret stays in sight when the secret is there, and holds nothing up.
+    expect(shown({}, ask(['token', 'channel'], ['secret']))).toBe('now later')
+    expect(shown({ token: true }, ask(['token', 'channel'], ['secret']))).toBe('now now')
+    expect(missingOf(chat({ token: true }), ask(['token', 'channel']))).toEqual([])
+  })
+
+  test('needs the signing secret only when the service sends something', () => {
+    const parts = [{ title: 'Both', text: '', fields: ['token', 'secret'], address_check: false }]
+    const silent = { ...chat({ token: true }), setup: { connect: parts, try: [] } }
+    expect(missingOf(silent, parts)).toEqual([])
+    expect(missingOf(chat({ token: true }), parts).map((field) => field.key)).toEqual(['secret'])
+  })
+
   test('is a stage of its own once the space is connected', () => {
     const whole = { secret: true, token: true, checked: true }
     expect(stagesOf(setup)).toEqual(['connect', 'answer', 'try'])
@@ -106,6 +131,16 @@ describe('the current step', () => {
     expect(stageOf(connected, setup, rules(['chat.dm']))).toBe('answer')
     expect(stageOf(connected, setup, rules(['chat.dm', 'chat.mention']))).toBe('try')
     expect(stageOf(connected, { ...setup, try: [] }, rules(['chat.dm', 'chat.mention']))).toBe('answer')
+  })
+
+  test('looks at the workflow of the setup, not at another one for the same event', () => {
+    const connected = chat({ secret: true, token: true, checked: true, connected: true })
+    const other = ['chat.dm', 'chat.mention'].map((event) => ({ event, workflow: 'other', agent_id: 'ann', state: 'approved' }))
+    const both = rules(['chat.dm', 'chat.mention'])
+    both.subscriptions.unshift(...(other as EventRules['subscriptions']))
+    expect(onFor(both, 'chat.dm', 'answer')?.agent_id).toBe('main')
+    expect(stageOf(connected, setup, both)).toBe('try')
+    expect(stageOf(connected, setup, rules([], { subscriptions: other as EventRules['subscriptions'] }))).toBe('answer')
   })
 
   test('is the first stage for a space that only posts', () => {
@@ -177,7 +212,26 @@ describe('what was tried', () => {
   test('waits for the owner to be allowed first', () => {
     expect(seen([])).toBe('now later later')
     expect(seen([], me)).toBe('done now later')
-    expect(seen([], { open_to_everyone: true })).toBe('done now later')
+    // A direct message needs the list also then.
+    expect(seen([], { open_to_everyone: true })).toBe('now later later')
+  })
+
+  test('shows who was refused for the step, also when someone else is allowed', () => {
+    const wrote = (id: string, event: string, minute: number) => ({
+      id,
+      allowed: false,
+      refused: { event, preview: 'hi', at: `2026-12-26T10:0${minute}:00.000Z` },
+    })
+    const senders = [{ id: 'U1', allowed: true }, wrote('U2', 'chat.dm', 3), wrote('U3', 'chat.mention', 2)]
+    const [hello, ask, channel] = setup.try
+    const ids = (step: typeof hello, last?: Answer) => refusedFor(step, rules([], { senders }), last).map(({ id }) => id)
+    // Whoever is allowed is allowed for every event.
+    expect(ids(hello)).toEqual(['U2', 'U3'])
+    expect(ids(ask)).toEqual(['U2'])
+    expect(ids(channel)).toEqual(['U3'])
+    // Who was refused before the last answer is no news.
+    expect(ids(ask, run('chat.dm', 'failed', 2))).toEqual(['U2'])
+    expect(ids(ask, run('chat.dm', 'failed', 4))).toEqual([])
   })
 
   test('counts the last run of each event', () => {

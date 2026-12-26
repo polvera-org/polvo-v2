@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { allowSender, type EventRules, type ExtensionInfo, type ExtensionSetup, type ExtensionSetupTry } from '../../../api'
+import { allowSender, type EventRules, type EventSender, type ExtensionInfo, type ExtensionSetup, type ExtensionSetupTry } from '../../../api'
 import type { Agent, Open } from '../../../shared/model'
 import { Button } from '../../../ui/Button'
 import { fadeIn } from '../../../ui/enter'
@@ -7,7 +7,7 @@ import { useRowsInPlace } from '../useRowsInPlace'
 import { When } from '../When'
 import type { Rules } from '../useEventRules'
 import { Bar, Copy, Frame, Live, Notice, Part, useTabTitle, Waiting, Words, type Way } from './pieces'
-import { lastAnswers, onFor, signingSecret, tryStates } from './steps'
+import { lastAnswers, onFor, refusedFor, signingSecret, tryStates } from './steps'
 import { useAnswers } from './useAnswers'
 
 /** How many people the page shows who wrote and are not allowed. The page of the extension has them all. */
@@ -39,13 +39,14 @@ export function TryIt({
   finish: () => void
 }) {
   const { id, title } = extension
+  const agentIdOf = (step: ExtensionSetupTry) => onFor(rules, step.event, setup.answer?.workflow)?.agent_id
   const agentOf = (step: ExtensionSetupTry) => {
-    const agentId = onFor(rules, step.event)?.agent_id
+    const agentId = agentIdOf(step)
     return agents.find((agent) => agent.id === agentId)?.name ?? agentId ?? 'The agent'
   }
   const found = useAnswers(
     spaceId,
-    setup.try.flatMap((step) => onFor(rules, step.event)?.agent_id ?? []),
+    setup.try.flatMap((step) => agentIdOf(step) ?? []),
     extension.webhook_checked_at,
   )
   const answers = lastAnswers(found, extension.webhook_checked_at)
@@ -53,9 +54,10 @@ export function TryIt({
   const allDone = !states.includes('now')
   const answered = setup.try.some((step, at) => step.until === 'answered' && states[at] === 'done')
   const now = states.indexOf('now')
-  const strangers = rules.senders.filter((sender) => !sender.allowed && sender.refused)
-  const asking = setup.try[now]?.until === 'sender_allowed' && strangers.length > 0
-  const run = answers.get(setup.try[now]?.event)?.run
+  const answer = answers.get(setup.try[now]?.event)
+  const run = answer?.run
+  const strangers = allDone ? [] : refusedFor(setup.try[now], rules, answer)
+  const asking = strangers.length > 0
   const news = asking
     ? 'Message arrived'
     : allDone
@@ -120,10 +122,10 @@ export function TryIt({
               Open the chat
             </Button>
           )
-          const late = (
+          const late = step.help && (
             <>
-              <b>{step.help?.title ?? 'Nothing yet. Check these, in this order:'}</b>
-              {step.help && <Words text={step.help.text} />}
+              <b>{step.help.title ?? 'Nothing yet. Check these, in this order:'}</b>
+              <Words text={step.help.text} />
               <p className="setup-dim">Polvo keeps waiting.</p>
             </>
           )
@@ -147,15 +149,22 @@ export function TryIt({
                 states[at] === 'done' &&
                 (openChat || (
                   <small className="setup-who">
-                    {rules.open_to_everyone ? 'Everyone may write' : allowed.length === 1 ? <bdi>{allowed[0].id}</bdi> : `${allowed.length} people are on the list`}
+                    {allowed.length === 1 ? <bdi>{allowed[0].id}</bdi> : `${allowed.length} people are on the list`}
                   </small>
                 ))
               }
             >
+              {at === now && asking && (
+                <People
+                  spaceId={spaceId}
+                  extension={extension}
+                  events={events}
+                  strangers={strangers}
+                  agent={agentOf(step)}
+                />
+              )}
               {step.until === 'sender_allowed' ? (
-                strangers.length ? (
-                  <People spaceId={spaceId} extension={extension} events={events} rules={rules} agent={agentOf(step)} />
-                ) : (
+                !asking && (
                   <>
                     {words}
                     <Waiting words="Waiting for your message…" late={late} />
@@ -227,16 +236,15 @@ function People({
   spaceId,
   extension: { id, title },
   events: { busy, change },
-  rules,
+  strangers,
   agent,
 }: {
   spaceId: string
   extension: ExtensionInfo
   events: Rules
-  rules: EventRules
+  strangers: EventSender[]
   agent: string
 }) {
-  const strangers = rules.senders.filter((sender) => !sender.allowed && sender.refused)
   const { shown, list, hits } = useRowsInPlace(strangers, busy)
   const [failure, setFailure] = useState<string>()
   const one = strangers.length === 1

@@ -43,11 +43,11 @@ export function WhoAnswers({
   const { title } = extension
   const { defaultModel, noModel, connect } = useContext(ModelContext)
   const canAnswer = (agent: Agent) => !noModel && !!(agent.useDefault ? defaultModel.model : agent.model)
-  const on = answer.events.map((event) => onFor(rules, event))
-  const current = on.find((one) => one?.workflow === answer.workflow)?.agent_id
+  const on = answer.events.map((event) => onFor(rules, event, answer.workflow))
+  const current = on.find(Boolean)?.agent_id
   const [picked, setPicked] = useState<string>()
   const agent = agents.find(({ id }) => id === (picked ?? current)) ?? agents.find(canAnswer) ?? agents[0]
-  const approved = current === agent.id && on.every((one) => one?.workflow === answer.workflow && one.agent_id === agent.id)
+  const approved = on.every((one) => one?.agent_id === agent.id)
   const others = [
     ...new Set(
       rules.subscriptions
