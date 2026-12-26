@@ -103,11 +103,14 @@ async fn an_action_runs_in_a_sandbox_that_holds_only_its_folder_and_is_gone_afte
     let before = containers();
 
     // It starts in its folder, reads it and cannot write to it. It gets all of a long stdin
-    // and its end, or `cat` would not end.
+    // and its end, or `cat` would not end. The sandbox sends stdin in records of at most 64 KiB, and
+    // `input` must stay under that as JSON, so the results of earlier steps make it longer.
     install(&data_dir, &["sh", "say.sh"], IN_ITS_FOLDER);
-    let long = "0123456789".repeat(20_000);
+    let long = "0123456789".repeat(6_000);
+    let earlier = "9876543210".repeat(14_000);
     let call = ActionCall {
         input: json!({ "text": long }),
+        results: [("earlier".to_string(), earlier.clone())].into(),
         credentials: [("bot_token".to_string(), "xoxb-secret".to_string())].into(),
         ..ActionCall::default()
     };
@@ -115,6 +118,7 @@ async fn an_action_runs_in_a_sandbox_that_holds_only_its_folder_and_is_gone_afte
         panic!("skipped");
     };
     assert_eq!(answer["input"]["text"], long);
+    assert_eq!(answer["results"]["earlier"], earlier);
     assert_eq!(answer["credentials"]["bot_token"], "***");
     assert!(!data_dir.join("extensions/echo/written").exists());
     expect_no_sandbox_left(&before, "a normal end").await;
