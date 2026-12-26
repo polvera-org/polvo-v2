@@ -1,16 +1,18 @@
 //! The owner's other computers, the arms of this hub. The hub's side is `codes`, for joining, and
 //! `connected`, for the open connections. What `polvo arm` does on the other computer is `join`
-//! and then `connect`.
+//! and then `connect`; `git_credential` gives the token to the computer's own Git.
 
 mod codes;
 mod connect;
 mod connected;
+mod git_credential;
 mod join;
 
 use std::time::Duration;
 
 pub use codes::{CODE_MINUTES, CodeRefusal, JoinCodes};
 pub use connected::{ConnectedArms, Goodbye};
+pub use git_credential::answer_git;
 pub use join::{run_arm, run_arm_as};
 
 /// The version of this Polvo, as a hub and as an arm.

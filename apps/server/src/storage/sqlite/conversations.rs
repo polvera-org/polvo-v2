@@ -51,7 +51,7 @@ impl Storage {
             Some(id) => id,
             None => {
                 let now = now.clone();
-                let thread = insert_thread(&tx, space_id, agent_id, &db_agent_id, title, now)?;
+                let thread = insert_thread(&tx, space_id, &db_agent_id, title, now)?;
                 tx.execute(
                     "UPDATE threads SET service = ?2, conversation = ?3 WHERE id = ?1",
                     params![thread.id, source.service, conversation],

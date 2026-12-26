@@ -470,6 +470,7 @@ async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() 
     let mut page = hub.storage.event_streams.subscribe(&SpaceId::from("first"));
 
     let config = ArmConfig {
+        command: None,
         hub: None,
         code: None,
         name: None,
