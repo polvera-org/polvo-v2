@@ -7,14 +7,15 @@ export function useWorkspaceOpenRequest(
   seq: RefObject<number | undefined>,
   set: (value: Layout | ((prev: Layout) => Layout)) => void,
   show: (value: null) => void,
+  stage: RefObject<HTMLDivElement | null>,
 ) {
   useLayoutEffect(() => {
     if (request && request.seq !== seq.current) {
       seq.current = request.seq
-      set((s) => open(s, request.item, request.mode))
+      set((s) => open(s, request.item, request.mode, stage.current))
       show(null)
     }
-  }, [request, seq, set, show])
+  }, [request, seq, set, show, stage])
 }
 
 export function useWorkspacePersistence(
