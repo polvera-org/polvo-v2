@@ -45,6 +45,10 @@ async function openExtensions(page: Page) {
   }
   await settings.click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
+  // An extension that was open is open again.
+  const back = page.getByRole('button', { name: 'All extensions' })
+  await expect(back.or(page.getByText('An extension gives the agents')).first()).toBeVisible()
+  if (await back.isVisible()) await back.click()
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -75,38 +79,27 @@ test('the section says what an extension is, and each installed one shows its st
   await expect(page.locator('.extension-list').getByRole('button')).toHaveCount(1)
   await expect(intro).not.toContainText('None is installed.')
   await shots(page, 'extensions-new-space')
+  // Slack describes its setup. Without a public address a space can post, with the bot token alone.
   await row('Slack').click()
-  await expect(page.getByText('Post text to a Slack channel')).not.toContainText('`')
+  await expect(page.getByRole('heading', { name: 'What should Slack do here?' })).toBeVisible()
   await shots(page, 'extension-slack')
-  // Who only posts gives the bot token, and the page is content without the signing secret.
+  await page.getByRole('button', { name: /^Only post/ }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByLabel('Bot token').fill('xoxb-made-up-token')
-  // On a small phone, with the button at the bottom edge and a field still focused. The pages' bar comes back
-  // when the field is left, and must not do so before the click has landed.
-  const size = page.viewportSize()!
-  await page.setViewportSize({ width: 360, height: 800 })
-  // By keyboard the bar is back before the button is scrolled into view, so it does not end up under it.
-  await page.getByLabel('Bot token').focus()
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab')
-  const bar = page.getByRole('navigation', { name: 'Pages' })
-  await expect(page.getByRole('button', { name: 'Connect' })).toBeFocused()
-  await expect(bar).toBeVisible()
-  const low = (await page.getByRole('button', { name: 'Connect' }).boundingBox())!
-  expect(low.y + low.height).toBeLessThanOrEqual((await bar.boundingBox())!.y)
-  await page.getByLabel('Bot token').focus()
-  const connect = page.getByRole('button', { name: 'Connect' })
-  await connect.evaluate((el) => el.scrollIntoView({ block: 'end' }))
-  const at = (await connect.boundingBox())!
-  expect(at.y + at.height).toBeGreaterThan(790)
-  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
-  await expect(page.getByRole('status')).toHaveText('Connected.')
-  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
-  await page.setViewportSize(size)
+  await page.keyboard.press('Tab')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  // Its page is content without the signing secret, and has the manifest's own words.
+  await expect(page.locator('.extension-title')).toContainText('Connected')
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByLabel('Signing secret')).toHaveAttribute('placeholder', '')
+  await expect(page.getByText('Post text to a Slack channel')).not.toContainText('`')
+  await expect(page.locator('.extension-page')).not.toContainText('**')
   await shots(page, 'extension-slack-posts-only')
   await page.getByRole('button', { name: 'Remove connection' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection' }).click()
-  await expect(page.locator('.extension-title')).toContainText('Not connected')
+  // Its page would be the setup from the start, so this goes to the list.
+  await expect(row('Slack')).toContainText('Not connected')
+  await expect(row('Slack')).toBeFocused()
 
   // Polvo starts without its own extensions when it cannot write them.
   rmSync(join(polvo.dataDir, 'extensions'), { recursive: true })
@@ -155,13 +148,16 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await expect(connect).toBeDisabled()
   await shots(page, 'extension-new')
 
-  // What is typed stays while the owner is on another page, and the list says that it is not saved.
+  // What is typed stays while the owner is on another page, which leads back here, and the list says that it
+  // is not saved.
   await field('Token').fill(TOKEN)
   await field('Default channel').fill('C1')
   await field('Display name').fill('Polvo')
   await expect(connect).toBeDisabled()
   await page.getByRole('button', { name: 'Space', exact: true }).click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
+  await expect(field('Token')).toHaveValue(TOKEN)
+  await page.getByRole('button', { name: 'All extensions' }).click()
   await expect(row).toContainText('Not saved')
   await row.click()
   await expect(field('Token')).toHaveValue(TOKEN)
@@ -171,8 +167,26 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await expect(field('Default channel')).toHaveValue('C1')
 
   await field('Signing secret').fill('made-up-signing-secret')
-  await connect.click()
+  // On a small phone, with the button at the bottom edge and a field still focused. The pages' bar comes back
+  // when the field is left, and must not do so before the click has landed.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 360, height: 800 })
+  // By keyboard the bar is back before the button is scrolled into view, so it does not end up under it.
+  await field('Token').focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
+  const bar = page.getByRole('navigation', { name: 'Pages' })
+  await expect(connect).toBeFocused()
+  await expect(bar).toBeVisible()
+  const low = (await connect.boundingBox())!
+  expect(low.y + low.height).toBeLessThanOrEqual((await bar.boundingBox())!.y)
+  await field('Token').focus()
+  await connect.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  const at = (await connect.boundingBox())!
+  expect(at.y + at.height).toBeGreaterThan(790)
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
   await expect(page.getByRole('status')).toHaveText('Connected.')
+  await expect(bar).toBeVisible()
+  await page.setViewportSize(size)
   await expect(page.locator('.extension-title')).toContainText('Connected')
   // A saved secret is never shown: the field is empty and says that one is saved.
   await expect(field('Token')).toHaveValue('')

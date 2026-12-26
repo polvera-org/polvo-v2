@@ -78,7 +78,10 @@ async function openDemo(page: Page) {
   }
   await settings.click()
   await page.getByRole('button', { name: 'Extensions', exact: true }).click()
-  await page.getByRole('button', { name: /^Demo/ }).click()
+  // An extension that was open is open again.
+  const row = page.getByRole('button', { name: /^Demo/ })
+  await expect(row.or(page.locator('.extension-page')).first()).toBeVisible()
+  if (await row.isVisible()) await row.click()
 }
 
 /** Pictures with `text` near the top, and nothing wider than a phone. */
@@ -162,13 +165,19 @@ test('an extension lists its events, and a space without a workflow says what is
   await look(page, 'allowlist-empty', 'Who may start work')
 })
 
+/** The demo extension with this webhook address, as it is with a public address. */
+const withAddress = (page: Page, webhook_url: string) =>
+  page.route(`**/spaces/${spaceId}/extensions`, async (route) => {
+    const answer = await route.fetch()
+    const { extensions, ...rest } = await answer.json()
+    const json = { ...rest, extensions: extensions.map((e: { id: string }) => (e.id === 'demo' ? { ...e, webhook_url } : e)) }
+    await route.fulfill({ response: answer, json })
+  })
+
 test('with a public address, the owner copies the webhook address', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const address = `https://polvo.example.com/webhooks/${'0123456789abcdef'.repeat(4)}`
-  await page.route('**/extensions/demo/events', async (route) => {
-    const answer = await route.fetch()
-    await route.fulfill({ response: answer, json: { ...(await answer.json()), webhook_url: address } })
-  })
+  await withAddress(page, address)
   await openDemo(page)
   await expect(page.getByText(address, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Copy the webhook address' }).click()
@@ -180,10 +189,7 @@ test('with a public address, the owner copies the webhook address', async ({ pag
 
 test('an address without HTTPS is shown with a warning', async ({ page }) => {
   const address = `http://10.0.0.2:8080/webhooks/${'0123456789abcdef'.repeat(4)}`
-  await page.route('**/extensions/demo/events', async (route) => {
-    const answer = await route.fetch()
-    await route.fulfill({ response: answer, json: { ...(await answer.json()), webhook_url: address } })
-  })
+  await withAddress(page, address)
   await openDemo(page)
   await expect(page.getByText(address, { exact: true })).toBeVisible()
   await expect(page.getByText('This address is not HTTPS.')).toBeVisible()
