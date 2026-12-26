@@ -76,11 +76,25 @@ test.describe.serial('Managing agents', () => {
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
 
-  test('a rename shows in the list, and the open chat stays open', async () => {
+  test('a rename shows in the list, and an open chat that is not the main one stays open', async () => {
+    const chat = await page.request.post(`${polvo.url}/api/v1/spaces/${space}/threads`, {
+      headers: { Origin: polvo.url },
+      data: { agent_id: 'ayan', title: 'Plans' },
+    })
+    expect(chat.ok()).toBe(true)
+    await page.reload()
     await goTo(page, 'Workspace')
     await page.locator('.roster').getByText('Ayan', { exact: true }).click()
-    await expect(page.getByRole('region', { name: 'Chat with Ayan' })).toBeVisible()
+    await page.locator('.roster').getByRole('button', { name: /^Plans/ }).click()
+    const tabs = page.locator('.pw-tab')
+    await expect(tabs.filter({ hasText: 'Ayan · Plans' })).toBeVisible()
     await manage(page)
+    // The list of the spaces is there before the details, and already has the new id.
+    const details = `**/api/v1/spaces/${space}`
+    await page.route(details, async (route) => {
+      await new Promise((done) => setTimeout(done, 300))
+      await route.continue()
+    })
     await row(page, 'Ayan').click()
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ayan')
     await page.getByLabel('Name', { exact: true }).fill('Ayan Prime')
@@ -92,6 +106,9 @@ test.describe.serial('Managing agents', () => {
     expect(detail.agents.map((agent: { id: string }) => agent.id)).toContain('ayan-prime')
     await goTo(page, 'Workspace')
     await expect(page.getByRole('region', { name: 'Chat with Ayan Prime' })).toBeVisible()
+    await page.waitForTimeout(1000)
+    await expect(tabs.filter({ hasText: 'Ayan Prime · Plans' })).toBeVisible()
+    await page.unroute(details)
     await manage(page)
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ayan Prime')
   })
@@ -100,7 +117,7 @@ test.describe.serial('Managing agents', () => {
     await row(page, 'Pixel').click()
     await page.getByLabel('Name', { exact: true }).fill('Nuva')
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('Saved as Nuva 2. This space already has a Nuva.')).toBeVisible()
+    await expect(page.getByText('Saved as Nuva 2. The name Nuva is not free here.')).toBeVisible()
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Nuva 2')
     await page.getByLabel('Name', { exact: true }).fill('Pixel')
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -111,9 +128,13 @@ test.describe.serial('Managing agents', () => {
   test('what is typed while a save runs is kept, and is still to be saved', async () => {
     const editor = page.getByRole('textbox', { name: 'Personality' })
     let answer = () => {}
+    let sent = 0
     const typed = new Promise<void>((done) => (answer = done))
     await page.route('**/agents/*', async (route) => {
-      if (route.request().method() === 'PATCH') await typed
+      if (route.request().method() === 'PATCH') {
+        sent += 1
+        await typed
+      }
       await route.continue()
     })
     await editor.click()
@@ -122,8 +143,12 @@ test.describe.serial('Managing agents', () => {
     const saved = page.waitForResponse((response) => response.request().method() === 'PATCH')
     await page.keyboard.press('ControlOrMeta+s')
     await page.keyboard.type(' Second.')
+    // One save at a time.
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    await page.keyboard.press('ControlOrMeta+s')
     answer()
     await saved
+    expect(sent).toBe(1)
     await page.unroute('**/agents/*')
     await page.waitForTimeout(500)
     await expect(editor).toBeFocused()
