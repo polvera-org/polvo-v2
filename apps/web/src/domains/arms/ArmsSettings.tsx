@@ -3,9 +3,11 @@ import { PlusIcon } from '@phosphor-icons/react'
 import { listArms, makeArmCode, removeArm, useSpaceData, type Arm, type ArmCodeResponse } from '../../api'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
+import type { Space } from '../../shared/model'
 import { ConfirmRemoval } from '../extensions/ConfirmRemoval'
 import { ArmRow } from './ArmRow'
 import { newArm } from './arms'
+import { CloneSpace } from './CloneSpace'
 import { JoinArm } from './JoinArm'
 import './arms.css'
 
@@ -13,9 +15,9 @@ const KINDS = ['arms.changed']
 // How long the hub takes a code.
 const CODE_LIFETIME_MS = 10 * 60_000
 
-/** The arms of the hub. `spaceId` only says which stream of events to follow. */
-export function ArmsSettings({ spaceId }: { spaceId: string }) {
-  const [arms, setArms, failed, reload] = useSpaceData(spaceId, KINDS, listArms)
+/** The arms of the hub, which every space shares, and how to clone the open `space` onto one. */
+export function ArmsSettings({ space }: { space: Space }) {
+  const [arms, setArms, failed, reload] = useSpaceData(space.id, KINDS, listArms)
   // The code on screen, with when each arm that was there had joined.
   const [join, setJoin] = useState<{ code: ArmCodeResponse; before: Set<string> }>()
   const [making, setMaking] = useState(false)
@@ -80,7 +82,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
           </div>
         </div>
       )}
-      {arms?.length === 0 && !join && <div className="pref-empty">No arms yet.</div>}
+      {arms?.length === 0 && !join && <div className="pref-empty">No arms yet. To clone this space onto another computer, join it first.</div>}
       {!!arms?.length && (
         <ul className="arm-list">
           {arms.map((arm) => (
@@ -112,6 +114,7 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
           }}
         />
       )}
+      {!!arms?.length && <CloneSpace space={space} />}
       {removing && (
         <ConfirmRemoval
           title={`Remove ${removing.name}?`}
