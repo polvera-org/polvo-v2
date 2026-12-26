@@ -33,11 +33,18 @@ const MAX_FILES_BYTES: u64 = 500 * 1024 * 1024;
 /// out of the commits. `path` is in small letters, because some disks do not tell `Agent.yaml` from
 /// `agent.yaml`.
 fn only_the_hub_changes(path: &str) -> bool {
+    matches!(
+        path.split('/').collect::<Vec<_>>().as_slice(),
+        [.., ".gitattributes" | ".gitignore"]
+            | ["agents", _, "agent.yaml" | "soul.md"]
+            | ["space.yaml"]
+    )
+}
+
+/// Whether Polvo needs a folder here: with a file in its place, turns or new projects and agents
+/// fail. `path` is in small letters.
+fn is_place_of_a_folder(path: &str) -> bool {
     match path.split('/').collect::<Vec<_>>().as_slice() {
-        [.., ".gitattributes" | ".gitignore"] => true,
-        ["agents", _, "agent.yaml" | "soul.md"] => true,
-        ["space.yaml"] => true,
-        // The rest are folders: with a file in their place, turns or new projects and agents fail.
         [folder] if SPACE_FOLDERS.contains(folder) => true,
         ["agents", _] => true,
         // `kind_of` and `unit_of` in `proposals/save_files.rs` know the same three.
@@ -263,7 +270,10 @@ fn refuse_change(change: &Change) -> Option<String> {
             "A push cannot bring a link or a submodule, in any of its commits: {path}. To leave it out: git reset --soft origin/main, then commit without it."
         ));
     }
-    if only_the_hub_changes(&folded(&change.path)) {
+    let place = folded(&change.path);
+    // A file that is there already may go.
+    let blocks_a_folder = change.mode != "000000" && is_place_of_a_folder(&place);
+    if blocks_a_folder || only_the_hub_changes(&place) {
         return Some(format!(
             "A push cannot change {path}, in any of its commits. Change it on the hub. To leave it out here: git reset --soft origin/main, then commit without it."
         ));
@@ -374,7 +384,7 @@ mod tests {
                     continue;
                 }
                 let name = path.strip_prefix(dir.path()).unwrap().to_str().unwrap();
-                if !only_the_hub_changes(name) {
+                if !is_place_of_a_folder(name) {
                     open.push(name.to_string());
                 }
                 folders.push(path);

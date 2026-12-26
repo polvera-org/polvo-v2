@@ -3,13 +3,14 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use polvo::spaces::git::{checkpoint_space, git_run};
 use polvo::spaces::lock::lock_agent_files;
+use polvo::spaces::snapshot::build_launch_snapshot;
 use reqwest::{Client, Method, StatusCode, header};
 use support::hub::pass;
 use support::space_git::{Computer, Setup, answer, basic, fails, works, write_program};
@@ -686,6 +687,45 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
         make(&clone);
         setup.refuses(&clone, sentence).await;
     }
+    setup.is_whole();
+}
+
+/// Such a file can be on the hub from before pushes were checked, or by hand.
+#[tokio::test]
+async fn a_push_removes_a_file_that_is_in_the_place_of_a_folder() {
+    let setup = Setup::new().await;
+    let turn_starts = || {
+        let (space_id, agent) = (setup.space_id.as_str().into(), "polvo".into());
+        let (projects, keys) = (HashMap::new(), HashSet::new());
+        build_launch_snapshot(&setup.space, &space_id, &agent, &projects, &keys).is_ok()
+    };
+    let memory = "agents/polvo/memory";
+    std::fs::remove_dir_all(setup.space.join(memory)).unwrap();
+    let others = [
+        "agents/README.md",
+        "agents/polvo/skills",
+        "agents/polvo/drafts",
+    ];
+    for path in [&others[..], &[memory]].concat() {
+        write(&setup.space, path, "in the way\n");
+    }
+    checkpoint_space(&setup.space, "ada", "By hand", None).unwrap();
+    assert!(!turn_starts());
+
+    let clone = setup.clone().await;
+    write(&clone, memory, "still in the way\n");
+    commit_all(&clone);
+    let sentence = "A push cannot change agents/polvo/memory";
+    setup.refuses(&clone, sentence).await;
+
+    git(&clone, &["reset", "--hard", "origin/main"]);
+    git(&clone, &[&["rm", memory], &others[..]].concat());
+    write(&clone, "agents/polvo/memory/note.md", "mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert!(turn_starts());
+    assert_eq!(read(&setup.space, "agents/polvo/memory/note.md"), "mine\n");
+    assert!(!setup.space.join("agents/README.md").exists());
     setup.is_whole();
 }
 
