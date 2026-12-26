@@ -2,15 +2,20 @@
 
 mod support;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::Command;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use polvo::extensions::write_built_in;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::git::git_run;
-use polvo::spaces::task_changes::note_tasks_of_space;
+use polvo::spaces::git::{checkpoint_space, git_run};
+use polvo::spaces::lock::lock_agent_files;
+use polvo::spaces::push::take_push;
+use polvo::spaces::task_changes::{note_task_changes, note_tasks_of_space};
+use polvo::storage::DoneTask;
 use polvo::types::{RunId, RunOutcome};
 use polvo::workflows::dispatch_events;
 use reqwest::{Client, Method, StatusCode};
@@ -163,6 +168,38 @@ impl Pushed {
         self.git(&["push", "origin", "main"]).await
     }
 
+    /// Makes the push of the clone's last commit without the server, so that a test can act at a
+    /// certain moment: `noted` runs after each look at the tasks, `raise` gets the ones done.
+    fn take(&self, noted: impl Fn(), raise: impl Fn(&[DoneTask])) {
+        let space = &self.setup.space;
+        let old = git_run(space, &["rev-parse", "HEAD"]).unwrap();
+        let new = git_run(&self.clone, &["rev-parse", "HEAD"]).unwrap();
+        let (old, new) = (old.trim(), new.trim());
+        let pack = format!("printf '{new}\\n^{old}\\n' | git pack-objects --revs --stdout -q");
+        let pack = Command::new("sh")
+            .args(["-c", &pack])
+            .current_dir(&self.clone)
+            .output()
+            .unwrap();
+        assert!(pack.status.success(), "{pack:?}");
+        let line = format!("{old} {new} refs/heads/main\0report-status side-band-64k");
+        let line = format!("{:04x}{line}0000", line.len() + 4);
+        let folder = tempfile::tempdir().unwrap();
+        let (request, trial) = (folder.path().join("push"), folder.path().join("trial"));
+        std::fs::write(&request, [line.as_bytes(), &pack.stdout].concat()).unwrap();
+        std::fs::create_dir(&trial).unwrap();
+        let space_id = self.setup.space_id.as_str().into();
+        let note = |by_owner: &_| {
+            let storage = &self.setup.hub.storage;
+            let done = note_task_changes(storage, &space_id, space, by_owner);
+            noted();
+            done
+        };
+        take_push(space, &request, &trial, note, raise).unwrap();
+        let taken = git_run(space, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(taken.trim(), new);
+    }
+
     async fn owner_gets(&self, path: &str) -> Value {
         let path = format!("/spaces/{}/{path}", self.setup.space_id);
         let (status, answer) = self.setup.hub.owner(Method::GET, &path).await;
@@ -233,6 +270,58 @@ async fn a_task_that_an_agent_made_during_the_push_is_the_agents() {
     write_program(&pushed.clone.join(".git/hooks/pre-push"), &made);
     works(&pushed.push().await);
     assert_eq!(pushed.changes(), ["a doing owner", "new todo agent"]);
+}
+
+#[tokio::test]
+async fn a_push_moves_no_task_with_another_file_in_its_folder() {
+    let pushed = Pushed::new().await;
+    let comment = "{\"by\":\"owner\",\"text\":\"Mine\"}\n";
+    write(&pushed.clone, "tasks/x/comments.jsonl", comment);
+    write(&pushed.clone, "tasks/y/files/y.md", "Mine\n");
+    write(&pushed.clone, "tasks/z/x.md", "Mine\n");
+    write_task(&pushed.clone, "a", "doing");
+    pushed.commit().await;
+    // An agent makes these tasks after the look before the push, while Git writes the files.
+    let agent_moves = || {
+        for id in ["x", "y", "z"] {
+            write_task(&pushed.setup.space, id, "doing");
+        }
+    };
+    pushed.take(agent_moves, |_| {});
+    let rows = [
+        "a doing owner",
+        "x doing agent",
+        "y doing agent",
+        "z doing agent",
+    ];
+    assert_eq!(pushed.changes(), rows);
+}
+
+#[tokio::test]
+async fn nobody_waits_for_the_events_of_a_push() {
+    let pushed = Pushed::new().await;
+    write_task(&pushed.clone, "a", "done");
+    pushed.commit().await;
+    let raised = Cell::new(0);
+    let raise = |done: &[DoneTask]| {
+        if done.is_empty() {
+            return;
+        }
+        raised.set(raised.get() + done.len());
+        // The rows are there first, so no other look finds the same change.
+        assert_eq!(pushed.changes(), ["a done owner"]);
+        let (sender, commits) = mpsc::channel();
+        let space = pushed.setup.space.clone();
+        std::thread::spawn(move || {
+            let _files = lock_agent_files(&space);
+            checkpoint_space(&space, "ada", "Work", None).unwrap();
+            let _ = sender.send(());
+        });
+        let other = commits.recv_timeout(Duration::from_secs(10));
+        other.expect("another writer goes on");
+    };
+    pushed.take(|| {}, raise);
+    assert_eq!(raised.get(), 1);
 }
 
 #[tokio::test]

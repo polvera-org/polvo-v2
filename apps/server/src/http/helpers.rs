@@ -75,7 +75,9 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(ApiError::internal)?
 }
 
-/// Calls `note_task_changes`, which says when and with what, and raises the events it finds.
+/// Writes down which tasks changed their status since the last call, and raises the event of each
+/// that is now done. `by_owner` holds the tasks that the owner has just changed. The caller holds
+/// `lock_agent_files`.
 pub(super) fn note_tasks(state: &AppState, space: &Space, by_owner: &BTreeSet<TaskId>) {
     let done = note_task_changes(&state.storage, &space.id, &space.root, by_owner);
     state.turns.tasks_done(&space.id, &done);

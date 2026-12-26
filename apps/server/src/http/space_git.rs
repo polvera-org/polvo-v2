@@ -22,11 +22,12 @@ use tokio::time::timeout;
 
 use crate::auth::{AuthService, sha256_hex};
 use crate::http::attachments::save_upload;
-use crate::http::helpers::{Space, blocking, note_tasks};
+use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, AppState};
 use crate::spaces::git::is_on_main;
 use crate::spaces::push::{commit_before_push, pushes_folder, take_push};
 use crate::spaces::serve_git::{GitRequest, serve_git};
+use crate::spaces::task_changes::note_task_changes;
 use crate::types::{RetryPolicy, SpaceId};
 
 /// The longest body of a request: the ids of some 20,000 commits that the clone has.
@@ -149,8 +150,10 @@ async fn serve_push(
         let trial = folder.path().join("trial");
         std::fs::create_dir(&trial).map_err(ApiError::internal)?;
         let request = folder.path().join(name);
-        let note = |by_owner: &_| note_tasks(&state, &space, by_owner);
-        take_push(&space.root, &request, &trial, note).map_err(|err| {
+        let note =
+            |by_owner: &_| note_task_changes(&state.storage, &space.id, &space.root, by_owner);
+        let raise = |done: &_| state.turns.tasks_done(&space.id, done);
+        take_push(&space.root, &request, &trial, note, raise).map_err(|err| {
             tracing::error!(space_id = %space.id, error = %format!("{err:#}"), "a push failed");
             ApiError::internal("The hub could not take the push. Its log says why.")
         })
