@@ -22,6 +22,14 @@ Chats, usage, secrets and logins are not in the space. They are in the [data dir
 
 An agent can give a task to a teammate that its `delegates` lists; the teammate works in a new chat and its result comes back. A workflow runs several such steps as one. An [extension](extensions.md) connects a service such as [Slack](slack.md).
 
+## Hub and arms
+
+The Polvo described here is a hub: it holds the spaces, the chats and the database at one address, and the agents' turns run on it. An arm is another computer of yours that runs the same program as `polvo arm` and joined that hub. It belongs to the hub, not to one space, and has no spaces, no login and no database of its own. A phone or a browser is not an arm.
+
+An arm trades a one-time code from Settings → Arms for a token, keeps it with the hub's address in `hub.json`, and holds one WebSocket open to the hub, which it dials itself. The hub opens no connection to an arm. It keeps the hash of the token, and lists the arm as online while that connection is open.
+
+Today an arm joins, shows its state and connects again by itself, and Git on it can clone every space of its hub, pull it and push to it, with the arm's token. Nothing of an agent runs on an arm: workbenches, the sandboxes that agents will open there to build and check, come in a later release. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
+
 ## Harnesses
 
 Each agent has a `harness` field in `agents/<id>/agent.yaml`:
