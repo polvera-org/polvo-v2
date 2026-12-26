@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import type { Item } from '../../shared/model'
-import { agentOwner, leaves, remove, replace, sameItem, focused, open, type Layout, type Mode } from './tree'
+import type { Rename } from '../agents/renamedAgents'
+import { agentOwner, leaves, remove, renameItem, replace, sameItem, focused, open, type Layout, type Mode } from './tree'
 
 export function useWorkspaceOpenRequest(
   request: { item: Item; mode: Mode; seq: number } | null,
@@ -31,12 +32,13 @@ export function useWorkspacePersistence(
     } catch {
       /* Private browsing */
     }
+    const shown = focus ? `${focus.id} ${focus.item.id} ${focus.item.thread ?? ''}` : ''
     if (!focus) {
       last.current = ''
       onFocus(null)
-    } else if (last.current !== `${focus.id} ${focus.item.thread ?? ''}`) {
-      // A pane's chat changes when a new chat is saved and when its chat is deleted.
-      last.current = `${focus.id} ${focus.item.thread ?? ''}`
+    } else if (last.current !== shown) {
+      // A pane's chat changes when a new chat is saved and when its chat is deleted, and its agent can get another id.
+      last.current = shown
       onFocus(focus.item)
       if (focus.item.kind !== 'pick')
         setRecent((prev) =>
@@ -70,6 +72,13 @@ export function useWorkspaceMenuPosition(
       document.removeEventListener('focusin', outside)
     }
   }, [menu, popup, show])
+}
+
+export function useWorkspaceRenamedRecent(renamed: Rename[], setRecent: (fn: (prev: Item[]) => Item[]) => void) {
+  useLayoutEffect(() => {
+    if (renamed.length)
+      setRecent((prev) => renamed.reduce((items, { from, to }) => items.map((i) => renameItem(i, from, to)), prev))
+  }, [renamed, setRecent])
 }
 
 export function useWorkspaceAgentPrune(agents: import('../../shared/model').Agent[], set: (value: Layout | ((prev: Layout) => Layout)) => void) {

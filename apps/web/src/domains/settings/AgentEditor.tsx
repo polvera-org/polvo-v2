@@ -8,13 +8,8 @@ import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
+import { editsKey, unsaved, type Edits } from './unsavedEdits'
 import { Button } from '../../ui/Button'
-
-/** The changed fields of an agent, and the spaces it should be in when those changed. */
-type Edits = { fields: Partial<Agent>; access?: string[] }
-
-/** Edits that were not saved, by space and agent. They are still there when the editor opens again. */
-const unsaved = new Map<string, Edits>()
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -43,11 +38,14 @@ export function AgentEditor({
   addSkill: (skill: Skill) => void
   spaces: Membership[]
 }) {
-  const key = `${current}:${agent.id}`
+  const key = editsKey(current, agent.id)
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? { fields: {} })
   const draft = { ...agent, ...edits.fields }
   const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
-  const [saved, setSaved] = useState(false)
+  /** The name that was saved last, until the next edit. */
+  const [saved, setSaved] = useState<string>()
+  // Another space can still wait for a change that this one has.
+  const [failed, setFailed] = useState(false)
   const [saves, setSaves] = useState(0)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
@@ -70,7 +68,7 @@ export function AgentEditor({
     else unsaved.delete(key)
   }, [key, changed, edits])
   const patch = (fields: Partial<Agent>) => {
-    setSaved(false)
+    setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
   }
   const cancel = () => {
@@ -86,6 +84,7 @@ export function AgentEditor({
     setSaves((n) => n + 1)
     void update(sent, access).then((ok) => {
       setSaves((n) => n - 1)
+      setFailed(!ok)
       if (!ok) return
       // What changed while it was saving is still to be saved.
       setEdits((e) => ({
@@ -94,7 +93,7 @@ export function AgentEditor({
         ),
         access: e.access === edits.access ? undefined : e.access,
       }))
-      setSaved(true)
+      setSaved(name)
     })
   }
   return (
@@ -140,7 +139,7 @@ export function AgentEditor({
         open={open}
       />
       <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
-      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} cancel={cancel} save={save} />
+      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} failed={failed} cancel={cancel} save={save} />
     </div>
   )
 }
@@ -288,13 +287,15 @@ function SaveFooter({
   draft,
   changed,
   saved,
+  failed,
   cancel,
   save,
 }: {
   agent: Agent
   draft: Agent
   changed: boolean
-  saved: boolean
+  saved?: string
+  failed: boolean
   cancel: () => void
   save: () => void
 }) {
@@ -302,7 +303,13 @@ function SaveFooter({
   const harnessChanged = (draft.harness ?? 'crab') !== (agent.harness ?? 'crab')
   return (
     <footer className="agent-save pref-actions">
-      {saved && !changed && <small role="status">Saved</small>}
+      {saved && !changed && (
+        <small role="status">
+          {agent.name.startsWith(`${saved} `)
+            ? `Saved as ${agent.name}. This space already has a ${saved}.`
+            : 'Saved'}
+        </small>
+      )}
       {changed && (
         <>
           <small>Unsaved changes</small>
@@ -314,7 +321,7 @@ function SaveFooter({
       )}
       <Button
         variant="primary"
-        disabled={!changed || !draft.name.trim()}
+        disabled={!(changed || failed) || !draft.name.trim()}
         onClick={() => (harnessChanged ? confirm(true) : save())}
       >
         Save changes
