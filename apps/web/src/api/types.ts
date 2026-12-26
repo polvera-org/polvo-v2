@@ -196,6 +196,8 @@ export interface WorkflowRun {
   /** A stop has not returned yet: no step can be tried again. */
   stopping: boolean
   created_at: string
+  /** The full name of the event that started it, such as `slack.dm`. Missing when a chat did. */
+  event?: string
   steps: WorkflowStep[]
 }
 
@@ -697,6 +699,8 @@ export interface ExtensionSetup {
 export interface ExtensionSetupPart {
   title: string
   text: string
+  /** What it says while Polvo has no public address, so the space can only post. Missing when `text` fits then too. */
+  text_without_address?: string
   link?: ExtensionSetupLink
   /** Keys of `credentials` and `settings`. */
   fields: string[]
