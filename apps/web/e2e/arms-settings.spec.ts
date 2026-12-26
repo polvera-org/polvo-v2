@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
@@ -32,7 +31,8 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await shots(page, 'arms-code')
 
   const [, , ...args] = command.split(' ')
-  await promisify(execFile)(resolve(process.env.POLVO_BIN ?? 'target/debug/polvo'), [
+  // An arm that stays connected never exits: it is stopped once it has joined.
+  const joining = spawn(resolve(process.env.POLVO_BIN ?? 'target/debug/polvo'), [
     'arm',
     '--data-dir',
     armDir,
@@ -40,7 +40,16 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
     'studio',
     ...args,
   ])
-  await page.getByRole('button', { name: 'Done' }).click()
+  try {
+    let out = ''
+    joining.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
+    await expect.poll(() => out).toContain('Joined.')
+  } finally {
+    joining.kill()
+  }
+  // The list is loaded again by coming back to it: the panel may already have closed by itself.
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
   const row = page.getByRole('listitem').filter({ hasText: 'studio' })
   await expect(row).toContainText('Offline')
 
