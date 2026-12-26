@@ -488,6 +488,81 @@ async fn a_task_that_an_agent_makes_while_git_refuses_the_push_of_it_is_the_agen
     assert_eq!(pushed.changes(), ["new doing agent"]);
 }
 
+/// Git looks at the files before it writes one, so what an agent writes then is not a part of the
+/// push, also when the file of the push starts with it.
+#[tokio::test]
+async fn what_an_agent_writes_is_not_the_push_because_the_push_starts_with_it() {
+    const NOTE: &str = "agents/polvo/memory/n.md";
+    const NEW: &str = "tasks/new/new.md";
+    let done = "---\nstatus: done\n---\n# Task\n";
+    for (path, before, mine, agents, row) in [
+        (NEW, None, done, "", Some("new todo agent")),
+        (NEW, None, done, "---\n", Some("new todo agent")),
+        (NOTE, Some("1\n"), "1\n2\n3\n", "1\n2\n", None),
+        (NOTE, Some("1\n2\n"), "1\n2\n3\n", "1\n", None),
+        (
+            "tasks/a/a.md",
+            None,
+            "---\nstatus: done\n---\n# Task a\nMore\n",
+            "---\nstatus: done\n---\n# Task a\n",
+            Some("a done agent"),
+        ),
+    ] {
+        let pushed = Pushed::new().await;
+        let space = &pushed.setup.space;
+        if let Some(before) = before {
+            write(space, path, before);
+            checkpoint_space(space, "polvo", "Note", None).unwrap();
+            works(&pushed.git(&["pull"]).await);
+        }
+        write(&pushed.clone, path, mine);
+        pushed.commit().await;
+        pushed.is_refused_for(|| write(space, path, agents));
+        assert_eq!(std::fs::read_to_string(space.join(path)).unwrap(), agents);
+        assert_eq!(pushed.changes(), Vec::from_iter(row), "{path}: {agents:?}");
+    }
+}
+
+/// Git is stopped for real in the middle of a file: killed, and then once more with an error for
+/// each write, as with a full disk.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push() {
+    const FULL: &str = "POLVO_TEST_FULL_DISK";
+    let full = std::env::var_os(FULL).is_some();
+    let pushed = Pushed::new().await;
+    let space = &pushed.setup.space;
+    write_task(&pushed.clone, "new", "done");
+    pushed.commit().await;
+    // Git starts this right before it writes the file, and can then write five bytes of it.
+    let stop = "prlimit --pid $PPID --fsize=5: && cat";
+    git_run(space, &["config", "filter.stop.smudge", stop]).unwrap();
+    write(
+        space,
+        ".git/info/attributes",
+        "/tasks/new/new.md filter=stop",
+    );
+    let error = pushed.try_to_take(|| {}, |_| {}).unwrap_err().to_string();
+    let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
+    assert_eq!(left, "---\ns");
+    assert_eq!(space.join(".git/index.lock").exists(), !full, "{error}");
+    assert!(error.contains("new: tasks/new/new.md."), "{error}");
+    assert_eq!(pushed.changes(), ["new todo owner"]);
+
+    if !full {
+        // A program that ignores this signal gets an error in its place, and so do those it starts.
+        let again = Command::new("sh")
+            .args(["-c", r#"trap '' XFSZ; exec "$0" --exact "$1""#])
+            .arg(std::env::current_exe().unwrap())
+            .arg("the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push")
+            .env(FULL, "1")
+            .output()
+            .unwrap();
+        let said = works(&again);
+        assert!(said.contains("1 passed"), "{said}");
+    }
+}
+
 /// As with a full disk: Git writes some of the files and then cannot go on.
 #[tokio::test]
 async fn what_a_failed_push_leaves_in_the_space_is_the_owners() {
@@ -519,20 +594,24 @@ async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() 
         write(&pushed.clone, &format!("wiki/{note}.md"), "A note\n");
     }
     pushed.commit().await;
-    // The files as Git leaves them when it is stopped, and the task that an agent moves then.
+    // The files as Git leaves them when it is killed, and the task that an agent moves then.
     let stopped = || {
+        write(space, ".git/index.lock", "");
         write(space, "tasks/a/a.md", "---\nstatus: do");
         write_task(space, "b", "doing");
         for note in 10..35 {
             write(space, &format!("wiki/{note}.md"), "A note\n");
         }
     };
+    let before = pushed.setup.commit();
     let error = pushed.try_to_take(stopped, |_| {}).unwrap_err().to_string();
     let folder = format!("left in {}.", space.display());
+    let restore = format!("restore --source={} --staged --worktree", before.trim());
+    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md. Delete");
     for part in [
         folder.as_str(),
         "`git status`",
-        "`git restore --staged --worktree <file>`: tasks/a/a.md. Delete",
+        bring_back.as_str(),
         "new: wiki/10.md, wiki/11.md,",
         "wiki/29.md and 5 more.",
     ] {
@@ -541,6 +620,14 @@ async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() 
     assert!(!error.contains("tasks/b"), "{error}");
     assert!(!error.contains("Pull"), "{error}");
     assert_eq!(pushed.changes(), ["b doing agent"]);
+
+    // It works also when the next push or the end of a turn has committed what is left.
+    std::fs::remove_file(space.join(".git/index.lock")).unwrap();
+    checkpoint_space(space, "ada", "Work", None).unwrap();
+    let restore = restore.split(' ').chain(["tasks/a/a.md"]);
+    git_run(space, &restore.collect::<Vec<_>>()).unwrap();
+    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
+    assert!(task.contains("status: todo"), "{task}");
 }
 
 /// The tasks of a space, without the time.

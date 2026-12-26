@@ -173,6 +173,30 @@ fn checkpoint_of_no_paths_commits_nothing() {
     assert_eq!(status(&repo), "?? wiki/unfinished.md\n");
 }
 
+#[test]
+fn checkpoint_has_nothing_to_commit_when_staged_changes_were_taken_back() {
+    let tmp = TempDir::new().unwrap();
+    let repo = bootstrapped_space(&tmp);
+    let commits = commit_count(&repo);
+    let index = repo.join("wiki/index.md");
+    let old = std::fs::read(&index).unwrap();
+    std::fs::write(&index, "Changed\n").unwrap();
+    std::fs::write(repo.join("wiki/new.md"), "New\n").unwrap();
+    std::fs::write(repo.join("other.md"), "Other\n").unwrap();
+    git_run(&repo, &["add", "--all"]).unwrap();
+    std::fs::write(&index, old).unwrap();
+    std::fs::remove_file(repo.join("wiki/new.md")).unwrap();
+    assert_eq!(
+        status(&repo),
+        "A  other.md\nMM wiki/index.md\nAD wiki/new.md\n"
+    );
+
+    let saved = checkpoint_space(&repo, "ada", "Work", Some(&["wiki"])).unwrap();
+    assert_eq!(saved, None);
+    assert_eq!(commit_count(&repo), commits);
+    assert_eq!(status(&repo), "A  other.md\n");
+}
+
 #[tokio::test]
 async fn deleting_a_file_leaves_other_uncommitted_files_out() {
     let space = space_with_ada();

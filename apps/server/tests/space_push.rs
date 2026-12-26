@@ -267,6 +267,23 @@ async fn all_that_is_uncommitted_is_committed_first() {
     setup.is_whole();
 }
 
+#[tokio::test]
+async fn staged_changes_that_were_taken_back_stop_no_push() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    let old = read(&setup.space, "wiki/index.md");
+    write(&setup.space, "wiki/index.md", "Changed\n");
+    write(&setup.space, "wiki/new.md", "New\n");
+    git_run(&setup.space, &["add", "--all"]).unwrap();
+    write(&setup.space, "wiki/index.md", &old);
+    std::fs::remove_file(setup.space.join("wiki/new.md")).unwrap();
+    write(&clone, "wiki/mine.md", "Mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert_eq!(read(&setup.space, "wiki/mine.md"), "Mine\n");
+    setup.is_whole();
+}
+
 /// What an agent does between the hub's commit and the arrival of the push.
 #[tokio::test]
 async fn what_an_agent_writes_during_a_push_is_never_lost() {

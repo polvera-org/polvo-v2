@@ -348,7 +348,19 @@ fn commit_changes(repo: &Path, message: &str, paths: Option<&[&str]>) -> Result<
         message,
         "--",
     ];
-    git_run(repo, &[&commit, changed.as_slice()].concat())?;
+    if let Err(err) = git_run(repo, &[&commit, changed.as_slice()].concat()) {
+        // A staged change that was taken back in the files shows as changed, and Git then finds
+        // nothing to commit.
+        let same = ["diff", "--quiet", "--no-ext-diff", "HEAD", "--"];
+        if git_run(repo, &[&same, changed.as_slice()].concat()).is_err() {
+            return Err(err);
+        }
+        git_run(
+            repo,
+            &[&["reset", "--quiet", "--"], changed.as_slice()].concat(),
+        )?;
+        return Ok(None);
+    }
     let sha = git_run(repo, &["rev-parse", "HEAD"])?.trim().to_string();
     Ok(Some(sha))
 }
