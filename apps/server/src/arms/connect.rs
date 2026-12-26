@@ -10,7 +10,7 @@ use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
-use super::join::{SavedHub, hub_client, refusal};
+use super::join::{SavedHub, hub_client, printable, refusal};
 use super::{NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION_HEADER};
 
 /// The longest wait between two tries.
@@ -76,7 +76,7 @@ pub(super) async fn stay_connected(saved: &SavedHub, version: &str) -> Result<()
         if !said_unreachable {
             println!(
                 "Cannot reach the hub at {hub}. The arm keeps trying. Cause: {}",
-                why.root_cause()
+                printable(&why.root_cause().to_string())
             );
             said_unreachable = true;
             said_outdated.clear();
@@ -143,7 +143,7 @@ async fn hold(mut socket: WebSocketStream<Upgraded>, hub: &str) -> Ended {
             _ = pings.tick() => { let _ = socket.send(Message::Ping(Default::default())).await; }
             message = timeout_at(heard + SILENCE, socket.next()) => match message {
                 Ok(Some(Ok(Message::Close(Some(frame))))) if !frame.reason.is_empty() => {
-                    let why = anyhow!("{}", frame.reason);
+                    let why = anyhow!(printable(&frame.reason));
                     return match u16::from(frame.code) {
                         REMOVED | REPLACED => Ended::ForGood(why),
                         _ => Ended::ForNow(why),

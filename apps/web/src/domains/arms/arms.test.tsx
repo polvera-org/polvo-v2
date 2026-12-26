@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { Arm } from '../../api'
+import type { Space } from '../../shared/model'
 import { ArmRow } from './ArmRow'
+import { CloneSpace } from './CloneSpace'
+import { JoinArm } from './JoinArm'
 import { newArm, joinCommand, onlyOnThisComputer } from './arms'
 
 const studio: Arm = { id: 'a', name: 'studio', state: 'offline', joined_at: '2026-12-26T09:30:00.000Z' }
@@ -17,6 +20,16 @@ it('says the state of an arm in words, and what to do for an old one', () => {
   expect(row('needs_update', { hub_version: '0.2.2' })).toContain('runs an older Polvo and the hub runs Polvo 0.2.2.')
   expect(row('offline')).not.toContain('Install Polvo')
   expect(row('offline')).toContain('aria-label="Remove studio"')
+})
+
+it('names each copy button after what it copies', () => {
+  vi.stubGlobal('window', { location: new URL('https://polvo.example.com') })
+  const code = { v: 1, code: '3F2A-9C1B-7D4E', expires_at: studio.joined_at }
+  const panel = renderToStaticMarkup(<JoinArm code={code} renew={() => {}} done={() => {}} />)
+  expect(panel).toContain('aria-label="Copy join command"')
+  const space = { id: 's', name: 'Home' } as Space
+  expect(renderToStaticMarkup(<CloneSpace space={space} />)).toContain('aria-label="Copy clone command"')
+  vi.unstubAllGlobals()
 })
 
 it('fills the address and the code into the command', () => {
