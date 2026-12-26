@@ -442,7 +442,7 @@ fn agents_created_at_the_same_moment_are_all_delegates_of_the_main_agent() {
 #[test]
 fn open_pages_hear_of_a_new_agent_once() {
     let fx = Fixture::new(0);
-    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let mut events = fx.storage.event_streams.subscribe(&fx.space_id);
     let create = || {
         create_specialist_agent(
             &fx.space_dir,

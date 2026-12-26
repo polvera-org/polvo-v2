@@ -97,7 +97,9 @@ impl Storage {
             events.push(EventEnvelope::change(space_id, "agents.changed"));
         }
         tx.commit()?;
-        events.into_iter().for_each(|event| self.hub.publish(event));
+        events
+            .into_iter()
+            .for_each(|event| self.event_streams.publish(event));
         Ok(thread_id)
     }
 

@@ -90,7 +90,9 @@ impl Storage {
         };
         tx.commit()?;
         // Still the only writer.
-        event.into_iter().for_each(|event| self.hub.publish(event));
+        event
+            .into_iter()
+            .for_each(|event| self.event_streams.publish(event));
         Ok(sent)
     }
 
@@ -117,7 +119,7 @@ impl Storage {
         };
         let (_, event) = self.insert_queued_tx(&tx, space_id, thread_id, text)?;
         tx.commit()?;
-        self.hub.publish(event);
+        self.event_streams.publish(event);
         Ok(())
     }
 
@@ -140,7 +142,7 @@ impl Storage {
         tx.execute("DELETE FROM queued_messages WHERE id = ?1", params![id])?;
         let event = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
         tx.commit()?;
-        self.hub.publish(event);
+        self.event_streams.publish(event);
         Ok(removed)
     }
 
@@ -196,7 +198,7 @@ impl Storage {
         events
             .into_iter()
             .chain([emptied])
-            .for_each(|event| self.hub.publish(event));
+            .for_each(|event| self.event_streams.publish(event));
         Ok(Some((text, queued)))
     }
 
@@ -239,7 +241,7 @@ impl Storage {
         tx.commit()?;
         offered.extend(waiting.into_iter().map(|message| message.id));
         drop(offered);
-        self.hub.publish(event);
+        self.event_streams.publish(event);
         Ok(Some(text))
     }
 
@@ -255,7 +257,7 @@ impl Storage {
         waiting.iter_mut().for_each(|m| m.offered = false);
         let event = queue_changed_tx(&tx, space_id, thread_id, &waiting)?;
         tx.commit()?;
-        self.hub.publish(event);
+        self.event_streams.publish(event);
         Ok(())
     }
 
@@ -305,7 +307,7 @@ impl Storage {
         self.forget_offered(&taken);
         [created, changed]
             .into_iter()
-            .for_each(|event| self.hub.publish(event));
+            .for_each(|event| self.event_streams.publish(event));
         Ok(())
     }
 

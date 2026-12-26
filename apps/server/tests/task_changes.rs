@@ -462,7 +462,7 @@ async fn a_change_is_linked_while_the_run_still_works_and_each_one_has_its_time(
     let (fx, worker) = setup();
     write_task(&fx.space_dir, "a", "todo");
     note(&fx);
-    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let mut events = fx.storage.event_streams.subscribe(&fx.space_id);
     let finish = NAME_A.replace("call", "finish");
     let text = format!(
         "{NAME_A}\nmove a doing\n{finish}\nwait\ncall rm tasks/a/old\nmove a done\nfinish rm tasks/a/old\nwait"

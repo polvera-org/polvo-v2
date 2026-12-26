@@ -268,7 +268,7 @@ impl Storage {
                kind = excluded.kind",
             params![space_id, project_id, alias, local_path, kind, now],
         )?;
-        self.hub
+        self.event_streams
             .publish(EventEnvelope::change(space_id, "projects.changed"));
         Ok(())
     }
@@ -320,7 +320,7 @@ impl Storage {
             params![space_id, project_id],
         )?;
         if deleted > 0 {
-            self.hub
+            self.event_streams
                 .publish(EventEnvelope::change(space_id, "projects.changed"));
         }
         Ok(deleted > 0)

@@ -58,7 +58,7 @@ async fn turn(fx: &Fixture, turns: &Turns, id: &str, harness: &str, text: &str) 
     let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
     fx.http("PATCH", &uri, Some(json!({ "harness": harness })))
         .await;
-    let mut events = fx.storage.hub.subscribe(&fx.space_id);
+    let mut events = fx.storage.event_streams.subscribe(&fx.space_id);
     let queued = fx
         .storage
         .enqueue_send(&fx.space_id, "me", &id.into(), &fx.thread_id, text, id)
@@ -98,7 +98,7 @@ fn a_turn_brings_the_limits_of_its_account() {
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fx = Fixture::new(0);
         let (turns, login) = live(&fx);
-        let mut events = fx.storage.hub.subscribe(&fx.space_id);
+        let mut events = fx.storage.event_streams.subscribe(&fx.space_id);
 
         // Without an account there is nothing to keep a reading with, so nobody is asked.
         turn(&fx, &turns, "r1", "antigravity", "hello").await;

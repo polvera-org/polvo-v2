@@ -179,14 +179,14 @@ async fn run_turn(
     close_limit: Duration,
 ) {
     let storage = &turns.storage;
-    let hub = &storage.hub;
+    let event_streams = &storage.event_streams;
     let space_id = req.space_id.clone();
     let thread_id = req.thread_id.clone();
     let run_id = req.run_id.clone();
     let ran_an_action = req.ran_an_action.clone();
 
     for event in queued_events {
-        hub.publish(event);
+        event_streams.publish(event);
     }
     // What changed before this run is not its work.
     let _ = note_changed_tasks(&turns, &space_id).await;
@@ -217,7 +217,7 @@ async fn run_turn(
         match ev {
             RuntimeEvent::RunStarted => {
                 match storage.record_run_started(&space_id, &thread_id, &run_id) {
-                    Ok(Some(env)) => hub.publish(env),
+                    Ok(Some(env)) => event_streams.publish(env),
                     Ok(None) => {}
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist run.started")
@@ -232,7 +232,7 @@ async fn run_turn(
                     &message_id,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.created")
                     }
@@ -246,7 +246,7 @@ async fn run_turn(
                     &message_id,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.delta")
                     }
@@ -260,7 +260,7 @@ async fn run_turn(
                     &message_id,
                     &text,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist message.completed")
                     }
@@ -287,7 +287,7 @@ async fn run_turn(
                     "tool.started",
                     &data,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist tool.started")
                     }
@@ -318,7 +318,7 @@ async fn run_turn(
                     "tool.finished",
                     &data,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist tool.finished")
                     }
@@ -347,7 +347,7 @@ async fn run_turn(
                     input_tokens,
                     output_tokens,
                 ) {
-                    Ok(env) => hub.publish(env),
+                    Ok(env) => event_streams.publish(env),
                     Err(err) => {
                         error!(error = %err, run_id = %run_id, "failed to persist run.usage")
                     }
@@ -407,7 +407,7 @@ async fn run_turn(
     // All its tool calls are saved by now, and it still counts as active.
     let _ = note_changed_tasks(&turns, &space_id).await;
     match storage.record_run_finished(&space_id, &thread_id, &run_id, outcome, run_error) {
-        Ok(Some(env)) => hub.publish(env),
+        Ok(Some(env)) => event_streams.publish(env),
         Ok(None) => {}
         Err(err) => {
             error!(error = %err, run_id = %run_id, "failed to persist run.finished")

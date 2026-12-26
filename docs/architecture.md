@@ -45,7 +45,7 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
 | `sandbox` | Starts every sandbox, with Sandcrab on Docker. One for a turn is tried once more when it does not start; one for Polvo's own jobs, such as an action or an install, is not. |
-| `events` | `EventHub` sends events to the open pages. |
+| `events` | `EventStreams` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 | `config` | Every setting: flags, environment variables and the `.env` file. |
 
