@@ -94,8 +94,10 @@ async fn open(client: &Client, saved: &SavedHub) -> Result<WebSocketStream<Upgra
     if response.status() != StatusCode::SWITCHING_PROTOCOLS
         || accepted.is_none_or(|accept| accept != derive_accept_key(key.as_bytes()).as_str())
     {
-        let unknown = response.status() == StatusCode::UNAUTHORIZED;
-        let why = refusal(hub, response).await;
+        let status = response.status();
+        let (code, why) = refusal(hub, response).await;
+        // A proxy in front of the hub answers 401 too, and may be put right again.
+        let unknown = status == StatusCode::UNAUTHORIZED && code.as_deref() == Some("arm_unknown");
         return Err(if unknown {
             Ended::ForGood(why)
         } else {

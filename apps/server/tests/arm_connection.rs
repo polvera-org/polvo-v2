@@ -3,6 +3,7 @@
 mod support;
 
 use std::path::Path;
+use std::process::Stdio;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -233,6 +234,36 @@ async fn an_arm_comes_back_by_itself_and_stops_for_good_when_it_was_removed() {
     assert_eq!(output.status.code(), Some(STOPPED_EXIT_CODE));
     let said = refusal(&output);
     assert!(said.contains("does not know this arm"), "{said}");
+}
+
+#[tokio::test]
+async fn a_401_that_is_not_the_hubs_is_tried_again() {
+    // As a proxy with a password in front of the hub answers.
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", proxy.local_addr().unwrap());
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    let saved = json!({ "hub": url, "token": "secret" });
+    std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+    let mut command = arm_command(computer.path(), &[]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut arm = command.kill_on_drop(true).spawn().unwrap();
+
+    let other = r#"{"v":1,"error":{"code":"unauthorized","message":"No","retry":"never"}}"#;
+    for body in ["", other] {
+        let answer = format!(
+            "HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let dial = timeout(Duration::from_secs(20), proxy.accept()).await;
+        let (mut connection, _) = dial.expect("the arm did not dial").unwrap();
+        assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+        connection.write_all(answer.as_bytes()).await.unwrap();
+    }
+    let again = timeout(Duration::from_secs(20), proxy.accept()).await;
+    again.expect("the arm did not dial again").unwrap();
+    assert!(arm.try_wait().unwrap().is_none());
 }
 
 #[tokio::test]
