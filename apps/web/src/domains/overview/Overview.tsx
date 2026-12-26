@@ -86,7 +86,7 @@ function Part({
     )
   waited.current = true
   const height =
-    last?.width === window.innerWidth && !((grows ?? 0) < (last.rows ?? 0)) ? last.height : undefined
+    last?.width === window.innerWidth && (grows ?? 0) >= (last.rows ?? 0) ? last.height : undefined
   return (
     <div key="bones" className="overview-part" style={grows === undefined ? { height } : { minHeight: height }}>
       {bones}
