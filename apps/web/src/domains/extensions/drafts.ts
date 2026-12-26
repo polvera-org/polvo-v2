@@ -132,17 +132,22 @@ export const changing = (spaceId: string, id: string) => running.get(key(spaceId
 /** Ends when no such request runs. The list is read after it, so it never shows what a save is about to change. */
 export const settled = async () => void (await Promise.all(running.values()))
 
+type Send = (change: ExtensionConnection) => Promise<ExtensionInfo>
+
+/** Saves the draft, when it can be saved and nothing else runs. */
+export const saveDraft = (spaceId: string, extension: ExtensionInfo, draft: Draft, send: Send) =>
+  canSave(extension, draft) ? sendDraft(spaceId, extension, draft, send) : undefined
+
 /**
- * Saves the draft, when it can be saved and nothing else runs. What was sent is then no longer a draft; if
- * it fails, the draft stays and the reason is kept with it.
+ * Sends the draft, also when a secret is still missing, unless something else runs. What was sent is then no
+ * longer a draft; if it fails, the draft stays and the reason is kept with it.
  */
-export function saveDraft(
+export function sendDraft(
   spaceId: string,
   extension: ExtensionInfo,
   draft: Draft,
-  send: (change: ExtensionConnection) => Promise<ExtensionInfo>,
+  send: Send,
 ): Promise<ExtensionInfo> | undefined {
-  if (!canSave(extension, draft)) return undefined
   return alone(spaceId, extension.id, async () => {
     const at = key(spaceId, extension.id)
     const change = changeOf(extension, draft)
