@@ -587,3 +587,23 @@ async fn a_saved_hub_with_plain_http_on_the_network_gets_no_token() {
     let said = refusal(&polvo_arm(computer.path(), &[]).await);
     assert!(said.contains("use https://"), "{said}");
 }
+
+#[tokio::test]
+async fn an_arm_does_not_connect_with_a_saved_token_that_is_not_plain() {
+    let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", hub.local_addr().unwrap());
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    for token in ["secret\nname=value", &"secret".repeat(50)] {
+        let saved = json!({ "hub": url, "token": token });
+        std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+        let mut command = arm_command(computer.path(), &[]);
+        let output = command.kill_on_drop(true).output();
+        let output = timeout(Duration::from_secs(20), output).await;
+        let said = refusal(&output.expect("the arm goes on").unwrap());
+        assert!(said.contains("is damaged. Join again"), "{said}");
+        assert!(!said.contains("secret"), "{said}");
+        assert!(hub.accept().now_or_never().is_none(), "the arm dialled");
+    }
+}
