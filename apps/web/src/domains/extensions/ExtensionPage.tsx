@@ -232,9 +232,13 @@ export function ExtensionPage({
           </div>
         </section>
       )}
-      {connected && (
+      {extension.state !== 'not_connected' && extension.removable && (
         <section className="stack pref-group">
-          <p>Removes the connection of this space and deletes its saved secrets.</p>
+          <p>
+            {connected
+              ? 'Removes the connection of this space and deletes its saved secrets.'
+              : 'The setup is not finished. This deletes what it saved.'}
+          </p>
           <div>
             <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
               Remove connection
@@ -262,8 +266,10 @@ export function ExtensionPage({
           }}
           close={() => setRemoving(false)}
         >
-          This deletes the secrets and settings that this space saved for it, which workflows its events start, and
-          the list of who may start them. Its actions and events stop working here until you connect it again.
+          {connected
+            ? `This deletes the secrets and settings that this space saved for it, which workflows its events start, and
+              the list of who may start them. Its actions and events stop working here until you connect it again.`
+            : 'This deletes the secrets and settings that this space saved for it, and its address.'}
         </ConfirmRemoval>
       )}
     </div>

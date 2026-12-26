@@ -65,7 +65,8 @@ export function Extensions({
     })
   }, [load, listed, spaceId])
   const setup = extension?.setup
-  const settingUp = !!setup && (extension.state !== 'connected' || !!open?.setup)
+  // What is saved for it cannot be read: only its page can remove that.
+  const settingUp = !!setup && (extension.state === 'connected' ? !!open?.setup : !extension.error)
   useEffect(() => {
     if (settingUp && open && !open.setup) setOpen({ ...open, setup: true })
   }, [settingUp, open, setOpen])
