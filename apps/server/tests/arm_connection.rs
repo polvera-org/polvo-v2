@@ -312,7 +312,7 @@ async fn an_arm_whose_token_was_replaced_while_it_connected_does_not_stay() {
 #[tokio::test]
 async fn a_join_that_is_cut_still_ends_the_connection_on_the_old_token() {
     let hub = Hub::start().await;
-    let old = token(&hub).await;
+    let old = hub.token().await;
     let _arm = quiet_arm(&hub.url, &old).await;
     becomes(&hub, "online").await;
     // The hub writes nothing more for the connection, so only the join waits for the lock below.
