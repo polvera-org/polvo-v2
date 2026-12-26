@@ -151,6 +151,8 @@ The list says what a field is: a secret under `credentials`, plain text under `s
 
 An extension can add its own page and icon to the left strip. It is a static page in a sandboxed frame without the owner's session, the way MCP Apps and VS Code do it. Polvo gives it the theme colours and read-only data of one space through a few messages, with the same JSON as Polvo's own API.
 
+The frame exists: `PageFrame.tsx` shows an `.html` file of the space in it ([its rules](../how-it-works.md#pages-of-html)). An extension's page uses the same one, with no rule loosened.
+
 Slack does not need one, so it comes later.
 
 ## The security line

@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { getWikiLinks, useSpaceData } from '../../api'
 import { Code } from '../../shared/Code'
 import { fileLanguage } from '../../shared/codeText'
+import { PageFrame } from '../../shared/PageFrame'
 import type { Doc } from '../../shared/model'
 import { MarkdownDocument } from '../plans/PlanDocument'
 import { WorkflowDocument } from '../plans/WorkflowDocument'
@@ -15,7 +16,7 @@ import { useFileViewState } from './useFileViewState'
 import { FileViewTools } from './FileViewTools'
 import { FileConflictBanner } from './FileConflictBanner'
 import { PlainTextEditor } from './PlainTextEditor'
-import { hasPreview, isWorkflow } from './fileKind'
+import { hasPreview, isPage, isWorkflow } from './fileKind'
 import { useVisualEditor } from './useVisualEditor'
 
 const changes = ['files.changed']
@@ -131,6 +132,8 @@ export function FileView({
           <strong>This file can't be shown here</strong>
           <span>It is not text, or it is larger than 2 MB.</span>
         </div>
+      ) : isPage(doc.path) && !view.editing && view.mode === 'preview' && view.text.trim() ? (
+        <PageFrame path={doc.path} title={view.name} html={view.text} />
       ) : (
         <div className="pv-content-scroll">
           {view.editing && VisualEditor ? (

@@ -68,6 +68,19 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install puts qmd and its embedding model in `vendors` in the data directory, up to 840 MB to download and 610 MB on disk. The first search in a space starts one qmd sandbox for that space, with no network. qmd stops with Polvo, and the next start of Polvo removes its container. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
+## Pages of HTML
+
+The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so the page runs in a frame that is closed off from Polvo (`apps/web/src/shared/PageFrame.tsx`):
+
+- **It has an origin of its own** (`sandbox="allow-scripts"`). It reads no cookie, no storage and nothing of the app around it. It cannot move the tab, open a window, show a dialog, start a download or send a form.
+- **It loads nothing** (`default-src 'none'`). Its own inline scripts and styles run, and pictures that are written in it as `data:` show. A script, style, font or picture from another file or host does not load, and `fetch` fails.
+- **It cannot move itself to another address**, with what you typed in it: the app's own page forbids every address in a frame (`frame-src 'none'` in `apps/web/index.html`).
+- **Links go to places in the page.** A link to another file or a website does nothing.
+
+One way out stays open. Chrome and Firefox have no rule that forbids WebRTC, so a page written to do harm can still send what you type in it to a server. Never type a secret in a page.
+
+A page starts again when its file changes. If a script in it never ends, Chrome keeps the app alive; in Firefox the app stops with it. After a reload Polvo does not start that page again until you ask for it.
+
 ## Tasks
 
 The Tasks page shows the tasks of a space as a board or a list. A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status`, `order` and `assignee` in the frontmatter. The assignee is the id of an agent or `owner`. It says who should do the task, and starts nobody; who did it comes from the chats below. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how.

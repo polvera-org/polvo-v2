@@ -1,0 +1,8 @@
+.page-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  /* The browser's own paper, light or dark as the app is: a page without a background expects it. */
+  background: Canvas;
+}
