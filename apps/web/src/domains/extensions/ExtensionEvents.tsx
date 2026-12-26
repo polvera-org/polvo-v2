@@ -108,7 +108,7 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
             ))}
           </div>
         )}
-        {rules && !workflows.length && <NoWorkflow />}
+        {rules && !workflows.length && !rules.subscriptions.length && <NoWorkflow />}
         {rules && extension.events.map((event) => card(event))}
         {gone.map((name) =>
           // Nothing new can be turned on for it.

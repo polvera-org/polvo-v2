@@ -61,7 +61,7 @@ export function Frame({
                   aria-current={stage === now ? 'step' : undefined}
                   onClick={() => choose(stage)}
                 >
-                  {STAGES[stage]}
+                  {STAGES[stage]}{' '}
                   {done && <CheckIcon aria-label="done" />}
                 </Button>
               </li>

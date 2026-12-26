@@ -317,7 +317,8 @@ export function Connect({
 
   return (
     <Frame
-      way={way}
+      // For a space that only posts, nothing comes after this.
+      way={postOnly ? { ...way, stages: [] } : way}
       title={`Connect ${title}`}
       said={said}
       lead={

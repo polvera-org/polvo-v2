@@ -118,7 +118,7 @@ export function Extensions({
         saved={saved}
         removed={async () => {
           // Its page would now be the setup, from the start.
-          if (setup) setOpen(null)
+          if (setup) close()
           await load()
           setLeft(extension.id)
         }}

@@ -21,6 +21,7 @@ import {
 } from './drafts'
 import { ExtensionEvents } from './ExtensionEvents'
 import { ExtensionState } from './ExtensionState'
+import { Words } from './setup/pieces'
 
 /**
  * The page of one extension: the fields of its manifest, and its connection in this space. What is typed
@@ -143,7 +144,7 @@ export function ExtensionPage({
             key={field.key}
             ref={field.optional ? optional : undefined}
             label={field.label}
-            hint={field.help}
+            hint={field.help && <Words text={field.help} />}
             required={false}
             readOnly={busy}
             value={draft.credentials[field.key] ?? ''}
@@ -161,7 +162,7 @@ export function ExtensionPage({
                 type({ ...draft, settings: { ...draft.settings, [field.key]: event.target.value } })
               }
             />
-            {field.help && <small>{field.help}</small>}
+            {field.help && <small><Words text={field.help} /></small>}
           </Field>
         ))}
         {extension.credentials.length > 0 && (
