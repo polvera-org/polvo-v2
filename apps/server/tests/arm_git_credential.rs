@@ -167,6 +167,17 @@ async fn only_the_hub_that_was_joined_gets_the_token() {
     }
 }
 
+/// Git reads all of stdout as the login.
+#[tokio::test]
+async fn the_log_of_the_helper_does_not_reach_git() {
+    let computer = Computer::joined("https://polvo.example.com");
+    let ask = "printf 'protocol=https\\nhost=polvo.example.com\\n\\n' | \
+         RUST_LOG=trace .local/bin/polvo arm git-credential get";
+    let output = computer.shell(ask).await;
+    assert_eq!(works(&output), format!("username=arm\npassword={TOKEN}\n"));
+    assert!(!output.stderr.is_empty(), "nothing was logged");
+}
+
 #[tokio::test]
 async fn nothing_is_stored_or_erased() {
     let computer = Computer::joined("https://polvo.example.com");
