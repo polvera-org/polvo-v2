@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::builder::NonEmptyStringValueParser;
-use clap::{Args, ValueEnum, value_parser};
+use clap::{Args, Subcommand, ValueEnum, value_parser};
 use directories::ProjectDirs;
 use url::{Host, Url};
 
@@ -87,7 +87,11 @@ pub struct Config {
 
 /// The settings of `polvo arm`. No `Debug`: the code is a secret.
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct ArmConfig {
+    #[command(subcommand)]
+    pub command: Option<ArmCommand>,
+
     /// The hub's address, such as https://polvo.example.com
     #[arg(long, requires = "code", value_parser = parse_hub_url)]
     pub hub: Option<Url>,
@@ -104,6 +108,20 @@ pub struct ArmConfig {
     /// the platform's folder for data)
     #[arg(long)]
     pub data_dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub enum ArmCommand {
+    /// Give Git the password of the hub that this computer joined, and of no other address. Git runs
+    /// it, as a credential helper
+    GitCredential {
+        /// What Git wants. Only `get` does something
+        operation: String,
+
+        /// The --data-dir that this computer joined with
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]

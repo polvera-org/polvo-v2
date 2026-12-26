@@ -137,6 +137,20 @@ To join again, stop the service, then do steps 2 to 4 with a new code. After an 
 
 To remove the service alone, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. Removing the arm on the hub stops it for good, but leaves the service installed.
 
+## A space on an arm
+
+An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Run this on the arm, with your hub's address in all three places, and the space's id, which is in its `space.yaml`:
+
+```sh
+git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$PATH:$HOME/.local/bin" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'
+```
+
+Add a name at the end for the folder, or it is called after the id. After that, `git pull` in the folder needs nothing typed. A push is not taken yet.
+
+- The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
+- `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. If Git asks you for a user name, the address is another one.
+- It needs a computer that joined, and not that `polvo arm` runs. If this computer joined with `--data-dir`, add the same `--data-dir <folder>` after `git-credential`.
+
 ## Run on a VPS
 
 Polvo stays on 127.0.0.1. Caddy answers on your domain with HTTPS and passes requests to it. These steps use Ubuntu 24.04 or Debian 13 on x86_64: Sandcrab needs glibc 2.39 or newer.
