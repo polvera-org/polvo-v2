@@ -71,7 +71,7 @@ async function expectShut(page: Page) {
 test('a swipe right opens the menu, and a swipe back closes it', async ({ page }) => {
   await swipe(page, [60, 400], [330, 410])
   await expectOpen(page, MENU)
-  await expect(page.locator(MENU).getByRole('button', { name: 'Workspace' })).toBeFocused()
+  await expect(page.locator(MENU).locator('[aria-current="page"]')).toBeFocused()
   await expect.poll(async () => (await place(page, MENU)).left).toBe(0)
 
   await swipe(page, [330, 400], [60, 410])

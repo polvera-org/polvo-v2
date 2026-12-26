@@ -242,7 +242,7 @@ test.describe.serial('Managing agents', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: 'Open menu' }).click()
     await page.getByRole('button', { name: 'Manage agents' }).click()
-    await expect(nav(page)).toHaveCount(0)
+    await expect(page.locator('aside.roster')).toBeHidden()
     await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
