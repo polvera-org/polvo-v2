@@ -37,8 +37,10 @@ pub(super) async fn check_request_source(
     if !state.auth.is_allowed_host(req.headers()) {
         return Err(forbidden("Host header is not an allowed loopback address"));
     }
-    let is_sse = req.uri().path().ends_with("/events");
-    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || is_sse;
+    // A browser may keep the password of a `/git/` address and send it for another site.
+    let path = req.uri().path();
+    let read_too = path.ends_with("/events") || path.starts_with("/git/");
+    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || read_too;
     if enforce_origin && !state.auth.is_allowed_origin(req.headers()) {
         return Err(forbidden("Origin header is not allowed"));
     }

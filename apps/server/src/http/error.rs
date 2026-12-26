@@ -122,6 +122,11 @@ impl ApiError {
         }
     }
 
+    /// The message alone, which `git` shows to its user.
+    pub fn into_plain_text(self) -> Response {
+        (self.status, format!("{}\n", self.body.message)).into_response()
+    }
+
     pub fn with_repair(mut self, repair: &str) -> Self {
         self.body.repair = Some(repair.to_string());
         self

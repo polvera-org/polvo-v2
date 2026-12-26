@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use polvo::types::SpaceId;
 use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
 use serde_json::{Value, json};
-use support::hub::{Hub, RunningArm, arm_command, polvo_arm, refusal};
+use support::hub::{Hub, RunningArm, arm_command, pass, polvo_arm, refusal};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -46,14 +46,6 @@ fn last_seen(hub: &Hub) -> Option<String> {
     database.query_row(query, [], |row| row.get(0)).unwrap()
 }
 
-/// Joins without the program and returns the token.
-async fn token(hub: &Hub) -> String {
-    let body = json!({ "code": hub.make_code().await, "name": "Studio" });
-    let join = Client::new().post(format!("{}/api/v1/arms/join", hub.url));
-    let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
-    joined["token"].as_str().unwrap().to_string()
-}
-
 /// Asks for a connection as the program does.
 async fn connect(hub: &Hub, token: Option<&str>) -> Response {
     let mut request = Client::new()
@@ -72,15 +64,6 @@ async fn connect(hub: &Hub, token: Option<&str>) -> Response {
 async fn quiet_arm(hub: &Hub, token: &str) -> WebSocketStream<Upgraded> {
     let connection = connect(hub, Some(token)).await.upgrade().await.unwrap();
     WebSocketStream::from_raw_socket(connection, Role::Client, None).await
-}
-
-async fn pass(seconds: u64) {
-    // The hub first reads what has arrived, so that its wait starts now.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(seconds)).await;
-    tokio::time::resume();
-    tokio::time::sleep(Duration::from_millis(100)).await;
 }
 
 #[tokio::test]
@@ -115,7 +98,7 @@ async fn an_arm_is_online_while_its_program_runs_and_every_space_hears_of_it() {
 #[tokio::test]
 async fn an_arm_that_says_nothing_for_half_a_minute_is_offline() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     assert_eq!(state(&hub).await, "offline");
     assert_eq!(last_seen(&hub), None);
 
@@ -152,7 +135,7 @@ async fn removing_an_arm_ends_its_program_which_says_why() {
 #[tokio::test]
 async fn an_arm_removed_while_it_connects_does_not_stay() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     let mut arm = quiet_arm(&hub, &token).await;
     becomes(&hub, "online").await;
     // Only the row goes, as when the removal came just before the connection was known.
@@ -234,7 +217,7 @@ async fn a_token_goes_only_to_the_hub_that_gave_it() {
 #[tokio::test]
 async fn nobody_connects_without_the_token_of_an_arm() {
     let hub = Hub::start().await;
-    let token = token(&hub).await;
+    let token = hub.token().await;
     let almost = format!("{}x", &token[..token.len() - 1]);
     // The key of the owner is not the token of an arm.
     for wrong in [

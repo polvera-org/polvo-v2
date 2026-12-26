@@ -1,7 +1,7 @@
 # Polvo HTTP / SSE Contract v1 Changes
 
 - Initial frozen v1 contract fixtures established in Wave 1.
-- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three, the two routes of [an arm](#arms) and the page itself:
+- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three, the two routes of [an arm](#arms), the [Git address of a space](#a-space-over-git) and the page itself:
   - `GET /api/v1/auth` returns `{v, password_set}`.
   - `POST /api/v1/auth/setup` with `{code, password}` is the first sign-in: the pairing code that the server printed, and a new password of at least 8 characters. It refuses with `409 password_set` once a password exists, `401 wrong_pairing_code` and `400 weak_password`.
   - `POST /api/v1/auth/sign-in` with `{password}`. It refuses with `401 wrong_password`, or `409 no_password` before the first sign-in.
@@ -127,6 +127,16 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
 - `DELETE /api/v1/arms/{arm_id}` removes an arm and the hash of its token, ends its connection, and answers `204`, or `404 arm_not_found`.
 - `POST /api/v1/arms/join` with `{code, name}` (`arms.join.json`) is what `polvo arm` sends. It needs no login. It answers `{v, token}` (`arms.joined.json`), once: the hub keeps only a hash of the token. `name` is one line of 1 to 80 characters, or the answer is `400 invalid_name` and the code still works. A body over 1 KiB is refused with `413`. A refused code is `401 arm_code_wrong`, `401 arm_code_used` or `401 arm_code_expired`; after a restart of the hub or a new password an older code is a wrong one. Each of them makes the next try wait, as a wrong password does: `429 too_many_attempts`. With `Authorization: Bearer <token>` of an arm that this hub knows, the code gives that arm its new name and token: it keeps its `id`, and its open connection ends. With any other token the computer is a new arm.
 - `GET /api/v1/arms/connect` with `Authorization: Bearer <token>` is the WebSocket that `polvo arm` keeps open. It needs no login. Without the token of an arm it answers `401 arm_unknown` before there is a WebSocket. The arm sends a ping every 15 seconds. The hub reads nothing else, refuses a message over 1 KiB, and takes an arm that was silent for 30 seconds for offline. It ends a connection with the close code `4001` when the arm was removed and `4002` when the same arm joined or connected again; the reason is a sentence for the owner. After any other end the arm may connect again.
+
+## A space over Git
+
+`/git/{space_id}` is an address for `git clone`, `git fetch` and `git pull`, over Git's smart HTTP: `GET …/info/refs?service=git-upload-pack` and `POST …/git-upload-pack`. It is not JSON: a refusal is one sentence of plain text, which `git` shows.
+
+- It needs the token of an arm, as the password of HTTP Basic; the user name is ignored. The token opens every space of the hub, until the arm is removed or joins again. Everything else, the login and the install key too, gets the same `401` with `WWW-Authenticate: Basic`, whether the space exists or not. A request with the `Origin` of another site is `403`, also a `GET`.
+- Only `main` is offered, as it was last committed: what a turn is still writing is not in it. While the folder of the space is on another branch the answer is `409`. A space inside a project, or one that holds a project, is `400`, as on every route of a space.
+- Every version of `git` works. The hub answers in version 0 of the protocol, and sends all of a clone that asks for a part with `--filter`.
+- A push is refused with `403`. An unknown space or any other path is `404`.
+- A body over 1 MiB is `413`, and one that takes longer than a minute `408`. Four fetches run at once; one that waited a minute for its turn is `503`. The hub ends an answer that nobody reads for a minute.
 
 ## A chat in pieces
 

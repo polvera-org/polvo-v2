@@ -34,23 +34,13 @@ const SAFE_CONFIG: [&str; 4] = [
 ];
 
 /// Agents can write the config of a project and put repositories in the wiki. So every Git command
-/// of Polvo on the host runs here, with settings that override what a config names. Filters, such
-/// as git-lfs, still run: never run a command that reads the working files, such as `git status`,
-/// in a project.
+/// of Polvo on the host runs here or in `serve_fetch`, with settings that override what a config
+/// names. Filters, such as git-lfs, still run: never run a command that reads the working files,
+/// such as `git status`, in a project.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // Reads such as `git status` must not take the index lock that a commit needs.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // Paths are file names, so `[a].md` must not match `a.md`.
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        // A partial clone fetches missing objects with a command from its config.
-        .env("GIT_NO_LAZY_FETCH", "1");
-    for setting in SAFE_CONFIG {
-        command.args(["-c", setting]);
-    }
+    command.current_dir(repo);
+    add_safe_settings(&mut command);
     let output = command
         .args(args)
         .output()
@@ -73,6 +63,80 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn add_safe_settings(command: &mut Command) {
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Reads such as `git status` must not take the index lock that a commit needs.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Paths are file names, so `[a].md` must not match `a.md`.
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        // A partial clone fetches missing objects with a command from its config.
+        .env("GIT_NO_LAZY_FETCH", "1");
+    for setting in SAFE_CONFIG {
+        command.args(["-c", setting]);
+    }
+}
+
+/// What a fetch may take: `main` and the commits behind it. The last value of a setting counts, so
+/// the config of the space cannot allow more.
+const SERVE_ONLY_MAIN: [&str; 5] = [
+    "uploadpack.hideRefs=refs/",
+    "uploadpack.hideRefs=!refs/heads/main",
+    "uploadpack.allowAnySHA1InWant=false",
+    "uploadpack.allowFilter=false",
+    // Git adds each tag of a commit it sends, also a hidden one, unless this option is taken out.
+    r#"uploadpack.packObjectsHook=pack() { for a; do shift; [ "$a" = --include-tag ] || set -- "$@" "$a"; done; exec "$@"; }; pack"#,
+];
+
+/// One of the two requests of a `git fetch`.
+pub enum FetchRequest {
+    /// Asks what there is.
+    Refs,
+    /// Asks for commits, with a body that goes to Git's standard input.
+    Pack { length: usize, gzip: bool },
+}
+
+/// Git's own server for one request of a fetch from a space. It answers as a CGI program does.
+/// Nothing of the request is in the command, and it gets no variable and no config of the user who
+/// runs Polvo. It is not told the protocol version that the client asks for, and so speaks the
+/// first one, which every client knows: in version 2 Git gives out each commit whose id it is
+/// asked for, also of a hidden branch.
+pub fn serve_fetch(space: &Path, request: &FetchRequest) -> Command {
+    let mut command = Command::new("git");
+    command
+        .current_dir(space)
+        .env_clear()
+        .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        // With `.git`, Git does not look for a repository beside the folder, such as `<space>.git`.
+        .env("GIT_PROJECT_ROOT", space.join(".git"))
+        .env("GIT_HTTP_EXPORT_ALL", "1");
+    match request {
+        FetchRequest::Refs => command
+            .env("REQUEST_METHOD", "GET")
+            .env("PATH_INFO", "/info/refs")
+            .env("QUERY_STRING", "service=git-upload-pack"),
+        FetchRequest::Pack { length, gzip } => command
+            .env("REQUEST_METHOD", "POST")
+            .env("PATH_INFO", "/git-upload-pack")
+            .env("CONTENT_TYPE", "application/x-git-upload-pack-request")
+            .env("CONTENT_LENGTH", length.to_string())
+            .envs(gzip.then_some(("HTTP_CONTENT_ENCODING", "gzip"))),
+    };
+    add_safe_settings(&mut command);
+    for setting in SERVE_ONLY_MAIN {
+        command.args(["-c", setting]);
+    }
+    command.arg("http-backend");
+    command
+}
+
+/// False also when a commit is checked out without a branch.
+pub fn is_on_main(repo: &Path) -> bool {
+    git_run(repo, &["symbolic-ref", "HEAD"]).is_ok_and(|head| head.trim() == "refs/heads/main")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
