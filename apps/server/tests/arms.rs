@@ -312,6 +312,24 @@ async fn a_folder_that_holds_other_things_keeps_its_mode() {
 }
 
 #[tokio::test]
+async fn a_new_password_ends_the_codes() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    let change = Client::new()
+        .post(format!("{}/api/v1/auth/password", hub.url))
+        .bearer_auth(&hub.install_key)
+        .json(&json!({ "current_password": "correct horse", "new_password": "battery staple" }));
+    assert_eq!(
+        change.send().await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    let refused = refusal(&hub.join(computer.path(), &code).await);
+    assert!(refused.contains("does not know this code"), "{refused}");
+}
+
+#[tokio::test]
 async fn a_code_does_not_follow_a_redirect() {
     let hub = Hub::start().await;
     let computer = TempDir::new().unwrap();

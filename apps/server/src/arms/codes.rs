@@ -40,6 +40,11 @@ impl JoinCodes {
         text
     }
 
+    /// Ends every code, so that none made by someone who is now signed out still works.
+    pub fn end_all(&self) {
+        self.0.lock().expect("join codes mutex poisoned").clear();
+    }
+
     /// Runs `join` if the code still works, and then the code is used. When `join` fails, it is not.
     pub fn trade(
         &self,

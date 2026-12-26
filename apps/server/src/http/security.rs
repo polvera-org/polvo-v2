@@ -169,7 +169,7 @@ pub(super) async fn sign_out_handler(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
-/// Changes the password with the current one, and ends every other session.
+/// Changes the password with the current one, and ends every other session and every code of an arm.
 pub(super) async fn change_password_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -195,6 +195,7 @@ pub(super) async fn change_password_handler(
         .storage
         .end_auth_sessions(keep.as_deref())
         .map_err(|_| ApiError::internal("Failed to end the other sessions"))?;
+    state.join_codes.end_all();
     Ok(StatusCode::NO_CONTENT)
 }
 
