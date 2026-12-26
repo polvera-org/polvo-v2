@@ -12,13 +12,15 @@ impl Storage {
     /// The arms, the oldest first. A row does not know if its arm is connected.
     pub fn arms(&self) -> Result<Vec<Arm>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let mut stmt = conn.prepare("SELECT id, name, joined_at FROM arms ORDER BY rowid")?;
+        let mut stmt =
+            conn.prepare("SELECT id, name, joined_at, last_seen_at FROM arms ORDER BY rowid")?;
         let arms = stmt.query_map([], |row| {
             Ok(Arm {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 state: ArmState::Offline,
                 joined_at: row.get(2)?,
+                last_seen_at: row.get(3)?,
             })
         })?;
         Ok(arms.collect::<rusqlite::Result<_>>()?)

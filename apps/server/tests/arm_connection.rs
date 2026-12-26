@@ -45,10 +45,18 @@ async fn remove(hub: &Hub) {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
-fn last_seen(hub: &Hub) -> Option<String> {
-    let database = rusqlite::Connection::open(hub.data.path().join("polvo.sqlite3")).unwrap();
-    let query = "SELECT last_seen_at FROM arms";
-    database.query_row(query, [], |row| row.get(0)).unwrap()
+/// When the hub last heard from its only arm.
+async fn last_seen(hub: &Hub) -> Option<String> {
+    let seen = hub.arms().await[0]
+        .get("last_seen_at")?
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(&seen).is_ok(),
+        "{seen}"
+    );
+    Some(seen)
 }
 
 /// Joins without the program and returns the token.
@@ -99,7 +107,7 @@ async fn an_arm_is_online_while_its_program_runs_and_every_space_hears_of_it() {
 
     let mut arm = hub.arm(computer.path()).await;
     becomes(&hub, "online").await;
-    assert!(last_seen(&hub).is_some());
+    assert!(last_seen(&hub).await.is_some());
     // SIGKILL: the program says no goodbye.
     arm.child.kill().await.unwrap();
     becomes(&hub, "offline").await;
@@ -122,22 +130,22 @@ async fn an_arm_that_says_nothing_for_half_a_minute_is_offline() {
     let hub = Hub::start().await;
     let token = token(&hub).await;
     assert_eq!(state(&hub).await, "offline");
-    assert_eq!(last_seen(&hub), None);
+    assert_eq!(last_seen(&hub).await, None);
 
     let mut arm = quiet_arm(&hub.url, &token).await;
     becomes(&hub, "online").await;
-    let connected = last_seen(&hub);
+    let connected = last_seen(&hub).await;
     pass(20).await;
     arm.send(Message::Ping(Default::default())).await.unwrap();
     pass(20).await;
     assert_eq!(state(&hub).await, "online");
-    let pinged = last_seen(&hub);
+    let pinged = last_seen(&hub).await;
     assert!(pinged > connected, "{connected:?} {pinged:?}");
 
     // The connection is still open on this side, as after a cut network.
     pass(11).await;
     assert_eq!(state(&hub).await, "offline");
-    assert_eq!(last_seen(&hub), pinged);
+    assert_eq!(last_seen(&hub).await, pinged);
 }
 
 #[tokio::test]
