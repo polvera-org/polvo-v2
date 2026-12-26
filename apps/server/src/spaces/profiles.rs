@@ -380,7 +380,7 @@ fn write_identity(
     let before: AgentYaml =
         serde_yaml::from_slice(&bytes).map_err(|e| ProfileError::Invalid(e.to_string()))?;
     let mut yaml = before.clone();
-    if !is_numbered(&source.name, &before.name) {
+    if without_number(&source.name) != without_number(&before.name) {
         yaml.name = source.name.clone();
     }
     yaml.role = source.role.clone();
@@ -404,13 +404,13 @@ fn write_identity(
     })
 }
 
-/// Whether the only news in `name` is a number, as in "Nexo 2" for "Nexo". A space gives it when
-/// the name is taken there, so it says nothing about the other spaces.
-fn is_numbered(name: &str, base: &str) -> bool {
-    name.strip_prefix(base)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .and_then(|number| number.parse::<u32>().ok())
-        .is_some_and(|number| number > 1)
+/// "Nexo" for "Nexo 2". A space gives the number when the name is taken there, so it says nothing
+/// about the other spaces.
+fn without_number(name: &str) -> &str {
+    match name.rsplit_once(' ') {
+        Some((base, number)) if number.parse::<u32>().is_ok_and(|number| number > 1) => base,
+        _ => name,
+    }
 }
 
 fn write_avatar(root: &Path, agent_id: &AgentId, avatar: Option<&str>) -> Result<(), ProfileError> {

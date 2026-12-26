@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use tracing::warn;
 
 use crate::spaces::agent_references::{
     hashes, read_space_yaml, rename_in_files, renamed_workflows,
@@ -95,12 +96,18 @@ pub fn load_with_agent_rows(
         .iter()
         .map(|agent| (agent.id.clone(), agent.name.clone()))
         .collect();
-    storage.sync_space_agents(space_id, &agents)?;
+    // The files can be read all the same.
+    if let Err(err) = storage.sync_space_agents(space_id, &agents) {
+        warn!(%space_id, "the agents of the space got no rows: {err:#}");
+    }
     Ok(space)
 }
 
 /// Saves the settings of the agent in the folder `agent_id`, which had the settings `before`. If
 /// its name gives another id, its folder and all that names it follow. Returns its id.
+///
+/// Only a new name gets a number. One that was not changed stays, with its folder, if its id is
+/// taken.
 ///
 /// An agent that is working keeps its folder. Then a new name is refused, and other settings are
 /// saved: the folder follows at a later save. The caller holds `lock_agent_files`.
@@ -138,9 +145,13 @@ pub fn save_agent(
         replace_id(&mut after.delegates, old, Some(agent_id));
     }
 
-    let (free_id, free_name) =
-        free_name_in_space(storage, root, space_id, &after.name, Some(agent_id))
-            .map_err(|e| SaveAgentError::Invalid(e.to_string()))?;
+    let is_new_name = after.name != before.name.trim();
+    let free = free_name_in_space(storage, root, space_id, &after.name, Some(agent_id));
+    let (free_id, free_name) = match free {
+        Ok((id, name)) if is_new_name || name == after.name => (id, name),
+        Err(e) if is_new_name => return Err(SaveAgentError::Invalid(e.to_string())),
+        _ => (agent_id.clone(), after.name.clone()),
+    };
     if free_id == *agent_id {
         after.name = free_name;
     } else {
@@ -158,7 +169,12 @@ pub fn save_agent(
                 &free_id,
                 &free_name,
                 &hashes(&workflows),
-                || std::fs::rename(&folder, &free_folder),
+                || {
+                    std::fs::rename(&folder, &free_folder)?;
+                    // Without power the move must not be lost once the rows have the new id.
+                    let _ = std::fs::File::open(&agents).and_then(|agents| agents.sync_all());
+                    Ok(())
+                },
             )
             .inspect_err(|_| {
                 // The commit failed after the folder had moved.
@@ -168,7 +184,7 @@ pub fn save_agent(
             })
             .context("the agent was not renamed")?;
         match busy {
-            Some(busy) if after.name != before.name => return Err(SaveAgentError::Busy(busy)),
+            Some(busy) if is_new_name => return Err(SaveAgentError::Busy(busy)),
             Some(_) => {}
             None => {
                 let files = rename_in_files(root, agent_id, &free_id, is_main, &workflows)?;

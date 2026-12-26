@@ -231,6 +231,39 @@ async fn a_name_that_is_taken_gets_a_number() {
 }
 
 #[tokio::test]
+async fn a_save_without_a_new_name_never_changes_the_name() {
+    let fx = Fixture::new(0);
+    let role = |name: &str, role: &str| json!({ "name": name, "role": role });
+    // Agents of an older version, whose folders did not follow their names.
+    let call = |id: &str, name: &str| {
+        let path = format!("agents/{id}/agent.yaml");
+        let yaml = fx
+            .read(&path)
+            .replace("name: Agent", &format!("name: {name}"));
+        fx.write(&path, &yaml);
+    };
+    fx.add_agent("ada", "Ada");
+    fx.add_agent("ada-2", "Agent");
+    fx.add_agent("brain", "Agent");
+    fx.add_agent("boss", "Agent");
+    call("ada-2", "Ada");
+    call("brain", "Nexo");
+    call("boss", "Owner");
+
+    let saved = fx.save("ada-2", role("Ada", "Planner")).await;
+    assert_eq!(saved, pair("ada-2", "Ada"));
+    assert_eq!(fx.yaml("agents/ada-2/agent.yaml")["role"], "Planner");
+    let saved = fx.save("ada-2", json!({ "role": "Critic" })).await;
+    assert_eq!(saved, pair("ada-2", "Ada"));
+    let saved = fx.save("boss", role("Owner", "Planner")).await;
+    assert_eq!(saved, pair("boss", "Owner"));
+    // Nobody has this id, so the folder follows.
+    let saved = fx.save("brain", role("Nexo", "Planner")).await;
+    assert_eq!(saved, pair("nexo", "Nexo"));
+    assert_eq!(fx.folders(), ["ada", "ada-2", "boss", "nexo", "polvo"]);
+}
+
+#[tokio::test]
 async fn an_agent_that_is_busy_keeps_its_name_and_takes_other_settings() {
     let fx = Fixture::new(0);
     fx.add_agent("brain", "Brain");
@@ -270,6 +303,19 @@ async fn an_agent_that_is_busy_keeps_its_name_and_takes_other_settings() {
     fx.database().execute(answered, []).unwrap();
     assert_eq!(fx.save("brain", role).await, pair("nexo", "Nexo"));
     assert_eq!(fx.agent_of(&chat), AgentId::from("nexo"));
+}
+
+#[tokio::test]
+async fn a_space_opens_when_its_agents_get_no_rows() {
+    let fx = Fixture::new(0);
+    fx.add_agent("ada", "Ada");
+    let full = "CREATE TRIGGER full BEFORE UPDATE ON agents \
+                BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    fx.database().execute_batch(full).unwrap();
+    let uri = format!("/api/v1/spaces/{}", fx.space_id);
+    let (status, space) = fx.http("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{space}");
+    assert_eq!(space["agents"].as_array().unwrap().len(), 2);
 }
 
 /// What a crash leaves between the move of the folder and the commit of the rows.
@@ -334,6 +380,14 @@ async fn an_agent_of_another_space_follows_under_a_name_that_is_free_there() {
     let role = json!({ "role": "Planner" });
     assert_eq!(fx.save("nexo", role).await, pair("nexo", "Nexo"));
     assert_eq!(in_two("nexo-2")["role"], "Planner");
+    // Nor when the name is free there again.
+    std::fs::remove_dir_all(root.join("agents/nexo")).unwrap();
+    let forgotten = "DELETE FROM agents WHERE space_id = ?1 AND id IN ('nexo', ?1 || ':nexo')";
+    fx.database().execute(forgotten, [two.as_str()]).unwrap();
+    let role = json!({ "role": "Writer" });
+    assert_eq!(fx.save("nexo", role).await, pair("nexo", "Nexo"));
+    assert_eq!(in_two("nexo-2")["name"], "Nexo 2");
+    assert_eq!(in_two("nexo-2")["role"], "Writer");
     let uri = format!("/api/v1/spaces/{two}/agents/nexo-2");
     let role = json!({ "role": "Critic" });
     let (status, saved) = fx.http("PATCH", &uri, Some(role)).await;
