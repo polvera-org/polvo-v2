@@ -88,7 +88,7 @@
 
 ## Agent file results
 
-- Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent after the turn and before `run.finished`, if the agent changed its own files. A run that tries again with another model can send one per attempt. After a crash it arrives at the next start, later than `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`. A file of the agent's `log/` is an item only when it was not saved.
+- Event `agent_files.synced`: `{agent_id, items}` with `items` of `{kind, action, path, reason?, draft?}`. Sent after the turn and before `run.finished`, if the agent changed its own files. A run that tries again with another model can send one per attempt. After a crash it arrives at the next start, later than `run.finished`. `kind` is `memory`, `skill`, `identity` or `other`. `action` is `added`, `saved`, `deleted`, `unassigned`, `proposed` or `not_saved`; only `not_saved` carries `reason` and `draft`. A file of the agent's `log/` is not an item when it was `saved`.
 - Snapshot field `file_syncs`: a list of `{run_id, agent_id, items}`, the same data as the events of the thread's runs.
 
 ## First run

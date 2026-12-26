@@ -76,7 +76,7 @@ Each agent keeps its own memory in its folder, as a small wiki that its prompt t
 | --- | --- |
 | `MEMORY.md` | The hub: what is always true and useful, and a link to each topic. It is in the prompt of every turn, up to 6,000 bytes. If it is longer, the agent is told that it was cut, and to move details out. |
 | `memory/` | The topics, one subject per file, in folders where that helps. The agent opens one when a task needs it. The prompt names what is at the top of `memory/` and not linked from `MEMORY.md`. |
-| `log/YYYY-MM/YYYY-MM-DD.md` | What happened each day, with times from the clock of the sandbox, which is UTC. The agent searches it when it needs to. |
+| `log/YYYY-MM/YYYY-MM-DD.md` | What happened each day, with times in UTC. The agent searches it when it needs to. |
 
 What the whole team needs belongs in the [wiki](#wiki).
 
@@ -104,7 +104,7 @@ Polvo commits to the space repository when it saves a change there, for example 
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 
-- Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved, but not the log.
+- Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved or deleted, but not each addition to the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
 - `SOUL.md` and `agent.yaml` become a proposal.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.

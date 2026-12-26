@@ -178,7 +178,7 @@ impl Save<'_> {
             match decide(self, path, mine, base)? {
                 Outcome::Unchanged => {}
                 // Most turns add to the log, so the chat does not repeat it each time.
-                Outcome::Done(_) if path.starts_with("log/") => {}
+                Outcome::Done("saved") if path.starts_with("log/") => {}
                 Outcome::Done(action) => self.items.push(AgentFileItem {
                     kind: kind.to_string(),
                     action: action.to_string(),

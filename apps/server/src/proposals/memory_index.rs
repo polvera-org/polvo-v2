@@ -18,7 +18,7 @@ pub fn compact_memory_for_launch(memory_md: &str, memory_dir: &Path) -> String {
     }
     let unlinked: Vec<String> = topics(memory_dir)
         .into_iter()
-        .filter(|topic| !shown.contains(topic.as_str()))
+        .filter(|topic| !text.contains(topic.as_str()))
         .collect();
     if unlinked.is_empty() {
         return out;
