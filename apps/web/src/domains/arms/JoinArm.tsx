@@ -7,7 +7,9 @@ import { ShownCommand } from './ShownCommand'
 /** A code that was just made, in the command that uses it. */
 export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: () => void; done: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const [expired, setExpired] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  // Set when the code has expired. The command then goes, and with it the focus if it was there.
+  const [expired, setExpired] = useState<{ tookFocus: boolean }>()
   const local = onlyOnThisComputer(window.location.hostname)
   // `polvo arm` sends a code over http only to its own computer.
   const refused = window.location.protocol === 'http:' && !local
@@ -15,14 +17,18 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
   useEffect(() => {
     heading.current?.focus()
     heading.current?.scrollIntoView({ block: 'nearest' })
-    setExpired(false)
-    const timer = setTimeout(() => setExpired(true), Date.parse(code.expires_at) - Date.now())
+    setExpired(undefined)
+    const expire = () => {
+      const command = section.current?.querySelector('.arm-command')
+      setExpired({ tookFocus: !!command?.contains(document.activeElement) })
+    }
+    const timer = setTimeout(expire, Date.parse(code.expires_at) - Date.now())
     return () => clearTimeout(timer)
   }, [code])
 
   const until = new Date(code.expires_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return (
-    <section className="stack pref-group arm-join">
+    <section ref={section} className="stack pref-group arm-join">
       <h3 ref={heading} tabIndex={-1}>
         Join a computer
       </h3>
@@ -56,7 +62,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       )}
       <footer className="pref-actions">
         {expired && !refused && (
-          <Button variant="primary" onClick={renew}>
+          <Button variant="primary" autoFocus={expired.tookFocus} onClick={renew}>
             Make a new code
           </Button>
         )}
