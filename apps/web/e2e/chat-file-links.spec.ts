@@ -140,3 +140,40 @@ test('a file that an agent made is a card, also before it is there', async ({ pa
     await polvo.stop()
   }
 })
+
+test('a card does not say that its file was not found just as the turn ends', async ({ page }) => {
+  // Slow enough to see the card while the scripted agent still writes its answer.
+  const polvo = await startPolvo(4317, 1500)
+  try {
+    await page.clock.install()
+    await signIn(page, polvo)
+    const space = join(polvo.dataDir, 'space')
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { root_path: space, name: 'Ends' },
+    })
+    expect(created.ok()).toBe(true)
+    await page.reload()
+
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    await chat
+      .getByRole('textbox', { name: 'Message Polvo' })
+      .fill('Here.\n\n[Never](/workspace/self/deliverables/never.md)\n\nThat is all.')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const card = chat.locator('.pv-content-chat-markdown .pv-file-card')
+    await expect(card).toContainText('Not there yet', { timeout: 10_000 })
+
+    // From here the page's timers move only when this test says so.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 10_000 })
+    await expect(card).toContainText('Not there yet')
+    await page.clock.runFor(2000)
+    await expect(card).toContainText('Not found')
+
+    // With no turn running there is nothing to wait for.
+    await page.reload()
+    await expect(card).toContainText('Not found')
+  } finally {
+    await polvo.stop()
+  }
+})

@@ -14,7 +14,7 @@ import {
   FileVideoIcon,
   ImageIcon,
 } from '@phosphor-icons/react'
-import { useContext } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { Button } from '../../ui/Button'
 import { fileKind, shortName, sizeWords, type FileKind } from './fileCards'
 import { FilesContext } from './filesContext'
@@ -43,7 +43,14 @@ export function FileCard({ path, live, open }: { path: string; live?: boolean; o
   const files = useContext(FilesContext)
   // Without a list, nobody knows yet. A deleted file that still has a draft has no revision.
   const file = files.find((doc) => doc.path === path && doc.revision !== '')
-  const state = file ? 'here' : !files.length ? 'loading' : live ? 'coming' : 'gone'
+  // The list of files reloads after the turn has ended, so wait for it before saying that nothing came.
+  const [settled, setSettled] = useState(!live)
+  useEffect(() => {
+    if (live) return setSettled(false)
+    const timer = setTimeout(() => setSettled(true), 2000)
+    return () => clearTimeout(timer)
+  }, [live])
+  const state = file ? 'here' : !files.length ? 'loading' : live || !settled ? 'coming' : 'gone'
   const { kind, words } = fileKind(path)
   const Icon = state === 'coming' || state === 'gone' ? FileDashedIcon : ICONS[kind]
   const note = {
