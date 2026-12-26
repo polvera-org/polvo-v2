@@ -3,6 +3,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::types::WorkflowName;
+
 /// The name of an extension's folder in `extensions/`: lowercase letters, digits and `-`.
 /// Text becomes one only through `parse`, so an id is always safe as a folder name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
