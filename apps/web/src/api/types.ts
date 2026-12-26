@@ -68,6 +68,12 @@ export interface Arm {
   joined_at: string
   /** The last time the hub heard from it. Absent when it never connected. */
   last_seen_at?: string
+  /** There when the state is `needs_update`. */
+  update?: {
+    /** Absent when the arm is too old to name one. */
+    arm_version?: string
+    hub_version: string
+  }
 }
 
 /** `GET /api/v1/arms`. */
