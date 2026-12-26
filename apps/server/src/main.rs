@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use polvo::arms::run_arm;
 use polvo::auth::{AuthService, reset_password, reset_sign_in_wait};
 use polvo::chat_folders::remove_idle_tmp;
 use polvo::config::{
-    Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file, sandbox_limits,
+    ArmConfig, Config, MORE_VARIABLES, RuntimeKind, default_data_dir, load_env_file, sandbox_limits,
 };
 use polvo::http::{AppState, build_router};
 use polvo::proposals::save_leftover_copies;
@@ -24,7 +25,7 @@ use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[command(
     name = "polvo",
     version,
@@ -40,11 +41,13 @@ struct Cli {
     serve: Config,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 enum Commands {
     /// Run the loopback HTTP + SSE server
     #[command(after_help = MORE_VARIABLES)]
     Serve(Box<Config>),
+    /// Join this computer to a hub as an arm, or say which hub it joined
+    Arm(ArmConfig),
     /// Delete the owner password. The next start signs every browser out and prints a pairing code
     ResetPassword {
         /// Data directory (defaults to platform ProjectDirs for Polvo)
@@ -88,6 +91,7 @@ fn data_dir_or_default(data_dir: Option<PathBuf>) -> Result<PathBuf> {
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Some(Commands::Serve(config)) => serve(*config, false).await,
+        Some(Commands::Arm(config)) => run_arm(config).await,
         Some(Commands::ResetPassword { data_dir }) => {
             let data_dir = data_dir_or_default(data_dir)?;
             if reset_password(&data_dir)? {

@@ -1,3 +1,4 @@
+pub mod arms;
 pub mod auth;
 pub mod chat_folders;
 pub mod config;
