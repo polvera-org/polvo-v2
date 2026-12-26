@@ -80,6 +80,8 @@ export interface Arm {
 export interface ArmsResponse {
   v: number
   arms: Arm[]
+  /** The hub's `--public-url`, when it has one. */
+  public_url?: string
 }
 
 /** `POST /api/v1/arms/codes`. The code joins one computer. */
