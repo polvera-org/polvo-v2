@@ -17,3 +17,9 @@ pub use join::run_arm;
 const PING_EVERY: Duration = Duration::from_secs(15);
 /// After this long without a word, each side takes the other for gone.
 const SILENCE: Duration = Duration::from_secs(30);
+/// The close codes of the hub for an arm that must not connect again.
+const REMOVED: u16 = 4001;
+const REPLACED: u16 = 4002;
+/// The exit code of `polvo arm` when it stopped for good, so that a service does not start it
+/// again. It is `EX_CONFIG` of `sysexits.h`.
+pub const STOPPED_EXIT_CODE: i32 = 78;
