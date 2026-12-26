@@ -222,7 +222,9 @@ fn why_it_ended(outcome: &ProcessOutcome, program: &str, cwd: &str) -> String {
         },
         ProcessOutcome::Rejected(err) => said(
             err,
-            &format!("the sandbox refused to run the program `{program}`. The server log says why"),
+            &format!(
+                "the sandbox could not start the program `{program}`. The server log says why"
+            ),
         ),
         ProcessOutcome::Unavailable(reason) => said(
             reason,
@@ -447,11 +449,11 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_program_leaves_what_sandcrab_said_out() {
-        let refused = SandboxError::InvalidConfig("TOKEN=hunter2".to_string());
+    fn a_rejected_program_leaves_what_sandcrab_said_out() {
+        let rejected = SandboxError::InvalidConfig("TOKEN=hunter2".to_string());
         assert_eq!(
-            sentence(ProcessOutcome::Rejected(refused)),
-            "the sandbox refused to run the program `no-such-program`. The server log says why"
+            sentence(ProcessOutcome::Rejected(rejected)),
+            "the sandbox could not start the program `no-such-program`. The server log says why"
         );
     }
 
