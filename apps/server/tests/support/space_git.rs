@@ -25,7 +25,10 @@ pub struct Setup {
 
 impl Setup {
     pub async fn new() -> Self {
-        let hub = Hub::start().await;
+        Self::on(Hub::start().await).await
+    }
+
+    pub async fn on(hub: Hub) -> Self {
         let space = hub.data.path().join("spaces/first");
         let space_id = add_space(&hub.url, &hub.install_key, &space).await;
         let token = hub.token().await;

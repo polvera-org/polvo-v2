@@ -21,6 +21,8 @@ use super::git::{
 use super::lock::lock_agent_files;
 use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
 use super::serve_git::{GitRequest, serve_git};
+use crate::storage::DoneTask;
+use crate::types::TaskId;
 
 /// A sandbox holds these folders open, so they stay when their last file goes.
 const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
@@ -49,8 +51,16 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
 }
 
 /// Makes the push whose request is in the file `request`, and returns the answer for `git` as a CGI
-/// program writes it. `trial` is an empty folder that no agent can reach.
-pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> {
+/// program writes it. `trial` is an empty folder that no agent can reach. `note_tasks` compares the
+/// tasks with what was last written down, and is given the ones that the owner has just changed.
+/// `raise` gets the tasks it found done; for those of the push no lock is held.
+pub fn take_push(
+    space: &Path,
+    request: &Path,
+    trial: &Path,
+    note_tasks: impl Fn(&BTreeSet<TaskId>) -> Vec<DoneTask>,
+    raise: impl Fn(&[DoneTask]),
+) -> Result<Vec<u8>> {
     let init = [
         "init",
         "--quiet",
@@ -89,12 +99,14 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
         Err(reason) => return Ok(refusal(&reason)),
     };
 
-    let _files = lock_agent_files(space);
+    let files = lock_agent_files(space);
     let lock = lock_for_repo(space);
-    let _commits = lock.lock().expect("git repo lock poisoned");
+    let commits = lock.lock().expect("git repo lock poisoned");
     if let Some(reason) = refuse_for_the_files(space, &changes)? {
         return Ok(refusal(&reason));
     }
+    // What an agent moved until now is not the owner's.
+    raise(&note_tasks(&BTreeSet::new()));
     // Git removes a folder with its last file, but not a folder with another one in it.
     let kept = SHARED_FOLDERS.map(|folder| space.join(folder).join(".polvo-tmp"));
     for folder in &kept {
@@ -104,10 +116,22 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
     for folder in &kept {
         let _ = std::fs::remove_dir(folder);
     }
+    let mut done = Vec::new();
     if main_of(space)? == pushed {
         info!(space = %space.display(), from = base, to = pushed, "took a push");
+        done = note_tasks(&changes.iter().filter_map(task_of).collect());
     }
+    drop(commits);
+    drop(files);
+    // A push can finish a thousand tasks, and to save their events takes seconds.
+    raise(&done);
     answer
+}
+
+/// The task whose own file this is. Only that file says where a task stands.
+fn task_of(change: &Change) -> Option<TaskId> {
+    let (task, file) = change.path.strip_prefix("tasks/")?.split_once('/')?;
+    (file.strip_suffix(".md") == Some(task)).then(|| task.into())
 }
 
 fn main_of(repo: &Path) -> Result<String> {

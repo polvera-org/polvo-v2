@@ -146,6 +146,8 @@ async fn trade_code(
     let response = request
         .send()
         .await
+        // The cause can name what the other side showed, such as the names in its certificate.
+        .map_err(|why| anyhow!(printable(&format!("{:#}", Error::from(why)))))
         .with_context(|| format!("could not reach the hub at {hub}"))?;
     let status = response.status();
     if !status.is_success() {
@@ -181,9 +183,18 @@ pub(super) fn hub_client(hub: &str) -> Result<Client> {
 pub(super) async fn refusal(hub: &str, response: Response) -> (Option<String>, Error) {
     let status = response.status();
     match response.json::<ApiErrorEnvelope>().await {
-        Ok(refusal) => (Some(refusal.error.code), anyhow!(refusal.error.message)),
+        Ok(refusal) => {
+            let said = printable(&refusal.error.message);
+            (Some(refusal.error.code), anyhow!(said))
+        }
         Err(_) => (None, not_a_hub(hub, status)),
     }
+}
+
+/// Text from the hub's address, made safe to print. Whoever answers there must not steer the
+/// terminal, forge a line or fill the screen.
+pub(super) fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(500).collect()
 }
 
 fn not_a_hub(hub: &str, status: StatusCode) -> Error {
@@ -194,4 +205,16 @@ fn not_a_hub(hub: &str, status: StatusCode) -> Error {
         " Check the address."
     };
     anyhow!("{hub} did not answer as a hub does (status {status}).{advice}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_from_the_hub_cannot_steer_the_terminal_or_fill_it() {
+        let forged = "No.\x1b]0;title\x07\x1b[2J\r\nConnected\u{9b}2J";
+        assert_eq!(printable(forged), "No.]0;title[2JConnected2J");
+        assert_eq!(printable(&"é".repeat(1_000_000)), "é".repeat(500));
+    }
 }
