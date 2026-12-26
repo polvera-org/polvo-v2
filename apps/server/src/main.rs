@@ -19,6 +19,7 @@ use polvo::runtime::{
     CrabRuntime, CrabRuntimeConfig, FallbackRuntime, RoutedRuntime, Runtime, ScriptedRuntime,
     ToolsBridge,
 };
+use polvo::spaces::push::pushes_folder;
 use polvo::spaces::task_changes::note_tasks_of_space;
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -135,6 +136,8 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
+
+    let _ = std::fs::remove_dir_all(pushes_folder(&data_dir));
 
     // While the runs of the last process still count as active.
     for space in storage.list_spaces()? {

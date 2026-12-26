@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ const GIT_LOCK_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 static REPO_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
 
-fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
+pub(super) fn lock_for_repo(repo: &Path) -> Arc<Mutex<()>> {
     let canon = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let map_mutex = REPO_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = map_mutex.lock().expect("repo lock map poisoned");
@@ -34,12 +34,16 @@ const SAFE_CONFIG: [&str; 4] = [
 ];
 
 /// Agents can write the config of a project and put repositories in the wiki. So every Git command
-/// of Polvo on the host runs here or in `serve_fetch`, with settings that override what a config
+/// of Polvo on the host runs here or in `serve_git`, with settings that override what a config
 /// names. Filters, such as git-lfs, still run: never run a command that reads the working files,
 /// such as `git status`, in a project.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
+    git_run_with(repo, args, Stdio::null())
+}
+
+pub(super) fn git_run_with(repo: &Path, args: &[&str], input: impl Into<Stdio>) -> Result<String> {
     let mut command = Command::new("git");
-    command.current_dir(repo);
+    command.current_dir(repo).stdin(input);
     add_safe_settings(&mut command);
     let output = command
         .args(args)
@@ -90,20 +94,40 @@ const SERVE_ONLY_MAIN: [&str; 5] = [
     r#"uploadpack.packObjectsHook=pack() { for a; do shift; [ "$a" = --include-tag ] || set -- "$@" "$a"; done; exec "$@"; }; pack"#,
 ];
 
-/// One of the two requests of a `git fetch`.
-pub enum FetchRequest {
+/// How the hub takes a push: only to `main`, only what continues from its last commit, and the
+/// files follow. Git checks each object and refuses a path in `.git`.
+const TAKE_ONLY_MAIN: [&str; 9] = [
+    "http.receivepack=true",
+    "receive.hideRefs=refs/",
+    "receive.hideRefs=!refs/heads/main",
+    "receive.denyDeletes=true",
+    "receive.denyNonFastForwards=true",
+    "receive.denyCurrentBranch=updateInstead",
+    "receive.fsckObjects=true",
+    // A commit of Polvo starts it too.
+    "receive.autogc=false",
+    // Git starts this program while it checks a push. This one says nothing.
+    "core.alternateRefsCommand=true",
+];
+
+/// One request of a `git fetch` or a `git push`. A body goes to Git's standard input.
+pub enum GitRequest {
     /// Asks what there is.
-    Refs,
-    /// Asks for commits, with a body that goes to Git's standard input.
-    Pack { length: usize, gzip: bool },
+    FetchRefs,
+    /// Asks for commits.
+    Fetch { length: usize, gzip: bool },
+    /// Asks what there is to push to.
+    PushRefs,
+    /// Brings commits.
+    Push { length: u64 },
 }
 
-/// Git's own server for one request of a fetch from a space. It answers as a CGI program does.
-/// Nothing of the request is in the command, and it gets no variable and no config of the user who
-/// runs Polvo. It is not told the protocol version that the client asks for, and so speaks the
+/// Git's own server for one request from another computer to a space. It answers as a CGI program
+/// does. Nothing of the request is in the command, and it gets no variable and no config of the user
+/// who runs Polvo. It is not told the protocol version that the client asks for, and so speaks the
 /// first one, which every client knows: in version 2 Git gives out each commit whose id it is
 /// asked for, also of a hidden branch.
-pub fn serve_fetch(space: &Path, request: &FetchRequest) -> Command {
+pub fn serve_git(space: &Path, request: &GitRequest) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(space)
@@ -114,20 +138,29 @@ pub fn serve_fetch(space: &Path, request: &FetchRequest) -> Command {
         // With `.git`, Git does not look for a repository beside the folder, such as `<space>.git`.
         .env("GIT_PROJECT_ROOT", space.join(".git"))
         .env("GIT_HTTP_EXPORT_ALL", "1");
-    match request {
-        FetchRequest::Refs => command
+    let service = match request {
+        GitRequest::FetchRefs | GitRequest::Fetch { .. } => "git-upload-pack",
+        GitRequest::PushRefs | GitRequest::Push { .. } => "git-receive-pack",
+    };
+    let body = match request {
+        GitRequest::FetchRefs | GitRequest::PushRefs => None,
+        GitRequest::Fetch { length, gzip } => Some((length.to_string(), *gzip)),
+        GitRequest::Push { length } => Some((length.to_string(), false)),
+    };
+    match body {
+        None => command
             .env("REQUEST_METHOD", "GET")
             .env("PATH_INFO", "/info/refs")
-            .env("QUERY_STRING", "service=git-upload-pack"),
-        FetchRequest::Pack { length, gzip } => command
+            .env("QUERY_STRING", format!("service={service}")),
+        Some((length, gzip)) => command
             .env("REQUEST_METHOD", "POST")
-            .env("PATH_INFO", "/git-upload-pack")
-            .env("CONTENT_TYPE", "application/x-git-upload-pack-request")
-            .env("CONTENT_LENGTH", length.to_string())
+            .env("PATH_INFO", format!("/{service}"))
+            .env("CONTENT_TYPE", format!("application/x-{service}-request"))
+            .env("CONTENT_LENGTH", length)
             .envs(gzip.then_some(("HTTP_CONTENT_ENCODING", "gzip"))),
     };
     add_safe_settings(&mut command);
-    for setting in SERVE_ONLY_MAIN {
+    for setting in SERVE_ONLY_MAIN.iter().chain(&TAKE_ONLY_MAIN) {
         command.args(["-c", setting]);
     }
     command.arg("http-backend");

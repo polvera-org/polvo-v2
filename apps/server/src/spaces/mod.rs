@@ -5,6 +5,7 @@ pub mod leftover_checkouts;
 pub mod lock;
 pub mod owner;
 pub mod profiles;
+pub mod push;
 pub mod schema;
 pub mod snapshot;
 pub mod task_changes;
