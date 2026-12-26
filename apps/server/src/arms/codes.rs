@@ -46,11 +46,12 @@ impl JoinCodes {
         code: &str,
         join: impl FnOnce() -> Result<()>,
     ) -> Result<Result<(), CodeRefusal>> {
+        let code = code.trim().to_ascii_uppercase();
         let mut codes = self.0.lock().expect("join codes mutex poisoned");
         // Compares with every code, so the time it takes says nothing about a match.
         let mut found = None;
         for known in codes.iter_mut() {
-            if constant_time_eq(code.trim().as_bytes(), known.text.as_bytes()) {
+            if constant_time_eq(code.as_bytes(), known.text.as_bytes()) {
                 found = Some(known);
             }
         }

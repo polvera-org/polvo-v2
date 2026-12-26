@@ -269,6 +269,16 @@ async fn a_hub_with_plain_http_on_the_network_is_refused_before_anything_is_sent
 }
 
 #[tokio::test]
+async fn a_code_typed_in_lower_case_with_spaces_around_it_joins() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    // A code of digits only has no lower case, and is too rare to matter here.
+    let typed = format!("  {} ", hub.make_code().await.to_lowercase());
+    let joined = hub.join(computer.path(), &typed).await;
+    assert!(joined.status.success(), "{joined:?}");
+}
+
+#[tokio::test]
 async fn a_code_does_not_follow_a_redirect() {
     let hub = Hub::start().await;
     let computer = TempDir::new().unwrap();
