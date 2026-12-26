@@ -27,6 +27,7 @@ use crate::http::{ApiError, AppState};
 use crate::spaces::git::is_on_main;
 use crate::spaces::push::{commit_before_push, pushes_folder, take_push};
 use crate::spaces::serve_git::{GitRequest, serve_git};
+use crate::spaces::task_changes::note_task_changes;
 use crate::types::{RetryPolicy, SpaceId};
 
 /// The longest body of a request: the ids of some 20,000 commits that the clone has.
@@ -141,13 +142,18 @@ async fn serve_push(
     })??;
     // The arm can be removed by now.
     check_token(state, headers)?;
+    let state = state.clone();
     // It goes on when the client is gone: a push is made whole or not at all.
     let answer = blocking(move || {
         let _slot = slot;
         check_branch(&space.root)?;
         let trial = folder.path().join("trial");
         std::fs::create_dir(&trial).map_err(ApiError::internal)?;
-        take_push(&space.root, &folder.path().join(name), &trial).map_err(|err| {
+        let request = folder.path().join(name);
+        let note =
+            |by_owner: &_| note_task_changes(&state.storage, &space.id, &space.root, by_owner);
+        let raise = |done: &_| state.turns.tasks_done(&space.id, done);
+        take_push(&space.root, &request, &trial, note, raise).map_err(|err| {
             tracing::error!(space_id = %space.id, error = %format!("{err:#}"), "a push failed");
             ApiError::internal("The hub could not take the push. Its log says why.")
         })
