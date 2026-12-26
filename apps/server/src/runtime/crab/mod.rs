@@ -376,13 +376,14 @@ impl CrabRuntime {
             match handle.prompt(&prompt) {
                 Ok(_) => {
                     let output = TurnOutput::new(req, &ctx.provider, &ctx.account_alias, sink);
+                    let steers = self.steers.open(&req.run_id);
                     let stop = async {
                         cancelled(cancel).await;
                         let _ = handle.cancel();
                         std::future::pending().await
                     };
                     tokio::select! {
-                        result = session::drain_turn_events(&ctx, &handle, &mut events, output) => result,
+                        result = session::drain_turn_events(&ctx, &handle, &mut events, steers, output) => result,
                         result = stop => result,
                     }
                 }
