@@ -8,8 +8,8 @@ const CHANGES = ['workflows.changed', 'agents.changed', 'extensions.changed']
 /** An agent can have many chats, and an answer that is waited for is in one of the last. */
 const CHATS = 10
 
-/** The runs in the last chats of these agents since `since`. They say what became of a message. */
-export function useAnswers(spaceId: string, agentIds: string[], since: string | undefined): Answer[] {
+/** The runs in the last chats of these agents since `since`: they say what became of a message. Nothing until they loaded. */
+export function useAnswers(spaceId: string, agentIds: string[], since: string | undefined): Answer[] | undefined {
   const who = [...new Set(agentIds)].sort().join('/')
   const get = useCallback(async () => {
     if (!since) return []
@@ -21,5 +21,5 @@ export function useAnswers(spaceId: string, agentIds: string[], since: string | 
     const runs = await Promise.all(chats.map((chat) => listWorkflowRuns(spaceId, chat.id)))
     return chats.flatMap((chat, at) => runs[at].map((run) => ({ run, agentId: chat.agent_id, threadId: chat.id })))
   }, [spaceId, who, since])
-  return useFollowed(spaceId, 'answers', get, CHANGES).saved ?? []
+  return useFollowed(spaceId, 'answers', get, CHANGES).saved
 }

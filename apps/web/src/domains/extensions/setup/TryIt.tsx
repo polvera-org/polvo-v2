@@ -3,11 +3,12 @@ import { allowSender, type EventRules, type EventSender, type ExtensionInfo, typ
 import type { Agent, Open } from '../../../shared/model'
 import { Button } from '../../../ui/Button'
 import { fadeIn } from '../../../ui/enter'
+import { refusedBefore } from '../drafts'
 import { useRowsInPlace } from '../useRowsInPlace'
 import { When } from '../When'
 import type { Rules } from '../useEventRules'
 import { Bar, Copy, Frame, Live, Notice, Part, useTabTitle, Waiting, Words, type Way } from './pieces'
-import { lastAnswers, onFor, refusedFor, signingSecret, tryStates } from './steps'
+import { lastAnswers, onFor, refusals, refusedFor, signingSecret, tryStates } from './steps'
 import { useAnswers } from './useAnswers'
 
 /** How many people the page shows who wrote and are not allowed. The page of the extension has them all. */
@@ -49,14 +50,16 @@ export function TryIt({
     setup.try.flatMap((step) => agentIdOf(step) ?? []),
     extension.webhook_checked_at,
   )
-  const answers = lastAnswers(found, extension.webhook_checked_at)
+  const answers = lastAnswers(found ?? [], extension.webhook_checked_at)
   const states = tryStates(setup.try, rules, answers)
   const allDone = !states.includes('now')
   const answered = setup.try.some((step, at) => step.until === 'answered' && states[at] === 'done')
   const now = states.indexOf('now')
   const answer = answers.get(setup.try[now]?.event)
   const run = answer?.run
-  const strangers = allDone ? [] : refusedFor(setup.try[now], rules, answer)
+  // Which step is open is known only when the answers loaded.
+  const before = found && refusedBefore(spaceId, id, setup.try[now]?.title, refusals(rules))
+  const strangers = allDone ? [] : refusedFor(setup.try[now], rules, answer, before)
   const asking = strangers.length > 0
   const news = asking
     ? 'Message arrived'

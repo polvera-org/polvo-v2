@@ -367,6 +367,63 @@ test('when someone else is allowed already, the owner still sees their own messa
   await expect(now(page).getByRole('heading')).toHaveText('Try it in a channel')
 })
 
+test('who wrote before a step opened is not offered in it', async ({ page }) => {
+  await start(page, 4326, '--public-url', 'https://polvo.example.com')
+  await openDemo(page)
+  await paste(page, 'Signing secret', SECRET)
+  await expect(page.getByText('Waiting for Demo’s check…')).toBeVisible()
+  expect(await check(page)).toBe(200)
+  await paste(page, 'Bot token', TOKEN)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Let Polvo answer' }).click()
+
+  // Three people wrote before the owner says which one they are.
+  await expect(page.getByText('Waiting for your message…')).toBeVisible()
+  await arrive(page, 'mention', 'CAT', 'hello from Cat')
+  await arrive(page, 'dm', 'BOB', 'hello from Bob')
+  await arrive(page, 'dm', 'ANN', 'hello from Ann')
+  await expect(now(page).getByText('These people wrote. Which one is you?')).toBeVisible()
+  await expect(now(page).getByRole('listitem')).toHaveCount(3)
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Yes, allow me: ANN' }).click()
+
+  const nobody = async (step: string) => {
+    await expect(now(page).getByRole('heading')).toHaveText(step)
+    await expect(now(page).getByText('Waiting for your message…')).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(page.getByRole('button', { name: /^Yes, allow me/ })).toHaveCount(0)
+    await expect(page).not.toHaveTitle(/Message arrived/)
+  }
+  await nobody('Ask it something')
+  await look(page, 'setup-old-message')
+
+  // What Bob writes from now on is news, also after the owner was away.
+  const goAndComeBack = async () => {
+    await page.getByRole('button', { name: 'Finish later' }).click()
+    await page.getByRole('button', { name: /^Demo/ }).click()
+    await page.getByRole('button', { name: 'Open the setup' }).click()
+  }
+  await goAndComeBack()
+  await nobody('Ask it something')
+  await arrive(page, 'dm', 'BOB', 'Bob again')
+  await expect(now(page).getByText('Bob again')).toBeVisible()
+  await expect(page).toHaveTitle('Message arrived · Polvo')
+  await goAndComeBack()
+  await expect(now(page).getByText('Bob again')).toBeVisible()
+
+  // After a reload nothing says when the step opened, so only what comes then counts.
+  await openDemo(page)
+  await page.getByRole('button', { name: 'Open the setup' }).click()
+  await nobody('Ask it something')
+
+  // The mention from before is not offered in the channel either.
+  await arrive(page, 'dm', 'ANN', 'What can you do?')
+  await nobody('Try it in a channel')
+  await arrive(page, 'mention', 'CAT', 'Cat again')
+  await expect(now(page).getByText('Cat again')).toBeVisible()
+  await expect(now(page).getByRole('listitem')).toHaveCount(1)
+})
+
 test('what a setup saved can be removed, also when the setup cannot go on', async ({ page }) => {
   await start(page, 4325, '--public-url', 'https://polvo.example.com')
   const begin = async () => {

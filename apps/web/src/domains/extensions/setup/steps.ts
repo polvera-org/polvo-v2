@@ -160,17 +160,32 @@ export function lastAnswers(found: Answer[], since: string | undefined): Map<str
 
 /**
  * Who wrote for this step and may not start work: the owner can be one of them, also when someone else is allowed.
- * Whoever is let in is so for every event. After that, only who wrote for the event of the step, and since its
- * `last` answer.
+ * Whoever is let in is so for every event. After that, only who wrote for the event of the step, since its `last` answer
+ * and since it opened: a stranger who wrote earlier is not the owner writing now. `before` has the refusals from when
+ * it opened; while that is not known, nobody counts.
  */
-export const refusedFor = (step: ExtensionSetupTry, rules: EventRules, last: Answer | undefined): EventSender[] =>
+export const refusedFor = (
+  step: ExtensionSetupTry,
+  rules: EventRules,
+  last: Answer | undefined,
+  before: string[] | undefined,
+): EventSender[] =>
   rules.senders.filter(
-    ({ allowed, refused }) =>
-      !allowed &&
-      !!refused &&
+    (sender) =>
+      !sender.allowed &&
+      !!sender.refused &&
       (step.until === 'sender_allowed' ||
-        (refused.event === step.event && (!last || Date.parse(refused.at) > Date.parse(last.run.created_at)))),
+        (sender.refused.event === step.event &&
+          !!before &&
+          !before.includes(refusalOf(sender)) &&
+          (!last || Date.parse(sender.refused.at) > Date.parse(last.run.created_at)))),
   )
+
+/** Someone who writes again is refused again, at another time. */
+const refusalOf = ({ id, refused }: EventSender) => `${id} ${refused?.at}`
+
+/** Every refusal that is in the list now. */
+export const refusals = (rules: EventRules) => rules.senders.filter(({ refused }) => refused).map(refusalOf)
 
 /** The first try that did not work yet is the one to do now. A new message can open one that was done. */
 export function tryStates(tries: ExtensionSetupTry[], rules: EventRules | undefined, answers: Map<string, Answer>): PartState[] {

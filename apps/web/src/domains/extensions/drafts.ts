@@ -33,6 +33,8 @@ export type EventDraft = {
    * `at` is as they typed it.
    */
   schedules?: Record<string, Partial<ScheduleTime>>
+  /** The step of the setup that is open, and who had been refused when it opened. */
+  opened?: { step?: string; refused: string[] }
 }
 
 const eventDrafts = new Map<string, EventDraft>()
@@ -41,6 +43,17 @@ export const eventDraftOf = (spaceId: string, id: string): EventDraft => eventDr
 
 export const keepEventDraft = (spaceId: string, id: string, part: EventDraft) =>
   void eventDrafts.set(key(spaceId, id), { ...eventDraftOf(spaceId, id), ...part })
+
+/**
+ * Who had been refused when this step of the setup opened. The first call for a step says who that is (`now`), and
+ * it stays so until another step opens, also while the page is away. After a reload everyone in the list was there.
+ */
+export function refusedBefore(spaceId: string, id: string, step: string | undefined, now: string[]): string[] {
+  const { opened } = eventDraftOf(spaceId, id)
+  if (opened && opened.step === step) return opened.refused
+  keepEventDraft(spaceId, id, { opened: { step, refused: now } })
+  return now
+}
 
 /** Forgets what was typed for it, and why its last save failed. */
 export function dropDraft(spaceId: string, id: string) {

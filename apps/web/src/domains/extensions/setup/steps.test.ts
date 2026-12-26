@@ -11,6 +11,7 @@ import {
   nextOf,
   onFor,
   partsToPost,
+  refusals,
   refusedFor,
   stageOf,
   stagesOf,
@@ -216,22 +217,35 @@ describe('what was tried', () => {
     expect(seen([], { open_to_everyone: true })).toBe('now later later')
   })
 
+  const wrote = (id: string, event: string, minute: number) => ({
+    id,
+    allowed: false,
+    refused: { event, preview: 'hi', at: `2026-12-26T10:0${minute}:00.000Z` },
+  })
+  const [hello, ask, channel] = setup.try
+  const list = (...refused: object[]) => rules([], { senders: [{ id: 'U1', allowed: true }, ...refused] as EventRules['senders'] })
+  const ids = (...args: Parameters<typeof refusedFor>) => refusedFor(...args).map(({ id }) => id)
+
   test('shows who was refused for the step, also when someone else is allowed', () => {
-    const wrote = (id: string, event: string, minute: number) => ({
-      id,
-      allowed: false,
-      refused: { event, preview: 'hi', at: `2026-12-26T10:0${minute}:00.000Z` },
-    })
-    const senders = [{ id: 'U1', allowed: true }, wrote('U2', 'chat.dm', 3), wrote('U3', 'chat.mention', 2)]
-    const [hello, ask, channel] = setup.try
-    const ids = (step: typeof hello, last?: Answer) => refusedFor(step, rules([], { senders }), last).map(({ id }) => id)
+    const now = list(wrote('U2', 'chat.dm', 3), wrote('U3', 'chat.mention', 2))
     // Whoever is allowed is allowed for every event.
-    expect(ids(hello)).toEqual(['U2', 'U3'])
-    expect(ids(ask)).toEqual(['U2'])
-    expect(ids(channel)).toEqual(['U3'])
+    expect(ids(hello, now, undefined, undefined)).toEqual(['U2', 'U3'])
+    expect(ids(ask, now, undefined, [])).toEqual(['U2'])
+    expect(ids(channel, now, undefined, [])).toEqual(['U3'])
     // Who was refused before the last answer is no news.
-    expect(ids(ask, run('chat.dm', 'failed', 2))).toEqual(['U2'])
-    expect(ids(ask, run('chat.dm', 'failed', 4))).toEqual([])
+    expect(ids(ask, now, run('chat.dm', 'failed', 2), [])).toEqual(['U2'])
+    expect(ids(ask, now, run('chat.dm', 'failed', 4), [])).toEqual([])
+  })
+
+  test('shows nobody who was refused before the step opened', () => {
+    const then = list(wrote('U2', 'chat.dm', 3), wrote('U3', 'chat.mention', 2))
+    const before = refusals(then)
+    expect(ids(ask, then, undefined, before)).toEqual([])
+    expect(ids(channel, then, undefined, before)).toEqual([])
+    // The same person again, and someone new.
+    expect(ids(ask, list(wrote('U2', 'chat.dm', 4), wrote('U4', 'chat.dm', 5)), undefined, before)).toEqual(['U2', 'U4'])
+    // Not known yet: then nobody can be called new.
+    expect(ids(ask, then, undefined, undefined)).toEqual([])
   })
 
   test('counts the last run of each event', () => {
