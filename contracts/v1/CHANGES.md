@@ -137,13 +137,14 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
 - Every version of `git` works. The hub answers in version 0 of the protocol, and sends all of a clone that asks for a part with `--filter`.
 - An unknown space or any other path is `404`.
 - To read, a body over 1 MiB is `413`, and one that takes longer than a minute `408`. Four such requests run at once; one that waited a minute for its turn is `503`. The hub ends an answer that nobody reads for a minute.
-- A push goes to `main` only, and only forward. At its first request the hub commits all that is uncommitted in the space. The push is taken when it continues from that commit, and the files of the space are then the pushed ones; open pages get `files.changed`. A task that the push moved counts as moved by the owner, as in the app: open pages get `tasks.changed`, and one that is done raises `polvo.task-done`. Otherwise `git` says to pull first: `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds. The hub never merges. While a merge or a rebase is unfinished in the folder of the space, the answer is `409`.
+- A push goes to `main` only, and only forward. At its first request the hub commits all that is uncommitted in the space. The push is taken when it continues from that commit, and the files of the space are then the pushed ones; open pages get `files.changed`. A task that the push moved counts as moved by the owner, as in the app: open pages get `tasks.changed`, and one that is done raises `polvo.task-done`. Otherwise `git` says to pull first: `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds. The hub never merges. While a merge or a rebase is unfinished in the folder of the space, or when that folder is a shallow clone, the answer is `409`.
 - What else refuses a push comes in Git's own answer, with status `200`: `remote: <sentence>` and `! [remote rejected]`. No file has changed then. A push cannot
-  - change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, or any `.gitattributes`, or add an agent. This and the next point count for each of its commits, also when a later one takes the change back. What a merge only takes over from the hub is no change;
+  - change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, any `.gitattributes` or any `.gitignore`, or add an agent. This and the next two points count for each of its commits, also when a later one takes the change back. What a merge only takes over from the hub is no change;
+  - put a file in place of a folder that Polvo needs, such as `wiki`, `projects` or the `memory` of an agent;
   - bring a link or a submodule, or a path that Git refuses, such as one in `.git`;
   - bring a name that differs from another one only in small and capital letters;
   - write over a file that changed on the hub, or that the hub has and did not commit: "Pull, then push again";
-  - bring a commit with more than 100,000 files and folders, a name over 255 bytes or a path over 500, also when a later commit takes it back;
+  - bring a commit with more than 100,000 files and folders, those that the hub has already included, a name over 255 bytes or a path over 500, also when a later commit takes it back;
   - bring more than 100 commits, or more than 100,000 files, folders and commits, at once;
   - bring a commit that joins more than 16 others;
   - name a commit, a folder or a file that it does not bring and that is not on `main`.

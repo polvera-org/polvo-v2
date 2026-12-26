@@ -17,6 +17,8 @@ use crate::types::{ApiErrorEnvelope, ArmName, JoinRequest, JoinResponse};
 const HUB_FILE: &str = "hub.json";
 /// The arm's own folder in a `--data-dir`, which can hold other things and keeps its mode.
 const ARM_FOLDER: &str = "polvo-arm";
+/// A hub makes tokens of 64 characters. The rest is room for a later one that makes longer ones.
+const LONGEST_TOKEN: usize = 256;
 
 /// The hub this computer belongs to. No `Debug`: the token is a secret.
 #[derive(Serialize, Deserialize)]
@@ -83,13 +85,19 @@ fn read_hub(file: &Path) -> Result<Option<SavedHub>> {
         }
     };
     match serde_json::from_str(&text) {
-        Ok(saved) => Ok(Some(saved)),
+        Ok(SavedHub { hub, token }) if is_plain(&token) => Ok(Some(SavedHub { hub, token })),
         // The error can hold a part of the token.
-        Err(_) => bail!(
+        _ => bail!(
             "{} is damaged. Join again with a new code from the hub.",
             file.display()
         ),
     }
+}
+
+/// Whether this can be a token. The hub chose it, and it goes into a header and to Git, which reads
+/// its answer line by line: so visible ASCII only.
+fn is_plain(token: &str) -> bool {
+    (1..=LONGEST_TOKEN).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn create_folder(folder: &Path) -> Result<()> {
@@ -149,7 +157,10 @@ async fn trade_code(
         return Err(refusal(hub, response).await.1);
     }
     match response.json::<JoinResponse>().await {
-        Ok(joined) => Ok(joined.token),
+        Ok(joined) if is_plain(&joined.token) => Ok(joined.token),
+        Ok(_) => bail!(
+            "This computer did not join: the hub at {hub} gave it a token that no Polvo hub makes."
+        ),
         Err(_) => Err(not_a_hub(hub, status)),
     }
 }
