@@ -653,7 +653,8 @@ export interface ExtensionInfo {
   /** The id, for an extension that cannot be read. */
   title: string
   state: ExtensionState
-  credentials: (ExtensionFieldInfo & { set: boolean; optional: boolean })[]
+  /** `prefix`: how a value of it starts, such as `xoxb-`. The page checks it, not the server. */
+  credentials: (ExtensionFieldInfo & { set: boolean; optional: boolean; prefix?: string })[]
   settings: (ExtensionFieldInfo & { value: string })[]
   actions: { name: string; description: string }[]
   /** What it can receive, which the owner can turn a workflow on for. The events of schedules are listed with those. */
@@ -670,8 +671,66 @@ export interface ExtensionInfo {
   webhook_url?: string
   /** When the service last checked that address and passed, with the signing secret that is saved now. */
   webhook_checked_at?: string
+  /**
+   * A request came to that address with a wrong signature, and none passed yet: the signing secret does not match.
+   * A new secret and a passed check clear it.
+   */
+  webhook_refused_at?: string
+  /** How to set it up, step by step. Missing when the extension describes none, or when `setup_error` is there. */
+  setup?: ExtensionSetup
+  /** Why Polvo cannot use the setup that the extension describes. The extension works all the same. */
+  setup_error?: string
   /** Why Polvo cannot read the extension or its connection, or which credential is needed. */
   error?: string
+}
+
+/** The words of a setup are plain text: line breaks are kept, and `**bold**` is the only markup. */
+export interface ExtensionSetup {
+  connect: ExtensionSetupPart[]
+  /** The workflow that answers the service's messages. `content` is the extension's own file, for `workflows/<workflow>.yaml`. */
+  answer?: { workflow: string; content: string; events: string[] }
+  /** What to try once the workflow is on. Empty without `answer`. */
+  try: ExtensionSetupTry[]
+}
+
+/** A part has `fields`, `address_check` or both, and is done when these are. */
+export interface ExtensionSetupPart {
+  title: string
+  text: string
+  link?: ExtensionSetupLink
+  /** Keys of `credentials` and `settings`. */
+  fields: string[]
+  /** Done when the service checked the address: `webhook_checked_at`. */
+  address_check: boolean
+  help?: ExtensionSetupHelp
+}
+
+/**
+ * With `parameter` there is always `content`: the page adds both to `url`. When `content` has `{{webhook_address}}`, the
+ * page puts `webhook_url` there, or takes `content_without_address`, which is always there then.
+ */
+export interface ExtensionSetupLink {
+  label: string
+  url: string
+  parameter?: string
+  content?: string
+  content_without_address?: string
+}
+
+export interface ExtensionSetupTry {
+  title: string
+  text: string
+  /** The full name, such as `slack.dm`. It is one of `answer.events`. */
+  event: string
+  until: 'sender_allowed' | 'answered'
+  /** Texts to copy, in order. */
+  copy: string[]
+  help?: ExtensionSetupHelp
+}
+
+export interface ExtensionSetupHelp {
+  title?: string
+  text: string
 }
 
 /** What a space saves for an extension. A key that is not sent stays, and an empty text removes it. */
