@@ -350,7 +350,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/setup", post(security::setup_handler))
         .route("/api/v1/auth/sign-in", post(security::sign_in_handler))
         // A computer that joins has no login: it has a code that the owner made.
-        .route("/api/v1/arms/join", post(arms::join_handler))
+        .route(
+            "/api/v1/arms/join",
+            post(arms::join_handler).layer(DefaultBodyLimit::max(arms::MAX_JOIN_BYTES)),
+        )
         // A service that sends events has no login: the signature of each request is checked.
         .route(
             "/webhooks/{token}",

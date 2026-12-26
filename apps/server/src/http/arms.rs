@@ -13,6 +13,9 @@ use crate::types::{
     API_VERSION, ArmCodeResponse, ArmId, ArmName, ArmsResponse, JoinRequest, JoinResponse,
 };
 
+/// The longest body of a join: a code and a name of 80 characters, each written as `\u` escapes.
+pub(super) const MAX_JOIN_BYTES: usize = 1024;
+
 pub(super) async fn make_code_handler(State(state): State<AppState>) -> ApiResult<ArmCodeResponse> {
     let expires_at = Utc::now() + Duration::minutes(CODE_MINUTES.into());
     Ok(Json(ArmCodeResponse {

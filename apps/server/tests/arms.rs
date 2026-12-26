@@ -279,6 +279,23 @@ async fn a_code_typed_in_lower_case_with_spaces_around_it_joins() {
 }
 
 #[tokio::test]
+async fn a_join_reads_a_body_of_at_most_1_kib() {
+    let hub = Hub::start().await;
+    let join = |body: String| {
+        let request = Client::new().post(format!("{}/api/v1/arms/join", hub.url));
+        let request = request.header("content-type", "application/json");
+        async move { request.body(body).send().await.unwrap().status() }
+    };
+    let body = json!({ "code": hub.make_code().await, "name": "Studio" }).to_string();
+    let too_long = format!("{body:<1025}");
+    assert_eq!(join(too_long).await, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // The longest name, as a client writes it that escapes all but ASCII.
+    let longest = body.replace("Studio", &"\\ud83d\\udc19".repeat(80));
+    assert_eq!(join(longest).await, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn a_code_does_not_follow_a_redirect() {
     let hub = Hub::start().await;
     let computer = TempDir::new().unwrap();
