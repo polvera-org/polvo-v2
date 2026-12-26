@@ -494,6 +494,63 @@ async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() 
 }
 
 #[tokio::test]
+async fn an_arm_newer_than_its_hub_is_told_to_update_the_older_one() {
+    let hub = Hub::start().await;
+    let token = hub.token().await;
+    let refused = connect_as(&hub.url, Some(&token), Some("999.0.0")).await;
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(
+        body["error"]["message"],
+        format!(
+            "This computer runs Polvo 999.0.0 and the hub runs Polvo {VERSION}. Update the older \
+             one. After updating an arm, stop it and start it again."
+        )
+    );
+}
+
+/// Takes the next try of an arm and answers it, or hangs up when `answer` is empty.
+async fn answer_a_try(hub: &TcpListener, answer: &str) {
+    let dial = timeout(Duration::from_secs(70), hub.accept()).await;
+    let (mut connection, _) = dial.expect("the arm did not dial").unwrap();
+    assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+    connection.write_all(answer.as_bytes()).await.unwrap();
+}
+
+/// It takes up to a minute: that long the arm waits after a refusal for its version.
+#[tokio::test]
+async fn a_refused_arm_says_when_the_hub_goes_away_and_when_it_is_back() {
+    let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = hub.local_addr().unwrap();
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    let saved = json!({ "hub": format!("http://{address}"), "token": "secret" });
+    std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+    let body = r#"{"v":1,"error":{"code":"arm_needs_update","message":"Update the older one.","retry":"after_change"}}"#;
+    let refusal = format!(
+        "HTTP/1.1 409 Conflict\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+        body.len()
+    );
+
+    let mut command = arm_command(computer.path(), &[]);
+    let (mut arm, ()) = tokio::join!(
+        RunningArm::start_until(&mut command, "Cannot reach the hub"),
+        answer_a_try(&hub, "")
+    );
+    answer_a_try(&hub, &refusal).await;
+    assert_eq!(arm.says().await, "Update the older one.");
+
+    drop(hub);
+    let said = arm.says().await;
+    assert!(said.contains("Cannot reach the hub"), "{said}");
+    // Long enough for another try, which says nothing more.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let hub = TcpListener::bind(address).await.unwrap();
+    answer_a_try(&hub, &refusal).await;
+    assert_eq!(arm.says().await, "Update the older one.");
+}
+
+#[tokio::test]
 async fn an_arm_that_names_no_version_is_refused_and_told_what_to_do() {
     let hub = Hub::start().await;
     let token = hub.token().await;
@@ -508,7 +565,7 @@ async fn an_arm_that_names_no_version_is_refused_and_told_what_to_do() {
         assert_eq!(body["error"]["code"], "arm_needs_update");
         let said = body["error"]["message"].as_str().unwrap();
         assert!(said.contains("an older Polvo"), "{said}");
-        assert!(said.contains(&format!("Install Polvo {VERSION}")), "{said}");
+        assert!(said.contains("Update the older one."), "{said}");
         assert_eq!(state(&hub).await, "needs_update");
         assert_eq!(
             hub.arms().await[0]["update"],
