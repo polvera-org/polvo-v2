@@ -36,7 +36,7 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 
 use crate::auth::AuthService;
-use crate::oauth::OAuthHub;
+use crate::oauth::OAuthSignIns;
 use crate::runtime::Runtime;
 use crate::runtime::crab::CrabRuntimeServices;
 use crate::storage::{SecretStore, Storage};
@@ -52,7 +52,7 @@ pub struct AppState {
     pub turns: Turns,
     pub wiki_index: WikiIndexManager,
     pub secrets: SecretStore,
-    pub oauth: OAuthHub,
+    pub oauth: OAuthSignIns,
     pub data_dir: PathBuf,
     pub data_dir_writable: bool,
     pub runtime_mode: String,
@@ -88,7 +88,7 @@ impl AppState {
             wiki_index: services.wiki_index,
             secrets: services.secrets,
             data_dir_writable: is_dir_writable(&services.data_dir),
-            oauth: OAuthHub::new(services.data_dir.clone()),
+            oauth: OAuthSignIns::new(services.data_dir.clone()),
             data_dir: services.data_dir,
             runtime_mode: runtime_mode.to_string(),
             workflows,
