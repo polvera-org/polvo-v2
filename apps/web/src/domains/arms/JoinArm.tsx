@@ -48,8 +48,8 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
           </p>
           {local && (
             <p className="pref-warning">
-              This address only works on the computer that runs Polvo. To join another computer, open Polvo at an address
-              that it can reach, and make the code there.
+              This command only works on the computer that runs Polvo. To join another computer, start Polvo with a public
+              HTTPS address (<code>--public-url</code>), open it there and make the code.
             </p>
           )}
           <p>The command says “Joined” when it has worked.</p>
