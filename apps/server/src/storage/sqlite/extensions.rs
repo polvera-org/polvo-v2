@@ -14,8 +14,9 @@ impl Storage {
     /// other change and no removal comes between them: two changes do not lose one, and a
     /// change never writes back what a removal took away.
     ///
-    /// A new connection gets the random token of its webhook path. A change keeps it, so the
-    /// address that the owner gave to the service stays good until the connection is removed.
+    /// A new row gets the random token of its webhook path, also when it is only being set up. A
+    /// change keeps it, so the address that the owner gave to the service stays good until the
+    /// row is removed.
     pub fn change_extension_connection<E: From<anyhow::Error>>(
         &self,
         space_id: &SpaceId,
@@ -29,11 +30,14 @@ impl Storage {
         tx.execute(
             "INSERT INTO extension_connections
                 (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at,
-                 webhook_token)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+                 webhook_token, connected, webhook_checked_at, webhook_refused_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(space_id, extension_id) DO UPDATE SET
                 settings_json = excluded.settings_json,
                 encrypted_credentials = excluded.encrypted_credentials,
+                connected = excluded.connected,
+                webhook_checked_at = excluded.webhook_checked_at,
+                webhook_refused_at = excluded.webhook_refused_at,
                 updated_at = excluded.updated_at",
             params![
                 space_id,
@@ -41,7 +45,10 @@ impl Storage {
                 connection.settings_json,
                 connection.encrypted_credentials,
                 now_rfc3339(),
-                new_webhook_token()
+                new_webhook_token(),
+                connection.connected,
+                connection.webhook_checked_at,
+                connection.webhook_refused_at
             ],
         )
         .map_err(anyhow::Error::from)?;
@@ -49,7 +56,7 @@ impl Storage {
         Ok(())
     }
 
-    /// What the space saved for an extension, if it is connected there.
+    /// What the space saved for an extension, connected or only being set up.
     pub fn extension_connection(
         &self,
         space_id: &SpaceId,
@@ -59,8 +66,8 @@ impl Storage {
         saved(&conn, space_id, extension_id)
     }
 
-    /// The token of the extension's webhook path in the space, if it is connected there. Polvo's
-    /// own extension has none.
+    /// The token of the extension's webhook path in the space, connected or only being set up.
+    /// Polvo's own extension has none.
     pub fn webhook_token(
         &self,
         space_id: &SpaceId,
@@ -78,20 +85,25 @@ impl Storage {
         .map_err(Into::into)
     }
 
-    /// The connection whose webhook path has this token: its space, its extension and its row.
+    /// The row whose webhook path has this token, with its space and its extension. It may only be
+    /// being set up.
     pub fn connection_of_webhook(
         &self,
         token: &str,
     ) -> Result<Option<(SpaceId, String, StoredExtensionConnection)>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
-            "SELECT space_id, extension_id, settings_json, encrypted_credentials
+            "SELECT space_id, extension_id, settings_json, encrypted_credentials, connected,
+                webhook_checked_at, webhook_refused_at
              FROM extension_connections WHERE webhook_token = ?1",
             params![token],
             |row| {
                 let connection = StoredExtensionConnection {
                     settings_json: row.get(2)?,
                     encrypted_credentials: row.get(3)?,
+                    connected: row.get(4)?,
+                    webhook_checked_at: row.get(5)?,
+                    webhook_refused_at: row.get(6)?,
                 };
                 Ok((row.get::<_, String>(0)?.into(), row.get(1)?, connection))
             },
@@ -100,19 +112,60 @@ impl Storage {
         .map_err(Into::into)
     }
 
+    /// Notes that a request passed the check of the webhook address now.
+    pub fn note_webhook_check(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.execute(
+            "UPDATE extension_connections SET webhook_checked_at = ?3, webhook_refused_at = NULL
+             WHERE space_id = ?1 AND extension_id = ?2",
+            params![space_id, extension_id.as_str(), now_rfc3339()],
+        )?;
+        self.announce_events(space_id);
+        Ok(())
+    }
+
+    /// Notes that a request to the webhook address had a wrong signature. Only the first one
+    /// before any passed: who knows the address cannot make Polvo write again and again.
+    pub fn note_webhook_refusal(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let noted = conn.execute(
+            "UPDATE extension_connections SET webhook_refused_at = ?3
+             WHERE space_id = ?1 AND extension_id = ?2
+               AND webhook_checked_at IS NULL AND webhook_refused_at IS NULL",
+            params![space_id, extension_id.as_str(), now_rfc3339()],
+        )?;
+        if noted == 1 {
+            self.announce_events(space_id);
+        }
+        Ok(())
+    }
+
     /// The extensions that the owner connected in the space, also one whose folder is gone. Not
     /// Polvo's own: it gives an agent nothing to use, and the owner nothing to remove.
     pub fn connected_extensions(&self, space_id: &SpaceId) -> Result<Vec<String>> {
-        let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let mut rows = conn.prepare(
-            "SELECT extension_id FROM extension_connections
-             WHERE space_id = ?1 AND extension_id <> ?2",
-        )?;
-        let ids = rows.query_map(params![space_id, POLVO_EXTENSION], |row| row.get(0))?;
-        ids.collect::<rusqlite::Result<_>>().map_err(Into::into)
+        let saved = self.saved_extensions(space_id)?.into_iter();
+        Ok(saved.filter_map(|(id, on)| on.then_some(id)).collect())
     }
 
-    /// Removes the connection and with it the secrets. False if there was none.
+    /// The same, with those that are only being set up. Each says whether it is connected.
+    pub fn saved_extensions(&self, space_id: &SpaceId) -> Result<Vec<(String, bool)>> {
+        let conn = self.reads.lock().expect("sqlite mutex poisoned");
+        let mut rows = conn.prepare(
+            "SELECT extension_id, connected FROM extension_connections
+             WHERE space_id = ?1 AND extension_id <> ?2",
+        )?;
+        let saved = rows.query_map(params![space_id, POLVO_EXTENSION], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        saved.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
+    /// Removes the connection, or what was set up for one, and with it the secrets. False if
+    /// there was none.
     pub fn delete_extension_connection(
         &self,
         space_id: &SpaceId,
@@ -162,13 +215,18 @@ fn saved(
     extension_id: &ExtensionId,
 ) -> Result<Option<StoredExtensionConnection>> {
     conn.query_row(
-        "SELECT settings_json, encrypted_credentials FROM extension_connections
+        "SELECT settings_json, encrypted_credentials, connected, webhook_checked_at,
+            webhook_refused_at
+         FROM extension_connections
          WHERE space_id = ?1 AND extension_id = ?2",
         params![space_id, extension_id.as_str()],
         |row| {
             Ok(StoredExtensionConnection {
                 settings_json: row.get(0)?,
                 encrypted_credentials: row.get(1)?,
+                connected: row.get(2)?,
+                webhook_checked_at: row.get(3)?,
+                webhook_refused_at: row.get(4)?,
             })
         },
     )

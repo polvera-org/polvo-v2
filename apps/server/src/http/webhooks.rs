@@ -10,14 +10,17 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 
-use crate::extensions::{load, verify_webhook, webhook_connection};
+use crate::extensions::{
+    SignatureError, WebhookConnection, load, verify_webhook, webhook_connection,
+};
 use crate::http::AppState;
 
 /// The longest body that is read. An event of Slack is a few KiB.
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 
 /// Checks the signature, then saves the request and answers at once: `receive` and the work
-/// it starts come later, from what was saved. A setup challenge is echoed, and not saved.
+/// it starts come later, from what was saved. A setup challenge is echoed, and only its time is
+/// saved. The page shows whether the service's check of the address passed.
 pub(super) async fn webhook_handler(
     State(state): State<AppState>,
     Path(token): Path<String>,
@@ -47,17 +50,24 @@ enum Taken {
     Saved,
 }
 
-/// None for every request that is refused, whatever the reason: no connection has the token,
-/// the extension cannot be read or takes no webhook, the secret is missing, the signature or
-/// the time is wrong, or the body is not text.
+/// None for every request that is refused, whatever the reason: no connection has the token, the
+/// one that has it is only being set up and the request is no setup challenge, the extension
+/// cannot be read or takes no webhook, the secret is missing, the signature or the time is wrong,
+/// or the body is not text.
 fn take(
     state: &AppState,
     token: &str,
     headers: &HeaderMap,
     body: &[u8],
 ) -> anyhow::Result<Option<Taken>> {
-    let Some((space_id, id, connection)) =
-        webhook_connection(&state.storage, &state.secrets, token)?
+    let Some(WebhookConnection {
+        space_id,
+        id,
+        saved,
+        connected,
+        checked,
+        refused,
+    }) = webhook_connection(&state.storage, &state.secrets, token)?
     else {
         return Ok(None);
     };
@@ -72,15 +82,30 @@ fn take(
     let Some(webhook) = extension.manifest.webhook else {
         return Ok(None);
     };
-    let Some(secret) = connection.credentials.get(&webhook.secret) else {
+    let Some(secret) = saved.credentials.get(&webhook.secret) else {
         tracing::warn!(%space_id, extension_id = %id, "refused a webhook request: the connection has no signing secret");
         return Ok(None);
     };
-    let Ok(verified) = verify_webhook(webhook.signing, secret, headers, body, Utc::now()) else {
-        return Ok(None);
+    let verified = match verify_webhook(webhook.signing, secret, headers, body, Utc::now()) {
+        Ok(verified) => verified,
+        Err(err) => {
+            // The service asked, and the owner saved another secret: the page says so.
+            if err == SignatureError::InvalidSignature && !checked && !refused {
+                state.storage.note_webhook_refusal(&space_id, &id)?;
+            }
+            return Ok(None);
+        }
     };
-    if let Some(challenge) = verified.challenge() {
+    let challenge = verified.challenge();
+    // A signed event says the same as a check, for a connection that has none noted.
+    if challenge.is_some() || !checked {
+        state.storage.note_webhook_check(&space_id, &id)?;
+    }
+    if let Some(challenge) = challenge {
         return Ok(Some(Taken::Challenge(challenge)));
+    }
+    if !connected {
+        return Ok(None);
     }
     let Ok(body) = std::str::from_utf8(body) else {
         return Ok(None);

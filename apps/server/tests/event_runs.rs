@@ -222,6 +222,7 @@ async fn two_events_of_a_conversation_go_on_in_its_chat_and_end_silently() {
     let turns = fx.turns_of(chat);
     assert_eq!(cards.len(), 2);
     for (card, (turn, _)) in cards.iter().zip(&turns) {
+        assert_eq!(card["event"], "slack.mention");
         assert_eq!(card["parent_run_id"], turn.as_str());
         assert_eq!(card["steps"][0]["thread_id"], chat.as_str());
         assert!(card["steps"][0].get("agent_id").is_none());

@@ -21,6 +21,7 @@ import {
 } from './drafts'
 import { ExtensionEvents } from './ExtensionEvents'
 import { ExtensionState } from './ExtensionState'
+import { Words } from './setup/pieces'
 
 /**
  * The page of one extension: the fields of its manifest, and its connection in this space. What is typed
@@ -34,6 +35,7 @@ export function ExtensionPage({
   files,
   saved,
   removed,
+  openSetup,
   close,
 }: {
   spaceId: string
@@ -45,6 +47,8 @@ export function ExtensionPage({
   saved: (next: ExtensionInfo) => void
   /** The connection is gone. The list is read again, and an extension that is not installed leaves it. */
   removed: () => Promise<void>
+  /** Goes through its setup again. Missing when it has none. */
+  openSetup?: () => void
   close: () => void
 }) {
   const [draft, setDraft] = useState(() => draftOf(spaceId, extension.id))
@@ -121,6 +125,7 @@ export function ExtensionPage({
       agents={agents}
       files={files}
       addSecret={() => optional.current?.focus()}
+      openSetup={openSetup}
     />
   )
   // Under the events the fields are a section of their own.
@@ -139,7 +144,7 @@ export function ExtensionPage({
             key={field.key}
             ref={field.optional ? optional : undefined}
             label={field.label}
-            hint={field.help}
+            hint={field.help && <Words text={field.help} />}
             required={false}
             readOnly={busy}
             value={draft.credentials[field.key] ?? ''}
@@ -157,7 +162,7 @@ export function ExtensionPage({
                 type({ ...draft, settings: { ...draft.settings, [field.key]: event.target.value } })
               }
             />
-            {field.help && <small>{field.help}</small>}
+            {field.help && <small><Words text={field.help} /></small>}
           </Field>
         ))}
         {extension.credentials.length > 0 && (
@@ -195,6 +200,11 @@ export function ExtensionPage({
           {extension.error}
         </p>
       )}
+      {extension.setup_error && (
+        <p className="extension-error">
+          <b>Polvo cannot show the steps of its setup:</b> {extension.setup_error} You can fill in the fields here.
+        </p>
+      )}
       {connected && events}
       {connection}
       {extension.actions.length > 0 && (
@@ -212,9 +222,23 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
-      {connected && (
+      {connected && openSetup && (
         <section className="stack pref-group">
-          <p>Removes the connection of this space and deletes its saved secrets.</p>
+          <p>Go through the steps again, for example to test the connection.</p>
+          <div>
+            <Button variant="quiet" onClick={openSetup}>
+              Open the setup
+            </Button>
+          </div>
+        </section>
+      )}
+      {extension.state !== 'not_connected' && extension.removable && (
+        <section className="stack pref-group">
+          <p>
+            {connected
+              ? 'Removes the connection of this space and deletes its saved secrets.'
+              : 'The setup is not finished. This deletes what it saved.'}
+          </p>
           <div>
             <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
               Remove connection
@@ -242,8 +266,10 @@ export function ExtensionPage({
           }}
           close={() => setRemoving(false)}
         >
-          This deletes the secrets and settings that this space saved for it, which workflows its events start, and
-          the list of who may start them. Its actions and events stop working here until you connect it again.
+          {connected
+            ? `This deletes the secrets and settings that this space saved for it, which workflows its events start, and
+              the list of who may start them. Its actions and events stop working here until you connect it again.`
+            : 'This deletes the secrets and settings that this space saved for it, and its address.'}
         </ConfirmRemoval>
       )}
     </div>

@@ -5,8 +5,8 @@ use axum::extract::{Path, State};
 use serde_json::{Value, json};
 
 use crate::extensions::{
-    Connection, ConnectionError, Extension, installed, load, needed, save_connection,
-    saved_connection,
+    Connection, ConnectionError, Extension, Save, installed, load, needed, read_connection,
+    save_connection, setup,
 };
 use crate::http::extension_events::are_events_stuck;
 use crate::http::helpers::{Space, blocking};
@@ -18,16 +18,16 @@ use crate::types::{
 
 /// Every installed extension, with what this space saved for it. No secret is in the answer.
 ///
-/// An extension that the space connected and whose folder is gone is listed too, with the
-/// reason: its secrets are still here, and the owner must see them to remove them.
+/// An extension that the space connected or set up and whose folder is gone is listed too, with
+/// the reason: its secrets are still here, and the owner must see them to remove them.
 pub async fn list_extensions_handler(
     State(state): State<AppState>,
     space: Space,
 ) -> ApiResult<Value> {
     let extensions = blocking(move || {
         let mut found = installed(&state.data_dir).map_err(ApiError::internal)?;
-        let connected = state.storage.connected_extensions(&space.id);
-        for id in connected.map_err(ApiError::internal)? {
+        let saved = state.storage.saved_extensions(&space.id);
+        for (id, _) in saved.map_err(ApiError::internal)? {
             // Every saved id was one when it was saved.
             if let Ok(id) = id.parse::<ExtensionId>()
                 && !found.iter().any(|(listed, _)| *listed == id)
@@ -54,19 +54,47 @@ pub async fn connect_extension_handler(
     Path((_, id)): Path<(SpaceId, String)>,
     Json(sent): Json<Connection>,
 ) -> ApiResult<ExtensionInfo> {
+    save(state, space, id, sent, Save::Connection).await
+}
+
+/// A step of the setup, before the space connects: keeps what is sent, and gives the extension its
+/// webhook address. So the service can check the address before it gives the last secret.
+pub async fn set_up_extension_handler(
+    State(state): State<AppState>,
+    space: Space,
+    Path((_, id)): Path<(SpaceId, String)>,
+    Json(sent): Json<Connection>,
+) -> ApiResult<ExtensionInfo> {
+    save(state, space, id, sent, Save::SetupStep).await
+}
+
+async fn save(
+    state: AppState,
+    space: Space,
+    id: String,
+    sent: Connection,
+    save: Save,
+) -> ApiResult<ExtensionInfo> {
     let id = extension_id(&id)?;
     check_owners(&id)?;
     blocking(move || {
         let extension = readable(&state, &id)?;
-        save_connection(&state.storage, &state.secrets, &space.id, &extension, sent)
-            .map_err(not_saved)?;
+        save_connection(
+            &state.storage,
+            &state.secrets,
+            &space.id,
+            &extension,
+            sent,
+            save,
+        )
+        .map_err(not_saved)?;
         Ok(Json(info(&state, &space, id, Ok(extension))?))
     })
     .await
 }
 
-/// Removes the connection, and with it the secrets. Also for an extension that is no longer
-/// installed.
+/// Removes the connection, or what was set up for one, and with it the secrets. Also for an
+/// extension that is no longer installed.
 pub async fn disconnect_extension_handler(
     State(state): State<AppState>,
     space: Space,
@@ -128,18 +156,23 @@ fn info(
     id: ExtensionId,
     extension: anyhow::Result<Extension>,
 ) -> Result<ExtensionInfo, ApiError> {
-    let (connection, error) = match saved_connection(&app.storage, &app.secrets, &space.id, &id) {
-        Ok(connection) => (connection, None),
-        // It is connected, and the owner is told how to repair it.
-        Err(ConnectionError::Unreadable(why)) => (Some(Connection::default()), Some(why)),
+    let stored = app.storage.extension_connection(&space.id, &id);
+    let stored = stored.map_err(ApiError::internal)?;
+    let state = match &stored {
+        Some(stored) if stored.connected => ConnectionState::Connected,
+        Some(_) => ConnectionState::InSetup,
+        None => ConnectionState::NotConnected,
+    };
+    let read = stored
+        .as_ref()
+        .map(|stored| read_connection(&app.secrets, &id, stored));
+    let (mut connection, error) = match read.transpose() {
+        Ok(connection) => (connection.unwrap_or_default(), None),
+        // The row is there, and the owner is told how to repair it.
+        Err(ConnectionError::Unreadable(why)) => (Connection::default(), Some(why)),
         Err(err) => return Err(ApiError::internal(err)),
     };
     let unreadable = error.is_some();
-    let state = match connection {
-        Some(_) => ConnectionState::Connected,
-        None => ConnectionState::NotConnected,
-    };
-    let mut connection = connection.unwrap_or_default();
     let mut info = ExtensionInfo {
         title: id.to_string(),
         state,
@@ -151,11 +184,22 @@ fn info(
         has_schedules: id.is_polvo(),
         removable: !id.is_polvo(),
         events_stuck: are_events_stuck(app, space, &id).map_err(ApiError::internal)?,
+        webhook_url: None,
+        webhook_checked_at: None,
+        webhook_refused_at: None,
+        setup: None,
+        setup_error: None,
         error,
         id,
     };
     let manifest = match extension {
-        Ok(extension) => extension.manifest,
+        Ok(extension) => {
+            match setup(&extension) {
+                Ok(setup) => info.setup = setup,
+                Err(err) => info.setup_error = Some(format!("{err:#}")),
+            }
+            extension.manifest
+        }
         Err(err) => {
             info.error = Some(format!("{err:#}"));
             return Ok(info);
@@ -168,6 +212,15 @@ fn info(
     }
     info.title = manifest.title.clone();
     info.takes_webhooks = manifest.webhook.is_some();
+    if info.takes_webhooks {
+        let token = app.storage.webhook_token(&space.id, &info.id);
+        let token = token.map_err(ApiError::internal)?;
+        info.webhook_url = token.and_then(|token| app.auth.webhook_url(&token));
+        if let Some(stored) = stored {
+            info.webhook_checked_at = stored.webhook_checked_at;
+            info.webhook_refused_at = stored.webhook_refused_at;
+        }
+    }
     for (event, spec) in &manifest.events {
         // The manifest was read, so the name is one.
         if let Ok(name) = EventName::of(&info.id, event) {
@@ -186,6 +239,7 @@ fn info(
         info.credentials.push(CredentialFieldInfo {
             set: connection.credentials.contains_key(&field.key),
             optional: manifest.is_optional(field),
+            prefix: field.prefix.clone(),
             key: field.key.clone(),
             label: field.label.clone(),
             help: field.help.clone(),
