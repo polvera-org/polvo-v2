@@ -61,12 +61,18 @@ pub(super) async fn join_handler(
     let old = arm_of(&state, &headers)?;
     let token = generate_token();
     let token_hash = sha256_hex(&token);
-    let (codes, storage, replaced) = (state.join_codes.clone(), state.storage.clone(), old.clone());
+    let (codes, storage, arms) = (state.join_codes, state.storage, state.arms);
     let attempt = state
         .auth
         .attempt(move || {
             codes.trade(&req.code, || {
-                storage.add_arm(&name, &token_hash, replaced.as_ref())
+                storage.add_arm(&name, &token_hash, old.as_ref())?;
+                // Here, because this runs to its end also when the request is cut.
+                if let Some(old) = &old {
+                    arms.end(old, Goodbye::Replaced);
+                }
+                arms.changed();
+                Ok(())
             })
         })
         .await;
@@ -84,10 +90,6 @@ pub(super) async fn join_handler(
             "This code has expired. Make a new one on the hub and use it within ten minutes.",
         ),
     })?;
-    if let Some(old) = old {
-        state.arms.end(&old, Goodbye::Replaced);
-    }
-    state.arms.changed();
     Ok(Json(JoinResponse {
         v: API_VERSION,
         token,

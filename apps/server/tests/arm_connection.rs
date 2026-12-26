@@ -7,9 +7,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::WebSocketUpgrade;
 use axum::routing::get;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE};
 use polvo::storage::Storage;
 use polvo::types::{ArmId, ArmName, ArmState, SpaceId};
@@ -24,6 +25,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::Role;
+use tower::ServiceExt;
 
 /// The state of the only arm of the hub.
 async fn state(hub: &Hub) -> String {
@@ -322,6 +324,36 @@ async fn an_arm_whose_token_was_replaced_while_it_connected_does_not_stay() {
         arms.end(arm, Goodbye::Replaced);
     });
     assert_eq!(code.await, 4002);
+}
+
+#[tokio::test]
+async fn a_join_that_is_cut_still_ends_the_connection_on_the_old_token() {
+    let hub = Hub::start().await;
+    let old = token(&hub).await;
+    let _arm = quiet_arm(&hub.url, &old).await;
+    becomes(&hub, "online").await;
+    // The hub writes nothing more for the connection, so only the join waits for the lock below.
+    while last_seen(&hub).await.is_none() {}
+    let body = json!({ "code": hub.make_code().await, "name": "Studio" });
+    let join = axum::http::Request::post("/api/v1/arms/join")
+        .header(header::HOST, hub.url.trim_start_matches("http://"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, format!("Bearer {old}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+
+    // The save cannot end before the request is dropped.
+    let database = rusqlite::Connection::open(hub.data.path().join("polvo.sqlite3")).unwrap();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let answer = hub.app.clone().oneshot(join).now_or_never();
+    assert!(answer.is_none(), "{answer:?}");
+    drop(database);
+
+    let replaced =
+        async { while connect(&hub.url, Some(&old)).await.status() != StatusCode::UNAUTHORIZED {} };
+    let replaced = timeout(Duration::from_secs(10), replaced).await;
+    replaced.expect("the new token was not saved");
+    becomes(&hub, "offline").await;
 }
 
 #[tokio::test]
