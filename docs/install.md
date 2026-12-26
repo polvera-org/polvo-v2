@@ -126,7 +126,7 @@ When Caddy loads a changed configuration it ends the connections that are open, 
 
 ### Join
 
-The hub and the arm need the same release of Polvo on both computers, and one that has `polvo arm`: when the command of step 3 answers `unrecognized subcommand 'arm'`, the release is too old for arms.
+Arms need Polvo 0.2.2 or later, the same release on the hub and the arm: when the command of step 3 answers `unrecognized subcommand 'arm'`, the release is too old for arms.
 
 The arm's program is kept running by a login service. Joining needs a code that you type once, so join by hand first:
 
