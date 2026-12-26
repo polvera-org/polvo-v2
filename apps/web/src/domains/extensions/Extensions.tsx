@@ -1,21 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CaretRightIcon, PuzzlePieceIcon } from '@phosphor-icons/react'
 import { listenToSpace, listExtensions, type ExtensionInfo } from '../../api'
-import type { Agent, Doc } from '../../shared/model'
+import { useStored, type Agent, type Doc, type Open } from '../../shared/model'
 import { Bone } from '../../ui/Bone'
 import { Button } from '../../ui/Button'
 import { changeOf, draftOf, failureOf, settled } from './drafts'
 import { ExtensionPage } from './ExtensionPage'
 import { ExtensionState } from './ExtensionState'
+import { Setup } from './setup/Setup'
+import { nextOf } from './setup/steps'
 import { CHANGES } from './useEventRules'
 import './extensions.css'
 
 /** The extensions that are installed, with what this space connected, and the page of the one that is open. */
-export function Extensions({ spaceId, agents, files }: { spaceId: string; agents: Agent[]; files: Doc[] }) {
+export function Extensions({
+  spaceId,
+  agents,
+  files,
+  open: openPane,
+}: {
+  spaceId: string
+  agents: Agent[]
+  files: Doc[]
+  open: Open
+}) {
   const [extensions, setExtensions] = useState<ExtensionInfo[]>()
   const [error, setError] = useState<string>()
-  // The one whose page is open, and the one whose row gets the focus when its page closes.
-  const [open, setOpen] = useState<string>()
+  // The one whose page is open, also after a reload: people leave a setup for the other service and come back.
+  // `setup`: at its setup, which stays open after it connected the space.
+  const [open, setOpen] = useStored<{ id: string; setup?: boolean } | null>('extension-open', null)
+  // The one whose row gets the focus when its page closes.
   const [left, setLeft] = useState<string>()
 
   // The last request that may show its answer: an older one can answer later.
@@ -33,26 +47,29 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
       if (mine === last.current) setError(err instanceof Error ? err.message : 'Polvo did not answer.')
     }
   }, [spaceId])
-  const extension = extensions?.find((e) => e.id === open)
-  // The list follows what can hold an event, and is read again when a page closes. A page follows it itself.
+  const extension = extensions?.find((e) => e.id === open?.id)
+  // One that is gone does not open by itself if it comes back.
+  const gone = !!open && !!extensions && !extension
+  useEffect(() => {
+    if (gone) setOpen(null)
+  }, [gone, setOpen])
+  // The list and the pages follow what a service sends and what others change. A page that closes also reads it
+  // again: what was typed or saved there shows in its row.
   const listed = !extension
   useEffect(() => {
-    if (!listed) return
-    // Also for one that is gone, so that its page does not open by itself if it comes back.
-    setOpen(undefined)
     void load()
-    const stop = listenToSpace(spaceId, {
+    return listenToSpace(spaceId, {
       open: () => void load(),
       event: (event) => {
         if (CHANGES.includes(event.kind)) void load()
       },
     })
-    return () => {
-      stop()
-      // What was asked before a page opened does not undo what is saved there.
-      last.current++
-    }
   }, [load, listed, spaceId])
+  const setup = extension?.setup
+  const settingUp = !!setup && (extension.state !== 'connected' || !!open?.setup)
+  useEffect(() => {
+    if (settingUp && open && !open.setup) setOpen({ ...open, setup: true })
+  }, [settingUp, open, setOpen])
 
   // The row of the one that was left is gone with its connection: the focus goes to the top of the list.
   const intro = useRef<HTMLParagraphElement>(null)
@@ -63,9 +80,32 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
   }, [left, extensions])
 
   const close = () => {
-    setLeft(open)
-    setOpen(undefined)
+    setLeft(open?.id)
+    setOpen(null)
   }
+  const saved = (next: ExtensionInfo) => {
+    // What was asked before does not undo it.
+    last.current++
+    setExtensions((all) => all?.map((e) => (e.id === next.id ? next : e)))
+    void load()
+  }
+  if (settingUp)
+    return (
+      <Setup
+        key={extension.id}
+        spaceId={spaceId}
+        extension={extension}
+        setup={setup}
+        extensions={extensions ?? []}
+        agents={agents}
+        files={files}
+        open={openPane}
+        saved={saved}
+        reload={load}
+        close={close}
+        finish={() => setOpen({ id: extension.id })}
+      />
+    )
   if (extension)
     return (
       <ExtensionPage
@@ -75,11 +115,14 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
         extensions={extensions ?? []}
         agents={agents}
         files={files}
-        saved={(next) => setExtensions((all) => all?.map((e) => (e.id === next.id ? next : e)))}
+        saved={saved}
         removed={async () => {
+          // Its page would now be the setup, from the start.
+          if (setup) setOpen(null)
           await load()
-          setLeft(open)
+          setLeft(extension.id)
         }}
+        openSetup={setup && (() => setOpen({ id: extension.id, setup: true }))}
         close={close}
       />
     )
@@ -116,16 +159,18 @@ export function Extensions({ spaceId, agents, files }: { spaceId: string; agents
       {!!extensions?.length && (
         <div className="extension-list">
           {extensions.map((e) => (
-            <Button key={e.id} className="pref-row" autoFocus={e.id === left} onClick={() => setOpen(e.id)}>
+            <Button key={e.id} className="pref-row" autoFocus={e.id === left} onClick={() => setOpen({ id: e.id })}>
               <PuzzlePieceIcon size={20} />
               <span className="pref-copy">
                 <strong>{e.title}</strong>
                 <small>
                   {failureOf(spaceId, e.id) ??
                     e.error ??
-                    (e.events_stuck
-                      ? 'An event cannot start its workflow now.'
-                      : e.actions.map((a) => a.name).join(', ') || 'No actions')}
+                    (nextOf(e)
+                      ? `Next: ${nextOf(e)}`
+                      : e.events_stuck
+                        ? 'An event cannot start its workflow now.'
+                        : e.actions.map((a) => a.name).join(', ') || 'No actions')}
                 </small>
               </span>
               <ExtensionState extension={e} unsaved={unsaved(spaceId, e)} stuck={e.events_stuck} />

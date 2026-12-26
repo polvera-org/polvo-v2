@@ -174,7 +174,7 @@ export function Settings(props: SettingsProps) {
               />
             )}
             {section === 'Extensions' && (
-              <Extensions key={current} spaceId={current} agents={agents} files={files} />
+              <Extensions key={current} spaceId={current} agents={agents} files={files} open={open} />
             )}
             {section === 'Appearance' && (
               <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />

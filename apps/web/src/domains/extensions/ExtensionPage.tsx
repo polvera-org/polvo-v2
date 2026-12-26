@@ -34,6 +34,7 @@ export function ExtensionPage({
   files,
   saved,
   removed,
+  openSetup,
   close,
 }: {
   spaceId: string
@@ -45,6 +46,8 @@ export function ExtensionPage({
   saved: (next: ExtensionInfo) => void
   /** The connection is gone. The list is read again, and an extension that is not installed leaves it. */
   removed: () => Promise<void>
+  /** Goes through its setup again. Missing when it has none. */
+  openSetup?: () => void
   close: () => void
 }) {
   const [draft, setDraft] = useState(() => draftOf(spaceId, extension.id))
@@ -121,6 +124,7 @@ export function ExtensionPage({
       agents={agents}
       files={files}
       addSecret={() => optional.current?.focus()}
+      openSetup={openSetup}
     />
   )
   // Under the events the fields are a section of their own.
@@ -195,6 +199,11 @@ export function ExtensionPage({
           {extension.error}
         </p>
       )}
+      {extension.setup_error && (
+        <p className="extension-error">
+          <b>Polvo cannot show the steps of its setup:</b> {extension.setup_error} You can fill in the fields here.
+        </p>
+      )}
       {connected && events}
       {connection}
       {extension.actions.length > 0 && (
@@ -212,6 +221,16 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
+      {connected && openSetup && (
+        <section className="stack pref-group">
+          <p>Go through the steps again, for example to test the connection.</p>
+          <div>
+            <Button variant="quiet" onClick={openSetup}>
+              Open the setup
+            </Button>
+          </div>
+        </section>
+      )}
       {connected && (
         <section className="stack pref-group">
           <p>Removes the connection of this space and deletes its saved secrets.</p>

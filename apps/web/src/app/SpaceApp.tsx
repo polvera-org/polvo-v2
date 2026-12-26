@@ -57,8 +57,9 @@ export function SpaceApp({
   })
   const name = spaces.find((s) => s.id === current)!.name
 
-  const [page, setPage] = useState<Page>('Workspace')
-  const [section, setSection] = useState<Section>('Space')
+  // A reload stays on the page: who comes back from another service goes on where they were.
+  const [page, setPage] = useStored<Page>('page', 'Workspace')
+  const [section, setSection] = useStored<Section>('settings-section', 'Space')
   // The agent to edit. An empty or removed ID selects the main agent.
   const [agentId, setAgentId] = useState('')
   // The provider whose editor Settings should open.
@@ -108,7 +109,7 @@ export function SpaceApp({
       setModal(null)
       setDrawer(null)
     },
-    [setDrawer],
+    [setDrawer, setPage],
   )
   const open = useCallback(
     (item: Item, split = false, fresh = false) => {
