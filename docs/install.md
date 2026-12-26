@@ -99,6 +99,38 @@ Stop the server with Ctrl+C and run `polvo` again. A browser stays signed in for
 
 If you installed the autostart service, stop it with `launchctl bootout gui/$(id -u)/org.polvera.Polvo` on macOS or `systemctl --user stop polvo` on Linux.
 
+## An arm's service
+
+An arm is another computer of yours that joined your Polvo, its hub, with `polvo arm`. A service keeps it connected without a terminal: a LaunchAgent on macOS, a systemd user service on Linux. The arm needs Polvo installed, and neither Docker nor a model account. One computer can run Polvo's service and the arm's: they have names and data folders of their own.
+
+Joining needs a code that you type once, so join by hand first:
+
+1. Install with the [curl command](#install-with-curl). Answer no to Polvo's own service, unless this computer also serves a Polvo.
+2. Make a code on the hub, and run the command it shows: `~/.local/bin/polvo arm --hub <address> --code <code>`. Leave out `--data-dir`: the service reads the default folder.
+3. When it says `Connected`, press Ctrl+C.
+4. Turn the service on:
+
+   ```sh
+   curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | POLVO_INSTALL_ARM_SERVICE=1 sh
+   ```
+
+   Without the variable, the installer asks on a computer that has joined.
+
+The service runs `polvo arm` as you, and reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Service file | `~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `~/.config/systemd/user/polvo-arm.service` |
+| Log | `~/Library/Logs/Polvo/polvo-arm.log` | `journalctl --user -u polvo-arm` |
+| Stop | `launchctl bootout gui/$(id -u)/org.polvera.Polvo.Arm` | `systemctl --user stop polvo-arm` |
+| Start again | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `systemctl --user start polvo-arm` |
+
+**When it stops for good.** `polvo arm` exits with code 78 when another start cannot help: the computer has not joined, the arm was removed on the hub, or the same arm connected a second time. The log says which, and the service does not start it again. It tries once more at your next login, and stops the same way. On Linux, the unit names that exit code. launchd cannot, so on macOS the LaunchAgent runs `polvo arm` through a line of `sh` that reports 78 as success, and launchd restarts it only after a failure.
+
+To join again, stop the service, then do steps 2 to 4 with a new code. After an update, stop the service and start it again.
+
+To remove the service alone, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. Removing the arm on the hub stops it for good, but leaves the service installed.
+
 ## Run on a VPS
 
 Polvo stays on 127.0.0.1. Caddy answers on your domain with HTTPS and passes requests to it. These steps use Ubuntu 24.04 or Debian 13 on x86_64: Sandcrab needs glibc 2.39 or newer.
@@ -165,7 +197,7 @@ From an extracted release tarball:
 ./uninstall.sh
 ```
 
-Uninstall removes the `polvo` binary and any login autostart service. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
+Uninstall removes the `polvo` binary and any login autostart service, an arm's too. It keeps an arm's `hub.json`, so remove the arm on its hub. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
 
 To revoke credentials without uninstalling, disconnect the account in Settings → Credentials or disconnect the Git account in Settings → Space. Also revoke any token that was already used inside a guest.
 

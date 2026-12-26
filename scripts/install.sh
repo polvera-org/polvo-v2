@@ -99,3 +99,16 @@ if [[ "${POLVO_INSTALL_SERVICE:-}" == "1" ]] || ask_yes_no "$service_prompt" "n"
 else
   echo "Start Polvo by typing: polvo"
 fi
+
+# The arm's service only reads what a join wrote, so it is offered once this computer has joined.
+arm_hub_file="$(polvo_arm_hub_file)"
+arm_prompt="This computer is an arm of a hub. Install a service so the arm starts at login? [y/N] "
+if [[ "${POLVO_INSTALL_ARM_SERVICE:-}" == "1" ]] ||
+  { [[ -s "$arm_hub_file" ]] && ask_yes_no "$arm_prompt" "n"; }; then
+  install_arm_service "$BIN_DIR/polvo"
+  if [[ ! -s "$arm_hub_file" ]]; then
+    echo "This computer has not joined a hub, so the service stops at once. Make a code on the hub, run:"
+    echo "  $BIN_DIR/polvo arm --hub <address> --code <code>"
+    echo "stop it with Ctrl+C once it says Connected, and run this installer again."
+  fi
+fi
