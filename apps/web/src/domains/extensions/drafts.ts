@@ -33,6 +33,8 @@ export type EventDraft = {
    * `at` is as they typed it.
    */
   schedules?: Record<string, Partial<ScheduleTime>>
+  /** The step of the setup that is open, and who had been refused when it opened. */
+  opened?: { step?: string; refused: string[] }
 }
 
 const eventDrafts = new Map<string, EventDraft>()
@@ -41,6 +43,17 @@ export const eventDraftOf = (spaceId: string, id: string): EventDraft => eventDr
 
 export const keepEventDraft = (spaceId: string, id: string, part: EventDraft) =>
   void eventDrafts.set(key(spaceId, id), { ...eventDraftOf(spaceId, id), ...part })
+
+/**
+ * Who had been refused when this step of the setup opened. The first call for a step says who that is (`now`), and
+ * it stays so until another step opens, also while the page is away. After a reload everyone in the list was there.
+ */
+export function refusedBefore(spaceId: string, id: string, step: string | undefined, now: string[]): string[] {
+  const { opened } = eventDraftOf(spaceId, id)
+  if (opened && opened.step === step) return opened.refused
+  keepEventDraft(spaceId, id, { opened: { step, refused: now } })
+  return now
+}
 
 /** Forgets what was typed for it, and why its last save failed. */
 export function dropDraft(spaceId: string, id: string) {
@@ -104,7 +117,7 @@ export function changeOf(extension: ExtensionInfo, draft: Draft): ExtensionConne
 export function canSave(extension: ExtensionInfo, draft: Draft): boolean {
   const change = changeOf(extension, draft)
   const complete = extension.credentials.every((field) => field.optional || field.set || change.credentials?.[field.key])
-  return complete && (extension.state === 'not_connected' || Object.keys(change).length > 0)
+  return complete && (extension.state !== 'connected' || Object.keys(change).length > 0)
 }
 
 // The requests that change a connection and did not end yet. They outlive the page that started them.
@@ -132,17 +145,22 @@ export const changing = (spaceId: string, id: string) => running.get(key(spaceId
 /** Ends when no such request runs. The list is read after it, so it never shows what a save is about to change. */
 export const settled = async () => void (await Promise.all(running.values()))
 
+type Send = (change: ExtensionConnection) => Promise<ExtensionInfo>
+
+/** Saves the draft, when it can be saved and nothing else runs. */
+export const saveDraft = (spaceId: string, extension: ExtensionInfo, draft: Draft, send: Send) =>
+  canSave(extension, draft) ? sendDraft(spaceId, extension, draft, send) : undefined
+
 /**
- * Saves the draft, when it can be saved and nothing else runs. What was sent is then no longer a draft; if
- * it fails, the draft stays and the reason is kept with it.
+ * Sends the draft, also when a secret is still missing, unless something else runs. What was sent is then no
+ * longer a draft; if it fails, the draft stays and the reason is kept with it.
  */
-export function saveDraft(
+export function sendDraft(
   spaceId: string,
   extension: ExtensionInfo,
   draft: Draft,
-  send: (change: ExtensionConnection) => Promise<ExtensionInfo>,
+  send: Send,
 ): Promise<ExtensionInfo> | undefined {
-  if (!canSave(extension, draft)) return undefined
   return alone(spaceId, extension.id, async () => {
     const at = key(spaceId, extension.id)
     const change = changeOf(extension, draft)

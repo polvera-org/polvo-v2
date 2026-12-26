@@ -43,15 +43,25 @@ fn connect(
     before: Option<Connection>,
     sent: Connection,
 ) -> Result<Connection, String> {
+    let connection = merge(manifest, before, sent)?;
+    match needed(manifest, &connection.credentials) {
+        Some(needed) => Err(needed),
+        None => Ok(connection),
+    }
+}
+
+/// [`connect`] without the last check: what a step of the setup saves can lack a credential.
+fn merge(
+    manifest: &Manifest,
+    before: Option<Connection>,
+    sent: Connection,
+) -> Result<Connection, String> {
     let before = before.unwrap_or_default();
     let unknown = |kind: &str, key: &str| format!("{} has no {kind} `{key}`", manifest.title);
     let settings = values(&manifest.settings, before.settings, sent.settings)
         .map_err(|key| unknown("setting", &key))?;
     let credentials = values(&manifest.credentials, before.credentials, sent.credentials)
         .map_err(|key| unknown("credential", &key))?;
-    if let Some(needed) = needed(manifest, &credentials) {
-        return Err(needed);
-    }
     Ok(Connection {
         settings,
         credentials,
@@ -104,7 +114,10 @@ pub fn saved_connection(
     id: &ExtensionId,
 ) -> Result<Option<Connection>, ConnectionError> {
     let stored = storage.extension_connection(space_id, id)?;
-    stored.map(|stored| read(secrets, id, &stored)).transpose()
+    let connected = stored.filter(|stored| stored.connected);
+    connected
+        .map(|stored| read_connection(secrets, id, &stored))
+        .transpose()
 }
 
 /// What the space saved to connect the extension of `name`, if the action can run with it now.
@@ -166,14 +179,28 @@ pub fn connected_actions(
     Ok(actions)
 }
 
-/// The connection whose webhook path has this token, with the secrets readable: its space,
-/// its extension and what the space saved. None when no connection has the token, and when
-/// the one that has it cannot be read.
+/// What a webhook path belongs to.
+pub struct WebhookConnection {
+    pub space_id: SpaceId,
+    pub id: ExtensionId,
+    /// What the space saved, with the secrets readable.
+    pub saved: Connection,
+    /// False while the owner sets the extension up. Only the service's check of the address is
+    /// answered then.
+    pub connected: bool,
+    /// A request passed the check of its signature, with the secret that is saved.
+    pub checked: bool,
+    /// None passed yet, and one was refused.
+    pub refused: bool,
+}
+
+/// The connection whose webhook path has this token, also one that is only being set up. None
+/// when no connection has the token, and when the one that has it cannot be read.
 pub fn webhook_connection(
     storage: &Storage,
     secrets: &SecretStore,
     token: &str,
-) -> anyhow::Result<Option<(SpaceId, ExtensionId, Connection)>> {
+) -> anyhow::Result<Option<WebhookConnection>> {
     let Some((space_id, id, stored)) = storage.connection_of_webhook(token)? else {
         return Ok(None);
     };
@@ -181,8 +208,15 @@ pub fn webhook_connection(
     let Ok(id) = id.parse::<ExtensionId>() else {
         return Ok(None);
     };
-    match read(secrets, &id, &stored) {
-        Ok(connection) => Ok(Some((space_id, id, connection))),
+    match read_connection(secrets, &id, &stored) {
+        Ok(saved) => Ok(Some(WebhookConnection {
+            space_id,
+            id,
+            saved,
+            connected: stored.connected,
+            checked: stored.webhook_checked_at.is_some(),
+            refused: stored.webhook_refused_at.is_some(),
+        })),
         Err(err) => {
             tracing::warn!(%space_id, extension_id = %id, error = %err, "refused a webhook request: the connection cannot be read");
             Ok(None)
@@ -190,30 +224,62 @@ pub fn webhook_connection(
     }
 }
 
-/// Connects the extension in the space with what the owner sent, or changes its connection:
-/// see `connect`. Nothing else changes or removes the connection between the read and the
-/// write.
+/// What a save is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Save {
+    /// Connects, or changes the connection. Every credential that is `needed` must be there.
+    Connection,
+    /// Keeps a part before the space connects, and connects nothing. On a connection it is a
+    /// change like any other.
+    SetupStep,
+}
+
+/// Saves what the owner sent for the extension in the space: see `connect` and [`Save`]. A new
+/// signing secret forgets whether the service's check of the address passed. Nothing else changes
+/// or removes the connection between the read and the write.
 pub fn save_connection(
     storage: &Storage,
     secrets: &SecretStore,
     space_id: &SpaceId,
     extension: &Extension,
     sent: Connection,
+    save: Save,
 ) -> Result<(), ConnectionError> {
     storage.change_extension_connection(space_id, &extension.id, |before| {
-        let before = before.map(|stored| read(secrets, &extension.id, &stored));
-        let connection = connect(&extension.manifest, before.transpose()?, sent)
-            .map_err(ConnectionError::Refused)?;
+        let was_connected = before.as_ref().is_some_and(|stored| stored.connected);
+        let (checked_at, refused_at) = before.as_ref().map_or((None, None), |stored| {
+            let (checked, refused) = (&stored.webhook_checked_at, &stored.webhook_refused_at);
+            (checked.clone(), refused.clone())
+        });
+        let before = before
+            .map(|stored| read_connection(secrets, &extension.id, &stored))
+            .transpose()?;
+        let manifest = &extension.manifest;
+        let signing_secret = |connection: &Connection| {
+            let webhook = manifest.webhook.as_ref()?;
+            connection.credentials.get(&webhook.secret).cloned()
+        };
+        let old_secret = before.as_ref().and_then(signing_secret);
+        let connected = was_connected || save == Save::Connection;
+        let connection = match connected {
+            true => connect(manifest, before, sent),
+            false => merge(manifest, before, sent),
+        }
+        .map_err(ConnectionError::Refused)?;
+        let same_secret = signing_secret(&connection) == old_secret;
         let json = |texts| serde_json::to_string(texts).map_err(anyhow::Error::from);
         Ok(StoredExtensionConnection {
             settings_json: json(&connection.settings)?,
             encrypted_credentials: secrets.encrypt(&json(&connection.credentials)?)?,
+            connected,
+            webhook_checked_at: checked_at.filter(|_| same_secret),
+            webhook_refused_at: refused_at.filter(|_| same_secret),
         })
     })
 }
 
 /// A row, with its secrets readable. The one place that decrypts a connection.
-fn read(
+pub fn read_connection(
     secrets: &SecretStore,
     id: &ExtensionId,
     stored: &StoredExtensionConnection,

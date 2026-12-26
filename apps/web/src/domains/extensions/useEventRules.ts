@@ -30,8 +30,13 @@ export function useEventRules(spaceId: string, id: string): Rules {
 
 const errorOf = (err: unknown) => (err instanceof Error ? err : new Error('Polvo did not answer.'))
 
-/** `lock` names what is saved: no two changes of it run at once. */
-export function useFollowed<T>(spaceId: string, lock: string, get: () => Promise<T>): Followed<T> {
+/** `lock` names what is saved: no two changes of it run at once. `changes`: the kinds of events that can change it. */
+export function useFollowed<T>(
+  spaceId: string,
+  lock: string,
+  get: () => Promise<T>,
+  changes = CHANGES,
+): Followed<T> {
   const [saved, setSaved] = useState<T>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -60,10 +65,10 @@ export function useFollowed<T>(spaceId: string, lock: string, get: () => Promise
     return listenToSpace(spaceId, {
       open: () => void load(),
       event: (event) => {
-        if (CHANGES.includes(event.kind)) void load()
+        if (changes.includes(event.kind)) void load()
       },
     })
-  }, [spaceId, load])
+  }, [spaceId, load, changes])
 
   // A change can take away the button that asked for it: the focus then goes on from there.
   const asked = useRef<{ from: HTMLElement; heading?: HTMLElement | null; next?: () => HTMLElement | null | undefined }>(
