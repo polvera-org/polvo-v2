@@ -1654,6 +1654,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rust-embed",
+ "rustix",
  "sandcrab-agent",
  "sandcrab-sdk",
  "sandcrab-workflow",
