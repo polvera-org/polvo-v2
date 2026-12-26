@@ -240,7 +240,7 @@ async fn send_now_in_a_chat_that_is_not_there_says_so() {
 #[tokio::test]
 async fn open_pages_are_told_of_each_change_in_the_order_of_the_changes() {
     let fx = Fixture::new(20);
-    let mut told = fx.storage.hub.subscribe(&fx.space_id);
+    let mut told = fx.storage.event_streams.subscribe(&fx.space_id);
     let run_id = a_turn_and_a_waiting_message(&fx);
     fx.storage
         .record_run_finished(
@@ -522,7 +522,7 @@ async fn what_waits_goes_into_the_running_turn_as_one_message_when_its_tools_hav
     assert!(agent.offered().is_empty());
     tell.send(Step::Work).unwrap();
     agent.is_offered(&["Second\n\nThird"]).await;
-    let mut told = fx.storage.hub.subscribe(&fx.space_id);
+    let mut told = fx.storage.event_streams.subscribe(&fx.space_id);
     // The agent has not answered: both still wait, on every page.
     assert_eq!(fx.queued().await, ["Second", "Third"]);
     fx.say("q4", "Fourth").await;

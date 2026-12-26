@@ -38,7 +38,7 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
-use crate::events::EventHub;
+use crate::events::EventStreams;
 use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, AgentInfo, EventEnvelope, QueuedMessageId, RunId, SpaceId, SpaceInfo,
@@ -69,7 +69,7 @@ pub struct Storage {
     /// The waiting messages that a running turn is asked to take now. Only in memory: after a restart
     /// no turn runs.
     offered: Arc<Mutex<HashSet<QueuedMessageId>>>,
-    pub hub: EventHub,
+    pub event_streams: EventStreams,
 }
 
 impl Storage {
@@ -91,7 +91,7 @@ impl Storage {
             conn: Arc::new(Mutex::new(conn)),
             reads: Arc::new(Mutex::new(reads)),
             offered: Default::default(),
-            hub: EventHub::default(),
+            event_streams: EventStreams::default(),
         })
     }
 
@@ -104,7 +104,7 @@ impl Storage {
             reads: conn.clone(),
             conn,
             offered: Default::default(),
-            hub: EventHub::default(),
+            event_streams: EventStreams::default(),
         })
     }
 }

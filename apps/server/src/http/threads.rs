@@ -212,7 +212,7 @@ pub(super) async fn events_handler(
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
     let root: PathBuf = find_space(&state, &space_id)?.root_path.into();
-    let rx = state.storage.hub.subscribe(&space_id);
+    let rx = state.storage.event_streams.subscribe(&space_id);
     let storage = state.storage.clone();
     let id = space_id.clone();
     // The stream does not wait for the watch.

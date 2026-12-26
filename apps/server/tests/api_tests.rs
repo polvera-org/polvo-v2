@@ -243,7 +243,7 @@ async fn stream_sends_only_what_happens_after_it_opens() {
             .enqueue_send(&h.space1, "owner", &text.into(), thread, text, text)
             .unwrap();
         for event in sent.events {
-            h.server.storage.hub.publish(event);
+            h.server.storage.event_streams.publish(event);
         }
     };
 
@@ -272,7 +272,7 @@ async fn stream_ends_when_its_client_falls_behind() {
     let h = TestHarness::new(false, 0);
     let mut stream = h.server.open_stream(&h.space1).await;
     for cursor in 1..=1_000 {
-        h.server.storage.hub.publish(EventEnvelope {
+        h.server.storage.event_streams.publish(EventEnvelope {
             v: 1,
             space_id: h.space1.clone(),
             cursor,
@@ -313,11 +313,11 @@ async fn stream_ends_when_its_session_ends() {
         created_at: String::new(),
         data: json!({ "text": "private" }),
     };
-    h.server.storage.hub.publish(event(1));
+    h.server.storage.event_streams.publish(event(1));
     assert_eq!(stream.next(WAIT).await.unwrap().unwrap().cursor, 1);
 
     h.server.storage.end_auth_sessions(None).unwrap();
-    h.server.storage.hub.publish(event(2));
+    h.server.storage.event_streams.publish(event(2));
     assert_eq!(stream.next(WAIT).await, Ok(None));
 }
 

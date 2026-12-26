@@ -348,7 +348,7 @@ impl Storage {
     /// Tells the open pages that the status or the refused senders of an extension changed, or a schedule.
     pub(super) fn announce_events(&self, space_id: &SpaceId) {
         let event = EventEnvelope::change(space_id, "extensions.changed");
-        self.hub.publish(event);
+        self.event_streams.publish(event);
     }
 
     /// Notes that the events of an extension are paused until then.
