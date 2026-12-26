@@ -201,13 +201,13 @@ describe('a pasted value', () => {
 
 describe('what was tried', () => {
   const since = '2026-12-26T10:00:00.000Z'
-  const run = (event: string | undefined, state: string, minute: number): Answer => ({
-    run: { id: `${event}-${minute}`, event, state, created_at: `2026-12-26T10:0${minute}:00.000Z` } as unknown as WorkflowRun,
+  const run = (event: string | undefined, state: string, minute: number, name = 'answer'): Answer => ({
+    run: { id: `${event}-${minute}`, name, event, state, created_at: `2026-12-26T10:0${minute}:00.000Z` } as unknown as WorkflowRun,
     agentId: 'main',
     threadId: `chat-${minute}`,
   })
   const seen = (found: Answer[], more: Partial<EventRules> = {}) =>
-    tryStates(setup.try, rules(['chat.dm', 'chat.mention'], more), lastAnswers(found, since)).join(' ')
+    tryStates(setup.try, rules(['chat.dm', 'chat.mention'], more), lastAnswers(found, since, 'answer')).join(' ')
   const me = { senders: [{ id: 'U1', allowed: true }] } as unknown as Partial<EventRules>
 
   test('waits for the owner to be allowed first', () => {
@@ -255,10 +255,22 @@ describe('what was tried', () => {
     expect(seen([run('chat.dm', 'done', 1), run('chat.mention', 'done', 2)], me)).toBe('done done done')
   })
 
+  test('counts only the workflow that answers, not another one on the same event', () => {
+    const other = (state: string, minute: number) => run('chat.dm', state, minute, 'other')
+    const shown = (...found: Answer[]) => lastAnswers(found, since, 'answer').get('chat.dm')?.run.state
+    expect(seen([other('done', 1)], me)).toBe('done now later')
+    expect(shown(other('done', 1))).toBeUndefined()
+    // The answer failed, and the other one finished after it.
+    expect(seen([run('chat.dm', 'failed', 1), other('done', 2)], me)).toBe('done now later')
+    expect(shown(run('chat.dm', 'failed', 1), other('done', 2))).toBe('failed')
+    // The answer is there, and the other one failed after it.
+    expect(seen([run('chat.dm', 'done', 1), other('failed', 2)], me)).toBe('done done now')
+  })
+
   test('counts nothing from before the last check, and nothing that a chat started', () => {
     const later = '2026-12-26T10:05:00.000Z'
-    expect(lastAnswers([run('chat.dm', 'done', 1)], later).size).toBe(0)
-    expect(lastAnswers([run(undefined, 'done', 6)], since).size).toBe(0)
-    expect(lastAnswers([run('chat.dm', 'done', 1)], undefined).size).toBe(0)
+    expect(lastAnswers([run('chat.dm', 'done', 1)], later, 'answer').size).toBe(0)
+    expect(lastAnswers([run(undefined, 'done', 6)], since, 'answer').size).toBe(0)
+    expect(lastAnswers([run('chat.dm', 'done', 1)], undefined, 'answer').size).toBe(0)
   })
 })

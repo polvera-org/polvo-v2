@@ -143,15 +143,15 @@ export function judge(extension: ExtensionInfo, key: string, typed: string): Jud
 export type Answer = { run: WorkflowRun; agentId: string; threadId: string }
 
 /**
- * The last run that each event started since `since`, which is when the service last proved the connection: a
- * run from before says nothing about it.
+ * The last run of `workflow` that each event started since `since`, which is when the service last proved the
+ * connection: a run from before says nothing about it, and neither does another workflow on the same event.
  */
-export function lastAnswers(found: Answer[], since: string | undefined): Map<string, Answer> {
+export function lastAnswers(found: Answer[], since: string | undefined, workflow: string | undefined): Map<string, Answer> {
   const last = new Map<string, Answer>()
   if (!since) return last
   for (const answer of found) {
-    const { event, created_at } = answer.run
-    if (!event || Date.parse(created_at) < Date.parse(since)) continue
+    const { name, event, created_at } = answer.run
+    if (name !== workflow || !event || Date.parse(created_at) < Date.parse(since)) continue
     const before = last.get(event)
     if (!before || Date.parse(before.run.created_at) < Date.parse(created_at)) last.set(event, answer)
   }

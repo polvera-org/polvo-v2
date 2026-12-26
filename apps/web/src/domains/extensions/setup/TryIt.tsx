@@ -50,7 +50,7 @@ export function TryIt({
     setup.try.flatMap((step) => agentIdOf(step) ?? []),
     extension.webhook_checked_at,
   )
-  const answers = lastAnswers(found ?? [], extension.webhook_checked_at)
+  const answers = lastAnswers(found ?? [], extension.webhook_checked_at, setup.answer?.workflow)
   const states = tryStates(setup.try, rules, answers)
   const allDone = !states.includes('now')
   const answered = setup.try.some((step, at) => step.until === 'answered' && states[at] === 'done')
