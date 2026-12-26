@@ -184,6 +184,11 @@ EOF
   load_macos_launch_agent "$POLVO_ARM_SERVICE_LABEL" "The arm" "$log_file"
 }
 
+# Inside quotes in a unit, `\` and `"` need a `\` before them, and `%` starts a specifier.
+polvo_unit_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g'
+}
+
 install_linux_arm_service() {
   local bin="$1"
   local unit_path
@@ -193,7 +198,7 @@ install_linux_arm_service() {
   # variables of a shell.
   local data_home_line=""
   if [[ -n "${XDG_DATA_HOME:-}" ]]; then
-    data_home_line="Environment=\"XDG_DATA_HOME=${XDG_DATA_HOME}\""
+    data_home_line="Environment=\"XDG_DATA_HOME=$(polvo_unit_escape "$XDG_DATA_HOME")\""
   fi
 
   cat >"$unit_path" <<EOF
@@ -202,7 +207,7 @@ Description=Polvo arm
 After=network.target
 
 [Service]
-ExecStart="${bin}" arm
+ExecStart="$(polvo_unit_escape "$bin")" arm
 ${data_home_line}
 Restart=on-failure
 RestartSec=2
