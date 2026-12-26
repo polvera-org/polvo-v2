@@ -34,6 +34,7 @@ pub(super) async fn list_arms_handler(State(state): State<AppState>) -> ApiResul
     Ok(Json(ArmsResponse {
         v: API_VERSION,
         arms: state.arms.list().map_err(ApiError::internal)?,
+        public_url: state.auth.public_origin(),
     }))
 }
 

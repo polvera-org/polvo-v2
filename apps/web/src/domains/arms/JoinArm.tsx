@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ArmCodeResponse } from '../../api'
 import { Button } from '../../ui/Button'
-import { joinCommand, onlyOnThisComputer } from './arms'
+import { armRefuses, joinCommand, onlyOnThisComputer } from './arms'
 import { ShownCommand } from './ShownCommand'
 
-/** A code that was just made, in the command that uses it. */
-export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: () => void; done: () => void }) {
+type Props = { hub: string; code: ArmCodeResponse; renew: () => void; done: () => void }
+
+/** A code that was just made, in the command that joins the hub at `hub` with it. */
+export function JoinArm({ hub, code, renew, done }: Props) {
   const heading = useRef<HTMLHeadingElement>(null)
   const section = useRef<HTMLElement>(null)
   // Set when the code has expired. The command then goes, and with it the focus if it was there.
   const [expired, setExpired] = useState<{ tookFocus: boolean }>()
-  const local = onlyOnThisComputer(window.location.hostname)
-  // `polvo arm` sends a code over http only to its own computer.
-  const refused = window.location.protocol === 'http:' && !local
+  const local = onlyOnThisComputer(new URL(hub).hostname)
+  const refused = armRefuses(hub)
 
   useEffect(() => {
     heading.current?.focus()
@@ -44,7 +45,7 @@ export function JoinArm({ code, renew, done }: { code: ArmCodeResponse; renew: (
       ) : (
         <>
           <p>Install Polvo on the other computer, then run this in its terminal:</p>
-          <ShownCommand command={joinCommand(window.location.origin, code.code)} copyLabel="Copy join command" />
+          <ShownCommand command={joinCommand(hub, code.code)} copyLabel="Copy join command" />
           <p>
             The code works for one computer, for ten minutes (until {until}). It is shown only this time: if you leave
             this page, make a new one.

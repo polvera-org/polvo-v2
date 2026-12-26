@@ -113,6 +113,18 @@ async fn an_arm_refuses_a_name_over_the_hubs_limit_before_it_dials() {
 }
 
 #[tokio::test]
+async fn the_list_of_arms_has_the_public_address_of_the_hub_when_it_has_one() {
+    let hub = Hub::start().await;
+    let (_, body) = hub.owner(Method::GET, "/arms").await;
+    assert_eq!(body.get("public_url"), None);
+
+    // As `polvo arm` keeps the address it joins: an origin, without a slash or the port of https.
+    let hub = Hub::start_behind(Some("https://Polvo.example.com:443/")).await;
+    let (_, body) = hub.owner(Method::GET, "/arms").await;
+    assert_eq!(body["public_url"], "https://polvo.example.com");
+}
+
+#[tokio::test]
 async fn a_wrong_a_used_and_an_expired_code_each_say_so() {
     let hub = Hub::start().await;
     let first = TempDir::new().unwrap();

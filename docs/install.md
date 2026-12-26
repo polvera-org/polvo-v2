@@ -190,7 +190,7 @@ The service stays installed. To remove it, stop it, then delete its file. On Lin
 
 ### A space on an arm
 
-An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Copy the command from **Clone this space** in Settings → Arms, and run it on the arm. Open that page at the address that the arm joined, because the command carries the address of the page. It looks like this, with your hub's address in all three places:
+An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Copy the command from **Clone this space** in Settings → Arms, and run it on the arm. The command works only for the address that the arm joined. It carries the hub's public HTTPS address (`--public-url`) when the hub has one, as the command that joins does, and else the address of the page. So without a public address, open the page at the address that the arm joined. It looks like this, with your hub's address in all three places:
 
 ```sh
 git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'

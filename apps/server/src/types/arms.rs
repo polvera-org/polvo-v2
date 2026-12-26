@@ -53,6 +53,9 @@ pub struct ArmUpdate {
 pub struct ArmsResponse {
     pub v: u32,
     pub arms: Vec<Arm>,
+    /// The hub's `--public-url`. Without it the page knows only the address it is open at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
 }
 
 // The bodies below hold a secret, so they have no `Debug`: no log can print one.
