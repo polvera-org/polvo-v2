@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react'
+import { PlusIcon } from '@phosphor-icons/react'
+import { listArms, makeArmCode, removeArm, useSpaceData, type Arm, type ArmCodeResponse } from '../../api'
+import { Bone } from '../../ui/Bone'
+import { Button } from '../../ui/Button'
+import { ConfirmRemoval } from '../extensions/ConfirmRemoval'
+import { ArmRow } from './ArmRow'
+import { hasNewArm } from './arms'
+import { JoinArm } from './JoinArm'
+import './arms.css'
+
+const KINDS = ['arms.changed']
+
+/** The arms of the hub. `spaceId` only says which stream of events to follow. */
+export function ArmsSettings({ spaceId }: { spaceId: string }) {
+  const [arms, setArms, failed, reload] = useSpaceData(spaceId, KINDS, listArms)
+  // The code on screen, with the arms that were there when it was made.
+  const [join, setJoin] = useState<{ code: ArmCodeResponse; before: Set<string> }>()
+  const [making, setMaking] = useState(false)
+  const [error, setError] = useState<string>()
+  const [removing, setRemoving] = useState<Arm>()
+  // The row and its button are gone after a removal: the focus goes to the top.
+  const [removed, setRemoved] = useState(false)
+  const intro = useRef<HTMLParagraphElement>(null)
+
+  const joined = !!join && !!arms && hasNewArm(arms, join.before)
+  useEffect(() => {
+    if (joined) setJoin(undefined)
+  }, [joined])
+
+  useEffect(() => {
+    if (!removed || removing) return
+    intro.current?.focus()
+    setRemoved(false)
+  }, [removed, removing])
+
+  async function add() {
+    setMaking(true)
+    setError(undefined)
+    try {
+      const code = await makeArmCode()
+      setJoin({ code, before: new Set(arms?.map((arm) => arm.id)) })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Polvo did not answer.')
+    } finally {
+      setMaking(false)
+    }
+  }
+
+  return (
+    <>
+      <p className="arm-intro" ref={intro} tabIndex={-1}>
+        An arm is another computer of yours that you join to this Polvo, to lend it computing power. Your arms are the
+        same in every space.
+      </p>
+      {failed && (
+        <div className="arm-failed" role="alert">
+          <p>
+            <b>The arms did not load.</b>
+          </p>
+          <Button variant="quiet" onClick={reload}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {!arms && !failed && (
+        <div className="bones arm-list" aria-hidden>
+          <div className="pref-row">
+            <Bone width={20} height={20} at={0.05} />
+            <span className="pref-copy">
+              <Bone width={120} at={0.2} />
+              <Bone width={170} at={0.3} />
+            </span>
+          </div>
+        </div>
+      )}
+      {arms?.length === 0 && !join && <div className="pref-empty">No arms yet.</div>}
+      {!!arms?.length && (
+        <ul className="arm-list">
+          {arms.map((arm) => (
+            <ArmRow key={arm.id} arm={arm} remove={() => setRemoving(arm)} />
+          ))}
+        </ul>
+      )}
+      {arms && !join && (
+        <div className="arm-add">
+          <Button variant="primary" disabled={making} onClick={() => void add()}>
+            <PlusIcon />
+            Add an arm
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p className="arm-failed" role="alert">
+          <b>No code was made.</b> {error}
+        </p>
+      )}
+      {join && (
+        <JoinArm
+          code={join.code}
+          renew={() => void add()}
+          done={() => {
+            setJoin(undefined)
+            reload()
+          }}
+        />
+      )}
+      {removing && (
+        <ConfirmRemoval
+          title={`Remove ${removing.name}?`}
+          action="Remove"
+          close={() => setRemoving(undefined)}
+          remove={async () => {
+            await removeArm(removing.id)
+            setArms((all) => all?.filter((arm) => arm.id !== removing.id) ?? null)
+            setRemoved(true)
+          }}
+        >
+          Polvo forgets <b>{removing.name}</b> and no longer accepts it. Nothing on that computer is deleted. To join it
+          again, make a new code.
+        </ConfirmRemoval>
+      )}
+    </>
+  )
+}

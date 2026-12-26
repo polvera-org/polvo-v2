@@ -1,0 +1,70 @@
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { expect, test } from '@playwright/test'
+import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+
+let polvo: Polvo
+let armDir: string
+
+test.beforeAll(async () => {
+  polvo = await startPolvo(4313, 40)
+  armDir = mkdtempSync(join(tmpdir(), 'polvo-e2e-arm-'))
+})
+test.afterAll(async () => {
+  await polvo?.stop()
+  if (armDir) rmSync(armDir, { recursive: true, force: true })
+})
+
+test('a computer joins with a code, shows its state and is removed', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  await expect(page.getByText('No arms yet.')).toBeVisible()
+  await shots(page, 'arms-empty')
+
+  await page.getByRole('button', { name: 'Add an arm' }).click()
+  const command = await page.locator('.arm-command code').innerText()
+  expect(command).toContain(`polvo arm --hub ${polvo.url} --code `)
+  await shots(page, 'arms-code')
+
+  const [, , ...args] = command.split(' ')
+  await promisify(execFile)(resolve(process.env.POLVO_BIN ?? 'target/debug/polvo'), [
+    'arm',
+    '--data-dir',
+    armDir,
+    '--name',
+    'studio',
+    ...args,
+  ])
+  await page.getByRole('button', { name: 'Done' }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'studio' })
+  await expect(row).toContainText('Offline')
+
+  await row.getByRole('button', { name: 'Remove studio' }).click()
+  await shots(page, 'arms-remove')
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByText('No arms yet.')).toBeVisible()
+
+  // The server cannot reach these two states yet.
+  const arm = (id: string, name: string, state: string) => ({ id, name, state, joined_at: '2026-12-26T09:30:00.000Z' })
+  await page.route('**/api/v1/arms', (route) =>
+    route.fulfill({
+      json: {
+        v: 1,
+        arms: [
+          arm('1', 'studio', 'online'),
+          arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update'),
+        ],
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  await expect(page.getByText('Online', { exact: true })).toBeVisible()
+  await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
+  await shots(page, 'arms-states')
+})

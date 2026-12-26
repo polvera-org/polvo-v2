@@ -412,6 +412,7 @@ export type EventKind =
   | 'agent_files.synced'
   | 'queue.changed'
   | 'agents.changed'
+  | 'arms.changed'
   | 'extensions.changed'
   | 'files.changed'
   | 'limits.changed'
