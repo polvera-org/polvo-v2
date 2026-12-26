@@ -1,7 +1,7 @@
 /*
- * The contract every character style implements (docs/plans/polvo-voice-calls.md, section 9). A
- * style draws an agent: a still picture for lists, and a live character for a call or a hero. The
- * app stores a `Look` per agent and never needs to know how a style draws it.
+ * The contract every character style implements. A style draws an agent: a still picture for
+ * lists, and a live character for a call or a hero. The app stores a `Look` per agent and never
+ * needs to know how a style draws it.
  */
 
 /** A value that survives `JSON.stringify` and `JSON.parse` unchanged. */
