@@ -8,6 +8,7 @@ use std::process::Output;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::response::Redirect;
 use polvo::auth::{AuthService, sha256_hex};
 use polvo::http::{AppState, build_router};
 use polvo::runtime::ScriptedRuntime;
@@ -265,6 +266,24 @@ async fn a_hub_with_plain_http_on_the_network_is_refused_before_anything_is_sent
     let said = refusal(&polvo_arm(&folder, &args).await);
     assert!(said.contains("use https://"), "{said}");
     assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn a_code_does_not_follow_a_redirect() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    // 308 repeats the request with its body, so a client that follows it joins the hub.
+    let target = format!("{}/api/v1/arms/join", hub.url);
+    let elsewhere = axum::Router::new().fallback(async move || Redirect::permanent(&target));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, elsewhere).await.unwrap() });
+
+    let args = ["--hub", &url, "--code", &code];
+    let refused = refusal(&polvo_arm(computer.path(), &args).await);
+    assert!(refused.contains("308"), "{refused}");
+    assert_eq!(hub.arms().await, Vec::<Value>::new());
 }
 
 #[tokio::test]
