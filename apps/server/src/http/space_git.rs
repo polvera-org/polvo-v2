@@ -22,7 +22,7 @@ use tokio::time::timeout;
 
 use crate::auth::{AuthService, sha256_hex};
 use crate::http::attachments::save_upload;
-use crate::http::helpers::{Space, blocking};
+use crate::http::helpers::{Space, blocking, note_tasks};
 use crate::http::{ApiError, AppState};
 use crate::spaces::git::is_on_main;
 use crate::spaces::push::{commit_before_push, pushes_folder, take_push};
@@ -141,13 +141,16 @@ async fn serve_push(
     })??;
     // The arm can be removed by now.
     check_token(state, headers)?;
+    let state = state.clone();
     // It goes on when the client is gone: a push is made whole or not at all.
     let answer = blocking(move || {
         let _slot = slot;
         check_branch(&space.root)?;
         let trial = folder.path().join("trial");
         std::fs::create_dir(&trial).map_err(ApiError::internal)?;
-        take_push(&space.root, &folder.path().join(name), &trial).map_err(|err| {
+        let request = folder.path().join(name);
+        let note = |by_owner: &_| note_tasks(&state, &space, by_owner);
+        take_push(&space.root, &request, &trial, note).map_err(|err| {
             tracing::error!(space_id = %space.id, error = %format!("{err:#}"), "a push failed");
             ApiError::internal("The hub could not take the push. Its log says why.")
         })

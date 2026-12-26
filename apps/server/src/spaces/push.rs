@@ -21,6 +21,7 @@ use super::git::{
 use super::lock::lock_agent_files;
 use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
 use super::serve_git::{GitRequest, serve_git};
+use crate::types::TaskId;
 
 /// A sandbox holds these folders open, so they stay when their last file goes.
 const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
@@ -49,8 +50,14 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
 }
 
 /// Makes the push whose request is in the file `request`, and returns the answer for `git` as a CGI
-/// program writes it. `trial` is an empty folder that no agent can reach.
-pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> {
+/// program writes it. `trial` is an empty folder that no agent can reach. `note_tasks` compares the
+/// tasks with what was last written down, and is given the ones that the owner has just changed.
+pub fn take_push(
+    space: &Path,
+    request: &Path,
+    trial: &Path,
+    note_tasks: impl Fn(&BTreeSet<TaskId>),
+) -> Result<Vec<u8>> {
     let init = [
         "init",
         "--quiet",
@@ -95,6 +102,8 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
     if let Some(reason) = refuse_for_the_files(space, &changes)? {
         return Ok(refusal(&reason));
     }
+    // What an agent moved until now is not the owner's.
+    note_tasks(&BTreeSet::new());
     // Git removes a folder with its last file, but not a folder with another one in it.
     let kept = SHARED_FOLDERS.map(|folder| space.join(folder).join(".polvo-tmp"));
     for folder in &kept {
@@ -106,8 +115,14 @@ pub fn take_push(space: &Path, request: &Path, trial: &Path) -> Result<Vec<u8>> 
     }
     if main_of(space)? == pushed {
         info!(space = %space.display(), from = base, to = pushed, "took a push");
+        note_tasks(&changes.iter().filter_map(task_of).collect());
     }
     answer
+}
+
+fn task_of(change: &Change) -> Option<TaskId> {
+    let (task, _) = change.path.strip_prefix("tasks/")?.split_once('/')?;
+    Some(task.into())
 }
 
 fn main_of(repo: &Path) -> Result<String> {

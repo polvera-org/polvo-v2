@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
 use rusqlite::{Connection, params};
@@ -36,7 +36,7 @@ impl Storage {
         &self,
         space_id: &SpaceId,
         tasks: &[TaskSummary],
-        by_owner: Option<&TaskId>,
+        by_owner: &BTreeSet<TaskId>,
     ) -> Result<Vec<DoneTask>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
@@ -65,7 +65,7 @@ impl Storage {
         }
 
         let any_changed = !changes.is_empty();
-        let is_owners = |id: &TaskId| by_owner == Some(id);
+        let is_owners = |id: &TaskId| by_owner.contains(id);
         let runs = if is_first || changes.iter().all(|(id, ..)| is_owners(id)) {
             Vec::new()
         } else {

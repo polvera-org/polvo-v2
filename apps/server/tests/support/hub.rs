@@ -8,9 +8,10 @@ use std::time::Duration;
 use axum::Router;
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
-use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::crab::CrabRuntimeServices;
+use polvo::runtime::{Runtime, ScriptedRuntime};
 use polvo::storage::Storage;
+use polvo::turns::Turns;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -25,6 +26,7 @@ pub struct Hub {
     pub url: String,
     pub install_key: String,
     pub storage: Storage,
+    pub turns: Turns,
 }
 
 impl Hub {
@@ -34,6 +36,10 @@ impl Hub {
 
     /// A hub that arms also reach by another address, as through a proxy.
     pub async fn start_behind(public_url: Option<&str>) -> Self {
+        Self::start_with(Arc::new(ScriptedRuntime::new(0)), public_url).await
+    }
+
+    pub async fn start_with(runtime: Arc<dyn Runtime>, public_url: Option<&str>) -> Self {
         let data = TempDir::new().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -43,8 +49,9 @@ impl Hub {
         let install_key = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
         let storage = services.storage.clone();
-        let runtime = Arc::new(ScriptedRuntime::new(0));
-        let app = build_router(AppState::new(auth, services, runtime, "scripted").unwrap());
+        let state = AppState::new(auth, services, runtime, "scripted").unwrap();
+        let turns = state.turns.clone();
+        let app = build_router(state);
         let served = app.clone();
         tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         Self {
@@ -53,14 +60,27 @@ impl Hub {
             url: format!("http://127.0.0.1:{port}"),
             install_key,
             storage,
+            turns,
         }
     }
 
     /// Sends a request as the owner.
     pub async fn owner(&self, method: Method, path: &str) -> (StatusCode, Value) {
-        let request = Client::new()
+        self.owner_sends(method, path, None).await
+    }
+
+    pub async fn owner_sends(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Client::new()
             .request(method, format!("{}/api/v1{path}", self.url))
             .bearer_auth(&self.install_key);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
         let response = request.send().await.unwrap();
         let status = response.status();
         (status, response.json().await.unwrap_or_default())
