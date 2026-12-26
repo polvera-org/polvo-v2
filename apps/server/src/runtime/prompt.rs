@@ -4,6 +4,7 @@ use std::path::Path;
 use sandcrab_sdk::MountMode;
 
 use crate::chat_folders::GUEST_ATTACHMENTS;
+use crate::proposals::MEMORY_MD_BYTES;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::spaces::tasks::split_frontmatter;
@@ -155,7 +156,8 @@ pub fn append_tasks(prompt: &mut String, agent_id: &AgentId) {
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.
 pub fn append_own_files(prompt: &mut String, self_dir: &Path, unsaved: Option<&str>) {
-    add(prompt, text!("own-files"), &[]);
+    let limit = MEMORY_MD_BYTES.to_string();
+    add(prompt, text!("own-files"), &[("limit", &limit)]);
     append_text(prompt, &skills(self_dir));
     append_text(prompt, unsaved.unwrap_or_default());
 }

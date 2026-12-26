@@ -167,6 +167,62 @@ fn memory_is_saved_merged_or_kept_as_a_draft() {
 }
 
 #[test]
+fn memory_can_have_folders() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("memory/deploys/index.md"), "Hub.\n");
+    write(
+        &copy.self_dir().join("memory/deploys/vps/keys.md"),
+        "Key.\n",
+    );
+    write(&copy.self_dir().join("memory/deploys/map.svg"), "<svg/>\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [
+            "memory saved memory/deploys/index.md",
+            "other not_saved memory/deploys/map.svg -> agents/polvo/drafts/memory/deploys/map.svg",
+            "memory saved memory/deploys/vps/keys.md",
+        ]
+    );
+    assert_eq!(read(&fx.agent("memory/deploys/index.md")), "Hub.\n");
+
+    let copy = fx.start();
+    std::fs::remove_dir_all(copy.self_dir().join("memory/deploys/vps")).unwrap();
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory deleted memory/deploys/vps/keys.md"]
+    );
+    assert!(!fx.agent("memory/deploys/vps").exists());
+    assert!(fx.agent("memory/deploys/index.md").exists());
+}
+
+#[test]
+fn chats_that_begin_the_log_of_a_day_together_both_keep_their_lines() {
+    let fx = fixture();
+    let day = "log/2026-12/2026-12-26.md";
+    let (one, two) = (fx.start(), fx.start());
+    write(&one.self_dir().join(day), "# 2026-12-26\n- 09:00 One.\n");
+    write(&two.self_dir().join(day), "# 2026-12-26\n- 09:01 Two.\n");
+    // The chat does not say it each time.
+    assert!(fx.succeed(&one).is_empty());
+    assert!(fx.succeed(&two).is_empty());
+    assert_eq!(
+        read(&fx.agent(day)),
+        "# 2026-12-26\n- 09:00 One.\n- 09:01 Two.\n"
+    );
+
+    let copy = fx.start();
+    write(&copy.self_dir().join(day), "Rewritten.\n");
+    write(&fx.agent(day), "Owner.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [format!(
+            "memory not_saved {day} -> agents/polvo/drafts/{day}"
+        )]
+    );
+}
+
+#[test]
 fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
     let fx = fixture();
     let copy = fx.start();

@@ -1,5 +1,7 @@
 //! What Polvo does with each kind of change an agent made to its files.
 
+use std::path::Path;
+
 use anyhow::Result;
 
 use super::create::{
@@ -14,6 +16,26 @@ use crate::spaces::snapshot::skill_folder_name;
 use crate::types::ProposalState;
 
 const CHANGED_MEANWHILE: &str = "It was changed elsewhere while the agent worked.";
+
+/// Removes the file and the folders this leaves empty, up to `root`.
+fn remove_with_empty_folders(file: &Path, root: &Path) -> Result<()> {
+    std::fs::remove_file(file)?;
+    for dir in file.ancestors().skip(1).take_while(|dir| *dir != root) {
+        if std::fs::remove_dir(dir).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The lines that both texts start with.
+fn same_start((a, b): (&str, &str)) -> String {
+    a.split_inclusive('\n')
+        .zip(b.split_inclusive('\n'))
+        .take_while(|(a, b)| a == b)
+        .map(|(line, _)| line)
+        .collect()
+}
 
 impl Save<'_> {
     /// A memory file or an existing draft.
@@ -30,7 +52,8 @@ impl Save<'_> {
             }
             return Ok(match (self.finished, unchanged) {
                 (true, true) => {
-                    std::fs::remove_file(&live_path)?;
+                    let agent_dir = self.live_path(&format!("agents/{}", self.copy.agent_id))?;
+                    remove_with_empty_folders(&live_path, &agent_dir)?;
                     self.written.push(target);
                     Outcome::Done("deleted")
                 }
@@ -50,7 +73,14 @@ impl Save<'_> {
             return Ok(Outcome::Done("saved"));
         }
         let text = |files: &Files| std::fs::read_to_string(files.get("")?).ok();
-        if let (Some(base), Some(live), Some(mine)) = (text(base), text(&live), text(mine))
+        let (live_text, my_text) = (text(&live), text(mine));
+        let base_text = if base.is_empty() && path.starts_with("log/") {
+            // Two chats began the log of the same day.
+            live_text.as_deref().zip(my_text.as_deref()).map(same_start)
+        } else {
+            text(base)
+        };
+        if let (Some(base), Some(live), Some(mine)) = (base_text, live_text, my_text)
             && let Some(merged) = merge_unambiguous(&base, &live, &mine)
         {
             atomic_write(&live_path, merged.as_bytes())?;
@@ -93,14 +123,7 @@ impl Save<'_> {
             CHANGED_MEANWHILE
         } else {
             for rel in base.keys().filter(|rel| !mine.contains_key(*rel)) {
-                let file = live_path.join(rel);
-                std::fs::remove_file(&file)?;
-                // Remove the folders this leaves empty, up to the skill folder itself.
-                for dir in file.ancestors().skip(1).take_while(|dir| *dir != live_path) {
-                    if std::fs::remove_dir(dir).is_err() {
-                        break;
-                    }
-                }
+                remove_with_empty_folders(&live_path.join(rel), &live_path)?;
             }
             self.copy_in(mine, path)?;
             if is_new {

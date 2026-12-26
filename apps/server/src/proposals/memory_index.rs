@@ -1,67 +1,70 @@
 use std::path::Path;
 
-const MEMORY_INDEX_CHARS: usize = 2400;
-const MAX_LINKED_NOTES: usize = 24;
+/// How much of MEMORY.md is in the prompt of every turn.
+pub const MEMORY_MD_BYTES: usize = 6000;
+const MAX_UNLINKED: usize = 24;
 
-/// Compact launch memory: keep MEMORY.md short and list linked notes without dumping bodies.
+/// MEMORY.md as an agent gets it at the start of a turn. It links the rest of the agent's memory,
+/// so this names only what it does not link.
 pub fn compact_memory_for_launch(memory_md: &str, memory_dir: &Path) -> String {
-    let mut out = String::new();
-    let trimmed = memory_md.trim();
-    if trimmed.is_empty() {
-        out.push_str("# Memory\n");
-    } else if trimmed.len() <= MEMORY_INDEX_CHARS {
-        out.push_str(trimmed);
-    } else {
-        out.push_str(&truncate_chars(trimmed, MEMORY_INDEX_CHARS));
-        out.push_str("\n\nLonger notes live under memory/. Fetch them on demand.");
-    }
-    let notes = list_memory_notes(memory_dir);
-    if notes.is_empty() {
-        return out;
-    }
-    out.push_str("\n\nLinked memory notes:\n");
-    for note in notes.iter().take(MAX_LINKED_NOTES) {
-        out.push_str("- ");
-        out.push_str(note);
-        out.push('\n');
-    }
-    if notes.len() > MAX_LINKED_NOTES {
+    let text = memory_md.trim();
+    let shown = first_lines(text, MEMORY_MD_BYTES);
+    let mut out = if shown.is_empty() { "# Memory" } else { shown }.to_string();
+    if shown.len() < text.len() {
         out.push_str(&format!(
-            "... and {} more notes\n",
-            notes.len() - MAX_LINKED_NOTES
+            "\n\n[Cut here. MEMORY.md has {} bytes, and only the first {MEMORY_MD_BYTES} are loaded, so you do not see the rest. Before this turn ends, read the whole file and make it short: move details to topics in memory/ and what happened to log/, and link the topics.]",
+            text.len()
         ));
     }
-    out.push_str(
-        "Read a linked note when it is relevant; do not assume the index contains the full text.",
-    );
+    let unlinked: Vec<String> = topics(memory_dir)
+        .into_iter()
+        .filter(|topic| !shown.contains(topic.as_str()))
+        .collect();
+    if unlinked.is_empty() {
+        return out;
+    }
+    out.push_str("\n\n[MEMORY.md does not link these. Link what is still useful:]");
+    for topic in unlinked.iter().take(MAX_UNLINKED) {
+        out.push_str("\n- ");
+        out.push_str(topic);
+    }
+    if unlinked.len() > MAX_UNLINKED {
+        out.push_str(&format!("\n- and {} more", unlinked.len() - MAX_UNLINKED));
+    }
     out
 }
 
-fn list_memory_notes(memory_dir: &Path) -> Vec<String> {
+/// The notes and folders at the top of `memory/`, as a link in MEMORY.md starts.
+fn topics(memory_dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(memory_dir) else {
         return Vec::new();
     };
-    let mut notes = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
-        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            notes.push(format!("memory/{name}"));
-        }
-    }
-    notes.sort();
-    notes
+    let mut topics: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if entry.file_type().ok()?.is_dir() {
+                Some(format!("memory/{name}/"))
+            } else {
+                name.ends_with(".md").then(|| format!("memory/{name}"))
+            }
+        })
+        .collect();
+    topics.sort();
+    topics
 }
 
-fn truncate_chars(text: &str, max: usize) -> String {
+/// Whole lines, unless one line takes most of the space.
+fn first_lines(text: &str, max: usize) -> &str {
     if text.len() <= max {
-        return text.to_string();
+        return text;
     }
     let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
+    while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}…", &text[..end])
+    match text[..end].rfind('\n') {
+        Some(line_end) if line_end > max / 2 => &text[..line_end],
+        _ => &text[..end],
+    }
 }

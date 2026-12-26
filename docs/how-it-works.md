@@ -9,7 +9,7 @@ A space is a folder and a Git repository. Polvo makes it, and you can read and e
 | Path | What it is |
 | --- | --- |
 | `space.yaml` | The name, the main agent, the default model and the network switch. |
-| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers). |
+| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md`, `memory/` and `log/` (what it remembers, see [Memory](#memory)). |
 | `skills/<name>/SKILL.md` | A skill. An agent gets the skills that its `agent.yaml` lists. |
 | `wiki/` | Notes that every agent of the space reads and writes. See [Wiki](#wiki). |
 | `tasks/` | The tasks. See [Tasks](#tasks). |
@@ -68,6 +68,18 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install puts qmd and its embedding model in `vendors` in the data directory, up to 840 MB to download and 610 MB on disk. The first search in a space starts one qmd sandbox for that space, with no network. qmd stops with Polvo, and the next start of Polvo removes its container. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
+## Memory
+
+Each agent keeps its own memory in its folder, as a small wiki that its prompt tells it to keep in order. Only `.md` files are saved.
+
+| Path | What it holds |
+| --- | --- |
+| `MEMORY.md` | The hub: what is always true and useful, and a link to each topic. It is in the prompt of every turn, up to 6,000 bytes. If it is longer, the agent is told that it was cut, and to move details out. |
+| `memory/` | The topics, one subject per file, in folders where that helps. The agent opens one when a task needs it. The prompt names what is at the top of `memory/` and not linked from `MEMORY.md`. |
+| `log/YYYY-MM/YYYY-MM-DD.md` | What happened each day, with times from the clock of the sandbox, which is UTC. The agent searches it when it needs to. |
+
+What the whole team needs belongs in the [wiki](#wiki).
+
 ## Tasks
 
 The Tasks page shows the tasks of a space as a board or a list. A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status`, `order` and `assignee` in the frontmatter. The assignee is the id of an agent or `owner`. It says who should do the task, and starts nobody; who did it comes from the chats below. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how.
@@ -92,7 +104,7 @@ Polvo commits to the space repository when it saves a change there, for example 
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 
-- Memory is saved, and merged if the file also changed elsewhere.
+- Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved, but not the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
 - `SOUL.md` and `agent.yaml` become a proposal.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
