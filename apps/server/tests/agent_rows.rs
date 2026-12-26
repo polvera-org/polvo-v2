@@ -42,19 +42,6 @@ fn polvo_pair() -> Vec<(AgentId, String)> {
 }
 
 #[test]
-fn thread_then_sync_leaves_one_polvo_row() {
-    let store = Storage::open_in_memory().unwrap();
-    let space_id = register(&store, "a");
-
-    store
-        .create_thread(&space_id, &"polvo".into(), "Main")
-        .unwrap();
-    store.sync_space_agents(&space_id, &polvo_pair()).unwrap();
-
-    assert_eq!(agent_ids(&store, &space_id), vec!["polvo"]);
-}
-
-#[test]
 fn sync_then_thread_reuses_the_synced_row() {
     let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
@@ -73,16 +60,15 @@ fn sync_then_thread_reuses_the_synced_row() {
 }
 
 #[test]
-fn sync_renames_the_row_a_thread_created() {
+fn sync_renames_a_row() {
     let store = Storage::open_in_memory().unwrap();
     let space_id = register(&store, "a");
 
-    store
-        .create_thread(&space_id, &"scribe".into(), "Main")
-        .unwrap();
-    store
-        .sync_space_agents(&space_id, &[("scribe".into(), "Scribe".to_string())])
-        .unwrap();
+    for name in ["scribe", "Scribe"] {
+        store
+            .sync_space_agents(&space_id, &[("scribe".into(), name.to_string())])
+            .unwrap();
+    }
 
     let agents = space(&store, &space_id).agents;
     assert_eq!(agents.len(), 1);
@@ -97,14 +83,30 @@ fn two_spaces_each_list_their_own_polvo() {
     let second = register(&store, "b");
 
     for id in [&first, &second] {
-        store.create_thread(id, &"polvo".into(), "Main").unwrap();
         store.sync_space_agents(id, &polvo_pair()).unwrap();
+        store.create_thread(id, &"polvo".into(), "Main").unwrap();
     }
 
     assert_eq!(agent_ids(&store, &first), vec!["polvo"]);
     assert_eq!(agent_ids(&store, &second), vec!["polvo"]);
     assert_eq!(space(&store, &first).threads[0].agent_id, "polvo".into());
     assert_eq!(space(&store, &second).threads[0].agent_id, "polvo".into());
+}
+
+/// The row comes from the files of the space, so a chat of any other id is refused.
+#[test]
+fn a_chat_of_an_agent_without_a_row_is_refused_and_makes_no_row() {
+    let store = Storage::open_in_memory().unwrap();
+    let space_id = register(&store, "a");
+
+    for chat in [
+        store.create_thread(&space_id, &"brain".into(), "Notes"),
+        store.main_thread(&space_id, &"brain".into()),
+    ] {
+        let refused = chat.unwrap_err().to_string();
+        assert_eq!(refused, "This space has no agent `brain`");
+    }
+    assert!(!store.has_agent_row(&space_id, &"brain".into()).unwrap());
 }
 
 fn count(conn: &Connection, sql: &str, args: &[&str]) -> i64 {

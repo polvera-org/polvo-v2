@@ -96,6 +96,8 @@ impl Space {
                 "model",
             )
             .unwrap();
+        let polvo = ("polvo".into(), "Polvo".to_string());
+        server.storage.sync_space_agents(&rec.id, &[polvo]).unwrap();
         Self {
             server,
             project,

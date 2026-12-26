@@ -80,12 +80,15 @@ async fn sharing_links_identity_without_copying_grants_or_inferring_clones() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{renamed}");
+    let ada_id = renamed["id"].as_str().unwrap();
+    assert_eq!(ada_id, "ada-lovelace");
     let (status, dest) = h
         .http("GET", &format!("/api/v1/spaces/{}", two.id), None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let dest: SpaceDetailResponse = serde_json::from_value(dest).unwrap();
-    assert!(dest.agents.iter().any(|agent| agent.name == "Ada Lovelace"));
+    let copy = dest.agents.iter().find(|a| a.name == "Ada Lovelace");
+    assert_eq!(copy.unwrap().id.as_str(), ada_id);
 
     let clone_dir = tmp.path().join("clone");
     copy_dir(&tmp.path().join("one"), &clone_dir);
@@ -206,6 +209,8 @@ async fn a_shared_agent_does_not_write_a_space_that_is_in_a_project() {
     );
     assert_eq!(head(&app.join("two")).unwrap(), before);
 
+    // It is renamed in its own space.
+    let agent = format!("/api/v1/spaces/{}/agents/ada", one.id);
     let share = serde_json::json!({ "space_ids": [one.id, two.id, three.id] });
     let (status, body) = h.http("PATCH", &agent, Some(share)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
