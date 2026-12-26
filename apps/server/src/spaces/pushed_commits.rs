@@ -131,7 +131,7 @@ fn refuse_too_much(trial: &Path, commit: &str) -> Result<Option<String>> {
         count += 1;
         if count > MAX_ENTRIES {
             return ControlFlow::Break(format!(
-                "A commit of the push holds more than {MAX_ENTRIES} files and folders, which is more than a space can have."
+                "A commit of the push holds more than {MAX_ENTRIES} files and folders. What the hub has in this space counts too: delete some there and pull, or push fewer. To leave some out here: git reset --soft origin/main, then commit without them."
             ));
         }
         let name = path.rsplit('/').next().unwrap_or(path);

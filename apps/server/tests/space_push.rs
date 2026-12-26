@@ -675,7 +675,8 @@ async fn a_small_push_that_stands_for_endless_paths_is_refused() {
             wiki = tree(&clone, folders.collect());
         }
         commit_wiki(&clone, &wiki, &["origin/main"]);
-        let sentence = "more than 100000 files and folders";
+        let sentence =
+            "more than 100000 files and folders. What the hub has in this space counts too";
         let refused = setup.refuses(&clone, sentence);
         let refused = tokio::time::timeout(Duration::from_secs(60), refused);
         refused.await.expect("an answer");

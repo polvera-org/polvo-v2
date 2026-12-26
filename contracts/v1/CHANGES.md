@@ -144,7 +144,7 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
   - bring a link or a submodule, or a path that Git refuses, such as one in `.git`;
   - bring a name that differs from another one only in small and capital letters;
   - write over a file that changed on the hub, or that the hub has and did not commit: "Pull, then push again";
-  - bring a commit with more than 100,000 files and folders, a name over 255 bytes or a path over 500, also when a later commit takes it back;
+  - bring a commit with more than 100,000 files and folders, those that the hub has already included, a name over 255 bytes or a path over 500, also when a later commit takes it back;
   - bring more than 100 commits, or more than 100,000 files, folders and commits, at once;
   - bring a commit that joins more than 16 others;
   - name a commit, a folder or a file that it does not bring and that is not on `main`.
