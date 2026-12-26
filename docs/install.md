@@ -129,6 +129,8 @@ The service runs `polvo arm` as you, and reads the address and the token where t
 
 **When it stops for good.** `polvo arm` exits with code 78 when another start cannot help: the computer has not joined, the arm was removed on the hub, or the same arm connected a second time. The log says which, and the service does not start it again. It tries once more at your next login, and stops the same way. On Linux, the unit names that exit code. launchd cannot, so on macOS the LaunchAgent runs `polvo arm` through a line of `sh` that reports 78 as success, and launchd restarts it only after a failure.
 
+**Do not run `polvo arm` by hand while the service is on.** The hub takes the new connection in place of the service's, and the service stops until your next login. To start it again, press Ctrl+C in the terminal, then run `launchctl kickstart gui/$(id -u)/org.polvera.Polvo.Arm` on macOS or `systemctl --user start polvo-arm` on Linux.
+
 To join again, stop the service, then do steps 2 to 4 with a new code. After an update, stop the service and start it again.
 
 To remove the service alone, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. Removing the arm on the hub stops it for good, but leaves the service installed.
