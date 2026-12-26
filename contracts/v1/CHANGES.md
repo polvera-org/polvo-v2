@@ -130,13 +130,24 @@ An arm is another computer of the owner that joined this Polvo, its hub, with `p
 
 ## A space over Git
 
-`/git/{space_id}` is an address for `git clone`, `git fetch` and `git pull`, over Git's smart HTTP: `GET …/info/refs?service=git-upload-pack` and `POST …/git-upload-pack`. It is not JSON: a refusal is one sentence of plain text, which `git` shows.
+`/git/{space_id}` is an address for `git clone`, `git pull` and `git push`, over Git's smart HTTP: `GET …/info/refs?service=<service>` and `POST …/<service>`, where the service is `git-upload-pack` to read and `git-receive-pack` to push. It is not JSON: a refusal is one sentence of plain text, which `git` shows.
 
 - It needs the token of an arm, as the password of HTTP Basic; the user name is ignored. On an arm, `polvo arm git-credential` gives it to `git` ([how](../../docs/install.md#a-space-on-an-arm)). The token opens every space of the hub, until the arm is removed or joins again. Everything else, the login and the install key too, gets the same `401` with `WWW-Authenticate: Basic`, whether the space exists or not. A request with the `Origin` of another site is `403`, also a `GET`.
 - Only `main` is offered, as it was last committed: what a turn is still writing is not in it. While the folder of the space is on another branch the answer is `409`. A space inside a project, or one that holds a project, is `400`, as on every route of a space.
 - Every version of `git` works. The hub answers in version 0 of the protocol, and sends all of a clone that asks for a part with `--filter`.
-- A push is refused with `403`. An unknown space or any other path is `404`.
-- A body over 1 MiB is `413`, and one that takes longer than a minute `408`. Four fetches run at once; one that waited a minute for its turn is `503`. The hub ends an answer that nobody reads for a minute.
+- An unknown space or any other path is `404`.
+- To read, a body over 1 MiB is `413`, and one that takes longer than a minute `408`. Four such requests run at once; one that waited a minute for its turn is `503`. The hub ends an answer that nobody reads for a minute.
+- A push goes to `main` only, and only forward. At its first request the hub commits all that is uncommitted in the space. The push is taken when it continues from that commit, and the files of the space are then the pushed ones; open pages get `files.changed`. Otherwise `git` says to pull first: `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds. The hub never merges. While a merge or a rebase is unfinished in the folder of the space, the answer is `409`.
+- What else refuses a push comes in Git's own answer, with status `200`: `remote: <sentence>` and `! [remote rejected]`. No file has changed then. A push cannot
+  - change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, or any `.gitattributes`, or add an agent. This and the next point count for each of its commits, also when a later one takes the change back. What a merge only takes over from the hub is no change;
+  - bring a link or a submodule, or a path that Git refuses, such as one in `.git`;
+  - bring a name that differs from another one only in small and capital letters;
+  - write over a file that changed on the hub, or that the hub has and did not commit: "Pull, then push again";
+  - bring a commit with more than 100,000 files and folders, a name over 255 bytes or a path over 500, also when a later commit takes it back;
+  - bring more than 100 commits, or more than 100,000 files, folders and commits, at once;
+  - bring a commit that joins more than 16 others;
+  - name a commit, a folder or a file that it does not bring and that is not on `main`.
+- A push over 100 MB is `413`, one that takes longer than ten minutes to arrive `408`, and one that writes more than 500 MB of files is refused. Four pushes run at once. The token is checked again when the push has arrived. From then on it is made whole, also when the client is gone.
 
 ## A chat in pieces
 
