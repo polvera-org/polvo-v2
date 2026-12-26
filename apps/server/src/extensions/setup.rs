@@ -93,6 +93,14 @@ pub fn setup(extension: &Extension) -> Result<Option<SetupInfo>> {
 
 fn checked(extension: &Extension, setup: Setup) -> Result<SetupInfo> {
     let connect = parts(extension, setup.connect).context("`connect`")?;
+    let asked: Vec<String> = connect
+        .iter()
+        .flat_map(|part| part.fields.clone())
+        .collect();
+    // Without the secret every message is refused, and the page would wait for one.
+    if setup.answer.is_some() && !has_signing_secret(&extension.manifest, &asked) {
+        bail!("`answer` needs the secret of `webhook`, and no part asks for it");
+    }
     let answer = setup.answer.map(|answer| answer_of(extension, answer));
     let answer = answer.transpose().context("`answer`")?;
     let tries = setup.r#try.into_iter().map(|step| -> Result<SetupTry> {

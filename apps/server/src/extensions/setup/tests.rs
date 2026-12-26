@@ -133,6 +133,12 @@ fn a_setup_that_could_not_be_followed_is_refused_with_the_reason() {
             "needs the secret of `webhook`",
         ),
         (
+            "setup: { connect: [{ title: A, text: B, fields: [token] }], \
+             answer: { workflow: answer, events: [dm] } }"
+                .to_string(),
+            "`answer` needs the secret of `webhook`",
+        ),
+        (
             and("answer: { workflow: answer, events: [] }"),
             "at least one event",
         ),

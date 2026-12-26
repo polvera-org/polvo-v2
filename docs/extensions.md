@@ -59,7 +59,7 @@ Without `setup`, the page shows all fields and one button. With it, the page lea
 | Key | What it is |
 | --- | --- |
 | `connect` | The parts of the first stage, at least one. Each has `title`, `text`, and `fields`, `address_check: true` or both. It can have `link`, `help` and `text_without_address`. |
-| `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. |
+| `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. A part of `connect` must ask for the secret that `webhook` names: without it no message is accepted. |
 | `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). It can have `copy`, a list of texts to copy, and `help`. |
 
 - **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for. A setting may stay empty: it holds nothing up.
