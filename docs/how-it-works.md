@@ -9,7 +9,7 @@ A space is a folder and a Git repository. Polvo makes it, and you can read and e
 | Path | What it is |
 | --- | --- |
 | `space.yaml` | The name, the main agent, the default model and the network switch. |
-| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers). |
+| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers). The folder is named after the agent, and follows when you rename it. |
 | `skills/<name>/SKILL.md` | A skill. An agent gets the skills that its `agent.yaml` lists. |
 | `wiki/` | Notes that every agent of the space reads and writes. See [Wiki](#wiki). |
 | `tasks/` | The tasks. See [Tasks](#tasks). |
