@@ -160,6 +160,9 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
+  // A file beside another is there once: a link that is clicked again only shows it.
+  const shown = mode === 'split' && item.kind === 'file' && active && leaves(active.root).find((p) => sameItem(p.item, item))
+  if (shown) return select(s, { ...active, focus: shown.id })
   if (mode === 'split' && active && leaves(active.root).length < maxPanes)
     return phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
   return insert(s, tabFor(leaf(item, mode === 'new')))

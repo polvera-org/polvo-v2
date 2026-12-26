@@ -9,7 +9,7 @@ A space is a folder and a Git repository. Polvo makes it, and you can read and e
 | Path | What it is |
 | --- | --- |
 | `space.yaml` | The name, the main agent, the default model and the network switch. |
-| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers). The folder is named after the agent, and follows when you rename it. |
+| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers), `deliverables/` (files it made for you). The folder is named after the agent, and follows when you rename it. |
 | `skills/<name>/SKILL.md` | A skill. An agent gets the skills that its `agent.yaml` lists. |
 | `wiki/` | Notes that every agent of the space reads and writes. See [Wiki](#wiki). |
 | `tasks/` | The tasks. See [Tasks](#tasks). |
@@ -94,11 +94,14 @@ An agent works on a copy of its own folder and its assigned skills, at `/workspa
 
 - Memory is saved, and merged if the file also changed elsewhere.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
+- A file in `deliverables/` is saved, also after a turn that failed. An agent puts there what it made for you and what belongs to no task, with the time first in the name.
 - `SOUL.md` and `agent.yaml` become a proposal.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
 - After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
 
-Polvo never saves links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
+A link in an agent's message to a file of the space or of a project opens that file beside the chat. It can be a path as the agent sees it (`/workspace/self/deliverables/…`, `/workspace/tasks/…`) or one from the root of the space (`agents/<id>/deliverables/…`, `wiki/…`). A file in the agent's own folder is there when its turn has ended; until then the pane says that it is not found, and then shows it by itself. A link to a file in `deliverables/` that stands alone, as a paragraph or a list item of its own, is a card with the file's name, kind and size.
+
+Polvo never saves symbolic links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
 
 Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
 

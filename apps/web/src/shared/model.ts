@@ -23,6 +23,8 @@ export type Doc = {
   path: string
   text: string
   revision?: string
+  /** In bytes, where the server says it. */
+  size?: number
   loaded?: boolean
   /** Not text, or too large to send: `text` is empty. */
   binary?: boolean

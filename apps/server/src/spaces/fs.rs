@@ -223,6 +223,11 @@ fn walk_root(
                 root: root.to_string(),
                 full_path: format!("{root}/{path}"),
                 path,
+                // Not for the others: it costs a look at each file, and a project can have very many.
+                size: (root == "agents")
+                    .then(|| child.metadata().ok())
+                    .flatten()
+                    .map(|m| m.len()),
             });
         }
     }

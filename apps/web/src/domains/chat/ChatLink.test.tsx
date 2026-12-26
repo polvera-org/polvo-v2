@@ -1,0 +1,90 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import type { MessageRecord } from '../../api/types'
+import { chatFile } from './ChatLink'
+import { fileKind, shortName, sizeWords } from './fileCards'
+import { MessageText } from './ChatMarkdown'
+
+const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
+
+it.each([
+  ['agents/ada/deliverables/a.md', 'agents/ada/deliverables/a.md'],
+  ['/workspace/self/deliverables/a.md', 'agents/ada/deliverables/a.md'],
+  ['deliverables/a.md', 'agents/ada/deliverables/a.md'],
+  ['./deliverables/%C3%BCber%20uns.md', 'agents/ada/deliverables/über uns.md'],
+  ['self/deliverables/a.md', 'agents/ada/deliverables/a.md'],
+  ['/workspace/self/skills/charts/SKILL.md', 'skills/charts/SKILL.md'],
+  ['/workspace/tasks/report/plan.md#steps', 'tasks/report/plan.md'],
+  ['tasks/report/plan.md', 'tasks/report/plan.md'],
+  ['../wiki/Home.md', 'wiki/Home.md'],
+  ['/Users/ana/my%20site/src/x.ts:12', 'projects/site/src/x.ts'],
+  ['/Users/ana/my%20site/src/x.ts:12:4', 'projects/site/src/x.ts'],
+])('a link to %s opens %s', (href, path) => expect(chatFile(href, 'ada', projects)).toBe(path))
+
+it.each(['', '#part', 'https://example.com/wiki/a.md', '//example.com/a', '/etc/passwd', 'src/x.ts', '/workspace/self/../../x', '/workspace/wiki/../../x'])(
+  'a link to "%s" opens no file',
+  (href) => expect(chatFile(href, 'ada', projects)).toBeNull(),
+)
+
+it('does not guess whose folder is meant when the writer is not known', () => {
+  expect(chatFile('/workspace/self/deliverables/a.md', undefined, projects)).toBeNull()
+  expect(chatFile('agents/ada/deliverables/a.md', undefined, projects)).toBe('agents/ada/deliverables/a.md')
+})
+
+const answer = (text: string) =>
+  renderToStaticMarkup(
+    <MessageText
+      message={{ id: 'm', role: 'assistant', text } as MessageRecord}
+      outside={false}
+      author="ada"
+      open={() => {}}
+    />,
+  )
+
+it('makes links only of what an agent wrote', () => {
+  const html = (message: Partial<MessageRecord>) =>
+    renderToStaticMarkup(
+      <MessageText
+        message={{ id: 'm', text: '[Report](deliverables/a.md) [Site](https://example.com)', ...message } as MessageRecord}
+        outside={false}
+        author="ada"
+        open={() => {}}
+      />,
+    )
+  expect(html({ role: 'assistant' })).toContain('title="agents/ada/deliverables/a.md"')
+  expect(html({ role: 'assistant' })).toContain('href="https://example.com"')
+  expect(html({ role: 'outside' })).toContain('[Report](deliverables/a.md)')
+})
+
+it.each([
+  '[Report](deliverables/a.md)',
+  '- [Report](deliverables/a.md)\n- [Other](/workspace/self/deliverables/b.pdf)',
+  '- [Report](deliverables/a.md)\n\n- [Other](deliverables/b.md)',
+  'Done.\n\n[Report](agents/bo/deliverables/a.md)',
+])('shows a card for a file made for the owner that stands alone: %j', (text) => {
+  expect(answer(text)).toContain('pv-file-card')
+})
+
+it.each([
+  'See [the report](deliverables/a.md).',
+  '[One](deliverables/a.md) [Two](deliverables/b.md)',
+  '**[Report](deliverables/a.md)**',
+  '| File |\n| --- |\n| [Report](deliverables/a.md) |',
+  '[Plan](/workspace/tasks/launch/plan.md)',
+  '[Home](/workspace/wiki/Home.md)',
+  '[Site](https://example.com/agents/ada/deliverables/a.md)',
+])('keeps a link as a link: %j', (text) => {
+  expect(answer(text)).not.toContain('pv-file-card')
+})
+
+it.each([
+  ['agents/ada/deliverables/20261226-1840-report.md', 'report.md'],
+  ['agents/ada/deliverables/report-20261226-1840.md', 'report-20261226-1840.md'],
+  ['agents/ada/deliverables/20261226-1840-.md', '20261226-1840-.md'],
+])('names %s %s', (path, name) => expect(shortName(path)).toBe(name))
+
+it('says the kind and the size in words', () => {
+  expect(fileKind('a/B.PDF').words).toBe('PDF')
+  expect(fileKind('a/md').words).toBe('File')
+  expect([0, 999, 4012, 999_600, 2_500_000].map(sizeWords)).toEqual(['0 B', '999 B', '4 KB', '1.0 MB', '2.5 MB'])
+})

@@ -565,6 +565,8 @@ export interface FileEntry {
   root: string
   path: string
   full_path: string
+  /** In bytes, only for the root `agents`. */
+  size?: number
 }
 
 /** `GET /api/v1/folders`: the folders in `path`, for the folder picker. */
