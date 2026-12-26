@@ -97,14 +97,16 @@ impl AuthService {
         self
     }
 
+    /// The public address as a browser names an origin, and as `polvo arm` keeps a hub's address.
+    pub fn public_origin(&self) -> Option<String> {
+        let url = self.public_url.as_ref()?;
+        Some(url.origin().ascii_serialization())
+    }
+
     /// Where a service sends its events: the path of the connection with this token, at the
     /// public address. None without one, since no service can reach this machine then.
     pub fn webhook_url(&self, token: &str) -> Option<String> {
-        let url = self.public_url.as_ref()?;
-        Some(format!(
-            "{}/webhooks/{token}",
-            url.origin().ascii_serialization()
-        ))
+        Some(format!("{}/webhooks/{token}", self.public_origin()?))
     }
 
     pub fn install_key(&self) -> &str {

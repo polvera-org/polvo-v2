@@ -38,6 +38,19 @@ export function cloneCommand(hub: string, space: Space) {
 /** One word for a shell, whatever is in it. */
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 
+/** `polvo arm` joins over http only on the computer of the hub. */
+export function armRefuses(address: string) {
+  const { protocol, hostname } = new URL(address)
+  return protocol === 'http:' && !onlyOnThisComputer(hostname)
+}
+
+/**
+ * The address that the join and the clone command carry: the hub's public one when it has one that an
+ * arm takes, else the one the page is open at. An arm gives Git its token only for the address it joined.
+ */
+export const armAddress = (page: string, publicUrl?: string) =>
+  publicUrl && !armRefuses(publicUrl) ? publicUrl : page
+
 /** Whether only the computer of the hub can reach it at this host name. */
 export const onlyOnThisComputer = (hostname: string) =>
   hostname === 'localhost' || hostname === '[::1]' || /^127(\.\d+){3}$/.test(hostname)
