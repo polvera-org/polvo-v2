@@ -501,6 +501,12 @@ async fn what_main_does_not_have_is_not_sent_for_its_id() {
         assert!(!has_a_pack(&answer), "{what}");
         assert!(said.contains("only what is on main"), "{what}: {said}");
     }
+
+    // For Git, but not for what it sends, the hidden commit is now behind `main`.
+    git_run(&setup.space, &["replace", "--graft", "main", "other"]).unwrap();
+    let answer = setup.ask_with(&[want("other")]).await;
+    let said = String::from_utf8_lossy(&answer);
+    assert!(said.contains("only what is on main"), "{said}");
 }
 
 #[tokio::test]

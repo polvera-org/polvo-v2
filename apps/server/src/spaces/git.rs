@@ -98,7 +98,7 @@ const PACK_ONLY_MAIN: &str = r#"uploadpack.packObjectsHook=pack() {
     for a; do shift; [ "$a" = --include-tag ] || set -- "$@" "$a"; done
     request=$(cat)
     hidden=$(printf '%s\n' "$request" | sed -e '/^--not$/,$d' -e '/^--shallow /d' |
-        git rev-list --objects --stdin ^refs/heads/main --) && [ -z "$hidden" ] ||
+        git --no-replace-objects rev-list --objects --stdin ^refs/heads/main --) && [ -z "$hidden" ] ||
         { echo 'The hub gives out only what is on main.' >&2; exit 1; }
     printf '%s\n\n' "$request" | "$@"
 }; pack"#;
