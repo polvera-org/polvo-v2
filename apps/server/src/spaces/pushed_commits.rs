@@ -35,8 +35,10 @@ fn only_the_hub_changes(path: &str) -> bool {
     match path.split('/').collect::<Vec<_>>().as_slice() {
         [.., ".gitattributes" | ".gitignore"] => true,
         ["agents", _, "agent.yaml" | "soul.md"] => true,
-        // These are folders: a file in their place would stop every turn.
-        ["space.yaml" | "agents" | "skills" | "wiki" | "tasks" | "workflows"] => true,
+        ["space.yaml"] => true,
+        // These are folders: with a file in their place, turns or new projects and agents fail.
+        ["agents" | "projects" | "skills" | "wiki" | "tasks" | "workflows"] => true,
+        [.., ".polvo-tmp"] => true,
         _ => false,
     }
 }

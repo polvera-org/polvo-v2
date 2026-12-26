@@ -521,6 +521,19 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
             }),
         ),
         (
+            "a file for the folder of the projects",
+            "A push cannot change projects",
+            Box::new(|clone| {
+                std::fs::remove_dir_all(clone.join("projects")).unwrap();
+                set("projects")(clone);
+            }),
+        ),
+        (
+            "a file for the folder of unfinished files",
+            "A push cannot change .polvo-tmp",
+            Box::new(set(".polvo-tmp")),
+        ),
+        (
             "a rename",
             "A push cannot change agents/polvo/agent.yaml",
             Box::new(|clone| {
