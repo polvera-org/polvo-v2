@@ -68,7 +68,7 @@ The sandbox is the boundary. Inside it the agent has the secrets of its accounts
 
 Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` and `serve_fetch` in `spaces/git.rs`. They turn off hooks, the file system monitor and commit signing. Filters still run, so the owner's git-lfs works. So in a project, never run a command that reads the working files, such as `git status`.
 
-`serve_fetch` answers a clone or a pull from another computer. So it also leaves out the Git config and the variables of the user who runs Polvo, offers only `main`, and holds Git to version 0 of its protocol: in version 2 Git gives out every commit whose id it is asked for, also one of a hidden branch. In version 0 it still gives out a file, a folder or a tag by its id, which nobody can guess and `main` does not name.
+`serve_fetch` answers a clone or a pull from another computer. So it also leaves out the Git config and the variables of the user who runs Polvo, offers only `main`, and holds Git to version 0 of its protocol: in version 2 Git gives out every commit whose id it is asked for, also one of a hidden branch. Version 0 does not check every id either, so before Git packs, `PACK_ONLY_MAIN` refuses the request unless every wanted id is a commit of `main`.
 
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 
