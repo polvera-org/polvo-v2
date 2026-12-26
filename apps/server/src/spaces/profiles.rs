@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::spaces::agent_ids::{SaveAgentError, free_name_in_space, save_agent};
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
@@ -9,7 +10,7 @@ use crate::spaces::schema::{
     AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
     stage_and_publish_agent,
 };
-use crate::storage::Storage;
+use crate::storage::{AgentBusy, Storage};
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
 use crate::types::{AgentId, AgentLink, SpaceId, SpaceRecord};
 
@@ -17,15 +18,18 @@ use crate::types::{AgentId, AgentLink, SpaceId, SpaceRecord};
 pub enum ProfileError {
     MainProtected(String),
     Diverged(String),
+    /// The first space is saved, and the copy in another one cannot take the name now.
+    Busy(String),
     Invalid(String),
 }
 
 impl std::fmt::Display for ProfileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MainProtected(msg) | Self::Diverged(msg) | Self::Invalid(msg) => {
-                write!(f, "{msg}")
-            }
+            Self::MainProtected(msg)
+            | Self::Diverged(msg)
+            | Self::Busy(msg)
+            | Self::Invalid(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -232,11 +236,14 @@ fn share_into_one(
     }
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
+    let (id, name) = free_name_in_space(storage, &root, dest_id, &source.name, None)
+        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     let created = stage_and_publish_agent(
         &root,
         dest_id,
         &CreateAgentRequest {
-            name: source.name.clone(),
+            id: Some(id),
+            name,
             role: Some(source.role.clone()),
             color: Some(source.color.clone()),
             shape: source.shape.clone(),
@@ -327,8 +334,10 @@ fn propagate_one(
             dest.space_id
         )));
     }
-    write_identity(storage, &root, &link.space_id, &link.agent_id, source)?;
-    let _ = storage.update_link_revision(&link.space_id, &link.agent_id, next_rev);
+    let agent_id = write_identity(storage, &root, &rec, &link.agent_id, source)?;
+    // Its own revision: its name can have a number that the source has not.
+    let saved = load_agent(storage, &link.space_id, &agent_id)?;
+    let _ = storage.update_link_revision(&link.space_id, &agent_id, &identity_revision(&saved));
     Ok(())
 }
 
@@ -359,36 +368,49 @@ fn space_to_write(storage: &Storage, space_id: &SpaceId) -> Result<SpaceRecord, 
 fn write_identity(
     storage: &Storage,
     root: &Path,
-    space_id: &SpaceId,
+    space: &SpaceRecord,
     agent_id: &AgentId,
     source: &AgentDetail,
-) -> Result<(), ProfileError> {
+) -> Result<AgentId, ProfileError> {
     let yaml_path = root
         .join("agents")
         .join(agent_id.as_str())
         .join("agent.yaml");
-    let soul_path = root.join("agents").join(agent_id.as_str()).join("SOUL.md");
     let bytes = std::fs::read(&yaml_path).map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    let mut yaml: AgentYaml =
+    let before: AgentYaml =
         serde_yaml::from_slice(&bytes).map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    yaml.name = source.name.clone();
+    let mut yaml = before.clone();
+    if without_number(&source.name) != without_number(&before.name) {
+        yaml.name = source.name.clone();
+    }
     yaml.role = source.role.clone();
     yaml.color = source.color.clone();
     yaml.shape = source.shape.clone();
     yaml.avatar = source.avatar.clone();
-    let out = serde_yaml::to_string(&yaml).map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    atomic_write(&yaml_path, out.as_bytes()).map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    atomic_write(&soul_path, source.soul.as_bytes())
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    let _ = storage.sync_space_agents(space_id, &[(agent_id.clone(), source.name.clone())]);
-    let agent_rel = format!("agents/{agent_id}");
-    let _ = checkpoint_space(
-        root,
-        "user",
-        &format!("Sync shared identity {}", source.name),
-        Some(&[agent_rel.as_str()]),
-    );
-    Ok(())
+    let soul = Some(source.soul.as_str());
+    save_agent(storage, root, &space.id, agent_id, &before, yaml, soul).map_err(|e| match e {
+        SaveAgentError::Busy(busy) => {
+            let why = match busy {
+                AgentBusy::Working => "it is working",
+                AgentBusy::ProposalPending => "it has a change that waits for your answer",
+            };
+            ProfileError::Busy(format!(
+                "Saved here. In {} {why}, so save again later.",
+                space.name
+            ))
+        }
+        SaveAgentError::Invalid(msg) => ProfileError::Invalid(msg),
+        SaveAgentError::Failed(e) => ProfileError::Invalid(format!("{e:#}")),
+    })
+}
+
+/// "Nexo" for "Nexo 2". A space gives the number when the name is taken there, so it says nothing
+/// about the other spaces.
+fn without_number(name: &str) -> &str {
+    match name.rsplit_once(' ') {
+        Some((base, number)) if number.parse::<u32>().is_ok_and(|number| number > 1) => base,
+        _ => name,
+    }
 }
 
 fn write_avatar(root: &Path, agent_id: &AgentId, avatar: Option<&str>) -> Result<(), ProfileError> {

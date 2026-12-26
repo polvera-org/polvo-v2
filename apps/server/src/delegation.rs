@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::runtime::handoff::result_prompt;
 use crate::runtime::team_tools::DelegatedTask;
-use crate::spaces::schema::load_and_validate_space;
+use crate::spaces::agent_ids::load_with_agent_rows;
 use crate::storage::{
     NewMessage, OwedResult, Storage, StorageError, TEAMMATE_CALLER, payload_hash,
 };
@@ -88,6 +88,7 @@ pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
         .get_space(task.space_id)?
         .context("space not found")?;
     check_targets(
+        storage,
         Path::new(&space.root_path),
         &space.id,
         task.caller,
@@ -114,14 +115,15 @@ pub fn delegate(turns: &Turns, task: DelegatedTask<'_>) -> Result<Started> {
     })
 }
 
-/// An agent gives tasks to the agents in its `delegates`, and to itself.
+/// An agent gives tasks to the agents in its `delegates`, and to itself. Each gets its row here.
 pub fn check_targets(
+    storage: &Storage,
     root: &Path,
     space_id: &SpaceId,
     caller: &AgentId,
     targets: &[&AgentId],
 ) -> Result<()> {
-    let agents = load_and_validate_space(root, space_id)?.agents;
+    let agents = load_with_agent_rows(storage, root, space_id)?.agents;
     let caller_detail = agents.iter().find(|a| a.id == *caller);
     let delegates = caller_detail.map(|a| a.delegates.as_slice()).unwrap_or(&[]);
     for agent in targets {

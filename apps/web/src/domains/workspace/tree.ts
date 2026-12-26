@@ -164,6 +164,20 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
     return phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
   return insert(s, tabFor(leaf(item, mode === 'new')))
 }
+/** An agent has another id: its chats and the files in its folder follow. */
+export function renameItem(item: Item, from: string, to: string): Item {
+  const folder = `agents/${from}/`
+  if (item.kind === 'chat') return item.id === from ? { ...item, id: to } : item
+  return item.kind === 'file' && item.id.startsWith(folder)
+    ? { ...item, id: `agents/${to}/${item.id.slice(folder.length)}` }
+    : item
+}
+/** `renameItem` in every pane. */
+export function renameAgent(s: Layout, from: string, to: string): Layout {
+  const rename = (n: Tree): Tree =>
+    'item' in n ? { ...n, item: renameItem(n.item, from, to) } : { ...n, a: rename(n.a), b: rename(n.b) }
+  return { ...s, tabs: s.tabs.map((t) => ({ ...t, root: rename(t.root) })) }
+}
 export function agentOwner(item: Item) {
   return item.kind === 'chat' ? item.id : item.id.match(/^agents\/([^/]+)\/SOUL\.md$/)?.[1]
 }

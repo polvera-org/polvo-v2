@@ -7,7 +7,7 @@ use super::models::{
     AgentYaml, DEFAULT_SPACE_MODEL, LoadedSpace, ProjectYaml, SPACE_SCHEMA_VERSION, SpaceYaml,
     atomic_write, normalize_harness, sha256_hex,
 };
-use crate::types::{AgentDetail, DiagnosticItem, SpaceId};
+use crate::types::{AgentDetail, AgentId, DiagnosticItem, SpaceId};
 
 /// Load and validate a space directory, repairing missing `main_agent` deterministically
 /// without overwriting user files, and collecting diagnostics without blocking browsing.
@@ -68,6 +68,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
 
     // Load agents/*/agent.yaml + SOUL.md
     let mut agents = Vec::new();
+    let mut renamed_main = None;
     let agents_dir = root.join("agents");
     if agents_dir.is_dir() {
         let mut dir_names: Vec<String> = Vec::new();
@@ -113,17 +114,9 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
                 }
             };
 
-            if agent_yaml.id.as_str().trim().is_empty() {
-                diagnostics.push(DiagnosticItem {
-                    file: format!("agents/{dir_name}/agent.yaml"),
-                    field: Some("id".to_string()),
-                    severity: "error".to_string(),
-                    message: "Agent id must not be empty".to_string(),
-                    fix: Some(format!(
-                        "Set id: {dir_name} in agents/{dir_name}/agent.yaml."
-                    )),
-                });
-                continue;
+            // The folder is the id. The file says another one after a rename that did not end.
+            if agent_yaml.id == space_yaml.main_agent {
+                renamed_main = Some(AgentId::from(dir_name.as_str()));
             }
 
             let soul_path = agent_dir.join("SOUL.md");
@@ -135,7 +128,7 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
             };
 
             agents.push(AgentDetail {
-                id: agent_yaml.id.clone(),
+                id: dir_name.into(),
                 space_id: local_space_id.clone(),
                 name: agent_yaml.name,
                 role: agent_yaml.role,
@@ -167,7 +160,9 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
     // Deterministic main_agent repair if missing or dangling
     let has_valid_main = agents.iter().any(|a| a.id == space_yaml.main_agent);
     if !has_valid_main {
-        let repaired_id = if agents.iter().any(|a| a.id.as_str() == "polvo") {
+        let repaired_id = if let Some(id) = renamed_main {
+            id
+        } else if agents.iter().any(|a| a.id.as_str() == "polvo") {
             "polvo".into()
         } else if let Some(first) = agents.first() {
             first.id.clone()
@@ -234,7 +229,9 @@ pub fn load_and_validate_space(root: &Path, local_space_id: &SpaceId) -> Result<
         space_yaml.main_agent = repaired_id.clone();
         // A file that cannot be read stays as it is, for its owner to fix.
         if readable {
-            if let Ok(serialized) = serde_yaml::to_string(&space_yaml) {
+            // Not a file that a rename has written since it was read.
+            let is_same = std::fs::read_to_string(&space_yaml_path).is_ok_and(|s| s == raw_space);
+            if is_same && let Ok(serialized) = serde_yaml::to_string(&space_yaml) {
                 let _ = atomic_write(&space_yaml_path, serialized.as_bytes());
             }
             let msg = format!(

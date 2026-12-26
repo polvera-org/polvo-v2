@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::delegations::read_outside_service;
-use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
+use super::{STARTED_BY_A_TEAMMATE, Storage, known_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
     API_VERSION, AgentId, ExtensionId, FileSyncRecord, MessageRecord, OutsideSource, RunError,
@@ -234,7 +234,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
+        let db_agent_id = known_agent_row(&tx, space_id, agent_id)?;
         let thread = insert_thread(&tx, space_id, &db_agent_id, title, now)?;
         tx.commit()?;
         Ok(thread)
@@ -246,7 +246,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
+        let db_agent_id = known_agent_row(&tx, space_id, agent_id)?;
         // The oldest, when a space already has two.
         let existing = tx
             .query_row(

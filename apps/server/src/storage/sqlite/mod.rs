@@ -16,6 +16,7 @@ mod proposal_notices;
 mod proposals;
 mod queued_messages;
 mod received_events;
+mod rename_agent;
 mod runs;
 mod schedules;
 mod spaces;
@@ -32,6 +33,7 @@ use std::time::Duration;
 
 pub use conversations::outside_message_id;
 pub use delegations::{OwedResult, RunEnd, TEAMMATE_CALLER};
+pub use rename_agent::AgentBusy;
 pub use threads::Messages;
 
 use anyhow::{Context, Result};
@@ -269,6 +271,19 @@ pub(super) fn resolve_agent_row(
             |row| row.get(0),
         )
         .optional()?)
+}
+
+/// The `agents` row of an agent that starts a chat. The row comes from the agent's folder, so an id
+/// without one is no agent, or was one before it was renamed.
+pub(super) fn known_agent_row(
+    conn: &Connection,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+) -> Result<AgentId> {
+    resolve_agent_row(conn, space_id, agent_id)?.with_context(|| {
+        let id = agent_id.without_space(space_id);
+        format!("This space has no agent `{id}`")
+    })
 }
 
 /// Returns the `agents` row id for an agent in one space, creating the row if

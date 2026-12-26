@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from 'react'
 import { SpacePrefix, useStored, type Item } from '../../shared/model'
-import { type Mode, type Edge, focused, current, open, restore } from './tree'
+import { type Mode, type Edge, focused, current, open, renameAgent, restore } from './tree'
 import type { WorkspaceProps } from './Workspace'
 import { useWorkspacePaneLayout } from './WorkspacePaneLayout'
 import { workspaceIcon, workspaceLabel } from './workspaceItemUi'
@@ -13,17 +13,25 @@ import {
   useWorkspaceMenuPosition,
   useWorkspaceOpenRequest,
   useWorkspacePersistence,
+  useWorkspaceRenamedRecent,
   useWorkspaceTabScroll,
 } from './useWorkspaceEffects'
 
 export function useWorkspace(props: WorkspaceProps) {
-  const { chats, compact, perScreen, agents, docs, request, renderItem, search, onFocus, tips, browseFiles } = props
+  const { chats, compact, perScreen, agents, renamed, docs, request, renderItem, search, onFocus, tips, browseFiles } = props
   const items = workspaceItems(agents, docs)
   const prefix = useContext(SpacePrefix)
   const storage = prefix + 'polvo.workspace.v2'
   const [state, set] = useState(() => restore(items, storage))
+  // Before the panes render, so that none loses its agent.
+  const [followed, follow] = useState(renamed)
+  if (followed !== renamed) {
+    follow(renamed)
+    for (const { from, to } of renamed) set((s) => renameAgent(s, from, to))
+  }
   useWorkspaceAgentPrune(agents, set)
   const [recent, setRecent] = useStored<Item[]>('recent', [])
+  useWorkspaceRenamedRecent(renamed, setRecent)
   const [menu, show] = useState<{
     x: number
     y: number

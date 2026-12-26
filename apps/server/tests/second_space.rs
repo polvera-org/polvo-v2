@@ -271,6 +271,8 @@ async fn a_space_with_a_chat_of_an_unknown_agent_still_works() {
     let space = SecondSpace::new().await;
     let storage = &space.server.storage;
     let unknown = AgentId::from("space_other:polvo");
+    let row = (unknown.clone(), unknown.to_string());
+    storage.sync_space_agents(&space.id, &[row]).unwrap();
     let main = storage.main_thread(&space.id, &unknown).unwrap();
     let notes = storage.create_thread(&space.id, &unknown, "Notes").unwrap();
     let file = space.server.services.data_dir.join("polvo.sqlite3");

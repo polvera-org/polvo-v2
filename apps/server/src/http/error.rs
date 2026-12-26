@@ -207,6 +207,7 @@ impl From<ProfileError> for ApiError {
         match err {
             ProfileError::MainProtected(msg) => Self::conflict("main_agent_protected", msg),
             ProfileError::Diverged(msg) => Self::conflict("profile_diverged", msg),
+            ProfileError::Busy(msg) => Self::conflict("agent_busy", msg),
             ProfileError::Invalid(msg) => Self::fixable("invalid_membership", msg),
         }
     }

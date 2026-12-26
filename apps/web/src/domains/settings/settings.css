@@ -712,6 +712,11 @@ button.pref-row:hover {
   .agent-save small {
     max-width: 66px;
   }
+  /* No other words stand beside it. */
+  .agent-save [role='status'] {
+    flex: 1;
+    max-width: none;
+  }
   .pref-identity .swatches {
     gap: 9px;
   }

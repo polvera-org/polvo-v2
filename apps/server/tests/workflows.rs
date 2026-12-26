@@ -501,6 +501,33 @@ async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
 }
 
 #[tokio::test]
+async fn an_agent_of_a_step_that_waits_gets_another_name_only_when_the_run_has_ended() {
+    let fx = Fixture::with_runtime(Arc::new(Team::new(60_000)));
+    fx.add_agent("ada", "Ada");
+    fx.add_agent("vero", "Vero");
+    fx.ended_turn();
+    let steps = json!([
+        step("build", "ada", "Build it.", &[]),
+        step("review", "vero", "Review it.", &["build"]),
+    ]);
+    let run_id = fx.run_workflow("pair", steps, Value::Null);
+    fx.until_states(&["running", "waiting"]).await;
+    let uri = format!("/api/v1/spaces/{}/agents/vero", fx.space_id);
+    let nexo = json!({ "name": "Nexo" });
+
+    let (status, body) = fx.http("PATCH", &uri, Some(nexo.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "agent_busy");
+    assert!(fx.space_dir.join("agents/vero").is_dir());
+
+    let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = fx.http("PATCH", &uri, Some(nexo)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], "nexo");
+}
+
+#[tokio::test]
 async fn a_turn_that_a_restart_cut_off_fails_its_step_and_the_chat_is_told_once() {
     let fx = Fixture::new(60_000);
     fx.add_agent("ada", "Ada");

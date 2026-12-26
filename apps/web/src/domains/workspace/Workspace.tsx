@@ -1,3 +1,4 @@
+import type { Rename } from '../agents/renamedAgents'
 import { DotsThreeIcon, PlusIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { type Agent, type Doc, type Item, type Chat } from '../../shared/model'
@@ -17,6 +18,8 @@ export type WorkspaceProps = {
   /** How many panes a phone stacks on one screen. */
   perScreen: number
   agents: Agent[]
+  /** The agents that got another id since the last answer of the server. */
+  renamed: Rename[]
   docs: Doc[]
   request: WorkspaceRequest | null
   search: () => void

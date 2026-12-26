@@ -133,7 +133,13 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// The id that a name gives. A name without one gets a random id.
 pub fn slugify_id(input: &str) -> String {
+    slug_of(input).unwrap_or_else(|| format!("item-{}", &Uuid::new_v4().simple().to_string()[..6]))
+}
+
+/// None for a name without a letter or digit of ASCII.
+pub fn slug_of(input: &str) -> Option<String> {
     let mut out = String::new();
     for ch in input.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -142,12 +148,8 @@ pub fn slugify_id(input: &str) -> String {
             out.push('-');
         }
     }
-    let trimmed = out.trim_matches('-').to_string();
-    if trimmed.is_empty() {
-        format!("item-{}", &Uuid::new_v4().simple().to_string()[..6])
-    } else {
-        trimmed
-    }
+    let slug = out.trim_matches('-');
+    (!slug.is_empty()).then(|| slug.to_string())
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

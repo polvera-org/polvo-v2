@@ -1,7 +1,7 @@
 import type { ThreadInfo } from '../../api'
 import type { Chat, Agent } from '../../shared/model'
 
-function portableAgentId(spaceId: string, agentId: string) {
+export function portableAgentId(spaceId: string, agentId: string) {
   const prefix = `${spaceId}:`
   return agentId.startsWith(prefix) ? agentId.slice(prefix.length) : agentId
 }

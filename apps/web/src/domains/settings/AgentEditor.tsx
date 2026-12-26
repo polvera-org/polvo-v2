@@ -8,13 +8,8 @@ import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
+import { editsKey, unsaved, type Edits } from './unsavedEdits'
 import { Button } from '../../ui/Button'
-
-/** The changed fields of an agent, and the spaces it should be in when those changed. */
-type Edits = { fields: Partial<Agent>; access?: string[] }
-
-/** Edits that were not saved, by space and agent. They are still there when the editor opens again. */
-const unsaved = new Map<string, Edits>()
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -43,19 +38,23 @@ export function AgentEditor({
   addSkill: (skill: Skill) => void
   spaces: Membership[]
 }) {
-  const key = `${current}:${agent.id}`
+  const key = editsKey(current, agent.id)
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? { fields: {} })
   const draft = { ...agent, ...edits.fields }
   const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
-  const [saved, setSaved] = useState(false)
-  const [saves, setSaves] = useState(0)
+  /** The name that was saved last, until the next edit. */
+  const [saved, setSaved] = useState<string>()
+  // Another space can still wait for a change that this one has.
+  const [failed, setFailed] = useState(false)
+  // One at a time: a rename gives the agent another id, and a second save would ask for the old one.
+  const [saving, setSaving] = useState(false)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
   const access = spaces.filter((s) => s.main || requested.includes(s.id)).map((s) => s.id)
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
-    saves > 0 ||
+    saving ||
     Object.entries(edits.fields).some(([name, value]) => !same(value, agent[name as keyof Agent])) ||
     spaces.some((s) => s.assigned !== access.includes(s.id))
   // The saved agent now has every edit, so it is followed again.
@@ -70,7 +69,7 @@ export function AgentEditor({
     else unsaved.delete(key)
   }, [key, changed, edits])
   const patch = (fields: Partial<Agent>) => {
-    setSaved(false)
+    setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
   }
   const cancel = () => {
@@ -78,14 +77,15 @@ export function AgentEditor({
     setReset(reset + 1)
   }
   const save = () => {
-    if (!draft.name.trim() || !access.length) return
+    if (saving || !draft.name.trim() || !access.length) return
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
     const sent = { ...draft, name }
-    setSaves((n) => n + 1)
+    setSaving(true)
     void update(sent, access).then((ok) => {
-      setSaves((n) => n - 1)
+      setSaving(false)
+      setFailed(!ok)
       if (!ok) return
       // What changed while it was saving is still to be saved.
       setEdits((e) => ({
@@ -94,7 +94,7 @@ export function AgentEditor({
         ),
         access: e.access === edits.access ? undefined : e.access,
       }))
-      setSaved(true)
+      setSaved(name)
     })
   }
   return (
@@ -140,7 +140,7 @@ export function AgentEditor({
         open={open}
       />
       <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
-      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} cancel={cancel} save={save} />
+      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
     </div>
   )
 }
@@ -288,13 +288,17 @@ function SaveFooter({
   draft,
   changed,
   saved,
+  saving,
+  failed,
   cancel,
   save,
 }: {
   agent: Agent
   draft: Agent
   changed: boolean
-  saved: boolean
+  saved?: string
+  saving: boolean
+  failed: boolean
   cancel: () => void
   save: () => void
 }) {
@@ -302,7 +306,13 @@ function SaveFooter({
   const harnessChanged = (draft.harness ?? 'crab') !== (agent.harness ?? 'crab')
   return (
     <footer className="agent-save pref-actions">
-      {saved && !changed && <small role="status">Saved</small>}
+      {saved && !changed && (
+        <small role="status">
+          {agent.name.startsWith(`${saved} `)
+            ? `Saved as ${agent.name}. The name ${saved} is not free here.`
+            : 'Saved'}
+        </small>
+      )}
       {changed && (
         <>
           <small>Unsaved changes</small>
@@ -314,7 +324,7 @@ function SaveFooter({
       )}
       <Button
         variant="primary"
-        disabled={!changed || !draft.name.trim()}
+        disabled={saving || !(changed || failed) || !draft.name.trim()}
         onClick={() => (harnessChanged ? confirm(true) : save())}
       >
         Save changes
