@@ -229,6 +229,42 @@ async fn a_created_chat_has_the_plain_id_of_its_agent() {
     assert_eq!(chat["agent_id"], "ada");
 }
 
+/// `--dev-space` makes such a space, and so did builds from before spaces had folders.
+#[tokio::test]
+async fn a_space_without_a_folder_gets_its_chats() {
+    let server = Server::new(0);
+    let (space, main) = server.storage.upsert_dev_space("dev", "", "").unwrap();
+    let uri = format!("/api/v1/spaces/{}/threads", space.id);
+    for title in ["Main", "Notes"] {
+        let body = json!({ "agent_id": space.agents[0].id, "title": title });
+        let (status, chat) = server.http("POST", &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{chat}");
+        assert_eq!(chat["agent_id"], space.agents[0].id.as_str());
+        assert_eq!(chat["id"] == main.as_str(), title == "Main");
+    }
+}
+
+#[tokio::test]
+async fn a_broken_agent_file_refuses_only_the_chats_of_that_agent() {
+    let space = SecondSpace::new().await;
+    let root = space.server.tmp.path().join("two");
+    add_agent(&space.server.storage, &root, &space.id, "bob", "Bob");
+    std::fs::write(root.join("agents/ada/agent.yaml"), "id: [").unwrap();
+    let before = space.rows_and_chats();
+    let (status, answer) = space.create_chat("ada", "Main").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    assert_eq!(answer["error"]["code"], "agent_not_found");
+    let message = answer["error"]["message"].as_str().unwrap();
+    let sentence = "The agent `ada` cannot be loaded. Invalid YAML in agents/ada/agent.yaml: ";
+    assert!(message.starts_with(sentence), "{message}");
+    assert_eq!(space.rows_and_chats(), before);
+
+    for agent in ["polvo", "bob"] {
+        let (status, chat) = space.create_chat(agent, "Main").await;
+        assert_eq!(status, StatusCode::OK, "{agent}: {chat}");
+    }
+}
+
 /// Older builds made a row and a chat for any id that was sent.
 #[tokio::test]
 async fn a_space_with_a_chat_of_an_unknown_agent_still_works() {
