@@ -3,13 +3,14 @@
 mod support;
 
 use std::path::Path;
+use std::process::Stdio;
 use std::time::Duration;
 
 use axum::Router;
 use axum::extract::WebSocketUpgrade;
 use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
-use polvo::arms::{ConnectedArms, Goodbye};
+use polvo::arms::{ConnectedArms, Goodbye, STOPPED_EXIT_CODE};
 use polvo::storage::Storage;
 use polvo::types::{ArmId, ArmName, ArmState, SpaceId};
 use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
@@ -17,7 +18,9 @@ use serde_json::{Value, json};
 use support::hub::{Hub, RunningArm, arm_command, polvo_arm, refusal};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::Role;
@@ -85,6 +88,56 @@ async fn connect(hub: &str, token: Option<&str>) -> Response {
 async fn quiet_arm(hub: &str, token: &str) -> WebSocketStream<Upgraded> {
     let connection = connect(hub, Some(token)).await.upgrade().await.unwrap();
     WebSocketStream::from_raw_socket(connection, Role::Client, None).await
+}
+
+/// The way from an arm to its hub, which a test can cut and open again at the same address.
+struct Way {
+    url: String,
+    to: String,
+    task: JoinHandle<()>,
+}
+
+impl Way {
+    /// A new hub, and the way to it.
+    async fn open() -> (Self, Hub) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let hub = Hub::start_behind(Some(&url)).await;
+        let to = hub.url.trim_start_matches("http://").to_string();
+        let task = tokio::spawn(carry(listener, to.clone()));
+        (Self { url, to, task }, hub)
+    }
+
+    /// Ends every connection and takes no new one, as a hub that stops.
+    async fn cut(&mut self) {
+        self.task.abort();
+        assert!((&mut self.task).await.unwrap_err().is_cancelled());
+    }
+
+    async fn restore(&mut self) {
+        let address = self.url.trim_start_matches("http://");
+        let listener = TcpListener::bind(address).await.unwrap();
+        self.task = tokio::spawn(carry(listener, self.to.clone()));
+    }
+}
+
+async fn carry(listener: TcpListener, hub: String) {
+    let mut connections = JoinSet::new();
+    loop {
+        let (mut arm, _) = listener.accept().await.unwrap();
+        let hub = hub.clone();
+        connections.spawn(async move {
+            let mut hub = TcpStream::connect(hub).await.unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut arm, &mut hub).await;
+        });
+    }
+}
+
+/// Joins through the way, with a new code.
+async fn arm_through(way: &Way, hub: &Hub, folder: &Path) -> RunningArm {
+    let code = hub.make_code().await;
+    let args = ["--hub", &way.url, "--code", &code];
+    RunningArm::start(&mut arm_command(folder, &args)).await
 }
 
 async fn pass(seconds: u64) {
@@ -157,7 +210,9 @@ async fn removing_an_arm_ends_its_program_which_says_why() {
     let said = arm.stopped().await;
     assert!(said.contains("The hub removed this arm"), "{said}");
 
-    let again = refusal(&polvo_arm(computer.path(), &[]).await);
+    let again = polvo_arm(computer.path(), &[]).await;
+    assert_eq!(again.status.code(), Some(STOPPED_EXIT_CODE));
+    let again = refusal(&again);
     assert!(again.contains("does not know this arm"), "{again}");
     assert_eq!(hub.arms().await, Vec::<Value>::new());
 }
@@ -196,6 +251,67 @@ async fn closed_after(meanwhile: fn(&Storage, &ConnectedArms, &ArmId)) -> u16 {
         panic!("{message:?}");
     };
     frame.code.into()
+}
+
+#[tokio::test]
+async fn an_arm_comes_back_by_itself_and_stops_for_good_when_it_was_removed() {
+    let (mut way, hub) = Way::open().await;
+    let computer = TempDir::new().unwrap();
+    let mut arm = arm_through(&way, &hub, computer.path()).await;
+    becomes(&hub, "online").await;
+
+    way.cut().await;
+    becomes(&hub, "offline").await;
+    let said = arm.says().await;
+    assert!(said.contains("Cannot reach the hub"), "{said}");
+    // Long enough for more than one try, which says nothing more.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    way.restore().await;
+    let said = arm.says().await;
+    assert!(said.contains("Connected to the hub"), "{said}");
+    becomes(&hub, "online").await;
+
+    // Removed while it cannot hear of it: the answer to its next try stops it.
+    way.cut().await;
+    becomes(&hub, "offline").await;
+    remove(&hub).await;
+    way.restore().await;
+    let output = arm.child.wait_with_output();
+    let output = timeout(Duration::from_secs(20), output).await;
+    let output = output.expect("the arm did not stop").unwrap();
+    assert_eq!(output.status.code(), Some(STOPPED_EXIT_CODE));
+    let said = refusal(&output);
+    assert!(said.contains("does not know this arm"), "{said}");
+}
+
+#[tokio::test]
+async fn a_401_that_is_not_the_hubs_is_tried_again() {
+    // As a proxy with a password in front of the hub answers.
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", proxy.local_addr().unwrap());
+    let computer = TempDir::new().unwrap();
+    let folder = computer.path().join("polvo-arm");
+    std::fs::create_dir(&folder).unwrap();
+    let saved = json!({ "hub": url, "token": "secret" });
+    std::fs::write(folder.join("hub.json"), saved.to_string()).unwrap();
+    let mut command = arm_command(computer.path(), &[]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut arm = command.kill_on_drop(true).spawn().unwrap();
+
+    let other = r#"{"v":1,"error":{"code":"unauthorized","message":"No","retry":"never"}}"#;
+    for body in ["", other] {
+        let answer = format!(
+            "HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let dial = timeout(Duration::from_secs(20), proxy.accept()).await;
+        let (mut connection, _) = dial.expect("the arm did not dial").unwrap();
+        assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+        connection.write_all(answer.as_bytes()).await.unwrap();
+    }
+    let again = timeout(Duration::from_secs(20), proxy.accept()).await;
+    again.expect("the arm did not dial again").unwrap();
+    assert!(arm.try_wait().unwrap().is_none());
 }
 
 #[tokio::test]
