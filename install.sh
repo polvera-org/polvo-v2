@@ -94,7 +94,6 @@ else
   fi
   if [ ! -s "$tarball" ]; then
     echo "Could not download $asset." >&2
-    echo "If the repository is private, set GITHUB_TOKEN and retry." >&2
     exit 1
   fi
 fi

@@ -23,7 +23,7 @@ The server starts in live mode by default. Sign-in, spaces, and files still work
 curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | sh
 ```
 
-The installer detects macOS Apple Silicon or Linux x86_64, downloads the matching binary, and installs it to `~/.local/bin`. Override the prefix with `PREFIX=/usr/local`. If the GitHub repository or release is private, set `GITHUB_TOKEN` first.
+The installer detects macOS Apple Silicon or Linux x86_64, downloads the matching binary, and installs it to `~/.local/bin`. Override the prefix with `PREFIX=/usr/local`.
 
 The installer is interactive. On Linux it offers to install a systemd user service. On macOS it offers to install a LaunchAgent so Polvo starts at login. The service runs `polvo --no-open`.
 

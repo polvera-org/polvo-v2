@@ -6,7 +6,7 @@ labels: enhancement
 
 **What you want to do**
 
-<!-- The problem, in your own work. Not yet the solution. -->
+<!-- The problem, in your own words. Not yet the solution. -->
 
 **What you do today instead**
 
