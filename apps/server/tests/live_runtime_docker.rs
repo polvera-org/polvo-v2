@@ -434,10 +434,15 @@ async fn d_docker_kill_reports_sandbox_lost() {
         1,
         "sandbox_lost must emit exactly one RunFinished: {fin:?}"
     );
+    let tool_calls = events
+        .iter()
+        .filter(|ev| matches!(ev, RuntimeEvent::ToolStarted { .. }))
+        .count();
     assert_eq!(
         fin[0].0,
         RunOutcome::SandboxLost,
-        "expected RunOutcome::SandboxLost, got {:?}",
+        "expected RunOutcome::SandboxLost, got {:?} after {tool_calls} tool call(s). \
+         With fewer than 2, the model may have skipped the second command: run the test again",
         fin[0]
     );
     let err = fin[0]
