@@ -138,7 +138,11 @@ async fn an_action_runs_in_a_sandbox_that_holds_only_its_folder_and_is_gone_afte
     let error = say(&data_dir, false, &ActionCall::default())
         .await
         .unwrap_err();
-    assert!(error.starts_with("echo.say failed: "), "{error}");
+    assert_eq!(
+        error,
+        "echo.say failed: the program `no-such-program`, or something it needs to start, was \
+         not found in the sandbox"
+    );
     expect_no_sandbox_left(&before, "a missing program").await;
     println!("ok: a missing program says: {error}");
 

@@ -5,13 +5,14 @@ use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
 use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::storage::Storage;
 use reqwest::{Client, Method, StatusCode};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::net::TcpListener;
@@ -20,6 +21,7 @@ use tokio::time::timeout;
 
 pub struct Hub {
     pub data: TempDir,
+    pub app: Router,
     pub url: String,
     pub install_key: String,
     pub storage: Storage,
@@ -43,9 +45,11 @@ impl Hub {
         let storage = services.storage.clone();
         let runtime = Arc::new(ScriptedRuntime::new(0));
         let app = build_router(AppState::new(auth, services, runtime, "scripted").unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let served = app.clone();
+        tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         Self {
             data,
+            app,
             url: format!("http://127.0.0.1:{port}"),
             install_key,
             storage,
@@ -66,6 +70,14 @@ impl Hub {
         let (status, body) = self.owner(Method::POST, "/arms/codes").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body["code"].as_str().unwrap().to_string()
+    }
+
+    /// Joins without the program and returns the token.
+    pub async fn token(&self) -> String {
+        let body = json!({ "code": self.make_code().await, "name": "Studio" });
+        let join = Client::new().post(format!("{}/api/v1/arms/join", self.url));
+        let joined: Value = join.json(&body).send().await.unwrap().json().await.unwrap();
+        joined["token"].as_str().unwrap().to_string()
     }
 
     pub async fn arms(&self) -> Vec<Value> {
@@ -149,4 +161,14 @@ pub fn arm_command(folder: &Path, args: &[&str]) -> Command {
 pub fn refusal(output: &Output) -> String {
     assert!(!output.status.success(), "{output:?}");
     String::from_utf8_lossy(&output.stderr).to_string()
+}
+
+/// Lets time pass for a hub in this process.
+pub async fn pass(seconds: u64) {
+    // The hub first reads what has arrived, so that its wait starts now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(100)).await;
 }
