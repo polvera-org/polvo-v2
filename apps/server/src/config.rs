@@ -118,7 +118,7 @@ pub enum ArmCommand {
         /// What Git wants. Only `get` does something
         operation: String,
 
-        /// The --data-dir that this computer joined with
+        /// The --data-dir that this computer joined with, as a full path
         #[arg(long)]
         data_dir: Option<PathBuf>,
     },

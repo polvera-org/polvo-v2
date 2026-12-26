@@ -3,9 +3,9 @@
 use std::io;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 
-use super::join::{hub_file, joined_hub};
+use super::join::{SavedHub, hub_file, joined_hub};
 
 /// What `polvo arm git-credential` does. Git names the operation, and writes what it wants to log
 /// in to as lines of `name=value`.
@@ -14,14 +14,25 @@ pub fn answer_git(operation: &str, data_dir: Option<PathBuf>) -> Result<()> {
     if operation != "get" {
         return Ok(());
     }
-    let saved = hub_file(data_dir)
-        .and_then(|file| joined_hub(&file))
+    let saved = saved_hub(data_dir)
         // Git then stops, and does not ask its user for a name and a password.
         .inspect_err(|_| println!("quit=1"))?;
-    if asked_address(&io::read_to_string(io::stdin())?) == Some(saved.hub) {
+    if asked_address(&io::read_to_string(io::stdin())?).as_ref() == Some(&saved.hub) {
         println!("username=arm\npassword={}", saved.token);
+    } else {
+        eprintln!(
+            "This computer joined the hub at {}, and has no password for another address.",
+            saved.hub
+        );
     }
     Ok(())
+}
+
+fn saved_hub(data_dir: Option<PathBuf>) -> Result<SavedHub> {
+    // Git runs this in the clone, so a relative folder would be one of the space.
+    let full = data_dir.as_ref().is_none_or(|folder| folder.is_absolute());
+    ensure!(full, "--data-dir must be a full path");
+    joined_hub(&hub_file(data_dir)?)
 }
 
 /// Compared as text with the saved address, so nothing here can read a host in another way than Git

@@ -16,8 +16,9 @@ export const joinCommand = (hub: string, code: string) => `polvo arm --hub ${hub
  */
 export function cloneCommand(hub: string, spaceId: string) {
   const helper = `credential.${hub}.helper=`
-  // The installer's folder is often not on the PATH.
-  const polvo = '!PATH="$PATH:$HOME/.local/bin" polvo arm git-credential'
+  // The installer's folder is often not on the PATH. It comes first: a PATH can also name the folder
+  // Git is in, and a space can hold a file called `polvo`.
+  const polvo = '!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential'
   const address = `${hub}/git/${encodeURIComponent(spaceId)}`
   return `git clone -c ${quoted(helper)} -c ${quoted(helper + polvo)} ${quoted(address)}`
 }

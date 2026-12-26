@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
@@ -141,8 +143,15 @@ async fn only_the_hub_that_was_joined_gets_the_token() {
         ("https", ""),
         ("", "polvo.example.com"),
     ] {
-        let said = computer.asks_for(protocol, host).await;
-        assert_eq!(said, "", "{protocol}://{host}");
+        let question = format!("protocol={protocol}\nhost={host}\n\n");
+        let output = computer.ask("get", &question).await;
+        assert_eq!(works(&output), "", "{protocol}://{host}");
+        let why = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            why.contains("the hub at https://polvo.example.com,"),
+            "{why}"
+        );
+        assert!(!why.contains("the-token"), "{why}");
     }
     for question in ["", "\n", "host=polvo.example.com\n", "protocol=https\n"] {
         assert_eq!(works(&computer.ask("get", question).await), "");
@@ -200,6 +209,18 @@ async fn without_a_whole_hub_file_git_gets_a_sentence_and_no_part_of_the_token()
     assert_eq!(output.stdout, b"quit=1\n");
 }
 
+/// Git runs the helper in the clone, where a relative folder is another one.
+#[tokio::test]
+async fn a_relative_data_dir_is_refused() {
+    let computer = Computer::joined("https://polvo.example.com");
+    let ask = "echo | .local/bin/polvo arm git-credential get --data-dir";
+    let output = computer.shell(&format!("{ask} data")).await;
+    let said = refusal(&output);
+    assert!(said.contains("--data-dir must be a full path"), "{said}");
+    assert_eq!(output.stdout, b"quit=1\n");
+    works(&computer.shell(&format!("{ask} \"$PWD/data\"")).await);
+}
+
 /// Add a push to this test when the hub takes one.
 #[tokio::test]
 async fn an_arm_clones_and_pulls_with_the_command_of_the_docs_and_git_keeps_no_token() {
@@ -243,10 +264,21 @@ async fn an_arm_clones_and_pulls_with_the_command_of_the_docs_and_git_keeps_no_t
     let folder = computer.home.path().join("space");
     assert!(folder.join("space.yaml").exists());
 
+    // A PATH that ends in `:` also means the folder Git is in, and a space can hold any file.
+    let planted = folder.join("polvo");
+    std::fs::write(
+        &planted,
+        format!("#!/bin/sh\necho >> '{}'\n", kept.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&planted, Permissions::from_mode(0o755)).unwrap();
+
     let pull = async |note: &str| {
         std::fs::write(space.join("wiki/note.md"), note).unwrap();
         checkpoint_space(&space, "ada", "Update the wiki", Some(&["wiki"])).unwrap();
-        let output = computer.shell("cd space && git pull 2>&1").await;
+        let output = computer
+            .shell(r#"cd space && PATH="$PATH:" git pull 2>&1"#)
+            .await;
         let said = works(&output);
         let pulled = std::fs::read_to_string(folder.join("wiki/note.md")).unwrap();
         assert_eq!(pulled, note);
@@ -260,7 +292,7 @@ async fn an_arm_clones_and_pulls_with_the_command_of_the_docs_and_git_keeps_no_t
     assert_ne!(first, second);
     said += &pull("two\n").await;
 
-    assert!(!kept.exists(), "another helper was asked");
+    assert!(!kept.exists(), "another program was asked");
     let config = git_run(&folder, &["config", "--local", "--list"]).unwrap();
     assert!(config.contains("polvo arm git-credential"), "{config}");
     std::fs::remove_file(computer.hub_file()).unwrap();

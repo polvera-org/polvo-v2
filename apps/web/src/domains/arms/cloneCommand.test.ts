@@ -25,7 +25,7 @@ it('stays one command of the same words, whatever the address and the space id h
     '-c',
     `credential.${hub}.helper=`,
     '-c',
-    `credential.${hub}.helper=!PATH="$PATH:$HOME/.local/bin" polvo arm git-credential`,
+    `credential.${hub}.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential`,
     `${hub}/git/x`,
   ])
 })
