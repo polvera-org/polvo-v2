@@ -10,6 +10,8 @@ import { JoinArm } from './JoinArm'
 import './arms.css'
 
 const KINDS = ['arms.changed']
+// How long the hub takes a code.
+const CODE_LIFETIME_MS = 10 * 60_000
 
 /** The arms of the hub. `spaceId` only says which stream of events to follow. */
 export function ArmsSettings({ spaceId }: { spaceId: string }) {
@@ -40,7 +42,8 @@ export function ArmsSettings({ spaceId }: { spaceId: string }) {
     setMaking(true)
     setError(undefined)
     try {
-      const code = await makeArmCode()
+      // The browser's clock can be far from the hub's: the code's time counts from when it arrived.
+      const code = { ...(await makeArmCode()), expires_at: new Date(Date.now() + CODE_LIFETIME_MS).toISOString() }
       setJoin({ code, before: new Set(arms?.map((arm) => arm.id)) })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Polvo did not answer.')
