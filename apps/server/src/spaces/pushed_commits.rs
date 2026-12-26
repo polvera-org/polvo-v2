@@ -10,6 +10,7 @@ use std::process::Stdio;
 
 use anyhow::{Result, anyhow};
 
+use super::fs::SPACE_FOLDERS;
 use super::git::git_each;
 
 /// How many files and folders one commit may hold, and how many objects a push may bring. A space
@@ -27,15 +28,21 @@ const MAX_PATH_BYTES: usize = 500;
 /// What a push may write into the space. A small upload can unpack to very much.
 const MAX_FILES_BYTES: u64 = 500 * 1024 * 1024;
 
-/// Whether a push may not change this path: what an agent may reach, the network switch, and the
-/// file that has Git change or run something for other files. `path` is in small letters, because
-/// some disks do not tell `Agent.yaml` from `agent.yaml`.
+/// Whether a push may not change this path: what an agent may reach, the network switch, the file
+/// that has Git change or run something for other files, and the one that keeps what agents write
+/// out of the commits. `path` is in small letters, because some disks do not tell `Agent.yaml` from
+/// `agent.yaml`.
 fn only_the_hub_changes(path: &str) -> bool {
     match path.split('/').collect::<Vec<_>>().as_slice() {
-        [.., ".gitattributes"] => true,
+        [.., ".gitattributes" | ".gitignore"] => true,
         ["agents", _, "agent.yaml" | "soul.md"] => true,
-        // These are folders: a file in their place would stop every turn.
-        ["space.yaml" | "agents" | "skills" | "wiki" | "tasks" | "workflows"] => true,
+        ["space.yaml"] => true,
+        // The rest are folders: with a file in their place, turns or new projects and agents fail.
+        [folder] if SPACE_FOLDERS.contains(folder) => true,
+        ["agents", _] => true,
+        // `kind_of` and `unit_of` in `proposals/save_files.rs` know the same three.
+        ["agents", _, "memory" | "skills" | "drafts"] => true,
+        [.., ".polvo-tmp"] => true,
         _ => false,
     }
 }
@@ -128,7 +135,7 @@ fn refuse_too_much(trial: &Path, commit: &str) -> Result<Option<String>> {
         count += 1;
         if count > MAX_ENTRIES {
             return ControlFlow::Break(format!(
-                "A commit of the push holds more than {MAX_ENTRIES} files and folders, which is more than a space can have."
+                "A commit of the push holds more than {MAX_ENTRIES} files and folders. What the hub has in this space counts too: delete some there and pull, or push fewer. To leave some out here: git reset --soft origin/main, then commit without them."
             ));
         }
         let name = path.rsplit('/').next().unwrap_or(path);
@@ -180,8 +187,12 @@ fn refuse_what_was_not_sent(
         }
         ControlFlow::Continue(())
     })?;
-    if !needed.is_empty() {
-        let list = ["rev-list", "--objects", "--no-object-names", base];
+    // The last commit has nearly always all of it, and all of `main` takes longer with each commit.
+    for commits in ["--no-walk", "--do-walk"] {
+        if needed.is_empty() {
+            break;
+        }
+        let list = ["rev-list", "--objects", "--no-object-names", commits, base];
         git_each(trial, &list, Stdio::null(), b'\n', |id| {
             needed.remove(id);
             match needed.is_empty() {
@@ -342,4 +353,34 @@ pub(super) fn shown(path: &str) -> String {
         .take(4096)
         .flat_map(char::escape_debug)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spaces::schema::bootstrap_space;
+
+    /// So that a folder which a new space gets later is not forgotten here.
+    #[test]
+    fn no_file_can_take_the_place_of_a_folder_of_a_new_space() {
+        let dir = tempfile::tempdir().unwrap();
+        bootstrap_space(dir.path(), "New").unwrap();
+        let mut open = Vec::new();
+        let mut folders = vec![dir.path().to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if !path.is_dir() || path.ends_with(".git") {
+                    continue;
+                }
+                let name = path.strip_prefix(dir.path()).unwrap().to_str().unwrap();
+                if !only_the_hub_changes(name) {
+                    open.push(name.to_string());
+                }
+                folders.push(path);
+            }
+        }
+        // A skill is content: a push may also delete it.
+        assert_eq!(open, ["skills/starter"]);
+    }
 }

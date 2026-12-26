@@ -75,6 +75,20 @@ fn commit_wiki(clone: &Path, wiki: &str, parents: &[&str]) {
     git(clone, &["update-ref", "refs/heads/main", commit.trim()]);
 }
 
+/// A pack of just these objects, one id on a line.
+fn pack(clone: &Path, ids: String) -> Vec<u8> {
+    let list = clone.join(".git/list");
+    std::fs::write(&list, ids).unwrap();
+    let pack = format!("git pack-objects --stdout -q < '{}'", list.display());
+    let pack = std::process::Command::new("sh")
+        .args(["-c", &pack])
+        .current_dir(clone)
+        .output()
+        .unwrap();
+    works(&pack);
+    pack.stdout
+}
+
 /// The files of the space, without Git's own.
 fn files(space: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
@@ -353,6 +367,23 @@ async fn an_unfinished_merge_on_the_hub_takes_no_push() {
         .await;
 }
 
+/// Only by hand: Polvo never cuts off a history.
+#[tokio::test]
+async fn a_space_without_its_whole_history_takes_no_push() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/index.md", "second\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    write(&clone, "wiki/mine.md", "mine\n");
+    commit_all(&clone);
+    let gone = git_run(&setup.space, &["rev-parse", "HEAD^"]).unwrap();
+    std::fs::write(setup.space.join(".git/shallow"), setup.commit()).unwrap();
+    let (folder, file) = gone.trim().split_at(2);
+    let gone = setup.space.join(".git/objects").join(folder).join(file);
+    std::fs::remove_file(gone).unwrap();
+    setup.refuses(&clone, "git fetch --unshallow").await;
+}
+
 /// A turn that writes and commits all the time, beside two computers that push all the time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_writing_turn_and_two_clones_lose_nothing() {
@@ -488,6 +519,16 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
             Box::new(set("wiki/.gitattributes")),
         ),
         (
+            "ignore rules of the space",
+            "A push cannot change .gitignore",
+            Box::new(set(".gitignore")),
+        ),
+        (
+            "ignore rules of a folder",
+            "A push cannot change wiki/deep/.gitignore",
+            Box::new(set("wiki/deep/.gitignore")),
+        ),
+        (
             "a new agent",
             "A push cannot change agents/spy/agent.yaml",
             Box::new(set("agents/spy/agent.yaml")),
@@ -509,6 +550,42 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
                 std::fs::remove_dir_all(clone.join("tasks")).unwrap();
                 set("tasks")(clone);
             }),
+        ),
+        (
+            "a file for the folder of the projects",
+            "A push cannot change projects",
+            Box::new(|clone| {
+                std::fs::remove_dir_all(clone.join("projects")).unwrap();
+                set("projects")(clone);
+            }),
+        ),
+        (
+            "a file for the memory of an agent",
+            "A push cannot change agents/polvo/memory",
+            Box::new(|clone| {
+                std::fs::remove_dir_all(clone.join("agents/polvo/memory")).unwrap();
+                set("agents/polvo/memory")(clone);
+            }),
+        ),
+        (
+            "a file for the skills of an agent",
+            "A push cannot change agents/polvo/skills",
+            Box::new(set("agents/polvo/skills")),
+        ),
+        (
+            "a file for the drafts of an agent",
+            "A push cannot change agents/polvo/drafts",
+            Box::new(set("agents/polvo/drafts")),
+        ),
+        (
+            "a file for the folder of a later agent",
+            "A push cannot change agents/spy",
+            Box::new(set("agents/spy")),
+        ),
+        (
+            "a file for the folder of unfinished files",
+            "A push cannot change .polvo-tmp",
+            Box::new(set(".polvo-tmp")),
         ),
         (
             "a rename",
@@ -652,7 +729,8 @@ async fn a_small_push_that_stands_for_endless_paths_is_refused() {
             wiki = tree(&clone, folders.collect());
         }
         commit_wiki(&clone, &wiki, &["origin/main"]);
-        let sentence = "more than 100000 files and folders";
+        let sentence =
+            "more than 100000 files and folders. What the hub has in this space counts too";
         let refused = setup.refuses(&clone, sentence);
         let refused = tokio::time::timeout(Duration::from_secs(60), refused);
         refused.await.expect("an answer");
@@ -782,16 +860,8 @@ async fn a_push_cannot_bring_out_what_is_not_on_main() {
         commit_wiki(&clone, wiki, &parents);
         let commit = git(&clone, &["rev-parse", "HEAD"]);
         let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
-        let list = clone.join(".git/list");
-        std::fs::write(&list, format!("{commit}{root}{names_the_file}\n")).unwrap();
-        let pack = format!("git pack-objects --stdout -q < '{}'", list.display());
-        let pack = std::process::Command::new("sh")
-            .args(["-c", &pack])
-            .current_dir(&clone)
-            .output()
-            .unwrap();
-        works(&pack);
-        assert!(setup.refuses_pack(&commit, &pack.stdout).await, "{what}");
+        let pack = pack(&clone, format!("{commit}{root}{names_the_file}\n"));
+        assert!(setup.refuses_pack(&commit, &pack).await, "{what}");
         assert_eq!(setup.commit().trim(), main, "{what}");
     }
     // A new file, sent only as a difference from the hidden one.
@@ -820,6 +890,22 @@ async fn a_push_cannot_bring_out_what_is_not_on_main() {
     commit_wiki(&clone, hidden_wiki.trim(), &["origin/main", &hidden]);
     works(&setup.push(&clone).await);
     assert_eq!(read(&setup.space, "wiki/hidden.md"), lines);
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn a_push_may_name_what_only_an_older_commit_of_main_has() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/index.md", "newer\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    let older = git(&clone, &["rev-parse", "origin/main~1:wiki"]);
+    commit_wiki(&clone, older.trim(), &["origin/main"]);
+    let commit = git(&clone, &["rev-parse", "HEAD"]);
+    let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
+    let pack = pack(&clone, format!("{commit}{root}"));
+    assert!(!setup.refuses_pack(&commit, &pack).await);
+    assert_eq!(setup.commit(), commit);
     setup.is_whole();
 }
 

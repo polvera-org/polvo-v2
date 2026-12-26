@@ -45,6 +45,11 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
     if is_git_operation_in_progress(space) {
         return Ok(Some(unfinished()));
     }
+    if git_run(space, &["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
+        return Ok(Some(
+            "The hub has only a part of the history of this space (a shallow clone), so it takes no push. Fetch the rest in its folder on the hub: git fetch --unshallow".to_string(),
+        ));
+    }
     let _files = lock_agent_files(space);
     checkpoint_space(space, "polvo", "Save everything before a push", None)?;
     Ok(None)

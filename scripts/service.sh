@@ -102,6 +102,7 @@ ExecStart=${bin} --no-open
 ${public_url_line}
 Restart=on-failure
 RestartSec=2
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -210,6 +211,7 @@ ExecStart="$(polvo_unit_escape "$bin")" arm
 ${data_home_line}
 Restart=on-failure
 RestartSec=2
+OOMPolicy=continue
 RestartPreventExitStatus=78
 
 [Install]
