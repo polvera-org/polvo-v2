@@ -90,9 +90,22 @@ const SERVE_ONLY_MAIN: [&str; 5] = [
     "uploadpack.hideRefs=!refs/heads/main",
     "uploadpack.allowAnySHA1InWant=false",
     "uploadpack.allowFilter=false",
-    // Git adds each tag of a commit it sends, also a hidden one, unless this option is taken out.
-    r#"uploadpack.packObjectsHook=pack() { for a; do shift; [ "$a" = --include-tag ] || set -- "$@" "$a"; done; exec "$@"; }; pack"#,
+    PACK_ONLY_MAIN,
 ];
+
+/// Git starts this in place of `pack-objects`, with the command of that as its arguments and the
+/// wanted ids on its input, up to the line `--not`. The settings above do not stop a request for a
+/// file or a folder by its id, or for what is behind a hidden commit (`shallow` with `deepen`). So
+/// nothing is sent unless every id is a commit of `main`: `rev-list` then has nothing to list. It
+/// also takes out the option with which Git adds each tag of a commit it sends, also a hidden one.
+const PACK_ONLY_MAIN: &str = r#"uploadpack.packObjectsHook=pack() {
+    for a; do shift; [ "$a" = --include-tag ] || set -- "$@" "$a"; done
+    request=$(cat)
+    hidden=$(printf '%s\n' "$request" | sed -e '/^--not$/,$d' -e '/^--shallow /d' |
+        git rev-list --objects --stdin ^refs/heads/main --) && [ -z "$hidden" ] ||
+        { echo 'The hub gives out only what is on main.' >&2; exit 1; }
+    printf '%s\n\n' "$request" | "$@"
+}; pack"#;
 
 /// How the hub takes a push: only to `main`, only what continues from its last commit, and the
 /// files follow. Git checks each object and refuses a path in `.git`.

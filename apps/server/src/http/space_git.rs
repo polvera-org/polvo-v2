@@ -14,6 +14,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header, response};
 use axum::response::Response;
 use futures_util::stream;
+use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 use tokio::sync::{Semaphore, SemaphorePermit, mpsc};
@@ -212,6 +213,24 @@ async fn read_request(body: Body) -> Result<Bytes, ApiError> {
     }
 }
 
+/// Git and every program it started: they are one process group. Dropping it ends them all, and only
+/// then is the slot free.
+struct RunningGit {
+    process: Child,
+    _slot: SemaphorePermit<'static>,
+}
+
+impl Drop for RunningGit {
+    fn drop(&mut self) {
+        // Nothing waited for the process, so its id still belongs to it.
+        let id = self.process.id().and_then(|id| i32::try_from(id).ok());
+        if let Some(group) = id.and_then(Pid::from_raw) {
+            // It fails when all have ended.
+            let _ = kill_process_group(group, Signal::KILL);
+        }
+    }
+}
+
 /// Starts Git and answers with what it says. Git ends when the client is gone or stops reading.
 async fn run_git(
     mut command: Command,
@@ -219,16 +238,24 @@ async fn run_git(
     space: SpaceId,
     slot: SemaphorePermit<'static>,
 ) -> anyhow::Result<Response> {
-    let mut git = command
+    let process = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .process_group(0)
         .spawn()
         .context("failed to start git")?;
-    let mut stdin = git.stdin.take().context("git has no input")?;
-    let stderr = git.stderr.take().context("git has no error output")?;
-    let mut stdout = BufReader::new(git.stdout.take().context("git has no output")?);
+    let mut git = RunningGit {
+        process,
+        _slot: slot,
+    };
+    let mut stdin = git.process.stdin.take().context("git has no input")?;
+    let stderr = git
+        .process
+        .stderr
+        .take()
+        .context("git has no error output")?;
+    let mut stdout = BufReader::new(git.process.stdout.take().context("git has no output")?);
     tokio::spawn(log_errors(stderr, space));
     // It fails when Git stopped early, and then Git says why.
     let _ = stdin.write_all(body).await;
@@ -236,7 +263,7 @@ async fn run_git(
 
     let response = read_head(&mut stdout).await?;
     let (sender, receiver) = mpsc::channel(1);
-    tokio::spawn(pass_on(git, stdout, sender, slot));
+    tokio::spawn(pass_on(git, stdout, sender));
     let body = stream::unfold(receiver, |mut receiver| async {
         let part = receiver.recv().await?;
         Some((Ok::<_, Infallible>(part), receiver))
@@ -263,10 +290,9 @@ async fn read_head(output: &mut (impl AsyncBufRead + Unpin)) -> anyhow::Result<r
 /// Passes on what Git writes. When it returns, Git is killed if it still runs. An answer that
 /// was cut off needs no mark: `git` sees that the pack is not whole.
 async fn pass_on(
-    _git: Child,
+    _git: RunningGit,
     mut stdout: BufReader<ChildStdout>,
     sender: mpsc::Sender<Bytes>,
-    _slot: SemaphorePermit<'static>,
 ) {
     let mut buffer = vec![0; 64 * 1024];
     loop {

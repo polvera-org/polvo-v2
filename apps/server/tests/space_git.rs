@@ -8,7 +8,9 @@ use polvo::spaces::git::git_run;
 use reqwest::{Client, Method, StatusCode, header};
 use serde_json::{Value, json};
 use support::hub::pass;
-use support::space_git::{Computer, Setup, add_space, answer, basic, fails, works, write_program};
+use support::space_git::{
+    Computer, Setup, add_space, answer, basic, fails, has_a_pack, works, write_program,
+};
 use support::wait_until;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -259,6 +261,73 @@ async fn only_main_is_served() {
     );
 }
 
+/// The offer of `main` alone does not stop these: Git checks only a commit that is asked for by id.
+#[tokio::test]
+async fn what_main_does_not_have_is_not_sent_for_its_id() {
+    let setup = Setup::new().await;
+    // Two commits, so that one is behind the tip.
+    setup.hide_a_branch_and_a_tag();
+    git_run(&setup.space, &["checkout", "other"]).unwrap();
+    std::fs::write(setup.space.join("wiki/hidden.md"), "hidden again\n").unwrap();
+    setup.end_turn();
+    git_run(&setup.space, &["checkout", "main"]).unwrap();
+    let id = |name: &str| {
+        let id = git_run(&setup.space, &["rev-parse", name]).unwrap();
+        id.trim().to_string()
+    };
+    let want = |name: &str| format!("want {} side-band-64k", id(name));
+    let shallow = |name: &str| format!("shallow {}", id(name));
+    let all = "deepen 2147483647".to_string();
+
+    for allowed in [
+        vec![want("main")],
+        vec![want("main"), shallow("main"), all.clone()],
+    ] {
+        assert!(has_a_pack(&setup.ask_with(&allowed).await), "{allowed:?}");
+    }
+    for (what, hidden) in [
+        ("history", vec![want("main"), shallow("other"), all]),
+        ("file", vec![want("other:wiki/hidden.md")]),
+        ("folder", vec![want("other:wiki")]),
+        ("tag", vec![want("by-hand")]),
+        (
+            "file beside main",
+            vec![want("main"), want("other:wiki/hidden.md")],
+        ),
+    ] {
+        let answer = setup.ask_with(&hidden).await;
+        let said = String::from_utf8_lossy(&answer);
+        assert!(!has_a_pack(&answer), "{what}");
+        assert!(said.contains("only what is on main"), "{what}: {said}");
+    }
+}
+
+#[tokio::test]
+async fn a_shallow_clone_pulls_and_gets_the_rest_later() {
+    let setup = Setup::new().await;
+    let note = setup.space.join("wiki/note.md");
+    for text in ["one\n", "two\n"] {
+        std::fs::write(&note, text).unwrap();
+        setup.end_turn();
+    }
+    let address = setup.address();
+    works(
+        &setup
+            .arm
+            .git(&["clone", "--depth", "1", &address, "clone"])
+            .await,
+    );
+    let clone = setup.arm.home.path().join("clone");
+    std::fs::write(&note, "three\n").unwrap();
+    setup.end_turn();
+    works(&setup.arm.git_in(&clone, &["pull"]).await);
+    let count = ["rev-list", "--count", "HEAD"];
+    assert_eq!(works(&setup.arm.git_in(&clone, &count).await), "2\n");
+    works(&setup.arm.git_in(&clone, &["fetch", "--unshallow"]).await);
+    let all = git_run(&setup.space, &count).unwrap();
+    assert_eq!(works(&setup.arm.git_in(&clone, &count).await), all);
+}
+
 #[tokio::test]
 async fn a_space_that_is_not_on_main_is_not_served() {
     let setup = Setup::new().await;
@@ -294,7 +363,12 @@ async fn a_web_page_and_another_host_are_refused_also_with_the_token() {
             .get(format!("{}/{REFS}", setup.address()))
             .header(header::AUTHORIZATION, basic(&setup.token))
             .header(name, value);
-        assert_eq!(answer(request).await.0, StatusCode::FORBIDDEN, "{value}");
+        let (status, _, said) = answer(request).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{value}");
+        assert!(
+            said.ends_with("not allowed\n") || said.ends_with("address\n"),
+            "{said}"
+        );
     }
     let request = Client::new()
         .get(format!("{}/{REFS}&token={}", setup.address(), setup.token))
@@ -439,20 +513,46 @@ async fn git_ends_when_the_client_is_gone_or_reads_nothing_and_others_go_on() {
         let mut client = setup.ask_for_main().await;
         client.read_u8().await.unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(setup.running_git() > 0);
+        assert!(!setup.running_git().is_empty());
         setup.hub.arms().await;
         if leaves {
             drop(client);
         } else {
             // Git first packs, and only then waits for the client.
             for _ in 0..20 {
-                if setup.running_git() > 0 {
+                if !setup.running_git().is_empty() {
                     pass(61).await;
                 }
             }
         }
-        wait_until(Duration::from_secs(10), || setup.running_git() == 0).await;
+        wait_until(Duration::from_secs(10), || setup.running_git().is_empty()).await;
     }
+}
+
+/// A program that waits for Git's input or output ends by itself. This one is still at work.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn every_program_of_git_ends_when_the_client_leaves() {
+    let setup = Setup::new().await;
+    std::fs::write(setup.space.join("wiki/note.md"), "a note\n").unwrap();
+    setup.end_turn();
+    // Reading this file never ends, so the packing does not either.
+    let id = git_run(&setup.space, &["rev-parse", "HEAD:wiki/note.md"]).unwrap();
+    let (folder, name) = id.trim().split_at(2);
+    let object = setup.space.join(".git/objects").join(folder).join(name);
+    std::fs::remove_file(&object).unwrap();
+    works(&Command::new("mkfifo").arg(&object).output().await.unwrap());
+    // Without this Git writes every 5 seconds, and ends when nobody reads.
+    git_run(&setup.space, &["config", "uploadpack.keepAlive", "0"]).unwrap();
+
+    let client = setup.ask_for_main().await;
+    let packs = |command: &String| command.starts_with("git pack-objects");
+    wait_until(Duration::from_secs(10), || {
+        setup.running_git().iter().any(packs)
+    })
+    .await;
+    drop(client);
+    wait_until(Duration::from_secs(5), || setup.running_git().is_empty()).await;
 }
 
 #[tokio::test]

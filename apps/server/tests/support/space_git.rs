@@ -72,14 +72,28 @@ impl Setup {
         hidden
     }
 
-    /// The programs of Git that run in the space now.
-    pub fn running_git(&self) -> usize {
+    /// The commands that run in the space now: Git and what it started.
+    pub fn running_git(&self) -> Vec<String> {
         let space = self.space.canonicalize().unwrap();
         std::fs::read_dir("/proc")
             .unwrap()
-            .filter_map(|process| std::fs::read_link(process.unwrap().path().join("cwd")).ok())
-            .filter(|folder| folder.starts_with(&space))
-            .count()
+            .map(|process| process.unwrap().path())
+            .filter(|process| {
+                std::fs::read_link(process.join("cwd")).is_ok_and(|cwd| cwd.starts_with(&space))
+            })
+            .filter_map(|process| std::fs::read_to_string(process.join("cmdline")).ok())
+            .map(|command| command.replace('\0', " "))
+            .collect()
+    }
+
+    /// Asks for commits without the checks that `git` makes before it asks.
+    pub async fn ask_with(&self, lines: &[String]) -> Vec<u8> {
+        let request = Client::new()
+            .post(format!("{}/git-upload-pack", self.address()))
+            .header(header::AUTHORIZATION, basic(&self.token))
+            .body(request_for(lines));
+        let answer = request.send().await.unwrap();
+        answer.bytes().await.unwrap().to_vec()
     }
 
     /// Sends the start of a request that the test then goes on with as it wants.
@@ -96,8 +110,9 @@ impl Setup {
 
     /// Asks for all of `main`, and leaves the answer unread.
     pub async fn ask_for_main(&self) -> TcpStream {
-        let want = format!("want {} side-band-64k\n", self.commit().trim());
-        let body = format!("{:04x}{want}00000009done\n", want.len() + 4);
+        // `git` asks for no progress when nobody watches it.
+        let want = format!("want {} side-band-64k no-progress", self.commit().trim());
+        let body = request_for(&[want]);
         let line = format!("POST /git/{}/git-upload-pack", self.space_id);
         let length = format!("Content-Length: {}\r\n", body.len());
         let mut stream = self.open(&line, &length).await;
@@ -156,6 +171,17 @@ impl Computer {
 pub fn write_program(path: &Path, line: &str) {
     std::fs::write(path, format!("#!/bin/sh\n{line}\n")).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn request_for(lines: &[String]) -> String {
+    let lines = lines
+        .iter()
+        .map(|line| format!("{:04x}{line}\n", line.len() + 5));
+    format!("{}00000009done\n", lines.collect::<String>())
+}
+
+pub fn has_a_pack(answer: &[u8]) -> bool {
+    answer.windows(4).any(|part| part == b"PACK")
 }
 
 pub async fn add_space(hub: &str, key: &str, folder: &Path) -> String {
