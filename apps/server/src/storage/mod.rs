@@ -13,7 +13,8 @@ use crate::types::{
 
 pub use secrets::SecretStore;
 pub use sqlite::{
-    DATABASE_FILE, Messages, OwedResult, RunEnd, Storage, TEAMMATE_CALLER, outside_message_id,
+    AgentBusy, DATABASE_FILE, Messages, OwedResult, RunEnd, Storage, TEAMMATE_CALLER,
+    outside_message_id,
 };
 
 #[derive(Debug)]

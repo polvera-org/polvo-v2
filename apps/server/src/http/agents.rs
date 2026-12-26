@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::http::helpers::{Space, blocking};
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::spaces::agent_ids::{SaveAgentError, free_name_in_space, save_agent};
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::checkpoint_space;
@@ -12,22 +13,30 @@ use crate::spaces::profiles::{
     apply_space_access, attach_profile_ids, propagate_identity, unlink_deleted_agent,
 };
 use crate::spaces::schema::{
-    AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, normalize_harness,
-    sha256_hex, stage_and_publish_agent,
+    AgentYaml, delete_agent_dir, load_and_validate_space, normalize_harness, sha256_hex,
+    stage_and_publish_agent,
 };
+use crate::storage::AgentBusy;
 use crate::types::{
-    API_VERSION, AgentDetail, AgentId, CreateAgentRequest, SpaceId, UpdateAgentRequest,
+    API_VERSION, AgentDetail, AgentId, CreateAgentRequest, EventEnvelope, SpaceId,
+    UpdateAgentRequest,
 };
 
 pub async fn create_agent_handler(
     State(state): State<AppState>,
     space: Space,
-    Json(req): Json<CreateAgentRequest>,
+    Json(mut req): Json<CreateAgentRequest>,
 ) -> ApiResult<AgentDetail> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
-        let agent = stage_and_publish_agent(&space.root, &space.id, &req)
-            .map_err(|e| ApiError::fixable("create_agent_failed", e))?;
+        let failed = |e: anyhow::Error| ApiError::fixable("create_agent_failed", e);
+        if req.id.is_none() {
+            let name = req.name.trim();
+            let (id, name) = free_name_in_space(&state.storage, &space.root, &space.id, name, None)
+                .map_err(failed)?;
+            (req.id, req.name) = (Some(id), name);
+        }
+        let agent = stage_and_publish_agent(&space.root, &space.id, &req).map_err(failed)?;
 
         let _ = state
             .storage
@@ -131,6 +140,7 @@ pub async fn update_agent_handler(
     Json(req): Json<UpdateAgentRequest>,
 ) -> ApiResult<AgentDetail> {
     blocking(move || {
+        let guard = lock_agent_files(&space.root);
         let agent_dir = space.root.join("agents").join(agent_id.as_str());
         let yaml_path = agent_dir.join("agent.yaml");
         if !yaml_path.is_file() {
@@ -140,38 +150,45 @@ pub async fn update_agent_handler(
             ));
         }
 
-        let guard = lock_agent_files(&space.root);
         let yaml_bytes = std::fs::read(&yaml_path)?;
         check_revision(req.expected_yaml_revision.as_deref(), &yaml_bytes)?;
-        if let Some(new_soul) = &req.soul {
-            let soul_path = agent_dir.join("SOUL.md");
-            let current_soul = std::fs::read(&soul_path).unwrap_or_default();
+        if req.soul.is_some() {
+            let current_soul = std::fs::read(agent_dir.join("SOUL.md")).unwrap_or_default();
             check_revision(req.expected_soul_revision.as_deref(), &current_soul)?;
-            atomic_write(&soul_path, new_soul.as_bytes())?;
         }
 
-        let invalid_config = |e: serde_yaml::Error| SpaceFsError::InvalidConfig(e.to_string());
-        let mut ay: AgentYaml = serde_yaml::from_slice(&yaml_bytes).map_err(invalid_config)?;
-        let previous_harness = normalize_harness(&ay.harness);
+        let before: AgentYaml = serde_yaml::from_slice(&yaml_bytes)
+            .map_err(|e| SpaceFsError::InvalidConfig(e.to_string()))?;
+        let mut ay = before.clone();
+        let soul = req.soul.clone();
         let space_ids = req.space_ids.clone();
         apply_agent_yaml_patch(&mut ay, req);
         infer_harness_from_account(&state, &mut ay);
-        if normalize_harness(&ay.harness) != previous_harness {
+        let is_other_harness = normalize_harness(&ay.harness) != normalize_harness(&before.harness);
+        let agent_id = save_agent(
+            &state.storage,
+            &space.root,
+            &space.id,
+            &agent_id,
+            &before,
+            ay,
+            soul.as_deref(),
+        )
+        .map_err(|e| not_saved(e, &before.name))?;
+        if is_other_harness {
             let _ = state
                 .storage
                 .clear_agent_native_sessions(&space.id, &agent_id);
         }
-        let yaml = serde_yaml::to_string(&ay).map_err(invalid_config)?;
-        atomic_write(&yaml_path, yaml.as_bytes())?;
-        let _ = checkpoint_space(
-            &space.root,
-            "user",
-            &format!("Update agent {}", ay.name),
-            Some(&[format!("agents/{agent_id}").as_str()]),
-        );
         load_and_validate_space(&space.root, &space.id).map_err(ApiError::internal)?;
         // A shared profile writes to other spaces and takes their locks.
         drop(guard);
+        state
+            .storage
+            .event_streams
+            .publish(EventEnvelope::change(&space.id, "agents.changed"));
+        // An event may have waited for a workflow that now names the new id.
+        state.turns.events_due.notify_one();
 
         if let Some(ids) = space_ids {
             apply_space_access(&state.storage, &space.id, &agent_id, &ids)?;
@@ -181,6 +198,21 @@ pub async fn update_agent_handler(
     })
     .await
     .map(Json)
+}
+
+fn not_saved(err: SaveAgentError, name: &str) -> ApiError {
+    match err {
+        SaveAgentError::Busy(AgentBusy::Working) => ApiError::conflict(
+            "agent_busy",
+            format!("{name} is working. Rename it when it is done."),
+        ),
+        SaveAgentError::Busy(AgentBusy::ProposalPending) => ApiError::conflict(
+            "agent_busy",
+            format!("{name} has a change that waits for your answer. Answer it, then rename."),
+        ),
+        SaveAgentError::Invalid(msg) => ApiError::fixable("invalid_config", msg),
+        SaveAgentError::Failed(err) => ApiError::internal(format!("{err:#}")),
+    }
 }
 
 fn check_revision(expected: Option<&str>, current: &[u8]) -> Result<(), SpaceFsError> {

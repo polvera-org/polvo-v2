@@ -8,6 +8,10 @@ use super::models::{AgentYaml, ProjectYaml, SpaceYaml, atomic_write, sha256_hex,
 use crate::spaces::fs::SpaceFsError;
 use crate::types::{AgentDetail, AgentId, CreateAgentRequest, SpaceId};
 
+/// Why no agent is called `owner`.
+pub(crate) const NAME_OF_THE_OWNER: &str =
+    "In tasks and comments, 'owner' means the owner of the space. Choose another name.";
+
 /// Atomically promote another existing agent to `main_agent` in `space.yaml`.
 pub fn promote_main_agent(root: &Path, new_main_id: &AgentId) -> Result<SpaceYaml> {
     let target_yaml = root
@@ -97,29 +101,19 @@ fn allocate_agent_id(
     clean_name: &str,
     requested_id: Option<&AgentId>,
 ) -> Result<AgentId> {
-    let requested_id = requested_id
-        .map(|id| id.as_str().trim())
-        .filter(|s| !s.is_empty())
-        .map(slugify_id);
-    let base_slug = requested_id
-        .clone()
-        .unwrap_or_else(|| slugify_id(clean_name));
-    if base_slug == "owner" {
-        bail!("In tasks and comments, 'owner' means the owner of the space. Choose another name.");
+    let id = slugify_id(
+        requested_id
+            .map(|id| id.as_str().trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(clean_name),
+    );
+    if id == "owner" {
+        bail!(NAME_OF_THE_OWNER);
     }
-    if requested_id.is_some() {
-        if agents_dir.join(&base_slug).exists() {
-            bail!("agent '{base_slug}' already exists");
-        }
-        return Ok(base_slug.into());
+    if agents_dir.join(&id).exists() {
+        bail!("agent '{id}' already exists");
     }
-    let mut candidate = base_slug.clone();
-    let mut suffix = 2u32;
-    while agents_dir.join(&candidate).exists() {
-        candidate = format!("{base_slug}-{suffix}");
-        suffix += 1;
-    }
-    Ok(candidate.into())
+    Ok(id.into())
 }
 
 fn build_new_agent_spec(
@@ -318,13 +312,29 @@ pub fn delete_agent_dir(
     }
 
     // The lists go first: if one cannot be written, the agent is still there to delete again.
-    let mut changed = remove_from_delegates(root, agent_id)?;
+    let mut changed = replace_in_delegates(root, agent_id, None)?;
     std::fs::remove_dir_all(&agent_dir)?;
     changed.push(format!("agents/{agent_id}"));
     Ok(changed)
 }
 
-fn remove_from_delegates(root: &Path, agent_id: &AgentId) -> std::io::Result<Vec<String>> {
+/// Puts another id in the place of an agent's id, or takes the id out.
+pub(crate) fn replace_id(ids: &mut Vec<AgentId>, from: &AgentId, to: Option<&AgentId>) {
+    if let Some(to) = to
+        && !ids.contains(to)
+        && let Some(id) = ids.iter_mut().find(|id| *id == from)
+    {
+        *id = to.clone();
+    }
+    ids.retain(|id| id != from);
+}
+
+/// [`replace_id`] in the `delegates` of every other agent. Returns the paths that changed.
+pub(crate) fn replace_in_delegates(
+    root: &Path,
+    agent_id: &AgentId,
+    to: Option<&AgentId>,
+) -> std::io::Result<Vec<String>> {
     let mut changed = Vec::new();
     for entry in std::fs::read_dir(root.join("agents"))? {
         let entry = entry?;
@@ -343,7 +353,7 @@ fn remove_from_delegates(root: &Path, agent_id: &AgentId) -> std::io::Result<Vec
         if !agent.delegates.contains(agent_id) {
             continue;
         }
-        agent.delegates.retain(|id| id != agent_id);
+        replace_id(&mut agent.delegates, agent_id, to);
         let yaml = serde_yaml::to_string(&agent).map_err(std::io::Error::other)?;
         atomic_write(&yaml_path, yaml.as_bytes())?;
         changed.push(format!(

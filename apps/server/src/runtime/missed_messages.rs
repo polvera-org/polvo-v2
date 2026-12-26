@@ -121,7 +121,7 @@ mod tests {
     };
     use crate::storage::{NewMessage, OutsideMessage, Storage};
     use crate::types::{
-        MessageRole, OutsideSource, RunError, RunId, RunOutcome, SpaceId, ThreadId,
+        AgentId, MessageRole, OutsideSource, RunError, RunId, RunOutcome, SpaceId, ThreadId,
     };
 
     /// A chat whose session goes on.
@@ -136,6 +136,8 @@ mod tests {
             let storage = Storage::open_in_memory().unwrap();
             let (space, thread) = storage.upsert_dev_space("demo", "", "").unwrap();
             let space = space.id;
+            let agents = ["main", "inter", "vero"].map(|id| (AgentId::from(id), id.to_string()));
+            storage.sync_space_agents(&space, &agents).unwrap();
             Self {
                 storage,
                 space,

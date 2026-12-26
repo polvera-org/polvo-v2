@@ -5,8 +5,8 @@
 //! the `run_workflow` tool that starts a run of a saved workflow; and the one message that tells the chat that
 //! started a run how it ended. An event starts a run too: it belongs to the chat of its
 //! conversation, and its end is told to nobody. The engine keeps its runs in two tables of its own in Polvo's
-//! database, `workflow_runs` and `workflow_steps`, and only the engine writes them. A step's turn
-//! is found by the step's key, and a run belongs to the chat in its `origin`.
+//! database, `workflow_runs` and `workflow_steps`, and only the engine writes them; the rename of an
+//! agent reads them. A step's turn is found by the step's key, and a run belongs to the chat in its `origin`.
 
 mod action;
 mod agent_turn;
@@ -33,13 +33,14 @@ use crate::delegation::{self, check_targets};
 use crate::extensions::connection_for;
 use crate::message_queue;
 use crate::runtime::team_tools::WorkflowCall;
+use crate::spaces::agent_references::MAX_WORKFLOW_BYTES;
 use crate::storage::{DATABASE_FILE, SecretStore};
 use crate::turns::{TurnHooks, Turns};
 use crate::types::{AgentId, EventEnvelope, SpaceId};
 use action::{Action, action_of};
 use agent_turn::{AgentTurn, AgentTurnWith, ORIGIN_OF_AN_EVENT};
 use origin::{event_of, event_origin, is_event_run, origin_of};
-use saved::{MAX_WORKFLOW_BYTES, saved_workflow};
+use saved::saved_workflow;
 
 pub use end::deliver_ends;
 pub use event_rules::{ApprovedWorkflow, NotApproved, approved_workflow, review};
@@ -194,7 +195,7 @@ fn start(turns: &Turns, call: WorkflowCall<'_>) -> Result<RunId> {
         }
     }
     let targets: Vec<&AgentId> = targets.iter().collect();
-    check_targets(root, &space.id, call.caller, &targets)?;
+    check_targets(storage, root, &space.id, call.caller, &targets)?;
     // Every step reads it, so it is no larger than the file, which holds the steps' own inputs.
     if call.input.to_string().len() > MAX_WORKFLOW_BYTES {
         bail!("the input of a run is larger than 64 KiB");
