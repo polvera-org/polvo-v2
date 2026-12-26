@@ -8,27 +8,33 @@ use crate::types::Language;
 pub struct OwnerName(String);
 
 impl OwnerName {
-    const MAX_CHARS: usize = 80;
-
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 impl TryFrom<String> for OwnerName {
-    type Error = &'static str;
+    type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        let name = text.trim();
-        if name.chars().count() > Self::MAX_CHARS {
-            return Err("A name has at most 80 characters.");
-        }
-        // The line and paragraph separators break a line too, but are not control characters.
-        if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
-            return Err("A name is one line, without control characters.");
-        }
-        Ok(Self(name.to_string()))
+        one_line_name(&text).map(Self)
     }
+}
+
+/// The longest name of the owner or of an arm.
+const MAX_NAME_CHARS: usize = 80;
+
+/// Trims a name and checks that it is one line of at most `MAX_NAME_CHARS` characters.
+pub(super) fn one_line_name(text: &str) -> Result<String, String> {
+    let name = text.trim();
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(format!("A name has at most {MAX_NAME_CHARS} characters."));
+    }
+    // The line and paragraph separators break a line too, but are not control characters.
+    if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err("A name is one line, without control characters.".to_string());
+    }
+    Ok(name.to_string())
 }
 
 /// What Polvo knows about its owner.

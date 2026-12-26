@@ -25,7 +25,8 @@ const TASK_CHANGES = ['files.changed', 'tasks.changed']
  * One section of the page, which waits for nothing but its own answers: its bones until they are there,
  * and words when one of them did not come. What comes after bones is told to arrive, until it has.
  * The bones take the height that the section had the last time, so that the page below stays where it is. A
- * window of another width wraps the words elsewhere, so there that height says nothing.
+ * window of another width wraps the words elsewhere, so there that height says nothing, and neither does the
+ * height of a section that had more rows than there are now.
  */
 function Part({
   name,
@@ -37,8 +38,8 @@ function Part({
 }: {
   /** Its height is stored under this. The last section has none, because nothing stands below it. */
   name?: string
-  /** The bones know of rows that came since the last time, so they can be higher than the section was. */
-  grows?: boolean
+  /** How many rows there are now, when the bones know it: they can be higher than the section was. */
+  grows?: number
   what: string
   failed: boolean
   bones: ReactNode
@@ -47,7 +48,8 @@ function Part({
 }) {
   const waited = useRef(false)
   const [arrived, setArrived] = useState(false)
-  const [last, setLast] = useStored<{ width: number; height: number } | null>(`overview-height-${name}`, null)
+  type Height = { width: number; height: number; rows?: number }
+  const [last, setLast] = useStored<Height | null>(`overview-height-${name}`, null)
   const part = useRef<HTMLDivElement>(null)
   const there = !!children
   // Before the section is painted, so that the owner cannot leave before it is stored.
@@ -56,13 +58,14 @@ function Part({
     if (!name || !there || !(section instanceof HTMLElement)) return
     const measure = () => {
       // The next visit starts with it folded.
-      if (section.dataset.unfolded !== 'true') setLast({ width: window.innerWidth, height: section.offsetHeight })
+      if (section.dataset.unfolded === 'true') return
+      setLast({ width: window.innerWidth, height: section.offsetHeight, rows: grows })
     }
     measure()
     const resized = new ResizeObserver(measure)
     resized.observe(section)
     return () => resized.disconnect()
-  }, [name, there, setLast])
+  }, [name, there, grows, setLast])
   if (children)
     return (
       <div
@@ -82,9 +85,10 @@ function Part({
       </p>
     )
   waited.current = true
-  const height = last?.width === window.innerWidth ? last.height : undefined
+  const height =
+    last?.width === window.innerWidth && (grows ?? 0) >= (last.rows ?? 0) ? last.height : undefined
   return (
-    <div key="bones" className="overview-part" style={grows ? { minHeight: height } : { height }}>
+    <div key="bones" className="overview-part" style={grows === undefined ? { height } : { minHeight: height }}>
       {bones}
     </div>
   )
@@ -171,7 +175,7 @@ export function Overview({
         </Part>
         <Part
           name="agents"
-          grows
+          grows={agents.length}
           what="The agents and tasks"
           failed={usageFailed || tasksFailed}
           bones={<AgentsBones agents={agents.length} />}

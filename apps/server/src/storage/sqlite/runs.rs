@@ -242,7 +242,8 @@ pub(super) fn enqueue_tx(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (agent_id, native_session_id) = thread_row.ok_or(StorageError::ThreadNotFound)?;
+    let (agent_row_id, native_session_id) = thread_row.ok_or(StorageError::ThreadNotFound)?;
+    let agent_id = agent_row_id.without_space(space_id);
 
     let (project_dir, readonly_dir): (String, String) = tx.query_row(
         "SELECT project_dir, readonly_dir FROM spaces WHERE id = ?1",
@@ -338,7 +339,7 @@ pub(super) fn enqueue_tx(
             run_id,
             space_id,
             thread_id,
-            agent_id,
+            agent_row_id,
             message_id,
             now,
             delegated_by.map(|(thread, _)| thread),

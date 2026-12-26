@@ -5,18 +5,21 @@ use anyhow::{Context, Result, anyhow, bail};
 use sandcrab_agent::engine::TurnOutcome;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tracing::warn;
 
 use super::protocol::{
     RpcMessage, answer, initialize_params, notification, request, session_cancel_params,
     session_params, session_prompt_params, session_set_mode_params, session_set_model_params,
+    session_steering_params,
 };
 use super::updates::{Updates, report_usage};
-use crate::runtime::RuntimeEvent;
 use crate::runtime::crab::cancelled;
+use crate::runtime::steers::{OpenSteers, Steers};
 use crate::runtime::turn_output::TurnOutput;
+use crate::runtime::{RuntimeEvent, Steered};
+use crate::types::RunId;
 
 /// A longer line is skipped.
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -33,6 +36,9 @@ pub struct AcpTurn<'a> {
     pub resume_session: Option<&'a str>,
     pub model: &'a str,
     pub mcp_servers: &'a Value,
+    pub run_id: &'a RunId,
+    /// Where a text for this turn arrives while the agent works.
+    pub steers: &'a Steers,
 }
 
 /// Runs one turn and reports what the agent does while it works.
@@ -56,6 +62,7 @@ pub async fn run_stdio_turn(
         started = start_prompt(&mut agent, turn) => started?,
     };
     let mut updates = Updates::default();
+    let mut steers = turn.steers.open(turn.run_id);
     let mut limit = cancel.clone();
     // This covers every step: an agent that stops reading also blocks our writes.
     let give_up = async {
@@ -65,7 +72,7 @@ pub async fn run_stdio_turn(
     let result = tokio::select! {
         biased;
         () = give_up => Ok(None),
-        result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, &mut updates, output) => result.map(Some),
+        result = follow_prompt(&mut agent, &session_id, prompt_id, cancel, &mut steers, &mut updates, output) => result.map(Some),
     };
     output.finish_message().await;
     if !matches!(result, Ok(Some(_))) {
@@ -137,16 +144,54 @@ async fn open_session<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     Ok((id.to_string(), (turn.text)(None)))
 }
 
-/// Reports updates until the agent answers the prompt. Passes a cancel on.
+/// A text that the agent was asked to take into its turn.
+struct Offered {
+    request: u64,
+    text: String,
+    reply: oneshot::Sender<Steered>,
+}
+
+impl Offered {
+    /// What a message of the agent says about the text, once that is certain.
+    fn outcome(&self, message: &RpcMessage) -> Option<Steered> {
+        if message.method.is_none() && message.id == Some(json!(self.request)) {
+            // `injected` only says that it waits in Claude Code. A stop can still drop it there.
+            let waits = message.error.is_none() && message.result["outcome"] == "injected";
+            return (!waits).then_some(Steered::NotTaken);
+        }
+        let event = &message.params["message"];
+        (event["type"] == "user" && self.is_in(&event["message"]["content"]))
+            .then_some(Steered::Taken)
+    }
+
+    /// Claude Code repeats a text when it is in the session, so the next request to the model has
+    /// it. Between tools it trims the text. After the answer it can put several texts that waited
+    /// into one message, a block for each. A text that it changed in another way does not count, so
+    /// it is sent again at the end of the turn: twice is better than never.
+    fn is_in(&self, content: &Value) -> bool {
+        let is_ours = |text: &Value| {
+            text.as_str()
+                .is_some_and(|text| text.trim() == self.text.trim())
+        };
+        let mut blocks = content.as_array().into_iter().flatten();
+        is_ours(content) || blocks.any(|block| is_ours(&block["text"]))
+    }
+}
+
+/// Reports updates until the agent answers the prompt. Passes a cancel on, and before one each text
+/// for the turn: Claude Code would work on a text that comes after a cancel. The end of the turn
+/// drops the reply of a text whose fate is not known.
 async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
     agent: &mut Connection<W, R>,
     session_id: &str,
     prompt_id: u64,
     cancel: &mut watch::Receiver<bool>,
+    steers: &mut OpenSteers,
     updates: &mut Updates,
     output: &mut TurnOutput<'_>,
 ) -> Result<Value> {
     let mut cancel_sent = false;
+    let mut offered: Option<Offered> = None;
     loop {
         let message = tokio::select! {
             biased;
@@ -156,8 +201,19 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
                 cancel_sent = true;
                 continue;
             }
+            Some(steer) = steers.next(), if !cancel_sent && offered.is_none() => {
+                let params = session_steering_params(session_id, &steer.text);
+                let request = agent.start_call("_session/steering", params).await?;
+                offered = Some(Offered { request, text: steer.text, reply: steer.reply });
+                continue;
+            }
             message = agent.read() => message?,
         };
+        if let Some(outcome) = offered.as_ref().and_then(|text| text.outcome(&message))
+            && let Some(text) = offered.take()
+        {
+            let _ = text.reply.send(outcome);
+        }
         match message.method.as_deref() {
             Some("session/update") => updates.report(&message.params["update"], output).await,
             Some("_claude/sdkMessage") => updates.count_reply(&message.params["message"]["event"]),

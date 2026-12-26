@@ -479,7 +479,7 @@ async fn http_apply_reject_steer_and_user_file_edit_bypasses_proposals() {
         "# Polvo\nApplied over HTTP.\n"
     );
 
-    let mut events = h.storage.hub.subscribe(&space_id);
+    let mut events = h.storage.event_streams.subscribe(&space_id);
     let steer_prop = propose(
         &h.storage,
         &space_id,

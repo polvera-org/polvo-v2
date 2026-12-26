@@ -99,6 +99,7 @@ export function QueuedMessages({
 
   if (!items.length) return null
   const count = items.length
+  const offered = items.filter((item) => item.offered).length
   return (
     <section
       className="pv-queue"
@@ -115,10 +116,12 @@ export function QueuedMessages({
               {count === 1 ? 'Send now' : `Send all ${count} as one message`}
             </Button>
           </>
+        ) : offered ? (
+          `${agentName} is taking ${count === 1 ? 'this message' : offered === count ? 'these messages' : `${offered} of ${count} messages`} now…`
         ) : count === 1 ? (
-          `Queued · sends when ${agentName} is done`
+          `Queued · sends when ${agentName} is ready`
         ) : (
-          `${count} queued · sent as one message when ${agentName} is done`
+          `${count} queued · sent as one message when ${agentName} is ready`
         )}
       </div>
       <ul ref={list} data-hidden={rowsHidden}>
@@ -127,6 +130,9 @@ export function QueuedMessages({
           const { text, names } = splitAttachments(item.text)
           const files = names.length
           const busy = sending.includes(item.id)
+          // The agent may already have it. Send now still works: it stops the agent first.
+          const taking = !busy && item.offered
+          const takingTitle = `${agentName} is taking this message now. Stop ${agentName} to take it back`
           const shown = text || (files ? 'Files only' : '')
           const fileCount = files === 1 ? '1 file' : `${files} files`
           const name = startOf(shown)
@@ -178,17 +184,17 @@ export function QueuedMessages({
                   </Button>
                 )}
                 <Button
-                  title="Edit"
+                  title={taking ? takingTitle : 'Edit'}
                   aria-label={`Edit queued message: ${name}`}
-                  disabled={busy}
+                  disabled={busy || taking}
                   onClick={() => edit(item)}
                 >
                   <PencilSimpleIcon size={16} />
                 </Button>
                 <Button
-                  title="Remove"
+                  title={taking ? takingTitle : 'Remove'}
                   aria-label={`Remove queued message: ${name}`}
-                  disabled={busy}
+                  disabled={busy || taking}
                   onClick={() => remove(item)}
                 >
                   <XIcon size={16} />

@@ -3,14 +3,19 @@
 Polvo is one Rust binary. It serves the React app, keeps its data in SQLite, and runs agents in sandboxes.
 
 - `apps/server` is the Rust crate `polvo`.
-- `apps/web` is the React app. The build embeds it in the binary.
-- `contracts/v1/examples` holds sample JSON of the API. Tests on both sides read it.
+- `apps/web` is the React app. A release build embeds it in the binary; a debug build reads `apps/web/dist` from disk.
+- `contracts/v1/examples` holds sample JSON of the API. Tests on both sides read it. [`contracts/v1/CHANGES.md`](../contracts/v1/CHANGES.md) describes every route and event.
+- `extensions/` holds the extensions that come with Polvo. The build puts them in the binary.
+
+What the running product does, such as what an agent finds in its sandbox, is in [how Polvo works](how-it-works.md).
 
 ## Server modules
 
 ```mermaid
 flowchart TD
   main --> http --> workflows --> delegation --> turns --> runtime
+  http --> message_queue --> turns
+  workflows --> message_queue
   http --> oauth --> storage
   runtime --> proposals --> spaces
   runtime --> wiki --> spaces
@@ -24,21 +29,24 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 | Module | What it does |
 | --- | --- |
-| `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. |
+| `http` | Routes, login check, errors. `AppState::new` builds the app's shared services. `http/space_git.rs` serves a space to `git clone`, `git pull` and `git push` on an arm, outside the login: it checks the arm's token and starts Git's own `http-backend` with `serve_git` of `spaces/serve_git.rs`. `spaces/push.rs` takes a push, and `spaces/pushed_commits.rs` decides what it may bring. |
 | `workflows` | Runs a workflow, several steps for teammates as one unit of work, on the engine of `sandcrab-workflow`. Polvo brings the `agent_turn` step (a teammate's turn, started through `delegation`), the `action` step (an action of an extension that the space connected, never run a second time by itself: the table `started_action_steps` holds the tries that started one), the `run_workflow` tool, which runs a saved workflow (`workflows/<name>.yaml` of the space), and the one message that tells the chat that started a run how it ended. `start_from_event` starts a run for an event from outside and takes only what `approved_workflow` gives. It puts the message in the chat of its conversation first (`threads.service` and `threads.conversation`; the first message starts the chat), and the first turn for the message takes it over. The end of the run is told to nobody; a failure is also the `last_error` of the extension. An event of Polvo itself enters through `raise_event`, which saves it in `received_events` as one that may start work; from there it goes as any other. `run_schedules` does that every 30 seconds for the schedules that are due: it raises the event first and moves `next_at` after it, only if it is still the time it read. One worker, `dispatch_events`, turns the saved requests (`received_events`) into runs: it lets `receive` read them in order, drops a repeat by the event's id, checks the sender, and starts the workflows of each conversation's oldest event one after the other. It checks the sender again just before a start. A request stays while `receive` cannot run, as when the sandbox does not start. It must be the only worker on a data folder. `event_runs` says which it started: a restart starts none twice, and the limit per hour counts them. An event that is done keeps only its ids, for two days. That an event started a run is in the run's `origin`, `event:<chat>` where a chat's own run has `<chat>`: it is saved with the run, before its first step starts. The engine keeps its runs in two tables of its own in Polvo's database, through its own connection. Polvo's transactions take the write lock when they start, so the two wait for each other. For a workflow that the owner turned on for an event, `approved_workflow` gives its content only while the file has the SHA-256 that the owner approved. |
 | `delegation` | Starts a teammate's turn in a new chat for the `delegate_task` tool, and brings its result back to the chat that asked. The task and the result are `teammate` messages, from the chat that sent them; a result also says how the turn ended. A delegation is a run with a parent: no table of its own. A space runs at most five teammates' turns at once, whether `delegate_task` or a workflow step gave them: a delegation over the limit is refused, a step waits. At most two of the five are about something from outside, and a space has at most two runs of events at once. |
-| `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. |
+| `message_queue` | What the owner sends to a busy chat waits in the table `queued_messages`, and goes to the agent as one message: into the running turn when the agent takes it there (see `turns`), else when the chat is free: at the end of a turn, when the server starts, or at once when the owner asks. |
+| `turns` | Runs one agent turn: starts the runtime, saves its events and reports the end. When the last open tool call of a batch ends, it offers what waits in the chat to the running agent (`Runtime::steer`). The messages stay in `queued_messages`, marked in memory so that nobody can take them out, until the agent has them; then one transaction makes them a `user` message of the run. A turn whose last reply is for somebody else is offered nothing, or they would get the answer to the owner: a delegated task, a step of a workflow, a message from outside. Nor is a queue that waits for the owner after a stop or a failure, or a command such as `/compact`, which Claude Code runs only after the turn. |
 | `runtime` | Talks to the agent in its sandbox. Holds the Polvo tools: `wiki_search`, `create_agent`, `delegate_task`, `run_workflow` and `run_action`. A tool runs on a thread that may block, and gets the signal of its turn: `run_action` waits for its action there, and stops it when the turn is cancelled or over; the turn ends when the action is gone. The calls of one turn run side by side. A turn in which an action ran is not tried again by `FallbackRuntime`. When a turn ended before the agent got its message, as when the sandbox did not start, the next turn of the chat brings that message (`missed_messages.rs`). |
 | `oauth` | Sign-in to model providers. |
 | `proposals` | Saves what an agent changed in its own files, or asks the owner first. |
 | `wiki` | Search of wiki notes (full-text, and qmd in a sandbox), links and renames. |
 | `spaces` | The space on disk: `space.yaml`, agents, skills, projects, tasks, Git. |
-| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. At most two actions run at once in the server, and the others wait. `run_action` returns when the program and the sandbox are gone, also when it is told to stop, and tells its caller when the program starts. A space connects an extension with the fields of the manifest: `extensions` checks what the owner sent against it, and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. A change reads, merges and writes in one transaction of `storage`, so that no other change and no removal comes between. `extensions` is the one place that decrypts a connection, for `http`, for the `action` step and for the `run_action` tool. `connection_for` is the one rule for who runs an action for a space: the extension is connected, the connection is readable and has every credential of the manifest, and the extension has the action. `write_built_in` writes the extensions that come with Polvo (`extensions/` of the repository, built into the binary) into the data folder at each start, whole: such a folder is Polvo's. One of them, `polvo`, only declares Polvo's own events: a trigger on `spaces` gives every space its connection, so the rules, the approvals and the status of these events are rows like any other's. See [the plan](plans/extensions.md). |
+| `chat_folders` | The folders of one chat in the data folder: its `/tmp`, the files that the owner attached, and the pictures that its tools returned. |
+| `extensions` | Reads an extension, a folder in `extensions/` of the data folder with an `extension.yaml`, and runs one of its actions: a program that gets JSON on stdin and answers with JSON, in a sandbox of its own that holds the extension's folder and nothing of a space. One minute and 1 MiB of output; its secrets are masked in what it prints. At most two actions run at once in the server, and the others wait. `run_action` returns when the program and the sandbox are gone, also when it is told to stop, and tells its caller when the program starts. A space connects an extension with the fields of the manifest: `extensions` checks what the owner sent against it, and `storage` keeps a row per space and extension in `extension_connections`, the secrets encrypted. A change reads, merges and writes in one transaction of `storage`, so that no other change and no removal comes between. `extensions` is the one place that decrypts a connection, for `http`, for the `action` step and for the `run_action` tool. `connection_for` is the one rule for who runs an action for a space: the extension is connected, the connection is readable and has every credential of the manifest, and the extension has the action. `write_built_in` writes the extensions that come with Polvo (`extensions/` of the repository, built into the binary) into the data folder at each start, whole: such a folder is Polvo's. One of them, `polvo`, only declares Polvo's own events: a trigger on `spaces` gives every space its connection, so the rules, the approvals and the status of these events are rows like any other's. See [the format](extensions.md) and [the plan](plans/extensions.md). |
+| `arms` | The owner's other computers, which join this hub to lend it compute. `JoinCodes` holds the one-time codes that the owner made, in memory only. `ConnectedArms` holds the open connection of each arm, also in memory: an arm is online while it is there. It takes only an arm of the hub's own version, and remembers in memory which it refused, so they show as needing an update. `run_arm` is all that `polvo arm` runs on the other computer: it trades a code for a token, keeps the token with the hub's address in a folder of its own, without a database or a server, and stays connected by a WebSocket, which it opens again after every end that another try can change. `answer_git` is `polvo arm git-credential`, which gives the token to the computer's own Git, for the hub's address only. The hub keeps an arm as a row with the hash of its token and when it was last heard. |
 | `storage` | The SQLite database and the encrypted secrets. |
 | `auth` | Owner login. |
 | `vendor` | The install of `gh` and the vendor command-line tools. |
 | `sandbox` | Starts every sandbox, with Sandcrab on Docker. One for a turn is tried once more when it does not start; one for Polvo's own jobs, such as an action or an install, is not. |
-| `events` | `EventHub` sends events to the open pages. |
+| `events` | `EventStreams` sends events to the open pages. |
 | `types` | Ids, states, API bodies and stored records. No logic. |
 | `config` | Every setting: flags, environment variables and the `.env` file. |
 
@@ -46,9 +54,9 @@ The diagram shows the main dependencies. An arrow means "uses". A module may als
 
 A module uses only the modules after it in this list:
 
-`http workflows delegation turns runtime oauth proposals wiki spaces chat_folders extensions storage auth vendor sandbox events types config`
+`http workflows delegation message_queue turns runtime oauth proposals wiki spaces chat_folders extensions arms storage auth vendor sandbox events types config`
 
-`scripts/check.sh` fails on a dependency that goes the other way. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
+`scripts/check.sh` holds the same list, and fails on a dependency that goes the other way or on a module that the list lacks. If a lower module must call a higher one, pass a function in. `workflows::TURN_HOOKS` is the example: `turns` and `runtime` call it without knowing `workflows` or `delegation`.
 
 ## The sandbox of a turn
 
@@ -58,11 +66,23 @@ Projects never nest. A project is never inside another project or a space, and n
 
 The sandbox is the boundary. Inside it the agent has the secrets of its accounts as variables. The prompt names the variables, never their values.
 
-Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` in `spaces/git.rs`. It turns off hooks, the file system monitor and commit signing. Filters still run, so the owner's git-lfs works. So in a project, never run a command that reads the working files, such as `git status`.
+Agents can write a project's `.git/config` and put repositories in the wiki, and Git runs programs that a config names. So on the host, run Git only through `git_run` and `git_each` in `spaces/git.rs`, and `serve_git` in `spaces/serve_git.rs`. They turn off hooks, the file system monitor and commit signing. Filters still run, so the owner's git-lfs works. So in a project, never run a command that reads the working files, such as `git status`.
+
+`serve_git` answers a clone, a pull or a push from another computer. So it also leaves out the Git config and the variables of the user who runs Polvo, offers only `main`, and holds Git to version 0 of its protocol: in version 2 Git gives out every commit whose id it is asked for, also one of a hidden branch. Version 0 does not check every id either, so before Git packs, `PACK_ONLY_MAIN` refuses the request unless every wanted id is a commit of `main`.
+
+A push from an arm (`take_push` in `spaces/push.rs`) is made twice. First to a trial, a repository without files in `pushes/` of the data folder that borrows the commits of the space: Git checks the objects there, and Polvo reads what the commits bring. No lock is held until then. Then the same request is made to the space, under the lock of the agents' files and the lock of the commits. So a refusal comes before a file changes, and no hook is needed. The list of what only the hub changes is `only_the_hub_changes`. Under the same locks the tasks are compared with their last rows twice, just before Git writes the files and just after: what an agent moved until then stays the agent's, and what the push moved is the owner's, whoever the commits name as their author.
+
+Git writes the files before it moves `main`. When `main` did not move, `take_push` looks for files of the push: a path that is not as in the last commit and holds what the push brings, or the start of it. With none, Git refused the push before it wrote, and everything else there is an agent's. Otherwise it puts the files back, and what stays is an error that tells the owner how to take it out.
+
+The client chose everything in a push, so `spaces/pushed_commits.rs` trusts none of it. A few folders that repeat one another stand for any number of paths: before anything else it counts what each commit holds and how many others it joins, and it reads Git's output with `git_each`, which holds one path at a time. Git also takes a commit that names something the hub has and the client never sent, such as a commit of a hidden branch, and a fetch would then give it out. So everything that the new commits need must be in the upload or on `main` already.
+
+Git alone would lose work in two ways, and `take_push` prevents both: it writes over a file that a `.gitignore` names, and it removes a folder such as `tasks/` with its last file, while a sandbox has that folder mounted. One way is left: a file that changes on the hub in the same instant as a push of that file can lose the hub's change.
+
+While an agent writes, each push finds something new to commit, so a pull is soon old. `git pull --rebase && git push` as one line leaves the least time between the two.
 
 Polvo's own tools run on the host. Crab calls them directly. Claude Code and Antigravity reach them through a port of the sandbox that Polvo forwards to `ToolsBridge`.
 
-Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. The usage of their turn comes with its result; when a turn of Claude Code ends without one, Polvo records what its replies had reported until then. A picture that a tool returns is kept in `tool-images/<chat>` of the data folder (`chat_folders.rs`), and its event only names it. Polvo allows every permission they ask for.
+Every harness reports text, tools and usage through `TurnOutput` in `runtime/turn_output.rs`. Claude Code and Antigravity speak ACP, read in `runtime/acp/client.rs`. A message for a running turn of Claude Code goes with `_session/steering`. Its answer `injected` only says that the message waits in Claude Code; the message counts as taken when Claude Code repeats its text in a `user` message, just before the model gets it. The text must be ours, apart from white space around it. Without it, as after a stop, a failure or a crash, the message goes on waiting in Polvo. Antigravity does not know the method, so it is not asked (`Runtime::can_steer`): its messages go at the end of the turn. For Crab, `runtime/crab/session.rs` gives the message to Sandcrab (`EngineHandle::steer`), which takes it after the running tool calls, or after an answer that would have ended the turn, and says whether it did. The usage of a turn over ACP comes with its result; when a turn of Claude Code ends without one, Polvo records what its replies had reported until then. A picture that a tool returns is kept in `tool-images/<chat>` of the data folder (`chat_folders.rs`), and its event only names it. Polvo allows every permission they ask for.
 
 The limits of a subscription are kept with its account, in `metadata_json`. Claude Code reports them during a turn. OpenCode Go and Antigravity are asked after one, at most every five minutes, in `runtime/limits.rs`; the turn does not wait for the answer, and a failure keeps the last reading. A new reading replaces only the limits it names, because Claude Code names those of the model in use.
 
@@ -73,11 +93,24 @@ Each tab of the web app has one event stream, for the space on screen. `openSpac
 - A chat holds events until its snapshot arrives, then applies those with a higher cursor. The snapshot has the last 10 messages with their runs and tool calls; the page asks for the 10 before them when the reader reaches the top (`?before=`). When the stream opens again, it asks for all from the oldest message it shows (`?from=`), so nothing it has goes away.
 - Every other part uses `useSpaceData`: it loads once, and again after the events it names. Nothing asks the server on a timer.
 
-`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `tasks.changed` has no data and no cursor: `record_task_changes` sends it once the new rows are there.
+`insert_event_tx` in `storage/sqlite/mod.rs` gives each event its cursor. It saves only the events that a thread snapshot reads. `tasks.changed` has no data and no cursor: `record_task_changes` sends it once the new rows are there. `arms.changed` belongs to no space, so `publish_to_all` sends it to the open streams of each.
 
 Each open stream watches the folders of its space and projects (`spaces/watch.rs`) and sends `files.changed` at most twice a second. It watches only the folders that the Files tab shows, each on its own, so it never enters `target` or `node_modules`; a folder made later is watched from then on. Each folder is watched before it is read, so one made meanwhile is not missed. When the system allows no more watches, it warns once and watches what it has. The stream opens before the watch is ready, which takes a moment and longer with many folders on a slow disk; a change before that is not reported. It follows no links and ignores reads. The page then lists the files again and reads the open ones. When a project is attached or detached, storage sends `projects.changed`: each stream then watches the new folders and sends `files.changed` once when it does, for what changed in between, and the page loads the space again. When an agent creates another with `create_agent`, it sends `agents.changed`, and the page loads the space again too. When a workflow run or one of its steps changes its state, `workflows` sends `workflows.changed`, and the chat loads the cards of its runs again. If watching fails, the log says so and the stream stays open. On Linux the system limits how many folders can be watched.
 
 The server ends the stream of a page that falls behind, and all streams when it stops.
+
+## The web app
+
+`apps/web/src` has six folders:
+
+| Folder | What it holds |
+| --- | --- |
+| `api/` | The calls to the server (`client.ts` and the `*Client.ts` files), the event stream, and the state of a chat (`reducer.ts`, `useThread.ts`). |
+| `app/` | The frame: sign-in, the left strip, the sidebars, the pages and the phone layout. |
+| `domains/<subject>/` | One folder for each subject, such as `chat`, `tasks`, `wiki` or `settings`. |
+| `ui/` | Our own controls: `Button`, `Input`, `Dialog`, `Menu`, `SearchSelect`, `Switch`. Use these, never a raw native control. |
+| `shared/` | Parts that several subjects use, such as the Markdown editor, code blocks and avatars. |
+| `character/` | How an agent is drawn. |
 
 ## Where things go
 

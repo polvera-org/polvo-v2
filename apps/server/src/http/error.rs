@@ -110,8 +110,21 @@ impl ApiError {
             StorageError::MainChat => {
                 Self::conflict("main_chat_protected", "The main chat can't be deleted")
             }
+            StorageError::QueuedMessageNotFound => Self::not_found(
+                "queued_message_not_found",
+                "This message does not wait any more: it was sent or removed",
+            ),
+            StorageError::QueuedMessageOffered => Self::conflict(
+                "queued_message_offered",
+                "The agent is taking this message now. Stop the agent to take the message back",
+            ),
             StorageError::Other(_) => Self::internal(fallback),
         }
+    }
+
+    /// The message alone, which `git` shows to its user.
+    pub fn into_plain_text(self) -> Response {
+        (self.status, format!("{}\n", self.body.message)).into_response()
     }
 
     pub fn with_repair(mut self, repair: &str) -> Self {

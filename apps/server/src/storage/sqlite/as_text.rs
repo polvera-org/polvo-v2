@@ -4,9 +4,9 @@ use rusqlite::ToSql;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 
 use crate::types::{
-    AgentId, CostProvenance, ExtensionId, MessageRole, NotedTaskStatus, ProposalId, ProposalState,
-    QueuedMessageId, ReceivedEventState, RequestId, RunId, RunOutcome, RunState, SpaceId, TaskId,
-    ThreadId,
+    AgentId, ArmId, CostProvenance, ExtensionId, MessageRole, NotedTaskStatus, ProposalId,
+    ProposalState, QueuedMessageId, ReceivedEventState, RequestId, RunId, RunOutcome, RunState,
+    SpaceId, TaskId, ThreadId,
 };
 
 macro_rules! stored_as_text {
@@ -28,6 +28,6 @@ macro_rules! stored_as_text {
 }
 
 stored_as_text! {
-    AgentId ExtensionId ProposalId QueuedMessageId RequestId RunId SpaceId TaskId ThreadId
+    AgentId ArmId ExtensionId ProposalId QueuedMessageId RequestId RunId SpaceId TaskId ThreadId
     CostProvenance MessageRole NotedTaskStatus ProposalState ReceivedEventState RunOutcome RunState
 }

@@ -5,7 +5,6 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::delegations::read_outside_service;
-use super::queued_messages::list_queued;
 use super::{STARTED_BY_A_TEAMMATE, Storage, ensure_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
@@ -62,7 +61,7 @@ impl Storage {
                     Ok(ThreadInfo {
                         id: row.get(0)?,
                         space_id: row.get(1)?,
-                        agent_id: row.get(2)?,
+                        agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                         title: row.get(3)?,
                         native_session_id: row.get(4)?,
                         created_at: row.get(5)?,
@@ -208,7 +207,7 @@ impl Storage {
             runs,
             tools,
             file_syncs,
-            queued: list_queued(&conn, space_id, thread_id)?,
+            queued: self.list_queued(&conn, space_id, thread_id)?,
             context_summary: None,
         })
     }
@@ -236,7 +235,7 @@ impl Storage {
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
         let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
-        let thread = insert_thread(&tx, space_id, agent_id, &db_agent_id, title, now)?;
+        let thread = insert_thread(&tx, space_id, &db_agent_id, title, now)?;
         tx.commit()?;
         Ok(thread)
     }
@@ -262,7 +261,7 @@ impl Storage {
                     Ok(ThreadInfo {
                         id: row.get(0)?,
                         space_id: space_id.clone(),
-                        agent_id: agent_id.clone(),
+                        agent_id: db_agent_id.without_space(space_id),
                         title: row.get(1)?,
                         native_session_id: row.get(2)?,
                         created_at: row.get(3)?,
@@ -275,7 +274,7 @@ impl Storage {
         if let Some(thread) = existing {
             return Ok(thread);
         }
-        let thread = insert_thread(&tx, space_id, agent_id, &db_agent_id, "Main", now)?;
+        let thread = insert_thread(&tx, space_id, &db_agent_id, "Main", now)?;
         tx.commit()?;
         Ok(thread)
     }
@@ -375,11 +374,12 @@ pub(super) fn message_from_row(row: &Row<'_>) -> rusqlite::Result<MessageRecord>
 pub(super) fn run_from_row(row: &Row<'_>) -> rusqlite::Result<RunRecord> {
     let error_code: Option<String> = row.get(7)?;
     let error_msg: Option<String> = row.get(8)?;
+    let space_id: SpaceId = row.get(1)?;
     Ok(RunRecord {
         id: row.get(0)?,
-        space_id: row.get(1)?,
         thread_id: row.get(2)?,
-        agent_id: row.get(3)?,
+        agent_id: row.get::<_, AgentId>(3)?.without_space(&space_id),
+        space_id,
         user_message_id: row.get(4)?,
         status: row.get(5)?,
         outcome: row.get(6)?,
@@ -449,7 +449,6 @@ pub(super) fn fold_tool_calls(
 pub(super) fn insert_thread(
     conn: &Connection,
     space_id: &SpaceId,
-    agent_id: &AgentId,
     db_agent_id: &AgentId,
     title: &str,
     now: String,
@@ -469,7 +468,7 @@ pub(super) fn insert_thread(
     Ok(ThreadInfo {
         id: thread_id,
         space_id: space_id.clone(),
-        agent_id: agent_id.clone(),
+        agent_id: db_agent_id.without_space(space_id),
         title: clean_title,
         native_session_id: None,
         created_at: now.clone(),

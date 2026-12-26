@@ -3,8 +3,8 @@
 # Phase 1 — `polvo-bot` ACP Study & Boundary Documentation
 
 > **Status:** Read-only source study complete (no code changes, no live probes run).
-> **Base workspace:** `/Users/nicolas/workspace/code/polvera-org/polvo-v2`
-> **Reference repo:** `/Users/nicolas/workspace/code/polvera-org/polvo-bot` (anchored at `f20aedb0` per `docs/plans/initial-plan.md`; `.git/HEAD` unreadable inside read-only research sandbox)
+> **Base workspace:** `polvo-v2`
+> **Reference repo:** `polvo-bot` (anchored at `f20aedb0` per `docs/plans/initial-plan.md`; `.git/HEAD` unreadable inside read-only research sandbox)
 
 ---
 

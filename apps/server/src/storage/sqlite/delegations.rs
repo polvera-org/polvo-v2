@@ -149,7 +149,7 @@ impl Storage {
     ) -> Result<Vec<Delegation>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         let mut stmt = conn.prepare(
-            "SELECT r.id, r.thread_id, r.agent_id, t.title, r.parent_run_id, r.status, r.outcome
+            "SELECT r.id, r.thread_id, r.agent_id, t.title, r.parent_run_id, r.created_at, r.status, r.outcome
              FROM runs r JOIN threads t ON t.id = r.thread_id
              WHERE r.space_id = ?1 AND r.parent_thread_id = ?2
              ORDER BY r.created_at ASC, r.rowid ASC",
@@ -161,8 +161,9 @@ impl Storage {
                 agent_id: row.get::<_, AgentId>(2)?.without_space(space_id),
                 title: row.get(3)?,
                 parent_run_id: row.get(4)?,
-                status: row.get(5)?,
-                outcome: row.get(6)?,
+                created_at: row.get(5)?,
+                status: row.get(6)?,
+                outcome: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

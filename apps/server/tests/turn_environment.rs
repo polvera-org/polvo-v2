@@ -753,6 +753,8 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             resume_session: None,
             model: "test",
             mcp_servers: &json!([]),
+            run_id: &req.run_id,
+            steers: &Default::default(),
         };
         let (sink, _events) = tokio::sync::mpsc::channel(64);
         let mut output = TurnOutput::new(&req, "claude", "test", &sink);
@@ -835,8 +837,10 @@ fn worktree_commands(prompt: &str, project: &Path, task: &str) -> [String; 2] {
     let blocks: Vec<_> = prompt
         .split("```sh\n")
         .skip(1)
-        .map(|block| {
-            let commands = block.split("```").next().unwrap();
+        .map(|block| block.split("```").next().unwrap())
+        // The tasks part of the prompt has commands too.
+        .filter(|commands| commands.contains("<project>"))
+        .map(|commands| {
             commands
                 .replace("<project>", &project.to_string_lossy())
                 .replace("<task>", task)

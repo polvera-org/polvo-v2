@@ -83,33 +83,39 @@ impl Storage {
         Ok(())
     }
 
-    /// Saves an event that no request brought and that may start work. False when the same event
-    /// was saved before, or the space is gone.
-    pub fn save_accepted_event(
+    /// Saves events that no request brought and that may start work, all or none. Each has its id
+    /// and its JSON. Returns how many are new: none when the space is gone, and not one whose id
+    /// was saved before.
+    pub fn save_accepted_events(
         &self,
         space_id: &SpaceId,
         extension_id: &ExtensionId,
-        event_id: &str,
-        event_json: &str,
-    ) -> Result<bool> {
+        events: &[(String, String)],
+    ) -> Result<usize> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let added = conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        let mut insert = tx.prepare(
             "INSERT INTO received_events
                 (space_id, extension_id, delivery_key, event_id, headers_json, body, received_at,
                  state, event_json)
              SELECT space_id, extension_id, ?3, ?3, '{}', '', ?4, ?5, ?6
              FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2
              ON CONFLICT DO NOTHING",
-            params![
+        )?;
+        let mut added = 0;
+        for (event_id, event_json) in events {
+            added += insert.execute(params![
                 space_id,
                 extension_id,
                 event_id,
                 now_rfc3339(),
                 ReceivedEventState::Accepted,
                 event_json
-            ],
-        )?;
-        Ok(added == 1)
+            ])?;
+        }
+        drop(insert);
+        tx.commit()?;
+        Ok(added)
     }
 
     /// Nothing is left to do for an event. What it said is not kept here.

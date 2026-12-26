@@ -58,6 +58,39 @@ export interface OwnerProfileResponse extends OwnerProfile {
   v: number
 }
 
+export type ArmState = 'offline' | 'online' | 'needs_update'
+
+/** Another computer of the owner that joined this hub. */
+export interface Arm {
+  id: string
+  name: string
+  state: ArmState
+  joined_at: string
+  /** The last time the hub heard from it. Absent when it never connected. */
+  last_seen_at?: string
+  /** There when the state is `needs_update`. */
+  update?: {
+    /** Absent when the arm is too old to name one. */
+    arm_version?: string
+    hub_version: string
+  }
+}
+
+/** `GET /api/v1/arms`. */
+export interface ArmsResponse {
+  v: number
+  arms: Arm[]
+  /** The hub's `--public-url`, when it has one. */
+  public_url?: string
+}
+
+/** `POST /api/v1/arms/codes`. The code joins one computer. */
+export interface ArmCodeResponse {
+  v: number
+  code: string
+  expires_at: string
+}
+
 export interface AgentInfo {
   id: string
   space_id: string
@@ -132,6 +165,7 @@ export interface Delegation {
   title: string
   /** The turn that delegated. */
   parent_run_id: string
+  created_at: string
   /** `queued` or `running` while the teammate works, then the outcome. */
   status: string
   outcome?: RunOutcome
@@ -264,6 +298,8 @@ export interface QueuedMessage {
   id: string
   text: string
   created_at: string
+  /** The running turn is asked to take it now: it can't be edited or removed. */
+  offered?: boolean
 }
 
 export interface SendCommand {
@@ -386,6 +422,7 @@ export type EventKind =
   | 'agent_files.synced'
   | 'queue.changed'
   | 'agents.changed'
+  | 'arms.changed'
   | 'extensions.changed'
   | 'files.changed'
   | 'limits.changed'

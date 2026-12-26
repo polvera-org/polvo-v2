@@ -157,7 +157,7 @@ fn changed(turns: &Turns, run: &RunRecord) {
     let storage = &turns.storage;
     if let Ok(Some((space_id, _))) = origin_of(storage, run.origin.as_deref()) {
         let event = EventEnvelope::change(&space_id, "workflows.changed");
-        storage.hub.publish(event);
+        storage.event_streams.publish(event);
     }
     // Also when the chat is gone: the run is then marked as told, and not looked at again.
     if let (true, Some(origin)) = (run.state != RunState::Running, &run.origin) {

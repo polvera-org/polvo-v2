@@ -170,13 +170,7 @@ pub(super) async fn remove_queued_handler(
     let removed = state
         .storage
         .remove_queued(&space_id, &thread_id, &id)
-        .map_err(|_| ApiError::internal("Failed to remove the queued message"))?;
-    let removed = removed.ok_or_else(|| {
-        ApiError::not_found(
-            "queued_message_not_found",
-            "This message does not wait any more: it was sent or removed",
-        )
-    })?;
+        .map_err(|e| ApiError::storage(e, "Failed to remove the queued message"))?;
     Ok(Json(removed))
 }
 
@@ -218,7 +212,7 @@ pub(super) async fn events_handler(
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
     let root: PathBuf = find_space(&state, &space_id)?.root_path.into();
-    let rx = state.storage.hub.subscribe(&space_id);
+    let rx = state.storage.event_streams.subscribe(&space_id);
     let storage = state.storage.clone();
     let id = space_id.clone();
     // The stream does not wait for the watch.

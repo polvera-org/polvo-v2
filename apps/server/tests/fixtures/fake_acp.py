@@ -63,6 +63,64 @@ def use_tools():
     say("One more thing.", "m3")
 
 
+def echo(*texts, plain=False):
+    """What Claude Code repeats of the messages that the agent has now, when it is asked to."""
+    if {"type": "user", "origin": "human"} in raw_messages:
+        content = texts[0] if plain else [{"type": "text", "text": text} for text in texts]
+        message = {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": content}}
+        send({"method": "_claude/sdkMessage", "params": {"sessionId": session, "message": message}})
+
+
+def use_tool(tool_id):
+    update("tool_call", toolCallId=tool_id, name="Bash", rawInput={"command": "ls"}, status="pending")
+    update("tool_call_update", toolCallId=tool_id, status="completed", rawOutput="README.md")
+
+
+def get_steered(how):
+    """Uses a tool, gets a message in the middle of the turn, and answers it as `how` says."""
+    echo("steered: " + how)
+    use_tool("t1")
+    if how == "after a stop":
+        assert json.loads(next(lines))["method"] == "session/cancel"
+        use_tool("t2")
+        return {"stopReason": "cancelled"}
+    steer = json.loads(next(lines))
+    text = steer["params"]["prompt"][0]["text"]
+    assert steer["method"] == "_session/steering", steer
+    assert steer["params"] == {
+        "sessionId": session,
+        "prompt": [{"type": "text", "text": text}],
+        "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+    }, steer
+    if how == "unknown":
+        send({"id": steer["id"], "error": {"code": -32601, "message": "Method not found: _session/steering"}})
+    elif how == "no turn runs":
+        send({"id": steer["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+    else:
+        send({"id": steer["id"], "result": {"outcome": "injected"}})
+        use_tool("t2")
+    # As Claude Code 2.1.356 does it.
+    if how == "between tools":
+        echo(text.strip())
+    elif how == "after the answer":
+        echo(text, plain=True)
+    elif how == "after another":
+        echo("Time to look at the build")
+        echo(text.strip())
+    elif how == "with another":
+        echo("Time to look at the build\n", text)
+    elif how == "only another":
+        echo("Time to look at the build")
+    elif how == "changed":
+        echo("/polvo:x (MCP) " + text)
+    elif how == "stopped":
+        assert json.loads(next(lines))["method"] == "session/cancel"
+        return {"stopReason": "cancelled"}
+    elif how == "crash":
+        sys.exit("boom: no space left")
+    return {"stopReason": "end_turn"}
+
+
 def wait_for_cancel():
     say("Working")
     assert json.loads(next(lines))["method"] == "session/cancel"
@@ -122,6 +180,8 @@ for line in lines:
                 {"model": "small", "token_count": tokens(1, 0, 0, 2, "cachedInputTokens")},
             ]
             result["_meta"] = {"quota": {"model_usage": models}}
+        elif text.startswith("steered: "):
+            result = get_steered(text.removeprefix("steered: "))
         elif text == "wait":
             wait_for_cancel()
             result["stopReason"] = "cancelled"

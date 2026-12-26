@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use super::acp::NETWORK_OFF;
-use super::{Runtime, RuntimeEvent, TurnRequest};
+use super::{Runtime, RuntimeEvent, Steered, TurnRequest};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::Storage;
 use crate::types::{ModelFallback, RunError, RunId, RunOutcome};
@@ -51,6 +51,14 @@ impl Runtime for FallbackRuntime {
 
     async fn cancel(&self, run_id: &RunId) {
         self.inner.cancel(run_id).await;
+    }
+
+    fn can_steer(&self, run_id: &RunId) -> bool {
+        self.inner.can_steer(run_id)
+    }
+
+    async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
+        self.inner.steer(run_id, text).await
     }
 }
 

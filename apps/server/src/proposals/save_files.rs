@@ -33,7 +33,7 @@ pub async fn save_after_turn(
 ) {
     let saved = tokio::task::spawn_blocking(move || {
         for event in save_working_copy(&storage, &space_root, &copy, end) {
-            storage.hub.publish(event);
+            storage.event_streams.publish(event);
         }
     });
     if let Err(err) = saved.await {

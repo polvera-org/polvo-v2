@@ -1,4 +1,5 @@
 mod activity;
+mod arms;
 mod credentials;
 mod delegations;
 mod event_rules;
@@ -16,6 +17,7 @@ mod trace;
 mod workflows;
 
 pub use activity::*;
+pub use arms::*;
 pub use credentials::*;
 pub use delegations::*;
 pub use event_rules::*;

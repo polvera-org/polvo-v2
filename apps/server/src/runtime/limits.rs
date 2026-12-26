@@ -86,7 +86,7 @@ async fn read_limits(
     ensure!(!windows.is_empty(), "the answer names no limit");
     svc.storage.save_limits(provider, alias, &windows)?;
     let event = EventEnvelope::change(space_id, "limits.changed");
-    svc.storage.hub.publish(event);
+    svc.storage.event_streams.publish(event);
     Ok(())
 }
 
@@ -334,7 +334,7 @@ mod tests {
             .upsert_provider_account("opencode_go", "Go", &key, None, 1000, "USD", None)
             .unwrap();
         let space = SpaceId::from("space");
-        let mut events = svc.storage.hub.subscribe(&space);
+        let mut events = svc.storage.event_streams.subscribe(&space);
         let asked = Arc::new(AtomicUsize::new(0));
         let url = go_server(asked.clone()).await;
         let saved = |svc: &CrabRuntimeServices| {

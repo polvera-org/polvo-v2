@@ -8,3 +8,4 @@ target/
 test-results/
 playwright-report/
 docs/private/
+*.tsbuildinfo

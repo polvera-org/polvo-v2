@@ -123,7 +123,7 @@ async fn the_same_time_again_does_not_skip_a_run_that_is_due() {
 #[tokio::test]
 async fn the_open_pages_are_told_of_every_change() {
     let fx = Fixture::new(0);
-    let mut told = fx.storage.hub.subscribe(&fx.space_id);
+    let mut told = fx.storage.event_streams.subscribe(&fx.space_id);
     for (method, id, body) in every_route().into_iter().skip(1) {
         ok(&fx, method, id, body).await;
         assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");

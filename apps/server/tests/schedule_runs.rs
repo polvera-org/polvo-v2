@@ -163,7 +163,7 @@ async fn a_schedule_that_is_due_runs_its_workflow_each_time_in_one_chat() {
     assert!(clock.states().is_empty());
     assert_eq!(clock.next().await, [MONDAY]);
 
-    let mut told = clock.fx.storage.hub.subscribe(&clock.fx.space_id);
+    let mut told = clock.fx.storage.event_streams.subscribe(&clock.fx.space_id);
     // Two looks at the same time are one event.
     clock.look(MONDAY);
     clock.look(MONDAY);

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::builder::NonEmptyStringValueParser;
-use clap::{Args, ValueEnum, value_parser};
+use clap::{Args, Subcommand, ValueEnum, value_parser};
 use directories::ProjectDirs;
-use url::Url;
+use url::{Host, Url};
 
 pub const DEFAULT_MODEL: &str = "subq-savant-latest";
 pub const DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES: u32 = 30;
@@ -85,6 +85,45 @@ pub struct Config {
     pub readonlys: Vec<PathBuf>,
 }
 
+/// The settings of `polvo arm`. No `Debug`: the code is a secret.
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct ArmConfig {
+    #[command(subcommand)]
+    pub command: Option<ArmCommand>,
+
+    /// The hub's address, such as https://polvo.example.com
+    #[arg(long, requires = "code", value_parser = parse_hub_url)]
+    pub hub: Option<Url>,
+
+    /// A one-time code that the owner made on the hub. It replaces a hub joined before
+    #[arg(long, requires = "hub")]
+    pub code: Option<String>,
+
+    /// What the hub calls this arm (defaults to the computer's name)
+    #[arg(long, requires = "code")]
+    pub name: Option<String>,
+
+    /// Where to keep the folder polvo-arm, with the hub's address and this arm's token (defaults to
+    /// the platform's folder for data)
+    #[arg(long)]
+    pub data_dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub enum ArmCommand {
+    /// Give Git the password of the hub that this computer joined, and of no other address. Git runs
+    /// it, as a credential helper
+    GitCredential {
+        /// What Git wants. Only `get` does something
+        operation: String,
+
+        /// The --data-dir that this computer joined with, as a full path
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum RuntimeKind {
     Scripted,
@@ -93,6 +132,13 @@ pub enum RuntimeKind {
 
 pub fn default_data_dir() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("org", "polvera", "Polvo")
+        .context("could not determine platform data directory")?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+/// Not the folder of a Polvo that serves on the same computer.
+pub fn default_arm_dir() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("org", "polvera", "Polvo-Arm")
         .context("could not determine platform data directory")?;
     Ok(dirs.data_dir().to_path_buf())
 }
@@ -176,9 +222,58 @@ pub fn parse_public_url(text: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// The address of a hub. A code and a token go there, so plain http stays on this computer.
+pub fn parse_hub_url(text: &str) -> Result<Url, String> {
+    let url = parse_public_url(text)?;
+    if url.scheme() != "https" && !is_loopback(&url) {
+        return Err(
+            "use https://, because http:// sends the code and the token over the network, where others can read them"
+                .into(),
+        );
+    }
+    Ok(url)
+}
+
+/// True when the address is on this computer. No name but `localhost` counts.
+pub fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain(name)) => name == "localhost",
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hub_has_https_unless_it_is_on_this_computer() {
+        for safe in [
+            "https://polvo.example.com",
+            "https://192.168.1.5",
+            "http://127.0.0.1:4141",
+            "http://127.8.9.1",
+            "http://[::1]:4141",
+            "http://localhost:4141",
+            "http://LOCALHOST",
+        ] {
+            assert!(parse_hub_url(safe).is_ok(), "{safe}");
+        }
+        for open in [
+            "http://polvo.example.com",
+            "http://192.168.1.5",
+            "http://0.0.0.0:4141",
+            "http://[::2]",
+            "http://localhost.example.com",
+            "http://127.0.0.1.example.com",
+            "http://notlocalhost",
+        ] {
+            let refused = parse_hub_url(open).unwrap_err();
+            assert!(refused.contains("https://"), "{open}: {refused}");
+        }
+    }
 
     #[test]
     fn public_url_is_an_address_without_a_path() {

@@ -53,7 +53,7 @@ pub fn initialize_params() -> Value {
 
 /// For `session/new`, and with a `sessionId` for `session/load`. Claude Code reads `systemPrompt`,
 /// Antigravity reads `_meta.antigravity`. Claude Code also passes on the stream events of the model,
-/// which hold the usage of each reply.
+/// which hold the usage of each reply, and repeats each message of the owner when the agent has it.
 pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Value {
     json!({
         "cwd": cwd,
@@ -64,7 +64,7 @@ pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Va
         },
         "_meta": {
             "antigravity": { "systemPrompt": { "append": system_prompt } },
-            "claudeCode": { "emitRawSDKMessages": [{ "type": "stream_event" }] }
+            "claudeCode": { "emitRawSDKMessages": [{ "type": "stream_event" }, { "type": "user", "origin": "human" }] }
         }
     })
 }
@@ -74,6 +74,14 @@ pub fn session_prompt_params(session_id: &str, text: &str) -> Value {
         "sessionId": session_id,
         "prompt": [{ "type": "text", "text": text }]
     })
+}
+
+/// A message for the turn that runs. With `promptRequired`, one that comes after the turn is refused:
+/// it would start a turn that Polvo does not know.
+pub fn session_steering_params(session_id: &str, text: &str) -> Value {
+    let mut params = session_prompt_params(session_id, text);
+    params["_meta"] = json!({ "steering": { "idleBehavior": "promptRequired" } });
+    params
 }
 
 pub fn session_set_mode_params(session_id: &str, mode_id: &str) -> Value {

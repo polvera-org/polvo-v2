@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{Duration, Utc};
 
 use crate::auth::{
-    Attempt, AuthService, MIN_PASSWORD_CHARS, SESSION_DAYS, generate_session_token, sha256_hex,
+    Attempt, AuthService, MIN_PASSWORD_CHARS, SESSION_DAYS, generate_token, sha256_hex,
 };
 use crate::http::helpers::blocking;
 use crate::http::{ApiError, ApiResult, AppState};
@@ -26,6 +26,19 @@ pub(super) async fn check_request_source(
     req: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
+    match check_source(&state, &req) {
+        Ok(()) => Ok(next.run(req).await),
+        // `git` shows it to its user.
+        Err(refusal) if is_for_git(&req) => Ok(refusal.into_plain_text()),
+        Err(refusal) => Err(refusal),
+    }
+}
+
+fn is_for_git(req: &Request) -> bool {
+    req.uri().path().starts_with("/git/")
+}
+
+fn check_source(state: &AppState, req: &Request) -> Result<(), ApiError> {
     let forbidden = |message| {
         ApiError::new(
             StatusCode::FORBIDDEN,
@@ -37,8 +50,9 @@ pub(super) async fn check_request_source(
     if !state.auth.is_allowed_host(req.headers()) {
         return Err(forbidden("Host header is not an allowed loopback address"));
     }
-    let is_sse = req.uri().path().ends_with("/events");
-    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || is_sse;
+    // A browser may keep the password of a `/git/` address and send it for another site.
+    let read_too = req.uri().path().ends_with("/events") || is_for_git(req);
+    let enforce_origin = req.method() != Method::GET && req.method() != Method::HEAD || read_too;
     if enforce_origin && !state.auth.is_allowed_origin(req.headers()) {
         return Err(forbidden("Origin header is not allowed"));
     }
@@ -50,7 +64,7 @@ pub(super) async fn check_request_source(
             RetryPolicy::Never,
         ));
     }
-    Ok(next.run(req).await)
+    Ok(())
 }
 
 pub(super) async fn require_login(
@@ -143,13 +157,14 @@ pub(super) async fn sign_in_handler(
     let auth = state.auth.clone();
     let attempt = state
         .auth
-        .attempt(move || auth.verify_password(&req.password))
+        .attempt(move || Ok(auth.verify_password(&req.password)?.then_some(()).ok_or(())))
         .await;
-    accepted(
-        attempt,
-        "wrong_password",
-        "Try again. If it is lost, run polvo reset-password on the server.",
-    )?;
+    accepted(attempt, |()| {
+        (
+            "wrong_password",
+            "Try again. If it is lost, run polvo reset-password on the server.",
+        )
+    })?;
     start_session(&state)
 }
 
@@ -168,7 +183,7 @@ pub(super) async fn sign_out_handler(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
-/// Changes the password with the current one, and ends every other session.
+/// Changes the password with the current one, and ends every other session and every code of an arm.
 pub(super) async fn change_password_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -180,18 +195,21 @@ pub(super) async fn change_password_handler(
         .auth
         .attempt(move || {
             if !auth.verify_password(&req.current_password)? {
-                return Ok(false);
+                return Ok(Err(()));
             }
             auth.set_password(&req.new_password)?;
-            Ok(true)
+            Ok(Ok(()))
         })
         .await;
-    accepted(attempt, "wrong_password", "The current password is wrong.")?;
+    accepted(attempt, |()| {
+        ("wrong_password", "The current password is wrong.")
+    })?;
     let keep = AuthService::extract_session_cookie(&headers).map(|token| sha256_hex(&token));
     state
         .storage
         .end_auth_sessions(keep.as_deref())
         .map_err(|_| ApiError::internal("Failed to end the other sessions"))?;
+    state.join_codes.end_all();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -205,15 +223,22 @@ fn check_new_password(password: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn accepted(attempt: anyhow::Result<Attempt>, code: &str, message: &str) -> Result<(), ApiError> {
+/// Turns a try that was not accepted into the answer. `refusal` gives the code and the message.
+pub(super) fn accepted<W>(
+    attempt: anyhow::Result<Attempt<W>>,
+    refusal: impl FnOnce(W) -> (&'static str, &'static str),
+) -> Result<(), ApiError> {
     match attempt {
         Ok(Attempt::Accepted) => Ok(()),
-        Ok(Attempt::Wrong) => Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            code,
-            message,
-            RetryPolicy::AfterChange,
-        )),
+        Ok(Attempt::Wrong(wrong)) => {
+            let (code, message) = refusal(wrong);
+            Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                code,
+                message,
+                RetryPolicy::AfterChange,
+            ))
+        }
         Ok(Attempt::TooSoon(wait)) => Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_attempts",
@@ -221,14 +246,14 @@ fn accepted(attempt: anyhow::Result<Attempt>, code: &str, message: &str) -> Resu
             RetryPolicy::Safe,
         )),
         Err(err) => {
-            tracing::error!(error = %err, "password check failed");
-            Err(ApiError::internal("Failed to check the password"))
+            tracing::error!(error = %err, "the check of a password or a code failed");
+            Err(ApiError::internal("Polvo could not check it. Try again."))
         }
     }
 }
 
 fn start_session(state: &AppState) -> Result<Response, ApiError> {
-    let raw_token = generate_session_token();
+    let raw_token = generate_token();
     state
         .storage
         .create_auth_session(

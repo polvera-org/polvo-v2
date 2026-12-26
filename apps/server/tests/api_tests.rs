@@ -243,7 +243,7 @@ async fn stream_sends_only_what_happens_after_it_opens() {
             .enqueue_send(&h.space1, "owner", &text.into(), thread, text, text)
             .unwrap();
         for event in sent.events {
-            h.server.storage.hub.publish(event);
+            h.server.storage.event_streams.publish(event);
         }
     };
 
@@ -272,7 +272,7 @@ async fn stream_ends_when_its_client_falls_behind() {
     let h = TestHarness::new(false, 0);
     let mut stream = h.server.open_stream(&h.space1).await;
     for cursor in 1..=1_000 {
-        h.server.storage.hub.publish(EventEnvelope {
+        h.server.storage.event_streams.publish(EventEnvelope {
             v: 1,
             space_id: h.space1.clone(),
             cursor,
@@ -313,11 +313,11 @@ async fn stream_ends_when_its_session_ends() {
         created_at: String::new(),
         data: json!({ "text": "private" }),
     };
-    h.server.storage.hub.publish(event(1));
+    h.server.storage.event_streams.publish(event(1));
     assert_eq!(stream.next(WAIT).await.unwrap().unwrap().cursor, 1);
 
     h.server.storage.end_auth_sessions(None).unwrap();
-    h.server.storage.hub.publish(event(2));
+    h.server.storage.event_streams.publish(event(2));
     assert_eq!(stream.next(WAIT).await, Ok(None));
 }
 
@@ -429,6 +429,12 @@ fn contract_v1_examples_deserialize() {
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
     let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();
+    let _: polvo::types::ArmsResponse = serde_json::from_str(&read_json("arms.list.json")).unwrap();
+    let _: polvo::types::ArmCodeResponse =
+        serde_json::from_str(&read_json("arms.code.json")).unwrap();
+    let _: polvo::types::JoinRequest = serde_json::from_str(&read_json("arms.join.json")).unwrap();
+    let _: polvo::types::JoinResponse =
+        serde_json::from_str(&read_json("arms.joined.json")).unwrap();
     let _: OwnerProfileResponse = serde_json::from_str(&read_json("profile.json")).unwrap();
     let _: TaskListResponse = serde_json::from_str(&read_json("tasks.list.json")).unwrap();
     let _: DelegationsResponse = serde_json::from_str(&read_json("delegations.list.json")).unwrap();
@@ -457,6 +463,7 @@ fn contract_v1_examples_deserialize() {
         "event.run.finished.json",
         "event.agent_files.synced.json",
         "event.agents.changed.json",
+        "event.arms.changed.json",
         "event.files.changed.json",
         "event.limits.changed.json",
         "event.tasks.changed.json",

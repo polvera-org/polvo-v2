@@ -8,6 +8,10 @@ const examples = 'contracts/v1/examples'
 /** The type of each contract example. Names come from `api/index.ts`. */
 const types: Record<string, string> = {
   'activity.json': 'ActivityResponse',
+  'arms.code.json': 'ArmCodeResponse',
+  'arms.join.json': '{ code: string; name: string }',
+  'arms.joined.json': '{ v: number; token: string }',
+  'arms.list.json': 'ArmsResponse',
   'auth.status.json': 'AuthStatus',
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',
@@ -25,6 +29,7 @@ const types: Record<string, string> = {
   'error.unauthorized.json': 'ApiErrorEnvelope',
   'event.agent_files.synced.json': 'EventEnvelope<AgentFilesSyncedData>',
   'event.agents.changed.json': 'EventEnvelope<null>',
+  'event.arms.changed.json': 'EventEnvelope<null>',
   'event.files.changed.json': 'EventEnvelope<null>',
   'event.limits.changed.json': 'EventEnvelope<null>',
   'event.message.completed.json': 'EventEnvelope<MessageCompletedData>',
@@ -95,10 +100,10 @@ it('matches every contract example', () => {
     json: readFileSync(join(examples, name), 'utf8'),
   }))
   expect(typeErrors(entries)).toEqual([])
-})
+}, 30_000)
 
 it('reports missing, unknown and wrongly typed fields', () => {
   expect(typeErrors([{ type: 'RunStartedData', json: '{}' }])).toHaveLength(1)
   expect(typeErrors([{ type: 'RunStartedData', json: '{"run_id": "a", "extra": 1}' }])).toHaveLength(1)
   expect(typeErrors([{ type: 'RunFinishedData', json: '{"outcome": "done"}' }])).toHaveLength(1)
-})
+}, 30_000)

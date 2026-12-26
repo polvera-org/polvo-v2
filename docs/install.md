@@ -12,7 +12,7 @@ Intel Mac and Linux aarch64 builds are not part of the current release matrix.
 ## Prerequisites
 
 - macOS 13+ on Apple Silicon, or a current Linux x86_64 distribution with glibc
-- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template
+- For live agent work: Docker, the Sandcrab `crabd` binary, and the `sandcrab/general:0.1.0` template. The two commands of step 4 of [Run on a VPS](#run-on-a-vps) install both, on macOS too.
 - A model account in Settings → Credentials, or [`SUBQ_API_KEY`](#settings)
 
 The server starts in live mode by default. Sign-in, spaces, and files still work if Docker or `crabd` is missing; live turns need those tools. Use `--runtime scripted` for deterministic replies without Docker or a model account.
@@ -23,7 +23,7 @@ The server starts in live mode by default. Sign-in, spaces, and files still work
 curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | sh
 ```
 
-The installer detects macOS Apple Silicon or Linux x86_64, downloads the matching binary, and installs it to `~/.local/bin`. Override the prefix with `PREFIX=/usr/local`. If the GitHub repository or release is private, set `GITHUB_TOKEN` first.
+The installer detects macOS Apple Silicon or Linux x86_64, downloads the matching binary, and installs it to `~/.local/bin`. Override the prefix with `PREFIX=/usr/local`.
 
 The installer is interactive. On Linux it offers to install a systemd user service. On macOS it offers to install a LaunchAgent so Polvo starts at login. The service runs `polvo --no-open`.
 
@@ -58,7 +58,7 @@ They are limits for one sandbox, and nothing is set aside. Several agents can wo
 
 ## Password
 
-The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.
+The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. A refused code of `polvo arm` counts as a wrong password. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.
 
 To open Polvo like an app, install it from the browser: the install button in the address bar in Chrome or Edge, "Add to Dock" or "Add to Home Screen" in the share menu in Safari. It still needs the server. It works on localhost and over HTTPS.
 
@@ -98,6 +98,127 @@ Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or
 Stop the server with Ctrl+C and run `polvo` again. A browser stays signed in for 30 days, across restarts. Interrupted runs stay interrupted and need an explicit retry.
 
 If you installed the autostart service, stop it with `launchctl bootout gui/$(id -u)/org.polvera.Polvo` on macOS or `systemctl --user stop polvo` on Linux.
+
+## Join a computer as an arm
+
+A hub is the Polvo that holds your spaces, your chats and the database, and runs the agents' turns. An arm is another computer of yours that joined that hub with `polvo arm`, so that the hub can later use it to build and check.
+
+**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. The hub runs nothing on it yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
+
+An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs neither Docker nor a model account. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
+
+An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The tests run `polvo arm` on Linux, but not its service, which has never run under a real systemd: the Linux column below is what the installer writes, [not yet tried](#not-yet-tried).
+
+### What the hub needs
+
+- **An HTTPS address that the arm can reach.** `polvo arm` sends its code and its token over `https://` only, and takes `http://` only for a hub on the same computer. [Run on a VPS](#run-on-a-vps) sets one up; Polvo knows its address from `POLVO_PUBLIC_URL` or `--public-url`.
+- **A proxy that carries a WebSocket and does not end a quiet one.** The arm keeps one WebSocket open to the hub and sends a ping every 15 seconds, which the hub answers. A proxy that ends a connection after fewer than 15 quiet seconds makes the arm go offline and come back, again and again.
+
+Caddy needs no setting for this. The file of step 6 of [Run on a VPS](#run-on-a-vps) is enough:
+
+```
+polvo.example.com {
+    reverse_proxy 127.0.0.1:4141
+}
+```
+
+When Caddy loads a changed configuration it ends the connections that are open, and the arm connects again by itself.
+
+### Join
+
+Arms need Polvo 0.2.2 or later, the same release on the hub and the arm: when the command of step 3 answers `unrecognized subcommand 'arm'`, the release is too old for arms.
+
+The arm's program is kept running by a login service. Joining needs a code that you type once, so join by hand first:
+
+1. On the new computer, install Polvo with the [curl command](#install-with-curl). Answer no to Polvo's own service, unless this computer also serves a Polvo.
+2. On the hub, open Polvo at its HTTPS address, go to Settings → Arms and choose **Add an arm**. The page shows a command with a code. The code works for one computer, for ten minutes, and is shown only once.
+3. Run that command on the new computer, with `~/.local/bin/` in front, where the installer put Polvo:
+
+   ```sh
+   ~/.local/bin/polvo arm --hub https://polvo.example.com --code <code>
+   ```
+
+   The arm is called after the computer; `--name <name>` gives it another name. Leave out `--data-dir`: the service reads the default folder.
+4. It says `Joined`, and then `Connected to the hub`. Press Ctrl+C.
+5. Turn the service on:
+
+   ```sh
+   curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | POLVO_INSTALL_ARM_SERVICE=1 sh
+   ```
+
+   With the variable, the installer asks nothing: it does not offer Polvo's own service, and leaves one that is there as it is. Without the variable, it asks about Polvo's service first. Answer no, or it starts a Polvo server on the arm. Then it asks about the arm's, on a computer that has joined.
+6. Check on the hub: Settings → Arms shows the arm as **Online**.
+
+A code that the hub refuses counts as a [wrong password](#password). To join again, for example after the arm was removed, stop the service, then do steps 2 to 5 with a new code. A computer that is still in the list keeps its place when it joins again. One that was removed comes back as a new arm, at the end of the list.
+
+### Online, offline, needs an update
+
+Settings → Arms lists the arms of the hub, the same in every space, each with one of three states:
+
+| State | What it means |
+| --- | --- |
+| **Online** | The arm's connection to the hub is open. |
+| **Offline** | It is not. When the arm's program stops, the hub shows this at once; when the network is cut, 30 seconds after the last ping. The arm tries again after 2 seconds, then waits twice as long after each failed try, up to a minute. So after a restart of the hub or a break in the network it comes back without you. |
+| **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions. See [Update](#update-the-hub-and-its-arms-together). |
+
+### The arm's service
+
+The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Service file | `~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `~/.config/systemd/user/polvo-arm.service` |
+| Log | `~/Library/Logs/Polvo/polvo-arm.log` | `journalctl --user -u polvo-arm` |
+| Stop | `launchctl bootout gui/$(id -u)/org.polvera.Polvo.Arm` | `systemctl --user stop polvo-arm` |
+| Start again | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `systemctl --user start polvo-arm` |
+
+**When it stops for good.** `polvo arm` exits with code 78 when another start cannot help: the computer has not joined, the arm was removed on the hub, or the same arm connected a second time. The log says which, and the service does not start it again. It tries once more at your next login, and stops the same way. On Linux, the unit names that exit code. launchd cannot, so on macOS the LaunchAgent runs `polvo arm` through a line of `sh` that reports 78 as success, and launchd restarts it only after a failure.
+
+**Do not run `polvo arm` by hand while the service is on.** The hub takes the new connection in place of the service's, and the service stops until your next login. To start it again, press Ctrl+C in the terminal, then run `launchctl kickstart gui/$(id -u)/org.polvera.Polvo.Arm` on macOS or `systemctl --user start polvo-arm` on Linux.
+
+### Update the hub and its arms together
+
+The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
+
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
+
+### Remove an arm
+
+On the hub, choose **Remove** in the arm's row of Settings → Arms. The hub forgets the arm and ends its token: the arm's program says so and stops for good, and a clone of a space on that computer can no longer pull. Nothing on that computer is deleted.
+
+The service stays installed. To remove it, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. [Uninstall](#uninstall) removes it too.
+
+### A space on an arm
+
+An arm can clone a space of its hub with your own `git`: the wiki, the tasks, the agents, the skills and the workflows. The projects and the chats stay on the hub. Copy the command from **Clone this space** in Settings → Arms, and run it on the arm. The command works only for the address that the arm joined. It carries the hub's public HTTPS address (`--public-url`) when the hub has one, as the command that joins does, and else the address of the page. So without a public address, open the page at the address that the arm joined. It looks like this, with your hub's address in all three places:
+
+```sh
+git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'
+```
+
+Settings → Arms shows this command for the open space, filled in and with a folder named after the space, once an arm has joined. The id at its end is the one under which the hub serves the space. It is not the `id` in `space.yaml`: with that one, the hub answers `Space not found`. When you type the command yourself, add a name at the end for the folder, or it is called after the id.
+
+After that, `git pull` and `git push` in the folder need nothing typed. When the hub changed something since your last pull, a push is refused: run `git pull --rebase && git push`, as one line, because an agent that writes makes a pull old within seconds.
+
+A push goes to `main` only and only forward, and brings at most 100 commits and 100 MB. It cannot change `space.yaml`, an agent's `agent.yaml` or `SOUL.md`, a `.gitattributes` or a `.gitignore`, and it cannot add an agent, a link or a submodule. It cannot put a file in the place of a folder that Polvo needs, such as `wiki`, but it can delete such a file that is already there. A refused push changes no file on the hub, and `git` shows the reason after `remote:`. When `git` shows an error of the hub instead (`500`), as with a full disk, a part of the push can be left in the space: the hub's log names the files and says how to take them out. [The contract](../contracts/v1/CHANGES.md#a-space-over-git) has the whole list.
+
+- The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
+- `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. For another address it says which hub this computer joined, and Git asks you for a user name.
+- It needs a computer that joined, and not that `polvo arm` runs. If this computer joined with `--data-dir`, add `--data-dir <folder>` after `git-credential`, with the full path of the same folder: Git runs the command in the clone, where a relative path is not found.
+
+### Not yet tried
+
+This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both.
+
+On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind its HTTPS proxy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub.
+
+These were not tried:
+
+- **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
+- **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
+- **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
+- **An update from one release to the next,** the hub first and then the arm, as in [Update](#update-the-hub-and-its-arms-together).
+- **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS
 
@@ -151,6 +272,8 @@ Create spaces in folders of the `polvo` user, such as `/home/polvo/spaces/team`.
 
 **Update.** As `polvo`, run the command of step 5 again, then `systemctl --user restart polvo`. Running turns stop and can be tried again.
 
+Polvo does not update the image of the sandboxes. The `general` template of Sandcrab 0.5.5 adds `rsync` and `openssh-server`: to give them to agents, run the two commands of step 4 again, which build the template and pin it. The older image goes on working without them.
+
 Version 0.1.0 wrote some of its files as root. After an update from it, run `chown -R polvo: /home/polvo/.local/share/polvo` as root once, or Claude Code can look signed out.
 
 **Back up** `~/.local/share/polvo` and the folders of your spaces and projects. The data directory holds the database, the encrypted secrets and their key. Stop Polvo first, with `systemctl --user stop polvo`, so the copy of the database is whole.
@@ -165,7 +288,7 @@ From an extracted release tarball:
 ./uninstall.sh
 ```
 
-Uninstall removes the `polvo` binary and any login autostart service. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
+Uninstall removes the `polvo` binary and any login autostart service, an arm's too. It keeps an arm's `hub.json`, so remove the arm on its hub. It does not delete spaces, attached projects, or the data directory. Remove those yourself if you want a full wipe.
 
 To revoke credentials without uninstalling, disconnect the account in Settings → Credentials or disconnect the Git account in Settings → Space. Also revoke any token that was already used inside a guest.
 
@@ -182,4 +305,4 @@ cargo build --release -p polvo
 ./target/release/polvo
 ```
 
-See [local development](dev/local.md) for the contributor workflow and [release packaging](release.md) for CI artifacts.
+See [local development](dev/local.md) for the contributor workflow and [release packaging](release.md) for CI artifacts. [How Polvo works](how-it-works.md) says what agents get in their sandbox and what Polvo saves.

@@ -8,7 +8,8 @@ cd "<project>" && exclude=$(git rev-parse --git-path info/exclude) &&
 { grep -qsxF '.worktrees/' "$exclude" || printf '\n.worktrees/\n' >> "$exclude"; } &&
 git worktree add -b <task> ".worktrees/<task>"
 ```
-Commit your work in the worktree. Before your turn ends, merge it back and clean up:
+Commit your work in the worktree. If the project's instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) say how work is merged, such as by pull request, do that and skip the commands below: keep the worktree until the work is merged, and say in your reply where it is.
+If they do not, merge it back and clean up before your turn ends:
 ```sh
 cd "<project>/.worktrees/<task>" &&
 git merge --no-edit "$(git -C "<project>" rev-parse HEAD)" &&

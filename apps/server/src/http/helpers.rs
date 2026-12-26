@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use axum::extract::{FromRequestParts, RawPathParams};
@@ -6,9 +7,10 @@ use axum::http::request::Parts;
 use crate::http::{ApiError, AppState};
 use crate::spaces::git::current_branch;
 use crate::spaces::schema::load_and_validate_space;
+use crate::spaces::task_changes::note_task_changes;
 use crate::types::{
     API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
-    SpaceRecord,
+    SpaceRecord, TaskId,
 };
 
 /// The space named by `{space_id}` in the route. A handler that takes one runs only if the
@@ -71,6 +73,14 @@ pub(super) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(ApiError::internal)?
+}
+
+/// Writes down which tasks changed their status since the last call, and raises the event of each
+/// that is now done. `by_owner` holds the tasks that the owner has just changed. The caller holds
+/// `lock_agent_files`.
+pub(super) fn note_tasks(state: &AppState, space: &Space, by_owner: &BTreeSet<TaskId>) {
+    let done = note_task_changes(&state.storage, &space.id, &space.root, by_owner);
+    state.turns.tasks_done(&space.id, &done);
 }
 
 pub(super) fn find_space(state: &AppState, space_id: &SpaceId) -> Result<SpaceRecord, ApiError> {

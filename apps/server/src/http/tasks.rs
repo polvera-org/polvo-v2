@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -5,11 +7,10 @@ use axum::http::StatusCode;
 use axum::response::Response;
 
 use crate::http::attachments::{AttachQuery, Attachment, picture, save_upload};
-use crate::http::helpers::{Space, blocking};
+use crate::http::helpers::{Space, blocking, note_tasks};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
-use crate::spaces::task_changes::note_task_changes;
 use crate::spaces::tasks::{append_comment, delete_task, file_of_task, list_tasks, uploads_folder};
 use crate::types::{API_VERSION, SpaceId, TaskCommentRequest, TaskId, TaskListResponse};
 
@@ -64,11 +65,9 @@ pub async fn delete_task_handler(
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
-        let done = note_task_changes(&state.storage, &space.id, &space.root, None);
-        state.turns.tasks_done(&space.id, &done);
+        note_tasks(&state, &space, &BTreeSet::new());
         let deleted = delete_task(&space.root, &id)?;
-        let done = note_task_changes(&state.storage, &space.id, &space.root, Some(&id));
-        state.turns.tasks_done(&space.id, &done);
+        note_tasks(&state, &space, &BTreeSet::from([id.clone()]));
         commit(&space, &format!("Delete tasks/{id}"), &deleted);
         Ok(StatusCode::NO_CONTENT)
     })
