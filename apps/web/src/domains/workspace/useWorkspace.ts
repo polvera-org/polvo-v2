@@ -45,7 +45,6 @@ export function useWorkspace(props: WorkspaceProps) {
   const tabName = (t: import('./tree').Tab) => makeTabName(label, t)
   const renameTab = (t: import('./tree').Tab) => renameWorkspaceTab(state, set, label, t)
 
-  useWorkspaceOpenRequest(request, seq, set, show)
   useWorkspacePersistence(state, focus, storage, onFocus, setRecent, last)
   useWorkspaceTabScroll(active?.id, tabs.length, folded, strip)
   useWorkspaceMenuPosition(menu, popup, show)
@@ -96,6 +95,7 @@ export function useWorkspace(props: WorkspaceProps) {
     renderItem,
   })
   layout.layoutPanes()
+  useWorkspaceOpenRequest(request, seq, set, show, layout.stageRef, compact)
 
   const openItem = (item: Item, mode: Mode) => (s: typeof state) => open(s, item, mode)
   return {

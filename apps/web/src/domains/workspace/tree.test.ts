@@ -11,12 +11,14 @@ import {
   pick,
   remove,
   screens,
+  select,
   setThread,
   split,
   tabFor,
   type Layout,
   type Leaf,
   type Tab,
+  type Tree,
 } from './tree'
 
 const empty: Layout = { tabs: [], active: '', folded: [] }
@@ -118,5 +120,57 @@ describe('freshIds', () => {
     const next = { place: 'tab', ids: ['b', 'a'], fresh: ['b'] }
     expect(freshIds(next, 'tab', ['c', 'b', 'a'])).toEqual(['b', 'c'])
     expect(freshIds(next, 'tab', ['c', 'a'])).toEqual(['c'])
+  })
+})
+
+describe('opening beside what is open', () => {
+  const start = () => open(empty, chat('main'), 'open')
+  const beside = (s: Layout, id: string, stage?: { clientWidth: number; clientHeight: number }) =>
+    open(s, file(id), 'split', stage)
+  /** The tree in words: `a | b` is side by side, `a / b` is one above the other. */
+  const shape = (n: Tree): string =>
+    'item' in n ? n.item.id : `(${shape(n.a)} ${n.vertical ? '/' : '|'} ${shape(n.b)})`
+  const shown = (s: Layout) => shape(s.tabs[0].root)
+  const focusFirst = (s: Layout) => select(s, { ...s.tabs[0], focus: leaves(s.tabs[0].root)[0].id })
+
+  it('splits the newest such pane to the right, then down, then right', () => {
+    let s = beside(start(), 'a')
+    expect(shown(s)).toBe('(polvo | a)')
+    // A click in the chat moves the focus; the newest pane is still the one that is split.
+    s = beside(focusFirst(s), 'b')
+    expect(shown(s)).toBe('(polvo | (a / b))')
+    s = beside(focusFirst(s), 'c')
+    expect(shown(s)).toBe('(polvo | (a / (b | c)))')
+    expect(focused(s.tabs[0]).item.id).toBe('c')
+  })
+
+  it('leaves a split made by hand as it is', () => {
+    const one = beside(start(), 'a')
+    const [first] = leaves(one.tabs[0].root)
+    const hand = split(one, one.tabs[0], first, leaf(file('h')), 'right')
+    expect(shown(hand)).toBe('((polvo | h) | a)')
+    expect(shown(beside(hand, 'b'))).toBe('((polvo | h) | (a / b))')
+  })
+
+  it('starts again with right when the tab is down to one pane', () => {
+    const one = beside(start(), 'a')
+    const closed = remove(one, one.tabs[0], leaves(one.tabs[0].root)[1])
+    expect(shown(beside(closed, 'b', { clientWidth: 700, clientHeight: 800 }))).toBe('(polvo | b)')
+  })
+
+  it('splits the focused pane along its longer side when the newest one is gone', () => {
+    const two = beside(beside(start(), 'a'), 'b')
+    const closed = focusFirst(remove(two, two.tabs[0], leaves(two.tabs[0].root)[2]))
+    expect(shown(closed)).toBe('(polvo | a)')
+    // The chat pane is half of the stage.
+    expect(shown(beside(closed, 'c', { clientWidth: 1600, clientHeight: 700 }))).toBe('((polvo | c) | a)')
+    expect(shown(beside(closed, 'c', { clientWidth: 800, clientHeight: 700 }))).toBe('((polvo / c) | a)')
+  })
+
+  it('splits the focused pane to the right on a phone', () => {
+    const phone = (s: Layout, id: string) => open(s, file(id), 'split', null, true)
+    const one = phone(start(), 'a')
+    // The new pane stays next to the chat it was opened from, so the two share a screen.
+    expect(shown(phone(focusFirst(one), 'b'))).toBe('((polvo | b) | a)')
   })
 })
