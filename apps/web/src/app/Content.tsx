@@ -30,6 +30,7 @@ export function Content(props: ContentProps) {
           <FileTextIcon size={24} />
           <strong>{docs.length ? 'File not found' : 'Loading file…'}</strong>
           <span>{item.id}</span>
+          {docs.length > 0 && <span>It was moved or deleted. If an agent is still working on it, it shows here when the turn ends.</span>}
         </div>
       </section>
     )

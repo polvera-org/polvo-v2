@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowsSplitIcon, CaretRightIcon, PuzzlePieceIcon, SparkleIcon, UserIcon } from '@phosphor-icons/react'
 import type { ThreadInfo, TraceMessage, TraceTeammateTurn, TraceToolCall } from '../../api'
 import { Avatar } from '../../shared/Avatar'
-import type { Agent } from '../../shared/model'
+import type { Agent, Open } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { fadeIn } from '../../ui/enter'
 import { MessageFiles, MessageText, messageText } from '../chat/ChatMarkdown'
@@ -26,6 +26,8 @@ type Shared = {
   agents: Agent[]
   threads?: ThreadInfo[]
   show: (runId: string) => void
+  /** Opens a file that a message links to. */
+  open: Open
 }
 
 /** One thing that happened: when, a mark of what it is, and what there is to read. */
@@ -53,8 +55,8 @@ export function TraceEntry({ entry, start, ...shared }: Shared & { entry: Entry;
 function partsOf(entry: Entry, shared: Shared): { mark: ReactNode; body: ReactNode } {
   switch (entry.kind) {
     case 'message': {
-      const { mark, name, what } = sender(entry.message, shared)
-      return { mark, body: <Message message={entry.message} name={name} what={what} {...shared} /> }
+      const { mark, name, what, author } = sender(entry.message, shared)
+      return { mark, body: <Message message={entry.message} name={name} what={what} author={author} {...shared} /> }
     }
     case 'tool': {
       const Icon = TOOL_ICONS[kindOf(entry.tool)]
@@ -94,7 +96,7 @@ function sender(message: TraceMessage, { agentId, agents, threads }: Shared) {
     }
   if (message.role === 'assistant') {
     const agent = by(agentId)
-    return { mark: agent && <Avatar agent={agent} size={20} />, name: agent?.name ?? agentId }
+    return { mark: agent && <Avatar agent={agent} size={20} />, name: agent?.name ?? agentId, author: agentId }
   }
   const from = message.from_thread_id
   const agent = by(threads?.find(({ id }) => id === from)?.agent_id)
@@ -102,6 +104,7 @@ function sender(message: TraceMessage, { agentId, agents, threads }: Shared) {
     mark: agent ? <Avatar agent={agent} size={20} /> : <ArrowsSplitIcon size={15} />,
     name: agent?.name ?? (from ? 'A teammate' : 'Workflow'),
     what: message.step_outcome ? 'result' : 'task',
+    author: agent?.id,
   }
 }
 
@@ -109,6 +112,8 @@ function Message({
   message,
   name,
   what,
+  author,
+  open,
   outside,
   spaceId,
   threadId,
@@ -116,7 +121,9 @@ function Message({
   message: TraceMessage
   name: string
   what?: string
-} & Pick<Shared, 'outside' | 'spaceId' | 'threadId'>) {
+  /** The agent who wrote it. */
+  author?: string
+} & Pick<Shared, 'open' | 'outside' | 'spaceId' | 'threadId'>) {
   return (
     <>
       <p className="trace-who">
@@ -125,7 +132,7 @@ function Message({
         </b>{' '}
         {what && <bdi>{what}</bdi>}
       </p>
-      {messageText(message) && <Said message={message} outside={outside} />}
+      {messageText(message) && <Said message={message} outside={outside} author={author} open={open} />}
       <MessageFiles message={message} spaceId={spaceId} threadId={threadId} />
       {message.cut && <Cut>The rest of this text is not shown: the turn is too long to load whole.</Cut>}
     </>
@@ -136,7 +143,7 @@ function Message({
  * A message as the chat shows it. One that is higher than the cut in `logs.css` is folded until asked: all of
  * it is there, so what shows stays put.
  */
-function Said({ message, outside }: { message: TraceMessage; outside: boolean }) {
+function Said({ message, ...shown }: { message: TraceMessage; outside: boolean; author?: string; open: Open }) {
   const [whole, setWhole] = useState(false)
   const [long, setLong] = useState(false)
   const text = useRef<HTMLDivElement>(null)
@@ -166,7 +173,7 @@ function Said({ message, outside }: { message: TraceMessage; outside: boolean })
         onFocus={(event) => long && event.target.matches(':focus-visible') && setWhole(true)}
       >
         <div ref={text} className="trace-said-text">
-          <MessageText message={message} outside={outside} />
+          <MessageText message={message} {...shown} />
         </div>
       </div>
       {long && (

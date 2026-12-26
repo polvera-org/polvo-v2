@@ -94,7 +94,7 @@ export function TraceView({
             {found ? <Title trace={found} /> : trace ? 'This turn is gone' : failed ? 'Not loaded' : 'Loading the turn…'}
           </h1>
           {found ? (
-            <Trace spaceId={spaceId} trace={found} agents={agents} threads={threads} show={show} />
+            <Trace spaceId={spaceId} trace={found} agents={agents} threads={threads} show={show} open={open} />
           ) : trace ? (
             <PageEmpty icon={null} title="This turn is gone">
               <span>It was deleted with its chat.</span>
@@ -131,12 +131,14 @@ function Trace({
   agents,
   threads,
   show,
+  open,
 }: {
   spaceId: string
   trace: RunTrace & { outside: boolean }
   agents: Agent[]
   threads?: ThreadInfo[]
   show: (runId: string) => void
+  open: Open
 }) {
   const now = useNow()
   const entries = useMemo(() => entriesOf(trace), [trace])
@@ -219,6 +221,7 @@ function Trace({
             agents={agents}
             threads={threads}
             show={show}
+            open={open}
           />
         ))}
       </ol>

@@ -111,7 +111,7 @@ export function TeammateMessage({ message, team, outside }: { message: MessageRe
           {agent?.name ?? (from ? 'A teammate' : 'Workflow')} <span>· {what}</span>
         </div>
         <div className={long && !whole ? 'pv-teammate-text folded' : 'pv-teammate-text'}>
-          <MessageText message={message} outside={outside} />
+          <MessageText message={message} outside={outside} author={agent?.id} open={team.open} />
         </div>
         <div className="pv-teammate-actions">
           {long && (
