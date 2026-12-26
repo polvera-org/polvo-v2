@@ -673,13 +673,13 @@ async fn a_push_of_very_many_commits_is_refused_and_a_part_of_it_is_taken() {
     let clone = setup.clone().await;
     let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
     let mut commit = git(&clone, &["rev-parse", "HEAD"]);
-    for _ in 0..1001 {
+    for _ in 0..101 {
         let next = ["commit-tree", root.trim(), "-p", commit.trim(), "-m", "x"];
         commit = git(&clone, &next);
     }
     git(&clone, &["update-ref", "refs/heads/main", commit.trim()]);
-    setup.refuses(&clone, "more than 1000 commits").await;
-    let part = ["push", "origin", "main~500:main"];
+    setup.refuses(&clone, "more than 100 commits").await;
+    let part = ["push", "origin", "main~50:main"];
     works(&setup.arm.git_in(&clone, &part).await);
     works(&setup.push(&clone).await);
     setup.is_whole();

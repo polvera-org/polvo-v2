@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use chrono::{Duration, SecondsFormat, Utc};
 
-use crate::arms::{CODE_MINUTES, CodeRefusal, Goodbye};
+use crate::arms::{CODE_MINUTES, CodeRefusal, Goodbye, NEEDS_UPDATE, VERSION, VERSION_HEADER};
 use crate::auth::{AuthService, generate_token, sha256_hex};
 use crate::http::security::accepted;
 use crate::http::{ApiError, ApiResult, AppState};
@@ -96,7 +96,8 @@ pub(super) async fn join_handler(
     }))
 }
 
-/// Takes the connection of an arm and keeps it. Without the token of an arm nothing stays open.
+/// Takes the connection of an arm and keeps it. Without the token of an arm, or with another
+/// version than the hub's, nothing stays open.
 pub(super) async fn connect_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -110,6 +111,21 @@ pub(super) async fn connect_handler(
             RetryPolicy::AfterChange,
         )
     })?;
+    let version = headers.get(VERSION_HEADER);
+    // An empty or over-long one is no version: the hub keeps it and the page shows it.
+    let version = version
+        .and_then(|version| version.to_str().ok())
+        .filter(|version| !version.is_empty() && version.len() <= 32);
+    if !state.arms.takes(&arm, version) {
+        let theirs = version.map_or("an older Polvo".to_string(), |v| format!("Polvo {v}"));
+        return Err(ApiError::conflict(
+            NEEDS_UPDATE,
+            format!(
+                "This computer runs {theirs} and the hub runs Polvo {VERSION}. Update the older \
+                 one. After updating an arm, stop it and start it again."
+            ),
+        ));
+    }
     let token_hash = sha256_hex(AuthService::extract_bearer(&headers).unwrap_or_default());
     Ok(upgrade
         .max_message_size(MAX_MESSAGE_BYTES)

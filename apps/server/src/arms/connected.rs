@@ -7,9 +7,9 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use tokio::sync::oneshot::{Receiver, Sender, channel};
 use tokio::time::{Instant, timeout};
 
-use super::{PING_EVERY, REMOVED, REPLACED, SILENCE};
+use super::{PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION};
 use crate::storage::Storage;
-use crate::types::{Arm, ArmId, ArmState};
+use crate::types::{Arm, ArmId, ArmState, ArmUpdate};
 
 /// How long an arm has to read why the hub ends its connection.
 const GOODBYE_WAIT: Duration = Duration::from_secs(5);
@@ -43,6 +43,8 @@ pub struct ConnectedArms {
     storage: Storage,
     /// Who takes an arm out for a `Goodbye` also sends it.
     open: Arc<Mutex<HashMap<ArmId, Sender<Goodbye>>>>,
+    /// The arms that were refused for their version, each with the one it named, if it named one.
+    outdated: Arc<Mutex<HashMap<ArmId, Option<String>>>>,
 }
 
 impl ConnectedArms {
@@ -50,6 +52,7 @@ impl ConnectedArms {
         Self {
             storage,
             open: Arc::default(),
+            outdated: Arc::default(),
         }
     }
 
@@ -57,16 +60,40 @@ impl ConnectedArms {
     pub fn list(&self) -> Result<Vec<Arm>> {
         let mut arms = self.storage.arms()?;
         let open = self.open();
+        let outdated = self.outdated();
         for arm in &mut arms {
             if open.contains_key(&arm.id) {
                 arm.state = ArmState::Online;
+            } else if let Some(version) = outdated.get(&arm.id) {
+                arm.state = ArmState::NeedsUpdate;
+                arm.update = Some(ArmUpdate {
+                    arm_version: version.clone(),
+                    hub_version: VERSION.to_string(),
+                });
             }
         }
         Ok(arms)
     }
 
-    /// Ends the connection of an arm, if it has one.
+    /// Whether the hub takes an arm that names this version. One it refuses is listed as
+    /// `needs_update` until it connects with the right one.
+    pub fn takes(&self, arm: &ArmId, version: Option<&str>) -> bool {
+        // The whole rule for which versions fit: the same one exactly.
+        if version == Some(VERSION) {
+            return true;
+        }
+        let version = version.map(str::to_string);
+        let before = self.outdated().insert(arm.clone(), version.clone());
+        // It asks again and again, which is news only the first time.
+        if before != Some(version) {
+            self.changed();
+        }
+        false
+    }
+
+    /// Ends the connection of an arm, if it has one, and forgets that it was refused.
     pub fn end(&self, arm: &ArmId, why: Goodbye) {
+        self.outdated().remove(arm);
         if let Some(connection) = self.open().remove(arm) {
             let _ = connection.send(why);
         }
@@ -129,6 +156,7 @@ impl ConnectedArms {
         if let Some(old) = open.insert(arm.clone(), sender) {
             let _ = old.send(Goodbye::Replaced);
         }
+        self.outdated().remove(arm);
         Ok(Ok(goodbye))
     }
 
@@ -150,6 +178,11 @@ impl ConnectedArms {
 
     fn open(&self) -> MutexGuard<'_, HashMap<ArmId, Sender<Goodbye>>> {
         self.open.lock().expect("connected arms mutex poisoned")
+    }
+
+    /// Taken after `open` where both are held.
+    fn outdated(&self) -> MutexGuard<'_, HashMap<ArmId, Option<String>>> {
+        self.outdated.lock().expect("outdated arms mutex poisoned")
     }
 }
 

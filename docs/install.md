@@ -135,6 +135,8 @@ The service runs `polvo arm` as you, and reads the address and the token where t
 
 To join again, stop the service, then do steps 2 to 4 with a new code. After an update, stop the service and start it again.
 
+**The hub and its arms run the same version.** After you update the hub, update Polvo on each arm too, then stop its service and start it again. Until then the hub refuses the arm, Settings → Arms shows it as **Needs an update** with both versions, and the arm asks again about once a minute. If the arm is the newer of the two, which is the usual case, the older one is the hub: update it, and the arm comes online by itself.
+
 To remove the service alone, stop it, then delete its file. On Linux, run `systemctl --user disable polvo-arm` before you delete it. Removing the arm on the hub stops it for good, but leaves the service installed.
 
 ## A space on an arm
@@ -145,7 +147,7 @@ An arm can clone a space of its hub with your own `git`: the wiki, the tasks, th
 git clone -c 'credential.https://polvo.example.com.helper=' -c 'credential.https://polvo.example.com.helper=!PATH="$HOME/.local/bin:$PATH" polvo arm git-credential' 'https://polvo.example.com/git/<space id>'
 ```
 
-Add a name at the end for the folder, or it is called after the id. After that, `git pull` and `git push` in the folder need nothing typed. When the hub changed something since your last pull, a push is refused: run `git pull --rebase && git push`.
+Add a name at the end for the folder, or it is called after the id. Settings → Arms shows this command for the open space, filled in and with a folder named after the space, once an arm has joined. After that, `git pull` and `git push` in the folder need nothing typed. When the hub changed something since your last pull, a push is refused: run `git pull --rebase && git push`.
 
 - The two settings are saved in the clone, for the hub's address only. The first is empty: it takes away the helpers that Git has on this computer, such as the Keychain on a Mac, so none of them keeps the token. With the second, Git asks `polvo arm git-credential`, which reads the token from `hub.json` each time. So the token is not in the clone, and after joining again the clone goes on working.
 - `polvo arm git-credential` answers only for the address that this computer joined, with the same `https://`, name and port. For another address it says which hub this computer joined, and Git asks you for a user name.

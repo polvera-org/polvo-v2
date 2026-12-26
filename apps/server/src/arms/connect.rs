@@ -11,7 +11,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
 use super::join::{SavedHub, hub_client, refusal};
-use super::{PING_EVERY, REMOVED, REPLACED, SILENCE};
+use super::{NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION_HEADER};
 
 /// The longest wait between two tries.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -23,6 +23,8 @@ enum Ended {
     /// Another try cannot change it.
     ForGood(Error),
     ForNow(Error),
+    /// The hub does not take this version, until one of the two is updated.
+    Outdated(Error),
 }
 
 impl<E: Into<Error>> From<E> for Ended {
@@ -33,17 +35,20 @@ impl<E: Into<Error>> From<E> for Ended {
 
 /// Stays connected to the hub, and connects again when the connection is gone. It returns only
 /// with a reason that ends this for good.
-pub(super) async fn stay_connected(saved: &SavedHub) -> Result<()> {
+pub(super) async fn stay_connected(saved: &SavedHub, version: &str) -> Result<()> {
     let hub = &saved.hub;
     // An address that cannot be used stays so.
     let client = hub_client(hub)?;
     let mut failed_tries = 0;
+    // Each change is said once. A refusal and an unreachable hub each end the other.
     let mut said_unreachable = false;
+    let mut said_outdated = String::new();
     loop {
-        let ended = match open(&client, saved).await {
+        let ended = match open(&client, saved, version).await {
             Ok(socket) => {
                 println!("Connected to the hub at {hub}");
                 said_unreachable = false;
+                said_outdated.clear();
                 let since = Instant::now();
                 let ended = hold(socket, hub).await;
                 if since.elapsed() >= HELD {
@@ -56,6 +61,17 @@ pub(super) async fn stay_connected(saved: &SavedHub) -> Result<()> {
         let why = match ended {
             Ended::ForGood(why) => return Err(why),
             Ended::ForNow(why) => why,
+            Ended::Outdated(why) => {
+                let why = why.to_string();
+                if why != said_outdated {
+                    println!("{why}");
+                    said_outdated = why;
+                }
+                said_unreachable = false;
+                // Only an update changes this, so there is no use in asking often.
+                sleep(wait_before_next(u32::MAX, rand::random())).await;
+                continue;
+            }
         };
         if !said_unreachable {
             println!(
@@ -63,6 +79,7 @@ pub(super) async fn stay_connected(saved: &SavedHub) -> Result<()> {
                 why.root_cause()
             );
             said_unreachable = true;
+            said_outdated.clear();
         }
         failed_tries += 1;
         sleep(wait_before_next(failed_tries, rand::random())).await;
@@ -77,12 +94,17 @@ fn wait_before_next(failed_tries: u32, random: f64) -> Duration {
     longest.mul_f64(0.5 + random / 2.0)
 }
 
-async fn open(client: &Client, saved: &SavedHub) -> Result<WebSocketStream<Upgraded>, Ended> {
+async fn open(
+    client: &Client,
+    saved: &SavedHub,
+    version: &str,
+) -> Result<WebSocketStream<Upgraded>, Ended> {
     let hub = &saved.hub;
     let key = generate_key();
     let response = client
         .get(format!("{hub}/api/v1/arms/connect"))
         .bearer_auth(&saved.token)
+        .header(VERSION_HEADER, version)
         .header(header::CONNECTION, "Upgrade")
         .header(header::UPGRADE, "websocket")
         .header(header::SEC_WEBSOCKET_VERSION, "13")
@@ -100,6 +122,8 @@ async fn open(client: &Client, saved: &SavedHub) -> Result<WebSocketStream<Upgra
         let unknown = status == StatusCode::UNAUTHORIZED && code.as_deref() == Some("arm_unknown");
         return Err(if unknown {
             Ended::ForGood(why)
+        } else if code.as_deref() == Some(NEEDS_UPDATE) {
+            Ended::Outdated(why)
         } else {
             Ended::ForNow(why)
         });

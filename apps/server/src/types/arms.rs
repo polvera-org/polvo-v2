@@ -35,6 +35,18 @@ pub struct Arm {
     /// The last time the hub heard from it. Nothing: it never connected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<String>,
+    /// There when the state is `needs_update`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<ArmUpdate>,
+}
+
+/// The two versions that do not fit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmUpdate {
+    /// Nothing: the arm is older than this and names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm_version: Option<String>,
+    pub hub_version: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
