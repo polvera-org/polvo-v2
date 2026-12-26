@@ -62,9 +62,7 @@ impl JobSandbox {
                 let mut spec = ProcessSpec::new(argv.iter().copied()).stdin(StdinMode::Pipe);
                 spec.env = self.env.variables.clone();
                 let (process, chunks) = host.0.spawn(spec)?;
-                let program = argv.first().copied().unwrap_or_default().to_string();
-                let cwd = self.env.default_cwd.clone();
-                let names = (program, cwd);
+                let names = names(argv, &self.env);
                 tokio::spawn(follow_process(process, chunks, stdin, stdout, names))
             }
             Host::StandIn(program) => {
@@ -159,12 +157,18 @@ impl Drop for Program {
     }
 }
 
+/// The program and the folder it starts in, for [`why_it_ended`].
+fn names(argv: &[&str], env: &SandboxEnvironment) -> (String, String) {
+    let program = argv.first().copied().unwrap_or_default();
+    (program.to_string(), env.default_cwd.clone())
+}
+
 async fn follow_process(
     process: sandcrab_sdk::Process,
     mut chunks: sandcrab_sdk::OutputStream,
     mut stdin: UnboundedReceiver<String>,
     stdout: UnboundedSender<Vec<u8>>,
-    (program, cwd): (String, String),
+    names: (String, String),
 ) -> End {
     let write = async {
         while let Some(text) = stdin.recv().await {
@@ -182,8 +186,11 @@ async fn follow_process(
         }
         process.exit().await
     };
-    let outcome = finish(write, read).await;
-    let error = why_it_ended(&outcome, &program, &cwd);
+    ended(&finish(write, read).await, &names)
+}
+
+fn ended(outcome: &ProcessOutcome, (program, cwd): &(String, String)) -> End {
+    let error = why_it_ended(outcome, program, cwd);
     End {
         started: !matches!(outcome, ProcessOutcome::Unavailable(_)),
         success: outcome.success(),
@@ -333,6 +340,28 @@ mod tests {
             errno: errno.to_string(),
             what,
         })
+    }
+
+    #[test]
+    fn a_program_that_did_not_start_is_told_by_its_own_name_and_folder() {
+        let mut env = SandboxEnvironment::new(false);
+        env.default_cwd = "/extension".to_string();
+        let names = names(&["no-such-program", "an-argument"], &env);
+        let cases = [
+            (
+                SpawnTarget::Program,
+                "the program `no-such-program` was not found in the sandbox",
+            ),
+            (
+                SpawnTarget::Cwd,
+                "the working folder `/extension` was not found in the sandbox",
+            ),
+        ];
+        for (what, expected) in cases {
+            let errno = "ENOENT".to_string();
+            let end = ended(&ProcessOutcome::SpawnFailed { errno, what }, &names);
+            assert_eq!(end.error, expected);
+        }
     }
 
     #[test]
