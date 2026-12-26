@@ -501,6 +501,6 @@ svg.turned {
 }
 @media (max-width: 760px) {
   .side.roster {
-    width: min(276px, 92vw - var(--dock-w));
+    width: min(360px, 92vw);
   }
 }

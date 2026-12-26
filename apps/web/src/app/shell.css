@@ -139,7 +139,7 @@ b {
   background: var(--tint);
   color: var(--accent);
 }
-/* The names of the icons: beside them in the drawer of a phone, a tooltip on a wide window. */
+/* The names of the icons: a tooltip, where a mouse can point at them. */
 .dock button > span {
   display: none;
 }
@@ -148,7 +148,7 @@ b {
   font: inherit;
   opacity: 0.65;
 }
-@media (min-width: 761px) and (hover: hover) {
+@media (hover: hover) {
   .dock button > span {
     display: block;
     visibility: hidden;
@@ -428,34 +428,6 @@ dialog header {
 @media (min-width: 761px) and (pointer: coarse) {
   .app {
     border-top: var(--polvo-top-edge) solid var(--surface);
-  }
-}
-@media (min-width: 360px) and (max-width: 760px) {
-  .app {
-    --dock-w: 136px;
-  }
-  .dock {
-    align-items: stretch;
-    padding: 0 4px calc(8px + env(safe-area-inset-bottom));
-  }
-  .brand {
-    justify-content: start;
-    padding-left: 4px;
-  }
-  .dock button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    width: auto;
-    padding: 0 6px;
-    font-size: 0.875rem;
-    font-weight: 520;
-  }
-  .dock button > span {
-    display: inline;
-  }
-  .dock kbd {
-    display: none;
   }
 }
 

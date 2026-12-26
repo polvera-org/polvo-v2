@@ -122,14 +122,13 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
   })
 
-  test('on a phone the menu holds the rail and the agents, and a button makes a tab only when none is open', async () => {
+  test('on a phone the menu holds the agents, and a button makes a tab only when none is open', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(nav(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeHidden()
     await page.getByRole('button', { name: 'Open menu' }).click()
-    await expect(nav(page).getByRole('button')).toHaveCount(7)
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(nav(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeHidden()
 
     // With a chat open the floating button is not on the page, so it never covers the message box.
     await expect(page.getByRole('textbox', { name: 'Message Polvo' })).toBeVisible()
@@ -238,7 +237,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
       expect(await page.evaluate(() => !!document.activeElement?.closest('.app-body'))).toBe(false)
     }
     await page.keyboard.press('Escape')
-    await expect(nav(page)).toHaveCount(0)
+    await expect(page.locator('aside.roster')).toBeHidden()
   })
 })
 
