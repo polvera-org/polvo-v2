@@ -106,7 +106,7 @@ An arm is another computer of yours that joined your Polvo, its hub, with `polvo
 Joining needs a code that you type once, so join by hand first:
 
 1. Install with the [curl command](#install-with-curl). Answer no to Polvo's own service, unless this computer also serves a Polvo.
-2. Make a code on the hub, and run the command it shows: `~/.local/bin/polvo arm --hub <address> --code <code>`. Leave out `--data-dir`: the service reads the default folder.
+2. On the hub, open Settings → Arms and choose **Add an arm**. Run the command it shows on the new computer, with `~/.local/bin/` in front, where the installer put Polvo: `~/.local/bin/polvo arm --hub <address> --code <code>`. Leave out `--data-dir`: the service reads the default folder.
 3. When it says `Connected`, press Ctrl+C.
 4. Turn the service on:
 
