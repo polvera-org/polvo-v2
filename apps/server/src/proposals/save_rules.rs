@@ -24,9 +24,12 @@ impl Save<'_> {
         let unchanged = same_files(&live, base)?;
         let Some(my_file) = mine.get("") else {
             if !mine.is_empty() {
-                return Ok(Outcome::Draft(
-                    "A memory file cannot be a folder.".to_string(),
-                ));
+                let what = match path.split('/').next() {
+                    Some("deliverables") => "A deliverable",
+                    Some("drafts") => "A draft",
+                    _ => "A memory file",
+                };
+                return Ok(Outcome::Draft(format!("{what} cannot be a folder.")));
             }
             return Ok(match (self.finished, unchanged) {
                 (true, true) => {

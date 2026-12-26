@@ -57,8 +57,15 @@ test('a link in an answer opens the file beside the chat, also one that comes la
     await expect(page.getByText('File not found')).toBeVisible()
     await expect(page.getByText('agents/polvo/deliverables/later.md', { exact: true })).toBeVisible()
     const words = page.locator('.pv-content-empty', { hasText: 'File not found' })
-    expect(await words.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0)
-    await shots(page, 'not-found')
+    await expect(words).toContainText(
+      'If an agent is still working on it, it shows here when the turn ends. If not, it was moved, deleted or not saved.',
+    )
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(words).toBeVisible()
+      expect(await words.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0)
+      await shots(page, `not-found-${width}`)
+    }
     write('agents/polvo/deliverables/later.md', '# Here now\n')
     await expect(page.getByRole('heading', { name: 'Here now' })).toBeVisible()
     await expect(page.getByText('File not found')).toHaveCount(0)
