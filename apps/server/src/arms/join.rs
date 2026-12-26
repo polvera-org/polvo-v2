@@ -163,5 +163,11 @@ pub(super) async fn refusal(hub: &str, response: Response) -> (Option<String>, E
 }
 
 fn not_a_hub(hub: &str, status: StatusCode) -> Error {
-    anyhow!("{hub} did not answer as a hub does (status {status}). Check the address.")
+    // A 502 or 503 comes from a proxy that is there: the address is right.
+    let advice = if status.is_server_error() {
+        ""
+    } else {
+        " Check the address."
+    };
+    anyhow!("{hub} did not answer as a hub does (status {status}).{advice}")
 }
