@@ -6,6 +6,7 @@ import type { MessageRecord } from '../../api/types'
 import { splitAttachments } from './attachmentLinks'
 import { ChatLink, LinksContext, type Links } from './ChatLink'
 import { CodeBlock } from './CodeBlock'
+import { markLoneLinks } from './fileCards'
 import { FileChips, isPicture } from './FileChips'
 import './chatMarkdown.css'
 
@@ -63,7 +64,8 @@ const imagesAsLinks = () => (tree: Hast) => {
   }
   walk(tree)
 }
-const withoutImages = [imagesAsLinks]
+const plugins = [markLoneLinks]
+const withoutImages = [imagesAsLinks, markLoneLinks]
 
 const components = { a: ChatLink, table: ChatTable, pre: CodeBlock }
 
@@ -76,7 +78,7 @@ const ChatMarkdown = memo(function ChatMarkdown({ id, text, outside }: { id: str
   if (!text) return null
   return (
     <div className="pv-content-chat-markdown" data-message={id}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={outside ? withoutImages : undefined} components={components}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={outside ? withoutImages : plugins} components={components}>
         {text}
       </ReactMarkdown>
     </div>
@@ -102,8 +104,9 @@ export function MessageText({
   outside,
   author,
   open,
+  live,
 }: { message: MessageRecord; outside: boolean } & Partial<Links>) {
-  const links = useMemo(() => (open ? { author, open } : null), [author, open])
+  const links = useMemo(() => (open ? { author, open, live } : null), [author, open, live])
   const text = messageText(message)
   // A chat marks these on the element around the text.
   const wrapped = message.role === 'user' || message.role === 'outside'

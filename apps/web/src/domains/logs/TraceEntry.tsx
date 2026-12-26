@@ -117,13 +117,16 @@ function Message({
   outside,
   spaceId,
   threadId,
+  over,
 }: {
   message: TraceMessage
   name: string
   what?: string
   /** The agent who wrote it. */
   author?: string
-} & Pick<Shared, 'open' | 'outside' | 'spaceId' | 'threadId'>) {
+} & Pick<Shared, 'open' | 'outside' | 'spaceId' | 'threadId' | 'over'>) {
+  // As in the chat, only what the agent says while its turn runs may name a file that is still to come.
+  const live = !over && message.role === 'assistant'
   return (
     <>
       <p className="trace-who">
@@ -132,7 +135,7 @@ function Message({
         </b>{' '}
         {what && <bdi>{what}</bdi>}
       </p>
-      {messageText(message) && <Said message={message} outside={outside} author={author} open={open} />}
+      {messageText(message) && <Said message={message} outside={outside} author={author} open={open} live={live} />}
       <MessageFiles message={message} spaceId={spaceId} threadId={threadId} />
       {message.cut && <Cut>The rest of this text is not shown: the turn is too long to load whole.</Cut>}
     </>
@@ -143,7 +146,16 @@ function Message({
  * A message as the chat shows it. One that is higher than the cut in `logs.css` is folded until asked: all of
  * it is there, so what shows stays put.
  */
-function Said({ message, ...shown }: { message: TraceMessage; outside: boolean; author?: string; open: Open }) {
+function Said({
+  message,
+  ...shown
+}: {
+  message: TraceMessage
+  outside: boolean
+  author?: string
+  open: Open
+  live: boolean
+}) {
   const [whole, setWhole] = useState(false)
   const [long, setLong] = useState(false)
   const text = useRef<HTMLDivElement>(null)

@@ -186,7 +186,14 @@ function Turn({
                   imageSrc={(name) => toolImageUrl(state.spaceId, state.threadId, name)}
                 />
               ) : (
-                <MessageText key={step.id} message={step} outside={outside} author={agent.id} open={team.open} />
+                <MessageText
+                  key={step.id}
+                  message={step}
+                  outside={outside}
+                  author={agent.id}
+                  open={team.open}
+                  live={live}
+                />
               ),
             )}
             <DelegationCards delegations={delegations} team={team} />

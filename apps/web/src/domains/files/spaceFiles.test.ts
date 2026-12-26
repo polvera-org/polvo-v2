@@ -32,9 +32,9 @@ describe('reloadSpaceDocs', () => {
 
   it('reads open files and skills again, and no others', async () => {
     expect(await reloadSpaceDocs('s', () => [note])).toEqual([
-      { path: 'wiki/index.md', text: 'index.md now', revision: 'new', loaded: true },
+      { path: 'wiki/index.md', text: 'index.md now', revision: 'new', size: 1, loaded: true },
       unread('wiki/other.md'),
-      { path: 'skills/a/SKILL.md', text: 'a/SKILL.md now', revision: 'new', loaded: true },
+      { path: 'skills/a/SKILL.md', text: 'a/SKILL.md now', revision: 'new', size: 1, loaded: true },
     ])
   })
 
@@ -61,6 +61,7 @@ it('says when a file is not text', async () => {
     path: 'wiki/logo.png',
     text: '',
     revision: 'abc',
+    size: 9,
     loaded: true,
     binary: true,
   })
