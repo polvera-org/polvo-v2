@@ -1,16 +1,14 @@
 use axum::Json;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::State;
 
 use crate::http::folders::typed_folder;
-use crate::http::helpers::{
-    Space, blocking, build_space_detail, find_space, refuse_folder_in_a_project,
-};
+use crate::http::helpers::{Space, blocking, build_space_detail, refuse_folder_in_a_project};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::git::{checkpoint_space, read_git_history};
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
 use crate::types::{
     CreateOrOpenSpaceRequest, CreateThreadRequest, GitHistoryResponse, SpaceDetailResponse,
-    SpaceId, ThreadInfo, UpdateSpaceRequest,
+    ThreadInfo, UpdateSpaceRequest,
 };
 
 pub async fn create_or_open_space_handler(
@@ -99,19 +97,32 @@ pub async fn update_space_handler(
 
 pub async fn create_thread_handler(
     State(state): State<AppState>,
-    AxumPath(space_id): AxumPath<SpaceId>,
+    space: Space,
     Json(req): Json<CreateThreadRequest>,
 ) -> ApiResult<ThreadInfo> {
-    find_space(&state, &space_id)?;
-    let title = req.title.as_deref().unwrap_or("New conversation");
-    // "Main" is the title of the main chat, and an agent has one.
-    let thread = if title.trim() == "Main" {
-        state.storage.main_thread(&space_id, &req.agent_id)
-    } else {
-        state.storage.create_thread(&space_id, &req.agent_id, title)
-    }
-    .map_err(ApiError::internal)?;
-    Ok(Json(thread))
+    blocking(move || {
+        // The files say who is an agent: one whose folder is new has no row yet.
+        let agents = load_and_validate_space(&space.root, &space.id)
+            .map_err(|e| ApiError::fixable("invalid_space", e))?
+            .agents;
+        let plain_id = req.agent_id.without_space(&space.id);
+        if !agents.iter().any(|agent| agent.id == plain_id) {
+            return Err(ApiError::not_found(
+                "agent_not_found",
+                format!("This space has no agent `{plain_id}`."),
+            ));
+        }
+        let title = req.title.as_deref().unwrap_or("New conversation");
+        // "Main" is the title of the main chat, and an agent has one.
+        if title.trim() == "Main" {
+            state.storage.main_thread(&space.id, &req.agent_id)
+        } else {
+            state.storage.create_thread(&space.id, &req.agent_id, title)
+        }
+        .map_err(ApiError::internal)
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn space_history_handler(space: Space) -> ApiResult<GitHistoryResponse> {

@@ -49,7 +49,7 @@
 - `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
 - `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
 - A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
-- `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space.
+- `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space. It answers `404 agent_not_found`, and creates nothing, for an `agent_id` that is no agent of the space.
 - `POST …/threads` with the title `Main` answers the agent's main chat: it makes it when the agent has none, and gives the same chat every time after. Any other title makes a new chat each time.
 - A thread has `delegated`, in the space list, the space detail, the answer of `POST …/threads` and the snapshot: `true` when a teammate started the chat with a task, so its first message has the `role` `teammate`. The web app leaves such a chat out of the agent's list of chats. A chat without messages, or one the owner started, has `false`.
 - `DELETE /api/v1/spaces/{space_id}/threads/{thread_id}` — delete a chat: its messages, runs, events, attached files and `/tmp`. Answers `204`. Refuses the main chat of an agent (the thread titled `Main`) with `409 main_chat_protected`, and a chat whose turn has not ended with `409 run_active`; stop the turn first.
