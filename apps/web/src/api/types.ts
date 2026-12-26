@@ -58,6 +58,29 @@ export interface OwnerProfileResponse extends OwnerProfile {
   v: number
 }
 
+export type ArmState = 'offline' | 'online' | 'needs_update'
+
+/** Another computer of the owner that joined this hub. */
+export interface Arm {
+  id: string
+  name: string
+  state: ArmState
+  joined_at: string
+}
+
+/** `GET /api/v1/arms`. */
+export interface ArmsResponse {
+  v: number
+  arms: Arm[]
+}
+
+/** `POST /api/v1/arms/codes`. The code joins one computer. */
+export interface ArmCodeResponse {
+  v: number
+  code: string
+  expires_at: string
+}
+
 export interface AgentInfo {
   id: string
   space_id: string

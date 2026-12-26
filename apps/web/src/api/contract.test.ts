@@ -8,6 +8,10 @@ const examples = 'contracts/v1/examples'
 /** The type of each contract example. Names come from `api/index.ts`. */
 const types: Record<string, string> = {
   'activity.json': 'ActivityResponse',
+  'arms.code.json': 'ArmCodeResponse',
+  'arms.join.json': '{ code: string; name: string }',
+  'arms.joined.json': '{ v: number; token: string }',
+  'arms.list.json': 'ArmsResponse',
   'auth.status.json': 'AuthStatus',
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',

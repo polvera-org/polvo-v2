@@ -58,7 +58,7 @@ They are limits for one sandbox, and nothing is set aside. Several agents can wo
 
 ## Password
 
-The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.
+The data directory keeps only a hash of the password, in `password-hash`. Settings → Account changes the password and signs every other browser out. Each wrong password makes the next try wait: a quarter second after the first, twice as long after each next one, up to a minute. Everyone shares one wait, so someone guessing also makes you wait. A refused code of `polvo arm` counts as a wrong password. Browsers that are signed in are not affected. To end the wait, run `polvo reset-sign-in-wait` on the computer that runs Polvo, then sign in at once. Polvo keeps running. The first-run setup does not wait.
 
 To open Polvo like an app, install it from the browser: the install button in the address bar in Chrome or Edge, "Add to Dock" or "Add to Home Screen" in the share menu in Safari. It still needs the server. It works on localhost and over HTTPS.
 

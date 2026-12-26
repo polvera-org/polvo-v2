@@ -1,14 +1,14 @@
 # Polvo HTTP / SSE Contract v1 Changes
 
 - Initial frozen v1 contract fixtures established in Wave 1.
-- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three and the page itself:
+- Sign-in. Every route below needs the cookie `polvo_session` or `Authorization: Bearer <install key>`, except these three, the route with which [an arm joins](#arms) and the page itself:
   - `GET /api/v1/auth` returns `{v, password_set}`.
   - `POST /api/v1/auth/setup` with `{code, password}` is the first sign-in: the pairing code that the server printed, and a new password of at least 8 characters. It refuses with `409 password_set` once a password exists, `401 wrong_pairing_code` and `400 weak_password`.
   - `POST /api/v1/auth/sign-in` with `{password}`. It refuses with `401 wrong_password`, or `409 no_password` before the first sign-in.
   - Both answer `204` and set the cookie `polvo_session` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`, and `Secure` when the public address is https. A session ends after 30 days.
-- After a wrong password, the next sign-in or password change waits, for every client alike (they share one wait): 250 ms after the first, twice as long after each next one, at most 60 s. A try that comes too early gets `429 too_many_attempts` and is not checked. The setup does not wait.
+- After a wrong password or a refused code of an arm, the next sign-in, password change or join waits, for every client alike (they share one wait): 250 ms after the first, twice as long after each next one, at most 60 s. A try that comes too early gets `429 too_many_attempts` and is not checked. The setup does not wait.
 - `POST /api/v1/auth/sign-out` ends the session of the cookie and answers `204` with a cookie of `Max-Age=0`.
-- `POST /api/v1/auth/password` with `{current_password, new_password}` answers `204` and ends every other session. It refuses with `401 wrong_password` and `400 weak_password`.
+- `POST /api/v1/auth/password` with `{current_password, new_password}` answers `204` and ends every other session and every open [code of an arm](#arms). It refuses with `401 wrong_password` and `400 weak_password`.
 - Health endpoint: `GET /api/v1/health` (authenticated) returns prerequisite statuses with safe hints only (no filesystem paths or secrets).
 - Commands endpoint: `POST /api/v1/spaces/{space_id}/commands` supports `send` and `cancel`.
 - Events stream: `GET /api/v1/spaces/{space_id}/events` sends what happens from the moment it opens. Nothing is sent twice: there is no `after`, no `Last-Event-ID` and no `stream.reset`. A client opens the stream first, loads each part after that, and loads everything again when it opens a new stream. The snapshot of a thread has a `cursor`; events with a higher one came after it. The server ends the stream of a client that falls behind, and the stream of a session that has ended.
@@ -115,6 +115,15 @@
 - `GET /api/v1/profile` answers `{v, name, language}` (`profile.json`). A new Polvo has the name `""` and the language `null`. It needs the login; `GET /api/v1/auth` has nothing of it.
 - `PUT /api/v1/profile` with `{name, language}` replaces the whole profile and answers `204`. `name` is trimmed and may be empty. It refuses with `400 invalid_name` a name that has more than 80 characters, a line break or another control character. `language` is `"en-US"`, `"pt-BR"` or `null`, the language of the browser; any other value is refused with a 4xx.
 - Every agent is told the name, and the language to use when the owner's message does not show one. A change counts from the next turn.
+
+## Arms
+
+An arm is another computer of the owner that joined this Polvo, its hub, with `polvo arm`. The arms belong to the hub, so these routes name no space. No event follows a change yet.
+
+- `POST /api/v1/arms/codes` has no body and answers `{v, code, expires_at}` (`arms.code.json`). The code joins one computer, within ten minutes. It is only in the memory of the hub: a restart or a new password ends it, and no route gives it again.
+- `GET /api/v1/arms` answers `{v, arms}` (`arms.list.json`), the oldest first. An arm has `id`, `name`, `state` and `joined_at`. The `state` is `offline`, `online` or `needs_update`. Until an arm keeps a connection to its hub, it is always `offline`.
+- `DELETE /api/v1/arms/{arm_id}` removes an arm and the hash of its token, and answers `204`, or `404 arm_not_found`.
+- `POST /api/v1/arms/join` with `{code, name}` (`arms.join.json`) is what `polvo arm` sends. It needs no login. It answers `{v, token}` (`arms.joined.json`), once: the hub keeps only a hash of the token. `name` is one line of 1 to 80 characters, or the answer is `400 invalid_name` and the code still works. A body over 1 KiB is refused with `413`. A refused code is `401 arm_code_wrong`, `401 arm_code_used` or `401 arm_code_expired`; after a restart of the hub or a new password an older code is a wrong one. Each of them makes the next try wait, as a wrong password does: `429 too_many_attempts`.
 
 ## A chat in pieces
 

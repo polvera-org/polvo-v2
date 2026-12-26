@@ -25,11 +25,11 @@ const RESET_WAIT_FILE: &str = "reset-sign-in-wait";
 const FIRST_WAIT: Duration = Duration::from_millis(250);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
-/// The result of a try with a password or the pairing code.
+/// The result of a try with a password or the code of an arm. `W` says why it was wrong.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Attempt {
+pub enum Attempt<W> {
     Accepted,
-    Wrong,
+    Wrong(W),
     /// Wrong tries came too fast. The next one may come after this.
     TooSoon(Duration),
 }
@@ -152,12 +152,12 @@ impl AuthService {
         Ok(())
     }
 
-    /// Runs `check` unless wrong tries came too fast, from anyone. `check` returns `false` for a
-    /// wrong secret. Tries run one at a time, so parallel requests wait for each other.
-    pub async fn attempt(
+    /// Runs `check` unless wrong tries came too fast, from anyone. Its inner error is a wrong
+    /// secret. Tries run one at a time, so parallel requests wait for each other.
+    pub async fn attempt<W: Send + 'static>(
         &self,
-        check: impl FnOnce() -> Result<bool> + Send + 'static,
-    ) -> Result<Attempt> {
+        check: impl FnOnce() -> Result<Result<(), W>> + Send + 'static,
+    ) -> Result<Attempt<W>> {
         let mut failures = self.failures.lock().await;
         let reset = fs::remove_file(self.data_dir.join(RESET_WAIT_FILE)).is_ok();
         if reset || failures.retry_at.elapsed() >= LONGEST_WAIT {
@@ -167,16 +167,16 @@ impl AuthService {
         if now < failures.retry_at {
             return Ok(Attempt::TooSoon(failures.retry_at - now));
         }
-        let accepted = tokio::task::spawn_blocking(check)
+        let checked = tokio::task::spawn_blocking(check)
             .await
-            .context("password check stopped")??;
-        if accepted {
+            .context("the check stopped")??;
+        let Err(wrong) = checked else {
             *failures = Failures::none();
             return Ok(Attempt::Accepted);
-        }
+        };
         failures.count += 1;
         failures.retry_at = Instant::now() + wait_after(failures.count);
-        Ok(Attempt::Wrong)
+        Ok(Attempt::Wrong(wrong))
     }
 
     pub fn is_allowed_host(&self, headers: &HeaderMap) -> bool {
@@ -296,7 +296,8 @@ fn wait_after(failures: u32) -> Duration {
     (FIRST_WAIT * 2u32.pow(doublings)).min(LONGEST_WAIT)
 }
 
-pub fn generate_session_token() -> String {
+/// A long random secret, for a browser's session or an arm.
+pub fn generate_token() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
@@ -308,7 +309,7 @@ pub fn sha256_hex(input: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -321,7 +322,8 @@ fn generate_install_key() -> String {
     hex::encode(bytes)
 }
 
-fn generate_pairing_code() -> String {
+/// A code with 48 random bits, short enough to type.
+pub fn generate_pairing_code() -> String {
     let mut bytes = [0u8; 6];
     rand::rng().fill_bytes(&mut bytes);
     let raw = hex::encode(bytes).to_uppercase();

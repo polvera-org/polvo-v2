@@ -429,6 +429,12 @@ fn contract_v1_examples_deserialize() {
     let _: CommandRequest = serde_json::from_str(&read_json("cancel.json")).unwrap();
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
     let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();
+    let _: polvo::types::ArmsResponse = serde_json::from_str(&read_json("arms.list.json")).unwrap();
+    let _: polvo::types::ArmCodeResponse =
+        serde_json::from_str(&read_json("arms.code.json")).unwrap();
+    let _: polvo::types::JoinRequest = serde_json::from_str(&read_json("arms.join.json")).unwrap();
+    let _: polvo::types::JoinResponse =
+        serde_json::from_str(&read_json("arms.joined.json")).unwrap();
     let _: OwnerProfileResponse = serde_json::from_str(&read_json("profile.json")).unwrap();
     let _: TaskListResponse = serde_json::from_str(&read_json("tasks.list.json")).unwrap();
     let _: DelegationsResponse = serde_json::from_str(&read_json("delegations.list.json")).unwrap();
