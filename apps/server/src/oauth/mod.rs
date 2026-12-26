@@ -28,7 +28,7 @@ const URL_LIMIT: Duration = Duration::from_secs(2 * 60);
 pub(crate) const SIGN_IN_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone)]
-pub struct OAuthHub {
+pub struct OAuthSignIns {
     inner: Arc<OAuthInner>,
 }
 
@@ -89,7 +89,7 @@ pub struct StartOAuthRequest {
     pub monthly_fee_cents: i64,
 }
 
-impl OAuthHub {
+impl OAuthSignIns {
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
             inner: Arc::new(OAuthInner {
@@ -141,11 +141,11 @@ impl OAuthHub {
             task: None,
         }));
         self.inner.sessions.lock().await.insert(id, session.clone());
-        let hub = self.clone();
+        let sign_ins = self.clone();
         let running = session.clone();
         let task = tokio::spawn(async move {
             let session = running;
-            let result = hub.run(&session, &storage, &secrets).await;
+            let result = sign_ins.run(&session, &storage, &secrets).await;
             let mut guard = session.lock().await;
             // The login program and the listener stop with the sign-in, however it ends.
             guard.cli = None;
