@@ -232,7 +232,7 @@ From quick to whole:
 4. **A signed request by hand.** `signature` in [`tests/support/mod.rs`](../apps/server/tests/support/mod.rs) signs a body as `slack-v0` wants, and `signed_request` next to it builds the request around that signature; [`tests/event_dispatch.rs`](../apps/server/tests/event_dispatch.rs) sends it through the webhook route to a run.
 5. **In the browser:** the server with `--runtime scripted` on a fresh data folder, with `POLVO_SANDBOX_COMMAND` set, and the extension's folder in `extensions/` of that data folder. [`e2e/extension-events.spec.ts`](../apps/web/e2e/extension-events.spec.ts) does this with a made-up extension. The page shows the webhook address, and so the token, only with `--public-url`; the spec reads the token from the database.
 
-None of these is a real sandbox. The one test that is, [`tests/live_extension_actions.rs`](../apps/server/tests/live_extension_actions.rs), needs Docker and is marked `ignore`, so no usual test run includes it.
+None of these is a real sandbox. The one test that is, [`tests/live_extension_actions.rs`](../apps/server/tests/live_extension_actions.rs), needs Docker. GitHub runs it every night, not on a pull request ([the live tests](dev/local.md#verification)).
 
 ## Polvo's own extension and schedules
 

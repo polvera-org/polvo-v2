@@ -1,0 +1,51 @@
+/* They take the focus when what had it is gone; they are not controls. */
+.arm-intro:focus,
+.arm-list li:focus,
+.arm-join h3:focus {
+  outline: none;
+}
+.arm-list {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.arm-add,
+.arm-failed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  margin-top: 18px;
+}
+.arm-state {
+  font-size: 0.75rem;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.arm-outdated::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e0a012;
+}
+.arm-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.arm-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 0.8125rem/1.6 var(--polvo-font-mono);
+}
+.arm-join .pref-warning code {
+  white-space: nowrap;
+}

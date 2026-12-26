@@ -32,6 +32,9 @@ pub struct Arm {
     pub name: String,
     pub state: ArmState,
     pub joined_at: String,
+    /// The last time the hub heard from it. Nothing: it never connected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
