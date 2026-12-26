@@ -58,8 +58,8 @@ setup:
     - title: Let Slack check the address
       text: >-
         Slack sends messages only to an address that it has checked. In the app, open
-        **Event Subscriptions** and let Slack check the **Request URL**, until it says
-        **Verified**. If Slack then asks you to save the page, save it.
+        **App Manifest** or **Event Subscriptions** and let Slack check the **Request URL**,
+        until it says **Verified**. If Slack then asks you to save the page, save it.
       address_check: true
       help:
         text: |-

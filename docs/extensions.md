@@ -62,7 +62,7 @@ Without `setup`, the page shows all fields and one button. With it, the page lea
 | `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. |
 | `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). It can have `copy`, a list of texts to copy, and `help`. |
 
-- **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for.
+- **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for. A setting may stay empty: it holds nothing up.
 - **`address_check`** makes the part wait until the service checked the webhook address. The part, or one before it, must ask for the secret that `webhook` names.
 - **`link`** has a `label` and an `https` `url`. With `file` and `parameter` the page adds the text of the file to the address, as `<url>&<parameter>=<text>`. `{{webhook_address}}` in the file becomes the address of the space. It is the only slot, and no secret can get in.
 - **Without a public address,** the page offers to set up only what works without: no part that only checks the address, and no `answer` and `try`. It then shows `text_without_address` in place of `text`, and a link takes its `file_without_address`. A file with the slot needs one.
@@ -285,31 +285,30 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 8. **`restricted` is one bit,** made for Slack's kinds of channel.
 9. **The optional credential is found, not declared.** Only the secret that `webhook` names may be missing. A field has no `optional`, and nothing checks that an action does not need that secret.
 10. **Every action gets every credential.** The manifest does not say which action uses which.
-11. **The page names Slack once.** The link to the Slack guide, which shows for the id `slack` only, is in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
-12. **Limits with Slack's numbers.** A request body of 256 KiB ("an event of Slack is a few KiB") and two days of known ids ("Slack tries again for a day at most") are constants in the core.
-13. **One connection per extension in a space,** so one Slack workspace per space: the key of a connection is the space and the extension.
-14. **`receive` cannot look anything up.** It has no settings, no credentials and no network, so it does not know its own bot id, a user's name or the rest of a thread, beyond what the request says.
-15. **Text only.** `receive` gives an event one `text`; the files of a message are not read. An action cannot send one either: its sandbox holds only the extension's folder.
-16. **The stand-in for the service is a variable in one program** (`SLACK_API_URL`), which works only where the sandbox is a stand-in too. And the tests of Slack are in the server's tests, not in its folder.
+11. **Limits with Slack's numbers.** A request body of 256 KiB ("an event of Slack is a few KiB") and two days of known ids ("Slack tries again for a day at most") are constants in the core.
+12. **One connection per extension in a space,** so one Slack workspace per space: the key of a connection is the space and the extension.
+13. **`receive` cannot look anything up.** It has no settings, no credentials and no network, so it does not know its own bot id, a user's name or the rest of a thread, beyond what the request says.
+14. **Text only.** `receive` gives an event one `text`; the files of a message are not read. An action cannot send one either: its sandbox holds only the extension's folder.
+15. **The stand-in for the service is a variable in one program** (`SLACK_API_URL`), which works only where the sandbox is a stand-in too. And the tests of Slack are in the server's tests, not in its folder.
 
 **In the plan, not in the code**
 
-17. **`icon` and `page` are not keys.** The plan's folder lists both; the loader refuses them, and a test holds `page` to that. Nothing serves a file of an extension.
-18. **`data: true` is not a key.** The plan gives an extension a folder of its own for each space; an action's sandbox mounts only the extension's folder, read-only.
-19. **`input` is `null` when none is given,** not an empty object. `post.py` reads anything that is no object as empty.
-20. **`results` holds the steps in `depends_on`,** not every step before it.
-21. **An agent cannot propose an extension.** The plan says it can, as a proposal that the owner accepts. No such path exists.
-22. **`skills/` is not read,** and of `workflows/` only the file that `setup` names. A skill does not reach the agents, and any other example is copied by hand.
+16. **`icon` and `page` are not keys.** The plan's folder lists both; the loader refuses them, and a test holds `page` to that. Nothing serves a file of an extension.
+17. **`data: true` is not a key.** The plan gives an extension a folder of its own for each space; an action's sandbox mounts only the extension's folder, read-only.
+18. **`input` is `null` when none is given,** not an empty object. `post.py` reads anything that is no object as empty.
+19. **`results` holds the steps in `depends_on`,** not every step before it.
+20. **An agent cannot propose an extension.** The plan says it can, as a proposal that the owner accepts. No such path exists.
+21. **`skills/` is not read,** and of `workflows/` only the file that `setup` names. A skill does not reach the agents, and any other example is copied by hand.
 
 **Unfinished**
 
-23. **An action's `input` has no shape.** The `description` is all that an agent and the page learn of it.
-24. **Fields are text or secret.** No other kind, no check of a value but the `prefix` on the page, and no setting that must be set.
-25. **The limits are constants.** No key changes a time, a size or a count; `timeout` and `retry` are refused as unknown keys.
-26. **Events of Polvo itself are an exception by id:** `events` without `webhook` is allowed for `polvo` only, and a schedule's event is declared by no manifest.
-27. **One `receive` at a time for the whole server.** One worker reads every saved request and waits for each `receive`, so a slow one delays the events of every space. The two places for `receive` are never both used.
-28. **An action is not told which call it is.** It gets no key of the call and no step id, so it cannot know a repeat: Retry after a text that was partly posted posts the start again.
-29. **The service hears nothing of a run.** A failed run tells it nothing, and nobody can stop a run from the service.
-30. **A message can show twice in its chat.** Another try of a `chat: origin` step, and a second workflow for the same event with the same agent, post the message in the chat again ([A run that an event starts](workflows/README.md#a-run-that-an-event-starts), "Known").
-31. **`data` is not only for actions.** Every agent step outside the event's chat reads the whole event, and no key keeps a part of it for the actions alone.
-32. **Never run for real.** A real sandbox, a real Slack and a live model in an outside chat are all untried ([Not checked with a real Slack](slack.md#not-checked-with-a-real-slack)).
+22. **An action's `input` has no shape.** The `description` is all that an agent and the page learn of it.
+23. **Fields are text or secret.** No other kind, no check of a value but the `prefix` on the page, and no setting that must be set.
+24. **The limits are constants.** No key changes a time, a size or a count; `timeout` and `retry` are refused as unknown keys.
+25. **Events of Polvo itself are an exception by id:** `events` without `webhook` is allowed for `polvo` only, and a schedule's event is declared by no manifest.
+26. **One `receive` at a time for the whole server.** One worker reads every saved request and waits for each `receive`, so a slow one delays the events of every space. The two places for `receive` are never both used.
+27. **An action is not told which call it is.** It gets no key of the call and no step id, so it cannot know a repeat: Retry after a text that was partly posted posts the start again.
+28. **The service hears nothing of a run.** A failed run tells it nothing, and nobody can stop a run from the service.
+29. **A message can show twice in its chat.** Another try of a `chat: origin` step, and a second workflow for the same event with the same agent, post the message in the chat again ([A run that an event starts](workflows/README.md#a-run-that-an-event-starts), "Known").
+30. **`data` is not only for actions.** Every agent step outside the event's chat reads the whole event, and no key keeps a part of it for the actions alone.
+31. **Never run for real.** A real sandbox, a real Slack and a live model in an outside chat are all untried ([Not checked with a real Slack](slack.md#not-checked-with-a-real-slack)).
