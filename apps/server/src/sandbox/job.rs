@@ -234,8 +234,8 @@ fn why_it_ended(outcome: &ProcessOutcome, program: &str, cwd: &str) -> String {
         ProcessOutcome::Lost(reason) => said(
             reason,
             &format!(
-                "the connection to the sandbox was lost while the program `{program}` ran. It \
-                 may already have had its effect"
+                "the connection to the sandbox was lost. The program `{program}` may have run and \
+                 had its effect"
             ),
         ),
     }
@@ -468,8 +468,8 @@ mod tests {
     fn a_lost_program_may_have_had_its_effect() {
         assert_eq!(
             sentence(ProcessOutcome::Lost("TOKEN=hunter2".to_string())),
-            "the connection to the sandbox was lost while the program `no-such-program` ran. It \
-             may already have had its effect"
+            "the connection to the sandbox was lost. The program `no-such-program` may have run \
+             and had its effect"
         );
     }
 
