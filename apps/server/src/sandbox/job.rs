@@ -263,7 +263,10 @@ fn program_not_started(program: &str, errno: &str) -> String {
             "the program `{program}` could not start: the sandbox is out of memory, processes or \
              open files"
         ),
-        other => format!("the program `{program}` could not be started (system error {other})"),
+        other => format!(
+            "the program `{program}` could not be started (system error {})",
+            error_code(other)
+        ),
     }
 }
 
@@ -274,8 +277,16 @@ fn folder_not_opened(cwd: &str, errno: &str) -> String {
         "EACCES" | "EPERM" => {
             format!("the sandbox may not open the working folder `{cwd}`: permission denied")
         }
-        other => format!("the working folder `{cwd}` could not be opened (system error {other})"),
+        other => format!(
+            "the working folder `{cwd}` could not be opened (system error {})",
+            error_code(other)
+        ),
     }
+}
+
+/// Sandcrab sends `errno 117` for an error that it has no name for.
+fn error_code(errno: &str) -> &str {
+    errno.strip_prefix("errno ").unwrap_or(errno)
 }
 
 async fn follow_child(
@@ -411,6 +422,10 @@ mod tests {
             spawn_failed("ELOOP", SpawnTarget::Program),
             "the program `no-such-program` could not be started (system error ELOOP)"
         );
+        assert_eq!(
+            spawn_failed("errno 117", SpawnTarget::Program),
+            "the program `no-such-program` could not be started (system error 117)"
+        );
     }
 
     #[test]
@@ -428,6 +443,10 @@ mod tests {
             (
                 "EIO",
                 "the working folder `/extension` could not be opened (system error EIO)",
+            ),
+            (
+                "errno 117",
+                "the working folder `/extension` could not be opened (system error 117)",
             ),
         ];
         for (errno, expected) in cases {
