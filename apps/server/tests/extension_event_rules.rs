@@ -109,15 +109,14 @@ fn may(storage: &Storage, fx: &Fixture, sender: &str, restricted: bool) -> bool 
 async fn the_webhook_address_is_the_public_one_with_the_token_of_the_connection() {
     let fx = connected().await;
     let list = format!("/api/v1/spaces/{}/extensions", fx.space_id);
-    let events = format!("{list}/slack/events");
-    let get = |uri: &str, public: &str, login: bool| {
+    let get = |public: &str, login: bool| {
         let auth = AuthService::initialize(&fx.services.data_dir, 4141, false).unwrap();
         let auth = auth.with_public_url(Some(parse_public_url(public).unwrap()));
         let bearer = format!("Bearer {}", auth.install_key());
         let runtime = Arc::new(ScriptedRuntime::new(0));
         let state = AppState::new(auth, fx.services.clone(), runtime, "scripted").unwrap();
         let request = Request::builder()
-            .uri(uri)
+            .uri(&list)
             .header(header::HOST, "127.0.0.1:4141");
         let request = match login {
             true => request.header(header::AUTHORIZATION, bearer),
@@ -133,20 +132,13 @@ async fn the_webhook_address_is_the_public_one_with_the_token_of_the_connection(
         ("https://polvo.example.com/", "https://polvo.example.com"),
         ("http://10.0.0.2:8080", "http://10.0.0.2:8080"),
     ] {
-        for (uri, field) in [
-            (&events, "/webhook_url"),
-            (&list, "/extensions/0/webhook_url"),
-        ] {
-            let answer = get(uri, public, true).await.unwrap().into_body();
-            let answer = axum::body::to_bytes(answer, 65536).await.unwrap();
-            let answer: Value = serde_json::from_slice(&answer).unwrap();
-            let url = answer.pointer(field).unwrap();
-            assert_eq!(*url, format!("{at}/webhooks/{token}"));
-        }
+        let answer = get(public, true).await.unwrap().into_body();
+        let answer = axum::body::to_bytes(answer, 65536).await.unwrap();
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        let slack = &answer["extensions"][0];
+        assert_eq!(slack["webhook_url"], format!("{at}/webhooks/{token}"));
     }
-    let answer = get(&events, "https://polvo.example.com", false)
-        .await
-        .unwrap();
+    let answer = get("https://polvo.example.com", false).await.unwrap();
     assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
 }
 
@@ -161,7 +153,7 @@ async fn a_workflow_is_on_for_an_event_only_with_the_content_that_the_owner_read
     );
     assert_eq!(listed["extensions"][0]["takes_webhooks"], true);
     let closed = json!({
-        "v": 1, "subscriptions": [], "webhook_url": null, "open_to_everyone": false, "senders": [],
+        "v": 1, "subscriptions": [], "open_to_everyone": false, "senders": [],
         "last_event_at": null, "last_error": null, "waiting_error": null, "paused_until": null,
     });
     assert_eq!(ok(&fx, "GET", "/events", None).await, closed);

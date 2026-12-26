@@ -10,6 +10,7 @@
 mod action;
 mod connection;
 mod receive;
+mod setup;
 mod signature;
 mod write_built_in;
 
@@ -27,6 +28,7 @@ pub use connection::{
     needed, read_connection, save_connection, saved_connection, webhook_connection,
 };
 pub use receive::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
+pub use setup::setup;
 pub use signature::{MAX_TIMESTAMP_DRIFT, SignatureError, VerifiedWebhook, verify_webhook};
 pub use write_built_in::write_built_in;
 
@@ -60,6 +62,9 @@ pub struct Manifest {
     pub events: BTreeMap<String, EventSpec>,
     /// The program that turns a verified webhook into an event or `null`.
     pub receive: Option<ReceiveProgram>,
+    /// What the page shows to set the extension up. Read by [`setup()`] and not here, so that a
+    /// mistake in it stops nothing else.
+    pub setup: Option<serde_yaml::Value>,
 }
 
 impl Manifest {
@@ -125,6 +130,10 @@ pub struct Field {
     /// One line that the settings page shows under it, such as where to find a token.
     #[serde(default)]
     pub help: Option<String>,
+    /// How a secret starts, such as `xoxb-`: the page then says at once that another one was
+    /// pasted. Only for `credentials`.
+    #[serde(default)]
+    pub prefix: Option<String>,
 }
 
 /// An extension as it is on disk now.
@@ -233,6 +242,14 @@ fn read_manifest(id: &ExtensionId, text: &str) -> Result<Manifest> {
             }
             if field.label.trim().is_empty() {
                 bail!("`{list}`: `{key}` needs a `label`");
+            }
+            if let Some(prefix) = &field.prefix {
+                if list == "settings" {
+                    bail!("`settings`: `{key}` has a `prefix`, which only a credential can have");
+                }
+                if prefix.is_empty() || prefix.contains(char::is_whitespace) {
+                    bail!("`{list}`: the `prefix` of `{key}` must be text without spaces");
+                }
             }
         }
     }
@@ -349,6 +366,14 @@ mod tests {
             (
                 fields("settings", "{ key: a, label: b, type: secret }"),
                 "type",
+            ),
+            (
+                fields("settings", "{ key: a, label: b, prefix: x- }"),
+                "only a credential",
+            ),
+            (
+                fields("credentials", "{ key: a, label: b, prefix: ' ' }"),
+                "without spaces",
             ),
         ] {
             assert!(refused(&text).contains(why), "{text}: {}", refused(&text));

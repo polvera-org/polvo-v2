@@ -10,7 +10,8 @@ An extension is a folder in `extensions/` of Polvo's [data folder](install.md#da
 
 ```
 extensions/slack/
-  extension.yaml              the manifest: the one file that Polvo reads
+  extension.yaml              the manifest
+  slack-app*.yaml             the forms of the Slack app, for the setup
   actions/post.py             the program of the action slack.post
   receive.py                  turns a request of Slack into an event
   skills/slack/SKILL.md       how an agent posts well
@@ -18,7 +19,7 @@ extensions/slack/
 ```
 
 - **The id is the folder's name:** lowercase letters, digits and `-` ([`types/extensions.rs`](../apps/server/src/types/extensions.rs)). A folder with another kind of name is not listed. Actions and events are `<id>.<name>`: `slack.post`, `slack.mention`.
-- **Only `extension.yaml` has a fixed name.** The programs are where the manifest says. Polvo reads nothing else: `skills/` and `workflows/` are for people ([below](#workflows-and-skills)).
+- **Only `extension.yaml` has a fixed name.** The programs are where the manifest says. Of the rest, Polvo reads only the files that the [setup](#the-setup) names.
 - **Every part is optional.** `api` and `title` alone are a valid manifest.
 - **No links at the top.** If `extensions/<id>` or its `extension.yaml` is a link, the extension is listed with that as its error and nothing of it runs. A link inside the folder is followed in the sandbox, which holds only the folder ([`extensions/mod.rs`](../apps/server/src/extensions/mod.rs), `load`).
 - **The manifest is read at each use:** each call of an action, each request, each look at the settings page. A change needs no restart.
@@ -39,16 +40,37 @@ extensions/slack/
 | `events` | map, by name | Each: `description` (text), needed and not empty. |
 | `webhook` | map | `signing`: only `slack-v0`. `secret`: the `key` of one of the `credentials`. Both needed. |
 | `receive` | map | `run` (list of texts), needed and not empty. |
+| `setup` | map | Optional. What the page shows to set the extension up: see [The setup](#the-setup). |
 
-- **A field** is `key`, `label` and an optional `help`. `key` is lowercase letters, digits and `_`, once per list. `label` is not empty. `help` is one line under the field; one of spaces only counts as none. There is no `type`: the list says what a field is.
+- **A field** is `key`, `label` and an optional `help`. `key` is lowercase letters, digits and `_`, once per list. `label` is not empty. `help` is one line under the field; one of spaces only counts as none. A field of `credentials` can also have a `prefix`, such as `xoxb-`: how its value starts. The page then says at once when another text was pasted; the server takes any value. There is no `type`: the list says what a field is.
 - **A name** of an action or an event is lowercase letters, digits and `-`.
 - **`run`** is the program and its arguments, such as `[python3, actions/post.py]`. It is started in the extension's folder, with no shell. The first text must not be empty.
 - **`webhook`, `events` and `receive` come together:** a manifest with a `webhook`, a `receive` or at least one event needs all three. An empty `events: {}` or a `webhook: null` counts as none. The one exception is [Polvo's own extension](#polvos-own-extension-and-schedules).
 - **A `description`** is plain text, not Markdown. Agents read that of an action when they list the actions; the owner reads that of an event before turning it on. It is the only place that says what an action reads as `input`.
 
-**When it is wrong,** the whole extension is refused with one sentence that names the key, such as ``unknown field `page` `` or ``extension.yaml has `api: 1`, and this Polvo reads only `api: 0` ``. The settings page lists the extension with that sentence, a call of one of its actions fails with it, and a webhook request for it gets `401` with the reason in the server's log. The checks and their words are in `read_manifest` and its tests in [`extensions/mod.rs`](../apps/server/src/extensions/mod.rs).
+**When it is wrong,** except for a mistake in `setup`, the whole extension is refused with one sentence that names the key, such as ``unknown field `page` `` or ``extension.yaml has `api: 1`, and this Polvo reads only `api: 0` ``. The settings page lists the extension with that sentence, a call of one of its actions fails with it, and a webhook request for it gets `401` with the reason in the server's log. The checks and their words are in `read_manifest` and its tests in [`extensions/mod.rs`](../apps/server/src/extensions/mod.rs).
 
 [Slack's manifest](../extensions/slack/extension.yaml) uses every key.
+
+## The setup
+
+Without `setup`, the page shows all fields and one button. With it, the page leads the owner step by step ([`extensions/setup.rs`](../apps/server/src/extensions/setup.rs)). Slack's is the example. All words are the extension's own: Polvo has none for a single service.
+
+| Key | What it is |
+| --- | --- |
+| `connect` | The parts of the first stage, at least one. Each has `title`, `text`, and `fields`, `address_check: true` or both. It can have `link`, `help` and `text_without_address`. |
+| `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. |
+| `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). It can have `copy`, a list of texts to copy, and `help`. |
+
+- **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for.
+- **`address_check`** makes the part wait until the service checked the webhook address. The part, or one before it, must ask for the secret that `webhook` names.
+- **`link`** has a `label` and an `https` `url`. With `file` and `parameter` the page adds the text of the file to the address, as `<url>&<parameter>=<text>`. `{{webhook_address}}` in the file becomes the address of the space. It is the only slot, and no secret can get in.
+- **Without a public address,** the page offers to set up only what works without: no part that only checks the address, and no `answer` and `try`. It then shows `text_without_address` in place of `text`, and a link takes its `file_without_address`. A file with the slot needs one.
+- **`help`** has a `text` and can have a `title`. It is folded, or opens when nothing came for a minute.
+- **Every text** is plain. Line breaks stay, and `**bold**` is the only markup.
+- **A file** is a path inside the extension's folder to a UTF-8 file of at most 4 KiB, or 64 KiB for the workflow. A link on the way is refused, also one to a place inside the folder.
+- **A mistake in `setup`** stops nothing else: the page shows the reason and the plain form, and the actions and events work.
+- **No progress is stored.** The page sees it from what is saved: the secrets, the check of the address, the workflow, the allowlist and the last runs.
 
 ## Credentials, settings and data
 
@@ -123,7 +145,7 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
 
 **The webhook route** ([`http/webhooks.rs`](../apps/server/src/http/webhooks.rs)) checks and saves, and runs nothing:
 
-- **The address** is `<public address>/webhooks/<token>`, by `POST`, with no login. The token is 256 random bits, made when the space connects. A change of the connection keeps it and removing the connection ends it. The settings page shows the address when Polvo was started with `--public-url`.
+- **The address** is `<public address>/webhooks/<token>`, by `POST`, with no login. The token is 256 random bits, made at the first step of the setup, or when the space connects. A change of the connection keeps it and removing the connection ends it. The settings page shows the address when Polvo was started with `--public-url`.
 - **The signature is checked in the core** ([`extensions/signature.rs`](../apps/server/src/extensions/signature.rs)). `slack-v0` is HMAC-SHA256 over `v0:<time>:<raw body>` with the credential that `webhook.secret` names, from the headers `x-slack-signature` and `x-slack-request-timestamp`, at most five minutes old or ahead.
 - **What the route refuses gets one answer,** `401` with the text `unauthorized`: an unknown token, an extension that cannot be read or has no `webhook`, a missing secret, a wrong signature or time, a body that is not UTF-8.
 - **Some requests are refused before the route,** with other answers. The check that every request to Polvo passes ([`http/security.rs`](../apps/server/src/http/security.rs), `check_request_source`) comes first, in this order, also for a request that is signed correctly:
@@ -134,8 +156,8 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
   | An `Origin` that is not Polvo's own. A service sends none. | `403` |
   | `token`, `key`, `api_key` or `auth` as a key in the query | `401` with a JSON body |
 
-  After it: `405` for a method other than `POST`, and `413` for a body over 256 KiB, before the token and the signature are looked at. So a proxy that rewrites `Host` gets `403` for every delivery: it must pass `Host` on unchanged ([In Slack and in Polvo](slack.md#in-slack-and-in-polvo)).
-- **A setup challenge** (Slack's `url_verification`) is echoed as plain text, after the check, and not saved.
+  After it: `405` for a method other than `POST`, and `413` for a body over 256 KiB, before the token and the signature are looked at. So a proxy that rewrites `Host` gets `403` for every delivery: it must pass `Host` on unchanged ([Set up Slack](slack.md#set-up-slack)).
+- **A setup challenge** (Slack's `url_verification`) is echoed as plain text, after the check, also before the space is connected. Only its time is saved, for the page. When a first request has a wrong signature, that is noted too, once for each secret: the page then says that the secret does not match.
 - **What is saved of a request:** the body, and three headers if they came: the two of the signature, and `content-type`. Nothing else, since a proxy may add secrets of its own. The same signed request sent again is answered with `200` and not saved twice.
 - **The answer is `200` with no body,** at once. If Polvo cannot save, it is `500`, so that the service sends again.
 - **The body and the headers are erased** when `receive` has read them. An event that may start work is kept as `receive` answered it until its last run has ended. Its `id` stays for two days, to know a repeat.
@@ -208,9 +230,9 @@ A workflow that changed or cannot run holds the later events of its conversation
 
 ## Workflows and skills
 
-Polvo reads neither folder. They are files for people to copy.
+Polvo reads neither folder by itself. They are files to copy into a space.
 
-- **`workflows/`** holds examples. The owner copies one into `workflows/` of a space and, for an event, turns it on ([Turn the workflow on](slack.md#turn-the-workflow-on)). A workflow names an action by its full name, `slack.post`.
+- **`workflows/`** holds examples. The owner copies one into `workflows/` of a space and, for an event, turns it on. The one that `answer` of the [setup](#the-setup) names is added by the page, and turned on only when the owner approves it. A workflow names an action by its full name, `slack.post`.
 - **`skills/<name>/SKILL.md`** tells an agent how to use the service well. It does not reach the agents by itself: the owner adds it to a space as a skill, with the content of the file, and assigns it ([The skill and the examples](slack.md#the-skill-and-the-examples)). Without it an agent still reads each action's `description`.
 
 ## Test without the service
@@ -263,7 +285,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 8. **`restricted` is one bit,** made for Slack's kinds of channel.
 9. **The optional credential is found, not declared.** Only the secret that `webhook` names may be missing. A field has no `optional`, and nothing checks that an action does not need that secret.
 10. **Every action gets every credential.** The manifest does not say which action uses which.
-11. **The page names Slack.** The link to the Slack guide, which shows for the id `slack` only, is in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
+11. **The page names Slack once.** The link to the Slack guide, which shows for the id `slack` only, is in [`ExtensionEvents.tsx`](../apps/web/src/domains/extensions/ExtensionEvents.tsx). A manifest cannot name its own guide.
 12. **Limits with Slack's numbers.** A request body of 256 KiB ("an event of Slack is a few KiB") and two days of known ids ("Slack tries again for a day at most") are constants in the core.
 13. **One connection per extension in a space,** so one Slack workspace per space: the key of a connection is the space and the extension.
 14. **`receive` cannot look anything up.** It has no settings, no credentials and no network, so it does not know its own bot id, a user's name or the rest of a thread, beyond what the request says.
@@ -277,12 +299,12 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 19. **`input` is `null` when none is given,** not an empty object. `post.py` reads anything that is no object as empty.
 20. **`results` holds the steps in `depends_on`,** not every step before it.
 21. **An agent cannot propose an extension.** The plan says it can, as a proposal that the owner accepts. No such path exists.
-22. **`skills/` and `workflows/` are not read.** A skill does not reach the agents, and an example is copied by hand. No key lists either.
+22. **`skills/` is not read,** and of `workflows/` only the file that `setup` names. A skill does not reach the agents, and any other example is copied by hand.
 
 **Unfinished**
 
 23. **An action's `input` has no shape.** The `description` is all that an agent and the page learn of it.
-24. **Fields are text or secret.** No other kind, no check of a value, and no setting that must be set.
+24. **Fields are text or secret.** No other kind, no check of a value but the `prefix` on the page, and no setting that must be set.
 25. **The limits are constants.** No key changes a time, a size or a count; `timeout` and `retry` are refused as unknown keys.
 26. **Events of Polvo itself are an exception by id:** `events` without `webhook` is allowed for `polvo` only, and a schedule's event is declared by no manifest.
 27. **One `receive` at a time for the whole server.** One worker reads every saved request and waits for each `receive`, so a slow one delays the events of every space. The two places for `receive` are never both used.

@@ -212,6 +212,7 @@ async fn a_connection_that_polvo_cannot_read_says_so_and_can_be_removed() {
         encrypted_credentials: "v1:not-of-this-install".to_string(),
         connected: true,
         webhook_checked_at: None,
+        webhook_refused_at: None,
     };
     let slack_id = "slack".parse().unwrap();
     let saved = fx
@@ -319,6 +320,46 @@ async fn a_setup_can_be_removed_also_when_the_folder_of_the_extension_is_gone() 
     assert!(stored.unwrap().is_none());
     let token = fx.storage.webhook_token(&fx.space_id, &slack_id);
     assert!(token.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_mistake_in_the_setup_is_shown_and_stops_nothing_else() {
+    let fx = Fixture::new(0);
+    let install_with = |setup: &str| {
+        let manifest = format!(
+            "api: 0
+title: Demo
+credentials: [{{ key: token, label: Token, prefix: demo- }}]
+actions: {{ post: {{ description: Post a message, run: [python3, post.py] }} }}
+{setup}"
+        );
+        install(&fx, "demo", &manifest);
+    };
+    install_with("setup: { connect: [{ title: A key, text: Paste it., fields: [token] }] }");
+    let demo = list(&fx).await[0].clone();
+    assert_eq!(demo["credentials"][0]["prefix"], "demo-");
+    assert_eq!(
+        demo["setup"],
+        json!({
+            "connect": [{ "title": "A key", "text": "Paste it.", "fields": ["token"], "address_check": false }],
+            "try": [],
+        })
+    );
+    assert!(demo.get("setup_error").is_none());
+
+    install_with("setup: { connect: [{ title: A key, text: Paste it., fields: [password] }] }");
+    // The prefix is for the page: a service may change how its keys start.
+    let body = json!({ "credentials": { "token": "another" } });
+    let (status, demo) = call(&fx, "PUT", "/demo", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{demo}");
+    assert_eq!(demo["state"], "connected");
+    assert!(demo.get("setup").is_none() && demo.get("error").is_none());
+    let why = demo["setup_error"].as_str().unwrap();
+    assert!(why.contains("`password`"), "{why}");
+    let (storage, secrets) = (&fx.storage, &fx.services.secrets);
+    let data_dir = &fx.services.data_dir;
+    let actions = polvo::extensions::connected_actions(storage, secrets, data_dir, &fx.space_id);
+    assert_eq!(actions.unwrap()[0].name.to_string(), "demo.post");
 }
 
 /// A change reads what is saved and writes it back with what was sent. A removal that came

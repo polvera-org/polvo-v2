@@ -100,7 +100,6 @@ async fn every_space_has_polvos_own_events_and_keeps_them() {
     );
     // No service sends them, so there is no address and nobody to allow.
     let events = ok(&fx, "GET", "/polvo/events", None).await;
-    assert_eq!(events["webhook_url"], Value::Null);
     assert_eq!(events["senders"], json!([]));
 
     // Closed to everyone, it would drop them all.

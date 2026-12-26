@@ -30,13 +30,14 @@ impl Storage {
         tx.execute(
             "INSERT INTO extension_connections
                 (space_id, extension_id, settings_json, encrypted_credentials, created_at, updated_at,
-                 webhook_token, connected, webhook_checked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8)
+                 webhook_token, connected, webhook_checked_at, webhook_refused_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(space_id, extension_id) DO UPDATE SET
                 settings_json = excluded.settings_json,
                 encrypted_credentials = excluded.encrypted_credentials,
                 connected = excluded.connected,
                 webhook_checked_at = excluded.webhook_checked_at,
+                webhook_refused_at = excluded.webhook_refused_at,
                 updated_at = excluded.updated_at",
             params![
                 space_id,
@@ -46,7 +47,8 @@ impl Storage {
                 now_rfc3339(),
                 new_webhook_token(),
                 connection.connected,
-                connection.webhook_checked_at
+                connection.webhook_checked_at,
+                connection.webhook_refused_at
             ],
         )
         .map_err(anyhow::Error::from)?;
@@ -92,7 +94,7 @@ impl Storage {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
         conn.query_row(
             "SELECT space_id, extension_id, settings_json, encrypted_credentials, connected,
-                webhook_checked_at
+                webhook_checked_at, webhook_refused_at
              FROM extension_connections WHERE webhook_token = ?1",
             params![token],
             |row| {
@@ -101,6 +103,7 @@ impl Storage {
                     encrypted_credentials: row.get(3)?,
                     connected: row.get(4)?,
                     webhook_checked_at: row.get(5)?,
+                    webhook_refused_at: row.get(6)?,
                 };
                 Ok((row.get::<_, String>(0)?.into(), row.get(1)?, connection))
             },
@@ -109,15 +112,35 @@ impl Storage {
         .map_err(Into::into)
     }
 
-    /// Notes that the service checked the webhook address now, and passed.
+    /// Notes that a request passed the check of the webhook address now.
     pub fn note_webhook_check(&self, space_id: &SpaceId, extension_id: &ExtensionId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute(
-            "UPDATE extension_connections SET webhook_checked_at = ?3
+            "UPDATE extension_connections SET webhook_checked_at = ?3, webhook_refused_at = NULL
              WHERE space_id = ?1 AND extension_id = ?2",
             params![space_id, extension_id.as_str(), now_rfc3339()],
         )?;
         self.announce_events(space_id);
+        Ok(())
+    }
+
+    /// Notes that a request to the webhook address had a wrong signature. Only the first one
+    /// before any passed: who knows the address cannot make Polvo write again and again.
+    pub fn note_webhook_refusal(
+        &self,
+        space_id: &SpaceId,
+        extension_id: &ExtensionId,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let noted = conn.execute(
+            "UPDATE extension_connections SET webhook_refused_at = ?3
+             WHERE space_id = ?1 AND extension_id = ?2
+               AND webhook_checked_at IS NULL AND webhook_refused_at IS NULL",
+            params![space_id, extension_id.as_str(), now_rfc3339()],
+        )?;
+        if noted == 1 {
+            self.announce_events(space_id);
+        }
         Ok(())
     }
 
@@ -192,7 +215,8 @@ fn saved(
     extension_id: &ExtensionId,
 ) -> Result<Option<StoredExtensionConnection>> {
     conn.query_row(
-        "SELECT settings_json, encrypted_credentials, connected, webhook_checked_at
+        "SELECT settings_json, encrypted_credentials, connected, webhook_checked_at,
+            webhook_refused_at
          FROM extension_connections
          WHERE space_id = ?1 AND extension_id = ?2",
         params![space_id, extension_id.as_str()],
@@ -202,6 +226,7 @@ fn saved(
                 encrypted_credentials: row.get(1)?,
                 connected: row.get(2)?,
                 webhook_checked_at: row.get(3)?,
+                webhook_refused_at: row.get(4)?,
             })
         },
     )

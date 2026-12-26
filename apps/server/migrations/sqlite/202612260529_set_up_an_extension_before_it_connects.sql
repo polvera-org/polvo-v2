@@ -4,3 +4,5 @@
 ALTER TABLE extension_connections ADD COLUMN connected INTEGER NOT NULL DEFAULT 1;
 -- When the service last checked the address, with the signing secret that is saved now.
 ALTER TABLE extension_connections ADD COLUMN webhook_checked_at TEXT;
+-- When a request with a wrong signature came first, with that secret and before any check passed.
+ALTER TABLE extension_connections ADD COLUMN webhook_refused_at TEXT;

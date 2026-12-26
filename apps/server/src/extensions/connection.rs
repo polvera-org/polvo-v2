@@ -188,6 +188,10 @@ pub struct WebhookConnection {
     /// False while the owner sets the extension up. Only the service's check of the address is
     /// answered then.
     pub connected: bool,
+    /// A request passed the check of its signature, with the secret that is saved.
+    pub checked: bool,
+    /// None passed yet, and one was refused.
+    pub refused: bool,
 }
 
 /// The connection whose webhook path has this token, also one that is only being set up. None
@@ -210,6 +214,8 @@ pub fn webhook_connection(
             id,
             saved,
             connected: stored.connected,
+            checked: stored.webhook_checked_at.is_some(),
+            refused: stored.webhook_refused_at.is_some(),
         })),
         Err(err) => {
             tracing::warn!(%space_id, extension_id = %id, error = %err, "refused a webhook request: the connection cannot be read");
@@ -229,8 +235,8 @@ pub enum Save {
 }
 
 /// Saves what the owner sent for the extension in the space: see `connect` and [`Save`]. A new
-/// signing secret forgets that the service checked the address. Nothing else changes or removes
-/// the connection between the read and the write.
+/// signing secret forgets whether the service's check of the address passed. Nothing else changes
+/// or removes the connection between the read and the write.
 pub fn save_connection(
     storage: &Storage,
     secrets: &SecretStore,
@@ -241,9 +247,10 @@ pub fn save_connection(
 ) -> Result<(), ConnectionError> {
     storage.change_extension_connection(space_id, &extension.id, |before| {
         let was_connected = before.as_ref().is_some_and(|stored| stored.connected);
-        let checked_at = before
-            .as_ref()
-            .and_then(|stored| stored.webhook_checked_at.clone());
+        let (checked_at, refused_at) = before.as_ref().map_or((None, None), |stored| {
+            let (checked, refused) = (&stored.webhook_checked_at, &stored.webhook_refused_at);
+            (checked.clone(), refused.clone())
+        });
         let before = before
             .map(|stored| read_connection(secrets, &extension.id, &stored))
             .transpose()?;
@@ -259,12 +266,14 @@ pub fn save_connection(
             false => merge(manifest, before, sent),
         }
         .map_err(ConnectionError::Refused)?;
+        let same_secret = signing_secret(&connection) == old_secret;
         let json = |texts| serde_json::to_string(texts).map_err(anyhow::Error::from);
         Ok(StoredExtensionConnection {
             settings_json: json(&connection.settings)?,
             encrypted_credentials: secrets.encrypt(&json(&connection.credentials)?)?,
             connected,
-            webhook_checked_at: checked_at.filter(|_| signing_secret(&connection) == old_secret),
+            webhook_checked_at: checked_at.filter(|_| same_secret),
+            webhook_refused_at: refused_at.filter(|_| same_secret),
         })
     })
 }

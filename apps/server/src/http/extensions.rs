@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::extensions::{
     Connection, ConnectionError, Extension, Save, installed, load, needed, read_connection,
-    save_connection,
+    save_connection, setup,
 };
 use crate::http::extension_events::are_events_stuck;
 use crate::http::helpers::{Space, blocking};
@@ -186,11 +186,20 @@ fn info(
         events_stuck: are_events_stuck(app, space, &id).map_err(ApiError::internal)?,
         webhook_url: None,
         webhook_checked_at: None,
+        webhook_refused_at: None,
+        setup: None,
+        setup_error: None,
         error,
         id,
     };
     let manifest = match extension {
-        Ok(extension) => extension.manifest,
+        Ok(extension) => {
+            match setup(&extension) {
+                Ok(setup) => info.setup = setup,
+                Err(err) => info.setup_error = Some(format!("{err:#}")),
+            }
+            extension.manifest
+        }
         Err(err) => {
             info.error = Some(format!("{err:#}"));
             return Ok(info);
@@ -207,7 +216,10 @@ fn info(
         let token = app.storage.webhook_token(&space.id, &info.id);
         let token = token.map_err(ApiError::internal)?;
         info.webhook_url = token.and_then(|token| app.auth.webhook_url(&token));
-        info.webhook_checked_at = stored.and_then(|stored| stored.webhook_checked_at);
+        if let Some(stored) = stored {
+            info.webhook_checked_at = stored.webhook_checked_at;
+            info.webhook_refused_at = stored.webhook_refused_at;
+        }
     }
     for (event, spec) in &manifest.events {
         // The manifest was read, so the name is one.
@@ -227,6 +239,7 @@ fn info(
         info.credentials.push(CredentialFieldInfo {
             set: connection.credentials.contains_key(&field.key),
             optional: manifest.is_optional(field),
+            prefix: field.prefix.clone(),
             key: field.key.clone(),
             label: field.label.clone(),
             help: field.help.clone(),

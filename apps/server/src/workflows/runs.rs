@@ -119,6 +119,7 @@ fn view(
         id: run.id.clone(),
         name: run.workflow.name.clone(),
         state: run.state,
+        event: event.map(|event| event.event),
         parent_run_id: match parent_run_id {
             Some(turn) => Some(turn),
             None => storage.turn_at(origin, &run.created_at)?,

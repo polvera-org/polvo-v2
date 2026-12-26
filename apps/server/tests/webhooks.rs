@@ -200,10 +200,25 @@ async fn the_service_can_check_the_address_during_the_setup_and_send_nothing_els
     let early = post(&fx, &path, SECRET, now, challenge).await;
     assert_eq!(early.0, StatusCode::UNAUTHORIZED);
     step(secret(SECRET)).await;
-    let wrong = post(&fx, &path, "another-secret", now, challenge).await;
-    assert_eq!(wrong, early);
     assert!(told.try_recv().is_err());
-    assert!(step(json!({})).await.get("webhook_checked_at").is_none());
+    let slack = step(json!({})).await;
+    assert!(slack.get("webhook_checked_at").is_none() && slack.get("webhook_refused_at").is_none());
+    // Another secret is in Slack: the page is told, once.
+    for _ in 0..2 {
+        let wrong = post(&fx, &path, "another-secret", now, challenge).await;
+        assert_eq!(wrong, early);
+    }
+    assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");
+    assert!(told.try_recv().is_err());
+    let slack = step(json!({})).await;
+    assert!(slack.get("webhook_checked_at").is_none());
+    assert!(slack["webhook_refused_at"].is_string());
+    // A new secret forgets it.
+    let slack = step(secret("a-third-secret")).await;
+    assert!(slack.get("webhook_refused_at").is_none());
+    post(&fx, &path, SECRET, now, challenge).await;
+    assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");
+    step(secret(SECRET)).await;
 
     // The bot token is not there yet.
     let (status, _, text) = post(&fx, &path, SECRET, now, challenge).await;
@@ -212,6 +227,10 @@ async fn the_service_can_check_the_address_during_the_setup_and_send_nothing_els
     let slack = step(json!({})).await;
     assert_eq!(slack["state"], "in_setup");
     assert!(slack["webhook_checked_at"].is_string());
+    // Once one passed, a wrong one says nothing about the secret.
+    post(&fx, &path, "another-secret", now, challenge).await;
+    let slack = step(json!({})).await;
+    assert!(slack["webhook_checked_at"].is_string() && slack.get("webhook_refused_at").is_none());
 
     // An event is refused like any other bad request, and not kept.
     assert_eq!(post(&fx, &path, SECRET, now, MENTION).await, early);
@@ -228,6 +247,30 @@ async fn the_service_can_check_the_address_during_the_setup_and_send_nothing_els
     let event = post(&fx, &path, SECRET, now, MENTION).await;
     assert_eq!(event.0, StatusCode::OK);
     assert_eq!(saved(&fx).len(), 1);
+}
+
+/// A connection from before the check was noted has none, and works.
+#[tokio::test]
+async fn the_first_signed_event_counts_as_a_check_and_clears_a_refusal() {
+    let (fx, path) = slack().await;
+    let now = Utc::now().timestamp();
+    let list = format!("/api/v1/spaces/{}/extensions", fx.space_id);
+    let noted = async || {
+        let slack = fx.http("GET", &list, None).await.1["extensions"][0].clone();
+        let is_there = |key: &str| slack.get(key).is_some();
+        (
+            is_there("webhook_checked_at"),
+            is_there("webhook_refused_at"),
+        )
+    };
+    assert_eq!(noted().await, (false, false));
+    // Too old, so nothing is known about its secret.
+    post(&fx, &path, SECRET, now - 301, MENTION).await;
+    assert_eq!(noted().await, (false, false));
+    post(&fx, &path, "another-secret", now, MENTION).await;
+    assert_eq!(noted().await, (false, true));
+    post(&fx, &path, SECRET, now, MENTION).await;
+    assert_eq!(noted().await, (true, false));
 }
 
 #[tokio::test]
