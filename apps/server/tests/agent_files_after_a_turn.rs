@@ -249,6 +249,23 @@ fn a_memory_file_replaced_by_a_folder_keeps_both() {
 }
 
 #[test]
+fn a_deliverable_replaced_by_a_folder_is_not_called_a_memory_file() {
+    let fx = fixture();
+    write(&fx.agent("deliverables/a.md"), "Old.\n");
+    let copy = fx.start();
+    let file = copy.self_dir().join("deliverables/a.md");
+    std::fs::remove_file(&file).unwrap();
+    write(&file.join("b.txt"), "New.\n");
+    let items = fx.succeed(&copy);
+    let refused = items.iter().find(|item| item.path == "deliverables/a.md");
+    assert_eq!(
+        refused.and_then(|item| item.reason.as_deref()),
+        Some("A deliverable cannot be a folder.")
+    );
+    assert_eq!(read(&fx.agent("deliverables/a.md")), "Old.\n");
+}
+
+#[test]
 fn compiled_python_files_are_not_saved_and_not_reported() {
     let fx = fixture();
     let copy = fx.start();
