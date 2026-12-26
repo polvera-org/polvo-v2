@@ -155,7 +155,7 @@ async fn serve_push(
         let raise = |done: &_| state.turns.tasks_done(&space.id, done);
         take_push(&space.root, &request, &trial, note, raise).map_err(|err| {
             tracing::error!(space_id = %space.id, error = %format!("{err:#}"), "a push failed");
-            ApiError::internal("The hub could not take the push. Its log says why.")
+            ApiError::internal("The hub could not take the push. Its log says why, and names any file of the push that is left in the space.")
         })
     })
     .await?;

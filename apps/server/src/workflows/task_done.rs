@@ -14,10 +14,13 @@ use crate::types::{SpaceId, TaskStatus};
 /// one by one they keep every other writer waiting. Returns whether there is work for the worker on
 /// events. What cannot be saved is lost, and only logged: the tasks have moved all the same.
 pub fn save_tasks_done(storage: &Storage, space_id: &SpaceId, done: &[DoneTask]) -> bool {
-    let mut events = Vec::new();
+    let (mut events, mut tasks) = (Vec::new(), Vec::new());
     for task in done {
         match event_of_task(task).and_then(|event| event_to_save(&event)) {
-            Ok(event) => events.push(event),
+            Ok(event) => {
+                events.push(event);
+                tasks.push(task.task_id.as_str());
+            }
             Err(err) => {
                 let (task, error) = (&task.task_id, format!("{err:#}"));
                 error!(%space_id, %task, %error, "a task that is done raised no event");
@@ -28,8 +31,8 @@ pub fn save_tasks_done(storage: &Storage, space_id: &SpaceId, done: &[DoneTask])
         return false;
     }
     save_events(storage, space_id, &events).unwrap_or_else(|err| {
-        let (tasks, error) = (events.len(), format!("{err:#}"));
-        error!(%space_id, tasks, %error, "tasks that are done raised no event");
+        let error = format!("{err:#}");
+        error!(%space_id, ?tasks, %error, "tasks that are done raised no event");
         false
     })
 }
