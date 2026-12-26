@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
+use tracing::warn;
 
 use super::{Storage, ensure_agent_row, now_rfc3339, resolve_agent_row};
 use crate::types::{AgentId, SpaceId};
@@ -51,44 +52,59 @@ impl Storage {
         let from = from.without_space(space_id);
         // The old row is deleted below, and with it all that still points at it.
         ensure!(from != to.without_space(space_id), "`{from}` is its id");
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let tx = conn.unchecked_transaction()?;
         let scoped = format!("{space_id}:{from}");
-        if let Some(busy) = busy_with(&tx, space_id, &from, &scoped)? {
-            return Ok(Some(busy));
-        }
-        let row_id = ensure_agent_row(&tx, space_id, to, name, &now_rfc3339())?;
-        // Before the old row goes, or its chats and turns would go with it.
-        for table in ["threads", "runs"] {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        on_disk(&conn, || {
+            let tx = conn.unchecked_transaction()?;
+            if let Some(busy) = busy_with(&tx, space_id, &from, &scoped)? {
+                return Ok(Some(busy));
+            }
+            let row_id = ensure_agent_row(&tx, space_id, to, name, &now_rfc3339())?;
+            // Before the old row goes, or its chats and turns would go with it.
+            for table in ["threads", "runs"] {
+                tx.execute(
+                    &format!(
+                        "UPDATE {table} SET agent_id = ?4
+                         WHERE space_id = ?1 AND agent_id IN (?2, ?3)"
+                    ),
+                    params![space_id, from, scoped, row_id],
+                )?;
+            }
             tx.execute(
-                &format!(
-                    "UPDATE {table} SET agent_id = ?4 WHERE space_id = ?1 AND agent_id IN (?2, ?3)"
-                ),
-                params![space_id, from, scoped, row_id],
+                "DELETE FROM agents WHERE space_id = ?1 AND id IN (?2, ?3)",
+                params![space_id, from, scoped],
             )?;
-        }
-        tx.execute(
-            "DELETE FROM agents WHERE space_id = ?1 AND id IN (?2, ?3)",
-            params![space_id, from, scoped],
-        )?;
-        for (table, column) in AGENT_COLUMNS {
+            for (table, column) in AGENT_COLUMNS {
+                tx.execute(
+                    &format!(
+                        "UPDATE OR REPLACE {table} SET {column} = ?4
+                         WHERE space_id = ?1 AND {column} IN (?2, ?3)"
+                    ),
+                    params![space_id, from, scoped, to],
+                )?;
+            }
             tx.execute(
-                &format!(
-                    "UPDATE OR REPLACE {table} SET {column} = ?4
-                     WHERE space_id = ?1 AND {column} IN (?2, ?3)"
-                ),
+                "UPDATE spaces SET main_agent_id = ?4 WHERE id = ?1 AND main_agent_id IN (?2, ?3)",
                 params![space_id, from, scoped, to],
             )?;
-        }
-        tx.execute(
-            "UPDATE spaces SET main_agent_id = ?4 WHERE id = ?1 AND main_agent_id IN (?2, ?3)",
-            params![space_id, from, scoped, to],
-        )?;
-        rename_in_subscriptions(&tx, space_id, &from, &scoped, to, approvals)?;
-        move_folder()?;
-        tx.commit()?;
-        Ok(None)
+            rename_in_subscriptions(&tx, space_id, &from, &scoped, to, approvals)?;
+            move_folder()?;
+            tx.commit()?;
+            Ok(None)
+        })
     }
+}
+
+/// Runs a transaction whose commit waits for the disk, which the others do not: without power the
+/// moved folder would stay, and the rows would have the old id again.
+fn on_disk<T>(conn: &Connection, transaction: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let result = transaction();
+    // The transaction has ended, so this cannot undo it: the next ones are only slower.
+    if let Err(err) = conn.pragma_update(None, "synchronous", "NORMAL") {
+        warn!(%err, "every commit goes on waiting for the disk");
+    }
+    result
 }
 
 fn busy_with(
@@ -185,4 +201,28 @@ fn rename_in_subscriptions(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::bail;
+
+    use super::*;
+
+    #[test]
+    fn only_the_given_transaction_waits_for_the_disk() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "synchronous", "NORMAL").unwrap();
+        // 1 is NORMAL and 2 is FULL.
+        let level =
+            || -> Result<i64> { Ok(conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?) };
+        assert_eq!(on_disk(&conn, level).unwrap(), 2);
+        assert_eq!(level().unwrap(), 1);
+        let failed: Result<()> = on_disk(&conn, || {
+            let _tx = conn.unchecked_transaction()?;
+            bail!("the folder did not move")
+        });
+        assert!(failed.is_err());
+        assert_eq!(level().unwrap(), 1);
+    }
 }
