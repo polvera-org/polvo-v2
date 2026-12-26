@@ -2,8 +2,8 @@
 
 ## Use Polvo
 
-- [Install](install.md): install, first run, settings, password, a VPS, backup, uninstall.
-- [How Polvo works](how-it-works.md): what a space holds, what an agent gets in its sandbox, the wiki, tasks, turns that overlap, limits and recovery.
+- [Install](install.md): install, first run, settings, password, joining a computer as an arm, a VPS, backup, uninstall.
+- [How Polvo works](how-it-works.md): what a space holds, what a hub and an arm are, what an agent gets in its sandbox, the wiki, tasks, turns that overlap, limits and recovery.
 - [Workflows](workflows/README.md): several steps for teammates as one unit of work, started by an agent, an event or a schedule. [An example](workflows/build-review.yaml).
 - [Slack](slack.md): set up the app, post, and answer messages.
 - [Security](../SECURITY.md): what the sandbox protects, and how to report a weakness.

@@ -22,6 +22,14 @@ Chats, usage, secrets and logins are not in the space. They are in the [data dir
 
 An agent can give a task to a teammate that its `delegates` lists; the teammate works in a new chat and its result comes back. A workflow runs several such steps as one. An [extension](extensions.md) connects a service such as [Slack](slack.md).
 
+## Hub and arms
+
+The Polvo described here is a hub: it holds the spaces, the chats and the database at one address, and the agents' turns run on it. An arm is another computer of yours that runs the same program as `polvo arm` and joined that hub. It belongs to the hub, not to one space, and has no spaces, no login and no database of its own. A phone or a browser is not an arm.
+
+An arm trades a one-time code from Settings → Arms for a token, keeps it with the hub's address in `hub.json`, and holds one WebSocket open to the hub, which it dials itself. The hub opens no connection to an arm. It keeps the hash of the token, and lists the arm as online while that connection is open.
+
+Today an arm joins, shows its state and connects again by itself, and Git on it can clone every space of its hub, pull it and push to it, with the arm's token. Nothing of an agent runs on an arm: workbenches, the sandboxes that agents will open there to build and check, come in a later release. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
+
 ## Harnesses
 
 Each agent has a `harness` field in `agents/<id>/agent.yaml`:
@@ -66,7 +74,7 @@ The Tasks page shows the tasks of a space as a board or a list. A task is a fold
 
 Tasks are part of the space repository, so whoever gets that repository, for example through a remote, gets the tasks and comments too. Who wrote a comment is only what the file says.
 
-The files are the only place that says what a task is now. The database keeps what files cannot: a row in `task_changes` for each change of a status, with the run that made it, so that an open task can show the chats that moved it, and the Overview can count the tasks done each day. Polvo compares the files with the last rows when it starts, before and after each turn, after each tool call that mentions `tasks`, and before and after the owner changes a task in the app. A change belongs to a run only if that run is the only active one with the path of the task in its tool calls. So a command for all tasks at once (`tasks/*/*.md`), a change by hand and two agents at the same task link nothing. The first look at a space writes down where its tasks stand, and links nothing either.
+The files are the only place that says what a task is now. The database keeps what files cannot: a row in `task_changes` for each change of a status, with the run that made it, so that an open task can show the chats that moved it, and the Overview can count the tasks done each day. Polvo compares the files with the last rows when it starts, before and after each turn, after each tool call that mentions `tasks`, and before and after the owner changes tasks in the app or with a `git push`. A change belongs to a run only if that run is the only active one with the path of the task in its tool calls. So a command for all tasks at once (`tasks/*/*.md`), a change by hand and two agents at the same task link nothing. The first look at a space writes down where its tasks stand, and links nothing either.
 
 On a Mac, Docker shares the folder over a network file system. If an agent and the owner add a comment to the same task within a few milliseconds, one of the two can be lost.
 

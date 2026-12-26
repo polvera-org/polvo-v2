@@ -11,7 +11,7 @@ export function CloneSpace({ space }: { space: Space }) {
         On a computer that is an arm, this command clones this space’s wiki, tasks, agents, skills and workflows with
         Git, while its projects and chats stay on the hub.
       </p>
-      <ShownCommand command={cloneCommand(window.location.origin, space)} />
+      <ShownCommand command={cloneCommand(window.location.origin, space)} copyLabel="Copy clone command" />
       {onlyOnThisComputer(window.location.hostname) && (
         <p className="pref-warning">
           <span>

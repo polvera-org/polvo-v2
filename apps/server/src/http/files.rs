@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use axum::Json;
@@ -6,12 +6,11 @@ use axum::extract::{Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::http::helpers::{Space, blocking};
+use crate::http::helpers::{Space, blocking, note_tasks};
 use crate::http::{ApiError, ApiResult, AppState};
 use crate::spaces::fs::{SpaceFsError, create_file, delete_file, list_files, read_file, save_file};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
-use crate::spaces::task_changes::note_task_changes;
 use crate::types::{
     API_VERSION, FileListResponse, FileReadResponse, FileSaveRequest, FileSaveResponse,
 };
@@ -140,14 +139,11 @@ async fn change_file<T: Send + 'static>(
         let task = path.split('/').next().filter(|_| root == "tasks");
         let _guard = lock_agent_files(&space.root);
         if task.is_some() {
-            let done = note_task_changes(&state.storage, &space.id, &space.root, None);
-            state.turns.tasks_done(&space.id, &done);
+            note_tasks(&state, &space, &BTreeSet::new());
         }
         let changed = change(&space, &projects)?;
         if let Some(task) = task {
-            let task = task.into();
-            let done = note_task_changes(&state.storage, &space.id, &space.root, Some(&task));
-            state.turns.tasks_done(&space.id, &done);
+            note_tasks(&state, &space, &BTreeSet::from([task.into()]));
         }
         if matches!(
             root.as_str(),
