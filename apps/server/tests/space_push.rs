@@ -75,6 +75,20 @@ fn commit_wiki(clone: &Path, wiki: &str, parents: &[&str]) {
     git(clone, &["update-ref", "refs/heads/main", commit.trim()]);
 }
 
+/// A pack of just these objects, one id on a line.
+fn pack(clone: &Path, ids: String) -> Vec<u8> {
+    let list = clone.join(".git/list");
+    std::fs::write(&list, ids).unwrap();
+    let pack = format!("git pack-objects --stdout -q < '{}'", list.display());
+    let pack = std::process::Command::new("sh")
+        .args(["-c", &pack])
+        .current_dir(clone)
+        .output()
+        .unwrap();
+    works(&pack);
+    pack.stdout
+}
+
 /// The files of the space, without Git's own.
 fn files(space: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
@@ -806,16 +820,8 @@ async fn a_push_cannot_bring_out_what_is_not_on_main() {
         commit_wiki(&clone, wiki, &parents);
         let commit = git(&clone, &["rev-parse", "HEAD"]);
         let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
-        let list = clone.join(".git/list");
-        std::fs::write(&list, format!("{commit}{root}{names_the_file}\n")).unwrap();
-        let pack = format!("git pack-objects --stdout -q < '{}'", list.display());
-        let pack = std::process::Command::new("sh")
-            .args(["-c", &pack])
-            .current_dir(&clone)
-            .output()
-            .unwrap();
-        works(&pack);
-        assert!(setup.refuses_pack(&commit, &pack.stdout).await, "{what}");
+        let pack = pack(&clone, format!("{commit}{root}{names_the_file}\n"));
+        assert!(setup.refuses_pack(&commit, &pack).await, "{what}");
         assert_eq!(setup.commit().trim(), main, "{what}");
     }
     // A new file, sent only as a difference from the hidden one.
@@ -844,6 +850,22 @@ async fn a_push_cannot_bring_out_what_is_not_on_main() {
     commit_wiki(&clone, hidden_wiki.trim(), &["origin/main", &hidden]);
     works(&setup.push(&clone).await);
     assert_eq!(read(&setup.space, "wiki/hidden.md"), lines);
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn a_push_may_name_what_only_an_older_commit_of_main_has() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/index.md", "newer\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    let older = git(&clone, &["rev-parse", "origin/main~1:wiki"]);
+    commit_wiki(&clone, older.trim(), &["origin/main"]);
+    let commit = git(&clone, &["rev-parse", "HEAD"]);
+    let root = git(&clone, &["rev-parse", "HEAD^{tree}"]);
+    let pack = pack(&clone, format!("{commit}{root}"));
+    assert!(!setup.refuses_pack(&commit, &pack).await);
+    assert_eq!(setup.commit(), commit);
     setup.is_whole();
 }
 

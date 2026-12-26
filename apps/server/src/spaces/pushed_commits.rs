@@ -183,8 +183,12 @@ fn refuse_what_was_not_sent(
         }
         ControlFlow::Continue(())
     })?;
-    if !needed.is_empty() {
-        let list = ["rev-list", "--objects", "--no-object-names", base];
+    // The last commit has nearly always all of it, and all of `main` takes longer with each commit.
+    for commits in ["--no-walk", "--do-walk"] {
+        if needed.is_empty() {
+            break;
+        }
+        let list = ["rev-list", "--objects", "--no-object-names", commits, base];
         git_each(trial, &list, Stdio::null(), b'\n', |id| {
             needed.remove(id);
             match needed.is_empty() {
