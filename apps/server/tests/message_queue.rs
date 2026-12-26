@@ -6,14 +6,20 @@ use std::time::Duration;
 
 use http::StatusCode;
 use polvo::message_queue;
+use polvo::runtime::crab::session::{TurnExecutionContext, drain_turn_events};
 use polvo::runtime::handoff::maybe_handoff_prompt;
 use polvo::runtime::steers::{Steer, Steers};
 use polvo::runtime::team_tools::DelegatedTask;
+use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, Steered, TurnRequest};
 use polvo::storage::{NewMessage, Sent, Storage};
 use polvo::turns::Turns;
 use polvo::types::{MessageRole, OutsideSource, RunId, RunOutcome, ThreadId};
 use polvo::workflows::TURN_HOOKS;
+use sandcrab_agent::engine::exec::fake::FakeExecutor;
+use sandcrab_agent::engine::{self, EngineConfig};
+use sandcrab_agent::llm::fake::{reply, text, tool_use};
+use sandcrab_agent::llm::{EventSink, LlmClient, LlmError, LlmEvent, LlmStream, Request, Response};
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
 use tokio::sync::mpsc::{Sender, UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -868,4 +874,215 @@ async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_tas
     let mut messages = chat.unwrap().messages.into_iter();
     let result = messages.find(|m| m.role == MessageRole::Teammate).unwrap();
     assert_eq!(result.text, "FINAL REPORT");
+}
+
+/// The model of Crab, which answers each request with what the test says next.
+struct Model {
+    replies: Arc<tokio::sync::Mutex<UnboundedReceiver<Response>>>,
+    /// The messages of each request.
+    requests: Mutex<Vec<Vec<Value>>>,
+}
+
+impl LlmClient for Model {
+    fn model(&self) -> &str {
+        "fake"
+    }
+
+    fn send(&self, request: &Request<'_>) -> LlmStream {
+        let messages = request.messages.to_vec();
+        self.requests.lock().unwrap().push(messages);
+        let replies = self.replies.clone();
+        LlmStream::spawn(move |mut stream| async move {
+            let next = replies.lock().await.recv().await;
+            let response = next.ok_or_else(|| LlmError::Stream("no reply".into()))?;
+            for (index, block) in response.content.iter().enumerate() {
+                let kind = block["type"].as_str().unwrap().to_string();
+                stream.on_event(LlmEvent::BlockStart { index, kind });
+                if let Some(text) = block["text"].as_str() {
+                    stream.on_event(LlmEvent::TextDelta(text.to_string()));
+                }
+                stream.on_event(LlmEvent::BlockStop {
+                    index,
+                    block: block.clone(),
+                    invalid_input: None,
+                });
+            }
+            Ok(response)
+        })
+    }
+}
+
+/// Turns of Crab: Sandcrab's real engine, with stand-ins for the model and the sandbox.
+struct Crab {
+    model: Arc<Model>,
+    steers: Steers,
+    stop: tokio::sync::Notify,
+}
+
+impl Crab {
+    fn start() -> (Fixture, Arc<Self>, UnboundedSender<Response>) {
+        let (tell, replies) = unbounded_channel();
+        let model = Model {
+            replies: Arc::new(replies.into()),
+            requests: Default::default(),
+        };
+        let agent = Arc::new(Self {
+            model: Arc::new(model),
+            steers: Steers::default(),
+            stop: Default::default(),
+        });
+        (Fixture::with_runtime(agent.clone()), agent, tell)
+    }
+
+    /// The last message of each request that the model got.
+    fn asked(&self) -> Vec<Value> {
+        let requests = self.model.requests.lock().unwrap();
+        let last = requests.iter().map(|messages| messages.last().unwrap());
+        last.map(|message| message["content"].clone()).collect()
+    }
+
+    /// Waits until the model has request number `count`, and the session what was offered.
+    async fn is_asked(&self, fx: &Fixture, count: usize, offered: bool) {
+        wait_until(SOON, || {
+            let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+            let queued = chat.unwrap().queued;
+            self.asked().len() == count && queued.iter().any(|m| m.offered) == offered
+        })
+        .await;
+        // The mark comes just before the text reaches the session.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[async_trait::async_trait]
+impl Runtime for Crab {
+    async fn run_turn(&self, turn: TurnRequest, sink: Sender<RuntimeEvent>) {
+        let _ = sink.send(RuntimeEvent::RunStarted).await;
+        let sandbox = FakeExecutor::new().on("bash", |_| Ok(json!({ "stdout": "ok" })));
+        let config = EngineConfig::new(self.model.clone(), Arc::new(sandbox), "", Vec::new());
+        let (handle, mut events) = engine::start(config);
+        handle.prompt(&turn.text).unwrap();
+        let ctx = TurnExecutionContext {
+            turn: turn.clone(),
+            cancel: tokio::sync::watch::channel(false).1,
+            provider: "fake".into(),
+            account_alias: "fake".into(),
+            served_model: "fake".into(),
+            space_root: None,
+            services: None,
+        };
+        let output = TurnOutput::new(&turn, "fake", "fake", &sink);
+        let steers = self.steers.open(&turn.run_id);
+        let stop = async {
+            self.stop.notified().await;
+            let _ = handle.cancel();
+            std::future::pending().await
+        };
+        let end = tokio::select! {
+            end = drain_turn_events(&ctx, &handle, &mut events, steers, output) => end,
+            end = stop => end,
+        };
+        let (outcome, error) = (end.outcome, end.error);
+        let _ = sink
+            .send(RuntimeEvent::RunFinished { outcome, error })
+            .await;
+    }
+
+    async fn cancel(&self, _: &RunId) {
+        self.stop.notify_one();
+    }
+
+    fn can_steer(&self, run_id: &RunId) -> bool {
+        self.steers.is_open(run_id)
+    }
+
+    async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
+        self.steers.steer(run_id, text).await
+    }
+}
+
+fn uses_a_tool(id: &str) -> Response {
+    let call = tool_use(id, "bash", json!({ "command": "ls" }));
+    reply(vec![call], "tool_use")
+}
+
+fn answers(answer: &str) -> Response {
+    reply(vec![text(answer)], "end_turn")
+}
+
+/// The chat as it reads from top to bottom.
+fn transcript(fx: &Fixture) -> Vec<String> {
+    let chat = fx.storage.get_thread_snapshot(&fx.space_id, &fx.thread_id);
+    let chat = chat.unwrap();
+    let messages = chat.messages.into_iter().map(|m| (m.created_at, m.text));
+    let tools = chat.tools.into_iter().map(|t| (t.started_at, t.name));
+    let mut entries: Vec<_> = messages.chain(tools).collect();
+    // Stable: the messages of one moment keep their order.
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.into_iter().map(|(_, text)| text).collect()
+}
+
+#[tokio::test]
+async fn crab_takes_what_waits_after_its_tools_or_after_an_answer_that_would_end_the_turn() {
+    for tools in [true, false] {
+        let (fx, agent, tell) = Crab::start();
+        fx.say("q1", "First").await;
+        fx.say("q2", "Second").await;
+        agent.is_asked(&fx, 1, false).await;
+        tell.send(uses_a_tool("c1")).unwrap();
+        agent.is_asked(&fx, 2, true).await;
+        let second = if tools {
+            uses_a_tool("c2")
+        } else {
+            answers("Done")
+        };
+        tell.send(second).unwrap();
+        agent.is_asked(&fx, 3, false).await;
+        // The model has it, and so has the chat, in the turn that still runs.
+        assert_eq!(agent.asked()[2], "Second");
+        assert!(fx.queued().await.is_empty());
+        assert_eq!(fx.said(), (vec!["First".into(), "Second".into()], 1));
+
+        tell.send(answers("Both done")).unwrap();
+        fx.free().await;
+        message_queue::deliver(&fx.turns, &fx.space_id);
+        let middle = if tools { "bash" } else { "Done" };
+        assert_eq!(
+            transcript(&fx),
+            ["First", "bash", middle, "Second", "Both done"]
+        );
+        assert_eq!(fx.last_outcome(), Some(RunOutcome::Succeeded));
+        assert_eq!((fx.said().1, agent.asked().len()), (1, 3));
+    }
+}
+
+#[tokio::test]
+async fn what_crab_did_not_take_before_a_stop_or_a_failure_waits_for_the_owner() {
+    for (stop, outcome) in [(true, RunOutcome::Cancelled), (false, RunOutcome::Failed)] {
+        let (fx, agent, tell) = Crab::start();
+        let first = fx.say("q1", "First").await;
+        fx.say("q2", "Second").await;
+        tell.send(uses_a_tool("c1")).unwrap();
+        agent.is_asked(&fx, 2, true).await;
+        if stop {
+            let run_id = first["run_id"].as_str().unwrap().into();
+            fx.turns.runtime.cancel(&run_id).await;
+        } else {
+            tell.send(reply(Vec::new(), "refusal")).unwrap();
+        }
+        fx.free().await;
+        assert_eq!(fx.last_outcome(), Some(outcome));
+        message_queue::deliver(&fx.turns, &fx.space_id);
+        let (_, chat) = fx.http("GET", &fx.chat(), None).await;
+        assert_eq!(chat["queued"][0]["text"], "Second");
+        assert!(chat["queued"][0].get("offered").is_none(), "it is free");
+        assert_eq!(fx.said(), (vec!["First".into()], 1));
+
+        // It is sent once, by the owner.
+        let send = format!("{}/queue/send", fx.chat());
+        fx.http("POST", &send, None).await;
+        agent.is_asked(&fx, 3, false).await;
+        assert_eq!(agent.asked()[2], "Second");
+        assert!(fx.queued().await.is_empty());
+    }
 }
