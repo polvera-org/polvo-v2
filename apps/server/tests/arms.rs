@@ -16,6 +16,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 use support::Fixture;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
@@ -85,14 +86,13 @@ impl Hub {
 }
 
 async fn polvo_arm(folder: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_polvo"))
-        .arg("arm")
-        .arg("--data-dir")
-        .arg(folder)
-        .args(args)
-        .output()
-        .await
-        .unwrap()
+    arm_command(folder, args).output().await.unwrap()
+}
+
+fn arm_command(folder: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_polvo"));
+    command.arg("arm").arg("--data-dir").arg(folder).args(args);
+    command
 }
 
 fn said(output: &Output) -> String {
@@ -265,6 +265,47 @@ async fn a_hub_with_plain_http_on_the_network_is_refused_before_anything_is_sent
     let said = refusal(&polvo_arm(&folder, &args).await);
     assert!(said.contains("use https://"), "{said}");
     assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn a_proxy_never_reads_the_code() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let code = hub.make_code().await;
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let join = |hub: &str| {
+        let mut command = arm_command(computer.path(), &["--hub", hub, "--code", &code]);
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            command
+                .env(name, &address)
+                .env(name.to_lowercase(), &address);
+        }
+        command.env_remove("NO_PROXY").env_remove("no_proxy");
+        command
+    };
+
+    // A hub elsewhere: the proxy is asked for a tunnel, and what goes through it is encrypted.
+    let tunnel = async {
+        let (mut client, _) = proxy.accept().await.unwrap();
+        let mut got = vec![0; 4096];
+        let asked = client.read(&mut got).await.unwrap();
+        client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        let hello = client.read(&mut got[asked..]).await.unwrap();
+        got.truncate(asked + hello);
+        (got, hello)
+    };
+    let mut elsewhere = join("https://polvo.example.com");
+    let (output, (got, hello)) = tokio::join!(elsewhere.output(), tunnel);
+    refusal(&output.unwrap());
+    assert!(got.starts_with(b"CONNECT polvo.example.com:443 "));
+    assert!(hello > 0);
+    assert!(!String::from_utf8_lossy(&got).contains(&code));
+
+    // A hub on this computer: the proxy is not used.
+    let joined = join(&hub.url).output().await.unwrap();
+    assert!(joined.status.success(), "{joined:?}");
+    assert_eq!(hub.arms().await.len(), 1);
 }
 
 #[tokio::test]

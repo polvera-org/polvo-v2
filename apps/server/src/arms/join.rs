@@ -9,7 +9,7 @@ use reqwest::redirect;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::write_secret_file;
-use crate::config::{ArmConfig, default_arm_dir};
+use crate::config::{ArmConfig, default_arm_dir, is_loopback};
 use crate::types::{ApiErrorEnvelope, JoinRequest, JoinResponse};
 
 const HUB_FILE: &str = "hub.json";
@@ -35,11 +35,12 @@ pub async fn run_arm(config: ArmConfig) -> Result<()> {
         return Ok(());
     };
 
+    let on_this_computer = is_loopback(&hub);
     let hub = hub.origin().ascii_serialization();
     let name = config.name.map_or_else(computer_name, Ok)?;
     // Before the code is used: a token that cannot be saved is lost.
     create_folder(&folder)?;
-    let token = trade_code(&hub, code, name).await?;
+    let token = trade_code(&hub, on_this_computer, code, name).await?;
     let saved = serde_json::to_string_pretty(&SavedHub {
         hub: hub.clone(),
         token,
@@ -92,13 +93,23 @@ fn computer_name() -> Result<String> {
 }
 
 /// Gives the hub the code and returns the arm's token.
-async fn trade_code(hub: &str, code: String, name: String) -> Result<String> {
-    let client = reqwest::Client::builder()
+async fn trade_code(
+    hub: &str,
+    on_this_computer: bool,
+    code: String,
+    name: String,
+) -> Result<String> {
+    let mut client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         // The code goes to the address the owner typed and to no other.
-        .redirect(redirect::Policy::none())
-        .build()?;
+        .redirect(redirect::Policy::none());
+    if on_this_computer {
+        // A proxy would read the code. Any other hub has https, and there a proxy only passes on
+        // what it cannot read; some networks have no other way out.
+        client = client.no_proxy();
+    }
     let response = client
+        .build()?
         .post(format!("{hub}/api/v1/arms/join"))
         .json(&JoinRequest { code, name })
         .send()
