@@ -245,12 +245,10 @@ fn why_it_ended(outcome: &ProcessOutcome, program: &str, cwd: &str) -> String {
 
 fn program_not_started(program: &str, errno: &str) -> String {
     match errno {
-        // For a script, Linux says the same when the interpreter of its first line is missing.
-        "ENOENT" if program.contains('/') => format!(
-            "the program `{program}`, or the interpreter that its first line names, was not \
-             found in the sandbox"
+        // Linux says the same when the program is there and its interpreter or loader is not.
+        "ENOENT" => format!(
+            "the program `{program}`, or something it needs to start, was not found in the sandbox"
         ),
-        "ENOENT" => format!("the program `{program}` was not found in the sandbox"),
         "ENOTDIR" => format!(
             "the program `{program}` was not found in the sandbox: a part of its path is a file, \
              not a folder"
@@ -352,7 +350,8 @@ mod tests {
         let cases = [
             (
                 SpawnTarget::Program,
-                "the program `no-such-program` was not found in the sandbox",
+                "the program `no-such-program`, or something it needs to start, was not found in \
+                 the sandbox",
             ),
             (
                 SpawnTarget::Cwd,
@@ -370,12 +369,8 @@ mod tests {
     fn a_program_that_is_not_there_is_named() {
         assert_eq!(
             spawn_failed("ENOENT", SpawnTarget::Program),
-            "the program `no-such-program` was not found in the sandbox"
-        );
-        assert_eq!(
-            program_not_started("./say.sh", "ENOENT"),
-            "the program `./say.sh`, or the interpreter that its first line names, was not found \
-             in the sandbox"
+            "the program `no-such-program`, or something it needs to start, was not found in the \
+             sandbox"
         );
         assert_eq!(
             spawn_failed("ENOTDIR", SpawnTarget::Program),
