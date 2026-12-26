@@ -121,8 +121,8 @@ pub(super) async fn connect_handler(
         return Err(ApiError::conflict(
             NEEDS_UPDATE,
             format!(
-                "This arm runs {theirs} and the hub runs Polvo {VERSION}. Install Polvo {VERSION} \
-                 on this computer, then stop the arm and start it again."
+                "This computer runs {theirs} and the hub runs Polvo {VERSION}. Update the older \
+                 one. After updating an arm, stop it and start it again."
             ),
         ));
     }

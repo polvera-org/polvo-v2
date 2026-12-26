@@ -40,8 +40,8 @@ pub(super) async fn stay_connected(saved: &SavedHub, version: &str) -> Result<()
     // An address that cannot be used stays so.
     let client = hub_client(hub)?;
     let mut failed_tries = 0;
+    // Each change is said once. A refusal and an unreachable hub each end the other.
     let mut said_unreachable = false;
-    // The hub's last sentence about the version: said again only when it changes.
     let mut said_outdated = String::new();
     loop {
         let ended = match open(&client, saved, version).await {
@@ -67,6 +67,7 @@ pub(super) async fn stay_connected(saved: &SavedHub, version: &str) -> Result<()
                     println!("{why}");
                     said_outdated = why;
                 }
+                said_unreachable = false;
                 // Only an update changes this, so there is no use in asking often.
                 sleep(wait_before_next(u32::MAX, rand::random())).await;
                 continue;
@@ -78,6 +79,7 @@ pub(super) async fn stay_connected(saved: &SavedHub, version: &str) -> Result<()
                 why.root_cause()
             );
             said_unreachable = true;
+            said_outdated.clear();
         }
         failed_tries += 1;
         sleep(wait_before_next(failed_tries, rand::random())).await;

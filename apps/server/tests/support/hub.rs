@@ -123,11 +123,16 @@ pub struct RunningArm {
 
 impl RunningArm {
     pub async fn start(command: &mut Command) -> Self {
+        Self::start_until(command, "Connected to the hub").await
+    }
+
+    /// Starts it and reads what it prints up to `words`.
+    pub async fn start_until(command: &mut Command, words: &str) -> Self {
         let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.kill_on_drop(true).spawn().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut said = String::new();
-        while !said.contains("Connected to the hub") {
+        while !said.contains(words) {
             match lines.next_line().await.unwrap() {
                 Some(line) => said += &line,
                 None => panic!("{said} {:?}", child.wait_with_output().await),
@@ -138,7 +143,8 @@ impl RunningArm {
 
     /// The next line that it prints.
     pub async fn says(&mut self) -> String {
-        let line = timeout(Duration::from_secs(20), self.lines.next_line()).await;
+        // Longer than the arm's longest wait between two tries.
+        let line = timeout(Duration::from_secs(70), self.lines.next_line()).await;
         line.expect("the arm says nothing").unwrap().unwrap()
     }
 
