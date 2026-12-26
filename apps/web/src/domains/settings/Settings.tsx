@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   CubeIcon,
   CrownSimpleIcon,
+  DesktopIcon,
   UsersIcon,
   SparkleIcon,
   KeyIcon,
@@ -17,6 +18,7 @@ import type { Skill } from '../skills/skill'
 import { Skills } from '../skills/Skills'
 import { Extensions } from '../extensions/Extensions'
 import { LogsPage } from '../logs/LogsPage'
+import { ArmsSettings } from '../arms/ArmsSettings'
 import { AgentEditor } from './AgentEditor'
 import { AgentPicker } from './AgentPicker'
 import { AccountSettings } from './AccountSettings'
@@ -32,6 +34,7 @@ const sections = [
   ['Skills', SparkleIcon],
   ['Credentials', KeyIcon],
   ['Extensions', PuzzlePieceIcon],
+  ['Arms', DesktopIcon],
   ['Logs', ScrollIcon],
   ['Appearance', SunIcon],
   ['Account', LockIcon],
@@ -176,6 +179,7 @@ export function Settings(props: SettingsProps) {
             {section === 'Extensions' && (
               <Extensions key={current} spaceId={current} agents={agents} files={files} />
             )}
+            {section === 'Arms' && <ArmsSettings spaceId={current} />}
             {section === 'Appearance' && (
               <AppearanceSettings theme={props.theme} changeTheme={props.changeTheme} />
             )}
