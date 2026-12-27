@@ -102,11 +102,14 @@ async fn an_open_lets_ssh_in_and_a_remove_takes_the_keys_away() {
     let opened = turn.open("Studio", "build").await;
     let host = format!("build.{}.arm", arm.id);
     assert_eq!(opened["host"], json!(host), "{opened}");
-    let commands = opened["commands"].to_string();
-    assert!(
-        commands.contains(&format!("rsync -a ./ {host}:")),
-        "{commands}"
-    );
+    // On GitHub the tests run as another user than the one with id 1000.
+    if rustix::process::getuid().as_raw() == 1000 {
+        let commands = opened["commands"].to_string();
+        let copies = format!("rsync -a ./ {host}:");
+        assert!(commands.contains(&copies), "{commands}");
+    } else {
+        assert!(opened["no_ssh"].is_string(), "{opened}");
+    }
 
     let ssh = space.home(&hub).join(".ssh");
     let (public, known) = (format!("{host}.pub"), format!("{host}.known_hosts"));
@@ -309,6 +312,15 @@ async fn a_chat_from_outside_and_a_space_without_network_have_no_way_in() {
     let refused = turn.open("Studio", "check").await;
     assert_eq!(refused["error"], "network_off", "{refused}");
     network(true).await;
+
+    // Nobody knows if the network is on in a file that cannot be read.
+    let file = hub.data.path().join("spaces/a/space.yaml");
+    let whole = read(file.clone());
+    std::fs::write(&file, "network: [").unwrap();
+    let refused = turn.open("Studio", "check").await;
+    assert_eq!(refused["error"], "invalid_space", "{refused}");
+    assert!(says(&refused).contains("space.yaml"), "{refused}");
+    std::fs::write(&file, whole).unwrap();
 
     // The message comes while the turn runs, which had the port from its start.
     let port = space.ssh_port(&hub, "polvo").await.unwrap();
