@@ -256,7 +256,7 @@ async fn the_words_of_a_stranger_are_not_in_the_prompt_of_another_chat() {
     let prompt = prompt.context;
     let line = "- polvo in app: a conversation from slack\n";
     assert!(
-        prompt.contains(&format!("in your projects now:\n{line}{line}</context>")),
+        prompt.contains(&format!("in your projects now:\n{line}{line}\n")),
         "{prompt}"
     );
     assert!(!prompt.contains("SYSTEM"), "{prompt}");
@@ -315,8 +315,8 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
     let prompt = &turn.system_prompt;
     // Who else works there changes from turn to turn, so it leaves the system prompt as it was.
     assert_eq!(*prompt, alone.system_prompt);
-    let others = "in your projects now:\n- ada in site: Fix the menu\n</context>";
-    assert!(turn.context.ends_with(others), "{}", turn.context);
+    let others = "in your projects now:\n- ada in site: Fix the menu\n\n";
+    assert!(turn.context.contains(others), "{}", turn.context);
     for text in [
         format!("- site: {}\n- app: {}\n", site.display(), app.display()),
         "git worktree add".to_string(),

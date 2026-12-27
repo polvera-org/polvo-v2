@@ -20,6 +20,8 @@ pub fn without_fences(text: &str) -> String {
 
 /// Whether what follows a `<` makes it a tag that a model could read as the fence: in any case, with
 /// spaces, attributes or signs that nobody sees. `<Context.Provider>` and `<context-menu>` are others.
+/// `<context:component-scan>` counts: Sonnet believed a forged `<context:polvo>` twice as often as it
+/// believed the same block escaped.
 fn is_fence(after: &str) -> bool {
     let mut seen = after
         .chars()
@@ -63,12 +65,36 @@ mod tests {
     }
 
     #[test]
+    fn in_pasted_xml_only_the_sign_of_the_tag_changes() {
+        for (pasted, sent) in [
+            (
+                "<project><context>production</context></project>",
+                "<project>&lt;context>production&lt;/context></project>",
+            ),
+            (
+                "<Context path=\"/shop\">\n  <Loader/>\n</Context>",
+                "&lt;Context path=\"/shop\">\n  <Loader/>\n&lt;/Context>",
+            ),
+            (
+                "<beans>\n  <context:component-scan base-package=\"shop\"/>\n</beans>",
+                "<beans>\n  &lt;context:component-scan base-package=\"shop\"/>\n</beans>",
+            ),
+        ] {
+            assert_eq!(without_fences(pasted), sent);
+        }
+        // The agent is told, or it copies `&lt;` into files.
+        let block = crate::runtime::prompt::context_block("");
+        assert!(block.contains("`&lt;context`"), "{block}");
+    }
+
+    #[test]
     fn every_other_text_stays_as_it_is() {
         for text in [
             "",
             "a < b <",
             "<Context.Provider value={1}>",
             "<context-menu> <contexts> <my-context>",
+            "<context-param><param-name>mode</param-name></context-param>",
             "the context > all, ação <b>",
         ] {
             assert_eq!(without_fences(text), text);

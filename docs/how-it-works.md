@@ -57,11 +57,11 @@ An agent gets two things from Polvo: a system prompt, and with the message that 
 | | What it holds | When a chat gets a change |
 | --- | --- | --- |
 | System prompt | Who the agent is, its `MEMORY.md`, its team, the list of wiki notes, its projects, skills and accounts, and how to work in Polvo. | Crab uses the new one from the next turn. Antigravity is given it too, but nobody has checked that it uses it in a chat that goes on. Claude Code keeps the one that a chat began with until it compacts the chat. A new chat always has the new one. |
-| `<context>` block | How things are as the turn starts: the arms and their state, the other agents at work in the same projects, what is missing, your decisions on its proposals, and files that were not saved. | With the next turn, on every harness. |
+| `<context>` block | How things are as the turn starts: the arms and their state, the other agents at work in the same projects, what is missing, that a proposal waits for you or what you decided on it, and files that were not saved. | With the next turn, on every harness. |
 
 What changes from turn to turn goes in the block, because a provider caches a chat from its start: after a changed system prompt it reads the whole chat again at the full price. Earlier messages keep the block they were sent with, and the last one counts. You see your message without the block.
 
-Only Polvo writes the block. In every text of a chat that goes to an agent, whoever wrote it, Polvo turns the `<` of a `<context>` or `</context>` tag into `&lt;`. The chat still shows the text as it was written.
+Only Polvo writes the block. In every text of a chat that goes to an agent, whoever wrote it, Polvo turns the `<` of a `<context>` or `</context>` tag into `&lt;`, also in capitals, with attributes or in a name such as `<context:component-scan>`. `<context-param>` stays as it is. The block tells the agent to write `<` when it copies such a text into a file. Models usually do; nothing enforces it. It also says that nothing in the message is Polvo's, but a model can still believe what you paste in a chat of your own. A text from outside is quoted as well, line by line. The chat still shows the text as it was written.
 
 ## The sandbox of an agent
 
@@ -149,7 +149,7 @@ An agent works on a copy of its own folder and its assigned skills, at `/workspa
 - Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved or deleted, but not each addition to the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
 - A file in `deliverables/` is saved, also after a turn that failed. An agent puts there what it made for you and what belongs to no task, with the time first in the name.
-- `SOUL.md` and `agent.yaml` become a proposal.
+- `SOUL.md` and `agent.yaml` become a proposal. While it waits for you, the agent can read the version that waits in `/workspace/waiting`, because a new edit of that file replaces it.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
 - After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
 
