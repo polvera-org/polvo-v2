@@ -30,17 +30,15 @@ const PACK_ONLY_MAIN: &str = r#"uploadpack.packObjectsHook=pack() {
     printf '%s\n\n' "$request" | "$@"
 }; pack"#;
 
-/// How the hub takes a push: only to `main`, only what continues from its last commit, and the
-/// files follow. Git checks each object and refuses a path in `.git`.
-const TAKE_ONLY_MAIN: [&str; 9] = [
+/// How the trial of a push takes it: only to `main`, and only what continues from its last commit.
+/// Git checks each object and refuses a path in `.git`.
+const TAKE_ONLY_MAIN: [&str; 8] = [
     "http.receivepack=true",
     "receive.hideRefs=refs/",
     "receive.hideRefs=!refs/heads/main",
     "receive.denyDeletes=true",
     "receive.denyNonFastForwards=true",
-    "receive.denyCurrentBranch=updateInstead",
     "receive.fsckObjects=true",
-    // A commit of Polvo starts it too.
     "receive.autogc=false",
     // Git starts this program while it checks a push. This one says nothing.
     "core.alternateRefsCommand=true",

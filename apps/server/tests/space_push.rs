@@ -4,6 +4,7 @@
 mod support;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -129,6 +130,8 @@ impl Setup {
         for lock in ["index.lock", "HEAD.lock", "refs/heads/main.lock"] {
             assert!(!git.join(lock).exists(), "{lock}");
         }
+        let staged = std::fs::read_dir(git.join("polvo-push"));
+        assert_eq!(staged.map_or(0, |entries| entries.count()), 0);
         for (path, text) in files(&self.space) {
             let text = String::from_utf8_lossy(&text);
             assert!(!text.contains("<<<<<<<"), "{}", path.display());
@@ -890,6 +893,11 @@ async fn a_path_that_a_disk_may_not_take_is_refused() {
     commit_wiki(&clone, &deep, &["origin/main"]);
     let sentence = format!("/{name}. If it is on the hub already, rename it there.");
     setup.refuses(&clone, &sentence).await;
+    let latin = std::ffi::OsStr::from_bytes(b"wiki/caf\xe9.md");
+    git(&clone, &["reset", "--hard", "origin/main"]);
+    std::fs::write(clone.join(latin), "mine\n").unwrap();
+    commit_all(&clone);
+    setup.refuses(&clone, "is not UTF-8").await;
     setup.is_whole();
 }
 
@@ -1079,6 +1087,66 @@ async fn a_shared_folder_stays_when_its_last_file_goes() {
         let left = std::fs::read_dir(setup.space.join(name)).unwrap().count();
         assert_eq!(left, 0, "{name}");
     }
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn what_a_cut_off_push_left_in_git_is_never_content_and_goes_with_the_next_push() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    write(&setup.space, ".git/polvo-push/old/files/wiki/a.md", "half");
+    write(&setup.space, ".git/polvo-push/old/index.lock", "");
+    write(&setup.space, "wiki/turn.md", "a turn\n");
+    checkpoint_space(&setup.space, "ada", "Work", None).unwrap();
+    let listed = git_run(&setup.space, &["ls-files"]).unwrap();
+    assert!(!listed.contains("polvo-push"), "{listed}");
+
+    works(&setup.arm.git_in(&clone, &["pull"]).await);
+    // Also with one that brings nothing.
+    works(&setup.push(&clone).await);
+    setup.is_whole();
+    write(&clone, "wiki/mine.md", "mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert!(!setup.space.join("wiki/a.md").exists());
+    setup.is_whole();
+}
+
+/// No commit of the hub takes such a file, so a pull does not bring it either.
+#[tokio::test]
+async fn an_ignored_file_that_a_cut_off_push_has_placed_stops_no_push() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/.gitignore", "*.log\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    write(&clone, "wiki/a.log", "mine\n");
+    write(&clone, "wiki/b.md", "mine\n");
+    git(&clone, &["add", "--force", "wiki/a.log"]);
+    commit_all(&clone);
+    write(&setup.space, "wiki/a.log", "an agent's\n");
+    setup
+        .refuses(&clone, "The hub has its own wiki/a.log")
+        .await;
+    write(&setup.space, "wiki/a.log", "mine\n");
+    works(&setup.push(&clone).await);
+    assert_eq!(read(&setup.space, "wiki/b.md"), "mine\n");
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn a_folder_can_take_the_place_of_a_link() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/real/f.md", "real\n");
+    std::os::unix::fs::symlink("real", setup.space.join("wiki/link")).unwrap();
+    setup.end_turn();
+    let clone = setup.clone().await;
+    std::fs::remove_file(clone.join("wiki/link")).unwrap();
+    write(&clone, "wiki/link/new.md", "mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert!(!setup.space.join("wiki/link").is_symlink());
+    assert_eq!(read(&setup.space, "wiki/link/new.md"), "mine\n");
+    assert!(!setup.space.join("wiki/real/new.md").exists());
     setup.is_whole();
 }
 

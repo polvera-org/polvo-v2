@@ -1,10 +1,12 @@
 //! A push from an arm into a space. The hub never merges: a push continues from the hub's last
 //! commit, or it is refused before a file changes.
 //!
-//! The push is first made to a trial, a repository without files that borrows the commits of the
-//! space. What it brings is read there. Only then is the same request made to the space.
+//! The push is made to a trial, a repository without files that borrows the commits of the space.
+//! What it brings is read there. Only then does the space take the commits, and its files, its index
+//! and `main` change one after the other, each by a rename. So a stop of Polvo leaves no file half
+//! written: what was placed by then is an uncommitted change like any other.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::ops::ControlFlow;
@@ -13,20 +15,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use tracing::info;
+use tempfile::TempDir;
+use tracing::{error, info};
 
 use super::git::{
-    add_safe_settings, checkpoint_space, git_each, git_run, is_git_operation_in_progress,
-    lock_for_repo,
+    checkpoint_space, git_each, git_run, is_git_operation_in_progress, is_on_main, lock_for_repo,
+    run_git,
 };
 use super::lock::lock_agent_files;
+use super::place_files::{Found, is_as_seen, look, place_files};
 use super::pushed_commits::{Change, MAX_ENTRIES, read_push, shown};
 use super::serve_git::{GitRequest, serve_git};
 use crate::storage::DoneTask;
 use crate::types::TaskId;
 
-/// A sandbox holds these folders open, so they stay when their last file goes.
-const SHARED_FOLDERS: [&str; 3] = ["wiki", "tasks", "workflows"];
 const PULL_AND_PUSH: &str = "Pull, then push again: git pull --rebase && git push";
 /// Lists all that is not as in the last commit: `XY <path>`.
 const STATUS: [&str; 6] = [
@@ -37,8 +39,8 @@ const STATUS: [&str; 6] = [
     "--untracked-files=all",
     "--ignored",
 ];
-/// How many files one line of the log names.
-const MAX_NAMED: usize = 20;
+/// Where Git writes the files of a push, on the disk of the space. No agent and no commit sees it.
+const STAGING: &str = ".git/polvo-push";
 
 /// Holds what has arrived of each push. Only a push that a stop of Polvo cut off leaves something.
 pub fn pushes_folder(data_dir: &Path) -> PathBuf {
@@ -49,6 +51,10 @@ fn unfinished() -> String {
     format!(
         "A merge or a rebase is unfinished in the folder of this space. Finish it on the hub. {PULL_AND_PUSH}"
     )
+}
+
+fn newer_commit() -> String {
+    format!("The hub has a newer commit. {PULL_AND_PUSH}")
 }
 
 /// Commits all that is uncommitted in the space, so that a push finds the last commit and the
@@ -63,14 +69,18 @@ pub fn commit_before_push(space: &Path) -> Result<Option<String>> {
         ));
     }
     let _files = lock_agent_files(space);
+    // Only a push that a stop of Polvo cut off leaves something. Every push starts here, also one
+    // that then finds nothing to bring.
+    let _ = std::fs::remove_dir_all(space.join(STAGING));
     checkpoint_space(space, "polvo", "Save everything before a push", None)?;
     Ok(None)
 }
 
 /// Makes the push whose request is in the file `request`, and returns the answer for `git` as a CGI
-/// program writes it. `trial` is an empty folder that no agent can reach. `note_tasks` compares the
-/// tasks with what was last written down, and is given the ones that the owner has just changed.
-/// `raise` gets the tasks it found done; for those of the push no lock is held.
+/// program writes it. An error comes before a file has changed. `trial` is an empty folder that no
+/// agent can reach. `note_tasks` compares the tasks with what was last written down, and is given the
+/// ones that the owner has just changed. `raise` gets the tasks it found done; for those of the push
+/// no lock is held.
 pub fn take_push(
     space: &Path,
     request: &Path,
@@ -105,7 +115,7 @@ pub fn take_push(
     }
     let base = main_of(space)?;
     git_run(trial, &["update-ref", "refs/heads/main", &base])?;
-    let answer = receive(trial, request)?.answer;
+    let answer = receive(trial, request)?;
     let pushed = main_of(trial)?;
     if pushed == base {
         // Git refused it, or `git` only asked whether it may push.
@@ -119,177 +129,108 @@ pub fn take_push(
     let files = lock_agent_files(space);
     let lock = lock_for_repo(space);
     let commits = lock.lock().expect("git repo lock poisoned");
-    if let Some(reason) = refuse_for_the_files(space, &changes)? {
-        return Ok(refusal(&reason));
-    }
+    let staged = stage(space, trial, &pushed, &changes)?;
     // What an agent moved until now is not the owner's.
     raise(&note_tasks(&BTreeSet::new()));
-    // Git removes a folder with its last file, but not a folder with another one in it.
-    let kept = SHARED_FOLDERS.map(|folder| space.join(folder).join(".polvo-tmp"));
-    for folder in &kept {
-        let _ = std::fs::create_dir_all(folder);
+    // A running agent writes without the locks. What it wrote before this look, the check finds. What
+    // it writes later is not as in this look.
+    let seen = look(space, &changes)?;
+    if let Some(reason) = refuse_for_the_space(space, &staged, &base, &changes, &seen)? {
+        return Ok(refusal(&reason));
     }
-    let received = receive(space, request);
-    let (errors, stopped) = received
-        .as_ref()
-        .map_or(("", false), |received| (&received.errors, received.stopped));
-    let main = main_of(space)?;
-    // Git writes the files before it moves `main`, and leaves them when that fails.
-    let left = match main == base {
-        true => put_files_back(space, trial, &base, &pushed, &changes, errors, stopped)?,
-        false => Vec::new(),
-    };
-    for folder in &kept {
-        let _ = std::fs::remove_dir(folder);
-    }
-    let mut done = Vec::new();
-    if main == pushed {
-        info!(space = %space.display(), from = base, to = pushed, "took a push");
-        done = note_tasks(&changes.iter().filter_map(task_of).collect());
-    } else if !left.is_empty() {
-        done = note_tasks(&left.iter().filter_map(|(c, _)| task_of(c)).collect());
-    }
+    let taken = take_staged(space, &staged, &base, &pushed, &changes, &seen);
+    let edited = taken.as_ref().ok().copied().flatten();
+    let by_owner = changes
+        .iter()
+        .filter(|change| Some(&*change.path) != edited);
+    let done = note_tasks(&by_owner.filter_map(task_of).collect());
     drop(commits);
     drop(files);
     // A push can finish a thousand tasks, and nobody else has to wait for their events.
     raise(&done);
-    if left.is_empty() {
-        return Ok(received?.answer);
+    if let Some(path) = edited {
+        let path = shown(path);
+        info!(space = %space.display(), from = base, to = pushed, path, "a push was taken only in part, because a file was changed");
+        return Ok(refusal(&format!(
+            "{path} was changed on the hub during your push. That change stays, and so do the files that the push had placed. {PULL_AND_PUSH}"
+        )));
     }
-    let answer = received?.answer;
-    let said = String::from_utf8_lossy(&answer);
-    let said = said.split_once("\r\n\r\n").map_or(&*said, |(_, body)| body);
-    bail!(
-        "{} Git said: {said:?}",
-        how_to_take_out(space, &base, &left)
-    )
+    if let Err(why) = taken {
+        let (space, why) = (space.display(), format!("{why:#}"));
+        error!(%space, from = base, to = pushed, error = why, "a push was taken only in part; `git status` in the space shows which files it changed");
+        // `git` shows its user no word of an answer with an error status.
+        return Ok(refusal(&format!(
+            "The hub could not finish your push, and its log says why. The files that it placed are whole and stay there. {PULL_AND_PUSH}"
+        )));
+    }
+    info!(space = %space.display(), from = base, to = pushed, "took a push");
+    Ok(answer)
 }
 
-/// Takes the files of a push that Git did not finish out of the space again, and returns those that
-/// stay. Git takes out all or none: none when it had stopped halfway, or when an agent has changed
-/// one of them since.
-fn put_files_back<'a>(
+/// Brings the commits into the space, and has Git write the files of the push beside its own. No
+/// file, index or branch of the space changes. The folder has `files` and the new `index`.
+fn stage(space: &Path, trial: &Path, pushed: &str, changes: &[Change]) -> Result<TempDir> {
+    // Not by `git fetch`, which a config can lead elsewhere or have start a program.
+    for file in std::fs::read_dir(trial.join(".git/objects/pack"))? {
+        let file = file?.path();
+        if file.extension().is_some_and(|kind| kind == "pack") {
+            let mut git = Command::new("git");
+            git.stdin(File::open(file)?);
+            run_git(&mut git, space, &["index-pack", "--stdin"])?;
+        }
+    }
+
+    let staging = space.join(STAGING);
+    std::fs::create_dir_all(&staging)?;
+    let staged = tempfile::tempdir_in(&staging)?;
+    // Git makes it only when the push brings a file.
+    std::fs::create_dir(staged.path().join("files"))?;
+    let index = staged.path().join("index");
+    // From the one of the space, so that Git knows the files that stay without reading them.
+    std::fs::copy(space.join(".git/index"), &index)?;
+    run_on_index(space, &index, &["read-tree", "-m", pushed], Stdio::null())?;
+    let brought = changes.iter().filter(|change| !change.is_gone());
+    let brought: String = brought.map(|change| format!("{}\0", change.path)).collect();
+    let paths = staged.path().join("paths");
+    std::fs::write(&paths, brought)?;
+    let name = staged.path().file_name().unwrap_or_default();
+    let prefix = format!("--prefix={STAGING}/{}/files/", name.display());
+    let write = ["checkout-index", "-z", "--stdin", &prefix];
+    run_on_index(space, &index, &write, File::open(paths)?.into())?;
+    Ok(staged)
+}
+
+/// Runs Git in the space with the file `index` in place of its index.
+fn run_on_index(space: &Path, index: &Path, args: &[&str], input: Stdio) -> Result<()> {
+    let mut git = Command::new("git");
+    git.env("GIT_INDEX_FILE", std::path::absolute(index)?);
+    run_git(git.stdin(input), space, args)?;
+    Ok(())
+}
+
+/// Each step is one that the next commit of the space goes on from, should the later ones not come.
+/// Stops at a file that was changed since it was `seen`, and returns its path.
+fn take_staged<'a>(
     space: &Path,
-    trial: &Path,
+    staged: &TempDir,
     base: &str,
     pushed: &str,
     changes: &'a [Change],
-    errors: &str,
-    stopped: bool,
-) -> Result<Vec<Left<'a>>> {
-    let files = || files_of_push(space, trial, pushed, changes, errors, stopped);
-    let left = files()?;
-    if left.is_empty() {
-        // Git refused the push before it wrote anything.
-        return Ok(left);
+    seen: &[Found],
+) -> Result<Option<&'a str>> {
+    let edited = place_files(space, &staged.path().join("files"), changes, seen)?;
+    if edited.is_some() {
+        return Ok(edited);
     }
-    // What is there afterwards says whether it worked.
-    let _ = git_run(space, &["read-tree", "-u", "-m", pushed, base]);
-    files()
-}
-
-/// A change of a push that is in the space, and what to add to its name: whether its file is not
-/// whole.
-type Left<'a> = (&'a Change, &'static str);
-
-/// The changes of the push that are in the space and not in its last commit. Anything else that is
-/// not as in the last commit is what an agent wrote. `errors` is what Git said when it took the push,
-/// and `stopped` whether it did not run to its end.
-fn files_of_push<'a>(
-    space: &Path,
-    trial: &Path,
-    pushed: &str,
-    changes: &'a [Change],
-    errors: &str,
-    stopped: bool,
-) -> Result<Vec<Left<'a>>> {
-    let changes: HashMap<_, _> = changes.iter().map(|c| (c.path.as_str(), c)).collect();
-    let mut uncommitted: BTreeMap<_, &Change> = BTreeMap::new();
-    git_each::<()>(space, &STATUS, Stdio::null(), b'\0', |entry| {
-        let change = entry.get(3..).and_then(|path| changes.get_key_value(path));
-        uncommitted.extend(change);
-        ControlFlow::Continue(())
-    })?;
-    // A Git that is killed leaves its lock, one that is ended by another signal takes it away. One
-    // that cannot write, as on a full disk, names the file.
-    let killed = space.join(".git/index.lock").exists();
-    let mut left = Vec::new();
-    for change in uncommitted.into_values() {
-        let failed = format!("error: unable to write file {}", change.path);
-        let cut_off = killed || stopped || errors.lines().any(|line| line == failed);
-        if let Some(damage) = left_by_push(space, trial, pushed, change, cut_off)? {
-            left.push((change, damage));
-        }
-    }
-    // What is not whole is named first, so that it is never one of the "more".
-    left.sort_by_key(|(_, damage)| damage.is_empty());
-    Ok(left)
-}
-
-/// Whether the space has at this path what the push brings, no file or its file, and then `""`.
-/// When Git may have been `cut_off`, the start of its file counts too, and no file where one was:
-/// Git removes the old one before it writes.
-fn left_by_push(
-    space: &Path,
-    trial: &Path,
-    pushed: &str,
-    change: &Change,
-    cut_off: bool,
-) -> Result<Option<&'static str>> {
-    let path = space.join(&change.path);
-    let found = path.symlink_metadata().ok().filter(|found| !found.is_dir());
-    if change.mode == "000000" {
-        return Ok(found.is_none().then_some(""));
-    }
-    if found.is_none() && change.old_mode != "000000" {
-        return Ok(cut_off.then_some(" (missing)"));
-    }
-    if !found.is_some_and(|found| found.is_file()) {
-        return Ok(None);
-    }
-    let mut git = Command::new("git");
-    git.current_dir(trial);
-    add_safe_settings(&mut git);
-    let file = format!("{pushed}:{}", change.path);
-    let file = git.args(["cat-file", "blob", &file]).output()?;
-    if !file.status.success() {
-        bail!("git cat-file: {}", String::from_utf8_lossy(&file.stderr));
-    }
-    let found = std::fs::read(path)?;
-    if found == file.stdout {
-        return Ok(Some(""));
-    }
-    let half = cut_off && file.stdout.starts_with(&found);
-    Ok(half.then_some(" (half written)"))
-}
-
-/// For the owner, who reads the log on the hub.
-fn how_to_take_out(space: &Path, base: &str, left: &[Left]) -> String {
-    let named = |changes: Vec<&Left>| {
-        let paths = changes.iter().take(MAX_NAMED);
-        let paths = paths.map(|(c, damage)| format!("{}{damage}", shown(&c.path)));
-        let paths = paths.collect::<Vec<_>>().join(", ");
-        match changes.len().saturating_sub(MAX_NAMED) {
-            0 => paths,
-            more => format!("{paths} and {more} more"),
-        }
-    };
-    let (new, old): (Vec<_>, Vec<_>) = left.iter().partition(|(c, _)| c.old_mode == "000000");
-    let mut steps = format!(
-        "Git failed during a push, and files of it are left in {}. The last commit before the push is {base}. Take them out in that folder. `git status` shows them until the next push or the end of an agent's turn commits them; these steps work after that too.",
-        space.display()
-    );
-    if !old.is_empty() {
-        let old = named(old);
-        steps += &format!(
-            " Bring back with `git restore --source={base} --staged --worktree <file>`: {old}."
-        );
-    }
-    if !new.is_empty() {
-        let new = named(new);
-        steps += &format!(" Delete, they are new: {new}.");
-    }
-    steps + " If Git says that index.lock exists and no Git runs there, delete that file first."
+    let index = staged.path().join("index");
+    // It fails when an agent has changed one of the files again, which is then uncommitted.
+    let refresh = ["update-index", "-q", "--refresh"];
+    let _ = run_on_index(space, &index, &refresh, Stdio::null());
+    // Not by Git, which leaves `index.lock` when it is killed. Then the space takes no commit.
+    std::fs::rename(index, space.join(".git/index"))?;
+    let main = "refs/heads/main";
+    git_run(space, &["update-ref", "-m", "push", main, pushed, base])?;
+    Ok(None)
 }
 
 /// The task whose own file this is. Only that file says where a task stands.
@@ -303,44 +244,23 @@ fn main_of(repo: &Path) -> Result<String> {
     Ok(id.trim().to_string())
 }
 
-struct Received {
-    /// As a CGI program writes it.
-    answer: Vec<u8>,
-    errors: String,
-    /// Whether Git, or a part of it, did not run to its end, so that a file can be half written.
-    stopped: bool,
-}
-
-/// Lets Git take the push into one repository, under the settings of `serve_git`.
-fn receive(repo: &Path, request: &Path) -> Result<Received> {
-    if starts_from_another_commit(request, &main_of(repo)?)? {
-        return Ok(Received {
-            answer: refusal(&format!("The hub has a newer commit. {PULL_AND_PUSH}")),
-            errors: String::new(),
-            stopped: false,
-        });
+/// Lets Git take the push into the trial, under the settings of `serve_git`, and returns its answer
+/// as a CGI program writes it.
+fn receive(trial: &Path, request: &Path) -> Result<Vec<u8>> {
+    if starts_from_another_commit(request, &main_of(trial)?)? {
+        return Ok(refusal(&newer_commit()));
     }
     let length = std::fs::metadata(request)?.len();
-    let output = serve_git(repo, &GitRequest::Push { length })
+    let output = serve_git(trial, &GitRequest::Push { length })
         .stdin(File::open(request)?)
         .output()
         .context("failed to start git")?;
     // It refuses a push also without failing, and then the answer says why.
-    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     if output.stdout.is_empty() {
+        let errors = String::from_utf8_lossy(&output.stderr);
         bail!("git http-backend gave no answer: {}", errors.trim());
     }
-    // The Git that writes the files can be ended alone, and the one that started it then ends as
-    // usual and only says so. It says nothing after SIGINT. `serve_git` keeps Git in English.
-    let stopped = !output.status.success()
-        || errors
-            .lines()
-            .any(|line| line.starts_with("error: read-tree died of signal "));
-    Ok(Received {
-        answer: output.stdout,
-        errors,
-        stopped,
-    })
+    Ok(output.stdout)
 }
 
 /// Git refuses this too, but its sentence does not say what to do. A request starts with
@@ -376,21 +296,37 @@ fn objects_in(request: &Path) -> Result<usize> {
     Ok(usize::try_from(count)?)
 }
 
-/// Refuses for what is in the space now and not in its last commit. The caller holds the locks, but
-/// a running agent writes without them.
-fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<String>> {
+/// Refuses for what is in the space now and not in its last commit, or when Git could not end there.
+fn refuse_for_the_space(
+    space: &Path,
+    staged: &TempDir,
+    base: &str,
+    changes: &[Change],
+    seen: &[Found],
+) -> Result<Option<String>> {
     if is_git_operation_in_progress(space) {
         return Ok(Some(unfinished()));
     }
+    let locks = ["index.lock", "HEAD.lock", "refs/heads/main.lock"];
+    let mut locks = locks.map(|lock| format!(".git/{lock}")).into_iter();
+    if let Some(lock) = locks.find(|lock| space.join(lock).exists()) {
+        return Ok(Some(format!(
+            "Git is at work in the folder of this space, or was stopped there: {lock} exists. Push again. If it stays and no Git runs there, delete that file on the hub."
+        )));
+    }
+    if !is_on_main(space) || main_of(space)? != base {
+        return Ok(Some(newer_commit()));
+    }
+    let was_changed = |path: &str| {
+        let path = shown(path);
+        format!("{path} was changed on the hub during your push. {PULL_AND_PUSH}")
+    };
     let mut uncommitted = BTreeSet::new();
     let changed = git_each(space, &STATUS, Stdio::null(), b'\0', |entry| {
         // A nested repository ends with a slash.
         let path = entry.get(3..).unwrap_or_default().trim_end_matches('/');
         if !entry.starts_with("??") && !entry.starts_with("!!") {
-            let path = shown(path);
-            return ControlFlow::Break(format!(
-                "{path} was changed on the hub during your push. {PULL_AND_PUSH}"
-            ));
+            return ControlFlow::Break(was_changed(path));
         }
         uncommitted.insert(path.to_string());
         ControlFlow::Continue(())
@@ -398,8 +334,13 @@ fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<Strin
     if changed.is_some() {
         return Ok(changed);
     }
-    // Git would write over a file that a .gitignore names.
-    for change in changes.iter().filter(|change| change.old_mode == "000000") {
+    // `git status` does not count a file that a .gitignore names as changed.
+    let brought = look(&staged.path().join("files"), changes)?;
+    for ((change, seen), brought) in changes.iter().zip(seen).zip(&brought) {
+        // A push that was cut off can have placed this one, and an ignored file gets in no commit.
+        if !change.is_new() || seen == brought {
+            continue;
+        }
         let inside = format!("{}/", change.path);
         let below = uncommitted.range(inside.clone()..).next();
         let below = below.filter(|path| path.starts_with(&inside));
@@ -411,7 +352,10 @@ fn refuse_for_the_files(space: &Path, changes: &[Change]) -> Result<Option<Strin
             )));
         }
     }
-    Ok(None)
+    let now = look(space, changes)?;
+    let mut all = changes.iter().zip(&now).zip(seen);
+    let changed = all.find(|((change, now), seen)| !is_as_seen(change, now, seen));
+    Ok(changed.map(|((change, _), _)| was_changed(&change.path)))
 }
 
 /// `a`, `a/b` and `a/b/c` for `a/b/c`.
