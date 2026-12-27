@@ -71,6 +71,10 @@ test.describe.serial('Managing agents', () => {
     await expect(page.locator('.app-failure')).toContainText(message)
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ayan Prime')
     await expect(page.getByText('Unsaved changes')).toBeVisible()
+    // The message is away from the buttons that try again.
+    const toast = (await page.locator('.app-failure').boundingBox())!
+    const bar = (await page.locator('.agent-save').boundingBox())!
+    expect(toast.y + toast.height).toBeLessThan(bar.y)
     await page.unroute('**/agents/*')
     await page.getByRole('button', { name: 'Dismiss' }).click()
     await page.getByRole('button', { name: 'Cancel' }).click()
