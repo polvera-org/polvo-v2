@@ -72,7 +72,7 @@ jobs:
           sudo setpriv --reuid=1000 --regid=1000 --groups="$(getent group docker | cut -d: -f3)" \
             env HOME="$user" "$(cat "$RUNNER_TEMP/test")" --ignored --nocapture
 
-      # Its probe_provider tests need a model account.
+      # Its probe_provider test needs a ChatGPT account.
       - name: sandbox_boundaries_live
         if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
         run: cargo test --locked -p polvo --test sandbox_boundaries_live -- --ignored --nocapture --skip probe_provider
