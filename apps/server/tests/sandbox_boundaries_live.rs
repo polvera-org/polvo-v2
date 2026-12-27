@@ -255,10 +255,18 @@ async fn with_network_a_sandbox_reaches_no_loopback_service_and_no_cloud_metadat
         .filter(|address| address.parse::<Ipv4Addr>().is_ok())
         .collect();
     assert!(!addresses.is_empty());
+    // Its own 127.0.0.1 is the one of this computer if it shares the network of this computer.
     // Docker Desktop has the name, Docker on Linux has not.
-    for address in addresses.into_iter().chain(["host.docker.internal"]) {
+    for address in ["127.0.0.1", "host.docker.internal"]
+        .into_iter()
+        .chain(addresses)
+    {
         let (code, printed) = connect(&sandbox, address, port).await;
-        assert_ne!(code, 0, "{address} reaches the loopback: {printed}");
+        assert_ne!(code, 0, "{address} reaches the loopback");
+        assert_eq!(
+            code, 1,
+            "{address} is not refused, 124 is a timeout: {printed}"
+        );
     }
 
     sandbox.destroy().await.expect("destroy sandbox");
