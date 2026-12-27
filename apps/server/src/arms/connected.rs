@@ -7,11 +7,12 @@ use tokio::sync::mpsc;
 use tokio::sync::oneshot::{Receiver, Sender, channel};
 use tokio::time::{Instant, timeout, timeout_at};
 
+use super::join::printable;
 use super::streams::{StreamId, Streams};
 use super::workbenches::AtWork;
-use super::{GOODBYE_WAIT, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION};
+use super::{GOODBYE_WAIT, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION, WORKBENCHES_READY};
 use crate::storage::Storage;
-use crate::types::{Arm, ArmId, ArmState, ArmUpdate};
+use crate::types::{Arm, ArmId, ArmState, ArmUpdate, ArmWorkbenches};
 
 /// Why the hub ends the connection of an arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,7 @@ impl Goodbye {
 pub(super) struct Connection {
     goodbye: Sender<Goodbye>,
     pub streams: Streams,
+    workbenches: Option<ArmWorkbenches>,
 }
 
 /// The arms that are connected now. An arm is online while it is here.
@@ -72,8 +74,9 @@ impl ConnectedArms {
         let open = self.open();
         let outdated = self.outdated();
         for arm in &mut arms {
-            if open.contains_key(&arm.id) {
+            if let Some(connection) = open.get(&arm.id) {
                 arm.state = ArmState::Online;
+                arm.workbenches.clone_from(&connection.workbenches);
             } else if let Some(version) = outdated.get(&arm.id) {
                 arm.state = ArmState::NeedsUpdate;
                 arm.update = Some(ArmUpdate {
@@ -116,8 +119,16 @@ impl ConnectedArms {
 
     /// Keeps an arm online until its connection ends. All that counts is that something arrives:
     /// nothing the arm sends is read. The hub sends only the names of the streams that it asks for.
-    pub async fn hold(&self, mut socket: WebSocket, arm: ArmId, token_hash: &str) {
-        let (mut goodbye, mut asked) = match self.enter(&arm, token_hash) {
+    /// `workbenches` is what the arm said of them as it connected.
+    pub async fn hold(
+        &self,
+        mut socket: WebSocket,
+        arm: ArmId,
+        token_hash: &str,
+        workbenches: Option<&[u8]>,
+    ) {
+        let said = workbenches.and_then(said_of_workbenches);
+        let (mut goodbye, mut asked) = match self.enter(&arm, token_hash, said) {
             Ok(Ok(entered)) => entered,
             Ok(Err(why)) => return say_goodbye(socket, why).await,
             Err(err) => {
@@ -163,7 +174,12 @@ impl ConnectedArms {
     ///
     /// The token was checked before there was a connection, and may have ended since. Who ends one
     /// calls `end` afterwards, so under the lock either this check sees it or `end` finds the arm.
-    fn enter(&self, arm: &ArmId, token_hash: &str) -> Result<Result<Entered, Goodbye>> {
+    fn enter(
+        &self,
+        arm: &ArmId,
+        token_hash: &str,
+        workbenches: Option<ArmWorkbenches>,
+    ) -> Result<Result<Entered, Goodbye>> {
         let (sender, goodbye) = channel();
         let (streams, asked) = Streams::new();
         let mut open = self.open();
@@ -175,6 +191,7 @@ impl ConnectedArms {
         let connection = Connection {
             goodbye: sender,
             streams,
+            workbenches,
         };
         if let Some(old) = open.insert(arm.clone(), connection) {
             let _ = old.goodbye.send(Goodbye::Replaced);
@@ -206,6 +223,16 @@ impl ConnectedArms {
     /// Taken after `open` where both are held.
     fn outdated(&self) -> MutexGuard<'_, HashMap<ArmId, Option<String>>> {
         self.outdated.lock().expect("outdated arms mutex poisoned")
+    }
+}
+
+/// The text is another computer's: it is bounded and cleaned as the arm does with the hub's.
+fn said_of_workbenches(said: &[u8]) -> Option<ArmWorkbenches> {
+    let said = printable(&String::from_utf8_lossy(said));
+    match said.as_str() {
+        "" => None,
+        WORKBENCHES_READY => Some(ArmWorkbenches::Ready),
+        _ => Some(ArmWorkbenches::Missing(said)),
     }
 }
 

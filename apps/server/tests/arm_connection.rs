@@ -167,6 +167,52 @@ async fn removing_an_arm_ends_its_program_which_says_why() {
     assert_eq!(hub.arms().await, Vec::<Value>::new());
 }
 
+/// What the hub lists of the workbenches of an arm that says this when it connects.
+async fn listed_workbenches(said: Option<&[u8]>) -> Option<Value> {
+    let hub = Hub::start().await;
+    let token = hub.token().await;
+    let mut request = Client::new()
+        .get(format!("{}/api/v1/arms/connect", hub.url))
+        .bearer_auth(token)
+        .header(header::CONNECTION, "Upgrade")
+        .header(header::UPGRADE, "websocket")
+        .header(header::SEC_WEBSOCKET_VERSION, "13")
+        .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("x-polvo-version", VERSION);
+    if let Some(said) = said {
+        request = request.header("x-polvo-workbenches", said);
+    }
+    let connection = request.send().await.unwrap().upgrade().await.unwrap();
+    becomes(&hub, "online").await;
+    let listed = hub.arms().await[0].get("workbenches").cloned();
+    drop(connection);
+    becomes(&hub, "offline").await;
+    assert_eq!(hub.arms().await[0].get("workbenches"), None);
+    listed
+}
+
+#[tokio::test]
+async fn what_an_arm_says_of_its_workbenches_is_listed_while_it_is_online() {
+    assert_eq!(
+        listed_workbenches(Some(b"ready")).await,
+        Some(json!("ready"))
+    );
+    let why = "Docker is not running: <a href=\"https://example.com\">voil\u{e0}</a>";
+    let listed = listed_workbenches(Some(why.as_bytes())).await;
+    assert_eq!(listed, Some(json!({ "missing": why })));
+    // An arm that says nothing is listed as before.
+    assert_eq!(listed_workbenches(None).await, None);
+    assert_eq!(listed_workbenches(Some(b"")).await, None);
+}
+
+#[tokio::test]
+async fn the_sentence_of_an_arm_is_cleaned_and_bounded() {
+    let listed = listed_workbenches(Some("No.\t\u{9b}2J\u{85}Yes".as_bytes())).await;
+    assert_eq!(listed, Some(json!({ "missing": "No.2JYes" })));
+    let listed = listed_workbenches(Some("x".repeat(100_000).as_bytes())).await;
+    assert_eq!(listed, Some(json!({ "missing": "x".repeat(500) })));
+}
+
 /// Connects an arm whose token the hub has checked, and runs `meanwhile` before the hub has the
 /// connection. Returns the code with which the hub closed it.
 async fn closed_after(meanwhile: fn(&Storage, &ConnectedArms, &ArmId)) -> u16 {
@@ -180,7 +226,7 @@ async fn closed_after(meanwhile: fn(&Storage, &ConnectedArms, &ArmId)) -> u16 {
     let connect = async move |upgrade: WebSocketUpgrade| {
         upgrade.on_upgrade(async move |socket| {
             meanwhile(&storage, &open, &arm);
-            open.hold(socket, arm, "old hash").await;
+            open.hold(socket, arm, "old hash", None).await;
         })
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -9,7 +9,7 @@ use chrono::{Duration, SecondsFormat, Utc};
 
 use crate::arms::{
     CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, STREAM_HEADER, VERSION,
-    VERSION_HEADER,
+    VERSION_HEADER, WORKBENCHES_HEADER,
 };
 use crate::auth::{AuthService, generate_token, sha256_hex};
 use crate::http::security::accepted;
@@ -131,10 +131,14 @@ pub(super) async fn connect_handler(
         ));
     }
     let token_hash = sha256_hex(AuthService::extract_bearer(&headers).unwrap_or_default());
+    let workbenches = headers.get(WORKBENCHES_HEADER).cloned();
     Ok(upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(async move |socket| state.arms.hold(socket, arm, &token_hash).await))
+        .on_upgrade(async move |socket| {
+            let workbenches = workbenches.as_ref().map(|said| said.as_bytes());
+            state.arms.hold(socket, arm, &token_hash, workbenches).await;
+        }))
 }
 
 /// Takes a stream that the hub asked an arm for. Only that arm can open it, once and while the hub

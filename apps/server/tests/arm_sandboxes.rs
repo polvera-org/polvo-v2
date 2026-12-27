@@ -438,6 +438,9 @@ async fn an_arm_without_sandcrab_says_what_is_missing_and_stays_an_arm() {
     let refused = refused.await.unwrap_err().to_string();
     assert_eq!(refused, format!("the arm `Studio` says: {missing}"));
     assert_eq!(online(&hub).await, id);
+    // The page says it in the same words.
+    let workbenches = hub.arms().await[0]["workbenches"].take();
+    assert_eq!(workbenches, json!({ "missing": missing }));
 }
 
 #[tokio::test]
@@ -463,6 +466,32 @@ async fn an_arm_without_the_template_of_the_sandboxes_says_so() {
     let missing = "the arm `Studio` says: This computer cannot run sandboxes: Sandcrab has no \
                    template `general`.";
     assert!(refused.starts_with(missing), "{refused}");
+    let listed = hub.arms().await[0]["workbenches"]["missing"].take();
+    let said = refused.strip_prefix("the arm `Studio` says: ").unwrap();
+    assert_eq!(listed, said);
+}
+
+#[tokio::test]
+async fn an_arm_connects_whatever_its_sandcrab_said() {
+    let hub = Hub::start().await;
+    let folder = TempDir::new().unwrap();
+    let config = ArmConfig {
+        command: None,
+        hub: Some(hub.url.parse().unwrap()),
+        code: Some(hub.make_code().await),
+        name: Some("Studio".into()),
+        data_dir: Some(folder.path().to_path_buf()),
+    };
+    tokio::spawn(run_arm_as(config, VERSION, |_| {
+        let long = "é".repeat(100_000);
+        anyhow::bail!("could not create /home/josé/.polvo:\r\n“denied” {long}")
+    }));
+    online(&hub).await;
+    let listed = hub.arms().await[0]["workbenches"]["missing"].take();
+    let listed = listed.as_str().unwrap();
+    let start = "This computer cannot run sandboxes: could not create /home/josé/.polvo:“denied” é";
+    assert!(listed.starts_with(start), "{listed}");
+    assert_eq!(listed.chars().count(), 500);
 }
 
 /// A Docker daemon that has the image and refuses to make anything. Returns what it was asked to
@@ -549,6 +578,7 @@ async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_i
     );
 
     let id = online(&hub).await;
+    assert_eq!(hub.arms().await[0]["workbenches"], "ready");
     let refused = hub
         .services
         .arms
