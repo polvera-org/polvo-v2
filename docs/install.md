@@ -140,6 +140,8 @@ The arm's program is kept running by a login service. Joining needs a code that 
 
    The arm is called after the computer; `--name <name>` gives it another name. Leave out `--data-dir`: the service reads the default folder.
 4. It says `Joined`, and then `Connected to the hub`. Press Ctrl+C.
+
+   On a Mac it may also say that it does not find `mke2fs`, even after `brew install e2fsprogs`: Homebrew keeps that program out of the `PATH` of your Terminal. The service of the next step looks in Homebrew's folder.
 5. Turn the service on:
 
    ```sh
@@ -163,7 +165,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 
 ### The arm's service
 
-The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On macOS its file also gives a `PATH` with Homebrew and Docker, since Sandcrab runs `mke2fs` and `docker` by name. A service that Polvo 0.2.4 or older installed [has none yet](#update-the-hub-and-its-arms-together). On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
+The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On macOS its file also gives a `PATH`, since Sandcrab runs `mke2fs` and `docker` by name: the system's folders, then Homebrew's in `/opt/homebrew`, `/usr/local/bin`, `~/.docker/bin` (Docker Desktop) and `~/.orbstack/bin` (OrbStack). A service that Polvo 0.2.4 or older installed [has none yet](#update-the-hub-and-its-arms-together). On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
 
 | | macOS | Linux |
 | --- | --- | --- |
@@ -178,7 +180,7 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 
 ### Sandboxes on an arm
 
-`polvo arm` runs Sandcrab's server inside itself, with Docker on Linux and libkrun on macOS. It finds Sandcrab where a hub does: in `~/.sandcrab`, or at `SANDCRAB_HOME` and `SANDCRAB_CRABD`. When it starts, it says `Sandcrab is ready`, or in one sentence what is missing. Settings → Arms shows the same on the hub while the arm is online:
+`polvo arm` runs Sandcrab's server inside itself, with Docker on Linux and libkrun on macOS. It finds Sandcrab where a hub does: in `~/.sandcrab`, or at `SANDCRAB_HOME` and `SANDCRAB_CRABD`. If you set `SANDCRAB_HOME` for the arm, set it to the same folder in the shell where you build the image, or the arm does not find what you built. When it starts, it says `Sandcrab is ready`, or in one sentence what is missing. Settings → Arms shows the same on the hub while the arm is online:
 
 ```
 This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.
@@ -249,7 +251,7 @@ It does not cover these, and `open_workbench` or `ssh` then fails:
 
 - **Docker stopped later, on a Linux arm.** The row still says ready until the arm starts again. Start Docker.
 - **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. Run the build command of your setup above again, then start the arm again.
-- **The image has no disk yet, on a Mac.** Step 3 makes it. After a new build of the image or an update of Sandcrab, the next workbench makes a new one, and Docker must run for that.
+- **The image has no disk yet, on a Mac.** Step 3 makes it. After a new build of the image or an update of Sandcrab, the next workbench makes a new one. Docker must run for that, and its `docker` command must be in a folder of [the service's `PATH`](#the-arms-service): `command -v docker` in Terminal shows where it is.
 
 #### What a workbench reaches
 
