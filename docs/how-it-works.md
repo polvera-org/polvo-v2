@@ -28,7 +28,7 @@ The Polvo described here is a hub: it holds the spaces, the chats and the databa
 
 An arm trades a one-time code from Settings → Arms for a token, keeps it with the hub's address in `hub.json`, and holds one WebSocket open to the hub, which it dials itself. The hub opens no connection to an arm. It keeps the hash of the token, and lists the arm as online while that connection is open.
 
-Today an arm joins, shows its state and connects again by itself, and Git on it can clone every space of its hub, pull it and push to it, with the arm's token. Nothing of an agent runs on an arm: workbenches, the sandboxes that agents will open there to build and check, come in a later release. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
+Today an arm joins, shows its state and connects again by itself, and Git on it can clone every space of its hub, pull it and push to it, with the arm's token. It also runs Sandcrab's server, and the hub can open a sandbox there and run a program in it. The hub asks for a stream over the open WebSocket, the arm dials one more WebSocket for it and joins it to that server, and the arm reads none of the bytes: the settings of its server are what refuses a folder of the computer, root and a fifth sandbox. No agent uses this yet: workbenches, the sandboxes that agents will open there to build and check, come in a later release. The prompt of a turn names the hub's arms, each as online, offline or needing an update when the turn started. A chat with a message from outside Polvo is not told about them. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
 
 ## Harnesses
 
@@ -68,6 +68,31 @@ Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-mi
 
 Wiki search finds notes by their words with SQLite full-text search, and by meaning with [qmd](https://github.com/tobi/qmd) once it is installed. The install puts qmd and its embedding model in `vendors` in the data directory, up to 840 MB to download and 610 MB on disk. The first search in a space starts one qmd sandbox for that space, with no network. qmd stops with Polvo, and the next start of Polvo removes its container. After a note is saved or a turn changes the wiki, qmd indexes the changed notes. A search that qmd cannot answer, because it is not installed, still starting or failing, runs full-text search, and the result says so. `cargo test -p polvo --test wiki_search_measure -- --ignored --nocapture` compares both on the notes and questions in `apps/server/tests/fixtures/wiki_search`. Rename rewrites `[[links]]` and relative Markdown links, then checkpoints the space.
 
+## Pages of HTML
+
+The file viewer shows an `.html` file as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It cannot move the tab, send a form or start a download. A file of more than 500,000 characters shows as its source only, since a crafted page that long can stall the browser each time it opens.
+
+With its scripts off, Polvo reads the page once, keeps only the elements and attributes on a list (`cleanPage.ts`), and moves those into an empty frame. The frame never reads the page's text, because another reading could find a link that the first one took for plain text. Scripts, frames, `<link>`, `<meta>`, media, the animation elements of SVG and anything unknown are left out; the text inside an unknown element stays. So are image maps, links inside formulas (MathML), and all the attributes of an element that has more than 200. A password field becomes a disabled text field, and every form control has `autocomplete="off"`. The frame shares Polvo's origin, so that Polvo can put the elements in. That gives the page nothing, since neither the frame's sandbox nor its policy lets any script run.
+
+"Run this page's scripts" builds another frame, with an origin of its own: the page reads no cookie, no storage and nothing of the app around it. It runs until you press "Stop", switch to another tab or to "Raw", close the page or its file changes, even if the file changes back. Polvo does not remember the choice.
+
+| | Scripts off | Scripts running |
+| --- | --- | --- |
+| Shows | Its text, its own styles, and pictures written in it as `data:` | The same, and what its own scripts do |
+| Sends out | Nothing when it opens. A link that you click and then confirm sends its address, one of those the page's author wrote | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
+| The keyboard | Stays where you put it | The page can take it, so it can read what you type elsewhere in Polvo |
+| A link to the web | Opens a tab of Polvo that shows the full address and asks | Opens a dialog that shows the full address and asks |
+
+Do not type a secret into any page, running or not. With its scripts off, a page's styles alone can show one link or another depending on what you typed, and before "Open" you see only the address.
+
+The other ways out are closed in both: files, `fetch`, sockets and forms by the page's own policy (`default-src 'none'`), and moving the frame to an address by the app's (`frame-src 'none'` in `apps/web/index.html`).
+
+The tab that asks says that the link is from a page an agent made. It asks only when it was opened from Polvo, by the referrer that the browser gives, and never in a frame, so another website cannot use it. A browser set to send no referrer gets the refusal too.
+
+Links to places in the page work. A link to another file does nothing. In a running page the page itself reports the click, so Polvo trusts none of it: it takes only an `http` or `https` address, only just after a click or a key in the page, and one at a time. "Open" waits half a second, so that a double click cannot confirm what it raised. A page can still make the question appear without a click on a link, and one written to do harm can open a link itself when you click it with Ctrl or the middle button.
+
+A script that never ends can freeze all of Polvo in a browser that does not keep the frame apart, such as Firefox. Reload: the page opens again with its scripts off.
+
 ## Memory
 
 Each agent keeps its own memory in its folder, as a small wiki that its prompt tells it to keep in order. Only `.md` files are saved.
@@ -98,7 +123,7 @@ A project has the same path in the sandbox as on your machine, so a Git worktree
 
 The prompt names the agents that work in the same projects when the turn starts. When another agent changes code there, it tells the agent to make a worktree in `.worktrees/<task>`. If the project's own instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) say how work is merged, such as by pull request, the agent follows them, keeps the worktree until the work is merged and tells you where it is. If they do not, it merges the worktree back and removes it before the turn ends. Git ignores `.worktrees/` through `.git/info/exclude`. If Git refuses, for example over uncommitted changes, the worktree stays and the agent tells you.
 
-A thread runs one turn at a time. A message sent during a turn waits on the server (the table `queued_messages`), and all that waits goes to the agent as one message: Claude Code and Crab take it between two steps of the running turn, Antigravity when the turn ends, with or without an open page. After a turn that was stopped or failed it waits until the owner sends it. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
+A thread runs one turn at a time. A message sent during a turn waits on the server (the table `queued_messages`), and all that waits goes to the agent as one message: Claude Code and Crab take it between two steps of the running turn, Antigravity when the turn ends, with or without an open page. After a turn that was stopped or failed it waits until the owner sends it or writes again in the chat; a turn that anything else starts there does not send it. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
 Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes and tasks as files. After each turn, Polvo commits what changed in `wiki/`, `tasks/` and `workflows/`. It leaves out a Git repository inside them, because Git would run commands that its config names. A wiki search first looks whether a note was added, changed or removed, by whoever and however, and only then builds its index again.
 
@@ -111,7 +136,7 @@ An agent works on a copy of its own folder and its assigned skills, at `/workspa
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
 - After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
 
-A link in an agent's message to a file of the space or of a project opens that file beside the chat. It can be a path as the agent sees it (`/workspace/self/deliverables/…`, `/workspace/tasks/…`) or one from the root of the space (`agents/<id>/deliverables/…`, `wiki/…`). A file in the agent's own folder is there when its turn has ended; until then the pane says that it is not found, and then shows it by itself. A link to a file in `deliverables/` that stands alone, as a paragraph or a list item of its own, is a card with the file's name, kind and size.
+A link in an agent's message to a file of the space or of a project opens that file beside the chat. It can be a path as the agent sees it (`/workspace/self/deliverables/…`, `/workspace/tasks/…`) or one from the root of the space (`agents/<id>/deliverables/…`, `wiki/…`). A file in the agent's own folder is there when its turn has ended; until then the pane says that it is not here yet, and then shows it by itself. Any other file shows as soon as it is written. A link to a file in `deliverables/` that stands alone, as a paragraph or a list item of its own, is a card with the file's name, kind and size. When the link's words say more than the name, the card shows the words, with the name beside the kind, and its tooltip gives the words above the path. A file with a card has no "Saved" row under that answer.
 
 Polvo never saves symbolic links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
 

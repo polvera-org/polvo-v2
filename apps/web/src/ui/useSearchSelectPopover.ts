@@ -42,12 +42,20 @@ export function useSearchSelectPopover(
     menu.showPopover()
     search.current?.focus({ preventScroll: true })
     const outside = (e: Event) => {
-      if (!menu.contains(e.target as Node) && !anchor.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Element
+      if (menu.contains(target) || anchor.contains(target)) return
+      // A press on a button closes at its click. Closing takes the focus, and a phone's message box would fold
+      // under the finger before the button got the tap.
+      const pressed = e.type === 'pointerdown' && target.closest('button')
+      if (!pressed) setOpen(false)
+      // A disabled one gets no click, and its press alone would take the focus.
+      else if (pressed.disabled) e.preventDefault()
     }
     const onScroll = (e: Event) => {
       if (!menu.contains(e.target as Node)) position()
     }
     document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('click', outside, true)
     document.addEventListener('focusin', outside, true)
     window.addEventListener('resize', position)
     document.addEventListener('scroll', onScroll, true)
@@ -56,6 +64,7 @@ export function useSearchSelectPopover(
     return () => {
       menu.hidePopover()
       document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('click', outside, true)
       document.removeEventListener('focusin', outside, true)
       window.removeEventListener('resize', position)
       document.removeEventListener('scroll', onScroll, true)

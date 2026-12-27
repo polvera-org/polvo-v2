@@ -16,7 +16,7 @@ test.afterEach(async () => {
 test('the message box is one row until it is tapped, and stays open while it holds text', async ({ page }) => {
   const composer = page.locator('.pv-content-compose')
   const box = page.getByRole('textbox', { name: 'Message Polvo' })
-  const pages = page.getByRole('navigation', { name: 'Pages' })
+  const pages = page.getByRole('navigation', { name: 'Main' })
   const height = async () => (await composer.boundingBox())!.height
   await expect(box).toBeVisible()
   expect(await height()).toBeLessThan(60)
@@ -61,13 +61,67 @@ test('the model picker opens and closes in an open message box, and opens again 
   expect((await composer.boundingBox())!.height).toBeGreaterThan(90)
 })
 
+test('with the model picker open, a tap on Send, Attach or Stop does that and opens no page', async ({ page }) => {
+  // A turn that is still running when Stop is tapped.
+  await polvo.stop()
+  polvo = await startPolvo(4282, 60_000, '--dev-space', 's1')
+  await page.context().clearCookies()
+  await page.goto('about:blank')
+  await signIn(page, polvo)
+  const added = await page.request.post(`${polvo.url}/api/v1/credentials/providers`, {
+    headers: { Origin: polvo.url },
+    data: { provider: 'openrouter', alias: 'router', secret: 'made-up' },
+  })
+  expect(added.ok()).toBe(true)
+  await page.reload()
+  const composer = page.locator('.pv-content-compose')
+  const box = page.getByRole('textbox', { name: 'Message Polvo' })
+  const options = page.getByRole('option')
+  const openPicker = async () => {
+    await composer.locator('.search-trigger').tap()
+    await expect(options.first()).toBeVisible()
+  }
+
+  await box.tap()
+  await openPicker()
+  // With nothing to send the button is disabled, and `tap` would wait for it: a finger does not.
+  const send = composer.getByRole('button', { name: 'Send message' })
+  const place = (await send.boundingBox())!
+  await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2)
+  await expect(options.first()).toBeVisible()
+  expect(await send.boundingBox()).toEqual(place)
+  await composer.locator('.search-trigger').tap()
+  await expect(options).toHaveCount(0)
+
+  await box.fill('Hello')
+  await openPicker()
+  await send.tap()
+  await expect(box).toHaveValue('')
+  const stop = composer.getByRole('button', { name: 'Stop run' })
+  await expect(stop).toBeVisible()
+  await expect(options).toHaveCount(0)
+
+  await box.tap()
+  await openPicker()
+  const chooser = page.waitForEvent('filechooser')
+  await composer.getByRole('button', { name: 'Attach files' }).tap()
+  await chooser
+  await expect(options).toHaveCount(0)
+
+  await box.tap()
+  await openPicker()
+  await stop.tap()
+  await expect(stop).toHaveCount(0)
+  await expect(options).toHaveCount(0)
+})
+
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
-  const pages = page.getByRole('navigation', { name: 'Pages' })
+  const pages = page.getByRole('navigation', { name: 'Main' })
   for (const name of ['Overview', 'Tasks', 'Wiki', 'Automations', 'Settings', 'Workspace']) {
     const button = pages.getByRole('button', { name, exact: true })
     await button.tap()
     await expect(button).toHaveAttribute('aria-current', 'page')
-    const menu = (await page.getByRole('button', { name: 'Open menu' }).boundingBox())!
+    const menu = (await page.getByRole('button', { name: 'Show agents' }).boundingBox())!
     expect(menu.y).toBeLessThan(10)
     if (name === 'Automations') {
       const title = (await page.getByRole('heading', { name }).boundingBox())!

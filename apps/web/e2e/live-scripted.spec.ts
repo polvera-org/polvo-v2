@@ -224,8 +224,8 @@ test.describe.serial('Live scripted backend integration', () => {
 
     await page.setViewportSize({ width: 390, height: 844 })
     // On a phone the rail is the bar at the bottom.
-    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
-    await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('button')).toHaveCount(7)
+    await expect(page.locator('nav.dock')).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(7)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     )

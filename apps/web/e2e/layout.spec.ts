@@ -125,7 +125,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
   test('on a phone the menu holds the agents, and a button makes a tab only when none is open', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeHidden()
-    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('button', { name: 'Show agents' }).click()
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Actions for Polvo' })).toBeHidden()
@@ -230,7 +230,7 @@ test.describe.serial('One header row, quiet panes, a menu on phones', () => {
   })
 
   test('Escape closes the drawer from anywhere, and focus stays inside it', async () => {
-    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('button', { name: 'Show agents' }).click()
     await page.locator('aside.roster .side-scroll').click({ position: { x: 20, y: 500 } })
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press('Tab')

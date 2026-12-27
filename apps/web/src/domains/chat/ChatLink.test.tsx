@@ -5,7 +5,7 @@ import type { MessageRecord } from '../../api/types'
 import { BackendContext } from '../backend/BackendProvider'
 import { ChatLink, chatFile, LinksContext } from './ChatLink'
 import { fileKind, shortName, sizeWords } from './fileCards'
-import { MessageText } from './ChatMarkdown'
+import { cardedFiles, MessageText } from './ChatMarkdown'
 
 const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
 const agents = [{ id: 'ada' }, { id: 'bo' }]
@@ -77,6 +77,12 @@ const answer = (text: string) =>
     />,
   )
 
+/** What the card says in its `part`. */
+const text = (html: string, part: 'name' | 'about') =>
+  new RegExp(`class="pv-file-card-${part}"[^>]*>(.*?)</(?:bdi|span)>(?=<span class="pv-file-card-|</span></button>)`)
+    .exec(html)![1]
+    .replace(/<[^>]+>/g, '')
+
 it('makes links only of what an agent wrote', () => {
   const html = (message: Partial<MessageRecord>) =>
     renderToStaticMarkup(
@@ -123,4 +129,47 @@ it('says the kind and the size in words', () => {
   expect(fileKind('a/B.PDF').words).toBe('PDF')
   expect(fileKind('a/md').words).toBe('File')
   expect([0, 999, 4012, 999_600, 2_500_000].map(sizeWords)).toEqual(['0 B', '999 B', '4 KB', '1.0 MB', '2.5 MB'])
+})
+
+it.each([
+  ['Before the change', 'Before the change', 'chart.png · Picture'],
+  ['**After** the `change`', 'After the change', 'chart.png · Picture'],
+])('shows the words of the link %j over the name of the file', (words, shown, about) => {
+  const html = answer(`[${words}](deliverables/20261226-1840-chart.png)`)
+  expect(text(html, 'name')).toBe(shown)
+  expect(html).toContain(`title="${shown}\nagents/ada/deliverables/20261226-1840-chart.png"`)
+  expect(text(html, 'about')).toMatch(new RegExp(`^${about}`))
+})
+
+it.each([
+  'chart.png',
+  '20261226-1840-chart.png',
+  'deliverables/20261226-1840-chart.png',
+  '/workspace/self/deliverables/20261226-1840-chart.png',
+  'agents/ada/deliverables/20261226-1840-chart.png',
+  '',
+])('names the file once when the words are %j', (words) => {
+  const html = answer(`[${words}](deliverables/20261226-1840-chart.png)`)
+  expect(text(html, 'name')).toBe('chart.png')
+  expect(html).toContain('data-path="agents/ada/deliverables/20261226-1840-chart.png"')
+  expect(text(html, 'about')).toMatch(/^Picture/)
+})
+
+it('knows which files of an answer have a card', () => {
+  const carded = (outside: boolean, ...texts: string[]) => [
+    ...cardedFiles(
+      texts.map((text) => ({ id: 'm', role: 'assistant', text }) as MessageRecord),
+      outside,
+      'ada',
+      projects,
+      agents,
+    ),
+  ]
+  expect(
+    carded(false, '- [A](deliverables/a.md)\n- see [B](deliverables/b.md)', '[C](/workspace/self/deliverables/c%20d.csv)'),
+  ).toEqual(['agents/ada/deliverables/a.md', 'agents/ada/deliverables/c d.csv'])
+  expect(carded(false, '- [ ] [A](deliverables/a.md)', '[Plan](/workspace/tasks/a/plan.md)')).toEqual([])
+  // In a chat with outside text a picture is its address, which can be a card too.
+  expect(carded(true, '![](deliverables/a.png)')).toEqual(['agents/ada/deliverables/a.png'])
+  expect(carded(false, '![](deliverables/a.png)')).toEqual([])
 })

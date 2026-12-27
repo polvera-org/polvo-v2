@@ -146,7 +146,7 @@ test('a flick opens and closes the menu, however short', async ({ page }) => {
 
 test('a finger catches a drawer that is still sliding', async ({ page }) => {
   await page.addStyleTag({ content: ':root { --slide-time: 2s !important; }' })
-  await page.getByRole('button', { name: 'Open menu' }).tap()
+  await page.getByRole('button', { name: 'Show agents' }).tap()
   const touch = await finger(page)
   await touch.down([250, 400])
   await touch.to(230, 400, 1)
@@ -200,7 +200,7 @@ test('what scrolls goes on scrolling, and opens nothing', async ({ page }) => {
   await expect(chat.getByText('Scripted reply complete')).toBeVisible()
   await chat.getByRole('textbox').blur()
   // The pages' bar comes back a moment later and makes the chat smaller: only then is anything measured.
-  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
 
   const scrolled = await chat.locator('pre, table').evaluateAll((all) =>
     all.map((el, i) => {
@@ -272,7 +272,7 @@ test('a swipe on the open menu of a tab moves no drawer', async ({ page }) => {
 
 test('the other pages have the menu, and no Files', async ({ page }) => {
   for (const name of ['Wiki', 'Overview', 'Settings']) {
-    await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name }).tap()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name }).tap()
     await swipe(page, [385, 500], [100, 500])
     await expectShut(page)
     await swipe(page, [60, 500], [330, 500])
@@ -295,7 +295,7 @@ test('with reduced motion a swipe opens the menu, and nothing slides', async ({ 
 
 test('leaving the message box moves it once at most', async ({ page }) => {
   const box = page.getByRole('textbox', { name: 'Message Polvo' })
-  const bar = page.getByRole('navigation', { name: 'Pages' })
+  const bar = page.getByRole('navigation', { name: 'Main' })
   // Without the box's own short animation. The pages' bar waits all the same, if it waits.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   for (const text of ['', 'Typed and left']) {
@@ -325,7 +325,7 @@ test('leaving the message box moves it once at most', async ({ page }) => {
 test('a button under the message box still takes its tap after typing', async ({ page }) => {
   // Filled, not tapped first: a second tap right after one is faster than a person, and finds no :active yet.
   await page.getByRole('textbox', { name: 'Message Polvo' }).fill('A draft')
-  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
   await page.getByRole('button', { name: 'Connect a model' }).tap()
   await expect(page.getByTestId('credentials-panel')).toBeVisible()
 })

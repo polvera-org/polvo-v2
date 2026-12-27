@@ -8,7 +8,7 @@ use crate::proposals::MEMORY_MD_BYTES;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::spaces::tasks::split_frontmatter;
-use crate::types::{AgentDetail, AgentId, OwnerProfile};
+use crate::types::{AgentDetail, AgentId, Arm, ArmState, OwnerProfile};
 use crate::wiki::compact_wiki_map;
 
 macro_rules! text {
@@ -134,6 +134,20 @@ Everything else is gone after your turn, such as running programs."
         ("variables", &variables.collect::<String>()),
     ];
     add(prompt, text!("computer"), &values);
+}
+
+/// An arm's name can come from the computer itself, so it is quoted and escaped: it stays a name
+/// on its own line, whatever it says. Adds nothing for a hub without arms.
+pub fn append_arms(prompt: &mut String, arms: &[Arm]) {
+    let arms = arms.iter().map(|arm| {
+        let state = match arm.state {
+            ArmState::Online => "online",
+            ArmState::Offline => "offline",
+            ArmState::NeedsUpdate => "needs an update",
+        };
+        format!("{:?}: {state}", arm.name)
+    });
+    add(prompt, text!("arms"), &[("arms", &list(arms))]);
 }
 
 /// `others` are the agents that work in these projects now. Only they make worktrees useful.

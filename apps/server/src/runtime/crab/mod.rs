@@ -16,6 +16,7 @@ use sandcrab_agent::ports::store::FileSessionStore;
 use sandcrab_agent::{AgentBuilder, SessionOptions};
 use tokio::sync::{mpsc, watch};
 
+use crate::arms::ConnectedArms;
 use crate::config::{DEFAULT_CLAUDE_COMMAND_LIMIT_MINUTES, subq_api_key};
 use crate::proposals::{TurnEnd, WorkingCopy, save_after_turn};
 use crate::runtime::limits::{LimitReads, read_limits_after_turn};
@@ -39,6 +40,8 @@ pub struct CrabRuntimeServices {
     pub storage: Storage,
     pub secrets: SecretStore,
     pub wiki_index: WikiIndexManager,
+    /// Who is connected is kept in memory: every user of it takes a clone of this one.
+    pub arms: ConnectedArms,
     pub workcopies_dir: PathBuf,
     pub data_dir: PathBuf,
     pub tools_bridge: Option<crate::runtime::ToolsBridge>,
@@ -53,6 +56,7 @@ impl CrabRuntimeServices {
             wiki_index: &self.wiki_index,
             secrets: &self.secrets,
             data_dir: &self.data_dir,
+            arms: &self.arms,
         }
     }
 
@@ -61,8 +65,10 @@ impl CrabRuntimeServices {
     pub fn open(data_dir: PathBuf) -> Result<Self> {
         let workcopies_dir = data_dir.join("workcopies");
         std::fs::create_dir_all(&workcopies_dir)?;
+        let storage = Storage::open(&data_dir.join(DATABASE_FILE))?;
         Ok(Self {
-            storage: Storage::open(&data_dir.join(DATABASE_FILE))?,
+            arms: ConnectedArms::new(storage.clone()),
+            storage,
             secrets: SecretStore::open_or_create(&data_dir)?,
             wiki_index: WikiIndexManager::new(data_dir.clone()),
             workcopies_dir,

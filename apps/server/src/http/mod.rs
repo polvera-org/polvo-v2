@@ -87,7 +87,7 @@ impl AppState {
         );
         let workflows = crate::workflows::open(&turns, &services.data_dir)?;
         Ok(Self {
-            arms: ConnectedArms::new(services.storage.clone()),
+            arms: services.arms,
             storage: services.storage,
             auth,
             turns,
@@ -363,6 +363,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Nor has an arm: it has the token it got for the code.
         .route("/api/v1/arms/connect", get(arms::connect_handler))
+        .route("/api/v1/arms/stream", get(arms::stream_handler))
         // `git` on an arm has that token too, and reads a space with it.
         .route(
             "/git/{space_id}/{*service}",

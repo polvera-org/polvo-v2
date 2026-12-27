@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { pictureUrl } from '../../api/client'
 import type { MessageRecord } from '../../api/types'
 import { splitAttachments } from './attachmentLinks'
-import { ChatLink, LinksContext, type Links } from './ChatLink'
+import { cardFile, ChatLink, LinksContext, type Links } from './ChatLink'
 import { CodeBlock } from './CodeBlock'
 import { markLoneLinks } from './fileCards'
 import { FileChips, isPicture } from './FileChips'
@@ -84,6 +84,32 @@ const ChatMarkdown = memo(function ChatMarkdown({ id, text, outside }: { id: str
     </div>
   )
 })
+
+/**
+ * The files that an answer shows as cards. It reads the messages as `ChatMarkdown` does, so that one rule
+ * says what a card is.
+ */
+export function cardedFiles(
+  messages: MessageRecord[],
+  outside: boolean,
+  ...folders: [author: string, projects: Parameters<typeof cardFile>[2], agents: Parameters<typeof cardFile>[3]]
+): Set<string> {
+  const files = new Set<string>()
+  const collect = () => (tree: Hast) => {
+    const walk = (node: Hast) => {
+      if (node.properties?.dataAlone !== undefined) {
+        const file = cardFile(String(node.properties.href ?? ''), ...folders)
+        if (file) files.add(file)
+      }
+      node.children?.forEach(walk)
+    }
+    walk(tree)
+  }
+  const rehypePlugins = [...(outside ? withoutImages : plugins), collect]
+  // A message with a `source` is shown as typed. `ReactMarkdown` holds no state, so it can be called to read.
+  for (const { text, source } of messages) if (!source) ReactMarkdown({ children: text, remarkPlugins, rehypePlugins })
+  return files
+}
 
 /** Whether a chat holds text from outside Polvo. `loaded`: the server says so of all of it, also of what is
  *  not here. One from outside can also come after. */

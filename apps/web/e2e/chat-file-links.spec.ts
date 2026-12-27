@@ -69,6 +69,35 @@ test('a link in an answer opens the file beside the chat, also one that comes la
     write('agents/polvo/deliverables/later.md', '# Here now\n')
     await expect(page.getByRole('heading', { name: 'Here now' })).toBeVisible()
     await expect(page.getByText('File not found')).toHaveCount(0)
+    // There was no room for a third file pane: it took the place of the plan, the newest, and the chat stays.
+    const panes = page.locator('.pw-pane')
+    await expect(panes).toHaveCount(3)
+    await expect(page.getByRole('heading', { name: 'Launch plan' })).toHaveCount(0)
+    await expect(chat).toBeVisible()
+
+    // What is typed in a file that makes room is still there when the file is shown again.
+    await answer.getByRole('button', { name: 'the plan' }).click()
+    const plan = page.getByRole('region', { name: 'plan.md' })
+    await plan.getByRole('button', { name: 'Edit', exact: true }).click()
+    await plan.getByRole('textbox').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('Typed and not saved')
+    await answer.getByRole('button', { name: 'one for later' }).click()
+    await expect(plan).toHaveCount(0)
+    await answer.getByRole('button', { name: 'the plan' }).click()
+    await expect(plan).toContainText('Typed and not saved')
+
+    // The search was asked for from the pane that makes room, so the keyboard goes on from the one it opens.
+    await plan.getByRole('textbox').click()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByRole('combobox', { name: 'Find anything' }).fill('later.md')
+    await expect(page.getByRole('option', { name: /later\.md/ })).toBeVisible()
+    await page.keyboard.press('Shift+Enter')
+    await expect(plan).toHaveCount(0)
+    const found = panes.filter({ has: page.getByRole('heading', { name: 'Here now' }) })
+    await expect.poll(() => found.evaluate((pane) => pane.contains(document.activeElement))).toBe(true)
+    await expect(panes).toHaveCount(3)
+    await shots(page, 'reused')
 
     // The log of the turn shows the same answer, and its links open the same way.
     await chat.getByRole('button', { name: 'Log of this turn' }).click()
@@ -112,12 +141,13 @@ test('a file that an agent made is a card, also before it is there', async ({ pa
     const answer = chat.locator('.pv-content-chat-markdown')
     await expect(answer).toContainText('stays a link')
 
-    const card = answer.getByRole('button', { name: /^report\.md/ })
-    await expect(card).toContainText('Markdown · 4 KB')
-    await expect(card).toHaveAttribute('title', REPORT)
+    // The link's own words name the card, and the name of the file stays beside its kind.
+    const card = answer.getByRole('button', { name: /^Sales report/ })
+    await expect(card).toContainText('report.md · Markdown · 4 KB')
+    await expect(card).toHaveAttribute('title', `Sales report\n${REPORT}`)
     await expect(answer.getByRole('button', { name: 'the report', exact: true })).not.toHaveClass(/pv-file-card/)
-    const later = answer.getByRole('button', { name: /^later\.csv/ })
-    await expect(later).toContainText('Spreadsheet · Not found')
+    const later = answer.getByRole('button', { name: /^Later/ })
+    await expect(later).toContainText('later.csv · Spreadsheet · Not found')
     const before = await later.boundingBox()
     await shots(page, 'cards')
 
@@ -158,17 +188,30 @@ test('a card does not say that its file was not found just as the turn ends', as
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     await chat
       .getByRole('textbox', { name: 'Message Polvo' })
-      .fill('Here.\n\n[Never](/workspace/self/deliverables/never.md)\n\nThat is all.')
+      .fill('Here is [all](/workspace/wiki/gone.md).\n\n[Never](/workspace/self/deliverables/never.md)\n\nThat is all.')
     await chat.getByRole('button', { name: 'Send message' }).click()
     const card = chat.locator('.pv-content-chat-markdown .pv-file-card')
     await expect(card).toContainText('Not there yet', { timeout: 10_000 })
+    // A shared file shows as soon as it is written, so no turn is waited for.
+    await card.click()
+    const pane = page.locator('.pv-content-empty', { hasText: 'deliverables/never.md' })
+    await expect(pane.locator('strong')).toHaveText('Not here yet')
+    await expect(pane).toContainText('If an agent is still working on it')
+    await chat.getByRole('button', { name: 'all', exact: true }).click()
+    const shared = page.locator('.pv-content-empty', { hasText: 'wiki/gone.md' })
+    // Read once, while the turn still runs: waiting would pass when the turn ends.
+    expect(await shared.locator('strong').textContent()).toBe('File not found')
+    expect(await chat.getByRole('button', { name: 'Stop run' }).count()).toBe(1)
+    await card.click()
 
     // From here the page's timers move only when this test says so.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
     await expect(chat.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 10_000 })
     await expect(card).toContainText('Not there yet')
+    await expect(pane.locator('strong')).toHaveText('Not here yet')
     await page.clock.runFor(2000)
     await expect(card).toContainText('Not found')
+    await expect(pane.locator('strong')).toHaveText('File not found')
 
     // With no turn running there is nothing to wait for.
     await page.reload()
@@ -199,9 +242,9 @@ test("a link that names an agent that is gone opens the file in the writer's fol
       .fill('Here.\n\n[Old](agents/old-name/deliverables/x.md)\n\nThat is all.')
     await chat.getByRole('button', { name: 'Send message' }).click()
 
-    const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^x\.md/ })
+    const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^Old/ })
     await expect(card).toContainText('Markdown · 13 B')
-    await expect(card).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
+    await expect(card).toHaveAttribute('data-path', 'agents/polvo/deliverables/x.md')
     await card.click()
     await expect(page.getByRole('region', { name: 'x.md' }).getByRole('heading', { name: 'Still here' })).toBeVisible()
     await shots(page, 'gone-agent')
@@ -209,7 +252,7 @@ test("a link that names an agent that is gone opens the file in the writer's fol
     // The log of the turn reads the link the same way.
     await chat.getByRole('button', { name: 'Log of this turn' }).click()
     const log = page.getByRole('region', { name: 'Turn', exact: true })
-    await expect(log.getByRole('button', { name: /^x\.md/ })).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
+    await expect(log.getByRole('button', { name: /^Old/ })).toHaveAttribute('data-path', 'agents/polvo/deliverables/x.md')
   } finally {
     await polvo.stop()
   }

@@ -16,8 +16,9 @@ use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, ChildStdout, Command};
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 
 pub struct Hub {
@@ -27,6 +28,7 @@ pub struct Hub {
     pub install_key: String,
     pub storage: Storage,
     pub turns: Turns,
+    pub services: CrabRuntimeServices,
 }
 
 impl Hub {
@@ -49,7 +51,7 @@ impl Hub {
         let install_key = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
         let storage = services.storage.clone();
-        let state = AppState::new(auth, services, runtime, "scripted").unwrap();
+        let state = AppState::new(auth, services.clone(), runtime, "scripted").unwrap();
         let turns = state.turns.clone();
         let app = build_router(state);
         let served = app.clone();
@@ -61,6 +63,7 @@ impl Hub {
             install_key,
             storage,
             turns,
+            services,
         }
     }
 
@@ -178,7 +181,16 @@ pub async fn polvo_arm(folder: &Path, args: &[&str]) -> Output {
     arm_command(folder, args).output().await.unwrap()
 }
 
+/// On a computer without Sandcrab, whatever is installed on this one.
 pub fn arm_command(folder: &Path, args: &[&str]) -> Command {
+    let mut command = arm_with_sandcrab(folder, args);
+    command.env("HOME", folder);
+    command.env_remove("SANDCRAB_HOME");
+    command.env_remove("SANDCRAB_CRABD");
+    command
+}
+
+pub fn arm_with_sandcrab(folder: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_polvo"));
     command.arg("arm").arg("--data-dir").arg(folder).args(args);
     command
@@ -197,4 +209,47 @@ pub async fn pass(seconds: u64) {
     tokio::time::advance(Duration::from_secs(seconds)).await;
     tokio::time::resume();
     tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+/// The way from an arm to its hub, which a test can cut and open again at the same address.
+pub struct Way {
+    pub url: String,
+    to: String,
+    task: JoinHandle<()>,
+}
+
+impl Way {
+    /// A new hub, and the way to it.
+    pub async fn open() -> (Self, Hub) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let hub = Hub::start_behind(Some(&url)).await;
+        let to = hub.url.trim_start_matches("http://").to_string();
+        let task = tokio::spawn(carry(listener, to.clone()));
+        (Self { url, to, task }, hub)
+    }
+
+    /// Ends every connection and takes no new one, as a hub that stops.
+    pub async fn cut(&mut self) {
+        self.task.abort();
+        assert!((&mut self.task).await.unwrap_err().is_cancelled());
+    }
+
+    pub async fn restore(&mut self) {
+        let address = self.url.trim_start_matches("http://");
+        let listener = TcpListener::bind(address).await.unwrap();
+        self.task = tokio::spawn(carry(listener, self.to.clone()));
+    }
+}
+
+async fn carry(listener: TcpListener, hub: String) {
+    let mut connections = JoinSet::new();
+    loop {
+        let (mut arm, _) = listener.accept().await.unwrap();
+        let hub = hub.clone();
+        connections.spawn(async move {
+            let mut hub = TcpStream::connect(hub).await.unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut arm, &mut hub).await;
+        });
+    }
 }
