@@ -202,4 +202,45 @@ describe('opening beside what is open', () => {
     // The new pane stays next to the chat it was opened from, so the two share a screen.
     expect(shown(phone(focusFirst(one), 'b'))).toBe('((polvo | b) | a)')
   })
+
+  /** Five automatic opens, one after another, on a stage of this size. */
+  const five = (clientWidth: number, clientHeight: number) =>
+    ['a', 'b', 'c', 'd', 'e'].reduce((s, id) => beside(s, id, { clientWidth, clientHeight }), start())
+
+  // The stage of a 1300x900 window with both sidebars.
+  it('opens a tab when a split would make a pane too small', () => {
+    const s = five(784, 856)
+    // The third open would make two panes 196 wide, so it gets a tab. That tab then fills in the same way.
+    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / b))', '(c | (d / e))'])
+    expect(s.active).toBe(s.tabs[1].id)
+    expect(focused(s.tabs[1]).item.id).toBe('e')
+  })
+
+  // The stage of a 1920x1080 window with both sidebars.
+  it('splits while there is room', () => {
+    const s = five(1404, 1036)
+    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / (b | (c / d))))', 'e'])
+  })
+
+  it('shows the tab that an item already got, instead of another one', () => {
+    const small = { clientWidth: 600, clientHeight: 800 }
+    const one = beside(start(), 'a', small)
+    const again = beside(select(one, one.tabs[0]), 'a', small)
+    expect(again.tabs).toHaveLength(2)
+    expect(again.active).toBe(one.tabs[1].id)
+  })
+
+  it('splits down to exactly the smallest pane, and not below it in height', () => {
+    const open = (clientWidth: number, clientHeight: number) =>
+      beside(beside(start(), 'a', { clientWidth, clientHeight }), 'b', { clientWidth, clientHeight })
+    expect(open(640, 480).tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / b))'])
+    expect(open(640, 479).tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)', 'b'])
+    expect(beside(start(), 'a', { clientWidth: 639, clientHeight: 480 }).tabs).toHaveLength(2)
+  })
+
+  it('lets a split by hand go below the smallest pane', () => {
+    const one = beside(start(), 'a', { clientWidth: 640, clientHeight: 480 })
+    const hand = split(one, one.tabs[0], leaves(one.tabs[0].root)[1], leaf(file('h')), 'right')
+    expect(shown(hand)).toBe('(polvo | (a | h))')
+  })
 })

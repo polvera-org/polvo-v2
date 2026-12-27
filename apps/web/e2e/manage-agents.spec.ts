@@ -307,7 +307,7 @@ test.describe.serial('Managing agents', () => {
 
   test('on a phone the menu leads there too', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('button', { name: 'Show agents' }).click()
     await page.getByRole('button', { name: 'Manage agents' }).click()
     await expect(page.locator('aside.roster')).toBeHidden()
     await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()

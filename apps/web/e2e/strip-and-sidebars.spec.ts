@@ -3,8 +3,9 @@ import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 const pages = ['Overview', 'Workspace', 'Tasks', 'Wiki', 'Automations', 'Settings']
 
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
-const bottomBar = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
+// The strip and the bar have one name for screen readers, and a window has one of the two.
+const nav = (page: Page) => page.locator('nav.dock')
+const bottomBar = (page: Page) => page.locator('nav.phone-nav')
 const names = (list: Locator) =>
   list
     .getByRole('button')
@@ -165,6 +166,7 @@ test.describe.serial('The left strip, the bottom bar of a phone and the sidebars
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 })
       await expect(nav(page)).toHaveCount(0)
+      await expect(bottomBar(page)).toHaveAccessibleName('Main')
       expect(await names(bottomBar(page))).toEqual(['Search', ...pages])
       for (const button of await bottomBar(page).getByRole('button').all()) {
         const box = (await button.boundingBox())!
@@ -194,7 +196,7 @@ test.describe.serial('The left strip, the bottom bar of a phone and the sidebars
     const agents = page.locator('aside.roster')
     for (const name of pages) {
       await bottomBar(page).getByRole('button', { name, exact: true }).click()
-      await page.getByRole('button', { name: 'Open menu' }).click()
+      await page.getByRole('button', { name: 'Show agents' }).click()
       await expect(agents).toBeVisible()
       await expect(nav(page)).toHaveCount(0)
       const [outer, inner] = [(await drawer.boundingBox())!, (await agents.boundingBox())!]
@@ -204,7 +206,7 @@ test.describe.serial('The left strip, the bottom bar of a phone and the sidebars
       await shots(page, `phone-drawer-${name}`)
       await page.keyboard.press('Escape')
       await expect(agents).toBeHidden()
-      await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused()
+      await expect(page.getByRole('button', { name: 'Show agents' })).toBeFocused()
     }
   })
 

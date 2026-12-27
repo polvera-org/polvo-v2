@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ListIcon, PlusIcon, UsersIcon, XIcon } from '@phosphor-icons/react'
+import { PlusIcon, UsersIcon, XIcon } from '@phosphor-icons/react'
 import { Automations } from '../domains/automations/Automations'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { FilesContext } from '../domains/chat/filesContext'
@@ -169,11 +169,11 @@ export function SpaceApp({
   const bar = { space: name, spaces, current, switchSpace, openDialog: setModal }
   const showLeft = (
     <RailButton
-      title={compact ? 'Open menu' : 'Show agents'}
+      title="Show agents"
       label={!compact && 'Agents'}
       click={() => setLeft(true)}
     >
-      {compact ? <ListIcon /> : <UsersIcon />}
+      <UsersIcon />
     </RailButton>
   )
   const frame: PageFrame = {

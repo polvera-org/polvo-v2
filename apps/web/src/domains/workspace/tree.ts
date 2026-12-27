@@ -3,6 +3,11 @@ import type { Item } from '../../shared/model'
 
 export type Mode = 'open' | 'split' | 'new'
 export const maxPanes = 8
+/**
+ * The smallest pane that an automatic split makes, in CSS pixels. As wide as the narrowest phone, and high
+ * enough for the pane's header, a chat's message box and some lines above it. A split by hand has no floor.
+ */
+export const smallestSplit = { width: 320, height: 240 }
 export type Leaf = { id: string; item: Item }
 export type Branch = { id: string; vertical: boolean; ratio: number; a: Tree; b: Tree }
 export type Tree = Leaf | Branch
@@ -125,24 +130,29 @@ export function join(s: Layout, tab: Tab): Layout {
 type Size = { clientWidth: number; clientHeight: number }
 const parent = (n: Tree, id: string): Branch | undefined =>
   'item' in n ? undefined : n.a.id === id || n.b.id === id ? n : (parent(n.a, id) ?? parent(n.b, id))
-/** Whether a pane is wider than tall, on a stage of this size. */
-function wide(n: Tree, id: string, width: number, height: number): boolean | undefined {
-  if (n.id === id) return width > height
+/** The width and height of a pane, on a stage of this size. */
+function sizeOf(n: Tree, id: string, width: number, height: number): [number, number] | undefined {
+  if (n.id === id) return [width, height]
   if ('item' in n) return
   const [w, h] = n.vertical ? [width, height * n.ratio] : [width * n.ratio, height]
-  return wide(n.a, id, w, h) ?? wide(n.b, id, n.vertical ? width : width - w, n.vertical ? height - h : height)
+  return sizeOf(n.a, id, w, h) ?? sizeOf(n.b, id, n.vertical ? width : width - w, n.vertical ? height - h : height)
 }
 /**
  * Opens a pane beside the newest one that was opened this way, or else beside the focused one.
  * The turn goes right, then down, then right, and starts again with right in a tab of one pane.
  * When the newest pane is gone and several are left, the longer side of the focused one is split.
+ * Nothing opens when the two halves would be under `smallestSplit`.
  */
-function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout {
+function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout | undefined {
   const newest = leaves(tab.root).find((p) => p.id === tab.newest)
   const target = newest ?? focused(tab)
+  // A stage that is not laid out has no size to go by.
+  const size = stage?.clientWidth ? sizeOf(tab.root, target.id, stage.clientWidth, stage.clientHeight) : undefined
   const down = newest
     ? parent(tab.root, newest.id)?.vertical === false
-    : !('item' in tab.root) && !!tab.newest && !!stage && !wide(tab.root, target.id, stage.clientWidth, stage.clientHeight)
+    : !('item' in tab.root) && !!tab.newest && !!size && size[0] <= size[1]
+  if (size && (size[0] / (down ? 1 : 2) < smallestSplit.width || size[1] / (down ? 2 : 1) < smallestSplit.height))
+    return
   const next = leaf(item)
   return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
 }
@@ -151,7 +161,15 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
   const active = current(s)
   const target = active && focused(active)
   if (target?.item.kind === 'pick' && mode !== 'new') return fill(s, target.id, item)
-  if (mode === 'open') {
+  // A file beside another is there once: a link that is clicked again only shows it.
+  const shown = mode === 'split' && item.kind === 'file' && active && leaves(active.root).find((p) => sameItem(p.item, item))
+  if (shown) return select(s, { ...active, focus: shown.id })
+  if (mode === 'split' && active && leaves(active.root).length < maxPanes) {
+    const next = phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
+    if (next) return next
+  }
+  // Also where there is no room to split: an item that already has a tab is shown, not given another.
+  if (mode !== 'new') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
       const hit = [focused(tab), ...leaves(tab.root)].find(
@@ -160,11 +178,6 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
-  // A file beside another is there once: a link that is clicked again only shows it.
-  const shown = mode === 'split' && item.kind === 'file' && active && leaves(active.root).find((p) => sameItem(p.item, item))
-  if (shown) return select(s, { ...active, focus: shown.id })
-  if (mode === 'split' && active && leaves(active.root).length < maxPanes)
-    return phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
   return insert(s, tabFor(leaf(item, mode === 'new')))
 }
 /** An agent has another id: its chats and the files in its folder follow. */
