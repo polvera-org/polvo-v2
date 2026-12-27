@@ -61,6 +61,15 @@ test('work given to teammates shows in the turn that gave it, and their results 
     await expect(listed).toContainText('Main chat')
     await expect(given.locator('.pv-teammate')).toContainText('Build the sign-in page')
     await shots(page, 'delegation-sidebar')
+
+    // With no room for another pane the chat gets a tab, and the keyboard goes there from the button that left.
+    await page.setViewportSize({ width: 1100, height: 700 })
+    await card.getByRole('button', { name: 'Open chat' }).last().press('Enter')
+    const opened = page.locator('.pw-pane')
+    await expect(opened).toHaveCount(1)
+    await expect(opened.getByRole('region', { name: 'Chat with Vero' })).toBeVisible()
+    await expect.poll(() => opened.evaluate((pane) => pane.contains(document.activeElement))).toBe(true)
+    await shots(page, 'delegation-new-tab')
   } finally {
     await polvo.stop()
   }
