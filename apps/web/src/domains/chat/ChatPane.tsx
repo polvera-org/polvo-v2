@@ -213,7 +213,7 @@ export function ChatPane({
     void onSubmit()
   }
 
-  const paused = !isBusy && isQueueHeld(state) && !state.queued.some((item) => sendingQueued.includes(item.id))
+  const paused = isQueueHeld(state) && !state.queued.some((item) => sendingQueued.includes(item.id))
 
   // Until the first answer of the server, nobody knows whether the chat has messages. The chat itself says so then.
   const unknown = !state.messages.length && !activeRunId && !state.thread

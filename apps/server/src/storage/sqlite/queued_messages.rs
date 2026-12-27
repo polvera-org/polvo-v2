@@ -14,7 +14,7 @@ use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{EnqueueSendResult, NewMessage, Sent, StorageError};
 use crate::types::{
     API_VERSION, EventEnvelope, MessageRole, QueuedAck, QueuedMessage, QueuedMessageId, RequestId,
-    RunId, RunOutcome, SpaceId, ThreadId,
+    RunId, SpaceId, ThreadId,
 };
 
 /// Who writes the command of a queue that is sent. No request of a client can have its id.
@@ -147,8 +147,8 @@ impl Storage {
     }
 
     /// Makes one message of all that waits in a chat and queues its run. `None` when nothing
-    /// waits, or when the last turn of the chat did not succeed and `even_after_a_stop` is false:
-    /// then the owner decides. A busy chat answers `RunActive`, and its messages go on waiting.
+    /// waits, or when it waits for the owner after a stop or a failure and `even_after_a_stop` is
+    /// false. A busy chat answers `RunActive`, and its messages go on waiting.
     /// Returns the text for the agent with the run, whose events are already published: the new
     /// message, its run, and a queue that is empty.
     pub fn send_queue(
@@ -160,10 +160,10 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let waiting = self.list_queued(&tx, space_id, thread_id)?;
-        let Some(first) = waiting.first() else {
+        let (Some(first), Some(newest)) = (waiting.first(), waiting.last()) else {
             return Ok(None);
         };
-        if !even_after_a_stop && is_held(&tx, space_id, thread_id, first)? {
+        if !even_after_a_stop && is_held(&tx, space_id, thread_id, newest)? {
             return Ok(None);
         }
         let text = as_one_message(&waiting);
@@ -218,7 +218,7 @@ impl Storage {
         let tx = conn.unchecked_transaction()?;
         let mut waiting = self.list_queued(&tx, space_id, thread_id)?;
         let text = as_one_message(&waiting);
-        let Some(first) = waiting.first() else {
+        let Some(newest) = waiting.last() else {
             return Ok(None);
         };
         if text.is_empty() || text.starts_with('/') {
@@ -231,7 +231,7 @@ impl Storage {
             params![run_id],
             |row| row.get(0),
         )?;
-        if replies_to_another || is_held(&tx, space_id, thread_id, first)? {
+        if replies_to_another || is_held(&tx, space_id, thread_id, newest)? {
             return Ok(None);
         }
         waiting.iter_mut().for_each(|m| m.offered = true);
@@ -387,29 +387,29 @@ impl Storage {
     }
 }
 
-/// Whether what waits in a chat waits for the owner, because the last turn did not succeed.
+/// Whether what waits in a chat waits for the owner: a turn was stopped or failed after the owner's
+/// last message there, the newest that waits or one that started a turn. No turn that somebody else
+/// started lets it go, however it ends.
 fn is_held(
     conn: &Connection,
     space_id: &SpaceId,
     thread_id: &ThreadId,
-    first: &QueuedMessage,
+    newest: &QueuedMessage,
 ) -> rusqlite::Result<bool> {
-    // What holds the queue is a turn that did not succeed while a message waited. Another one that
-    // succeeded lets it go. The turn of a message from outside does neither: the owner did not ask
-    // for it. Only when it was stopped does it hold the queue, as any stop does. A run that has not
-    // ended has no outcome and counts for neither.
-    let last: Option<RunOutcome> = conn
-        .query_row(
-            "SELECT r.outcome FROM runs r JOIN messages m ON m.id = r.user_message_id
-             WHERE r.space_id = ?1 AND r.thread_id = ?2
+    // The turn of a message from outside holds the queue only when it was stopped: its failure is
+    // not about the owner. A run that has not ended has no outcome and does not count.
+    conn.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM runs r JOIN messages m ON m.id = r.user_message_id
+             WHERE r.space_id = ?1 AND r.thread_id = ?2 AND r.outcome <> 'succeeded'
                AND (m.role <> 'outside' OR r.outcome = 'cancelled')
-               AND (r.outcome = 'succeeded' OR r.finished_at >= ?3)
-             ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
-            params![space_id, thread_id, first.created_at],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(last.is_some_and(|outcome| outcome != RunOutcome::Succeeded))
+               AND r.finished_at >= MAX(?3, (
+                   SELECT IFNULL(MAX(own.created_at), '')
+                   FROM runs own JOIN messages said ON said.id = own.user_message_id
+                   WHERE own.space_id = ?1 AND own.thread_id = ?2 AND said.role = 'user')))",
+        params![space_id, thread_id, newest.created_at],
+        |row| row.get(0),
+    )
 }
 
 /// The texts in the order they were written, a blank line apart.
