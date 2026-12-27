@@ -70,18 +70,20 @@ Wiki search finds notes by their words with SQLite full-text search, and by mean
 
 ## Pages of HTML
 
-The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It cannot move the tab, send a form or start a download.
+The file viewer shows an `.html` file as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It cannot move the tab, send a form or start a download. A file of more than 500,000 characters shows as its source only, since a crafted page that long can stall the browser each time it opens.
 
-With its scripts off, Polvo reads the page once, keeps only the elements and attributes on a list (`cleanPage.ts`), and moves those into an empty frame. The frame never reads the page's text, because another reading could find a link that the first one took for plain text. Scripts, frames, `<link>`, `<meta>`, media, the animation elements of SVG and anything unknown are left out; the text inside an unknown element stays. The frame shares Polvo's origin, so that Polvo can put the elements in. That gives the page nothing, since neither the frame's sandbox nor its policy lets any script run.
+With its scripts off, Polvo reads the page once, keeps only the elements and attributes on a list (`cleanPage.ts`), and moves those into an empty frame. The frame never reads the page's text, because another reading could find a link that the first one took for plain text. Scripts, frames, `<link>`, `<meta>`, media, the animation elements of SVG and anything unknown are left out; the text inside an unknown element stays. So are image maps, links inside formulas (MathML), and all the attributes of an element that has more than 200. A password field becomes a disabled text field, and every form control has `autocomplete="off"`. The frame shares Polvo's origin, so that Polvo can put the elements in. That gives the page nothing, since neither the frame's sandbox nor its policy lets any script run.
 
 "Run this page's scripts" builds another frame, with an origin of its own: the page reads no cookie, no storage and nothing of the app around it. It runs until you press "Stop", switch to another tab or to "Raw", close the page or its file changes, even if the file changes back. Polvo does not remember the choice.
 
 | | Scripts off | Scripts running |
 | --- | --- | --- |
 | Shows | Its text, its own styles, and pictures written in it as `data:` | The same, and what its own scripts do |
-| Sends out | Nothing when it opens. A link that you click and then confirm sends its address, which the page's author wrote | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
+| Sends out | Nothing when it opens. A link that you click and then confirm sends its address, one of those the page's author wrote | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
 | The keyboard | Stays where you put it | The page can take it, so it can read what you type elsewhere in Polvo |
 | A link to the web | Opens a tab of Polvo that shows the full address and asks | Opens a dialog that shows the full address and asks |
+
+Do not type a secret into any page, running or not. With its scripts off, a page's styles alone can show one link or another depending on what you typed, and before "Open" you see only the address.
 
 The other ways out are closed in both: files, `fetch`, sockets and forms by the page's own policy (`default-src 'none'`), and moving the frame to an address by the app's (`frame-src 'none'` in `apps/web/index.html`).
 

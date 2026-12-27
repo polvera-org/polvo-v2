@@ -95,7 +95,7 @@ test('a page without its scripts keeps only what is listed', async ({ page }) =>
     <iframe src="${far}" srcdoc="<b>Dropped</b>"></iframe><object data="${far}">Instead</object><embed src="${far}">
     <my-card style="color: red" is="x"><p id="inside" data-state="on" style="color: blue">Inside</p></my-card>
     <a id="web" href="${far}" ping="${far}" download onclick="x()">Web</a><a id="place" href="#own">Place</a>
-    <a id="code" href="javascript:x()">Code</a><map><area id="area" href="${far}"></map>
+    <a id="code" href="javascript:x()">Code</a><map><area href="${far}"></map>
     <svg viewBox="0 0 9 9" onload="x()"><script>x()</script><a id="drawn" xlink:href="${far}"><text>Drawn</text></a>
       <a id="drawn-code" xlink:href="javascript:x()"><set attributeName="href" to="${far}"/><text>Code</text></a>
       <image href="${far}"/><use href="#own"/><use href="${far}#a"/></svg></body></html>`,
@@ -108,20 +108,20 @@ test('a page without its scripts keeps only what is listed', async ({ page }) =>
     return {
       tags: [...new Set(all.map((one) => one.nodeName.toLowerCase()))].sort(),
       attributes: [...new Set(all.flatMap(names))].sort(),
-      links: Object.fromEntries(all.filter((one) => one.matches('a, area')).map((one) => [one.id, one.getAttribute('href')])),
+      links: Object.fromEntries(all.filter((one) => one.matches('a')).map((one) => [one.id, one.getAttribute('href')])),
       others: all.filter((one) => one.matches('[src], use, image')).map((one) => one.getAttribute('src') ?? one.getAttribute('href')),
       own: all.filter((one) => one.matches('base, meta')).map((one) => one.outerHTML.slice(0, 40)),
       text: element.contentDocument!.documentElement.textContent,
     }
   })
   expect(seen.tags).toEqual(
-    'a area base body button form head html image img input map meta p style svg text title use'.split(' '),
+    'a base body button form head html image img input meta p style svg text title use'.split(' '),
   )
   expect(seen.attributes).toEqual(
-    'alt class content data-state href http-equiv id lang name rel src style target viewBox'.split(' '),
+    'alt autocomplete class content data-state href http-equiv id lang name rel src style target viewBox'.split(' '),
   )
   const asks = `${polvo.url}/#link=${encodeURIComponent(far)}`
-  expect(seen.links).toEqual({ web: asks, place: '#own', code: null, area: asks, drawn: asks, 'drawn-code': null })
+  expect(seen.links).toEqual({ web: asks, place: '#own', code: null, drawn: asks, 'drawn-code': null })
   expect(seen.others).toEqual(['data:image/gif;base64,R0lGODlhAQABAAAAACw=', null, '#own', null])
   // Polvo's own three, and none of the page.
   expect(seen.own).toEqual([
@@ -131,6 +131,64 @@ test('a page without its scripts keeps only what is listed', async ({ page }) =>
   ].map((text) => text.slice(0, 40)))
   expect(seen.text).toContain('Instead')
   expect(seen.text).not.toMatch(/Dropped|x\(\)|Ran/)
+})
+
+test('a page without its scripts has no password field and no link in a formula', async ({ page }) => {
+  const far = 'https://far.example/'
+  const { view } = await openHtmlPage(
+    page,
+    polvo,
+    `<form autocomplete="on"><input id="secret" type="PassWord" name="password" value="x" autocomplete="current-password">
+    <input id="user" autocomplete="username"><select></select><textarea></textarea></form>
+    <math><a id="formula" href="${far}" xlink:href="${far}"><mi>Formula</mi></a><mrow href="#user"><mi>y</mi></mrow></math>`,
+  )
+  const frame = view.frameLocator('iframe')
+  const secret = frame.locator('#secret')
+  await expect(secret).toHaveAttribute('type', 'text')
+  await expect(secret).toBeDisabled()
+  await expect(secret).toHaveValue('')
+  await expect(frame.locator('input[type="password" i]')).toHaveCount(0)
+  for (const control of await frame.locator('form, input, select, textarea').all())
+    await expect(control).toHaveAttribute('autocomplete', 'off')
+  await expect(frame.locator('#formula')).toHaveText('Formula')
+  await expect(frame.locator('[href]:not(base)')).toHaveCount(0)
+})
+
+/** One element with 40,000 attributes, 269 kB. Removed one by one, they took Chromium 15 s. */
+const crowded = (tag: string, inside: string) =>
+  `<${tag} ${Array.from({ length: 40_000 }, (_, at) => 'a' + at).join(' ')}>${inside}</${tag}>`
+
+test('an element with very many attributes does not hold up the page', async ({ page }) => {
+  const { view, file } = await openHtmlPage(page, polvo, '<p>First</p>')
+  const frame = view.frameLocator('iframe')
+  await expect(frame.getByText('First')).toBeVisible()
+  // A form hides its own `attributes` behind a control of that name. A name of no element keeps its text.
+  const pages = {
+    Two: crowded('form', '<input name="attributes">Two'),
+    Three: crowded('x"y', 'Three'),
+    One: crowded('p', 'One'),
+  }
+  for (const [text, html] of Object.entries(pages)) {
+    writeFileSync(file, html)
+    await expect(frame.getByText(text)).toBeVisible()
+  }
+  // A load fills the frame once more, and all of it happens before this returns.
+  const took = await view.locator('iframe').evaluate((element) => {
+    const start = performance.now()
+    element.dispatchEvent(new Event('load'))
+    return performance.now() - start
+  })
+  expect(took).toBeLessThan(1000)
+})
+
+test('a page too long to clean quickly shows as its source', async ({ page }) => {
+  const long = `<p>Long</p>${' '.repeat(500_000)}`
+  const { view, file } = await openHtmlPage(page, polvo, long)
+  await expect(view.getByText('too long to show safely')).toBeVisible()
+  await expect(view.locator('iframe')).toHaveCount(0)
+  await expect(view.locator('pre code')).toContainText('<p>Long</p>')
+  writeFileSync(file, '<p>Short</p>')
+  await expect(view.frameLocator('iframe').getByText('Short')).toBeVisible()
 })
 
 test('running a page builds a new frame, and stopping it another', async ({ page }) => {

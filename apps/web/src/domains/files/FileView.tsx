@@ -21,6 +21,12 @@ import { useVisualEditor } from './useVisualEditor'
 
 const changes = ['files.changed']
 
+/**
+ * A longer page, in characters, is shown as its source. A browser can take quadratic time to read a crafted page,
+ * on each open: Firefox needs 2 s for 480 kB of attributes in one element, and 33 s for 2 MB.
+ */
+const largestPage = 500_000
+
 export function FileView({
   doc,
   save,
@@ -61,6 +67,7 @@ export function FileView({
   }
   const label = `Edit ${view.name}`
   const shown = view.dirty ? { ...doc, text: view.text } : doc
+  const showsPage = isPage(doc.path) && !view.editing && view.mode === 'preview' && !!view.text.trim()
   const preview = (
     <article className="md-doc pv-content-markdown">
       {isWorkflow(doc.path) ? (
@@ -132,10 +139,15 @@ export function FileView({
           <strong>This file can't be shown here</strong>
           <span>It is not text, or it is larger than 2 MB.</span>
         </div>
-      ) : isPage(doc.path) && !view.editing && view.mode === 'preview' && view.text.trim() ? (
+      ) : showsPage && view.text.length <= largestPage ? (
         <PageFrame key={doc.path} title={view.name} html={view.text} />
       ) : (
         <div className="pv-content-scroll">
+          {showsPage && (
+            <div className="page-bar">
+              <span role="status">This page is over 500,000 characters, too long to show safely. This is its source.</span>
+            </div>
+          )}
           {view.editing && VisualEditor ? (
             <VisualEditor
               label={label}
@@ -159,7 +171,7 @@ export function FileView({
               <strong>This file is empty</strong>
               <span>Choose Edit to start writing.</span>
             </div>
-          ) : canPreview && view.mode === 'preview' ? (
+          ) : canPreview && view.mode === 'preview' && !showsPage ? (
             preview
           ) : (
             <article className="pv-content-text">
