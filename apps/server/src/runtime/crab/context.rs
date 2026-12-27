@@ -148,7 +148,7 @@ async fn prepare_space(
         out.decisions = ids;
     }
     mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
-    let others = others_at_work(svc, req, &snap, &bindings);
+    let others = others_at_work(svc, req, &snap, &bindings, outside);
     append_projects(&mut out.system_prompt, &snap.projects);
     append_others(&mut out.context, &others);
     append_missing(&mut out.context, &snap.missing_bindings);
@@ -262,12 +262,14 @@ fn mount_snapshot_dirs(
         .mount(&snap.workflows_dir, GUEST_WORKFLOWS, MountMode::ReadWrite);
 }
 
-/// One line for each other active run whose agent has a folder of this agent's projects.
+/// One line for each other active run whose agent has a folder of this agent's projects. A chat
+/// from outside is not told what a run works on: that can be the owner's words.
 fn others_at_work(
     svc: &CrabRuntimeServices,
     req: &TurnRequest,
     snap: &LaunchSnapshot,
     folders: &HashMap<String, PathBuf>,
+    outside: bool,
 ) -> Vec<String> {
     let active = svc
         .storage
@@ -294,12 +296,11 @@ fn others_at_work(
             .map(|p| p.alias.as_str())
             .collect();
         if !shared.is_empty() {
-            lines.push(format!(
-                "{} in {}: {}",
-                agent.id,
-                shared.join(", "),
-                other.task
-            ));
+            let mut line = format!("{} in {}", agent.id, shared.join(", "));
+            if !outside {
+                line = format!("{line}: {}", other.task);
+            }
+            lines.push(line);
         }
     }
     lines
