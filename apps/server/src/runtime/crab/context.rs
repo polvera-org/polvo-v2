@@ -138,8 +138,11 @@ async fn prepare_space(
     }
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
     append_tasks(&mut out.system_prompt, &snap.agent.id);
-    if let Ok(Some((decisions, ids))) =
-        crate::proposals::undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
+    let outside = is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id));
+    // The decisions can hold the owner's own words. They wait for a chat of the owner's.
+    if !outside
+        && let Ok(Some((decisions, ids))) =
+            crate::proposals::undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
         append_text(&mut out.context, &decisions);
         out.decisions = ids;
@@ -158,7 +161,7 @@ async fn prepare_space(
         &snap.agent.credential_aliases,
         all_creds,
     );
-    if !is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id)) {
+    if !outside {
         match svc.arms.list() {
             Ok(arms) => {
                 append_arms(&mut out.context, &arms);

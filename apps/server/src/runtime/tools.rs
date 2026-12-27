@@ -80,8 +80,8 @@ fn tools() -> Vec<Tool> {
 
 /// Whether a chat holds a message from outside Polvo. Its agent has only the tools marked
 /// `in_outside_chats`: it creates no agent, gives no task, starts no workflow, runs no action and
-/// opens no workbench. It is told nothing about the owner's computers either. A chat that cannot
-/// be read counts as one.
+/// opens no workbench. It is told nothing about the owner's computers or decisions on proposals
+/// either. A chat that cannot be read counts as one.
 pub(super) fn is_outside_chat(
     storage: Option<&Storage>,
     space_id: &SpaceId,
