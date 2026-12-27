@@ -5,7 +5,8 @@
 //!
 //! A stream carries bytes between the hub and that server. The hub asks for one (`streams`), the
 //! arm dials it (`dialled`), and each side joins its end to a local socket (`relay`). `workbenches`
-//! are the sandboxes that the agents of a space open there by name.
+//! are the sandboxes that the agents of a space open there by name, and `ssh` carries an agent's
+//! `ssh` into one, with the keys of `ssh_folder`.
 
 mod codes;
 mod connect;
@@ -15,6 +16,8 @@ mod git_credential;
 mod join;
 mod relay;
 mod sandcrab;
+mod ssh;
+mod ssh_folder;
 mod streams;
 mod workbenches;
 
@@ -25,6 +28,7 @@ pub use connected::{ConnectedArms, Goodbye};
 pub use git_credential::answer_git;
 pub use join::{run_arm, run_arm_as};
 pub(crate) use relay::MAX_CHUNK;
+pub use ssh_folder::SSH_PORT;
 pub use streams::{ArmStream, StreamId};
 pub use workbenches::{Opened, WorkbenchId};
 
@@ -46,8 +50,11 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(30);
 /// How long the other side has to read the last of a connection before it is gone.
 const GOODBYE_WAIT: Duration = Duration::from_secs(5);
-/// The streams that the hub keeps open to one arm at once.
-const MAX_STREAMS: usize = 64;
+/// The processes that Sandcrab runs in one sandbox at once. Each SSH connection is one.
+const MAX_PROCESSES: usize = 64;
+/// The streams that the hub keeps open to one arm at once: every SSH connection that its sandboxes
+/// can have, and room for other calls beside them.
+const MAX_STREAMS: usize = (sandcrab::MAX_SANDBOXES as usize + 1) * MAX_PROCESSES;
 /// The close codes of the hub for an arm that must not connect again.
 const REMOVED: u16 = 4001;
 const REPLACED: u16 = 4002;

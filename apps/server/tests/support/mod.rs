@@ -5,6 +5,7 @@ pub mod arms;
 pub mod fake_slack;
 pub mod hub;
 pub mod liar;
+pub mod programs;
 pub mod space_git;
 
 use std::ops::Deref;

@@ -11,9 +11,11 @@ const rows = (page: Page) => page.getByRole('complementary', { name: 'Turns' }).
 const turn = (page: Page) => page.getByRole('region', { name: 'Turn', exact: true })
 const title = (page: Page) => turn(page).getByRole('heading', { level: 1 })
 
-test.describe.serial('Logs', () => {
+// The tests share a server and a page, and each makes what it needs, so that it also runs alone.
+test.describe('Logs', () => {
   let polvo: Polvo
   let page: Page
+  let delegated = false
 
   test.beforeAll(async ({ browser }) => {
     polvo = await startPolvo(4371, 20)
@@ -35,7 +37,9 @@ test.describe.serial('Logs', () => {
     await expect(page.getByText(/^Polvo keeps every turn: .* main chat cannot be deleted\.$/)).toBeVisible()
   })
 
-  test('a turn in the chat leads to its trace, with the turn it gave to a teammate', async () => {
+  /** Adds Ada, and has the chat give her a turn. */
+  const askAda = async () => {
+    delegated = true
     await page.evaluate(async () => {
       const { spaces } = await (await fetch('/api/v1/spaces')).json()
       const headers = { 'Content-Type': 'application/json' }
@@ -45,6 +49,19 @@ test.describe.serial('Logs', () => {
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('delegate to ada: ![x](https://images.example/x.png)\nsecond line\nthird line')
     await chat.getByRole('button', { name: 'Send message' }).click()
+  }
+  /** The turns that the tests read: the chat's, the one it gave to Ada, and the chat's with her answer. */
+  const needsTurns = async () => {
+    if (delegated) return
+    await askAda()
+    await openLogs(page)
+    await expect(rows(page)).toHaveText([/Done/, /Done/, /Done/])
+    await nav(page).getByRole('button', { name: 'Workspace' }).click()
+  }
+
+  test('a turn in the chat leads to its trace, with the turn it gave to a teammate', async () => {
+    await askAda()
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     await chat.getByRole('button', { name: 'Log of this turn' }).first().click()
 
     await expect(title(page)).toHaveText(/^Done in /)
@@ -82,6 +99,7 @@ test.describe.serial('Logs', () => {
   })
 
   test('lists the turns, and Escape gives the focus back to the row', async () => {
+    await needsTurns()
     await openLogs(page)
     await expect(rows(page).first()).toContainText(/Done.*tokens/)
     await rows(page).first().press('Enter')
@@ -92,6 +110,8 @@ test.describe.serial('Logs', () => {
   })
 
   test('loads no remote image in the log of a chat that holds text from outside', async () => {
+    await needsTurns()
+    await openLogs(page)
     const thread = /\/threads\/[^/?]+$/
     const task = turn(page).locator('.trace-said').first()
     const teammate = rows(page).filter({ hasText: 'Ada' })
@@ -115,6 +135,8 @@ test.describe.serial('Logs', () => {
   })
 
   test('says when a turn did not load, and tries again', async () => {
+    await needsTurns()
+    await openLogs(page)
     await page.route(TRACE, (route) => route.fulfill({ status: 500, body: '' }))
     await rows(page).first().click()
     await expect(turn(page).getByText('This turn did not load')).toBeVisible()
@@ -124,6 +146,7 @@ test.describe.serial('Logs', () => {
   })
 
   test('older turns take the focus of the button that showed them', async () => {
+    await needsTurns()
     await page.route(/\/activity\?/, async (route) => {
       const answer = await (await route.fetch()).json()
       const at = (n: number) => new Date(Date.now() - (150 - n) * 60_000).toISOString()
@@ -166,6 +189,8 @@ test.describe.serial('Logs', () => {
   })
 
   test('a long turn that failed says its whole cost and why it stopped, and stays in its place', async () => {
+    await needsTurns()
+    await openLogs(page)
     await page.route(TRACE, async (route) => {
       const trace = await (await route.fetch()).json()
       const code = 'x'.repeat(200)
@@ -192,6 +217,8 @@ test.describe.serial('Logs', () => {
   })
 
   test('on a phone the turn fills the screen, and Back leads to its row', async () => {
+    await needsTurns()
+    await openLogs(page)
     await rows(page).first().click()
     await page.setViewportSize({ width: 390, height: 844 })
     const back = turn(page).getByRole('button', { name: 'Back to turns' })
@@ -214,6 +241,7 @@ test.describe.serial('Logs', () => {
 
   test("shows the files of the owner's message as the chat does", async () => {
     await page.setViewportSize({ width: 1300, height: 900 })
+    await needsTurns()
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     const png = Buffer.from(
@@ -244,6 +272,7 @@ test.describe.serial('Logs', () => {
 
   /** Sends a message in the chat and opens the log of its turn. */
   const logOf = async (text: string) => {
+    await needsTurns()
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     const logs = chat.getByRole('button', { name: 'Log of this turn' })
@@ -323,6 +352,7 @@ test.describe.serial('Logs', () => {
     let traces = 0
     let chats = 0
     let chat = ''
+    await needsTurns()
     // As a turn that has started and not ended.
     await page.route(TRACE, async (route) => {
       const trace = await (await route.fetch()).json()
@@ -352,6 +382,7 @@ test.describe.serial('Logs', () => {
     // The answer of the last trace is on the page before the count is read.
     await page.waitForLoadState('networkidle')
     expect(chats).toBe(1)
-    await page.unroute(TRACE)
+    // The new turn still loads the trace. A plain unroute would answer a held load before the handler does.
+    await page.unrouteAll({ behavior: 'wait' })
   })
 })
