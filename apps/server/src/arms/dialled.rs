@@ -22,8 +22,9 @@ pub(super) async fn carry(
     stream: StreamId,
     sandcrab: &SandcrabSocket,
 ) -> Result<(), Ended> {
-    let named = (STREAM_HEADER, stream.to_string());
-    let mut web = dial.open("/api/v1/arms/stream", named, MAX_CHUNK).await?;
+    let id = stream.to_string();
+    let named = [(STREAM_HEADER, id.as_str())];
+    let mut web = dial.open("/api/v1/arms/stream", &named, MAX_CHUNK).await?;
     let answers = match sandcrab {
         Ok(path) => UnixStream::connect(path)
             .await

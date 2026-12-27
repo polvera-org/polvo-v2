@@ -61,6 +61,9 @@ export interface OwnerProfileResponse extends OwnerProfile {
 export type ArmState = 'offline' | 'online' | 'needs_update'
 
 /** Another computer of the owner that joined this hub. */
+/** `missing` is the arm's sentence for why it cannot run them. */
+export type ArmWorkbenches = 'ready' | { missing: string }
+
 export interface Arm {
   id: string
   name: string
@@ -74,6 +77,8 @@ export interface Arm {
     arm_version?: string
     hub_version: string
   }
+  /** As the arm said when it connected. Only an online arm has it, and not one that said nothing. */
+  workbenches?: ArmWorkbenches
 }
 
 /** `GET /api/v1/arms`. */
