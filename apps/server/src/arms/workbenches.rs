@@ -83,8 +83,8 @@ impl AtWork {
 
 impl ConnectedArms {
     /// Finds the workbench, or makes a new and empty one, and lets `ssh` of the sandboxes with this
-    /// `home` into it. Once it has started, it goes on when the
-    /// caller stops waiting, and whoever opens the same name next waits for it.
+    /// `home` into it. Once it has started, it goes on when the caller stops waiting, and whoever
+    /// opens the same name next waits for it.
     pub async fn open_workbench(
         &self,
         id: WorkbenchId,
