@@ -241,6 +241,7 @@ test.describe('Logs', () => {
 
   test("shows the files of the owner's message as the chat does", async () => {
     await page.setViewportSize({ width: 1300, height: 900 })
+    await needsTurns()
     await nav(page).getByRole('button', { name: 'Workspace' }).click()
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
     const png = Buffer.from(
