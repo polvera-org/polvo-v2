@@ -147,7 +147,7 @@ pub fn take_push(
         info!(space = %space.display(), from = base, to = pushed, "took a push");
         done = note_tasks(&changes.iter().filter_map(task_of).collect());
     } else if !left.is_empty() {
-        done = note_tasks(&left.iter().copied().filter_map(task_of).collect());
+        done = note_tasks(&left.iter().filter_map(|(c, _)| task_of(c)).collect());
     }
     drop(commits);
     drop(files);
@@ -176,7 +176,7 @@ fn put_files_back<'a>(
     changes: &'a [Change],
     errors: &str,
     stopped: bool,
-) -> Result<Vec<&'a Change>> {
+) -> Result<Vec<Left<'a>>> {
     let files = || files_of_push(space, trial, pushed, changes, errors, stopped);
     let left = files()?;
     if left.is_empty() {
@@ -188,6 +188,10 @@ fn put_files_back<'a>(
     files()
 }
 
+/// A change of a push that is in the space, and what to add to its name: whether its file is not
+/// whole.
+type Left<'a> = (&'a Change, &'static str);
+
 /// The changes of the push that are in the space and not in its last commit. Anything else that is
 /// not as in the last commit is what an agent wrote. `errors` is what Git said when it took the push,
 /// and `stopped` whether it did not run to its end.
@@ -198,7 +202,7 @@ fn files_of_push<'a>(
     changes: &'a [Change],
     errors: &str,
     stopped: bool,
-) -> Result<Vec<&'a Change>> {
+) -> Result<Vec<Left<'a>>> {
     let changes: HashMap<_, _> = changes.iter().map(|c| (c.path.as_str(), c)).collect();
     let mut uncommitted: BTreeMap<_, &Change> = BTreeMap::new();
     git_each::<()>(space, &STATUS, Stdio::null(), b'\0', |entry| {
@@ -213,29 +217,35 @@ fn files_of_push<'a>(
     for change in uncommitted.into_values() {
         let failed = format!("error: unable to write file {}", change.path);
         let cut_off = killed || stopped || errors.lines().any(|line| line == failed);
-        if is_as_pushed(space, trial, pushed, change, cut_off)? {
-            left.push(change);
+        if let Some(damage) = left_by_push(space, trial, pushed, change, cut_off)? {
+            left.push((change, damage));
         }
     }
+    // What is not whole is named first, so that it is never one of the "more".
+    left.sort_by_key(|(_, damage)| damage.is_empty());
     Ok(left)
 }
 
-/// Whether the space has at this path what the push brings: no file, or its file. The start of its
-/// file counts only when Git may have been `cut_off` in it.
-fn is_as_pushed(
+/// Whether the space has at this path what the push brings, no file or its file, and then `""`.
+/// When Git may have been `cut_off`, the start of its file counts too, and no file where one was:
+/// Git removes the old one before it writes.
+fn left_by_push(
     space: &Path,
     trial: &Path,
     pushed: &str,
     change: &Change,
     cut_off: bool,
-) -> Result<bool> {
+) -> Result<Option<&'static str>> {
     let path = space.join(&change.path);
     let found = path.symlink_metadata().ok().filter(|found| !found.is_dir());
     if change.mode == "000000" {
-        return Ok(found.is_none());
+        return Ok(found.is_none().then_some(""));
+    }
+    if found.is_none() && change.old_mode != "000000" {
+        return Ok(cut_off.then_some(" (missing)"));
     }
     if !found.is_some_and(|found| found.is_file()) {
-        return Ok(false);
+        return Ok(None);
     }
     let mut git = Command::new("git");
     git.current_dir(trial);
@@ -246,20 +256,25 @@ fn is_as_pushed(
         bail!("git cat-file: {}", String::from_utf8_lossy(&file.stderr));
     }
     let found = std::fs::read(path)?;
-    Ok(found == file.stdout || cut_off && file.stdout.starts_with(&found))
+    if found == file.stdout {
+        return Ok(Some(""));
+    }
+    let half = cut_off && file.stdout.starts_with(&found);
+    Ok(half.then_some(" (half written)"))
 }
 
 /// For the owner, who reads the log on the hub.
-fn how_to_take_out(space: &Path, base: &str, left: &[&Change]) -> String {
-    let named = |changes: Vec<&&Change>| {
-        let paths = changes.iter().take(MAX_NAMED).map(|c| shown(&c.path));
+fn how_to_take_out(space: &Path, base: &str, left: &[Left]) -> String {
+    let named = |changes: Vec<&Left>| {
+        let paths = changes.iter().take(MAX_NAMED);
+        let paths = paths.map(|(c, damage)| format!("{}{damage}", shown(&c.path)));
         let paths = paths.collect::<Vec<_>>().join(", ");
         match changes.len().saturating_sub(MAX_NAMED) {
             0 => paths,
             more => format!("{paths} and {more} more"),
         }
     };
-    let (new, old): (Vec<_>, Vec<_>) = left.iter().partition(|c| c.old_mode == "000000");
+    let (new, old): (Vec<_>, Vec<_>) = left.iter().partition(|(c, _)| c.old_mode == "000000");
     let mut steps = format!(
         "Git failed during a push, and files of it are left in {}. The last commit before the push is {base}. Take them out in that folder. `git status` shows them until the next push or the end of an agent's turn commits them; these steps work after that too.",
         space.display()
