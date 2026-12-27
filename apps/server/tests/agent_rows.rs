@@ -93,6 +93,25 @@ fn two_spaces_each_list_their_own_polvo() {
     assert_eq!(space(&store, &second).threads[0].agent_id, "polvo".into());
 }
 
+/// The page takes the first agent of a listed space for its main agent.
+#[test]
+fn a_listed_space_names_its_main_agent_first() {
+    let store = Storage::open_in_memory().unwrap();
+    let first = register(&store, "a");
+    let second = register(&store, "b");
+    let team: Vec<(AgentId, String)> = ["zed", "ada"]
+        .map(|id| (id.into(), id.to_string()))
+        .to_vec();
+
+    // The rows of the second space carry its id, as the first one owns the plain ones.
+    for id in [&first, &second] {
+        store.sync_space_agents(id, &team).unwrap();
+        store.update_space_meta(id, "a", &"zed".into(), "").unwrap();
+        let listed: Vec<AgentId> = space(&store, id).agents.into_iter().map(|a| a.id).collect();
+        assert_eq!(listed, ["zed".into(), "ada".into()]);
+    }
+}
+
 /// The row comes from the files of the space, so a chat of any other id is refused.
 #[test]
 fn a_chat_of_an_agent_without_a_row_is_refused_and_makes_no_row() {

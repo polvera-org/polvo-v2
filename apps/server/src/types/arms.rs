@@ -69,6 +69,18 @@ pub struct Arm {
     /// There when the state is `needs_update`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<ArmUpdate>,
+    /// Whether it can run workbenches, as it said when it connected. Only an online arm has it, and
+    /// not one that said nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbenches: Option<ArmWorkbenches>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArmWorkbenches {
+    Ready,
+    /// The arm's sentence for why it cannot.
+    Missing(String),
 }
 
 /// The two versions that do not fit.

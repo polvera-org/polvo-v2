@@ -26,7 +26,7 @@ Run the quick checks, and the tests that your change can break:
 ```sh
 cargo fmt --all -- --check
 cargo clippy -p polvo --all-targets -- -D warnings
-npx tsc --noEmit
+npx tsc --noEmit && npx tsc -p tsconfig.node.json
 ```
 
 [Verification](docs/dev/local.md#verification) says how to run one test file, and the full gate, `scripts/check.sh`. You do not need the full gate on your computer: GitHub runs it.

@@ -155,12 +155,16 @@ async fn prepare_space(
         all_creds,
     );
     if !is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id)) {
-        // A workbench has the network. A space that has it off must not get out through one.
-        if out.env.sandbox.network {
-            out.env.sandbox.answered_port = Some(ssh_port(svc, req));
-        }
         match svc.arms.list() {
-            Ok(arms) => append_arms(&mut out.context, &arms),
+            Ok(arms) => {
+                append_arms(&mut out.context, &arms);
+                // A workbench has the network. A space that has it off must not get out through
+                // one. A sandbox whose port fails does not start, so only a turn that can use the
+                // port has it.
+                if out.env.sandbox.network && !arms.is_empty() {
+                    out.env.sandbox.answered_port = Some(ssh_port(svc, req));
+                }
+            }
             Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),
         }
     }

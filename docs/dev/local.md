@@ -87,7 +87,7 @@ That gate checks the names and the direction of the server's dependencies, then 
 ```sh
 cargo fmt --all -- --check
 cargo clippy -p polvo --all-targets -- -D warnings
-npx tsc --noEmit
+npx tsc --noEmit && npx tsc -p tsconfig.node.json
 cargo test -p polvo --test tasks            # one file of apps/server/tests
 npx vitest run apps/web/src/api             # the unit tests of one folder
 npm run build && cargo build -p polvo       # the e2e tests start target/debug/polvo, which serves this build of the page

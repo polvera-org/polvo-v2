@@ -349,14 +349,15 @@ test.describe('Logs', () => {
   })
 
   test('asks once whether the chat holds text from outside, while its turn goes on', async () => {
-    let traces = 0
+    let again = false
     let chats = 0
     let chat = ''
     await needsTurns()
     // As a turn that has started and not ended.
     await page.route(TRACE, async (route) => {
       const trace = await (await route.fetch()).json()
-      traces += 1
+      // A later answer says so, which shows when the page has it.
+      if (again) trace.messages[0].text = 'loaded again'
       chat = `/threads/${trace.turn.thread_id}`
       await route.fulfill({ json: { ...trace, turn: { ...trace.turn, outcome: undefined, status: 'running' } } })
     })
@@ -368,7 +369,7 @@ test.describe('Logs', () => {
     await page.getByRole('region', { name: 'Chat with Polvo' }).getByRole('button', { name: 'Log of this turn' }).last().click()
     await expect(asked().text).toBeVisible()
     await expect.poll(() => chats).toBe(1)
-    const before = traces
+    again = true
     // Another turn of the space, which makes the open log load again.
     await page.evaluate(async (threadId) => {
       const { spaces } = await (await fetch('/api/v1/spaces')).json()
@@ -378,9 +379,8 @@ test.describe('Logs', () => {
         body: JSON.stringify({ v: 1, command: 'send', space_id: spaces[0].id, thread_id: threadId, request_id: crypto.randomUUID(), text: 'again' }),
       })
     }, chat.split('/').at(-1)!)
-    await expect.poll(() => traces).toBeGreaterThan(before)
-    // The answer of the last trace is on the page before the count is read.
-    await page.waitForLoadState('networkidle')
+    // The page shows a trace after whatever its load asked for, so the count is whole by now.
+    await expect(asked().text).toHaveText('loaded again')
     expect(chats).toBe(1)
     // The new turn still loads the trace. A plain unroute would answer a held load before the handler does.
     await page.unrouteAll({ behavior: 'wait' })
