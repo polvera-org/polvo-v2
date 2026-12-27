@@ -147,6 +147,30 @@ pub fn slugify_id(input: &str) -> String {
     slug_of(input).unwrap_or_else(|| format!("item-{}", &Uuid::new_v4().simple().to_string()[..6]))
 }
 
+/// The id that the name of an agent gives: an accented letter counts as the letter, so "José" is
+/// `jose`. Versions before this left the letter out, as [`slug_of`] does.
+pub fn agent_slug_of(name: &str) -> Option<String> {
+    slug_of(&without_accents(name))
+}
+
+pub fn without_accents(text: &str) -> String {
+    let plain = |c: char| match c.to_lowercase().next().unwrap_or(c) {
+        'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ą' => 'a',
+        'ç' | 'ć' | 'č' => 'c',
+        'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => 'e',
+        'í' | 'ì' | 'î' | 'ï' | 'ī' => 'i',
+        'ł' => 'l',
+        'ñ' | 'ń' | 'ň' => 'n',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' => 'o',
+        'ś' | 'š' => 's',
+        'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        _ => c,
+    };
+    text.chars().map(plain).collect()
+}
+
 /// None for a name without a letter or digit of ASCII.
 pub fn slug_of(input: &str) -> Option<String> {
     let mut out = String::new();

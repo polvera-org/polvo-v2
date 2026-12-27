@@ -312,7 +312,8 @@ pub fn delete_agent_dir(
     }
 
     // The lists go first: if one cannot be written, the agent is still there to delete again.
-    let mut changed = replace_in_delegates(root, agent_id, None)?;
+    let mut changed = Vec::new();
+    replace_in_delegates(root, agent_id, None, &mut changed)?;
     std::fs::remove_dir_all(&agent_dir)?;
     changed.push(format!("agents/{agent_id}"));
     Ok(changed)
@@ -334,8 +335,8 @@ pub(crate) fn replace_in_delegates(
     root: &Path,
     agent_id: &AgentId,
     to: Option<&AgentId>,
-) -> std::io::Result<Vec<String>> {
-    let mut changed = Vec::new();
+    changed: &mut Vec<String>,
+) -> std::io::Result<()> {
     for entry in std::fs::read_dir(root.join("agents"))? {
         let entry = entry?;
         // A link could lead to a folder outside the space.
@@ -350,7 +351,12 @@ pub(crate) fn replace_in_delegates(
         else {
             continue;
         };
-        if !agent.delegates.contains(agent_id) {
+        // A copy of the folder, made by hand, still has the id of the agent that goes. The next
+        // open would take it for that agent, renamed, and give it the chats.
+        let is_copy = to.is_none() && agent.id == *agent_id;
+        if is_copy {
+            agent.id = entry.file_name().to_string_lossy().into_owned().into();
+        } else if !agent.delegates.contains(agent_id) {
             continue;
         }
         replace_id(&mut agent.delegates, agent_id, to);
@@ -361,7 +367,7 @@ pub(crate) fn replace_in_delegates(
             entry.file_name().to_string_lossy()
         ));
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// Removes the file in `projects/` that describes a project, and returns its path in the space.

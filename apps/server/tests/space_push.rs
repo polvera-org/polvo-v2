@@ -599,6 +599,11 @@ async fn what_a_push_may_not_bring_is_refused_before_a_file_changes() {
             Box::new(set("agents/polvo/drafts")),
         ),
         (
+            "a file for the log of an agent",
+            "A push cannot change agents/polvo/log",
+            Box::new(set("agents/polvo/log")),
+        ),
+        (
             "a file for the deliverables of an agent",
             "A push cannot change agents/polvo/deliverables",
             Box::new(set("agents/polvo/deliverables")),
