@@ -209,10 +209,8 @@ async fn without_network_a_sandbox_reaches_only_its_forwarded_port() {
     let config = SandboxConfig::from_template("general")
         .network(NetworkPolicy::Disabled)
         .forward(port);
-    let sandbox = build_docker_sandcrab(&tmp, vec![])
-        .spawn(config)
-        .await
-        .expect("spawn sandbox");
+    let sandcrab = build_docker_sandcrab(&tmp, vec![]);
+    let sandbox = sandcrab.spawn(config).await.expect("spawn sandbox");
     sandbox
         .serve_forwards_with(move |asked| async move {
             if asked == port {
@@ -239,10 +237,8 @@ async fn with_network_a_sandbox_reaches_no_loopback_service_and_no_cloud_metadat
     let port = loopback_service().await;
     let tmp = TempDir::new().expect("tempdir");
     let config = SandboxConfig::from_template("general").network(NetworkPolicy::Unrestricted);
-    let sandbox = build_docker_sandcrab(&tmp, vec![])
-        .spawn(config)
-        .await
-        .expect("spawn sandbox");
+    let sandcrab = build_docker_sandcrab(&tmp, vec![]);
+    let sandbox = sandcrab.spawn(config).await.expect("spawn sandbox");
 
     // Sandcrab's own route refuses it at once, also where no cloud answers.
     let (code, printed) = connect(&sandbox, "169.254.169.254", 80).await;
