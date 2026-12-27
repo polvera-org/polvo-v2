@@ -6,16 +6,18 @@ use sandcrab_sdk::MountMode;
 use serde_json::Value;
 use tracing::warn;
 
-use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
+use crate::proposals::{
+    WorkingCopy, stage_waiting_files, stage_working_copy, unsaved_files_prompt,
+};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::{
-    GUEST_HOME, GUEST_TASKS, GUEST_WORKFLOWS, check_project_folder,
+    GUEST_HOME, GUEST_TASKS, GUEST_WAITING, GUEST_WORKFLOWS, check_project_folder,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
     WITHOUT_SPACE, append_arms, append_computer, append_missing, append_others, append_own_files,
-    append_owner, append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
-    compose_space_system_prompt, context_block,
+    append_owner, append_projects, append_tasks, append_team, append_text, append_waiting,
+    append_wiki_launch_map, compose_space_system_prompt, context_block,
 };
 use crate::runtime::tools::{is_outside_chat, tool_definitions};
 use crate::runtime::workbench_tools::ssh_port;
@@ -323,6 +325,18 @@ async fn stage_self_working_copy(
             });
             append_own_files(&mut out.system_prompt, &copy.agent_id, &copy.self_dir());
             append_text(&mut out.context, unsaved.as_deref().unwrap_or_default());
+            match stage_waiting_files(&svc.storage, &copy) {
+                Ok(waiting) if waiting.is_empty() => {}
+                Ok(waiting) => {
+                    out.env
+                        .sandbox
+                        .mount(copy.waiting_dir(), GUEST_WAITING, MountMode::ReadOnly);
+                    append_waiting(&mut out.context, &waiting);
+                }
+                Err(err) => {
+                    warn!(run_id = %req.run_id, error = %err, "the agent is not told what waits for the owner")
+                }
+            }
             out.working_copy = Some(copy);
         }
         Err(err) => {

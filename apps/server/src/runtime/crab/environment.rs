@@ -16,15 +16,18 @@ use crate::vendor::{GUEST_TOOLS, gh_dir, tools_root};
 
 pub(super) const GUEST_TASKS: &str = "/workspace/tasks";
 pub(super) const GUEST_WORKFLOWS: &str = "/workspace/workflows";
+/// The identity files of the agent that wait for the owner.
+pub(super) const GUEST_WAITING: &str = "/workspace/waiting";
 pub(super) const GUEST_HOME: &str = "/home/sandcrab";
 /// The folders that Polvo mounts in a sandbox besides the projects.
-const GUEST_FOLDERS: [&str; 9] = [
+const GUEST_FOLDERS: [&str; 10] = [
     GUEST_HOME,
     GUEST_TOOLS,
     "/workspace/wiki",
     GUEST_TASKS,
     GUEST_WORKFLOWS,
     "/workspace/self",
+    GUEST_WAITING,
     GUEST_ATTACHMENTS,
     "/opt/polvo",
     "/auth",

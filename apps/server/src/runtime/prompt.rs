@@ -241,6 +241,12 @@ pub fn append_missing(prompt: &mut String, missing: &[String]) {
     add(prompt, text!("missing"), &[("missing", &list(missing))]);
 }
 
+/// The agent's identity files with a change that waits for the owner. The files are in the sandbox:
+/// their text here would go with every message until the owner decides.
+pub fn append_waiting(prompt: &mut String, files: &[String]) {
+    add(prompt, text!("waiting"), &[("files", &files.join(", "))]);
+}
+
 pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
     let team = team.iter().map(|agent| {
         format!(
