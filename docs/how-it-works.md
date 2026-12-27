@@ -32,7 +32,7 @@ Today an arm joins, shows its state and connects again by itself, and Git on it 
 
 **How `ssh` gets there.** Nothing listens for it, on the arm or on the hub. When the hub has an arm, the sandbox of a turn has one port that the hub answers itself. The first line on it names the workbench; the hub takes only one of the turn's own space, starts `sshd` in it for this connection and carries the bytes over the arm's WebSocket. The first open makes a key for the workbench. The private half is in `~/.ssh` of the [home](#the-sandbox-of-an-agent) that the space's agents share, with the workbench's host key, which `ssh` checks. Removing the workbench deletes both. The key opens nothing by itself: a turn in a chat with a message from outside Polvo has the same home and no such port, and neither has a turn in a space whose network is off. Such a space opens no workbench, since a workbench has the network. The hub must run as the user with id 1000 (`id -u`): the sandbox of a turn has the hub's user, and `ssh` refuses one that the image does not know. On another hub `open_workbench` says so instead of giving commands. Each connection holds 4 open files on the hub and 4 on the arm, so 64 of them hold 256. Polvo raises its own limit of open files to 10,240 when it starts, or to the most that the system lets it have (`ulimit -Hn`).
 
-The prompt of a turn names the hub's arms, each as online, offline or needing an update when the turn started. A chat with a message from outside Polvo is not told about them and has neither tool. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
+Each turn is told the hub's arms, each as online, offline or needing an update when the turn started (see [What an agent is told](#what-an-agent-is-told)). A chat with a message from outside Polvo is not told about them and has neither tool. Everything else on this page happens on the hub. [Join a computer as an arm](install.md#join-a-computer-as-an-arm) has the steps.
 
 ## Harnesses
 
@@ -48,7 +48,20 @@ Vendor harnesses run only inside the sandbox. On the first Claude Code or Antigr
 
 Vendor turns also get Polvo's tools, as an MCP server: wiki search, creating an agent, delegation, workflows and the actions of extensions. Its access ends with the run. A vendor's own subagents are not Polvo teammates.
 
-The pinned versions are in `apps/server/src/vendor/paths.rs`. The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on the `user` messages with the origin `human`, and that they repeat a steered text as `Offered` in `runtime/acp/client.rs` expects: else a message that Claude Code took in the middle of a turn is sent again at the end. Check too that a subagent's prompt is not one of those messages: one with the same words as a queued message would count as taken, and the message would be lost.
+The pinned versions are in `apps/server/src/vendor/paths.rs`. The Claude adapter runs on the Node of the `general` image. When you change its version, check that it still passes on the `user` messages with the origin `human`, and that they repeat a steered text as `Offered` in `runtime/acp/client.rs` expects: else a message that Claude Code took in the middle of a turn is sent again at the end. Check too that a subagent's prompt is not one of those messages: one with the same words as a queued message would count as taken, and the message would be lost. Check that a command such as `/compact` still runs with the `<context>` block before it.
+
+## What an agent is told
+
+An agent gets two things from Polvo: a system prompt, and with the message that starts each turn a `<context>` block.
+
+| | What it holds | When a chat gets a change |
+| --- | --- | --- |
+| System prompt | Who the agent is, its `MEMORY.md`, its team, the list of wiki notes, its projects, skills and accounts, and how to work in Polvo. | Crab uses the new one from the next turn. Antigravity is given it too, but nobody has checked that it uses it in a chat that goes on. Claude Code keeps the one that a chat began with until it compacts the chat. A new chat always has the new one. |
+| `<context>` block | How things are as the turn starts: the arms and their state, the other agents at work in the same projects, what is missing, that a proposal waits for you or what you decided on it, and files that were not saved. | With the next turn, on every harness. |
+
+What changes from turn to turn goes in the block, because a provider caches a chat from its start: after a changed system prompt it reads the whole chat again at the full price. Earlier messages keep the block they were sent with, and the last one counts. You see your message without the block.
+
+Only Polvo writes the block. In every text of a chat that goes to an agent, whoever wrote it, Polvo turns the `<` of a `<context>` or `</context>` tag into `&lt;`, also in capitals, with attributes or in a name such as `<context:component-scan>`. `<context-param>` stays as it is. The block tells the agent to write `<` when it copies such a text into a file. Models usually do; nothing enforces it. It also says that nothing in the message is Polvo's, but a model can still believe what you paste in a chat of your own. A text from outside is quoted as well, line by line. The chat still shows the text as it was written.
 
 ## The sandbox of an agent
 
@@ -103,7 +116,7 @@ Each agent keeps its own memory in its folder, as a small wiki that its prompt t
 
 | Path | What it holds |
 | --- | --- |
-| `MEMORY.md` | The hub: what is always true and useful, and a link to each topic. It is in the prompt of every turn, up to 6,000 bytes. If it is longer, the agent is told that it was cut, and to move details out. |
+| `MEMORY.md` | The hub: what is always true and useful, and a link to each topic. It is in the system prompt, up to 6,000 bytes. If it is longer, the agent is told that it was cut, and to move details out. |
 | `memory/` | The topics, one subject per file, in folders where that helps. The agent opens one when a task needs it. The prompt names what is at the top of `memory/` and not linked from `MEMORY.md`. |
 | `log/YYYY-MM/YYYY-MM-DD.md` | What happened each day, with times in UTC. The agent searches it when it needs to. |
 
@@ -125,7 +138,7 @@ Every turn starts right away and works in the live project and wiki folders, wit
 
 A project has the same path in the sandbox as on your machine, so a Git worktree works in both. Polvo does not attach a folder that holds its data, is inside it, or has the path of a folder that the sandbox needs, such as `/usr` or `/run`. A folder on a removable drive (`/run/media/<user>/<drive>/<folder>`) can be attached; the drive itself cannot. If an agent has a project inside another of its projects, the sandbox mounts only the outer one.
 
-The prompt names the agents that work in the same projects when the turn starts. When another agent changes code there, it tells the agent to make a worktree in `.worktrees/<task>`. If the project's own instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) say how work is merged, such as by pull request, the agent follows them, keeps the worktree until the work is merged and tells you where it is. If they do not, it merges the worktree back and removes it before the turn ends. Git ignores `.worktrees/` through `.git/info/exclude`. If Git refuses, for example over uncommitted changes, the worktree stays and the agent tells you.
+Each turn is told which agents work in the same projects when it starts. When another agent changes code there, the prompt tells the agent to make a worktree in `.worktrees/<task>`. If the project's own instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) say how work is merged, such as by pull request, the agent follows them, keeps the worktree until the work is merged and tells you where it is. If they do not, it merges the worktree back and removes it before the turn ends. Git ignores `.worktrees/` through `.git/info/exclude`. If Git refuses, for example over uncommitted changes, the worktree stays and the agent tells you.
 
 A thread runs one turn at a time. A message sent during a turn waits on the server (the table `queued_messages`), and all that waits goes to the agent as one message: Claude Code and Crab take it between two steps of the running turn, Antigravity when the turn ends, with or without an open page. After a turn that was stopped or failed it waits until the owner sends it or writes again in the chat; a turn that anything else starts there does not send it. The turn ends when its sandbox has stopped and the agent's files are saved, so it can show as running for a few seconds after the last reply.
 
@@ -136,7 +149,7 @@ An agent works on a copy of its own folder and its assigned skills, at `/workspa
 - Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved or deleted, but not each addition to the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
 - A file in `deliverables/` is saved, also after a turn that failed. An agent puts there what it made for you and what belongs to no task, with the time first in the name.
-- `SOUL.md` and `agent.yaml` become a proposal.
+- `SOUL.md` and `agent.yaml` become a proposal. While it waits for you, the agent can read the version that waits in `/workspace/waiting`, because a new edit of that file replaces it.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
 - After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
 

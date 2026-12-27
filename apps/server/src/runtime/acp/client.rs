@@ -30,6 +30,8 @@ const MAX_STDERR_CHARS: usize = 1000;
 pub struct AcpTurn<'a> {
     pub cwd: &'a str,
     pub system_prompt: &'a str,
+    /// Goes before the text of this turn, as a block of its own.
+    pub context: &'a str,
     /// What the agent reads: in the session with this id, or in a new one, which does not remember
     /// the earlier messages.
     pub text: &'a (dyn Fn(Option<&str>) -> String + Sync),
@@ -119,7 +121,10 @@ async fn start_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
         warn!(%error, model = turn.model, "the agent stays on its default model");
     }
     let prompt_id = agent
-        .start_call("session/prompt", session_prompt_params(&session_id, &text))
+        .start_call(
+            "session/prompt",
+            session_prompt_params(&session_id, turn.context, &text),
+        )
         .await?;
     Ok((session_id, prompt_id))
 }

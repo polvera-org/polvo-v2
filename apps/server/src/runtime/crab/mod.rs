@@ -337,6 +337,7 @@ impl CrabRuntime {
         cancel: &mut watch::Receiver<bool>,
         sink: &mpsc::Sender<RuntimeEvent>,
     ) -> session::TurnResult {
+        let context = prepared.context.clone();
         let (agent, ctx, spawner) = match self.build_turn_agent(req, prepared, cancel).await {
             Ok(v) => v,
             Err(err) => {
@@ -380,7 +381,8 @@ impl CrabRuntime {
                 req.native_session_id.as_deref(),
                 &req.text,
             );
-            match handle.prompt(&prompt) {
+            let prompt = format!("{context}\n\n{prompt}");
+            match handle.prompt(prompt.trim_start()) {
                 Ok(_) => {
                     let output = TurnOutput::new(req, &ctx.provider, &ctx.account_alias, sink);
                     let steers = self.steers.open(&req.run_id);

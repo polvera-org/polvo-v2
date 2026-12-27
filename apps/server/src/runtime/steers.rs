@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 
 use super::Steered;
+use super::turn_context::without_fences;
 use crate::types::RunId;
 
 /// A text for a running turn. A reply that is dropped says that the agent did not take it.
@@ -36,7 +37,7 @@ impl Steers {
 
     pub async fn steer(&self, run_id: &RunId, text: &str) -> Steered {
         let (reply, answer) = oneshot::channel();
-        let text = text.to_string();
+        let text = without_fences(text);
         if let Some(run) = self.0.lock().unwrap().get(run_id) {
             let _ = run.send(Steer { text, reply });
         } else {
