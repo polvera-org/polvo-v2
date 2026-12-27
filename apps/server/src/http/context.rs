@@ -40,18 +40,23 @@ pub fn context_summary_for(
     })
 }
 
+/// The notes in a folder and the folders inside it.
 fn count_markdown(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
     entries
         .flatten()
-        .filter(|entry| {
-            entry
-                .path()
+        .map(|entry| {
+            let path = entry.path();
+            // Not for a link, which could lead back here.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                return count_markdown(&path);
+            }
+            let is_note = path
                 .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+            usize::from(is_note)
         })
-        .count()
+        .sum()
 }

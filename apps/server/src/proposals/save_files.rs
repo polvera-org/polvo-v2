@@ -179,6 +179,8 @@ impl Save<'_> {
             self.check_size(mine)?;
             match decide(self, path, mine, base)? {
                 Outcome::Unchanged => {}
+                // Most turns add to the log, so the chat does not repeat it each time.
+                Outcome::Done("saved") if path.starts_with("log/") => {}
                 Outcome::Done(action) => self.items.push(AgentFileItem {
                     kind: kind.to_string(),
                     action: action.to_string(),
@@ -293,17 +295,23 @@ pub(super) fn kind_of(path: &str) -> &'static str {
     match path.split('/').collect::<Vec<_>>().as_slice() {
         ["SOUL.md" | "agent.yaml"] => "identity",
         ["MEMORY.md"] => "memory",
-        ["memory", name] if name.ends_with(".md") => "memory",
+        ["memory" | "log", .., name] if name.ends_with(".md") => "memory",
         ["skills", _, ..] => "skill",
         _ => "other",
     }
 }
 
-/// What is saved as one thing: a skill folder, a draft, a deliverable, a file, or another folder.
+/// What is saved as one thing: a skill folder, a draft, a deliverable, a note, a file, or another
+/// folder.
 fn unit_of(path: &str) -> String {
     match path.split('/').collect::<Vec<_>>().as_slice() {
         ["drafts" | "deliverables", ..] => path.to_string(),
-        ["skills" | "memory", name, ..] => format!("{}/{name}", path.split('/').next().unwrap()),
+        ["skills", name, ..] => format!("skills/{name}"),
+        // A folder that took the place of a note is one thing with it.
+        parts @ ["memory" | "log", ..] => {
+            let note = parts.iter().position(|part| part.ends_with(".md"));
+            parts[..note.map_or(parts.len(), |at| at + 1)].join("/")
+        }
         parts => parts[0].to_string(),
     }
 }

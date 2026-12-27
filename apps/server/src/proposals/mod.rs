@@ -23,7 +23,7 @@ pub use create::{
 pub use diff::unified_diff;
 pub use identity::identity_file;
 pub use memory::merge_unambiguous;
-pub use memory_index::compact_memory_for_launch;
+pub use memory_index::{MEMORY_MD_BYTES, compact_memory_for_launch};
 pub use notices::{
     compose_notice_prompt, queue_proposal_notice, take_undelivered_notice_prompt,
     unsaved_files_prompt,

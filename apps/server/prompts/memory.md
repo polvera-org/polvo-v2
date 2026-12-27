@@ -1,2 +1,2 @@
-## Memory Index (MEMORY.md)
+## Memory (MEMORY.md)
 {{memory}}
