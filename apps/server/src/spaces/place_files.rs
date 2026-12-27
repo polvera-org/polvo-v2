@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
+use std::sync::Once;
 
 use anyhow::{Context, Result};
 use rustix::fs::{
@@ -17,6 +18,7 @@ use rustix::fs::{
 use rustix::io::Errno;
 use rustix::path::Arg;
 use sha2::{Digest, Sha256};
+use tracing::warn;
 
 use super::pushed_commits::{Change, shown};
 
@@ -65,6 +67,12 @@ pub(super) fn place_files<'a>(
     changes: &'a [Change],
     seen: &[Found],
 ) -> Result<Option<&'a str>> {
+    let once = Once::new();
+    let warn_no_swap = || {
+        once.call_once(|| {
+            warn!(space = %space.display(), "the disk of this space cannot swap two files in one step, so a push can write over what an agent saves in the same instant");
+        });
+    };
     let space = open_root(space)?;
     let (gone, brought): (Vec<_>, Vec<_>) =
         changes.iter().zip(seen).partition(|(c, _)| c.is_gone());
@@ -82,7 +90,7 @@ pub(super) fn place_files<'a>(
         let path = &change.path;
         let is_done = match change.is_gone() {
             true => delete(&space, &staged.with_file_name("deleted"), path, seen),
-            false => place(&space, &staged.join(path), change, seen),
+            false => place(&space, &staged.join(path), change, seen, &warn_no_swap),
         }
         .with_context(|| format!("failed to change {}", shown(path)))?;
         if !is_done {
@@ -93,7 +101,13 @@ pub(super) fn place_files<'a>(
 }
 
 /// Returns false when something else than `seen` is there, which then stays.
-fn place(space: &OwnedFd, staged: &Path, change: &Change, seen: &Found) -> io::Result<bool> {
+fn place(
+    space: &OwnedFd,
+    staged: &Path,
+    change: &Change,
+    seen: &Found,
+    warn_no_swap: &impl Fn(),
+) -> io::Result<bool> {
     let (folder, name) = open_parent(space, &change.path, true)?;
     let is_file = matches!(seen, Found::File { .. });
     if change.is_new() || !is_file {
@@ -112,16 +126,23 @@ fn place(space: &OwnedFd, staged: &Path, change: &Change, seen: &Found) -> io::R
     if !is_file || find_in(&folder, name)? != *seen {
         return Ok(false);
     }
-    exchange(staged, &folder, name, seen)
+    exchange(staged, &folder, name, seen, warn_no_swap)
 }
 
 /// The two files change places in one step. So a change made since the last look comes out here, and
 /// goes back: it is not written over. When there is one more by then, the last one counts.
-fn exchange(staged: &Path, folder: &OwnedFd, name: &str, seen: &Found) -> io::Result<bool> {
+fn exchange(
+    staged: &Path,
+    folder: &OwnedFd,
+    name: &str,
+    seen: &Found,
+    warn_no_swap: &impl Fn(),
+) -> io::Result<bool> {
     let pushed = find_in(CWD, staged)?;
     let swap = || renameat_with(CWD, staged, folder, name, RenameFlags::EXCHANGE);
     match swap() {
         Err(why) if is_unknown(why) => {
+            warn_no_swap();
             renameat(CWD, staged, folder, name)?;
             return Ok(true);
         }
@@ -353,7 +374,7 @@ mod tests {
         for name in ["a", "b"] {
             fs::write(root.join(name), "x").unwrap();
         }
-        assert!(!exchange(&staged.join("a"), &folder, "a", &seen[0]).unwrap());
+        assert!(!exchange(&staged.join("a"), &folder, "a", &seen[0], &|| ()).unwrap());
         let aside = staged.join("aside");
         assert!(!take_out(&folder, "b", &aside, &seen[1]).unwrap());
         for name in ["a", "b"] {
