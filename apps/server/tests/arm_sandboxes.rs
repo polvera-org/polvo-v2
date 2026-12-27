@@ -239,7 +239,7 @@ async fn the_hub_runs_a_program_in_a_sandbox_on_an_arm() {
 
 /// The arm passes on every request unread, so its server must refuse these by itself.
 #[tokio::test]
-async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
+async fn an_arm_refuses_a_mount_root_another_user_and_too_many_or_too_large_sandboxes() {
     let hub = Hub::start().await;
     let arm = Computer::join(&hub, &hub.url).await;
     let mut raw = Raw::open(&hub, &arm.id).await;
@@ -271,10 +271,13 @@ async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
         (with("user", json!("1000:0")), "has uid or gid 0"),
         (with("user", json!("4242:1000")), "uid 4242 is not"),
         (with("user", json!("1000:4242")), "gid 4242 is not"),
-        (with("resources", json!({ "vcpu": 9 })), "at most 8 vcpu"),
         (
-            with("resources", json!({ "memory_mb": 16385 })),
-            "at most 16384 memory_mb",
+            with("resources", json!({ "vcpu": 3 })),
+            "at most 2 CPUs per sandbox",
+        ),
+        (
+            with("resources", json!({ "memory_mb": 5120 })),
+            "at most 4096 MB of memory per sandbox",
         ),
     ] {
         let answer = raw.ask("sandbox.create", create.clone()).await;
@@ -283,10 +286,9 @@ async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
     }
     assert_eq!(arm.started(), 0);
 
+    let largest = with("resources", json!({ "vcpu": 2, "memory_mb": 4096 }));
     for _ in 0..4 {
-        let answer = raw
-            .ask("sandbox.create", with("labels", json!({ "a": "b" })))
-            .await;
+        let answer = raw.ask("sandbox.create", largest.clone()).await;
         assert!(answer["result"].is_object(), "{answer}");
     }
     let refused = hub
