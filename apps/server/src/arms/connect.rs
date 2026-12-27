@@ -13,7 +13,10 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use super::dialled::{SandcrabSocket, carry};
 use super::join::{SavedHub, hub_client, printable, refusal};
-use super::{MAX_STREAMS, NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION_HEADER};
+use super::{
+    MAX_STREAMS, NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION_HEADER,
+    WORKBENCHES_HEADER, WORKBENCHES_READY,
+};
 
 /// The longest wait between two tries.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -54,13 +57,14 @@ pub(super) async fn stay_connected(
     // Each change is said once. A refusal and an unreachable hub each end the other.
     let mut said_unreachable = false;
     let mut said_outdated = String::new();
+    let workbenches = match sandcrab {
+        Ok(_) => WORKBENCHES_READY,
+        Err(why) => why,
+    };
     loop {
+        let named = [(VERSION_HEADER, version), (WORKBENCHES_HEADER, workbenches)];
         let ended = match dial
-            .open(
-                "/api/v1/arms/connect",
-                (VERSION_HEADER, version.to_string()),
-                MAX_MESSAGE_BYTES,
-            )
+            .open("/api/v1/arms/connect", &named, MAX_MESSAGE_BYTES)
             .await
         {
             Ok(socket) => {
@@ -119,20 +123,24 @@ pub(super) struct Dial<'a> {
 }
 
 impl Dial<'_> {
-    /// Opens a WebSocket at a path of the hub. It takes messages of up to `limit` bytes.
+    /// Opens a WebSocket at a path of the hub, with these headers. It takes messages of up to
+    /// `limit` bytes.
     pub async fn open(
         &self,
         path: &str,
-        (name, value): (&str, String),
+        headers: &[(&str, &str)],
         limit: usize,
     ) -> Result<WebSocketStream<Upgraded>, Ended> {
         let hub = &self.saved.hub;
         let key = generate_key();
-        let response = self
+        let mut request = self
             .client
             .get(format!("{hub}{path}"))
-            .bearer_auth(&self.saved.token)
-            .header(name, value)
+            .bearer_auth(&self.saved.token);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request
             .header(header::CONNECTION, "Upgrade")
             .header(header::UPGRADE, "websocket")
             .header(header::SEC_WEBSOCKET_VERSION, "13")
