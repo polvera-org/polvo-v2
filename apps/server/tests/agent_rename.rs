@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use http::StatusCode;
 use polvo::delegation::check_targets;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::git::git_run;
+use polvo::spaces::git::{checkpoint_space, git_run};
 use polvo::types::{AgentId, RunId, RunOutcome, RunState, ThreadId};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -339,6 +339,177 @@ async fn the_next_save_finishes_a_rename_that_was_cut_short() {
     );
     let task = fx.read("tasks/plan/plan.md");
     assert_eq!(task, "---\nassignee: nexo\n---\n# Plan\n");
+}
+
+const TASK: &str = "---\nassignee: brain\n---\n# Plan\n";
+const WORKFLOW: &str =
+    "steps:\n  - id: plan\n    type: agent_turn\n    with: { agent: brain, task: Plan. }\n";
+
+/// The files that name `brain`. A rename writes those of the agents first, then the workflows, then
+/// the tasks.
+const NAMING_BRAIN: [&str; 4] = [
+    "agents/ada/agent.yaml",
+    "agents/polvo/agent.yaml",
+    "workflows/plan.yaml",
+    "tasks/plan/plan.md",
+];
+
+impl Fixture {
+    /// An agent with a chat, named by two teammates, a workflow and a task, all committed.
+    async fn with_brain() -> (Self, ThreadId) {
+        let fx = Self::new(0);
+        fx.add_agent("brain", "Brain");
+        fx.add_agent("ada", "Ada");
+        fx.save("ada", json!({ "delegates": ["brain"] })).await;
+        fx.write("workflows/plan.yaml", WORKFLOW);
+        fx.write("tasks/plan/plan.md", TASK);
+        checkpoint_space(&fx.space_dir, "user", "Before", None).unwrap();
+        let chat = fx.chat("brain");
+        (fx, chat)
+    }
+
+    fn move_folder(&self, from: &str, to: &str) {
+        let agents = self.space_dir.join("agents");
+        std::fs::rename(agents.join(from), agents.join(to)).unwrap();
+    }
+
+    fn edit(&self, path: &str, from: &str, to: &str) {
+        let text = self.read(path);
+        assert!(text.contains(from), "{path}: {text}");
+        self.write(path, &text.replace(from, to));
+    }
+
+    async fn open(&self) -> Value {
+        let uri = format!("/api/v1/spaces/{}", self.space_id);
+        let (status, space) = self.http("GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{space}");
+        space
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git_run(&self.space_dir, args).unwrap()
+    }
+
+    /// Opens the space, and all that named `brain` names `nexo`.
+    async fn opens_as_nexo(&self, chat: &ThreadId, cut: &str) {
+        let space = self.open().await;
+        let list = |key: &str| space[key].as_array().unwrap().clone();
+        let nexo = list("agents").into_iter().find(|a| a["id"] == "nexo");
+        assert_eq!(nexo.expect(cut)["name"], "Nexo", "{cut}");
+        let shown = list("threads").into_iter().find(|t| t["id"] == json!(chat));
+        assert_eq!(shown.expect(cut)["agent_id"], "nexo", "{cut}");
+        assert_eq!(space["diagnostics"], json!([]), "{cut}");
+        assert!(!self.has_row("brain"), "{cut}");
+        assert_eq!(self.yaml("agents/nexo/agent.yaml")["id"], "nexo", "{cut}");
+        for path in NAMING_BRAIN {
+            let text = self.read(path);
+            assert!(text.contains("nexo"), "{cut}, {path}: {text}");
+            assert!(!text.contains("brain"), "{cut}, {path}: {text}");
+        }
+        let left = self.git(&["status", "--porcelain", "agents/brain", "agents/nexo"]);
+        assert_eq!(left, "", "{cut}");
+        // The next time there is nothing to do.
+        let head = self.git(&["rev-parse", "HEAD"]);
+        self.open().await;
+        assert_eq!(self.git(&["rev-parse", "HEAD"]), head, "{cut}");
+    }
+}
+
+#[tokio::test]
+async fn an_opened_space_finishes_a_rename_cut_short_after_the_folder_moved() {
+    let (fx, chat) = Fixture::with_brain().await;
+    fx.edit("agents/brain/agent.yaml", "name: Brain", "name: Nexo");
+    fx.move_folder("brain", "nexo");
+    fx.opens_as_nexo(&chat, "after the move").await;
+}
+
+#[tokio::test]
+async fn an_opened_space_finishes_a_rename_cut_short_after_the_commit() {
+    for written in 0..=NAMING_BRAIN.len() {
+        let (fx, chat) = Fixture::with_brain().await;
+        let before = NAMING_BRAIN.map(|path| fx.read(path));
+        fx.save("brain", named("Nexo")).await;
+        // The files that the rename had not written yet, and `agent.yaml`, which is the last one.
+        for (path, text) in NAMING_BRAIN.iter().zip(&before).skip(written) {
+            fx.write(path, text);
+        }
+        fx.edit("agents/nexo/agent.yaml", "id: nexo", "id: brain");
+        fx.opens_as_nexo(&chat, &format!("after {written} files"))
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn an_opened_space_finishes_a_rename_of_the_main_agent() {
+    let fx = Fixture::new(0);
+    fx.edit("agents/polvo/agent.yaml", "name: Polvo", "name: Nexo");
+    fx.move_folder("polvo", "nexo");
+    let space = fx.open().await;
+    assert_eq!(space["main_agent_id"], "nexo");
+    assert_eq!(fx.yaml("space.yaml")["main_agent"], "nexo");
+    assert_eq!(fx.agent_of(&fx.thread_id), AgentId::from("nexo"));
+}
+
+#[tokio::test]
+async fn an_opened_space_starts_no_rename() {
+    // An agent of an older version, whose folder did not follow its name.
+    let (fx, chat) = Fixture::with_brain().await;
+    fx.edit("agents/brain/agent.yaml", "name: Brain", "name: Nexo");
+    // A folder that somebody moved, and a copy with the name of its folder.
+    fx.add_agent("vero", "Vero");
+    fx.move_folder("vero", "inter");
+    let copy = fx.read("agents/ada/agent.yaml");
+    fx.write(
+        "agents/lia/agent.yaml",
+        &copy.replace("name: Ada", "name: Lia"),
+    );
+    let state = || (fx.git(&["status", "--porcelain"]), fx.git(&["diff"]));
+    let before = state();
+    fx.open().await;
+    assert_eq!(state(), before);
+    assert_eq!(fx.folders(), ["ada", "brain", "inter", "lia", "polvo"]);
+    assert_eq!(fx.agent_of(&chat), AgentId::from("brain"));
+    assert!(fx.has_row("vero"));
+    assert!(fx.has_row("ada"));
+}
+
+#[tokio::test]
+async fn a_rename_that_fails_leaves_the_agent_as_it_was() {
+    let (fx, chat) = Fixture::with_brain().await;
+    let before = fx.read("agents/brain/agent.yaml");
+    // The commit fails, after the folder moved.
+    let full = "CREATE TABLE no_rows (id INTEGER PRIMARY KEY);
+                CREATE TABLE late (id INTEGER REFERENCES no_rows (id) DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER full AFTER DELETE ON agents BEGIN INSERT INTO late VALUES (1); END";
+    fx.database().execute_batch(full).unwrap();
+    let (status, answer) = fx.patch("brain", named("Nexo")).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
+    assert_eq!(fx.folders(), ["ada", "brain", "polvo"]);
+    assert_eq!(fx.read("agents/brain/agent.yaml"), before);
+    assert_eq!(fx.agent_of(&chat), AgentId::from("brain"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_that_cannot_be_written_does_not_keep_an_agent_from_its_settings() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (fx, chat) = Fixture::with_brain().await;
+    let task = fx.space_dir.join("tasks/plan");
+    let allow = |mode| std::fs::set_permissions(&task, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o555);
+    let body = json!({ "name": "Nexo", "role": "Planner", "soul": "New" });
+    assert_eq!(fx.save("brain", body).await, pair("nexo", "Nexo"));
+    assert_eq!(fx.read("agents/nexo/SOUL.md"), "New");
+    assert_eq!(fx.agent_of(&chat), AgentId::from("nexo"));
+    fx.save("nexo", json!({ "role": "Critic" })).await;
+    assert_eq!(fx.yaml("agents/nexo/agent.yaml")["role"], "Critic");
+    assert_eq!(fx.read("tasks/plan/plan.md"), TASK);
+
+    allow(0o755);
+    fx.opens_as_nexo(&chat, "after the task can be written")
+        .await;
+    assert_eq!(fx.yaml("agents/nexo/agent.yaml")["role"], "Critic");
 }
 
 #[tokio::test]
