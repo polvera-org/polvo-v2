@@ -222,20 +222,29 @@ describe('opening beside what is open', () => {
     expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / (b | (c / d))))', 'e'])
   })
 
-  it('shows the tab that an item already got, instead of another one', () => {
-    const small = { clientWidth: 600, clientHeight: 800 }
+  // The stage of a 1100x700 window with both sidebars.
+  it('splits a tab of one pane, however small the window', () => {
+    const small = { clientWidth: 584, clientHeight: 656 }
     const one = beside(start(), 'a', small)
-    const again = beside(select(one, one.tabs[0]), 'a', small)
-    expect(again.tabs).toHaveLength(2)
-    expect(again.active).toBe(one.tabs[1].id)
+    expect(one.tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)'])
+    expect(beside(one, 'b', small).tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)', 'b'])
   })
 
-  it('splits down to exactly the smallest pane, and not below it in height', () => {
-    const open = (clientWidth: number, clientHeight: number) =>
-      beside(beside(start(), 'a', { clientWidth, clientHeight }), 'b', { clientWidth, clientHeight })
-    expect(open(640, 480).tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / b))'])
-    expect(open(640, 479).tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)', 'b'])
-    expect(beside(start(), 'a', { clientWidth: 639, clientHeight: 480 }).tabs).toHaveLength(2)
+  it('shows the tab that an item already got, instead of another one', () => {
+    const small = { clientWidth: 584, clientHeight: 656 }
+    const two = beside(beside(start(), 'a', small), 'b', small)
+    const again = beside(select(two, two.tabs[0]), 'b', small)
+    expect(again.tabs).toHaveLength(2)
+    expect(again.active).toBe(two.tabs[1].id)
+  })
+
+  it('splits down to exactly the smallest pane, and not below it', () => {
+    const open = (ids: string[], clientWidth: number, clientHeight: number) =>
+      ids.reduce((s, id) => beside(s, id, { clientWidth, clientHeight }), start()).tabs.map((t) => shape(t.root))
+    expect(open(['a', 'b'], 640, 480)).toEqual(['(polvo | (a / b))'])
+    expect(open(['a', 'b'], 640, 479)).toEqual(['(polvo | a)', 'b'])
+    expect(open(['a', 'b', 'c'], 1280, 480)).toEqual(['(polvo | (a / (b | c)))'])
+    expect(open(['a', 'b', 'c'], 1279, 480)).toEqual(['(polvo | (a / b))', 'c'])
   })
 
   it('lets a split by hand go below the smallest pane', () => {

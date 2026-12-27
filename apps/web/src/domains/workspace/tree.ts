@@ -141,7 +141,7 @@ function sizeOf(n: Tree, id: string, width: number, height: number): [number, nu
  * Opens a pane beside the newest one that was opened this way, or else beside the focused one.
  * The turn goes right, then down, then right, and starts again with right in a tab of one pane.
  * When the newest pane is gone and several are left, the longer side of the focused one is split.
- * Nothing opens when the two halves would be under `smallestSplit`.
+ * A tab of several panes opens nothing when the two halves would be under `smallestSplit`.
  */
 function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout | undefined {
   const newest = leaves(tab.root).find((p) => p.id === tab.newest)
@@ -151,7 +151,9 @@ function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout | 
   const down = newest
     ? parent(tab.root, newest.id)?.vertical === false
     : !('item' in tab.root) && !!tab.newest && !!size && size[0] <= size[1]
-  if (size && (size[0] / (down ? 1 : 2) < smallestSplit.width || size[1] / (down ? 2 : 1) < smallestSplit.height))
+  // One pane always splits: in a small window too, a file opened from a chat must show beside the chat.
+  const [across, along] = down ? [1, 2] : [2, 1]
+  if (size && !('item' in tab.root) && (size[0] / across < smallestSplit.width || size[1] / along < smallestSplit.height))
     return
   const next = leaf(item)
   return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
