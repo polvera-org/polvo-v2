@@ -79,6 +79,10 @@ A push from an arm (`take_push` in `spaces/push.rs`) goes first to a trial, a re
 
 A stop of the hub at any moment leaves each file as it was or as pushed. Files that were placed before `main` moved are an uncommitted change, which the next commit takes. Nothing has to be repaired at the start: the next push empties `.git/polvo-push` before anything else, also when it brings nothing.
 
+One text can be lost so: what an agent saved in the instant of the swap, when the hub is stopped before it goes back. It is then in `.git/polvo-push/<folder>/files/<path>`, or in `.git/polvo-push/<folder>/deleted` when the push deletes the file, and the next push removes it. Polvo does not look for it: that folder can also hold a file that Git had only half written, which looks the same.
+
+Some disks, such as a network share, cannot swap two files. There a look right before the rename has to do, and the log has one warning for each push that changes a file.
+
 The tasks are compared with their last rows twice, just before step 2 and just after step 4: what an agent moved until then stays the agent's, and what the push moved is the owner's, whoever the commits name as their author.
 
 The client chose everything in a push, so `spaces/pushed_commits.rs` trusts none of it. A few folders that repeat one another stand for any number of paths: before anything else it counts what each commit holds and how many others it joins, and it reads Git's output with `git_each`, which holds one path at a time. Git also takes a commit that names something the hub has and the client never sent, such as a commit of a hidden branch, and a fetch would then give it out. So everything that the new commits need must be in the upload or on `main` already.
