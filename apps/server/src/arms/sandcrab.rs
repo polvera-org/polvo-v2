@@ -29,7 +29,8 @@ const LONGEST_REASON: usize = 400;
 const NO_IMAGE: &str = "the image of the sandboxes is missing or is not the one that was built \
     here. Build it with `~/.sandcrab/dist/current/templates/build.sh base ts-dev general`";
 const NO_MKE2FS: &str = "the arm does not find `mke2fs`, which makes the disks of the sandboxes. \
-    Run `brew install e2fsprogs`, then install the arm's service again";
+    Run `brew install e2fsprogs` if you have not, then install the arm's service again: the service \
+    looks in Homebrew's folder, and an arm started by hand may not";
 
 #[cfg(target_os = "macos")]
 const BACKEND: BackendName = BackendName::Libkrun;
@@ -104,7 +105,9 @@ async fn can_make_sandboxes(sandcrab: &Sandcrab) -> Result<()> {
         // Docker, which built the image, need not run here. The pin says that it was built.
         let pins = sandcrab.manager().pin_store();
         effective_pin(pins.as_ref(), &template.manifest, ImageArch::host())?.context(NO_IMAGE)?;
-        let mke2fs = Command::new("mke2fs").arg("-V").output().await;
+        let mut mke2fs = Command::new("mke2fs");
+        // `start` stops waiting after a while, and a program that hangs must not stay behind.
+        let mke2fs = mke2fs.arg("-V").kill_on_drop(true).output().await;
         mke2fs.ok().context(NO_MKE2FS)?;
     }
     Ok(())
