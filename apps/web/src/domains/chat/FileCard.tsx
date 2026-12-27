@@ -14,10 +14,11 @@ import {
   FileVideoIcon,
   ImageIcon,
 } from '@phosphor-icons/react'
-import { useContext, useEffect, useState } from 'react'
+import { useContext } from 'react'
 import { Button } from '../../ui/Button'
 import { fileKind, shortName, sizeWords, type FileKind } from './fileCards'
 import { FilesContext } from './filesContext'
+import { useStillComing } from './useStillComing'
 
 const ICONS: Record<FileKind, typeof FileIcon> = {
   markdown: FileMdIcon,
@@ -37,20 +38,25 @@ const ICONS: Record<FileKind, typeof FileIcon> = {
 
 /**
  * A file that an agent made, as its answer names it. It has one size in every state, so nothing moves
- * when the list of files loads or the file arrives. `live`: the turn that names it still runs.
+ * when the list of files loads or the file arrives. `label`: the answer's own words for it.
+ * `live`: the turn that names it still runs.
  */
-export function FileCard({ path, live, open }: { path: string; live?: boolean; open: () => void }) {
+export function FileCard({
+  path,
+  label,
+  live,
+  open,
+}: {
+  path: string
+  label?: string
+  live?: boolean
+  open: () => void
+}) {
   const files = useContext(FilesContext)
   // Without a list, nobody knows yet. A deleted file that still has a draft has no revision.
   const file = files.find((doc) => doc.path === path && doc.revision !== '')
-  // The list of files reloads after the turn has ended, so wait for it before saying that nothing came.
-  const [settled, setSettled] = useState(!live)
-  useEffect(() => {
-    if (live) return setSettled(false)
-    const timer = setTimeout(() => setSettled(true), 2000)
-    return () => clearTimeout(timer)
-  }, [live])
-  const state = file ? 'here' : !files.length ? 'loading' : live || !settled ? 'coming' : 'gone'
+  const coming = useStillComing(live)
+  const state = file ? 'here' : !files.length ? 'loading' : coming ? 'coming' : 'gone'
   const { kind, words } = fileKind(path)
   const Icon = state === 'coming' || state === 'gone' ? FileDashedIcon : ICONS[kind]
   const note = {
@@ -60,13 +66,25 @@ export function FileCard({ path, live, open }: { path: string; live?: boolean; o
     gone: 'Not found',
   }[state]
   return (
-    <Button className="pv-file-card" data-state={state} title={path} onClick={open}>
+    <Button
+      className="pv-file-card"
+      data-state={state}
+      data-path={path}
+      title={label ? `${label}\n${path}` : path}
+      onClick={open}
+    >
       <span className="pv-file-card-icon" aria-hidden="true">
         <Icon size={20} />
       </span>
       <span className="pv-file-card-words">
-        <bdi className="pv-file-card-name">{shortName(path)}</bdi>
-        <span className="pv-file-card-about">{[words, note].filter(Boolean).join(' · ')}</span>
+        <bdi className="pv-file-card-name">{label ?? shortName(path)}</bdi>
+        <span className="pv-file-card-about">
+          {label && <bdi className="pv-file-card-file">{shortName(path)}</bdi>}
+          <span>
+            {label && ' · '}
+            {[words, note].filter(Boolean).join(' · ')}
+          </span>
+        </span>
       </span>
     </Button>
   )

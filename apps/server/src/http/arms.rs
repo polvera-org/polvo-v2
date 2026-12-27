@@ -7,7 +7,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use chrono::{Duration, SecondsFormat, Utc};
 
-use crate::arms::{CODE_MINUTES, CodeRefusal, Goodbye, NEEDS_UPDATE, VERSION, VERSION_HEADER};
+use crate::arms::{
+    CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, STREAM_HEADER, VERSION,
+    VERSION_HEADER,
+};
 use crate::auth::{AuthService, generate_token, sha256_hex};
 use crate::http::security::accepted;
 use crate::http::{ApiError, ApiResult, AppState};
@@ -132,6 +135,35 @@ pub(super) async fn connect_handler(
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(async move |socket| state.arms.hold(socket, arm, &token_hash).await))
+}
+
+/// Takes a stream that the hub asked an arm for. Only that arm can open it, once and while the hub
+/// waits: every other request gets the same answer.
+pub(super) async fn stream_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let named = headers.get(STREAM_HEADER).and_then(|id| id.to_str().ok());
+    let stream = named.and_then(|id| id.parse().ok());
+    let waiting = arm_of(&state, &headers)?
+        .zip(stream)
+        .and_then(|(arm, stream)| state.arms.take_stream(&arm, stream))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "stream_unknown",
+                "The hub waits for no such stream from this arm.",
+                RetryPolicy::AfterChange,
+            )
+        })?;
+    Ok(upgrade
+        .max_message_size(MAX_CHUNK)
+        .max_frame_size(MAX_CHUNK)
+        .on_upgrade(async move |socket| {
+            // Who waited for it can be gone by now.
+            let _ = waiting.send(socket);
+        }))
 }
 
 /// The arm whose token the request carries.

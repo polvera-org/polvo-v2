@@ -4,10 +4,11 @@ import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import type { ThreadState } from '../../api/reducer'
 import type { Delegation, MessageRecord, ToolRecord, WorkflowRun } from '../../api/types'
-import { holdsOutsideText, MessageFiles, MessageText } from './ChatMarkdown'
+import { cardedFiles, holdsOutsideText, MessageFiles, MessageText } from './ChatMarkdown'
 import { toolImageUrl } from '../../api/client'
 import { stateOf, whyStopped } from '../logs/words'
-import { FileRows, fileItemsForRun } from './FileSyncRows'
+import { FileRows, fileItemsForRun, filesWithoutCard } from './FileSyncRows'
+import { useLinkFolders } from './ChatLink'
 import { ToolCalls } from './ToolCalls'
 import { DelegationCards, TeammateMessage, TeammatesWorking, type Team } from './Delegations'
 import { WorkflowCards } from './Workflows'
@@ -135,7 +136,13 @@ function Turn({
     messages.filter((m) => m.role === 'assistant'),
     tools,
   )
-  const files = ends ? fileItemsForRun(state.fileSyncs, runId) : []
+  const { projects, agents } = useLinkFolders()
+  let files = ends ? fileItemsForRun(state.fileSyncs, runId) : []
+  if (files.length) {
+    // The whole turn, also what it said before the owner added to it.
+    const said = state.messages.filter((m) => m.run_id === runId && m.role === 'assistant')
+    files = filesWithoutCard(files, agent.id, cardedFiles(said, outside, agent.id, projects, agents))
+  }
   const run = state.runs.find((r) => r.id === runId)
   const outcome = ends && run?.outcome
   const failure = outcome !== 'succeeded' && outcome
