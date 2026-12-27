@@ -116,7 +116,9 @@ async fn a_turn_is_told_each_arm_with_its_state_and_a_chat_from_outside_is_told_
         name: None,
         data_dir: Some(old.path().to_path_buf()),
     };
-    let outdated = tokio::spawn(run_arm_as(config, "0.0.1"));
+    let outdated = tokio::spawn(run_arm_as(config, "0.0.1", |_| {
+        anyhow::bail!("not in this test")
+    }));
     state_becomes(&hub, "Old", "needs_update").await;
 
     let told = prompt(&hub, &space, &chat).await;

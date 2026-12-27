@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use anyhow::bail;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::WebSocketUpgrade;
@@ -17,11 +18,10 @@ use polvo::storage::Storage;
 use polvo::types::{ArmId, ArmName, ArmState, SpaceId};
 use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
 use serde_json::{Value, json};
-use support::hub::{Hub, RunningArm, arm_command, pass, polvo_arm, refusal};
+use support::hub::{Hub, RunningArm, Way, arm_command, pass, polvo_arm, refusal};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::net::TcpListener;
 use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -90,49 +90,6 @@ async fn connect_as(hub: &str, token: Option<&str>, version: Option<&str>) -> Re
 async fn quiet_arm(hub: &str, token: &str) -> WebSocketStream<Upgraded> {
     let connection = connect(hub, Some(token)).await.upgrade().await.unwrap();
     WebSocketStream::from_raw_socket(connection, Role::Client, None).await
-}
-
-/// The way from an arm to its hub, which a test can cut and open again at the same address.
-struct Way {
-    url: String,
-    to: String,
-    task: JoinHandle<()>,
-}
-
-impl Way {
-    /// A new hub, and the way to it.
-    async fn open() -> (Self, Hub) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let hub = Hub::start_behind(Some(&url)).await;
-        let to = hub.url.trim_start_matches("http://").to_string();
-        let task = tokio::spawn(carry(listener, to.clone()));
-        (Self { url, to, task }, hub)
-    }
-
-    /// Ends every connection and takes no new one, as a hub that stops.
-    async fn cut(&mut self) {
-        self.task.abort();
-        assert!((&mut self.task).await.unwrap_err().is_cancelled());
-    }
-
-    async fn restore(&mut self) {
-        let address = self.url.trim_start_matches("http://");
-        let listener = TcpListener::bind(address).await.unwrap();
-        self.task = tokio::spawn(carry(listener, self.to.clone()));
-    }
-}
-
-async fn carry(listener: TcpListener, hub: String) {
-    let mut connections = JoinSet::new();
-    loop {
-        let (mut arm, _) = listener.accept().await.unwrap();
-        let hub = hub.clone();
-        connections.spawn(async move {
-            let mut hub = TcpStream::connect(hub).await.unwrap();
-            let _ = tokio::io::copy_bidirectional(&mut arm, &mut hub).await;
-        });
-    }
 }
 
 /// Joins through the way, with a new code.
@@ -476,7 +433,7 @@ async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() 
         name: None,
         data_dir: Some(computer.path().to_path_buf()),
     };
-    let outdated = tokio::spawn(run_arm_as(config, "0.0.1"));
+    let outdated = tokio::spawn(run_arm_as(config, "0.0.1", |_| bail!("not in this test")));
     becomes(&hub, "needs_update").await;
     assert_eq!(
         hub.arms().await[0]["update"],

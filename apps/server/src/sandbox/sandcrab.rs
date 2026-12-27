@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
-    ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab,
+    ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab, SandcrabBuilder,
 };
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, watch};
@@ -116,29 +116,49 @@ impl SandcrabInstall {
         }
     }
 
-    /// A Sandcrab whose sandboxes can see `folders` and nothing else of the host.
-    pub(crate) fn open(&self, data_dir: &Path, folders: Vec<MountRoot>) -> Result<Sandcrab> {
-        let crabd = self.crabd_path.clone().context(NO_CRABD)?;
-        let state_dir = data_dir.join("sandcrab");
+    /// A Sandcrab on Docker that keeps its state in `state_dir`.
+    pub(crate) fn docker(&self, state_dir: &Path) -> Result<SandcrabBuilder> {
+        let crabd_path = self.crabd()?;
         let run_dir = state_dir.join("run");
         std::fs::create_dir_all(&run_dir)
             .with_context(|| format!("failed to create sandcrab run dir {}", run_dir.display()))?;
-        let mut builder = Sandcrab::builder()
+        let builder = Sandcrab::builder()
             .state_dir(state_dir)
             .docker(DockerConfig {
-                crabd_path: crabd,
+                crabd_path,
                 state_dir: run_dir,
                 ..Default::default()
-            })
-            .mount_policy(
-                MountPolicy::new(folders, Vec::new())
-                    .context("failed to allow the folders of the sandbox")?,
-            );
+            });
+        Ok(self.with_pins(builder))
+    }
+
+    /// A Sandcrab on libkrun, whose files are all in Sandcrab's own folder: the path of a VM's
+    /// socket would be too long in ours.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn libkrun(&self) -> Result<SandcrabBuilder> {
+        let config = sandcrab_sdk::LibkrunConfig::from_env(self.crabd()?)?;
+        Ok(self.with_pins(Sandcrab::builder().libkrun(config)))
+    }
+
+    fn crabd(&self) -> Result<PathBuf> {
+        self.crabd_path.clone().context(NO_CRABD)
+    }
+
+    fn with_pins(&self, builder: SandcrabBuilder) -> SandcrabBuilder {
+        match &self.template_pins_dir {
+            Some(dir) => builder.template_pins_dir(dir),
+            None => builder,
+        }
+    }
+
+    /// A Sandcrab whose sandboxes can see `folders` and nothing else of the host.
+    pub(crate) fn open(&self, data_dir: &Path, folders: Vec<MountRoot>) -> Result<Sandcrab> {
+        let mut builder = self.docker(&data_dir.join("sandcrab"))?.mount_policy(
+            MountPolicy::new(folders, Vec::new())
+                .context("failed to allow the folders of the sandbox")?,
+        );
         if let Some(dir) = &self.templates_dir {
             builder = builder.templates_dir(dir);
-        }
-        if let Some(dir) = &self.template_pins_dir {
-            builder = builder.template_pins_dir(dir);
         }
         builder.build().context("failed to build Sandcrab SDK")
     }

@@ -53,6 +53,10 @@ jobs:
         if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
         run: cargo test --locked -p polvo --test live_extension_actions -- --ignored --nocapture
 
+      - name: live_arm_sandbox
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: cargo test --locked -p polvo --test live_arm_sandbox -- --ignored --nocapture
+
       # Its probe_provider tests need a model account.
       - name: sandbox_boundaries_live
         if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
