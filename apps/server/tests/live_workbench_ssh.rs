@@ -297,7 +297,8 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
     assert!(said.contains("\n255"), "{said}");
     becomes_quiet(&turn, host, &quiet).await;
 
-    what_a_workbench_reaches(&turn, host).await;
+    reaches_no_loopback_service_and_no_cloud_metadata(&turn, host).await;
+    print_what_else_a_workbench_reaches(&turn, host).await;
 
     // The turn ends while a command runs in the workbench.
     let long = turn.program(&format!("ssh {host} 'echo up; exec sleep 300' > /tmp/long"));
@@ -336,85 +337,99 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// Another container on the arm's computer, in Docker's default network as a workbench is. It says
-/// "reached" on this port, and ends by itself.
-const NEIGHBOUR_PORT: u16 = 7000;
+/// The addresses of the arm's computer, as a workbench on it may try them.
+fn addresses_of_the_computer() -> Vec<String> {
+    let own = Command::new("hostname").arg("-I").output().unwrap();
+    let own = String::from_utf8(own.stdout).unwrap();
+    ["127.0.0.1", "host.docker.internal"]
+        .into_iter()
+        .chain(own.split_whitespace())
+        .map(str::to_string)
+        .collect()
+}
 
-async fn neighbour() -> String {
-    let serve = format!(
-        "import socket
-server = socket.create_server(('', {NEIGHBOUR_PORT}))
-while True:
-    server.accept()[0].sendall(b'reached\\n')"
+/// Connects from the workbench to each `address/port`. A line for each: the target, and "reached"
+/// or the error.
+async fn connects(turn: &InTurn, host: &str, targets: &[String]) -> String {
+    let look = "import socket, sys
+for target in sys.argv[1:]:
+    address, port = target.split('/')
+    try:
+        socket.create_connection((address, int(port)), 2).close()
+        print(target, 'reached')
+    except OSError as error:
+        print(target, error)";
+    let look = format!("python3 -c {} {}", quoted(look), targets.join(" "));
+    let seen = turn
+        .succeeds(&format!("ssh {host} {}", quoted(&look)))
+        .await;
+    assert_eq!(seen.lines().count(), targets.len(), "{seen}");
+    seen
+}
+
+/// A service that listens on the loopback of the arm's computer only, and the metadata of a cloud,
+/// must not be reached.
+async fn reaches_no_loopback_service_and_no_cloud_metadata(turn: &InTurn, host: &str) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut targets = vec!["169.254.169.254/80".to_string()];
+    targets.extend(
+        addresses_of_the_computer()
+            .iter()
+            .map(|address| format!("{address}/{port}")),
     );
-    let image = "sandcrab/general:0.1.0";
+    let seen = connects(turn, host, &targets).await;
+    assert!(
+        seen.lines()
+            .all(|line| !line.ends_with("reached") && !line.ends_with("timed out")),
+        "{seen}"
+    );
+    let metadata = seen.lines().next().unwrap();
+    assert!(metadata.ends_with("No route to host"), "{seen}");
+}
+
+/// Prints whether a workbench reaches another container in Docker's default network, and a service
+/// of the arm's computer that listens on every address. Not asserted: whether it should is not
+/// decided. `docs/install.md` says what this showed.
+async fn print_what_else_a_workbench_reaches(turn: &InTurn, host: &str) {
+    let listener = TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut targets = vec![neighbour().await];
+    targets.extend(
+        addresses_of_the_computer()
+            .iter()
+            .map(|address| format!("{address}/{port}")),
+    );
+    let seen = connects(turn, host, &targets).await;
+    println!(
+        "NOT ASSERTED, what else a workbench reaches (first another container, then a service on every address of the computer):\n{seen}"
+    );
+}
+
+/// The `address/port` of another container that listens in Docker's default network. It ends by
+/// itself.
+async fn neighbour() -> String {
     let container = docker(&[
         "run",
         "-d",
         "--rm",
         "--entrypoint",
         "timeout",
-        image,
+        "sandcrab/general:0.1.0",
         "120",
         "python3",
-        "-c",
-        &serve,
+        "-m",
+        "http.server",
+        "7000",
     ]);
     let address = "{{.NetworkSettings.Networks.bridge.IPAddress}}";
-    let address = docker(&["inspect", "-f", address, &container]);
-    // Without this, "not reached" could mean that nothing listens.
+    let target = format!("{}:7000", docker(&["inspect", "-f", address, &container]));
+    // Without this, "refused" could mean that nothing listens.
     for _ in 0..100 {
-        if TcpStream::connect((address.as_str(), NEIGHBOUR_PORT)).is_ok() {
-            return address;
+        if TcpStream::connect(&target).is_ok() {
+            return target.replace(':', "/");
         }
         sleep(Duration::from_millis(100)).await;
     }
-    panic!("the other container does not answer at {address}");
-}
-
-/// Prints what a workbench can reach of the arm's own computer and of a container beside it. A
-/// service that listens on the computer's loopback only must not be a part of it.
-async fn what_a_workbench_reaches(turn: &InTurn, host: &str) {
-    let answers = |address: &str| {
-        let listener = TcpListener::bind((address, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let _ = std::io::Write::write_all(&mut stream.unwrap(), b"reached\n");
-            }
-        });
-        port
-    };
-    let (own, every) = (answers("127.0.0.1"), answers("0.0.0.0"));
-    let addresses = Command::new("hostname").arg("-I").output().unwrap();
-    let addresses = String::from_utf8(addresses.stdout).unwrap();
-    let mut targets = vec![format!("container/{}/{NEIGHBOUR_PORT}", neighbour().await)];
-    for address in ["127.0.0.1", "host.docker.internal"]
-        .into_iter()
-        .chain(addresses.split_whitespace())
-    {
-        targets.push(format!("loopback-only/{address}/{own}"));
-        targets.push(format!("every-address/{address}/{every}"));
-    }
-    let look = "import socket, sys
-for target in sys.argv[1:]:
-    name, address, port = target.split('/')
-    try:
-        with socket.create_connection((address, int(port)), 2) as there:
-            there.settimeout(2)
-            print(name, address, there.recv(9).decode().strip())
-    except OSError as error:
-        print(name, address, error)";
-    let look = format!("python3 -c {} {}", quoted(look), targets.join(" "));
-    let seen = turn
-        .succeeds(&format!("ssh {host} {}", quoted(&look)))
-        .await;
-    println!("what a workbench reaches:\n{seen}");
-    let own = seen
-        .lines()
-        .filter(|line| line.starts_with("loopback-only"));
-    assert!(
-        own.clone().count() > 1 && own.clone().all(|line| !line.ends_with("reached")),
-        "{seen}"
-    );
+    panic!("the other container does not answer at {target}");
 }
