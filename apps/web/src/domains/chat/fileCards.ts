@@ -2,15 +2,17 @@
 
 type Hast = { type: string; tagName?: string; properties?: Record<string, unknown>; value?: string; children?: Hast[] }
 
+const wordsOf = (node: Hast): string => node.value ?? node.children?.map(wordsOf).join('') ?? ''
+
 /**
  * Marks the links that stand alone: all that a paragraph or a list item holds. A card in the middle of a
- * sentence would break it, so only these can become one.
+ * sentence would break it, so only these can become one. The mark is the link's words, which the card shows.
  */
 export const markLoneLinks = () => (tree: Hast) => {
   const walk = (node: Hast) => {
     if (node.tagName === 'p' || node.tagName === 'li') {
       const [only, more] = node.children?.filter((child) => child.type !== 'text' || child.value?.trim()) ?? []
-      if (only?.tagName === 'a' && !more) only.properties = { ...only.properties, dataAlone: true }
+      if (only?.tagName === 'a' && !more) only.properties = { ...only.properties, dataAlone: wordsOf(only) }
     }
     node.children?.forEach(walk)
   }

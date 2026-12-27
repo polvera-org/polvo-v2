@@ -269,7 +269,7 @@ it('a link into "my folder" leads to the folder of the agent who wrote it', () =
       <ChatTranscript agent={{ id: 'ada', name: 'Ada' } as Agent} state={state} activeRun={undefined} activeRunId={null} team={team} delegations={[]} workflowRuns={[]} />
     </BackendContext.Provider>,
   )
-  expect([...html.matchAll(/title="(agents[^"]+)"/g)].map(([, path]) => path)).toEqual([
+  expect([...html.matchAll(/data-path="([^"]+)"/g)].map(([, path]) => path)).toEqual([
     'agents/vero/deliverables/a.md',
     'agents/ada/deliverables/a.md',
   ])
