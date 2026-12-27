@@ -18,5 +18,5 @@ what happened
 END_OF_ENTRY
 ```
 - Before a task, open the topics that fit it, and no others. When you need to know what happened earlier, search: `grep -rin "<word>" /workspace/self/log /workspace/self/memory`.
-- When you learn something that lasts, write it in its topic in the same turn. Look for the topic first, correct what it says instead of adding a second version, and delete what is no longer true.
+- When you learn something that lasts, write it in the same turn: a standing rule, or how the owner wants you to work, in MEMORY.md, and anything else in its topic. Look for the topic first, correct what it says instead of adding a second version, and delete what is no longer true.
 - What your teammates need too belongs in the shared wiki, not here. Never write down a secret.
