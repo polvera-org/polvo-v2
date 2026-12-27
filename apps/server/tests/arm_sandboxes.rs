@@ -491,18 +491,25 @@ async fn an_arm_connects_whatever_its_sandcrab_said() {
     let listed = listed.as_str().unwrap();
     let start = "This computer cannot run sandboxes: could not create /home/josé/.polvo:“denied” é";
     assert!(listed.starts_with(start), "{listed}");
-    assert_eq!(listed.chars().count(), 500);
+    let end = "é. The arm looks again when it starts.";
+    assert!(listed.ends_with(end), "{listed}");
 }
 
-/// A Docker daemon that has the image and refuses to make anything. Returns what it was asked to
-/// make.
 #[cfg(target_os = "linux")]
-fn stand_in_docker(socket: &Path, image_id: &str) -> Arc<std::sync::Mutex<Vec<Value>>> {
+const NO_IMAGE: &str = "This computer cannot run sandboxes: the image of the sandboxes is missing \
+    or is not the one that was built here. Build it with \
+    `~/.sandcrab/dist/current/templates/build.sh base ts-dev general`. The arm looks again when it \
+    starts.";
+
+/// A Docker daemon that has this image, or none, and refuses to make anything. Returns what it was
+/// asked to make.
+#[cfg(target_os = "linux")]
+fn stand_in_docker(socket: &Path, image_id: Option<&str>) -> Arc<std::sync::Mutex<Vec<Value>>> {
     use axum::Json;
     use axum::http::{StatusCode, Uri};
 
     let asked = Arc::<std::sync::Mutex<Vec<Value>>>::default();
-    let (made, image) = (asked.clone(), json!({ "Id": image_id }));
+    let (made, image) = (asked.clone(), image_id.map(|id| json!({ "Id": id })));
     let app = axum::Router::new().fallback(async move |uri: Uri, body: String| {
         let path = uri.path();
         if path.ends_with("/create") {
@@ -515,7 +522,9 @@ fn stand_in_docker(socket: &Path, image_id: &str) -> Arc<std::sync::Mutex<Vec<Va
             "version" => (StatusCode::OK, Json(json!({ "Version": "29.0.0" }))),
             "volumes" => (StatusCode::OK, Json(json!({ "Volumes": [] }))),
             "json" if path.ends_with("/containers/json") => (StatusCode::OK, Json(json!([]))),
-            "json" if path.contains("/images/") => (StatusCode::OK, Json(image.clone())),
+            "json" if path.contains("/images/") && image.is_some() => {
+                (StatusCode::OK, Json(image.clone().unwrap()))
+            }
             _ => (
                 StatusCode::NOT_FOUND,
                 Json(json!({ "message": "not here" })),
@@ -527,29 +536,31 @@ fn stand_in_docker(socket: &Path, image_id: &str) -> Arc<std::sync::Mutex<Vec<Va
     asked
 }
 
-/// GitHub runs this as uid 1001, which could not open a socket of user 1000.
+/// `polvo arm` on a computer with this image in its Docker and this pin of it. Returns also what
+/// its Docker was asked to make.
 #[cfg(target_os = "linux")]
-#[tokio::test]
-async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_its_folder_is() {
+async fn arm_on_docker(
+    hub: &Hub,
+    computer: &Path,
+    image_id: Option<&str>,
+    pin: Option<&str>,
+) -> (RunningArm, Arc<std::sync::Mutex<Vec<Value>>>) {
     use std::os::unix::fs::PermissionsExt;
 
     use sandcrab_core::pins::PinStore;
     use sandcrab_core::{TemplateManifest, template::ImageArch};
 
-    let hub = Hub::start().await;
-    let computer = TempDir::new().unwrap();
-    let sandcrab = computer.path().join("sandcrab");
+    let sandcrab = computer.join("sandcrab");
     write_template(&sandcrab.join("templates"));
-    let image_id = format!("sha256:{}", "a".repeat(64));
-    PinStore::open(sandcrab.join("template-pins"))
-        .adopt(
-            &TemplateManifest::from_toml_str(TEMPLATE).unwrap(),
-            ImageArch::host().unwrap(),
-            &image_id,
-        )
-        .unwrap();
+    let pins = sandcrab.join("template-pins");
+    std::fs::create_dir(&pins).unwrap();
+    if let Some(pin) = pin {
+        let template = TemplateManifest::from_toml_str(TEMPLATE).unwrap();
+        let adopted = PinStore::open(pins).adopt(&template, ImageArch::host().unwrap(), pin);
+        adopted.unwrap();
+    }
     // The first bytes of a static program, which is all that is read of it here.
-    let crabd = computer.path().join("crabd");
+    let crabd = computer.join("crabd");
     let mut program = [0; 64];
     program[..6].copy_from_slice(b"\x7fELF\x02\x01");
     program[16] = 2;
@@ -561,16 +572,27 @@ async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_i
     };
     std::fs::write(&crabd, program).unwrap();
     std::fs::set_permissions(&crabd, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let docker = computer.path().join("docker.sock");
-    let asked = stand_in_docker(&docker, &image_id);
+    let docker = computer.join("docker.sock");
+    let asked = stand_in_docker(&docker, image_id);
 
-    let folder = computer.path().join("the-home-folder-of-alexandra");
+    let folder = computer.join("the-home-folder-of-alexandra");
     let code = hub.make_code().await;
-    let mut command = arm_command(&folder, &["--hub", &hub.url, "--code", &code]);
+    let args = ["--hub", &hub.url, "--code", &code, "--name", "Studio"];
+    let mut command = arm_command(&folder, &args);
     command.env("SANDCRAB_HOME", &sandcrab);
     command.env("SANDCRAB_CRABD", &crabd);
     command.env("DOCKER_HOST", format!("unix://{}", docker.display()));
-    let running = RunningArm::start(&mut command).await;
+    (RunningArm::start(&mut command).await, asked)
+}
+
+/// GitHub runs this as uid 1001, which could not open a socket of user 1000.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_its_folder_is() {
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let image = format!("sha256:{}", "a".repeat(64));
+    let (running, asked) = arm_on_docker(&hub, computer.path(), Some(&image), Some(&image)).await;
     assert!(
         running.said.contains("Sandcrab is ready"),
         "{}",
@@ -588,4 +610,32 @@ async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_i
     let asked = asked.lock().unwrap();
     let options = asked[0]["DriverOpts"]["o"].as_str().unwrap();
     assert!(options.contains("uid=1000,gid=1000"), "{options}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_arm_whose_image_was_not_built_there_says_how_to_build_it() {
+    let (built, other) = ("a".repeat(64), "b".repeat(64));
+    let (built, other) = (format!("sha256:{built}"), format!("sha256:{other}"));
+    for (image, pin) in [
+        (None, None),
+        (None, Some(&*built)),
+        (Some(&*built), None),
+        (Some(&*other), Some(&*built)),
+    ] {
+        let hub = Hub::start().await;
+        let computer = TempDir::new().unwrap();
+        let (running, _) = arm_on_docker(&hub, computer.path(), image, pin).await;
+        assert!(running.said.contains(NO_IMAGE), "{}", running.said);
+        let id = online(&hub).await;
+        let listed = hub.arms().await[0]["workbenches"].take();
+        assert_eq!(listed, json!({ "missing": NO_IMAGE }), "{image:?} {pin:?}");
+        // A tool call says it in the same words.
+        let refused = hub
+            .services
+            .arms
+            .ask_sandcrab(&id, async |client| client.create(&workbench()).await);
+        let refused = refused.await.unwrap_err().to_string();
+        assert_eq!(refused, format!("the arm `Studio` says: {NO_IMAGE}"));
+    }
 }

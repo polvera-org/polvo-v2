@@ -26,8 +26,8 @@ def main():
     except ConnectionRefusedError:
         sys.exit(
             "This turn has no way to a workbench. A chat with a message from outside has none, "
-            "and neither has a space whose network is off, or a turn that started before the hub "
-            "had an arm."
+            "and neither has a space whose network is off, a hub with no arm, or a turn that "
+            "started before the hub had one."
         )
     except (BrokenPipeError, ConnectionResetError):
         sys.exit(ENDED)

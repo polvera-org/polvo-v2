@@ -144,6 +144,10 @@ install_autostart_service() {
 # success. So this line turns 78 into a success and passes every other exit on.
 POLVO_ARM_LAUNCH_SCRIPT='"$1" arm; status=$?; [ "$status" -eq 78 ] && exit 0; exit "$status"'
 
+# Sandcrab, inside the arm, runs `mke2fs` and `docker` by name, and launchd's own PATH has neither.
+# Homebrew keeps the first out of its `bin`. libkrun needs Apple Silicon, so Homebrew is always here.
+POLVO_ARM_MACOS_PATH="/opt/homebrew/opt/e2fsprogs/sbin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
 install_macos_arm_agent() {
   local bin="$1"
   local plist log_dir log_file
@@ -167,6 +171,11 @@ install_macos_arm_agent() {
     <string>polvo-arm</string>
     <string>$(polvo_xml_escape "$bin")</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${POLVO_ARM_MACOS_PATH}</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

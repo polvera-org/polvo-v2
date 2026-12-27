@@ -60,10 +60,10 @@ export interface OwnerProfileResponse extends OwnerProfile {
 
 export type ArmState = 'offline' | 'online' | 'needs_update'
 
-/** Another computer of the owner that joined this hub. */
 /** `missing` is the arm's sentence for why it cannot run them. */
 export type ArmWorkbenches = 'ready' | { missing: string }
 
+/** Another computer of the owner that joined this hub. */
 export interface Arm {
   id: string
   name: string
