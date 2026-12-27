@@ -6,7 +6,7 @@ use tokio::sync::watch;
 
 use crate::arms::ConnectedArms;
 use crate::runtime::team_tools::{Delegate, StartWorkflow};
-use crate::runtime::{TurnRequest, action_tool, team_tools};
+use crate::runtime::{TurnRequest, action_tool, team_tools, workbench_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
 use crate::storage::{SecretStore, Storage};
 use crate::types::{AgentId, RunId, SpaceId, ThreadId};
@@ -28,6 +28,7 @@ pub struct ScopedToolExtras<'a> {
     pub secrets: Option<&'a SecretStore>,
     /// Polvo's data folder, where the extensions are.
     pub data_dir: Option<&'a Path>,
+    pub arms: Option<&'a ConnectedArms>,
     /// Turns true when the turn is cancelled, and closes when the turn is over. A tool that
     /// waits stops then.
     pub stopped: Option<&'a watch::Receiver<bool>>,
@@ -72,13 +73,16 @@ fn tools() -> Vec<Tool> {
         team_tools::delegate_task(),
         team_tools::run_workflow(),
         action_tool::run_action(),
+        workbench_tools::open_workbench(),
+        workbench_tools::remove_workbench(),
     ]
 }
 
 /// Whether a chat holds a message from outside Polvo. Its agent has only the tools marked
-/// `in_outside_chats`: it creates no agent, gives no task, starts no workflow and runs no
-/// action. A chat that cannot be read counts as one.
-fn is_outside_chat(
+/// `in_outside_chats`: it creates no agent, gives no task, starts no workflow, runs no action and
+/// opens no workbench. It is told nothing about the owner's computers either. A chat that cannot
+/// be read counts as one.
+pub(super) fn is_outside_chat(
     storage: Option<&Storage>,
     space_id: &SpaceId,
     thread_id: Option<&ThreadId>,
@@ -162,6 +166,7 @@ pub(super) fn execute_turn_tool(
         start_workflow: turn.start_workflow.as_ref(),
         secrets: Some(services.secrets),
         data_dir: Some(services.data_dir),
+        arms: Some(services.arms),
         stopped: Some(stopped),
         ran_an_action: Some(&turn.ran_an_action),
     };

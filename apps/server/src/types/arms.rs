@@ -1,3 +1,6 @@
+use std::fmt;
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::types::owner::one_line_name;
@@ -22,6 +25,34 @@ impl TryFrom<String> for ArmName {
             return Err("An arm needs a name.".to_string());
         }
         Ok(Self(name))
+    }
+}
+
+/// What a workbench is called: a label of a host name, so that `ssh` can name it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct WorkbenchName(String);
+
+impl FromStr for WorkbenchName {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let fits = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+        let dash_at_an_end = text.starts_with('-') || text.ends_with('-');
+        if !(1..=63).contains(&text.len()) || !text.bytes().all(fits) || dash_at_an_end {
+            return Err(
+                "The name of a workbench has 1 to 63 lowercase letters, digits and dashes, and \
+                 no dash at its start or end."
+                    .to_string(),
+            );
+        }
+        Ok(Self(text.to_string()))
+    }
+}
+
+impl fmt::Display for WorkbenchName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
     }
 }
 
