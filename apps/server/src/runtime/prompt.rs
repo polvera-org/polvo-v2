@@ -6,6 +6,7 @@ use sandcrab_sdk::MountMode;
 use crate::chat_folders::GUEST_ATTACHMENTS;
 use crate::proposals::MEMORY_MD_BYTES;
 use crate::runtime::crab::TurnEnvironment;
+use crate::runtime::turn_context::without_fences;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::spaces::tasks::split_frontmatter;
 use crate::types::{AgentDetail, AgentId, Arm, ArmState, OwnerProfile};
@@ -58,6 +59,18 @@ fn fill(line: &str, values: &[(&str, &str)]) -> Option<String> {
     }
     filled.push_str(rest);
     Some(filled)
+}
+
+/// The block that goes with the message of a turn, also when there is nothing to tell: else an
+/// earlier one would still count.
+pub fn context_block(now: &str) -> String {
+    let now = match without_fences(now.trim()) {
+        now if now.is_empty() => "Nothing to report.".to_string(),
+        now => now,
+    };
+    let mut block = String::new();
+    add(&mut block, text!("context"), &[("now", &now)]);
+    block
 }
 
 /// Text from elsewhere, as it is.
@@ -150,17 +163,21 @@ pub fn append_arms(prompt: &mut String, arms: &[Arm]) {
     add(prompt, text!("arms"), &[("arms", &list(arms))]);
 }
 
-/// `others` are the agents that work in these projects now. Only they make worktrees useful.
 /// `tests/turn_environment.rs` runs the commands for worktrees in a sandbox.
-pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec], others: &[String]) {
+pub fn append_projects(prompt: &mut String, projects: &[ProjectMountSpec]) {
     let projects = projects
         .iter()
         .map(|project| format!("{}: {}", project.alias, project.host_path.display()));
     let projects = list(projects);
     add(prompt, text!("projects"), &[("projects", &projects)]);
     if !projects.is_empty() {
-        add(prompt, text!("worktrees"), &[("others", &list(others))]);
+        add(prompt, text!("worktrees"), &[]);
     }
+}
+
+/// The agents that work in this agent's projects now.
+pub fn append_others(prompt: &mut String, others: &[String]) {
+    add(prompt, text!("others"), &[("others", &list(others))]);
 }
 
 /// `tests/tasks.rs` runs both commands. The one that lists tasks reads a file as `read_task` does.
@@ -169,17 +186,11 @@ pub fn append_tasks(prompt: &mut String, agent_id: &AgentId) {
 }
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.
-pub fn append_own_files(
-    prompt: &mut String,
-    agent_id: &AgentId,
-    self_dir: &Path,
-    unsaved: Option<&str>,
-) {
+pub fn append_own_files(prompt: &mut String, agent_id: &AgentId, self_dir: &Path) {
     let limit = MEMORY_MD_BYTES.to_string();
     let values = [("agent_id", agent_id.as_str()), ("limit", limit.as_str())];
     add(prompt, text!("own-files"), &values);
     append_text(prompt, &skills(self_dir));
-    append_text(prompt, unsaved.unwrap_or_default());
 }
 
 /// The agent's skills, each with the `description` at the top of its SKILL.md. The agent's own
@@ -316,7 +327,7 @@ mod tests {
             std::fs::write(folder.join("SKILL.md"), text).unwrap();
         };
         let mut none = String::new();
-        append_own_files(&mut none, &"ada".into(), dir.path(), None);
+        append_own_files(&mut none, &"ada".into(), dir.path());
         assert!(!none.contains("Your skills"));
         assert!(none.contains("](agents/ada/deliverables/"));
 
@@ -332,9 +343,9 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(dir.path().join("skills/empty")).unwrap();
         let mut prompt = String::new();
-        append_own_files(&mut prompt, &"ada".into(), dir.path(), Some("Unsaved."));
+        append_own_files(&mut prompt, &"ada".into(), dir.path());
         assert!(prompt.ends_with(
-            "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n- notes\n- slack: Post to Slack, and read a thread.\n\nUnsaved."
+            "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n- notes\n- slack: Post to Slack, and read a thread."
         ));
     }
 

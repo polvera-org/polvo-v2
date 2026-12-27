@@ -13,9 +13,9 @@ use crate::runtime::crab::environment::{
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
-    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_own_files, append_owner,
-    append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
-    compose_space_system_prompt,
+    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_others, append_own_files,
+    append_owner, append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
+    compose_space_system_prompt, context_block,
 };
 use crate::runtime::tools::tool_definitions;
 use crate::sandbox::MountEntry;
@@ -25,7 +25,10 @@ use crate::storage::Storage;
 use crate::types::{RunError, ServiceCredentialSecret};
 
 pub struct PreparedSpaceTurn {
+    /// The same from turn to turn, unless what the agent is or a setting changed.
     pub system_prompt: String,
+    /// The block with what changes between turns. Empty without a space.
+    pub context: String,
     pub env: TurnEnvironment,
     pub space_root: Option<PathBuf>,
     pub chosen_model: String,
@@ -59,6 +62,7 @@ async fn prepare_space(
 ) -> Result<PreparedSpaceTurn> {
     let mut out = PreparedSpaceTurn {
         system_prompt: WITHOUT_SPACE.to_string(),
+        context: String::new(),
         env: TurnEnvironment::new(data_dir, &req.space_id),
         space_root: None,
         chosen_model: default_model.to_string(),
@@ -131,12 +135,13 @@ async fn prepare_space(
     if let Ok(Some(notices)) =
         crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
-        append_text(&mut out.system_prompt, &notices);
+        append_text(&mut out.context, &notices);
     }
     mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
     let others = others_at_work(svc, req, &snap, &bindings);
-    append_projects(&mut out.system_prompt, &snap.projects, &others);
-    append_missing(&mut out.system_prompt, &snap.missing_bindings);
+    append_projects(&mut out.system_prompt, &snap.projects);
+    append_others(&mut out.context, &others);
+    append_missing(&mut out.context, &snap.missing_bindings);
     stage_self_working_copy(&mut out, svc, req, &root).await;
 
     add_accounts(
@@ -151,10 +156,11 @@ async fn prepare_space(
     let outside = svc.storage.is_outside_chat(&req.space_id, &req.thread_id);
     if !outside.unwrap_or(true) {
         match svc.arms.list() {
-            Ok(arms) => append_arms(&mut out.system_prompt, &arms),
+            Ok(arms) => append_arms(&mut out.context, &arms),
             Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),
         }
     }
+    out.context = context_block(&out.context);
     Ok(out)
 }
 
@@ -313,12 +319,8 @@ async fn stage_self_working_copy(
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
                 None
             });
-            append_own_files(
-                &mut out.system_prompt,
-                &copy.agent_id,
-                &copy.self_dir(),
-                unsaved.as_deref(),
-            );
+            append_own_files(&mut out.system_prompt, &copy.agent_id, &copy.self_dir());
+            append_text(&mut out.context, unsaved.as_deref().unwrap_or_default());
             out.working_copy = Some(copy);
         }
         Err(err) => {
