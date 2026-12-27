@@ -6,7 +6,7 @@ mod sandcrab;
 mod why_it_ended;
 
 pub(crate) use environment::IMAGE_PATH;
-pub use environment::{MountEntry, SandboxEnvironment};
+pub use environment::{AnsweredPort, MountEntry, SandboxEnvironment};
 pub(crate) use job::{JobSandbox, Program, run_job};
 pub use sandcrab::{SandcrabInstall, SpaceSandboxSpawner};
 

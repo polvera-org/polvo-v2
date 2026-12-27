@@ -2,15 +2,19 @@
 //! of them, and labels say whose each one is.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use sandcrab_sdk::protocol::api::{NetworkMode, Resources, SandboxCreate, SandboxListParams};
+use sandcrab_sdk::server_client::ServerClient;
 use tokio::sync::OwnedMutexGuard;
 
 use super::connected::ConnectedArms;
 use super::sandcrab::{MAX_CPUS, MAX_MEMORY_MB};
+use super::ssh::NO_HOST;
+use super::ssh_folder::SshFolder;
 use super::streams::CALL_WAIT;
 use crate::sandbox::SANDBOX_TEMPLATE;
 use crate::types::{AgentId, ArmId, SpaceId, WorkbenchName};
@@ -22,6 +26,8 @@ const OPENED_BY_LABEL: &str = "polvo.opened-by";
 const MAX_LISTED: usize = 64;
 /// How long the hub waits for a new workbench. An agent's tool gives up long before, and the name
 /// stays taken: the arm lists a sandbox only when it is ready, so another open would make a second.
+/// That still happens when the hub stops waiting and the arm goes on: after a create that takes
+/// longer than this, a connection that broke, or a restart of the hub.
 const CREATE_WAIT: Duration = Duration::from_secs(600);
 
 /// One workbench of a space on an arm.
@@ -31,6 +37,27 @@ pub struct WorkbenchId {
     /// From the turn, never from what an agent typed.
     pub space: SpaceId,
     pub name: WorkbenchName,
+}
+
+impl WorkbenchId {
+    /// What `ssh` calls the workbench. It has the arm's id, since two arms can have one name.
+    pub fn host(&self) -> String {
+        format!("{}.{}.arm", self.name, self.arm)
+    }
+
+    /// The workbench of this space that a host names.
+    pub(super) fn of_host(host: &str, space: &SpaceId) -> Result<Self> {
+        let parts = host
+            .strip_suffix(".arm")
+            .and_then(|host| host.split_once('.'));
+        let named = parts.and_then(|(name, arm)| Some((name.parse().ok()?, ArmId::from(arm))));
+        let (name, arm) = named.context(NO_HOST)?;
+        Ok(Self {
+            arm,
+            space: space.clone(),
+            name,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,42 +82,59 @@ impl AtWork {
 }
 
 impl ConnectedArms {
-    /// Finds the workbench, or makes a new and empty one. It goes on when the caller stops waiting,
-    /// and whoever opens the same name next waits for it.
-    pub async fn open_workbench(&self, id: WorkbenchId, agent: &AgentId) -> Result<Opened> {
+    /// Finds the workbench, or makes a new and empty one, and lets `ssh` of the sandboxes with this
+    /// `home` into it. Once it has started, it goes on when the caller stops waiting, and whoever
+    /// opens the same name next waits for it.
+    pub async fn open_workbench(
+        &self,
+        id: WorkbenchId,
+        agent: &AgentId,
+        home: PathBuf,
+    ) -> Result<Opened> {
         let (arms, agent) = (self.clone(), agent.clone());
+        // Outside the task: a caller that stops waiting for its turn makes nothing later.
+        let turn = self.at_work.take(&id).await;
         let opening = tokio::spawn(async move {
-            let _turn = arms.at_work.take(&id).await;
-            let labels = labels(&id.space, Some(&id.name));
-            if !arms.sandboxes(&id.arm, &labels).await?.is_empty() {
+            let _turn = turn;
+            if let Some(sandbox) = arms.workbench(&id).await? {
+                arms.let_in(&id, &sandbox, &home).await?;
                 return Ok(Opened::Existing);
             }
-            let workbench = new_workbench(labels, &agent);
-            arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, async |client| {
-                client.create(&workbench).await
-            })
-            .await?;
+            let workbench = new_workbench(labels(&id.space, Some(&id.name)), &agent);
+            let create = async |client: ServerClient| client.create(&workbench).await;
+            let made = arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, create).await?;
+            SshFolder::open(&home)?.forget(&id.host())?;
+            arms.let_in(&id, &made.sandbox_id, &home).await?;
             Ok(Opened::New)
         });
         opening.await.context("opening the workbench failed")?
     }
 
-    /// Removes the workbench with its files. False when there is none. It goes on when the caller
-    /// stops waiting.
-    pub async fn remove_workbench(&self, id: WorkbenchId) -> Result<bool> {
+    /// Removes the workbench with its files, and its keys from `home`. False when there is none. It
+    /// goes on when the caller stops waiting.
+    pub async fn remove_workbench(&self, id: WorkbenchId, home: PathBuf) -> Result<bool> {
         let arms = self.clone();
         let removing = tokio::spawn(async move {
             let _turn = arms.at_work.take(&id).await;
             let labels = labels(&id.space, Some(&id.name));
             let found = arms.sandboxes(&id.arm, &labels).await?;
-            // More than one only when a connection broke while the arm was making it.
+            // More than one only as `CREATE_WAIT` says.
             for (sandbox, _) in &found {
                 arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
                     .await?;
             }
+            SshFolder::open(&home)?.forget(&id.host())?;
             Ok(!found.is_empty())
         });
         removing.await.context("removing the workbench failed")?
+    }
+
+    /// The sandbox that is this workbench. Of more than one it is always the oldest, so that every
+    /// open and every `ssh` reach the same files.
+    pub(super) async fn workbench(&self, id: &WorkbenchId) -> Result<Option<String>> {
+        let labels = labels(&id.space, Some(&id.name));
+        let found = self.sandboxes(&id.arm, &labels).await?;
+        Ok(found.into_iter().next().map(|(sandbox, _)| sandbox))
     }
 
     /// The names of the workbenches that a space has on an arm.
@@ -106,7 +150,8 @@ impl ConnectedArms {
         Ok(names)
     }
 
-    /// The ids of the sandboxes on an arm that carry these labels, each with all its labels.
+    /// The ids of the sandboxes on an arm that carry these labels, each with all its labels, the
+    /// oldest first.
     async fn sandboxes(
         &self,
         arm: &ArmId,
@@ -116,9 +161,10 @@ impl ConnectedArms {
             labels: labels.clone(),
             ..Default::default()
         };
-        let listed = self
+        let mut listed = self
             .ask_sandcrab_for(CALL_WAIT, arm, async |client| client.list(&wanted).await)
             .await?;
+        listed.sort_by(|a, b| (&a.created_at, &a.sandbox_id).cmp(&(&b.created_at, &b.sandbox_id)));
         // The arm was asked for these only, but the hub does not take its word for it.
         let carries = |has: &BTreeMap<String, String>| {
             let mut labels = labels.iter();

@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
@@ -39,10 +39,15 @@ pub struct TurnEnvironment {
     pub credentials: Vec<String>,
 }
 
+/// The home that every sandbox of a space has.
+pub(crate) fn home_of(data_dir: &Path, space_id: &SpaceId) -> PathBuf {
+    data_dir.join("homes").join(space_id.as_str())
+}
+
 impl TurnEnvironment {
     /// The home of the space and the tools that every sandbox has.
     pub fn new(data_dir: &Path, space_id: &SpaceId) -> Self {
-        let home = data_dir.join("homes").join(space_id.as_str());
+        let home = home_of(data_dir, space_id);
         let tools = tools_root(data_dir);
         let prepared = std::fs::create_dir_all(&home)
             .and_then(|()| std::fs::create_dir_all(&tools))

@@ -18,6 +18,7 @@ use crate::runtime::prompt::{
     compose_space_system_prompt,
 };
 use crate::runtime::tools::{is_outside_chat, tool_definitions};
+use crate::runtime::workbench_tools::ssh_port;
 use crate::sandbox::MountEntry;
 use crate::spaces::owner::read_owner_profile;
 use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
@@ -147,6 +148,10 @@ async fn prepare_space(
         all_creds,
     );
     if !is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id)) {
+        // A workbench has the network. A space that has it off must not get out through one.
+        if out.env.sandbox.network {
+            out.env.sandbox.answered_port = Some(ssh_port(svc, req));
+        }
         match svc.arms.list() {
             Ok(arms) => append_arms(&mut out.system_prompt, &arms),
             Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),

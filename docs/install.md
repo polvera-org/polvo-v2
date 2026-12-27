@@ -103,7 +103,7 @@ If you installed the autostart service, stop it with `launchctl bootout gui/$(id
 
 A hub is the Polvo that holds your spaces, your chats and the database, and runs the agents' turns. An arm is another computer of yours that joined that hub with `polvo arm`, so that the hub can later use it to build and check.
 
-**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. It also starts Sandcrab, when that is installed, so that agents can open workbenches there: sandboxes to build and check in. An agent can open and remove one, and cannot run anything in it yet.
+**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. It also starts Sandcrab, when that is installed, so that agents can open workbenches there: sandboxes to build and check in. Agents reach them with `ssh` and `rsync` ([how](how-it-works.md#hub-and-arms)), if `id -u` says 1000 for the user that runs the hub.
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
