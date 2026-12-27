@@ -141,7 +141,7 @@ function sizeOf(n: Tree, id: string, width: number, height: number): [number, nu
  * Opens a pane beside the newest one that was opened this way, or else beside the focused one.
  * The turn goes right, then down, then right, and starts again with right in a tab of one pane.
  * When the newest pane is gone and several are left, the longer side of the focused one is split.
- * A tab of several panes opens nothing when the two halves would be under `smallestSplit`.
+ * A tab of several panes makes no pane when the two halves would be under `smallestSplit`.
  */
 function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout | undefined {
   const newest = leaves(tab.root).find((p) => p.id === tab.newest)
@@ -158,6 +158,18 @@ function beside(s: Layout, tab: Tab, item: Item, stage?: Size | null): Layout | 
   const next = leaf(item)
   return split(s, { ...tab, newest: next.id }, target, next, down ? 'bottom' : 'right')
 }
+/**
+ * Where no pane can be made, the newest one that the app opened shows the item instead. Not a pane split by
+ * hand, and not the chat that asked, which is the focused one. Nothing typed is lost: unsent messages and
+ * unsaved files are kept as drafts. The place gets a new pane id, so that nothing meant for the old one, such
+ * as the thread of its new chat, reaches the item.
+ */
+function reuse(s: Layout, tab: Tab, item: Item): Layout | undefined {
+  const newest = leaves(tab.root).find((p) => p.id === tab.newest)
+  if (!newest || (newest.id === tab.focus && newest.item.kind === 'chat')) return
+  const next = leaf(item)
+  return select(s, { ...tab, root: replace(tab.root, newest.id, next)!, focus: next.id, newest: next.id })
+}
 /** A phone shows panes two on a screen, so there a split goes right of the focused pane. */
 export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, phone = false): Layout {
   const active = current(s)
@@ -170,7 +182,7 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
     const next = phone ? split(s, active, focused(active), leaf(item), 'right') : beside(s, active, item, stage)
     if (next) return next
   }
-  // Also where there is no room to split: an item that already has a tab is shown, not given another.
+  // Also where there is no room to split: an item that already has a tab or a pane is shown.
   if (mode !== 'new') {
     for (const tab of [active, ...s.tabs]) {
       if (!tab) continue
@@ -180,7 +192,7 @@ export function open(s: Layout, item: Item, mode: Mode, stage?: Size | null, pho
       if (hit) return select(s, { ...tab, focus: hit.id })
     }
   }
-  return insert(s, tabFor(leaf(item, mode === 'new')))
+  return (mode === 'split' && active && reuse(s, active, item)) || insert(s, tabFor(leaf(item, mode === 'new')))
 }
 /** An agent has another id: its chats and the files in its folder follow. */
 export function renameItem(item: Item, from: string, to: string): Item {

@@ -62,13 +62,24 @@ test('work given to teammates shows in the turn that gave it, and their results 
     await expect(given.locator('.pv-teammate')).toContainText('Build the sign-in page')
     await shots(page, 'delegation-sidebar')
 
-    // With no room for another pane the chat gets a tab, and the keyboard goes there from the button that left.
+    // With no room for another pane the next chat takes the place of the one that the app opened before.
     await page.setViewportSize({ width: 1100, height: 700 })
+    const panes = page.locator('.pw-pane')
+    await card.getByRole('button', { name: 'Open chat' }).last().click()
+    const next = page.getByRole('region', { name: 'Chat with Vero' })
+    await expect(next).toBeVisible()
+    await expect(given).toHaveCount(0)
+    await expect(chat).toBeVisible()
+    await expect(panes).toHaveCount(2)
+
+    // A pane split by hand is left alone. So the chat gets a tab, and the keyboard goes there from the button that left.
+    await panes.filter({ has: next }).getByRole('button', { name: 'Close pane' }).click()
+    await page.getByRole('button', { name: 'Tab actions and groups' }).click()
+    await page.getByRole('menuitem', { name: 'Split right' }).click()
     await card.getByRole('button', { name: 'Open chat' }).last().press('Enter')
-    const opened = page.locator('.pw-pane')
-    await expect(opened).toHaveCount(1)
-    await expect(opened.getByRole('region', { name: 'Chat with Vero' })).toBeVisible()
-    await expect.poll(() => opened.evaluate((pane) => pane.contains(document.activeElement))).toBe(true)
+    await expect(panes).toHaveCount(1)
+    await expect(panes.getByRole('region', { name: 'Chat with Vero' })).toBeVisible()
+    await expect.poll(() => panes.evaluate((pane) => pane.contains(document.activeElement))).toBe(true)
     await shots(page, 'delegation-new-tab')
   } finally {
     await polvo.stop()

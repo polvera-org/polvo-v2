@@ -208,43 +208,63 @@ describe('opening beside what is open', () => {
     ['a', 'b', 'c', 'd', 'e'].reduce((s, id) => beside(s, id, { clientWidth, clientHeight }), start())
 
   // The stage of a 1300x900 window with both sidebars.
-  it('opens a tab when a split would make a pane too small', () => {
+  it('shows the next item in the newest pane when a split would make a pane too small', () => {
     const s = five(784, 856)
-    // The third open would make two panes 196 wide, so it gets a tab. That tab then fills in the same way.
-    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / b))', '(c | (d / e))'])
-    expect(s.active).toBe(s.tabs[1].id)
-    expect(focused(s.tabs[1]).item.id).toBe('e')
+    // The third open would make two panes 196 wide, so it takes the place of what the second shows, and so on.
+    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / e))'])
+    expect(focused(s.tabs[0]).item.id).toBe('e')
   })
 
   // The stage of a 1920x1080 window with both sidebars.
   it('splits while there is room', () => {
     const s = five(1404, 1036)
-    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / (b | (c / d))))', 'e'])
+    expect(s.tabs.map((t) => shape(t.root))).toEqual(['(polvo | (a / (b | (c / e))))'])
   })
+
+  const small = { clientWidth: 584, clientHeight: 656 }
 
   // The stage of a 1100x700 window with both sidebars.
   it('splits a tab of one pane, however small the window', () => {
-    const small = { clientWidth: 584, clientHeight: 656 }
     const one = beside(start(), 'a', small)
     expect(one.tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)'])
-    expect(beside(one, 'b', small).tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)', 'b'])
+    const two = beside(one, 'b', small)
+    expect(two.tabs.map((t) => shape(t.root))).toEqual(['(polvo | b)'])
+    // A new pane: what the one before still has to say, such as the thread of its new chat, does not reach it.
+    expect(leaves(two.tabs[0].root)[1].id).not.toBe(leaves(one.tabs[0].root)[1].id)
   })
 
-  it('shows the tab that an item already got, instead of another one', () => {
-    const small = { clientWidth: 584, clientHeight: 656 }
-    const two = beside(beside(start(), 'a', small), 'b', small)
-    const again = beside(select(two, two.tabs[0]), 'b', small)
-    expect(again.tabs).toHaveLength(2)
-    expect(again.active).toBe(two.tabs[1].id)
+  it('gets a tab when the app opened none of the panes', () => {
+    const one = start()
+    const hand = split(one, one.tabs[0], leaves(one.tabs[0].root)[0], leaf(file('h')), 'right')
+    expect(beside(hand, 'a', small).tabs.map((t) => shape(t.root))).toEqual(['(polvo | h)', 'a'])
+  })
+
+  it('does not take the place of the chat that asked', () => {
+    const worker: Item = { kind: 'chat', id: 'worker' }
+    const two = open(start(), worker, 'split', small)
+    // The new pane has the focus, so a link in it asks next.
+    expect(beside(two, 'a', small).tabs.map((t) => shape(t.root))).toEqual(['(polvo | worker)', 'a'])
+    // Asked from the other pane, the chat makes room. Its unsent text is kept by its thread.
+    const first = select(two, { ...two.tabs[0], focus: leaves(two.tabs[0].root)[0].id })
+    expect(beside(first, 'a', small).tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)'])
+  })
+
+  it('shows the tab that an item already got, instead of taking a pane', () => {
+    const one = start()
+    const other = open(one, file('b'), 'new')
+    const back = beside(select(other, other.tabs[0]), 'a', small)
+    const again = beside(back, 'b', small)
+    expect(again.tabs.map((t) => shape(t.root))).toEqual(['(polvo | a)', 'b'])
+    expect(again.active).toBe(other.tabs[1].id)
   })
 
   it('splits down to exactly the smallest pane, and not below it', () => {
     const open = (ids: string[], clientWidth: number, clientHeight: number) =>
       ids.reduce((s, id) => beside(s, id, { clientWidth, clientHeight }), start()).tabs.map((t) => shape(t.root))
     expect(open(['a', 'b'], 640, 480)).toEqual(['(polvo | (a / b))'])
-    expect(open(['a', 'b'], 640, 479)).toEqual(['(polvo | a)', 'b'])
+    expect(open(['a', 'b'], 640, 479)).toEqual(['(polvo | b)'])
     expect(open(['a', 'b', 'c'], 1280, 480)).toEqual(['(polvo | (a / (b | c)))'])
-    expect(open(['a', 'b', 'c'], 1279, 480)).toEqual(['(polvo | (a / b))', 'c'])
+    expect(open(['a', 'b', 'c'], 1279, 480)).toEqual(['(polvo | (a / c))'])
   })
 
   it('lets a split by hand go below the smallest pane', () => {
