@@ -5,7 +5,8 @@ use anyhow::{Result, bail};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
-    AgentYaml, atomic_write, load_and_validate_space, slugify_id, stage_and_publish_agent,
+    AgentYaml, atomic_write, load_and_validate_space, slug_of, slugify_id, stage_and_publish_agent,
+    without_accents,
 };
 use crate::storage::Storage;
 use crate::types::{AgentDetail, AgentId, CreateAgentRequest, EventEnvelope, SpaceId};
@@ -43,7 +44,7 @@ pub fn create_specialist_agent(
     let _guard = lock_agent_files(root);
     let loaded = load_and_validate_space(root, space_id)?;
     let main_id = loaded.space_yaml.main_agent.clone();
-    let stable_id = resolve_stable_id(req)?;
+    let stable_id = resolve_stable_id(root, req)?;
     if stable_id == main_id {
         bail!("creating an agent cannot rewrite the main agent");
     }
@@ -114,7 +115,7 @@ pub fn create_specialist_agent(
     })
 }
 
-fn resolve_stable_id(req: &CreateAgentRequest) -> Result<AgentId> {
+fn resolve_stable_id(root: &Path, req: &CreateAgentRequest) -> Result<AgentId> {
     let clean_name = req.name.trim();
     if clean_name.is_empty() {
         bail!("agent name must not be empty");
@@ -125,7 +126,10 @@ fn resolve_stable_id(req: &CreateAgentRequest) -> Result<AgentId> {
         .map(|id| id.as_str().trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(clean_name);
-    let id = slugify_id(raw);
+    // An agent made before accents counted has the shorter id, and is not made a second time.
+    let id = slug_of(raw)
+        .filter(|old| root.join("agents").join(old).is_dir())
+        .unwrap_or_else(|| slugify_id(&without_accents(raw)));
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
         bail!("agent id '{raw}' is not a valid stable id");
     }

@@ -56,16 +56,17 @@ pub(super) fn hashes(workflows: &[WorkflowText]) -> HashMap<String, String> {
         .collect()
 }
 
-/// Writes the new id in every file that names the agent, except its own `agent.yaml`. Returns the
-/// paths in the space that changed. A second time changes nothing.
+/// Writes the new id in every file that names the agent, except its own `agent.yaml`. Adds the
+/// paths in the space that changed to `changed`, also those before a write that failed. A second
+/// time changes nothing.
 pub(super) fn rename_in_files(
     root: &Path,
     from: &AgentId,
     to: &AgentId,
     is_main: bool,
     workflows: &[WorkflowText],
-) -> anyhow::Result<Vec<String>> {
-    let mut changed = Vec::new();
+    changed: &mut Vec<String>,
+) -> anyhow::Result<()> {
     if is_main {
         let mut space = read_space_yaml(root)?;
         space.main_agent = to.clone();
@@ -73,7 +74,7 @@ pub(super) fn rename_in_files(
         atomic_write(&root.join("space.yaml"), yaml.as_bytes())?;
         changed.push("space.yaml".to_string());
     }
-    changed.extend(replace_in_delegates(root, from, Some(to))?);
+    replace_in_delegates(root, from, Some(to), changed)?;
     for file in workflows.iter().filter(|file| file.now != file.renamed) {
         // An agent can have written it since it was read.
         if std::fs::read_to_string(&file.path).is_ok_and(|text| text == file.now) {
@@ -82,8 +83,8 @@ pub(super) fn rename_in_files(
             changed.push(format!("workflows/{name}"));
         }
     }
-    changed.extend(reassign_tasks(root, from, to)?);
-    Ok(changed)
+    reassign_tasks(root, from, to, changed)?;
+    Ok(())
 }
 
 pub(super) fn read_space_yaml(root: &Path) -> anyhow::Result<SpaceYaml> {
