@@ -21,7 +21,7 @@ use super::relay::{Local, relay};
 use crate::types::ArmId;
 
 /// How long an arm has to open a stream that the hub asked for.
-const OPEN_WAIT: Duration = Duration::from_secs(10);
+pub(super) const OPEN_WAIT: Duration = Duration::from_secs(10);
 /// How long a call to the Sandcrab of an arm may take. An agent's tool has 170 seconds.
 const CALL_WAIT: Duration = Duration::from_secs(150);
 

@@ -23,7 +23,7 @@ use sandcrab_sdk::protocol::{ProcessOpenParams, StdinMode};
 use sandcrab_sdk::server_client::ServerClient;
 use sandcrab_sdk::{SandboxId, Sandcrab};
 use serde_json::{Value, json};
-use support::hub::{Hub, RunningArm, Way, arm_command};
+use support::hub::{Hub, RunningArm, Way, arm_command, pass};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -162,7 +162,13 @@ struct Raw(UnixStream);
 
 impl Raw {
     async fn open(hub: &Hub, arm: &ArmId) -> Self {
+        Self::open_after(hub, arm, 0).await
+    }
+
+    /// Its first bytes take this many seconds to the arm.
+    async fn open_after(hub: &Hub, arm: &ArmId, seconds: u64) -> Self {
         let stream = hub.services.arms.open_stream(arm).await.unwrap();
+        pass(seconds).await;
         let (ours, theirs) = UnixStream::pair().unwrap();
         tokio::spawn(stream.join(theirs));
         let mut raw = Self(ours);
@@ -293,6 +299,14 @@ async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
         "the arm `Studio`: limit exceeded: at most 4 sandboxes"
     );
     assert_eq!(arm.started(), 4);
+}
+
+#[tokio::test]
+async fn a_slow_link_does_not_fail_a_call() {
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    // Sandcrab itself waits 2 seconds for the first bytes of a connection.
+    Raw::open_after(&hub, &arm.id, 8).await;
 }
 
 #[tokio::test]
