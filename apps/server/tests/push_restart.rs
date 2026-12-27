@@ -17,7 +17,7 @@ use rand::Rng;
 use reqwest::Client;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use serde_json::{Value, json};
-use support::space_git::{Computer, add_space, works};
+use support::space_git::{Computer, add_space, fails, works};
 use support::wait_until;
 use tempfile::TempDir;
 
@@ -296,9 +296,15 @@ async fn a_hub_that_is_stopped_during_a_push_leaves_whole_files_and_goes_on() {
         hub = Hub::start(&data, port).await;
         // The first push has the hub commit what is there, and is then told to pull.
         let mut tries = 0;
-        while !arm.git_in(&clone, &["push"]).await.status.success() {
+        loop {
+            let push = arm.git_in(&clone, &["push"]).await;
+            if push.status.success() {
+                break;
+            }
             tries += 1;
             assert!(tries < 3, "{about}: the push is not taken");
+            let said = fails(&push);
+            assert!(said.contains("fetch first"), "{about}: {said}");
             works(&arm.git_in(&clone, &["pull", "--rebase"]).await);
         }
         let ended = files(&space);

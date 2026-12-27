@@ -544,7 +544,8 @@ async fn a_git_that_is_stopped_while_it_writes_a_push_changes_no_file() {
     write_task(&pushed.clone, "new", "done");
     pushed.commit().await;
     let before = pushed.setup.commit();
-    // Git starts these right before it writes the file. Its limit then lets it write five bytes.
+    // Git starts these when it has removed an old file of that name and before it writes the new one.
+    // Its limit then lets it write five bytes.
     let stops = [
         "prlimit --pid $PPID --fsize=5: && cat",
         "kill -TERM $PPID",

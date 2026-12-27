@@ -4,6 +4,7 @@
 mod support;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -129,6 +130,8 @@ impl Setup {
         for lock in ["index.lock", "HEAD.lock", "refs/heads/main.lock"] {
             assert!(!git.join(lock).exists(), "{lock}");
         }
+        let staged = std::fs::read_dir(git.join("polvo-push"));
+        assert_eq!(staged.map_or(0, |entries| entries.count()), 0);
         for (path, text) in files(&self.space) {
             let text = String::from_utf8_lossy(&text);
             assert!(!text.contains("<<<<<<<"), "{}", path.display());
@@ -885,6 +888,11 @@ async fn a_path_that_a_disk_may_not_take_is_refused() {
     commit_wiki(&clone, &deep, &["origin/main"]);
     let sentence = format!("/{name}. If it is on the hub already, rename it there.");
     setup.refuses(&clone, &sentence).await;
+    let latin = std::ffi::OsStr::from_bytes(b"wiki/caf\xe9.md");
+    git(&clone, &["reset", "--hard", "origin/main"]);
+    std::fs::write(clone.join(latin), "mine\n").unwrap();
+    commit_all(&clone);
+    setup.refuses(&clone, "is not UTF-8").await;
     setup.is_whole();
 }
 
@@ -1074,6 +1082,25 @@ async fn a_shared_folder_stays_when_its_last_file_goes() {
         let left = std::fs::read_dir(setup.space.join(name)).unwrap().count();
         assert_eq!(left, 0, "{name}");
     }
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn what_a_cut_off_push_left_in_git_is_never_content_and_goes_with_the_next_push() {
+    let setup = Setup::new().await;
+    let clone = setup.clone().await;
+    write(&setup.space, ".git/polvo-push/old/files/wiki/a.md", "half");
+    write(&setup.space, ".git/polvo-push/old/index.lock", "");
+    write(&setup.space, "wiki/turn.md", "a turn\n");
+    checkpoint_space(&setup.space, "ada", "Work", None).unwrap();
+    let listed = git_run(&setup.space, &["ls-files"]).unwrap();
+    assert!(!listed.contains("polvo-push"), "{listed}");
+
+    works(&setup.arm.git_in(&clone, &["pull"]).await);
+    write(&clone, "wiki/mine.md", "mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert!(!setup.space.join("wiki/a.md").exists());
     setup.is_whole();
 }
 
