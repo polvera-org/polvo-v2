@@ -1,3 +1,5 @@
+pub mod agent_ids;
+pub(crate) mod agent_references;
 pub mod create_agent;
 pub mod fs;
 pub mod git;

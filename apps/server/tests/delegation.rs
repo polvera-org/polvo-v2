@@ -737,6 +737,8 @@ fn the_chat_of_an_old_plan_step_is_marked_when_its_database_is_opened() {
                 "",
             )
             .unwrap();
+        let polvo = ("polvo".into(), "Polvo".to_string());
+        store.sync_space_agents(&space.id, &[polvo]).unwrap();
         let thread = |title| {
             store
                 .create_thread(&space.id, &"polvo".into(), title)

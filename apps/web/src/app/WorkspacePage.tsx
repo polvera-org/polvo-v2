@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { FolderIcon } from '@phosphor-icons/react'
 import { Content, type ContentProps } from './Content'
+import type { Rename } from '../domains/agents/renamedAgents'
 import { FilesSidebar } from '../domains/workspace/FilesSidebar'
 import { RailButton } from '../domains/workspace/sidebarShared'
 import { Workspace, type WorkspaceRequest } from '../domains/workspace/Workspace'
@@ -13,6 +14,7 @@ export function WorkspacePage({
   rails,
   leftEdge,
   agents,
+  renamed,
   chats,
   docs,
   filesError,
@@ -27,6 +29,7 @@ export function WorkspacePage({
   rails: ReturnType<typeof useRails>
   leftEdge: ReactNode
   agents: Agent[]
+  renamed: Rename[]
   chats: Chat[]
   docs: Doc[]
   filesError: string | null
@@ -53,6 +56,7 @@ export function WorkspacePage({
             )
           }}
           agents={agents}
+          renamed={renamed}
           docs={docs}
           request={request}
           onFocus={onFocus}

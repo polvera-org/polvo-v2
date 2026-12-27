@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use super::check_steps;
 use super::saved::{SavedWorkflow, saved_workflow};
-use crate::spaces::schema::{LoadedSpace, load_and_validate_space};
+use crate::spaces::agent_ids::load_with_agent_rows;
+use crate::spaces::schema::LoadedSpace;
 use crate::turns::Turns;
 use crate::types::{
     API_VERSION, AgentDetail, AgentId, AgentReach, EventName, EventSubscription, SpaceId,
@@ -106,7 +107,7 @@ fn check(
     check_visible(saved)?;
     let workflow = saved.read()?;
     check_decoded(saved, &workflow)?;
-    let space = load_and_validate_space(root, space_id)?;
+    let space = load_with_agent_rows(&turns.storage, root, space_id)?;
     let mut agents: Vec<AgentDetail> = Vec::new();
     let named = check_steps(turns, space_id, &workflow)?;
     // The owner approves the workflow, so its steps are not limited to the `delegates` of the

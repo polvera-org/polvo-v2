@@ -5,12 +5,8 @@ import type { Agent } from '../../shared/model'
 import { BackendContext } from '../backend/BackendProvider'
 import { unsavedThread } from '../workspace/tree'
 import { ChatPane } from './ChatPane'
+import { portableAgentId } from './chatsFromThreads'
 import type { Team } from './Delegations'
-
-function portableAgentId(spaceId: string, agentId: string) {
-  const prefix = `${spaceId}:`
-  return agentId.startsWith(prefix) ? agentId.slice(prefix.length) : agentId
-}
 
 function threadForAgent(
   spaceId: string,

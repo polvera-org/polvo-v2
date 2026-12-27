@@ -5,12 +5,12 @@ use axum::extract::{FromRequestParts, RawPathParams};
 use axum::http::request::Parts;
 
 use crate::http::{ApiError, AppState};
+use crate::spaces::agent_ids::load_with_agent_rows;
 use crate::spaces::git::current_branch;
-use crate::spaces::schema::load_and_validate_space;
 use crate::spaces::task_changes::note_task_changes;
 use crate::types::{
-    API_VERSION, AgentId, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId,
-    SpaceRecord, TaskId,
+    API_VERSION, ProjectBinding, ProjectBindingInfo, SpaceDetailResponse, SpaceId, SpaceRecord,
+    TaskId,
 };
 
 /// The space named by `{space_id}` in the route. A handler that takes one runs only if the
@@ -146,15 +146,8 @@ pub(super) fn build_space_detail(
     root: &Path,
     is_clone: bool,
 ) -> Result<SpaceDetailResponse, ApiError> {
-    let loaded = load_and_validate_space(root, space_id)
+    let loaded = load_with_agent_rows(&state.storage, root, space_id)
         .map_err(|e| ApiError::fixable("invalid_space", e))?;
-
-    let agent_pairs: Vec<(AgentId, String)> = loaded
-        .agents
-        .iter()
-        .map(|a| (a.id.clone(), a.name.clone()))
-        .collect();
-    let _ = state.storage.sync_space_agents(space_id, &agent_pairs);
     let mut agents = loaded.agents;
     crate::spaces::profiles::attach_profile_ids(&state.storage, space_id, &mut agents);
     let memberships =

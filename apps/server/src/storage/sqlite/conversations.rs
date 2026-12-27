@@ -6,7 +6,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 
 use super::threads::insert_thread;
-use super::{Storage, ensure_agent_row, insert_event_tx, now_rfc3339};
+use super::{Storage, insert_event_tx, known_agent_row, now_rfc3339};
 use crate::storage::{OutsideMessage, payload_hash};
 use crate::types::{AgentId, EventEnvelope, ExtensionId, MessageRole, RunId, SpaceId, ThreadId};
 
@@ -36,7 +36,7 @@ impl Storage {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let tx = conn.unchecked_transaction()?;
         let now = now_rfc3339();
-        let db_agent_id = ensure_agent_row(&tx, space_id, agent_id, agent_id.as_str(), &now)?;
+        let db_agent_id = known_agent_row(&tx, space_id, agent_id)?;
         let key = params![space_id, db_agent_id, source.service, conversation];
         let known: Option<ThreadId> = tx
             .query_row(

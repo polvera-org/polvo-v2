@@ -8,7 +8,9 @@ use crate::http::helpers::{
     Space, blocking, build_space_detail, find_space, refuse_folder_in_a_project,
 };
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::spaces::agent_ids::load_with_agent_rows;
 use crate::spaces::git::{checkpoint_space, read_git_history};
+use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{bootstrap_space, load_and_validate_space, update_space_yaml};
 use crate::types::{
     AgentId, CreateOrOpenSpaceRequest, CreateThreadRequest, GitHistoryResponse,
@@ -48,6 +50,7 @@ pub async fn create_or_open_space_handler(
             .list_threads(&rec.id)
             .is_ok_and(|threads| threads.is_empty())
         {
+            let _ = load_with_agent_rows(&state.storage, &canon, &rec.id);
             let _ = state
                 .storage
                 .create_thread(&rec.id, &space.main_agent, "Main");
@@ -73,6 +76,8 @@ pub async fn update_space_handler(
     Json(req): Json<UpdateSpaceRequest>,
 ) -> ApiResult<SpaceDetailResponse> {
     blocking(move || {
+        // A rename writes the main agent too.
+        let guard = lock_agent_files(&space.root);
         let yaml = update_space_yaml(
             &space.root,
             req.name.as_deref(),
@@ -93,6 +98,7 @@ pub async fn update_space_handler(
             "Update space settings",
             Some(&["space.yaml"]),
         );
+        drop(guard);
         build_space_detail(&state, &space.id, &space.root, false)
     })
     .await
@@ -110,7 +116,15 @@ pub async fn create_thread_handler(
         if !space.root_path.is_empty() {
             let root = PathBuf::from(space.root_path);
             refuse_folder_in_a_project(&state, &root.canonicalize().unwrap_or(root.clone()))?;
-            refuse_unknown_agent(&root, &space_id, &req.agent_id)?;
+            refuse_unknown_agent(&state, &root, &space_id, &req.agent_id)?;
+        } else if !(state.storage)
+            .has_agent_row(&space_id, &req.agent_id)
+            .map_err(ApiError::internal)?
+        {
+            let agent = (req.agent_id.clone(), req.agent_id.to_string());
+            (state.storage)
+                .sync_space_agents(&space_id, &[agent])
+                .map_err(ApiError::internal)?;
         }
         let title = req.title.as_deref().unwrap_or("New conversation");
         // "Main" is the title of the main chat, and an agent has one.
@@ -125,9 +139,14 @@ pub async fn create_thread_handler(
     .map(Json)
 }
 
-/// The files say who is an agent: one whose folder is new has no row yet.
-fn refuse_unknown_agent(root: &Path, space_id: &SpaceId, id: &AgentId) -> Result<(), ApiError> {
-    let loaded = load_and_validate_space(root, space_id)
+/// The files say who is an agent: one whose folder is new gets its row here.
+fn refuse_unknown_agent(
+    state: &AppState,
+    root: &Path,
+    space_id: &SpaceId,
+    id: &AgentId,
+) -> Result<(), ApiError> {
+    let loaded = load_with_agent_rows(&state.storage, root, space_id)
         .map_err(|e| ApiError::fixable("invalid_space", e))?;
     let id = id.without_space(space_id);
     if loaded.agents.iter().any(|agent| agent.id == id) {

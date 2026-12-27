@@ -22,6 +22,7 @@ import { SpaceDialog, type Modal } from './SpaceDialog'
 import { useAgentActions } from './useAgentActions'
 import { useKeyboardInset } from './useKeyboardInset'
 import { useRails } from './useRails'
+import { useSelectedAgent } from './useSelectedAgent'
 import { useSpace } from './useSpace'
 import { useSwipe } from './useSwipe'
 import { WorkspacePage } from './WorkspacePage'
@@ -60,8 +61,7 @@ export function SpaceApp({
 
   const [page, setPage] = useState<Page>('Workspace')
   const [section, setSection] = useState<Section>('Space')
-  // The agent to edit. An empty or removed ID selects the main agent.
-  const [agentId, setAgentId] = useState('')
+  const { agentId, setAgentId, renamed, editorKey } = useSelectedAgent(current, backend.detail)
   // The provider whose editor Settings should open.
   const [provider, setProvider] = useState<string>()
   const [modal, setModal] = useState<Modal>(null)
@@ -237,6 +237,7 @@ export function SpaceApp({
                     </div>
                   }
                   agents={agents}
+                  renamed={renamed}
                   chats={space.chats}
                   docs={docs}
                   filesError={space.filesError}
@@ -314,6 +315,7 @@ export function SpaceApp({
                     create={createAgent}
                     selected={agentId}
                     select={setAgentId}
+                    editorKey={editorKey}
                     current={current}
                     files={docs}
                     skills={skills}

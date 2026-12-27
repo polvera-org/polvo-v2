@@ -12,7 +12,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::json;
 
 use crate::spaces::fs::{SpaceFsError, resolve_confined_path};
-use crate::types::{TaskId, TaskStatus, TaskSummary};
+use crate::spaces::schema::atomic_write;
+use crate::types::{AgentId, TaskId, TaskStatus, TaskSummary};
 
 const COMMENTS: &str = "comments.jsonl";
 
@@ -125,6 +126,43 @@ pub fn list_tasks(space_root: &Path) -> Result<Vec<TaskSummary>, SpaceFsError> {
     }
     tasks.sort_by(by_priority);
     Ok(tasks)
+}
+
+/// Gives the tasks of one agent to another. Returns the paths in the space that changed.
+pub(super) fn reassign_tasks(
+    space_root: &Path,
+    from: &AgentId,
+    to: &AgentId,
+) -> std::io::Result<Vec<String>> {
+    let mut changed = Vec::new();
+    // A space may have no tasks.
+    let folders = children(&space_root.join("tasks"), FileType::is_dir).unwrap_or_default();
+    for (id, folder) in folders {
+        let name = format!("{id}.md");
+        let files = children(&folder, FileType::is_file).unwrap_or_default();
+        let Some(path) = files.get(&name) else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        if read_task(&text).assignee.as_deref() != Some(from.as_str()) {
+            continue;
+        }
+        let (yaml, _) = split_frontmatter(&text);
+        let reassigned: String = yaml
+            .split_inclusive('\n')
+            .map(|line| match line.split_once(':') {
+                Some((key, value)) if key.trim_end() == "assignee" => {
+                    format!("{key}:{}", value.replacen(from.as_str(), to.as_str(), 1))
+                }
+                _ => line.to_string(),
+            })
+            .collect();
+        atomic_write(path, text.replacen(yaml, &reassigned, 1).as_bytes())?;
+        changed.push(format!("tasks/{id}/{name}"));
+    }
+    Ok(changed)
 }
 
 /// What is in a folder, by name, without what `*` in the agents' command leaves out too. A link is

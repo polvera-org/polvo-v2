@@ -38,6 +38,17 @@ export function setDraft(space: string, path: string, draft: Draft | null) {
   watchers.forEach((watcher) => watcher())
 }
 
+/** Moves the drafts of the files in a folder that has another path now. */
+export function moveDrafts(space: string, from: string, to: string) {
+  const prefix = space + textKey
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefix + from)) continue
+    const path = key.slice(prefix.length)
+    setDraft(space, to + path.slice(from.length), readDraft(space, path))
+    setDraft(space, path, null)
+  }
+}
+
 export function useDraft(path: string): Draft | null {
   const space = useContext(SpacePrefix)
   const text = useSyncExternalStore(subscribe, () => read(space + textKey + path))
