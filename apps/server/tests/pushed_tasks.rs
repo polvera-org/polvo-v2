@@ -563,6 +563,34 @@ async fn the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push() {
     }
 }
 
+/// Git that is ended by a signal takes its lock away. The filter leaves the file as a Git that was
+/// ended in the middle of it does, and then sends the signal: to the Git that writes the files, or
+/// to all of Git that takes the push, as Ctrl-C on a terminal does.
+#[tokio::test]
+async fn the_start_of_a_file_is_left_by_a_push_whose_git_was_ended_by_a_signal() {
+    let ppid = "ps -o ppid= -p";
+    let all = format!("r=$({ppid} $PPID); h=$({ppid} $r); kill -INT $h $r $PPID");
+    for kill in ["kill -TERM $PPID", "kill -HUP $PPID", &all] {
+        let pushed = Pushed::new().await;
+        let space = &pushed.setup.space;
+        write_task(&pushed.clone, "new", "done");
+        pushed.commit().await;
+        let stop = format!("printf -- '---\\ns' > tasks/new/new.md; {kill}; cat");
+        git_run(space, &["config", "filter.stop.smudge", &stop]).unwrap();
+        write(
+            space,
+            ".git/info/attributes",
+            "/tasks/new/new.md filter=stop",
+        );
+        let error = pushed.try_to_take(|| {}, |_| {});
+        let error = error.expect_err(kill).to_string();
+        let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
+        assert_eq!(left, "---\ns", "{kill}");
+        assert!(!space.join(".git/index.lock").exists(), "{kill}");
+        assert!(error.contains("new: tasks/new/new.md."), "{kill}: {error}");
+    }
+}
+
 /// As with a full disk: Git writes some of the files and then cannot go on.
 #[tokio::test]
 async fn what_a_failed_push_leaves_in_the_space_is_the_owners() {
