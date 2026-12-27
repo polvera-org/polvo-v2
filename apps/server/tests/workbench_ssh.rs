@@ -301,6 +301,19 @@ async fn the_port_leads_only_to_a_workbench_of_the_turns_own_space() {
 }
 
 #[tokio::test]
+async fn a_turn_has_the_port_only_when_the_hub_has_an_arm() {
+    let hub = Hub::start().await;
+    let space = Space::add(&hub, "a").await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_none());
+    let mut arm = Computer::join(&hub, &hub.url).await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_some());
+    // It can come back while the turn runs.
+    arm.program.abort();
+    let _ = (&mut arm.program).await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_some());
+}
+
+#[tokio::test]
 async fn a_chat_from_outside_and_a_space_without_network_have_no_way_in() {
     let hub = Hub::start().await;
     let arm = Computer::join(&hub, &hub.url).await;
