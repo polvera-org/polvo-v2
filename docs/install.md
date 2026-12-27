@@ -260,6 +260,7 @@ It does not cover these, and `open_workbench` or `ssh` then fails:
 - **Other containers on Docker's default network are reached.** Those are your own, and the other workbenches on the arm, **of any space**.
 - **Every service of the computer that listens beyond `127.0.0.1` is reached,** such as one on `0.0.0.0`.
 - A service that listens on `127.0.0.1` only is refused.
+- `169.254.0.0/16`, where cloud computers hand out their credentials, is refused.
 
 The test did not try the other devices of your local network. Nothing in Docker's default network keeps a workbench from them, so count them as reached.
 

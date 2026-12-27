@@ -75,7 +75,7 @@ Only Polvo writes the block. In every text of a chat that goes to an agent, whoe
 
 ## The sandbox of an agent
 
-The sandbox is the boundary. It is a Docker container that Sandcrab starts for one turn. It holds the folders below and nothing else of your computer. Inside it the agent runs any command, uses the network and has the secrets of the accounts you gave it. Polvo asks you for no permission per command.
+The sandbox is the boundary. It is a Docker container that Sandcrab starts for one turn. It holds the folders below and nothing else of your computer. Inside it the agent runs any command, uses the network and has the secrets of the accounts you gave it. The network does not lead to a service of your computer that listens on `127.0.0.1` only, or to `169.254.0.0/16`, where cloud computers hand out their credentials. Polvo asks you for no permission per command.
 
 Every harness gets the same sandbox: the `general` image, up to 3 CPUs and 4 GB of memory ([change them](install.md#settings)), the projects of the agent, the wiki, the tasks, the workflows and the agent's own files.
 
