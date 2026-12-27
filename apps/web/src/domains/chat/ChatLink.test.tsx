@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { useContext, type ContextType } from 'react'
 import { expect, it } from 'vitest'
 import type { MessageRecord } from '../../api/types'
-import { chatFile } from './ChatLink'
+import { BackendContext } from '../backend/BackendProvider'
+import { ChatLink, chatFile, LinksContext } from './ChatLink'
 import { fileKind, shortName, sizeWords } from './fileCards'
 import { MessageText } from './ChatMarkdown'
 
@@ -44,7 +46,26 @@ it.each([
   ['agents/old/deliverables/a.md', undefined],
   ['agents/old/deliverables/a.md', 'owner'],
   ['tasks/old/a.md', 'ada'],
+  // An agent that the space cannot read is not in the list either, and its settings are not the writer's.
+  ['agents/old/agent.yaml', 'ada'],
+  ['agents/old/SOUL.md', 'ada'],
 ])('leaves %s of the writer %s as it is', (href, author) => expect(chatFile(href, author, projects, agents)).toBe(href))
+
+it('does not look for a writer\'s link among the agents of another space', () => {
+  // Just after a change of space: the space is the new one, the details are still the old one's.
+  function AfterSwitch() {
+    const backend = useContext(BackendContext)
+    const stale = { ...backend, space: { id: 'new' }, detail: { id: 'old', agents, projects: [] } }
+    return (
+      <BackendContext.Provider value={stale as unknown as ContextType<typeof BackendContext>}>
+        <LinksContext.Provider value={{ author: 'ada', open: () => {} }}>
+          <ChatLink href="agents/cy/deliverables/a.md">Report</ChatLink>
+        </LinksContext.Provider>
+      </BackendContext.Provider>
+    )
+  }
+  expect(renderToStaticMarkup(<AfterSwitch />)).toContain('title="agents/cy/deliverables/a.md"')
+})
 
 const answer = (text: string) =>
   renderToStaticMarkup(

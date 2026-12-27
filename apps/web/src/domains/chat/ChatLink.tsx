@@ -29,7 +29,7 @@ export function chatFile(
     target = `/workspace/${path.startsWith('deliverables/') ? 'self/' : ''}${path}`
   }
   const path = agentPathToUi(target, projects, author)
-  const named = path?.match(/^agents\/([^/]+)\//)?.[1]
+  const named = path?.match(/^agents\/([^/]+)\/deliverables\//)?.[1]
   const isAgent = (id?: string) => agents.some((agent) => agent.id === id)
   // An agent's id follows its name, and an old message still names the old one: its folder is the writer's.
   if (named && !isAgent(named) && isAgent(author)) return path!.replace(`agents/${named}/`, `agents/${author}/`)
@@ -50,8 +50,10 @@ export function ChatLink({
   'data-alone'?: boolean
 }) {
   const links = useContext(LinksContext)
-  const { projects, detail } = useContext(BackendContext)
-  const file = links && chatFile(href, links.author, projects, detail?.agents ?? [])
+  const { projects, detail, space } = useContext(BackendContext)
+  // Just after a change of space the details are still those of the one before.
+  const agents = detail && detail.id === space?.id ? detail.agents : []
+  const file = links && chatFile(href, links.author, projects, agents)
   if (!file) return <WebLink href={href}>{children}</WebLink>
   const open = () => links.open({ kind: 'file', id: file }, true)
   if (alone && isDeliverable(file)) return <FileCard path={file} live={links.live} open={open} />
