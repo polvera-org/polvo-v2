@@ -546,7 +546,10 @@ async fn the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push() {
     let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
     assert_eq!(left, "---\ns");
     assert_eq!(space.join(".git/index.lock").exists(), !full, "{error}");
-    assert!(error.contains("new: tasks/new/new.md."), "{error}");
+    assert!(
+        error.contains("new: tasks/new/new.md (half written)."),
+        "{error}"
+    );
     assert_eq!(pushed.changes(), ["new todo owner"]);
 
     if !full {
@@ -587,8 +590,34 @@ async fn the_start_of_a_file_is_left_by_a_push_whose_git_was_ended_by_a_signal()
         let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
         assert_eq!(left, "---\ns", "{kill}");
         assert!(!space.join(".git/index.lock").exists(), "{kill}");
-        assert!(error.contains("new: tasks/new/new.md."), "{kill}: {error}");
+        let named = "new: tasks/new/new.md (half written).";
+        assert!(error.contains(named), "{kill}: {error}");
     }
+}
+
+/// Git removes the old file and only then writes the new one. The filter runs between the two.
+#[tokio::test]
+async fn a_file_that_git_had_removed_when_it_was_ended_is_named_as_missing() {
+    let pushed = Pushed::new().await;
+    let space = &pushed.setup.space;
+    write_task(&pushed.clone, "a", "done");
+    pushed.commit().await;
+    git_run(space, &["config", "filter.stop.smudge", "kill -TERM $PPID"]).unwrap();
+    write(space, ".git/info/attributes", "/tasks/a/a.md filter=stop");
+    let before = pushed.setup.commit();
+    let error = pushed.try_to_take(|| {}, |_| {}).unwrap_err().to_string();
+    assert!(!space.join("tasks/a/a.md").exists());
+    let restore = format!("restore --source={} --staged --worktree", before.trim());
+    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md (missing).");
+    assert!(error.contains(&bring_back), "{error}");
+
+    // The step brings it back, also when the end of a turn has committed that it is gone.
+    std::fs::remove_file(space.join(".git/info/attributes")).unwrap();
+    checkpoint_space(space, "ada", "Work", None).unwrap();
+    let restore = restore.split(' ').chain(["tasks/a/a.md"]);
+    git_run(space, &restore.collect::<Vec<_>>()).unwrap();
+    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
+    assert!(task.contains("status: todo"), "{task}");
 }
 
 /// As with a full disk: Git writes some of the files and then cannot go on.
@@ -627,21 +656,22 @@ async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() 
         write(space, ".git/index.lock", "");
         write(space, "tasks/a/a.md", "---\nstatus: do");
         write_task(space, "b", "doing");
-        for note in 10..35 {
+        for note in 10..34 {
             write(space, &format!("wiki/{note}.md"), "A note\n");
         }
+        write(space, "wiki/34.md", "A no");
     };
     let before = pushed.setup.commit();
     let error = pushed.try_to_take(stopped, |_| {}).unwrap_err().to_string();
     let folder = format!("left in {}.", space.display());
     let restore = format!("restore --source={} --staged --worktree", before.trim());
-    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md. Delete");
+    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md (half written). Delete");
     for part in [
         folder.as_str(),
         "`git status`",
         bring_back.as_str(),
-        "new: wiki/10.md, wiki/11.md,",
-        "wiki/29.md and 5 more.",
+        "new: wiki/34.md (half written), wiki/10.md, wiki/11.md,",
+        "wiki/28.md and 5 more.",
     ] {
         assert!(error.contains(part), "{part:?} is not in {error}");
     }
