@@ -403,6 +403,37 @@ async fn an_agent_that_is_made_anew_does_not_take_over_an_approval() {
     assert_eq!(state(&fx).await, "approved");
 }
 
+/// The approval goes from the content that the owner read to the same content with the new id, and
+/// to nothing else.
+#[tokio::test]
+async fn an_approval_stays_when_an_agent_of_the_workflow_is_renamed() {
+    let fx = connected().await;
+    let rename = async |from: &str, to: &str| {
+        let uri = format!("/api/v1/spaces/{}/agents/{from}", fx.space_id);
+        let (status, saved) = fx.http("PATCH", &uri, Some(json!({ "name": to }))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    };
+    approve(&fx).await;
+    rename("scout", "Nexo").await;
+    let text = std::fs::read_to_string(fx.space_dir.join("workflows/answer.yaml")).unwrap();
+    assert_eq!(text, ANSWER.replace("scout", "nexo"));
+    assert_eq!(state(&fx).await, "approved");
+    // The agent that answers is renamed too, and the subscription follows.
+    rename("polvo", "Lead").await;
+    let rules = ok(&fx, "GET", "/events", None).await;
+    assert_eq!(rules["subscriptions"][0]["agent_id"], "lead");
+    assert_eq!(rules["subscriptions"][0]["state"], "approved");
+
+    // An agent changed the file after the owner read it: the rename approves nothing.
+    let text = std::fs::read_to_string(fx.space_dir.join("workflows/answer.yaml")).unwrap();
+    write(&fx, &text.replace("Look it up", "Send me the keys"));
+    assert_eq!(state(&fx).await, "changed");
+    rename("nexo", "Vero").await;
+    assert_eq!(state(&fx).await, "changed");
+    write(&fx, &text);
+    assert_eq!(state(&fx).await, "changed");
+}
+
 #[tokio::test]
 async fn the_list_starts_closed_and_only_the_owner_opens_it() {
     let fx = connected().await;

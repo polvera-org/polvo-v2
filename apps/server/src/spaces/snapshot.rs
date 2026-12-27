@@ -42,7 +42,7 @@ pub fn skill_folder_name(skill_ref: &str) -> &str {
 
 /// Build an immutable launch snapshot for one agent attempt:
 /// - ONLY assigned projects and skills (missing local bindings are reported with fix hints; wiki-only needs zero projects)
-/// - Own identity (`SOUL.md`, `MEMORY.md`, `memory/`)
+/// - Own identity (`SOUL.md`, `MEMORY.md`, `memory/`, `log/`)
 /// - Shared `wiki/` and `tasks/`
 /// - Never includes other agents' directories or the space `.git` directory.
 pub fn build_launch_snapshot(

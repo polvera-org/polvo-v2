@@ -167,6 +167,67 @@ fn memory_is_saved_merged_or_kept_as_a_draft() {
 }
 
 #[test]
+fn memory_can_have_folders() {
+    let fx = fixture();
+    let copy = fx.start();
+    write(&copy.self_dir().join("memory/deploys/index.md"), "Hub.\n");
+    write(
+        &copy.self_dir().join("memory/deploys/vps/keys.md"),
+        "Key.\n",
+    );
+    write(&copy.self_dir().join("memory/deploys/map.svg"), "<svg/>\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [
+            "memory saved memory/deploys/index.md",
+            "other not_saved memory/deploys/map.svg -> agents/polvo/drafts/memory/deploys/map.svg",
+            "memory saved memory/deploys/vps/keys.md",
+        ]
+    );
+    assert_eq!(read(&fx.agent("memory/deploys/index.md")), "Hub.\n");
+
+    let copy = fx.start();
+    std::fs::remove_dir_all(copy.self_dir().join("memory/deploys/vps")).unwrap();
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["memory deleted memory/deploys/vps/keys.md"]
+    );
+    assert!(!fx.agent("memory/deploys/vps").exists());
+    assert!(fx.agent("memory/deploys/index.md").exists());
+}
+
+#[test]
+fn chats_that_begin_the_log_of_a_day_together_both_keep_their_lines() {
+    let fx = fixture();
+    let day = "log/2026-12/2026-12-26.md";
+    let (one, two) = (fx.start(), fx.start());
+    write(&one.self_dir().join(day), "# 2026-12-26\n- 09:00 One.\n");
+    write(&two.self_dir().join(day), "# 2026-12-26\n- 09:01 Two.\n");
+    // The chat does not say it each time.
+    assert!(fx.succeed(&one).is_empty());
+    assert!(fx.succeed(&two).is_empty());
+    assert_eq!(
+        read(&fx.agent(day)),
+        "# 2026-12-26\n- 09:00 One.\n- 09:01 Two.\n"
+    );
+
+    let copy = fx.start();
+    write(&copy.self_dir().join(day), "Rewritten.\n");
+    write(&fx.agent(day), "Owner.\n");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        [format!(
+            "memory not_saved {day} -> agents/polvo/drafts/{day}"
+        )]
+    );
+
+    let copy = fx.start();
+    std::fs::remove_file(copy.self_dir().join(day)).unwrap();
+    assert_eq!(lines(&fx.succeed(&copy)), [format!("memory deleted {day}")]);
+    assert!(!fx.agent("log").exists());
+}
+
+#[test]
 fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
     let fx = fixture();
     let copy = fx.start();
@@ -186,6 +247,37 @@ fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
 }
 
 /// Both names are one file on a disk that ignores letter case, as on most Macs.
+#[test]
+fn each_deliverable_is_saved_by_itself_also_after_a_failed_turn() {
+    let fx = fixture();
+    let page = "deliverables/20261226-1840-page.html";
+    // Together they are over the limit of one turn, which counts only what changed.
+    for n in 0..5 {
+        let old = fx.agent(&format!("deliverables/2025-{n}.bin"));
+        write(&old, vec![b'x'; 5 * 1024 * 1024]);
+    }
+    let copy = fx.start();
+    write(&copy.self_dir().join(page), "<h1>One</h1>\n");
+    let items = fx.end(&copy, TurnEnd::Unfinished);
+    assert_eq!(lines(&items), [format!("other saved {page}")]);
+    assert_eq!(read(&fx.agent(page)), "<h1>One</h1>\n");
+
+    // Another turn that ran meanwhile adds its own and removes nothing.
+    let (one, two) = (fx.start(), fx.start());
+    write(&one.self_dir().join("deliverables/a.md"), "A\n");
+    write(&two.self_dir().join("deliverables/b.md"), "B\n");
+    std::fs::remove_file(two.self_dir().join(page)).unwrap();
+    assert_eq!(lines(&fx.succeed(&one)), ["other saved deliverables/a.md"]);
+    assert_eq!(
+        lines(&fx.succeed(&two)),
+        [
+            format!("other deleted {page}"),
+            "other saved deliverables/b.md".to_string()
+        ]
+    );
+    assert_eq!(read(&fx.agent("deliverables/a.md")), "A\n");
+}
+
 #[test]
 fn a_memory_file_renamed_by_letter_case_keeps_its_text() {
     let fx = fixture();
@@ -215,6 +307,23 @@ fn a_memory_file_replaced_by_a_folder_keeps_both() {
         read(&fx.agent("drafts/memory/old.md/facts.txt")),
         "A fact in a folder.\n"
     );
+}
+
+#[test]
+fn a_deliverable_replaced_by_a_folder_is_not_called_a_memory_file() {
+    let fx = fixture();
+    write(&fx.agent("deliverables/a.md"), "Old.\n");
+    let copy = fx.start();
+    let file = copy.self_dir().join("deliverables/a.md");
+    std::fs::remove_file(&file).unwrap();
+    write(&file.join("b.txt"), "New.\n");
+    let items = fx.succeed(&copy);
+    let refused = items.iter().find(|item| item.path == "deliverables/a.md");
+    assert_eq!(
+        refused.and_then(|item| item.reason.as_deref()),
+        Some("A deliverable cannot be a folder.")
+    );
+    assert_eq!(read(&fx.agent("deliverables/a.md")), "Old.\n");
 }
 
 #[test]

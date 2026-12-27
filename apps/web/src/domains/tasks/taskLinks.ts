@@ -1,33 +1,22 @@
 import type { Editor } from '@tiptap/react'
 import type { Nodes } from 'mdast'
-import type { ProjectBindingInfo } from '../../api'
 import type { Doc } from '../../shared/model'
 import { treeOf } from '../../shared/markdown/markdownTree'
-import { uiPathToApi } from '../files/spaceFilePaths'
+import { agentPathToUi, uiPathToApi, type ProjectFolder } from '../files/spaceFilePaths'
 import { targetPath } from '../wiki/noteGraph'
 import { decodeHref } from '../wiki/noteLinks'
 import { commentsPath, taskFolder, taskPath } from './useTasks'
 
-/** What agents see as the folder of the space. */
-const guest = '/workspace/'
-type Project = Pick<ProjectBindingInfo, 'alias' | 'path'>
-
 /** The path in the space of what a link in the file `from` leads to, whether it is there or not. `null` when it leads out of it. */
-export function linkedPath(href: string, from: string, projects: Project[]): string | null {
+export function linkedPath(href: string, from: string, projects: ProjectFolder[]): string | null {
   const target = decodeHref(href)
-  let path: string | null = null
-  if (!target.startsWith('/')) path = targetPath(target, from)
-  else if (target.startsWith(guest)) path = target.slice(guest.length)
-  else {
-    // A project has the same folder in the sandbox as on this machine.
-    const project = projects.find(({ path }) => path && target.startsWith(`${path}/`))
-    if (project) path = `projects/${project.alias}${target.slice(project.path!.length)}`
-  }
-  return path && uiPathToApi(path) ? path : null
+  if (target.startsWith('/')) return agentPathToUi(target, projects)
+  const path = targetPath(target, from)
+  return uiPathToApi(path) ? path : null
 }
 
 /** The other way: a link that both the page and an agent can follow. */
-export function linkTo(path: string, id: string, projects: Project[]): string {
+export function linkTo(path: string, id: string, projects: ProjectFolder[]): string {
   const [root, alias, ...rest] = path.split('/')
   const project = root === 'projects' && projects.find((project) => project.alias === alias)
   let target = `../../${path}`
@@ -97,7 +86,7 @@ export type TaskFile = { name: string } & (
 )
 
 /** What the description links to, in its order, then what else is in the folder of the task. */
-export function filesOfTask(body: string, id: string, docs: Doc[], projects: Project[]): TaskFile[] {
+export function filesOfTask(body: string, id: string, docs: Doc[], projects: ProjectFolder[]): TaskFile[] {
   const files = new Map<string, TaskFile>()
   const folder = taskFolder(id)
   const there = new Set(docs.map(({ path }) => path))

@@ -57,6 +57,8 @@ export type SettingsProps = {
   create: () => void
   selected: string
   select: (id: string) => void
+  /** What stays the same of an agent when it gets another id. */
+  editorKey: (id: string) => string
   current: string
   files: Doc[]
   skills: Skill[]
@@ -141,7 +143,7 @@ export function Settings(props: SettingsProps) {
               <>
                 <AgentPicker agents={agents} selected={agent.id} select={props.select} create={props.create} />
                 <AgentEditor
-                  key={agent.id}
+                  key={props.editorKey(agent.id)}
                   agent={agent}
                   agents={agents}
                   deleteAgent={props.deleteAgent}

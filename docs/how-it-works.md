@@ -9,7 +9,7 @@ A space is a folder and a Git repository. Polvo makes it, and you can read and e
 | Path | What it is |
 | --- | --- |
 | `space.yaml` | The name, the main agent, the default model and the network switch. |
-| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md` and `memory/` (what it remembers). |
+| `agents/<id>/` | One agent: `agent.yaml` (model, harness, skills, projects, teammates it can delegate to), `SOUL.md` (who it is), `MEMORY.md`, `memory/` and `log/` (what it remembers, see [Memory](#memory)), `deliverables/` (files it made for you). The folder is named after the agent, and follows when you rename it. The `id` in `agent.yaml` is the folder that its chats belong to: if a rename was cut short, it still has the old one, and the next time the space opens Polvo finishes the rename and commits it. |
 | `skills/<name>/SKILL.md` | A skill. An agent gets the skills that its `agent.yaml` lists. |
 | `wiki/` | Notes that every agent of the space reads and writes. See [Wiki](#wiki). |
 | `tasks/` | The tasks. See [Tasks](#tasks). |
@@ -81,6 +81,18 @@ One way out stays open. Chrome and Firefox have no rule that forbids WebRTC, so 
 
 A page starts again when its file changes. If a script in it never ends, Chrome keeps the app alive; in Firefox the app stops with it. After a reload Polvo does not start that page again until you ask for it.
 
+## Memory
+
+Each agent keeps its own memory in its folder, as a small wiki that its prompt tells it to keep in order. Only `.md` files are saved.
+
+| Path | What it holds |
+| --- | --- |
+| `MEMORY.md` | The hub: what is always true and useful, and a link to each topic. It is in the prompt of every turn, up to 6,000 bytes. If it is longer, the agent is told that it was cut, and to move details out. |
+| `memory/` | The topics, one subject per file, in folders where that helps. The agent opens one when a task needs it. The prompt names what is at the top of `memory/` and not linked from `MEMORY.md`. |
+| `log/YYYY-MM/YYYY-MM-DD.md` | What happened each day, with times in UTC. The agent searches it when it needs to. |
+
+What the whole team needs belongs in the [wiki](#wiki).
+
 ## Tasks
 
 The Tasks page shows the tasks of a space as a board or a list. A task is a folder with a file of the same name, `tasks/<name>/<name>.md`, that has its `status`, `order` and `assignee` in the frontmatter. The assignee is the id of an agent or `owner`. It says who should do the task, and starts nobody; who did it comes from the chats below. Its comments are lines of JSON in `tasks/<name>/comments.jsonl`. Other files in the folder belong to the task, and deleting the task deletes them. Every agent of the space reads and writes the same folder, and its prompt says how.
@@ -105,13 +117,16 @@ Polvo commits to the space repository when it saves a change there, for example 
 
 An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 
-- Memory is saved, and merged if the file also changed elsewhere.
+- Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved or deleted, but not each addition to the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog. A deleted one is only unassigned.
+- A file in `deliverables/` is saved, also after a turn that failed. An agent puts there what it made for you and what belongs to no task, with the time first in the name.
 - `SOUL.md` and `agent.yaml` become a proposal.
 - What cannot be saved becomes a draft in `agents/<id>/drafts/`. The agent gets its drafts back in the next turn.
 - After a failed, cancelled or crashed turn, skill changes become drafts and deletions are ignored.
 
-Polvo never saves links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
+A link in an agent's message to a file of the space or of a project opens that file beside the chat. It can be a path as the agent sees it (`/workspace/self/deliverables/…`, `/workspace/tasks/…`) or one from the root of the space (`agents/<id>/deliverables/…`, `wiki/…`). A file in the agent's own folder is there when its turn has ended; until then the pane says that it is not found, and then shows it by itself. A link to a file in `deliverables/` that stands alone, as a paragraph or a list item of its own, is a card with the file's name, kind and size.
+
+Polvo never saves symbolic links. A file over 5 MiB, or more than 20 MiB of changes in one turn, stays in the working copy. The chat shows the path, and Polvo does not delete that copy. At startup Polvo saves the copies that a crash left. It logs copies from versions without `base/` and leaves them alone.
 
 Earlier versions gave overlapping turns a private clone in `.polvo-git-checkouts`, next to the project folder. Polvo logs each copy it finds there at startup and never merges or deletes it. Unmerged commits are on a `polvo/...` branch inside the copy. Check that branch before you delete the copy.
 

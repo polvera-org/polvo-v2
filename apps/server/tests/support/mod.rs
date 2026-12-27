@@ -18,6 +18,7 @@ use polvo::auth::AuthService;
 use polvo::http::{AppState, build_router};
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, ScriptedRuntime};
+use polvo::spaces::agent_ids::load_with_agent_rows;
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
 use polvo::storage::Storage;
@@ -196,6 +197,7 @@ impl Fixture {
                 &space.default_model,
             )
             .unwrap();
+        load_with_agent_rows(&server.storage, &space_dir, &rec.id).unwrap();
         let thread = server
             .storage
             .create_thread(&rec.id, &"polvo".into(), "Chat")

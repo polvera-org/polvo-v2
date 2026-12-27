@@ -56,9 +56,15 @@ export function useBackendState() {
 
   /** Says whether the space is still the open one once its answer is there. */
   const openSpace = useCallback(async (next: SpaceInfo | null, started?: ReturnType<typeof loadDetail>) => {
+    const listed = () => {
+      setSpace(next)
+      setThread(next?.threads[0] ?? null)
+    }
+    // The list and the details of the open space change together. The list alone can already have the chats of an
+    // agent under its new id, and an open chat would look deleted.
+    const isOpen = next !== null && opened.current === next.id
     opened.current = next?.id ?? null
-    setSpace(next)
-    setThread(next?.threads[0] ?? null)
+    if (!isOpen) listed()
     const loaded = next ? await (started ?? loadDetail(next.id)) : { detail: null, gitSpace: false, detailError: null }
     if (opened.current !== (next?.id ?? null)) return false
     setDetail(loaded.detail)
@@ -67,7 +73,7 @@ export function useBackendState() {
     if (loaded.detail) {
       setSpace(spaceFromDetail(loaded.detail))
       setThread(loaded.detail.threads[0] ?? null)
-    }
+    } else if (isOpen) listed()
     return true
   }, [])
 

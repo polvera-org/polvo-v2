@@ -6,10 +6,9 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use sandcrab_workflow::Workflow;
 
+use crate::spaces::agent_references::MAX_WORKFLOW_BYTES;
 use crate::spaces::fs::{SpaceFsError, read_file};
 use crate::types::{SpaceId, WorkflowName};
-
-pub(super) const MAX_WORKFLOW_BYTES: usize = 64 * 1024;
 
 /// The file of a workflow, as one read found it.
 pub(super) struct SavedWorkflow {

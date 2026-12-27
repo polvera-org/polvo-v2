@@ -21,6 +21,8 @@ fn register_space(storage: &Storage, project: &Path) -> SpaceId {
             "model",
         )
         .unwrap();
+    let polvo = ("polvo".into(), "Polvo".to_string());
+    storage.sync_space_agents(&space.id, &[polvo]).unwrap();
     space.id
 }
 

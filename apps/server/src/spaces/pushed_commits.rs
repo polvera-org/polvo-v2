@@ -47,8 +47,12 @@ fn is_place_of_a_folder(path: &str) -> bool {
     match path.split('/').collect::<Vec<_>>().as_slice() {
         [folder] if SPACE_FOLDERS.contains(folder) => true,
         ["agents", _] => true,
-        // `kind_of` and `unit_of` in `proposals/save_files.rs` know the same three.
-        ["agents", _, "memory" | "skills" | "drafts"] => true,
+        // `kind_of` and `unit_of` in `proposals/save_files.rs` know the same five.
+        [
+            "agents",
+            _,
+            "memory" | "log" | "skills" | "drafts" | "deliverables",
+        ] => true,
         [.., ".polvo-tmp"] => true,
         _ => false,
     }

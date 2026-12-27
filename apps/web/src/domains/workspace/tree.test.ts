@@ -10,6 +10,7 @@ import {
   open,
   pick,
   remove,
+  renameAgent,
   screens,
   select,
   setThread,
@@ -26,6 +27,26 @@ const chat = (thread: string): Item => ({ kind: 'chat', id: 'polvo', thread })
 const file = (id: string): Item => ({ kind: 'file', id })
 
 describe('workspace layout', () => {
+  it('keeps the panes of an agent that gets another id', () => {
+    const items: Item[] = [
+      { kind: 'chat', id: 'brain', thread: 'thread_a' },
+      file('agents/brain/SOUL.md'),
+      { kind: 'chat', id: 'brain-two', thread: 'main' },
+      file('agents/brain-two/SOUL.md'),
+      file('projects/agents/brain/notes.md'),
+    ]
+    const before = items.reduce((layout, item) => open(layout, item, 'split'), empty)
+    const after = renameAgent(before, 'brain', 'nexo')
+    const panes = leaves(after.tabs[0].root)
+    expect(panes.map((pane) => pane.item)).toEqual([
+      { kind: 'chat', id: 'nexo', thread: 'thread_a' },
+      file('agents/nexo/SOUL.md'),
+      ...items.slice(2),
+    ])
+    expect(panes.map((pane) => pane.id)).toEqual(leaves(before.tabs[0].root).map((pane) => pane.id))
+    expect([after.active, after.tabs[0].focus]).toEqual([before.active, before.tabs[0].focus])
+  })
+
   it('splits a pane into two chats of one agent and collapses the split on close', () => {
     const left = leaf(chat('thread_a'))
     const right = leaf(chat('thread_b'))
@@ -142,6 +163,14 @@ describe('opening beside what is open', () => {
     s = beside(focusFirst(s), 'c')
     expect(shown(s)).toBe('(polvo | (a / (b | c)))')
     expect(focused(s.tabs[0]).item.id).toBe('c')
+  })
+
+  it('shows a file that is already in the tab instead of a second pane of it', () => {
+    let s = open(empty, file('chat'), 'open')
+    s = open(open(s, file('a'), 'split'), file('b'), 'split')
+    const again = open(s, file('a'), 'split')
+    expect(leaves(again.tabs[0].root)).toHaveLength(3)
+    expect(focused(again.tabs[0]).item.id).toBe('a')
   })
 
   it('leaves a split made by hand as it is', () => {

@@ -4,6 +4,7 @@ use std::path::Path;
 use sandcrab_sdk::MountMode;
 
 use crate::chat_folders::GUEST_ATTACHMENTS;
+use crate::proposals::MEMORY_MD_BYTES;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::spaces::tasks::split_frontmatter;
@@ -154,8 +155,15 @@ pub fn append_tasks(prompt: &mut String, agent_id: &AgentId) {
 }
 
 /// Only for a turn that has a working copy: without one, nothing in `/workspace/self` is saved.
-pub fn append_own_files(prompt: &mut String, self_dir: &Path, unsaved: Option<&str>) {
-    add(prompt, text!("own-files"), &[]);
+pub fn append_own_files(
+    prompt: &mut String,
+    agent_id: &AgentId,
+    self_dir: &Path,
+    unsaved: Option<&str>,
+) {
+    let limit = MEMORY_MD_BYTES.to_string();
+    let values = [("agent_id", agent_id.as_str()), ("limit", limit.as_str())];
+    add(prompt, text!("own-files"), &values);
     append_text(prompt, &skills(self_dir));
     append_text(prompt, unsaved.unwrap_or_default());
 }
@@ -294,8 +302,9 @@ mod tests {
             std::fs::write(folder.join("SKILL.md"), text).unwrap();
         };
         let mut none = String::new();
-        append_own_files(&mut none, dir.path(), None);
+        append_own_files(&mut none, &"ada".into(), dir.path(), None);
         assert!(!none.contains("Your skills"));
+        assert!(none.contains("](agents/ada/deliverables/"));
 
         skill(
             "slack",
@@ -309,7 +318,7 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(dir.path().join("skills/empty")).unwrap();
         let mut prompt = String::new();
-        append_own_files(&mut prompt, dir.path(), Some("Unsaved."));
+        append_own_files(&mut prompt, &"ada".into(), dir.path(), Some("Unsaved."));
         assert!(prompt.ends_with(
             "Your skills, each in /workspace/self/skills/<name>/SKILL.md:\n- notes\n- slack: Post to Slack, and read a thread.\n\nUnsaved."
         ));
