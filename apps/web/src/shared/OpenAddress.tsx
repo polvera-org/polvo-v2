@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../ui/Button'
 import { Sheet } from './Preferences'
 import { webAddress } from './webAddress'
@@ -19,6 +19,12 @@ export function OpenAddress({
   close: () => void
   inThisTab?: boolean
 }) {
+  // The second click of a double click must not answer a question that the first one raised.
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const wait = setTimeout(() => setReady(true), 500)
+    return () => clearTimeout(wait)
+  }, [])
   return (
     <Sheet title="Open this address?" close={close}>
       <div className="stack page-address">
@@ -32,15 +38,21 @@ export function OpenAddress({
           <Button variant="quiet" onClick={close}>
             Cancel
           </Button>
-          <a
-            className="primary"
-            href={address}
-            target={inThisTab ? undefined : '_blank'}
-            rel="noopener noreferrer"
-            onClick={inThisTab ? undefined : close}
-          >
-            Open
-          </a>
+          {ready ? (
+            <a
+              className="primary"
+              href={address}
+              target={inThisTab ? undefined : '_blank'}
+              rel="noopener noreferrer"
+              onClick={inThisTab ? undefined : close}
+            >
+              Open
+            </a>
+          ) : (
+            <Button variant="primary" disabled>
+              Open
+            </Button>
+          )}
         </footer>
       </div>
     </Sheet>

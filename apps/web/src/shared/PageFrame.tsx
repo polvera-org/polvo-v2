@@ -25,6 +25,8 @@ export function PageFrame({ title, html }: { title: string; html: string }) {
     if (!running) return
     const told = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || typeof event.data !== 'string') return
+      // A click or a key counts only if it was in the page.
+      if (document.activeElement !== frame.current) return
       if (!navigator.userActivation?.isActive || performance.now() - answeredAt.current < 1000) return
       const address = webAddress(event.data)
       if (address) setAsked((now) => now ?? address)

@@ -83,7 +83,7 @@ The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" show
 
 The other ways out are closed in both: files, `fetch`, sockets and forms by the page's own policy (`default-src 'none'`), and moving the frame to an address by the app's (`frame-src 'none'` in `apps/web/index.html`).
 
-Links to places in the page work. A link to another file does nothing. In a running page the page itself reports the click, so Polvo trusts none of it: it takes only an `http` or `https` address, only just after a click or a key, and one at a time. A page can still make the question appear without a click on a link, and one written to do harm can open a link itself when you click it with Ctrl or the middle button.
+Links to places in the page work. A link to another file does nothing. In a running page the page itself reports the click, so Polvo trusts none of it: it takes only an `http` or `https` address, only just after a click or a key in the page, and one at a time. "Open" waits half a second, so that a double click cannot confirm what it raised. A page can still make the question appear without a click on a link, and one written to do harm can open a link itself when you click it with Ctrl or the middle button.
 
 A script that never ends can freeze all of Polvo in a browser that does not keep the frame apart, such as Firefox. Reload: the page opens again with its scripts off.
 

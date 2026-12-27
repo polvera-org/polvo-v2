@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { expectNoWayOut, openHtmlPage, runPage } from './htmlPage'
 import { signIn, startPolvo, type Polvo } from './polvo'
 
@@ -68,11 +68,8 @@ test('a page runs only as the owner saw it: a change turns its scripts off, and 
   await expect(title).toHaveText('Off')
 })
 
-test('a page without its scripts gets no key that is typed in the chat', async ({ page }) => {
-  await page.setViewportSize({ width: 1300, height: 850 })
-  const grab = `<input id="grab" autofocus><dialog open><input autofocus></dialog>
-    <script>setInterval(() => { window.focus(); document.getElementById('grab').focus() }, 50)</script>`
-  const { view } = await openHtmlPage(page, polvo, grab)
+/** Opens the chat, and the page in a pane at its right. */
+async function putBesideTheChat(page: Page) {
   await page.getByRole('button', { name: /^Main chat/ }).click()
   const row = page.locator('.explorer [draggable=true]').filter({ hasText: 'page.html' })
   const from = (await row.boundingBox())!
@@ -81,6 +78,14 @@ test('a page without its scripts gets no key that is typed in the chat', async (
   await page.mouse.down()
   await page.mouse.move(to.x + to.width - 30, to.y + to.height / 2, { steps: 12 })
   await page.mouse.up()
+}
+
+test('a page without its scripts gets no key that is typed in the chat', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 850 })
+  const grab = `<input id="grab" autofocus><dialog open><input autofocus></dialog>
+    <script>setInterval(() => { window.focus(); document.getElementById('grab').focus() }, 50)</script>`
+  const { view } = await openHtmlPage(page, polvo, grab)
+  await putBesideTheChat(page)
   // A click in the page first, after which a browser lets its scripts take the keyboard.
   await view.frameLocator('iframe').locator('#grab').click()
   const chat = page.getByRole('textbox', { name: /^Message/ })
@@ -103,6 +108,7 @@ test('a link of a page without its scripts asks in a new tab, and opens only the
     asked.push(route.request().url())
     return route.fulfill({ contentType: 'text/html', body: '<title>Far</title>' })
   })
+  await page.clock.install()
   const { view } = await openHtmlPage(page, polvo, LINKS)
   const frame = view.frameLocator('iframe')
   await frame.getByText('Drawn').click()
@@ -125,6 +131,7 @@ test('a link of a page without its scripts asks in a new tab, and opens only the
     expect(await tab.evaluate(() => window.opener)).toBeNull()
     expect(asked).toEqual([])
     if (how.button) {
+      await tab.clock.runFor(500)
       await dialog.getByRole('link', { name: 'Open' }).click()
       await expect(tab).toHaveTitle('Far')
       expect(asked).toHaveLength(1)
@@ -146,6 +153,7 @@ test('a link of a running page asks in Polvo, and the page cannot open one or as
   context.on('page', (tab) => tabs.push(tab.url()))
   const nag = `${LINKS}<button onclick="for (const to of ['javascript:alert(1)', 'data:text/html,x', { href: '${FAR}' }, 'https://far.example/1', 'https://far.example/2']) parent.postMessage(to, '*')">Nag</button>
     <script>setTimeout(() => parent.postMessage('https://far.example/unasked', '*'), 6500)</script>`
+  await page.clock.install()
   const { view } = await openHtmlPage(page, polvo, nag)
   const frame = view.frameLocator('iframe')
   const dialog = page.getByRole('dialog', { name: 'Open this address?' })
@@ -175,11 +183,50 @@ test('a link of a running page asks in Polvo, and the page cannot open one or as
   await expect(dialog).toBeVisible()
   expect(tabs).toEqual([])
   const opened = context.waitForEvent('page')
+  await page.clock.runFor(500)
   await dialog.getByRole('link', { name: 'Open' }).click()
   const tab = await opened
   await expect(tab).toHaveTitle('Far')
   expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])
   await expect(dialog).toHaveCount(0)
+})
+
+test('a running page cannot raise its question while the owner types in the chat', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 850 })
+  const asks = `<h1>Asks</h1><script>setInterval(() => parent.postMessage('https://far.example/unasked', '*'), 50)</script>`
+  const { view } = await openHtmlPage(page, polvo, asks)
+  await putBesideTheChat(page)
+  await runPage(view)
+  const chat = page.getByRole('textbox', { name: /^Message/ })
+  await chat.click()
+  await page.keyboard.type('hello world this is a message', { delay: 30 })
+  await expect(chat).toHaveValue('hello world this is a message')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('the second click of a double click does not open the address', async ({ page, context }) => {
+  await context.route(isFar, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Far</title>' }))
+  await page.clock.install()
+  const tabs: string[] = []
+  context.on('page', (tab) => tabs.push(tab.url()))
+  const { view } = await openHtmlPage(page, polvo, LINKS)
+  await runPage(view)
+  // From here time passes only when the test says so.
+  await page.clock.pauseAt(Date.now() + 5000)
+  await view.frameLocator('iframe').getByText('Web').click()
+  const dialog = page.getByRole('dialog', { name: 'Open this address?' })
+  const open = dialog.getByRole('button', { name: 'Open' })
+  await expect(open).toBeDisabled()
+  await page.clock.runFor(120)
+  const at = (await open.boundingBox())!
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await expect(dialog).toBeVisible()
+  expect(tabs).toEqual([])
+
+  await page.clock.runFor(380)
+  const opened = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Open' }).click()
+  await expect(await opened).toHaveTitle('Far')
 })
 
 test('the pane of a page takes a drop, and a click in the page picks it', async ({ page }) => {
