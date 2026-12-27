@@ -163,7 +163,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 
 ### The arm's service
 
-The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
+The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On macOS its file also gives a `PATH` with Homebrew and Docker, since Sandcrab runs `mke2fs` and `docker` by name. A service that Polvo 0.2.4 or older installed has none: do step 5 of [Join](#join) again. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
 
 | | macOS | Linux |
 | --- | --- | --- |
@@ -183,6 +183,8 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 ```
 This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.
 ```
+
+It says ready only when it also found what a workbench is made from: the `general` image and, on a Mac, `mke2fs`. It looks once, when it starts.
 
 The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux you need Docker 28.0.0 or newer: with an older one, other machines on the same network segment can reach the port of a sandbox that is described below. Your user must also be allowed to use Docker; it needs no root and may have any user id. Then stop the arm and start it again.
 
@@ -235,7 +237,7 @@ These were not tried:
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **Sandboxes on an arm on a Mac.** The arm starts Sandcrab with libkrun there, which has never run.
+- **Sandboxes on an arm on a Mac.** The arm starts Sandcrab with libkrun there, which has never run, and neither has its check for `mke2fs`, or the `PATH` of its service.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS
