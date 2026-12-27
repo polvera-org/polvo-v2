@@ -4,6 +4,13 @@ import socket
 import sys
 
 
+# A sandbox holds 64 connections of a port. The next is closed before Polvo hears of it.
+ENDED = (
+    "Polvo ended the connection. A turn has at most 64 SSH connections at once: if that many are "
+    "open, end one of them first."
+)
+
+
 def main():
     host, port = sys.argv[1], int(sys.argv[2])
     answer = b""
@@ -14,13 +21,15 @@ def main():
         while not answer.endswith(b"\n"):
             byte = hub.recv(1)
             if not byte:
-                sys.exit("Polvo ended the connection.")
+                sys.exit(ENDED)
             answer += byte
     except ConnectionRefusedError:
         sys.exit(
             "This turn has no way to a workbench. A chat with a message from outside has none, "
             "and neither has a space whose network is off."
         )
+    except (BrokenPipeError, ConnectionResetError):
+        sys.exit(ENDED)
     except OSError as error:
         sys.exit(f"Polvo did not answer: {error}")
     if answer != b"\n":

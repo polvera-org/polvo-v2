@@ -415,6 +415,35 @@ async fn the_65th_connection_is_refused_in_words_and_each_ends_with_its_ssh() {
     ending.expect("the connection goes on").unwrap();
 }
 
+/// A sandbox closes the 65th connection of a turn itself, so no hub is there to say why.
+#[tokio::test]
+async fn a_connection_that_is_closed_without_a_word_gets_a_sentence() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/arms/polvo_ssh.py");
+    for reads_the_host in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let mut ssh = Command::new("python3");
+        let ran = ssh.args([script, "build.arm", &port]).output();
+        let closes = async {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            // What was sent and not read makes the close a reset.
+            connection.readable().await.unwrap();
+            if reads_the_host {
+                let mut host = [0; 10];
+                connection.read_exact(&mut host).await.unwrap();
+            }
+        };
+        let (ran, ()) = tokio::join!(ran, closes);
+        let ran = ran.unwrap();
+        let why = text(&ran.stderr);
+        assert!(!ran.status.success(), "{ran:?}");
+        assert!(
+            why.contains("A turn has at most 64 SSH connections"),
+            "{why}"
+        );
+    }
+}
+
 /// What `ssh` and `sshd` say to each other, on a computer that has both.
 struct Client {
     config: PathBuf,

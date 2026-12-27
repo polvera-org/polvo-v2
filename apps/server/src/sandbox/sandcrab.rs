@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
-use sandcrab_sdk::core::{BoxedStream, ForwardSpec};
+use sandcrab_sdk::core::BoxedStream;
 use sandcrab_sdk::docker::DockerTransport;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
@@ -22,9 +22,6 @@ use crate::config;
 const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
 /// What Polvo and a program in the sandbox can have on its way on an answered port.
 const ANSWERED_BUFFER: usize = 64 * 1024;
-/// The connections of an answered port at once. Sandcrab ends one more without a word, so this is
-/// above every limit whose refusal has words.
-const ANSWERED_CONNECTIONS: u32 = 128;
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
@@ -215,10 +212,7 @@ impl SandcrabInstall {
             config = config.forward(port);
         }
         if let Some(AnsweredPort { port, .. }) = &env.answered_port {
-            config.forwards.push(ForwardSpec {
-                guest_port: *port,
-                max_connections: Some(ANSWERED_CONNECTIONS),
-            });
+            config = config.forward(*port);
         }
         let mut folders = Vec::with_capacity(env.mounts.len());
         for mount in &env.mounts {
