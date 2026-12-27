@@ -22,6 +22,18 @@ it('says the state of an arm in words, and what to do for an old one', () => {
   expect(row('offline')).toContain('aria-label="Remove studio"')
 })
 
+it('says whether an online arm can run workbenches, or what is missing, as text', () => {
+  const row = (workbenches?: Arm['workbenches']) =>
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state: 'online', workbenches }} remove={() => {}} />)
+  expect(row('ready')).toContain('>Ready for workbenches</small>')
+  const missing = row({ missing: 'This computer cannot run sandboxes: <a href="https://example.com">x</a>.' })
+  expect(missing).toContain('This computer cannot run sandboxes: &lt;a href=')
+  expect(missing).not.toContain('<a ')
+  expect(missing).not.toContain('Ready for workbenches')
+  // An arm that says nothing shows as before.
+  expect(row()).not.toMatch(/workbench|sandbox/i)
+})
+
 it('names each copy button after what it copies', () => {
   const hub = 'https://polvo.example.com'
   const code = { v: 1, code: '3F2A-9C1B-7D4E', expires_at: studio.joined_at }

@@ -77,11 +77,11 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await expect(page.getByText('No arms yet.')).toBeVisible()
 
   // These two states need an arm that stays connected, and one of another version.
-  const arm = (id: string, name: string, state: string, update?: object) => ({
+  const arm = (id: string, name: string, state: string, more?: object) => ({
     id,
     name,
     state,
-    update,
+    ...more,
     joined_at: '2026-12-26T09:30:00.000Z',
   })
   await page.route('**/api/v1/arms', (route) =>
@@ -89,10 +89,10 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
       json: {
         v: 1,
         arms: [
-          arm('1', 'studio', 'online'),
+          arm('1', 'studio', 'online', { workbenches: 'ready' }),
+          arm('3', 'mini', 'online', { workbenches: { missing: `<b>not bold</b> https://example.com/${'x'.repeat(400)}` } }),
           arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update', {
-            arm_version: '0.2.1',
-            hub_version: '0.2.2',
+            update: { arm_version: '0.2.1', hub_version: '0.2.2' },
           }),
         ],
       },
@@ -100,7 +100,12 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   )
   await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Arms', exact: true }).click()
-  await expect(page.getByText('Online', { exact: true })).toBeVisible()
+  await expect(page.getByText('Online', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('Ready for workbenches', { exact: true })).toBeVisible()
+  const missing = page.getByText('<b>not bold</b>')
+  await expect(missing).toBeVisible()
+  // Another computer's words stay in their row.
+  expect(await missing.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThanOrEqual(0)
   await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
   await expect(page.getByText('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2. Update the older one.')).toBeVisible()
   await shots(page, 'arms-states')
