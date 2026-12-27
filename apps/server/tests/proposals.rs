@@ -7,7 +7,7 @@ use polvo::proposals::{
     MEMORY_MD_BYTES, ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal,
     compact_memory_for_launch, create_identity_proposal, identity_file, merge_unambiguous,
     reject_proposal, save_working_copy, stage_working_copy, steer_proposal,
-    take_undelivered_notice_prompt,
+    undelivered_notice_prompt,
 };
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
@@ -132,13 +132,14 @@ fn steer_stores_feedback_without_applying() {
         std::fs::read_to_string(fx.space_dir.join("agents/polvo/SOUL.md")).unwrap(),
         before
     );
-    let notice = take_undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
+    let (notice, ids) = undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
         .unwrap()
         .expect("steer should queue an author notice");
     assert!(notice.contains("was steered"));
     assert!(notice.contains("Keep the planning habit."));
+    fx.storage.mark_proposal_notices_delivered(&ids).unwrap();
     assert!(
-        take_undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
+        undelivered_notice_prompt(&fx.storage, &fx.space_id, &"polvo".into())
             .unwrap()
             .is_none()
     );

@@ -38,6 +38,8 @@ pub struct PreparedSpaceTurn {
     pub chosen_alias: Option<String>,
     pub tools: Vec<Value>,
     pub working_copy: Option<WorkingCopy>,
+    /// The notices of the owner's decisions in the block.
+    pub decisions: Vec<String>,
 }
 
 pub async fn prepare_space_turn(
@@ -72,6 +74,7 @@ async fn prepare_space(
         chosen_alias: None,
         tools: Vec::new(),
         working_copy: None,
+        decisions: Vec::new(),
     };
 
     let Some(svc) = svc else {
@@ -135,10 +138,11 @@ async fn prepare_space(
     }
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
     append_tasks(&mut out.system_prompt, &snap.agent.id);
-    if let Ok(Some(notices)) =
-        crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
+    if let Ok(Some((decisions, ids))) =
+        crate::proposals::undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
-        append_text(&mut out.context, &notices);
+        append_text(&mut out.context, &decisions);
+        out.decisions = ids;
     }
     mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
     let others = others_at_work(svc, req, &snap, &bindings);
