@@ -58,7 +58,7 @@ const kinds =
 
 test('The handle stands at the first line of every kind of block, and never over text', async () => {
   await openToEdit(page, kinds)
-  const before = await editor(page).evaluate((el) => el.innerText)
+  const before = await editor(page).evaluate((el: HTMLElement) => el.innerText)
   const count = await editor(page).locator(':scope > *').count()
   for (let i = 1; i < count; i++) {
     await pointAt(page, i)
@@ -77,7 +77,7 @@ test('The handle stands at the first line of every kind of block, and never over
     expect(x + width).toBeLessThanOrEqual(found.left)
     expect(x).toBeGreaterThanOrEqual((await pane(page, 'note.md').boundingBox())!.x)
   }
-  expect(await editor(page).evaluate((el) => el.innerText)).toBe(before)
+  expect(await editor(page).evaluate((el: HTMLElement) => el.innerText)).toBe(before)
   const { x, y } = (await block(page, 0).boundingBox())!
   await page.mouse.move(x + 40, y + 20)
   await expect(box(page)).not.toHaveAttribute('data-shown')

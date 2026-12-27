@@ -6,6 +6,6 @@
 
 <!-- The tests you ran. For the web app: the screens you opened, wide and phone width, light and dark. -->
 
-- [ ] `cargo fmt`, `cargo clippy` and `npx tsc --noEmit` pass
+- [ ] `cargo fmt`, `cargo clippy` and `npx tsc --noEmit && npx tsc -p tsconfig.node.json` pass
 - [ ] Tests cover the new behaviour
 - [ ] Docs changed with it, and `contracts/v1/CHANGES.md` for a route or an event
