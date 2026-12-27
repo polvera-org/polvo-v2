@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use http::StatusCode;
 use polvo::proposals::{
-    ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal, compact_memory_for_launch,
-    create_identity_proposal, identity_file, merge_unambiguous, reject_proposal, save_working_copy,
-    stage_working_copy, steer_proposal, take_undelivered_notice_prompt,
+    MEMORY_MD_BYTES, ProposeFileInput, ProposeIdentityRequest, TurnEnd, apply_proposal,
+    compact_memory_for_launch, create_identity_proposal, identity_file, merge_unambiguous,
+    reject_proposal, save_working_copy, stage_working_copy, steer_proposal,
+    take_undelivered_notice_prompt,
 };
 use polvo::spaces::snapshot::build_launch_snapshot;
 use polvo::storage::Storage;
@@ -157,6 +158,43 @@ fn compact_memory_index_lists_notes_without_dumping_bodies() {
     assert!(index.contains("Prefers short reports."));
     assert!(index.contains("memory/convention.md"));
     assert!(!index.contains("SECRET_NOTE_BODY_SHOULD_NOT_APPEAR"));
+}
+
+#[test]
+fn memory_names_only_what_its_hub_does_not_link() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("deploys")).unwrap();
+    std::fs::write(dir.path().join("deploys/index.md"), "").unwrap();
+    std::fs::write(dir.path().join("old.md"), "").unwrap();
+    let hub = "# Memory\n- [Deploys](memory/deploys/index.md): before a release";
+    let index = compact_memory_for_launch(hub, dir.path());
+    assert!(index.starts_with(hub));
+    assert!(index.ends_with(":]\n- memory/old.md"), "{index}");
+
+    std::fs::remove_file(dir.path().join("old.md")).unwrap();
+    assert_eq!(compact_memory_for_launch(hub, dir.path()), hub);
+}
+
+#[test]
+fn memory_over_the_limit_is_cut_between_lines_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let line = "- é is two bytes long.\n";
+    let long = line.repeat(400);
+    let index = compact_memory_for_launch(&long, dir.path());
+    let (shown, note) = index.split_once("\n\n[Cut here. ").unwrap();
+    assert!(shown.len() <= MEMORY_MD_BYTES && shown.len() > MEMORY_MD_BYTES - line.len());
+    assert!(shown.ends_with("bytes long."));
+    assert!(note.contains(&format!("has {} bytes", long.trim().len())));
+
+    std::fs::write(dir.path().join("late.md"), "").unwrap();
+    let linked_late = format!("{long}- [Late](memory/late.md): later");
+    let index = compact_memory_for_launch(&linked_late, dir.path());
+    assert!(!index.contains("does not link"), "{index}");
+    std::fs::remove_file(dir.path().join("late.md")).unwrap();
+
+    let one_line = "é".repeat(MEMORY_MD_BYTES);
+    let index = compact_memory_for_launch(&one_line, dir.path());
+    assert!(index.starts_with(&"é".repeat(MEMORY_MD_BYTES / 2)));
 }
 
 #[test]

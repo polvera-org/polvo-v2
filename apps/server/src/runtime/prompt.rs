@@ -4,6 +4,7 @@ use std::path::Path;
 use sandcrab_sdk::MountMode;
 
 use crate::chat_folders::GUEST_ATTACHMENTS;
+use crate::proposals::MEMORY_MD_BYTES;
 use crate::runtime::crab::TurnEnvironment;
 use crate::spaces::snapshot::ProjectMountSpec;
 use crate::spaces::tasks::split_frontmatter;
@@ -160,7 +161,8 @@ pub fn append_own_files(
     self_dir: &Path,
     unsaved: Option<&str>,
 ) {
-    let values = [("agent_id", agent_id.as_str())];
+    let limit = MEMORY_MD_BYTES.to_string();
+    let values = [("agent_id", agent_id.as_str()), ("limit", limit.as_str())];
     add(prompt, text!("own-files"), &values);
     append_text(prompt, &skills(self_dir));
     append_text(prompt, unsaved.unwrap_or_default());
