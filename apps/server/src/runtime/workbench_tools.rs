@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use rustix::process::getuid;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 use tokio::runtime::Handle;
@@ -25,6 +26,8 @@ use crate::types::ArmId;
 /// `TOOL_CALL_LIMIT`.
 const WORK_LIMIT: Duration = Duration::from_secs(140);
 const LIST_LIMIT: Duration = Duration::from_secs(15);
+/// The only user of the image of a turn's sandbox, besides those of the system.
+const IMAGE_USER: u32 = 1000;
 
 pub(super) fn open_workbench() -> Tool {
     Tool {
@@ -38,32 +41,34 @@ pub(super) fn open_workbench() -> Tool {
                 Ok(target) => target,
                 Err(refused) => return refused,
             };
-            let network = load_and_validate_space(call.space_root, call.space_id);
-            if !network.is_ok_and(|space| space.space_yaml.network) {
-                return err_out(
-                    "network_off",
-                    "The network of this space is off, and a workbench has it. The owner can turn it on in the space settings.",
-                );
+            match network_is_on(call) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return err_out(
+                        "network_off",
+                        "The network of this space is off, and a workbench has it. The owner can turn it on in the space settings.",
+                    );
+                }
+                Err(why) => return err_out("invalid_space", &format!("{why:#}")),
             }
             let host = id.host();
             let opening = turn
                 .arms
                 .open_workbench(id.clone(), call.agent_id, turn.home.clone());
             let mut answer = match turn.wait(WORK_LIMIT, opening) {
-                Ok(opened) => ok_out(json!({
-                    "ok": true,
-                    "new": opened == Opened::New,
-                    "host": host,
-                    "commands": [
-                        format!("ssh {host} 'cd project && make'"),
-                        format!("rsync -a ./ {host}:project/"),
-                        format!("rsync -a {host}:project/dist/ ./dist/"),
-                    ],
-                    "message": match opened {
-                        Opened::New => "This workbench is new and empty. If the space had one of this name here, it is gone with its files.",
-                        Opened::Existing => "The space had this workbench already. Its files are there.",
-                    },
-                })),
+                Ok(opened) => {
+                    let (key, value) = way_in(&host, getuid().as_raw());
+                    ok_out(json!({
+                        "ok": true,
+                        "new": opened == Opened::New,
+                        "host": host,
+                        key: value,
+                        "message": match opened {
+                            Opened::New => "This workbench is new and empty. If the space had one of this name here, it is gone with its files.",
+                            Opened::Existing => "The space had this workbench already. Its files are there.",
+                        },
+                    }))
+                }
                 Err(why) => err_out("workbench_failed", &why),
             };
             let listing = turn.arms.workbenches(&id.arm, &id.space);
@@ -125,6 +130,33 @@ pub(super) fn ssh_port(services: &CrabRuntimeServices, turn: &TurnRequest) -> An
         port: SSH_PORT,
         answer: Arc::new(answer),
     }
+}
+
+fn network_is_on(call: &ToolCall<'_>) -> Result<bool> {
+    let space = load_and_validate_space(call.space_root, call.space_id)?;
+    if let Some(why) = space.error_in("space.yaml") {
+        bail!("{why}");
+    }
+    Ok(space.space_yaml.network)
+}
+
+/// What the answer says of the way into the workbench. The sandbox of a turn has the hub's user,
+/// and `ssh` does not start as one that the image does not know.
+fn way_in(host: &str, hub_user: u32) -> (&'static str, Value) {
+    if hub_user != IMAGE_USER {
+        let why = format!(
+            "`ssh`, `rsync` and `scp` do not work on this hub, because Polvo runs there as the \
+             user with id {hub_user} and they need the one with id {IMAGE_USER}: only the owner \
+             can change that."
+        );
+        return ("no_ssh", json!(why));
+    }
+    let commands = [
+        format!("ssh {host} 'cd project && make'"),
+        format!("rsync -a ./ {host}:project/"),
+        format!("rsync -a {host}:project/dist/ ./dist/"),
+    ];
+    ("commands", json!(commands))
 }
 
 fn input_schema() -> Value {
@@ -219,5 +251,19 @@ fn arm_called(arms: &ConnectedArms, name: &str) -> Result<ArmId, String> {
                 .to_string(),
         ),
         (None, _) => Err("The hub has no arm of this name.".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::way_in;
+
+    #[test]
+    fn a_hub_whose_user_the_sandbox_does_not_know_gives_a_reason_and_no_commands() {
+        let (key, commands) = way_in("build.1.arm", 1000);
+        assert_eq!((key, commands.as_array().unwrap().len()), ("commands", 3));
+        let (key, why) = way_in("build.1.arm", 501);
+        assert_eq!(key, "no_ssh");
+        assert!(why.as_str().unwrap().contains("the user with id 501"));
     }
 }

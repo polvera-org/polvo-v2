@@ -96,6 +96,12 @@ fn memory() -> u64 {
     kb.parse::<u64>().unwrap() / 1024
 }
 
+/// The files that this process, with the hub in it, and the arm's have open.
+fn open_files(arm: &RunningArm) -> [usize; 2] {
+    [std::process::id(), arm.child.id().unwrap()]
+        .map(|id| std::fs::read_dir(format!("/proc/{id}/fd")).unwrap().count())
+}
+
 /// What runs in the workbench besides the look itself.
 async fn programs(turn: &InTurn, host: &str) -> (Option<i32>, String) {
     let look = "pgrep -af '[s]shd|[s]leep' | cut -d' ' -f2-";
@@ -263,7 +269,26 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
          for i in $(seq 100); do [ $(cat /tmp/up.* | grep -c up) = 64 ] && break; sleep 0.5; done
          cat /tmp/up.* | grep -c up; ssh {host} true; echo $?; pkill -9 -x ssh; wait 2>/dev/null"
     );
-    let said = turn.succeeds(&filled).await;
+    let before = open_files(&arm);
+    let mut most = before;
+    let said = {
+        let filling = turn.succeeds(&filled);
+        tokio::pin!(filling);
+        loop {
+            tokio::select! {
+                said = &mut filling => break said,
+                () = sleep(Duration::from_millis(50)) => {
+                    let now = open_files(&arm);
+                    most = [most[0].max(now[0]), most[1].max(now[1])];
+                }
+            }
+        }
+    };
+    println!("open files of the hub and the arm: {before:?} before, {most:?} with 64 connections");
+    // The docs say 4 for each. The rest is what this look itself takes.
+    for (most, before) in most.into_iter().zip(before) {
+        assert!(most <= before + 4 * 64 + 16);
+    }
     assert!(said.starts_with("64\n"), "{said}");
     assert!(
         said.contains("A turn has at most 64 SSH connections"),

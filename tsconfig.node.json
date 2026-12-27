@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["apps/web/e2e", "apps/web/vite.config.ts", "playwright.config.ts"],
+  "exclude": []
+}

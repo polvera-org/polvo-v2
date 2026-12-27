@@ -127,6 +127,15 @@ pub struct LoadedSpace {
     pub diagnostics: Vec<DiagnosticItem>,
 }
 
+impl LoadedSpace {
+    /// Why a file of the space could not be read, if it could not.
+    pub fn error_in(&self, file: &str) -> Option<&str> {
+        let mut found = self.diagnostics.iter();
+        let error = found.find(|item| item.severity == "error" && item.file == file);
+        error.map(|item| item.message.as_str())
+    }
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);

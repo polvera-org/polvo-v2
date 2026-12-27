@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite apps/web --port 3000 --strictPort",
-    "build": "tsc --noEmit && vite build apps/web",
+    "build": "tsc --noEmit && tsc -p tsconfig.node.json && vite build apps/web",
     "preview": "vite preview apps/web --port 3000 --strictPort",
     "dev:all": "node scripts/dev.mjs",
     "test:unit": "vitest run apps/web/src",
@@ -38,6 +38,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.1",

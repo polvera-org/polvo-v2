@@ -54,10 +54,10 @@ pub fn build_launch_snapshot(
 ) -> Result<LaunchSnapshot> {
     let loaded = load_and_validate_space(space_root, local_space_id)?;
     let agent_file = format!("agents/{agent_id}/agent.yaml");
-    if let Some(problem) = loaded.diagnostics.iter().find(|item| {
-        item.severity == "error" && (item.file == "space.yaml" || item.file == agent_file)
-    }) {
-        bail!("{}", problem.message);
+    for file in ["space.yaml", &agent_file] {
+        if let Some(why) = loaded.error_in(file) {
+            bail!("{why}");
+        }
     }
     let agent = loaded
         .agents
