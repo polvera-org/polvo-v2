@@ -16,6 +16,7 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use tracing::warn;
 use uuid::Uuid;
 
+use crate::arms::ConnectedArms;
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::session::SANDBOX_STOP_LIMIT;
 use crate::runtime::crab::{CrabRuntimeServices, cancelled};
@@ -43,6 +44,7 @@ pub struct ToolsBridge {
     wiki_index: WikiIndexManager,
     secrets: SecretStore,
     data_dir: PathBuf,
+    arms: ConnectedArms,
     addr: SocketAddr,
 }
 
@@ -66,6 +68,7 @@ impl ToolsBridge {
             wiki_index: services.wiki_index.clone(),
             secrets: services.secrets.clone(),
             data_dir: services.data_dir.clone(),
+            arms: services.arms.clone(),
             addr,
         };
         let app = Router::new()
@@ -174,6 +177,7 @@ async fn call_tool(
             wiki_index: &bridge.wiki_index,
             secrets: &bridge.secrets,
             data_dir: &bridge.data_dir,
+            arms: &bridge.arms,
         };
         let (turn, root) = (&grant.turn, &grant.space_root);
         execute_turn_tool(turn, root, services, &stopped, &body.name, &body.arguments)

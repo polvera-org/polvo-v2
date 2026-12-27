@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::arms::ConnectedArms;
 use crate::runtime::team_tools::{Delegate, StartWorkflow};
 use crate::runtime::{TurnRequest, action_tool, team_tools};
 use crate::spaces::create_agent::caller_is_main_agent;
@@ -41,6 +42,7 @@ pub struct ToolServices<'a> {
     pub wiki_index: &'a WikiIndexManager,
     pub secrets: &'a SecretStore,
     pub data_dir: &'a Path,
+    pub arms: &'a ConnectedArms,
 }
 
 pub(super) struct ToolCall<'a> {
