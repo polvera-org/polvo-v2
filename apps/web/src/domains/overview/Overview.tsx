@@ -201,7 +201,7 @@ export function Overview({
               tasks={tasks}
               quiet={nothingYet}
               agents={agents}
-              main={(agents.find(({ id }) => id === 'polvo') ?? agents[0]).name}
+              main={agents[0].name}
               {...links}
             />
           )}
