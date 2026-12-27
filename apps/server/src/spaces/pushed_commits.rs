@@ -66,6 +66,16 @@ pub(super) struct Change {
     pub path: String,
 }
 
+impl Change {
+    pub fn is_new(&self) -> bool {
+        self.old_mode == "000000"
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.mode == "000000"
+    }
+}
+
 /// What the push changes from `base` to `pushed`, or why it is refused. `objects` is how many the
 /// client says it sent.
 pub(super) fn read_push(
@@ -269,6 +279,12 @@ fn each_change(
 
 fn refuse_change(change: &Change) -> Option<String> {
     let path = shown(&change.path);
+    // `git_each` puts this where a name is not UTF-8.
+    if change.path.contains(char::REPLACEMENT_CHARACTER) {
+        return Some(format!(
+            "The name {path} is not UTF-8, and some disks do not take it. Give it another name. If it is on the hub already, rename it there."
+        ));
+    }
     if matches!(change.mode.as_str(), "120000" | "160000") {
         return Some(format!(
             "A push cannot bring a link or a submodule, in any of its commits: {path}. To leave it out: git reset --soft origin/main, then commit without it."
@@ -276,7 +292,7 @@ fn refuse_change(change: &Change) -> Option<String> {
     }
     let place = folded(&change.path);
     // A file that is there already may go.
-    let blocks_a_folder = change.mode != "000000" && is_place_of_a_folder(&place);
+    let blocks_a_folder = !change.is_gone() && is_place_of_a_folder(&place);
     if blocks_a_folder || only_the_hub_changes(&place) {
         return Some(format!(
             "A push cannot change {path}, in any of its commits. Change it on the hub. To leave it out here: git reset --soft origin/main, then commit without it."
@@ -293,7 +309,7 @@ fn refuse_the_result(
     all: &[Change],
 ) -> Result<Option<String>> {
     let (before, after) = (Tree::read(trial, base)?, Tree::read(trial, pushed)?);
-    for change in all.iter().filter(|change| change.mode != "000000") {
+    for change in all.iter().filter(|change| !change.is_gone()) {
         if let ["agents", agent, _, ..] = change.path.split('/').collect::<Vec<_>>().as_slice()
             && !before
                 .sizes

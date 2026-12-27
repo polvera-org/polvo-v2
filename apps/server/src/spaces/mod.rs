@@ -6,6 +6,7 @@ pub mod git;
 pub mod leftover_checkouts;
 pub mod lock;
 pub mod owner;
+mod place_files;
 pub mod profiles;
 pub mod push;
 mod pushed_commits;

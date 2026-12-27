@@ -172,7 +172,7 @@ impl Pushed {
 
     /// Makes the push of the clone's last commit without the server, so that a test can act at a
     /// certain moment: `noted` runs after each look at the tasks, `raise` gets the ones done. The
-    /// first look comes right before Git takes the push. Returns Git's answer.
+    /// first look comes right before the last check of the space. Returns Git's answer.
     fn try_to_take(&self, noted: impl Fn(), raise: impl Fn(&[DoneTask])) -> Result<String> {
         let space = &self.setup.space;
         let old = git_run(space, &["rev-parse", "HEAD"]).unwrap();
@@ -208,7 +208,7 @@ impl Pushed {
         assert_eq!(self.setup.commit(), pushed);
     }
 
-    /// Makes a push that Git refuses for what `agent` writes in that moment. What the agent wrote is
+    /// Makes a push that is refused for what `agent` writes in that moment. What the agent wrote is
     /// all that has changed in the space then. Returns Git's answer.
     fn is_refused_for(&self, agent: impl Fn()) -> String {
         let before = self.setup.commit();
@@ -410,13 +410,13 @@ async fn a_refused_push_changes_no_record() {
     write_program(&pushed.clone.join(".git/hooks/pre-push"), &moved);
     let said = fails(&pushed.push().await);
     assert!(said.contains("tasks/b/b.md was changed"), "{said}");
-    assert!(pushed.changes().is_empty());
+    assert_eq!(pushed.changes(), ["b doing agent"]);
     pushed.started(&[]).await;
 }
 
-/// Git writes the files first and moves `main` last.
+/// Found before a file changes, because `main` moves last.
 #[tokio::test]
-async fn a_push_that_git_fails_at_the_end_leaves_no_file_and_no_record() {
+async fn a_push_that_could_not_move_main_leaves_no_file_and_no_record() {
     let pushed = Pushed::new().await;
     let space = &pushed.setup.space;
     write_task(&pushed.clone, "a", "done");
@@ -452,7 +452,7 @@ async fn a_push_that_git_fails_at_the_end_leaves_no_file_and_no_record() {
 }
 
 #[tokio::test]
-async fn a_push_that_git_refuses_leaves_the_note_an_agent_adds_to_its_memory() {
+async fn a_refused_push_leaves_the_note_an_agent_adds_to_its_memory() {
     let pushed = Pushed::new().await;
     let space = &pushed.setup.space;
     let note = "agents/polvo/memory/n.md";
@@ -462,34 +462,42 @@ async fn a_push_that_git_refuses_leaves_the_note_an_agent_adds_to_its_memory() {
     write_task(&pushed.clone, "a", "done");
     pushed.commit().await;
     let said = pushed.is_refused_for(|| write(space, note, "First\nSecond\n"));
-    assert!(said.contains("unstaged changes"), "{said}");
+    assert!(
+        said.contains("was changed on the hub during your push"),
+        "{said}"
+    );
     let text = std::fs::read_to_string(space.join(note)).unwrap();
     assert_eq!(text, "First\nSecond\n");
     assert!(pushed.changes().is_empty());
 }
 
 #[tokio::test]
-async fn a_task_that_an_agent_moves_while_git_refuses_the_push_of_it_is_the_agents() {
+async fn a_task_that_an_agent_moves_right_before_the_push_of_it_is_the_agents() {
     let pushed = Pushed::new().await;
     write_task(&pushed.clone, "a", "done");
     pushed.commit().await;
     let said = pushed.is_refused_for(|| write_task(&pushed.setup.space, "a", "doing"));
-    assert!(said.contains("unstaged changes"), "{said}");
+    assert!(
+        said.contains("was changed on the hub during your push"),
+        "{said}"
+    );
     assert_eq!(pushed.changes(), ["a doing agent"]);
 }
 
 #[tokio::test]
-async fn a_task_that_an_agent_makes_while_git_refuses_the_push_of_it_is_the_agents() {
+async fn a_task_that_an_agent_makes_right_before_the_push_of_it_is_the_agents() {
     let pushed = Pushed::new().await;
     write_task(&pushed.clone, "new", "done");
     pushed.commit().await;
     let said = pushed.is_refused_for(|| write_task(&pushed.setup.space, "new", "doing"));
-    assert!(said.contains("Could not update working tree"), "{said}");
+    assert!(
+        said.contains("The hub has its own tasks/new/new.md"),
+        "{said}"
+    );
     assert_eq!(pushed.changes(), ["new doing agent"]);
 }
 
-/// Git looks at the files before it writes one, so what an agent writes then is not a part of the
-/// push, also when the file of the push starts with it.
+/// Also when the file of the push starts with it.
 #[tokio::test]
 async fn what_an_agent_writes_is_not_the_push_because_the_push_starts_with_it() {
     const NOTE: &str = "agents/polvo/memory/n.md";
@@ -523,41 +531,53 @@ async fn what_an_agent_writes_is_not_the_push_because_the_push_starts_with_it() 
     }
 }
 
-/// Git is stopped for real in the middle of a file: killed, and then once more with an error for
-/// each write, as with a full disk.
+/// Git writes the files of a push beside those of the space. Here it is stopped for real: before it
+/// writes a file, in the middle of one, and with an error for each write, as with a full disk.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push() {
+async fn a_git_that_is_stopped_while_it_writes_a_push_changes_no_file() {
     const FULL: &str = "POLVO_TEST_FULL_DISK";
     let full = std::env::var_os(FULL).is_some();
     let pushed = Pushed::new().await;
     let space = &pushed.setup.space;
+    write_task(&pushed.clone, "a", "done");
     write_task(&pushed.clone, "new", "done");
     pushed.commit().await;
-    // Git starts this right before it writes the file, and can then write five bytes of it.
-    let stop = "prlimit --pid $PPID --fsize=5: && cat";
-    git_run(space, &["config", "filter.stop.smudge", stop]).unwrap();
-    write(
-        space,
-        ".git/info/attributes",
-        "/tasks/new/new.md filter=stop",
-    );
-    let error = pushed.try_to_take(|| {}, |_| {}).unwrap_err().to_string();
-    let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
-    assert_eq!(left, "---\ns");
-    assert_eq!(space.join(".git/index.lock").exists(), !full, "{error}");
-    assert!(
-        error.contains("new: tasks/new/new.md (half written)."),
-        "{error}"
-    );
-    assert_eq!(pushed.changes(), ["new todo owner"]);
+    let before = pushed.setup.commit();
+    // Git starts these when it has removed an old file of that name and before it writes the new one.
+    // Its limit then lets it write five bytes.
+    let stops = [
+        "prlimit --pid $PPID --fsize=5: && cat",
+        "kill -TERM $PPID",
+        "kill -HUP $PPID; cat",
+        "kill -KILL $PPID",
+    ];
+    let stops = if full { &stops[..1] } else { &stops[..] };
+    for stop in stops {
+        for file in ["a", "new"] {
+            git_run(space, &["config", "filter.stop.smudge", stop]).unwrap();
+            let filter = format!("/tasks/{file}/{file}.md filter=stop");
+            write(space, ".git/info/attributes", filter);
+            let error = pushed.try_to_take(|| {}, |_| {}).expect_err(stop);
+            let error = error.to_string();
+            assert!(error.contains("checkout-index"), "{stop}: {error}");
+            assert_eq!(pushed.setup.commit(), before);
+            assert_eq!(git_run(space, &["status", "--porcelain"]).unwrap(), "");
+            assert!(!space.join("tasks/new").exists(), "{stop}");
+            assert!(!space.join(".git/index.lock").exists(), "{stop}");
+        }
+    }
+    assert!(pushed.changes().is_empty());
+    std::fs::remove_file(space.join(".git/info/attributes")).unwrap();
+    pushed.take(|| {}, |_| {});
+    assert_eq!(pushed.changes(), ["a done owner", "new done owner"]);
 
     if !full {
         // A program that ignores this signal gets an error in its place, and so do those it starts.
         let again = Command::new("sh")
             .args(["-c", r#"trap '' XFSZ; exec "$0" --exact "$1""#])
             .arg(std::env::current_exe().unwrap())
-            .arg("the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push")
+            .arg("a_git_that_is_stopped_while_it_writes_a_push_changes_no_file")
             .env(FULL, "1")
             .output()
             .unwrap();
@@ -566,126 +586,102 @@ async fn the_start_of_a_file_that_git_was_stopped_in_is_left_by_the_push() {
     }
 }
 
-/// Git that is ended by a signal takes its lock away. The filter leaves the file as a Git that was
-/// ended in the middle of it does, and then sends the signal: to the Git that writes the files, or
-/// to all of Git that takes the push, as Ctrl-C on a terminal does.
+/// As with a folder that the hub may not write: some of the files are placed, and then no more.
 #[tokio::test]
-async fn the_start_of_a_file_is_left_by_a_push_whose_git_was_ended_by_a_signal() {
-    let ppid = "ps -o ppid= -p";
-    let all = format!("r=$({ppid} $PPID); h=$({ppid} $r); kill -INT $h $r $PPID");
-    for kill in ["kill -TERM $PPID", "kill -HUP $PPID", &all] {
-        let pushed = Pushed::new().await;
-        let space = &pushed.setup.space;
-        write_task(&pushed.clone, "new", "done");
-        pushed.commit().await;
-        let stop = format!("printf -- '---\\ns' > tasks/new/new.md; {kill}; cat");
-        git_run(space, &["config", "filter.stop.smudge", &stop]).unwrap();
-        write(
-            space,
-            ".git/info/attributes",
-            "/tasks/new/new.md filter=stop",
-        );
-        let error = pushed.try_to_take(|| {}, |_| {});
-        let error = error.expect_err(kill).to_string();
-        let left = std::fs::read_to_string(space.join("tasks/new/new.md")).unwrap();
-        assert_eq!(left, "---\ns", "{kill}");
-        assert!(!space.join(".git/index.lock").exists(), "{kill}");
-        let named = "new: tasks/new/new.md (half written).";
-        assert!(error.contains(named), "{kill}: {error}");
-    }
-}
-
-/// Git removes the old file and only then writes the new one. The filter runs between the two.
-#[tokio::test]
-async fn a_file_that_git_had_removed_when_it_was_ended_is_named_as_missing() {
+async fn a_push_that_stops_between_two_files_leaves_whole_ones_and_a_pull_and_a_push_end_it() {
     let pushed = Pushed::new().await;
     let space = &pushed.setup.space;
     write_task(&pushed.clone, "a", "done");
-    pushed.commit().await;
-    git_run(space, &["config", "filter.stop.smudge", "kill -TERM $PPID"]).unwrap();
-    write(space, ".git/info/attributes", "/tasks/a/a.md filter=stop");
-    let before = pushed.setup.commit();
-    let error = pushed.try_to_take(|| {}, |_| {}).unwrap_err().to_string();
-    assert!(!space.join("tasks/a/a.md").exists());
-    let restore = format!("restore --source={} --staged --worktree", before.trim());
-    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md (missing).");
-    assert!(error.contains(&bring_back), "{error}");
-
-    // The step brings it back, also when the end of a turn has committed that it is gone.
-    std::fs::remove_file(space.join(".git/info/attributes")).unwrap();
-    checkpoint_space(space, "ada", "Work", None).unwrap();
-    let restore = restore.split(' ').chain(["tasks/a/a.md"]);
-    git_run(space, &restore.collect::<Vec<_>>()).unwrap();
-    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
-    assert!(task.contains("status: todo"), "{task}");
-}
-
-/// As with a full disk: Git writes some of the files and then cannot go on.
-#[tokio::test]
-async fn what_a_failed_push_leaves_in_the_space_is_the_owners() {
-    let pushed = Pushed::new().await;
-    write_task(&pushed.clone, "a", "done");
     write(&pushed.clone, "wiki/index.md", "Mine\n");
+    std::fs::rename(pushed.clone.join("tasks/b"), pushed.clone.join("wiki/b")).unwrap();
     pushed.commit().await;
-    let wiki = pushed.setup.space.join("wiki");
+    let wiki = space.join("wiki");
     let close = format!("chmod a-w '{}'", wiki.display());
-    write_program(&pushed.clone.join(".git/hooks/pre-push"), &close);
+    let hook = pushed.clone.join(".git/hooks/pre-push");
+    write_program(&hook, &close);
     let before = pushed.setup.commit();
     let said = fails(&pushed.push().await);
     std::fs::set_permissions(&wiki, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(said.contains("500"), "{said}");
+    std::fs::remove_file(&hook).unwrap();
+    for part in [
+        "could not finish your push",
+        "git pull --rebase && git push",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+    assert!(!said.contains(&*space.to_string_lossy()), "{said}");
     assert_eq!(pushed.setup.commit(), before);
+    let changed = git_run(space, &["status", "--porcelain"]).unwrap();
+    assert_eq!(changed, " M tasks/a/a.md\n");
     assert_eq!(pushed.changes(), ["a done owner"]);
+
+    let tree = ["rev-parse", "HEAD^{tree}"];
+    let mine = git_run(&pushed.clone, &tree).unwrap();
+    // The hub first commits what is there.
+    fails(&pushed.push().await);
+    works(&pushed.git(&["pull", "--rebase"]).await);
+    works(&pushed.push().await);
+    assert_eq!(git_run(space, &tree).unwrap(), mine);
+    assert_eq!(git_run(space, &["status", "--porcelain"]).unwrap(), "");
+    assert_eq!(pushed.changes(), ["a done owner", "b deleted owner"]);
     pushed.started(&["a owner"]).await;
 }
 
-/// The log tells the owner what to do on the hub. A file that Git was stopped in counts, and what an
-/// agent wrote does not.
+/// The agent writes when the first of many files is placed, and its task is one of the last.
 #[tokio::test]
-async fn the_error_of_a_failed_push_names_what_is_left_and_how_to_take_it_out() {
+async fn a_task_that_an_agent_moves_while_the_files_are_placed_stays_the_agents() {
     let pushed = Pushed::new().await;
     let space = &pushed.setup.space;
+    let notes = |root: &Path, text: &str| {
+        for note in 100..500 {
+            write(root, &format!("skills/many/{note}.md"), text);
+        }
+    };
+    notes(space, "Old\n");
+    checkpoint_space(space, "ada", "Work", None).unwrap();
+    works(&pushed.git(&["pull"]).await);
+    notes(&pushed.clone, "Mine\n");
     write_task(&pushed.clone, "a", "done");
     write_task(&pushed.clone, "b", "done");
-    for note in 10..35 {
-        write(&pushed.clone, &format!("wiki/{note}.md"), "A note\n");
-    }
     pushed.commit().await;
-    // The files as Git leaves them when it is killed, and the task that an agent moves then.
-    let stopped = || {
-        write(space, ".git/index.lock", "");
-        write(space, "tasks/a/a.md", "---\nstatus: do");
-        write_task(space, "b", "doing");
-        for note in 10..34 {
-            write(space, &format!("wiki/{note}.md"), "A note\n");
+    let agents = space.clone();
+    let agent = std::thread::spawn(move || {
+        let first = agents.join("skills/many/100.md");
+        while std::fs::read_to_string(&first).unwrap() == "Old\n" {
+            std::hint::spin_loop();
         }
-        write(space, "wiki/34.md", "A no");
-    };
-    let before = pushed.setup.commit();
-    let error = pushed.try_to_take(stopped, |_| {}).unwrap_err().to_string();
-    let folder = format!("left in {}.", space.display());
-    let restore = format!("restore --source={} --staged --worktree", before.trim());
-    let bring_back = format!("`git {restore} <file>`: tasks/a/a.md (half written). Delete");
-    for part in [
-        folder.as_str(),
-        "`git status`",
-        bring_back.as_str(),
-        "new: wiki/34.md (half written), wiki/10.md, wiki/11.md,",
-        "wiki/28.md and 5 more.",
-    ] {
-        assert!(error.contains(part), "{part:?} is not in {error}");
-    }
-    assert!(!error.contains("tasks/b"), "{error}");
-    assert!(!error.contains("Pull"), "{error}");
-    assert_eq!(pushed.changes(), ["b doing agent"]);
+        write_task(&agents, "b", "doing");
+    });
+    let said = fails(&pushed.push().await);
+    agent.join().unwrap();
+    assert!(
+        said.contains("tasks/b/b.md was changed on the hub"),
+        "{said}"
+    );
+    assert!(
+        said.contains("the files that the push had placed"),
+        "{said}"
+    );
+    let task = std::fs::read_to_string(space.join("tasks/b/b.md")).unwrap();
+    assert!(task.contains("status: doing"), "{task}");
+    assert_eq!(pushed.changes(), ["a done owner", "b doing agent"]);
 
-    // It works also when the next push or the end of a turn has committed what is left.
-    std::fs::remove_file(space.join(".git/index.lock")).unwrap();
-    checkpoint_space(space, "ada", "Work", None).unwrap();
-    let restore = restore.split(' ').chain(["tasks/a/a.md"]);
-    git_run(space, &restore.collect::<Vec<_>>()).unwrap();
-    let task = std::fs::read_to_string(space.join("tasks/a/a.md")).unwrap();
-    assert!(task.contains("status: todo"), "{task}");
+    // It goes on from there, and only the task that both moved needs a decision.
+    fails(&pushed.push().await);
+    let pull = pushed.git(&["pull", "--rebase"]).await;
+    let said = String::from_utf8_lossy(&pull.stdout);
+    assert_eq!(said.matches("CONFLICT").count(), 1, "{said}");
+    works(&pushed.git(&["checkout", "--theirs", "."]).await);
+    works(&pushed.git(&["add", "--all"]).await);
+    works(
+        &pushed
+            .git(&["-c", "core.editor=true", "rebase", "--continue"])
+            .await,
+    );
+    works(&pushed.push().await);
+    assert_eq!(git_run(space, &["status", "--porcelain"]).unwrap(), "");
+    let rows = ["a done owner", "b doing agent", "b done owner"];
+    assert_eq!(pushed.changes(), rows);
 }
 
 /// The tasks of a space, without the time.
