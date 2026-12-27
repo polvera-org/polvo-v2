@@ -61,6 +61,7 @@ async fn run(
     let turn = AcpTurn {
         cwd: ".",
         system_prompt: "system",
+        context: "<context>now</context>",
         text: &|session| match session {
             Some(_) => text.to_string(),
             None => format!("history, {text}"),
@@ -228,6 +229,7 @@ async fn steer(how: &str, stop: Option<Stop>) -> (Steered, Result<TurnOutcome, S
     let turn = AcpTurn {
         cwd: ".",
         system_prompt: "system",
+        context: "<context>now</context>",
         text: &|_| format!("steered: {how}"),
         resume_session: None,
         model: "asked-model",

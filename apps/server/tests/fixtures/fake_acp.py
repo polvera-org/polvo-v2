@@ -170,7 +170,10 @@ for line in lines:
     elif method == "session/set_mode":
         assert params["modeId"] == "bypassPermissions"
     elif method == "session/prompt":
-        text = params["prompt"][0]["text"]
+        # Claude Code runs a command such as /compact only when it is the last block, alone.
+        context, message = params["prompt"]
+        assert context["text"].startswith("<context>"), params
+        text = message["text"]
         stream_replies()
         result = {"stopReason": "end_turn", "usage": tokens(5, 20, 3, 7, "cachedReadTokens")}
         if text == "use tools":

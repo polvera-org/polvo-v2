@@ -57,6 +57,8 @@ Once the browser is signed in to a live or scripted server, Overview and Workspa
 
 The text of the system prompt is in `apps/server/prompts/`, one Markdown file for each part, and every harness gets it. `apps/server/src/runtime/prompt.rs` picks the parts for a turn and fills in each `{{name}}`. A line whose value is empty is left out, and so is a part where all values are. The files are built into the server, so build it again after an edit.
 
+A part that changes between the turns of a chat goes into `PreparedSpaceTurn::context` instead, the `<context>` block of the message (`prompts/context.md`). [What an agent is told](../how-it-works.md#what-an-agent-is-told) says why.
+
 ## Adding a migration
 
 Print the timestamp, in UTC:

@@ -69,17 +69,22 @@ pub fn session_params(cwd: &str, system_prompt: &str, mcp_servers: &Value) -> Va
     })
 }
 
-pub fn session_prompt_params(session_id: &str, text: &str) -> Value {
-    json!({
-        "sessionId": session_id,
-        "prompt": [{ "type": "text", "text": text }]
-    })
+/// The text is the last block, and nothing is added to it: Claude Code runs a command such as
+/// `/compact` only then.
+pub fn session_prompt_params(session_id: &str, context: &str, text: &str) -> Value {
+    let blocks = [context, text]
+        .into_iter()
+        .skip(usize::from(context.is_empty()));
+    let blocks: Vec<Value> = blocks
+        .map(|text| json!({ "type": "text", "text": text }))
+        .collect();
+    json!({ "sessionId": session_id, "prompt": blocks })
 }
 
 /// A message for the turn that runs. With `promptRequired`, one that comes after the turn is refused:
 /// it would start a turn that Polvo does not know.
 pub fn session_steering_params(session_id: &str, text: &str) -> Value {
-    let mut params = session_prompt_params(session_id, text);
+    let mut params = session_prompt_params(session_id, "", text);
     params["_meta"] = json!({ "steering": { "idleBehavior": "promptRequired" } });
     params
 }

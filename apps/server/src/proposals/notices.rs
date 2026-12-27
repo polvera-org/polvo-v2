@@ -3,6 +3,7 @@ use anyhow::{Result, anyhow};
 use crate::storage::Storage;
 use crate::types::{AgentId, ProposalNotice, ProposalRecord, ProposalState, SpaceId};
 
+use super::identity::identity_file;
 use super::workcopy::{WorkingCopy, files_in};
 
 const MAX_LISTED_DRAFTS: usize = 20;
@@ -50,8 +51,7 @@ A steer is feedback for a replacement proposal, not an approval.",
     out
 }
 
-/// What the previous run of this chat could not save, the drafts in the agent's folder, and the
-/// identity changes that wait for the owner.
+/// What the previous run of this chat could not save, and the drafts in the agent's folder.
 pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Option<String>> {
     let chat = storage
         .get_thread_snapshot(&copy.space_id, &copy.thread_id)
@@ -85,19 +85,25 @@ pub fn unsaved_files_prompt(storage: &Storage, copy: &WorkingCopy) -> Result<Opt
         }
     }
 
+    Ok((!out.is_empty()).then_some(out))
+}
+
+/// Puts the identity files that wait for the owner in the copy's `waiting_dir`, and gives their
+/// names. A new edit of such a file replaces the one that waits, so the agent must be able to read it.
+pub fn stage_waiting_files(storage: &Storage, copy: &WorkingCopy) -> Result<Vec<String>> {
+    let mut names = Vec::new();
     let pending = storage.list_proposals(&copy.space_id, Some(ProposalState::Pending), None)?;
     for file in pending
         .iter()
         .filter(|proposal| proposal.agent_id == copy.agent_id)
         .flat_map(|proposal| &proposal.files)
     {
-        out.push_str(&format!(
-            "Your change to {} waits for the owner and is not in /workspace/self. \
-If you edit that file again, your new version replaces this one, so repeat what you want to keep:\n{}\n",
-            file.path, file.diff_text
-        ));
+        let name = identity_file(&copy.agent_id, &file.path)?;
+        std::fs::create_dir_all(copy.waiting_dir())?;
+        std::fs::write(copy.waiting_dir().join(name), &file.proposed_text)?;
+        names.push(name.to_string());
     }
-    Ok((!out.is_empty()).then_some(out))
+    Ok(names)
 }
 
 fn format_notice(notice: &ProposalNotice) -> String {

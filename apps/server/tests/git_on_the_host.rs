@@ -317,7 +317,7 @@ async fn a_folder_that_a_sandbox_cannot_have_is_not_attached_and_does_not_stop_a
         ..Default::default()
     };
     let prepared = fx.live_runtime().prepare_turn(&turn).await.unwrap();
-    let prompt = &prepared.system_prompt;
+    let prompt = &prepared.context;
     assert!(
         prompt.contains("Project 'old': Agents cannot work in"),
         "{prompt}"
@@ -426,7 +426,7 @@ async fn a_link_left_in_place_of_a_project_is_not_followed() {
     );
     assert_ne!(Path::new(&after.env.sandbox.default_cwd), real);
     let missing = "Project 'app' has no folder on this machine, or a link replaced";
-    assert!(after.system_prompt.contains(missing));
+    assert!(after.context.contains(missing));
     let (status, read) = fx.http("GET", &files, None).await;
     assert_ne!(status, StatusCode::OK, "{read}");
 }
@@ -461,7 +461,7 @@ async fn nested_projects_from_an_older_version_are_not_mounted() {
         .await
         .unwrap();
 
-    let prompt = &prepared.system_prompt;
+    let prompt = &prepared.context;
     for alias in ["app", "inner"] {
         let missing = format!("Project '{alias}': it is inside the project");
         assert!(prompt.contains(&missing), "{prompt}");

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use polvo::chat_folders::attachments;
+use polvo::proposals::{ProposeFileInput, ProposeIdentityRequest, create_identity_proposal};
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use polvo::runtime::handoff::maybe_handoff_prompt;
@@ -91,7 +92,7 @@ async fn the_prompt_names_the_accounts_of_the_agent_but_no_secret() {
             .contains("Git and gh are not signed in")
     );
     assert!(before.system_prompt.contains("The network is on"));
-    assert!(!before.system_prompt.contains("Missing in this turn"));
+    assert!(!before.context.contains("Missing in this turn"));
 
     add_accounts(&fx).await;
     send(&fx, "PATCH", "", json!({ "network": false })).await;
@@ -123,7 +124,7 @@ async fn the_prompt_says_which_projects_and_credentials_are_missing() {
 
     let turn = fx.live_runtime().prepare_turn(&request(&fx, "one")).await;
 
-    let prompt = turn.unwrap().system_prompt;
+    let prompt = turn.unwrap().context;
     for text in [
         "Project 'gone' has no folder on this machine",
         "Service credential 'linear' is not bound",
@@ -252,10 +253,11 @@ async fn the_words_of_a_stranger_are_not_in_the_prompt_of_another_chat() {
         .unwrap();
     let own = request(&fx, own.ack.run_id.as_str());
     let prompt = fx.live_runtime().prepare_turn(&own).await.unwrap();
-    let prompt = prompt.system_prompt;
+    assert!(!prompt.system_prompt.contains("SYSTEM"));
+    let prompt = prompt.context;
     let line = "- polvo in app: a conversation from slack\n";
     assert!(
-        prompt.contains(&format!("work there now:\n{line}{line}\n")),
+        prompt.contains(&format!("in your projects now:\n{line}{line}\n")),
         "{prompt}"
     );
     assert!(!prompt.contains("SYSTEM"), "{prompt}");
@@ -295,9 +297,8 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
     let own = queue("polvo");
     queue("ben");
     let (runtime, own) = (fx.live_runtime(), request(&fx, own.as_str()));
-    let alone = runtime.prepare_turn(&own).await.unwrap().system_prompt;
-    assert!(!alone.contains("work there now"), "{alone}");
-    assert!(!alone.contains("git worktree"), "{alone}");
+    let alone = runtime.prepare_turn(&own).await.unwrap();
+    assert!(alone.context.contains("Nothing to report."));
     queue("ada");
 
     let turn = runtime.prepare_turn(&own).await.unwrap();
@@ -313,9 +314,12 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
     assert!(mounted.contains(&&site), "{mounted:?}");
     assert_eq!(turn.env.sandbox.default_cwd, site.to_string_lossy());
     let prompt = &turn.system_prompt;
+    // Who else works there changes from turn to turn, so it leaves the system prompt as it was.
+    assert_eq!(*prompt, alone.system_prompt);
+    let others = "in your projects now:\n- ada in site: Fix the menu\n\n";
+    assert!(turn.context.contains(others), "{}", turn.context);
     for text in [
         format!("- site: {}\n- app: {}\n", site.display(), app.display()),
-        "work there now:\n- ada in site: Fix the menu\n\n".to_string(),
         "git worktree add".to_string(),
     ] {
         assert!(prompt.contains(&text), "{text} is not in: {prompt}");
@@ -712,11 +716,25 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
     .await;
     sandbox.destroy().await.unwrap();
 
-    // A later turn of the chat, without network, has the same home and /tmp, and the file that the
-    // owner attached meanwhile.
+    // A later turn of the chat, without network, has the same home and /tmp, the file that the
+    // owner attached meanwhile, and the agent's change that waits for the owner.
     let attached = attachments(&services.data_dir, &fx.thread_id);
     std::fs::create_dir_all(&attached).unwrap();
     std::fs::write(attached.join("a.txt"), "attached").unwrap();
+    create_identity_proposal(&ProposeIdentityRequest {
+        storage: &fx.storage,
+        space_id: &fx.space_id,
+        space_root: &fx.space_dir,
+        agent_id: &"polvo".into(),
+        thread_id: Some(&fx.thread_id),
+        run_id: None,
+        reason: "Say what it writes",
+        files: &[ProposeFileInput {
+            path: "SOUL.md".to_string(),
+            content: "# Polvo\nWrites reports.\n".to_string(),
+        }],
+    })
+    .unwrap();
     send(&fx, "PATCH", "", json!({ "network": false })).await;
     let turn = crab.prepare_turn(&request(&fx, "two")).await.unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;
@@ -733,6 +751,22 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         "! touch /workspace/attachments/b 2> /dev/null && gh --version",
     )
     .await;
+    // The files belong to the agent's user, so only the mount keeps them as they are.
+    for change in [
+        "echo x >> /workspace/waiting/SOUL.md",
+        "touch /workspace/waiting/b",
+        "rm -f /workspace/waiting/SOUL.md",
+    ] {
+        let refused = bash(&sandbox, &format!("! ({change}) 2>&1")).await;
+        assert!(
+            refused.contains("Read-only file system"),
+            "{change}: {refused}"
+        );
+    }
+    assert_eq!(
+        bash(&sandbox, "cat /workspace/waiting/SOUL.md").await,
+        "# Polvo\nWrites reports."
+    );
     let offline = sandbox
         .bash("curl -sS --max-time 5 https://registry.npmjs.org/")
         .await
@@ -749,6 +783,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         let acp_turn = AcpTurn {
             cwd: &turn.env.sandbox.default_cwd,
             system_prompt: "system",
+            context: "<context>now</context>",
             text: &|_| text.to_string(),
             resume_session: None,
             model: "test",
