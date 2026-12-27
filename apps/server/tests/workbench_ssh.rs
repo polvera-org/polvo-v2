@@ -202,6 +202,14 @@ async fn an_open_repairs_what_is_missing_and_a_new_workbench_has_new_keys() {
 
     let sandbox = oldest_first(&hub, &arm).await.remove(0);
     let keys = arm.programs.keys(&sandbox);
+    // A public half that is no longer the one of the key would keep `ssh` out.
+    let public = ssh.join(format!("{host}.pub"));
+    let whole = read(public.clone());
+    std::fs::write(&public, "ssh-ed25519 garbled\n").unwrap();
+    open(&turn, "build").await;
+    assert_eq!((both(), read(public)), (first.clone(), whole.clone()));
+    assert_eq!(read(keys.join("authorized_keys")), whole);
+
     std::fs::remove_file(ssh.join(&host)).unwrap();
     open(&turn, "build").await;
     let second = both();
@@ -522,11 +530,17 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
         .replace("~/.ssh", ssh.to_str().unwrap())
         .replace(&format!(" {}\n", port.port), &format!(" {here}\n"))
         .replace("  User sandcrab\n", "");
+    // What an agent may have in its own config, which comes second.
+    let shared = hub.data.path().join("shared");
+    let own = format!(
+        "Host *\n  ControlMaster auto\n  ControlPersist 5\n  ControlPath {}\n",
+        shared.display()
+    );
     let client = Client {
         config: hub.data.path().join("ssh_config"),
         host,
     };
-    std::fs::write(&client.config, config).unwrap();
+    std::fs::write(&client.config, config + &own).unwrap();
 
     let shown = "printf '%s ' $PLAYWRIGHT_BROWSERS_PATH ${POLVO_TOOLS_URL-none} ${SSH_AUTH_SOCK-none}; echo err >&2; exit 7";
     let ran = client.ssh(&["-A"], shown).await;
@@ -534,6 +548,10 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     assert_eq!(
         (text(&ran.stderr), ran.status.code()),
         ("err".into(), Some(7))
+    );
+    assert!(
+        !shared.exists(),
+        "another sandbox could use this connection"
     );
 
     let to = format!("127.0.0.1:{here}");

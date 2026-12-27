@@ -49,18 +49,14 @@ impl SshFolder {
         )?))
     }
 
-    /// The public half of the workbench's key. Without both halves here, a new pair is made.
+    /// The public half of the workbench's key. Without a private half that Polvo wrote, the key is
+    /// new. Both files are written each time, so whatever became of the public one is repaired.
     pub fn key(&self, host: &str) -> Result<String> {
-        let public = format!("{host}.pub");
-        if self.read(host)?.is_some()
-            && let Some(key) = self.read(&public)?
-        {
-            return Ok(String::from_utf8(key)?);
-        }
-        let (private, key) = new_pair();
+        let kept = self.read(host)?.and_then(|file| secret_in(&file));
+        let (private, public) = pair(&kept.unwrap_or_else(rand::random));
         self.write(host, private.as_bytes())?;
-        self.write(&public, key.as_bytes())?;
-        Ok(key)
+        self.write(&format!("{host}.pub"), public.as_bytes())?;
+        Ok(public)
     }
 
     /// From here on `ssh <host>` works in every sandbox with this home, and takes a workbench with
@@ -128,7 +124,8 @@ fn known_hosts(host: &str) -> String {
     format!("{host}.known_hosts")
 }
 
-/// The same for every workbench: `%n` is the host as the agent wrote it.
+/// The same for every workbench: `%n` is the host as the agent wrote it. No connection is shared:
+/// its socket would be in the home, where a turn without a port of its own could use it.
 fn config() -> String {
     format!(
         "# Polvo writes this file. It leads `ssh` to the workbenches of this space.
@@ -142,16 +139,22 @@ Host *.arm
   HostKeyAlias {HOST_KEY_ALIAS}
   StrictHostKeyChecking yes
   BatchMode yes
+  ControlPath none
   ForwardAgent no
 "
     )
 }
 
-/// A new key as two files of `ssh`: the private and the public half.
-fn new_pair() -> (String, String) {
-    let secret: [u8; 32] = rand::random();
-    let pair = Ed25519KeyPair::from_seed_unchecked(&secret).expect("32 bytes are a seed");
-    let private = STANDARD.encode([PKCS8_ED25519.as_slice(), &secret].concat());
+/// The secret bytes in a private half, as `pair` writes it.
+fn secret_in(file: &[u8]) -> Option<[u8; 32]> {
+    let key = STANDARD.decode(str::from_utf8(file).ok()?.lines().nth(1)?);
+    key.ok()?.strip_prefix(&PKCS8_ED25519)?.try_into().ok()
+}
+
+/// A key as two files of `ssh`: the private and the public half.
+fn pair(secret: &[u8; 32]) -> (String, String) {
+    let pair = Ed25519KeyPair::from_seed_unchecked(secret).expect("32 bytes are a seed");
+    let private = STANDARD.encode([PKCS8_ED25519.as_slice(), secret].concat());
     let mut public = Vec::new();
     for part in [b"ssh-ed25519".as_slice(), pair.public_key().as_ref()] {
         public.extend((part.len() as u32).to_be_bytes());
@@ -189,9 +192,14 @@ mod tests {
         let read = read.arg("-yf").arg(ssh.join(HOST)).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&read.stdout), public, "{read:?}");
 
-        // Half a pair opens nothing.
+        std::fs::remove_file(ssh.join(format!("{HOST}.pub"))).unwrap();
+        assert_eq!(folder.key(HOST).unwrap(), public);
+        // The public half opens nothing.
         std::fs::remove_file(ssh.join(HOST)).unwrap();
-        assert_ne!(folder.key(HOST).unwrap(), public);
+        let second = folder.key(HOST).unwrap();
+        assert_ne!(second, public);
+        std::fs::write(ssh.join(HOST), "garbled\ngarbled\n").unwrap();
+        assert_ne!(folder.key(HOST).unwrap(), second);
         folder.forget(HOST).unwrap();
         let mut left: Vec<_> = std::fs::read_dir(&ssh)
             .unwrap()
