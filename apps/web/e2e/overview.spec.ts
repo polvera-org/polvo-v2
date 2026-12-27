@@ -148,6 +148,21 @@ test('a new space says that nothing happened yet, and then shows what does', asy
   await shots(page, 'overview-first-day')
 })
 
+test('the Overview names the main agent, also when a teammate has taken its first id', async ({ page }) => {
+  await signIn(page, polvo)
+  await skipOnboarding(page)
+  const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+  const agents = `${polvo.url}/api/v1/spaces/${spaces[0].id}/agents`
+  const headers = { Origin: polvo.url }
+  const renamed = await page.request.patch(`${agents}/polvo`, { headers, data: { name: 'Nexo' } })
+  expect(renamed.ok()).toBe(true)
+  const added = await page.request.post(agents, { headers, data: { name: 'Polvo', role: 'Helps' } })
+  expect((await added.json()).id).toBe('polvo')
+  await page.reload()
+  await openOverview(page)
+  await expect(page.locator('.overview')).toContainText('What you and Nexo finish shows here.')
+})
+
 test('a new space does not move when its answers come, also the first time', async ({ page }) => {
   await signIn(page, polvo)
   await skipOnboarding(page)

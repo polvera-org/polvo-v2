@@ -53,8 +53,11 @@ const isKept = (attribute: string) => /^(aria|data)-/.test(attribute) || ATTRIBU
 
 /** An element with more attributes than this loses them all: removing them one by one takes quadratic time. */
 const MOST_ATTRIBUTES = 200
-// A form hides its `attributes` behind a control of that name, so it is read from where elements get it.
-const attributesOf = Object.getOwnPropertyDescriptor(Element.prototype, 'attributes')!.get!
+// A form hides these properties behind a control of the same name, so they are read from where elements get them.
+const getter = (property: string) => Object.getOwnPropertyDescriptor(Element.prototype, property)!.get!
+const attributesOf = getter('attributes')
+const localNameOf = getter('localName')
+const namespaceOf = getter('namespaceURI')
 
 /**
  * The page for a frame without scripts, as elements: it is read once, here, and never again as text, which another
@@ -74,8 +77,9 @@ export function cleanPage(html: string): Element {
       let copy: Node
       if (node instanceof Element && attributesOf.call(node).length > MOST_ATTRIBUTES) {
         // A name that is not listed only has to be one that can be made, so that its content stays in its place.
-        const name = ELEMENTS.has(node.localName) || WITH_CONTENT.has(node.localName) ? node.localName : 'span'
-        copy = inert.createElementNS(node.namespaceURI, name)
+        const tag = localNameOf.call(node)
+        const name = ELEMENTS.has(tag) || WITH_CONTENT.has(tag) ? tag : 'span'
+        copy = inert.createElementNS(namespaceOf.call(node), name)
       } else copy = inert.importNode(node, false)
       if (!(copy instanceof Element)) made.append(copy)
       else if (!WITH_CONTENT.has(copy.localName)) {

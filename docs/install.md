@@ -190,7 +190,7 @@ What the hub can do there is run programs in sandboxes, at most four sandboxes a
 
 On a Linux arm, a sandbox that has the network on reaches more than the internet: also the other devices of your local network, and every service of the computer that listens on `0.0.0.0`.
 
-A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on an arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
+A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on a Linux arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
 
 On Linux, `docker ps` shows a second, small container beside each sandbox, with a name that ends in `-relay`. It runs nothing of the sandbox: through it the arm reaches the sandbox, on a port of `127.0.0.1` that asks for a secret of that sandbox.
 
