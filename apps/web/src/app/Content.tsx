@@ -4,6 +4,7 @@ import './content.css'
 import '../domains/chat/chatMarkdown.css'
 import { AgentChat } from '../domains/chat/AgentChat'
 import { FileView } from '../domains/files/FileView'
+import { useStillComing } from '../domains/chat/useStillComing'
 
 export type ContentProps = {
   item: Item
@@ -19,21 +20,31 @@ export type ContentProps = {
   createFile: (path: string, text?: string) => Promise<unknown>
 }
 
+function MissingFile({ path, listed, live }: { path: string; listed: boolean; live: boolean }) {
+  const coming = useStillComing(live)
+  return (
+    <section className="pv-content">
+      <div className="pv-content-empty">
+        <FileTextIcon size={24} />
+        <strong>{!listed ? 'Loading file…' : coming ? 'Not here yet' : 'File not found'}</strong>
+        <span>{path}</span>
+        {listed && (
+          <span>If an agent is still working on it, it shows here when the turn ends. If not, it was moved, deleted or not saved.</span>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export function Content(props: ContentProps) {
   const { item, agents, docs } = props
   if (item.kind === 'file') {
     const doc = docs.find(({ path }) => path === item.id)
     if (doc) return <FileView {...props} key={`${item.id}:${props.paneKey}`} doc={doc} />
-    return (
-      <section className="pv-content">
-        <div className="pv-content-empty">
-          <FileTextIcon size={24} />
-          <strong>{docs.length ? 'File not found' : 'Loading file…'}</strong>
-          <span>{item.id}</span>
-          {docs.length > 0 && <span>If an agent is still working on it, it shows here when the turn ends. If not, it was moved, deleted or not saved.</span>}
-        </div>
-      </section>
-    )
+    // An agent's own folder is written by its turns alone, any other file by the turns of all.
+    const owner = /^agents\/([^/]+)\//.exec(item.id)?.[1]
+    const live = agents.some(({ id, status }) => status === 'working' && (!owner || id === owner))
+    return <MissingFile key={item.id} path={item.id} listed={docs.length > 0} live={live} />
   }
   const agent = agents.find(({ id }) => id === item.id)
   if (!agent) {

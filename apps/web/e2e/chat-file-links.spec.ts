@@ -112,12 +112,13 @@ test('a file that an agent made is a card, also before it is there', async ({ pa
     const answer = chat.locator('.pv-content-chat-markdown')
     await expect(answer).toContainText('stays a link')
 
-    const card = answer.getByRole('button', { name: /^report\.md/ })
-    await expect(card).toContainText('Markdown · 4 KB')
+    // The link's own words name the card, and the name of the file stays beside its kind.
+    const card = answer.getByRole('button', { name: /^Sales report/ })
+    await expect(card).toContainText('report.md · Markdown · 4 KB')
     await expect(card).toHaveAttribute('title', REPORT)
     await expect(answer.getByRole('button', { name: 'the report', exact: true })).not.toHaveClass(/pv-file-card/)
-    const later = answer.getByRole('button', { name: /^later\.csv/ })
-    await expect(later).toContainText('Spreadsheet · Not found')
+    const later = answer.getByRole('button', { name: /^Later/ })
+    await expect(later).toContainText('later.csv · Spreadsheet · Not found')
     const before = await later.boundingBox()
     await shots(page, 'cards')
 
@@ -162,13 +163,19 @@ test('a card does not say that its file was not found just as the turn ends', as
     await chat.getByRole('button', { name: 'Send message' }).click()
     const card = chat.locator('.pv-content-chat-markdown .pv-file-card')
     await expect(card).toContainText('Not there yet', { timeout: 10_000 })
+    await card.click()
+    const pane = page.locator('.pv-content-empty', { hasText: 'deliverables/never.md' })
+    await expect(pane.locator('strong')).toHaveText('Not here yet')
+    await expect(pane).toContainText('If an agent is still working on it')
 
     // From here the page's timers move only when this test says so.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
     await expect(chat.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 10_000 })
     await expect(card).toContainText('Not there yet')
+    await expect(pane.locator('strong')).toHaveText('Not here yet')
     await page.clock.runFor(2000)
     await expect(card).toContainText('Not found')
+    await expect(pane.locator('strong')).toHaveText('File not found')
 
     // With no turn running there is nothing to wait for.
     await page.reload()
@@ -199,7 +206,7 @@ test("a link that names an agent that is gone opens the file in the writer's fol
       .fill('Here.\n\n[Old](agents/old-name/deliverables/x.md)\n\nThat is all.')
     await chat.getByRole('button', { name: 'Send message' }).click()
 
-    const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^x\.md/ })
+    const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^Old/ })
     await expect(card).toContainText('Markdown · 13 B')
     await expect(card).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
     await card.click()
@@ -209,7 +216,7 @@ test("a link that names an agent that is gone opens the file in the writer's fol
     // The log of the turn reads the link the same way.
     await chat.getByRole('button', { name: 'Log of this turn' }).click()
     const log = page.getByRole('region', { name: 'Turn', exact: true })
-    await expect(log.getByRole('button', { name: /^x\.md/ })).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
+    await expect(log.getByRole('button', { name: /^Old/ })).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
   } finally {
     await polvo.stop()
   }

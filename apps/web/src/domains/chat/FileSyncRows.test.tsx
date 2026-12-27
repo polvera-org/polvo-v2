@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { FileSyncRecord } from '../../api/fileSyncTypes'
-import { FileRows, fileItemsForRun } from './FileSyncRows'
+import { FileRows, fileItemsForRun, filesWithoutCard } from './FileSyncRows'
 
 const syncs: FileSyncRecord[] = [
   {
@@ -29,6 +29,19 @@ describe('fileItemsForRun', () => {
       'skills/reports',
     ])
     expect(fileItemsForRun(syncs, 'run_03')).toEqual([])
+  })
+})
+
+describe('filesWithoutCard', () => {
+  it('leaves out a saved file that has a card, and nothing else', () => {
+    const items = (['saved', 'added', 'deleted', 'not_saved'] as const).map((action) => ({
+      kind: 'other' as const,
+      action,
+      path: `deliverables/${action}.md`,
+    }))
+    const carded = new Set(items.map(({ path }) => `agents/ada/${path}`))
+    expect(filesWithoutCard(items, 'ada', carded).map((i) => i.action)).toEqual(['deleted', 'not_saved'])
+    expect(filesWithoutCard(items, 'bo', carded)).toHaveLength(4)
   })
 })
 
