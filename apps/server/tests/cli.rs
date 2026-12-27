@@ -69,7 +69,9 @@ async fn the_server_and_an_arm_may_open_more_files_than_a_system_gives_at_first(
             let all = std::fs::read_to_string(&limits).unwrap();
             let line = all.lines().find(|line| line.starts_with("Max open files"));
             soft = line.unwrap().split_whitespace().nth(3).unwrap().to_string();
-            if soft == most {
+            // The shell has the limit too, before Polvo runs: a server that listens has set its own.
+            let listens = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+            if soft == most && (listens || command == &arm) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

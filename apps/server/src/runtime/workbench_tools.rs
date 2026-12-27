@@ -262,6 +262,7 @@ mod tests {
     fn a_hub_whose_user_the_sandbox_does_not_know_gives_a_reason_and_no_commands() {
         let (key, commands) = way_in("build.1.arm", 1000);
         assert_eq!((key, commands.as_array().unwrap().len()), ("commands", 3));
+        assert_eq!(commands[1], "rsync -a ./ build.1.arm:project/");
         let (key, why) = way_in("build.1.arm", 501);
         assert_eq!(key, "no_ssh");
         assert!(why.as_str().unwrap().contains("the user with id 501"));
