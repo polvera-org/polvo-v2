@@ -9,7 +9,7 @@ use sandcrab_server::{BackendName, LimitsConfig, Server, ServerConfig, ServerErr
 use tokio::time::timeout;
 
 use super::join::{create_folder, printable};
-use crate::sandbox::SandcrabInstall;
+use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 
 /// The sandboxes that an arm runs at once. Each can take up to 8 CPUs and 16 GB of memory.
 const MAX_SANDBOXES: u32 = 4;
@@ -51,9 +51,15 @@ pub(super) async fn start(
         let config = settings(folder);
         let socket = config.socket_path()?;
         create_folder(socket.parent().context("the socket has no folder")?)?;
-        Server::start(config, builder, Vec::new())
+        let server = Server::start(config, builder, Vec::new())
             .await
-            .map_err(why_not)
+            .map_err(why_not)?;
+        let templates = server.sandcrab().templates();
+        templates
+            .get(SANDBOX_TEMPLATE)
+            .ok()
+            .with_context(|| format!("Sandcrab has no template `{SANDBOX_TEMPLATE}`"))?;
+        Ok(server)
     };
     let started = timeout(START_WAIT, starting).await;
     started

@@ -488,6 +488,31 @@ async fn an_arm_without_sandcrab_says_what_is_missing_and_stays_an_arm() {
     assert_eq!(online(&hub).await, id);
 }
 
+#[tokio::test]
+async fn an_arm_without_the_template_of_the_sandboxes_says_so() {
+    let hub = Hub::start().await;
+    let folder = TempDir::new().unwrap();
+    let config = ArmConfig {
+        command: None,
+        hub: Some(hub.url.parse().unwrap()),
+        code: Some(hub.make_code().await),
+        name: Some("Studio".into()),
+        data_dir: Some(folder.path().to_path_buf()),
+    };
+    tokio::spawn(run_arm_as(config, VERSION, |_| {
+        Ok(Sandcrab::builder().backend(FakeBackend::shared_kernel()))
+    }));
+    let id = online(&hub).await;
+    let refused = hub
+        .services
+        .arms
+        .ask_sandcrab(&id, async |client| client.create(&workbench()).await);
+    let refused = refused.await.unwrap_err().to_string();
+    let missing = "the arm `Studio` says: This computer cannot run sandboxes: Sandcrab has no \
+                   template `general`.";
+    assert!(refused.starts_with(missing), "{refused}");
+}
+
 /// A Docker daemon that has the image and refuses to make anything. Returns what it was asked to
 /// make.
 #[cfg(target_os = "linux")]
