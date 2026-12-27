@@ -228,7 +228,7 @@ A push goes to `main` only and only forward, and brings at most 100 commits and 
 
 This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both.
 
-On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind its HTTPS proxy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub. An [update](#update-the-hub-and-its-arms-together) from 0.2.2 to 0.2.3, the hub first and then the arm, brought it back **Online**.
+On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind Caddy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub. An [update](#update-the-hub-and-its-arms-together) from 0.2.2 to 0.2.3, the hub first and then the arm, brought it back **Online**.
 
 These were not tried:
 
