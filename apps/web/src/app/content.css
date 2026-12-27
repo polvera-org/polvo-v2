@@ -200,6 +200,9 @@
   flex: 1 0 auto;
   min-height: 120px;
   display: grid;
+  /* A long path breaks instead of leaving a narrow pane. */
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   align-content: center;
   justify-items: center;
   gap: 8px;

@@ -135,7 +135,9 @@ impl Save<'_> {
             match kind_of(path) {
                 "skill" => self.save_unit(path, &mine, &base, Self::skill),
                 "memory" => self.save_unit(path, &mine, &base, Self::file),
-                _ if path.starts_with("drafts/") => self.save_unit(path, &mine, &base, Self::file),
+                _ if path.starts_with("drafts/") || path.starts_with("deliverables/") => {
+                    self.save_unit(path, &mine, &base, Self::file)
+                }
                 _ => self.save_unit(path, &mine, &base, Self::other),
             }
         }
@@ -299,10 +301,11 @@ pub(super) fn kind_of(path: &str) -> &'static str {
     }
 }
 
-/// What is saved as one thing: a skill folder, a draft, a note, a file, or another folder.
+/// What is saved as one thing: a skill folder, a draft, a deliverable, a note, a file, or another
+/// folder.
 fn unit_of(path: &str) -> String {
     match path.split('/').collect::<Vec<_>>().as_slice() {
-        ["drafts", ..] => path.to_string(),
+        ["drafts" | "deliverables", ..] => path.to_string(),
         ["skills", name, ..] => format!("skills/{name}"),
         // A folder that took the place of a note is one thing with it.
         parts @ ["memory" | "log", ..] => {

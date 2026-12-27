@@ -144,6 +144,14 @@ describe('opening beside what is open', () => {
     expect(focused(s.tabs[0]).item.id).toBe('c')
   })
 
+  it('shows a file that is already in the tab instead of a second pane of it', () => {
+    let s = open(empty, file('chat'), 'open')
+    s = open(open(s, file('a'), 'split'), file('b'), 'split')
+    const again = open(s, file('a'), 'split')
+    expect(leaves(again.tabs[0].root)).toHaveLength(3)
+    expect(focused(again.tabs[0]).item.id).toBe('a')
+  })
+
   it('leaves a split made by hand as it is', () => {
     const one = beside(start(), 'a')
     const [first] = leaves(one.tabs[0].root)

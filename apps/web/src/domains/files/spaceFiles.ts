@@ -10,7 +10,7 @@ import type { Doc, FileSaveUiResult } from '../../shared/model'
 import { fileEntryUiPath, uiPathToApi } from './spaceFilePaths'
 
 export function docsFromEntries(entries: FileEntry[]): Doc[] {
-  return entries.map((e) => ({ path: fileEntryUiPath(e), text: '', loaded: false }))
+  return entries.map((e) => ({ path: fileEntryUiPath(e), text: '', loaded: false, size: e.size }))
 }
 
 export async function listSpaceDocs(spaceId: string): Promise<Doc[]> {
@@ -26,6 +26,7 @@ export async function readSpaceDoc(spaceId: string, uiPath: string): Promise<Doc
     path: uiPath,
     text: file.text ?? '',
     revision: file.revision,
+    size: file.size_bytes,
     loaded: true,
     ...(file.is_binary && { binary: true }),
   }
@@ -78,7 +79,7 @@ export async function reloadSpaceDocs(spaceId: string, previous: () => Doc[]): P
       const current = loaded.get(doc.path)
       if (!current && !/^skills\/[^/]+\/SKILL\.md$/.test(doc.path)) return doc
       const next = await readSpaceDoc(spaceId, doc.path).catch(() => current ?? doc)
-      return current && current.revision === next.revision ? current : next
+      return current && current.revision === next.revision && current.size === next.size ? current : next
     }),
   )
 }

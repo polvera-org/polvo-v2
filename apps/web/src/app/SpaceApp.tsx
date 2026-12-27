@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { ListIcon, PlusIcon, UsersIcon, XIcon } from '@phosphor-icons/react'
 import { Automations } from '../domains/automations/Automations'
 import { BackendContext } from '../domains/backend/BackendProvider'
+import { FilesContext } from '../domains/chat/filesContext'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
@@ -190,171 +191,173 @@ export function SpaceApp({
         connect: () => openSettings('Credentials'),
       }}
     >
-      <div ref={app} className="app">
-        <Button
-          className="drawer-backdrop"
-          inert={!drawer}
-          aria-label="Close sidebar"
-          onClick={() => setDrawer(null)}
-        />
-        <div ref={nav} className="nav" inert={compact && !left}>
-          {!compact && <AppDock {...dock} />}
-          {agents.length > 0 && (compact || page === 'Workspace') && (
-            <Roster
-              inert={!compact && !left}
-              head={
-                <SpaceBar
-                  {...bar}
-                  trail={
-                    <RailButton title="Hide agents" click={() => setLeft(false)}>
-                      <XIcon />
-                    </RailButton>
-                  }
-                />
-              }
-              agents={agents}
-              chats={space.chats}
-              open={open}
-              focus={focus}
-              manage={() => openSettings('Agents')}
-              fresh={fresh}
-              edit={editAgent}
-            />
-          )}
-        </div>
-        <div className="app-body" inert={drawer === 'left'}>
-          {(page === 'Overview' || page === 'Automations' || page === 'Settings' || !agents.length) && frame.head()}
-          {agents.length ? (
-            <>
-              <WorkspacePage
-                hidden={page !== 'Workspace'}
-                rails={rails}
-                leftEdge={
-                  <div className="pw-edge" inert={!compact && left}>
-                    {showLeft}
-                  </div>
+      <FilesContext value={docs}>
+        <div ref={app} className="app">
+          <Button
+            className="drawer-backdrop"
+            inert={!drawer}
+            aria-label="Close sidebar"
+            onClick={() => setDrawer(null)}
+          />
+          <div ref={nav} className="nav" inert={compact && !left}>
+            {!compact && <AppDock {...dock} />}
+            {agents.length > 0 && (compact || page === 'Workspace') && (
+              <Roster
+                inert={!compact && !left}
+                head={
+                  <SpaceBar
+                    {...bar}
+                    trail={
+                      <RailButton title="Hide agents" click={() => setLeft(false)}>
+                        <XIcon />
+                      </RailButton>
+                    }
+                  />
                 }
                 agents={agents}
                 chats={space.chats}
-                docs={docs}
-                filesError={space.filesError}
-                focus={focus}
-                onFocus={setFocus}
-                request={request}
                 open={open}
-                openDialog={setModal}
-                save={space.save}
-                loadFile={space.loadFile}
-                createFile={space.createFile}
-                openLog={openLog}
+                focus={focus}
+                manage={() => openSettings('Agents')}
+                fresh={fresh}
+                edit={editAgent}
               />
-              {page === 'Overview' && (
-                <Overview
-                  spaceId={current}
-                  space={name}
+            )}
+          </div>
+          <div className="app-body" inert={drawer === 'left'}>
+            {(page === 'Overview' || page === 'Automations' || page === 'Settings' || !agents.length) && frame.head()}
+            {agents.length ? (
+              <>
+                <WorkspacePage
+                  hidden={page !== 'Workspace'}
+                  rails={rails}
+                  leftEdge={
+                    <div className="pw-edge" inert={!compact && left}>
+                      {showLeft}
+                    </div>
+                  }
                   agents={agents}
-                  accounts={accounts}
-                  usage={space.usage}
-                  usageFailed={space.usageFailed}
-                  openChat={(id, thread) => open({ kind: 'chat', id, thread })}
-                  openTask={openTask}
-                  openTasks={() => {
-                    setTask(null)
-                    go('Tasks')
-                  }}
-                  openAccount={(provider) => {
-                    setProvider(provider)
-                    openSettings('Credentials')
-                  }}
-                />
-              )}
-              {page === 'Tasks' && (
-                <TasksPage
-                  frame={frame}
-                  spaceId={current}
-                  agents={agents}
-                  docs={docs}
-                  current={task}
-                  setCurrent={setTask}
-                  open={open}
-                  startChat={(id, draft, title) => open({ kind: 'chat', id, draft, title }, false, true)}
-                  save={space.save}
-                  loadFile={space.loadFile}
-                  createFile={space.createFile}
-                />
-              )}
-              {page === 'Wiki' && (
-                <WikiPage
-                  frame={frame}
-                  spaceId={current}
-                  agents={agents}
+                  chats={space.chats}
                   docs={docs}
                   filesError={space.filesError}
+                  focus={focus}
+                  onFocus={setFocus}
+                  request={request}
                   open={open}
+                  openDialog={setModal}
                   save={space.save}
                   loadFile={space.loadFile}
                   createFile={space.createFile}
+                  openLog={openLog}
                 />
-              )}
-              {page === 'Automations' && (
-                <Automations key={current} spaceId={current} agents={agents} files={docs} />
-              )}
-              {page === 'Settings' && (
-                <Settings
-                  {...agentActions}
-                  agents={agents}
-                  space={name}
-                  rename={rename}
-                  theme={theme}
-                  changeTheme={changeTheme}
-                  section={section}
-                  choose={setSection}
-                  create={createAgent}
-                  selected={agentId}
-                  select={setAgentId}
-                  current={current}
-                  files={docs}
-                  skills={skills}
-                  saveSkill={saveSkill}
-                  deleteSkill={skillActions.deleteSkill}
-                  open={open}
-                  setDefaultModel={space.setDefaultModel}
-                  provider={provider}
-                  providerOpened={() => setProvider(undefined)}
-                  narrow={rails.narrow}
-                  trail={trail}
-                  setTrail={setTrail}
-                />
-              )}
-            </>
-          ) : (
-            <main className="overview">
-              <p>{space.error ?? 'No agents in this space.'}</p>
-            </main>
-          )}
-          {compact && <PhoneNav {...dock} />}
-        </div>
-        {failure && (
-          <div className="pv-error app-failure" role="alert">
-            <span>{failure}</span>
-            <Button aria-label="Dismiss" onClick={() => setFailure('')}>
-              <XIcon />
-            </Button>
+                {page === 'Overview' && (
+                  <Overview
+                    spaceId={current}
+                    space={name}
+                    agents={agents}
+                    accounts={accounts}
+                    usage={space.usage}
+                    usageFailed={space.usageFailed}
+                    openChat={(id, thread) => open({ kind: 'chat', id, thread })}
+                    openTask={openTask}
+                    openTasks={() => {
+                      setTask(null)
+                      go('Tasks')
+                    }}
+                    openAccount={(provider) => {
+                      setProvider(provider)
+                      openSettings('Credentials')
+                    }}
+                  />
+                )}
+                {page === 'Tasks' && (
+                  <TasksPage
+                    frame={frame}
+                    spaceId={current}
+                    agents={agents}
+                    docs={docs}
+                    current={task}
+                    setCurrent={setTask}
+                    open={open}
+                    startChat={(id, draft, title) => open({ kind: 'chat', id, draft, title }, false, true)}
+                    save={space.save}
+                    loadFile={space.loadFile}
+                    createFile={space.createFile}
+                  />
+                )}
+                {page === 'Wiki' && (
+                  <WikiPage
+                    frame={frame}
+                    spaceId={current}
+                    agents={agents}
+                    docs={docs}
+                    filesError={space.filesError}
+                    open={open}
+                    save={space.save}
+                    loadFile={space.loadFile}
+                    createFile={space.createFile}
+                  />
+                )}
+                {page === 'Automations' && (
+                  <Automations key={current} spaceId={current} agents={agents} files={docs} />
+                )}
+                {page === 'Settings' && (
+                  <Settings
+                    {...agentActions}
+                    agents={agents}
+                    space={name}
+                    rename={rename}
+                    theme={theme}
+                    changeTheme={changeTheme}
+                    section={section}
+                    choose={setSection}
+                    create={createAgent}
+                    selected={agentId}
+                    select={setAgentId}
+                    current={current}
+                    files={docs}
+                    skills={skills}
+                    saveSkill={saveSkill}
+                    deleteSkill={skillActions.deleteSkill}
+                    open={open}
+                    setDefaultModel={space.setDefaultModel}
+                    provider={provider}
+                    providerOpened={() => setProvider(undefined)}
+                    narrow={rails.narrow}
+                    trail={trail}
+                    setTrail={setTrail}
+                  />
+                )}
+              </>
+            ) : (
+              <main className="overview">
+                <p>{space.error ?? 'No agents in this space.'}</p>
+              </main>
+            )}
+            {compact && <PhoneNav {...dock} />}
           </div>
-        )}
-        <SpaceDialog
-          modal={modal}
-          spaceId={current}
-          close={() => setModal(null)}
-          agents={agents}
-          docs={docs}
-          focus={focus}
-          open={open}
-          openTask={openTask}
-          createFile={space.createFile}
-          createAgent={async (agentName) => editAgent(await addAgent(agentName))}
-        />
-      </div>
+          {failure && (
+            <div className="pv-error app-failure" role="alert">
+              <span>{failure}</span>
+              <Button aria-label="Dismiss" onClick={() => setFailure('')}>
+                <XIcon />
+              </Button>
+            </div>
+          )}
+          <SpaceDialog
+            modal={modal}
+            spaceId={current}
+            close={() => setModal(null)}
+            agents={agents}
+            docs={docs}
+            focus={focus}
+            open={open}
+            openTask={openTask}
+            createFile={space.createFile}
+            createAgent={async (agentName) => editAgent(await addAgent(agentName))}
+          />
+        </div>
+      </FilesContext>
     </ModelContext.Provider>
   )
 }

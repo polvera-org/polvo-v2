@@ -248,6 +248,37 @@ fn a_deleted_memory_file_goes_only_if_nobody_else_changed_it() {
 
 /// Both names are one file on a disk that ignores letter case, as on most Macs.
 #[test]
+fn each_deliverable_is_saved_by_itself_also_after_a_failed_turn() {
+    let fx = fixture();
+    let page = "deliverables/20261226-1840-page.html";
+    // Together they are over the limit of one turn, which counts only what changed.
+    for n in 0..5 {
+        let old = fx.agent(&format!("deliverables/2025-{n}.bin"));
+        write(&old, vec![b'x'; 5 * 1024 * 1024]);
+    }
+    let copy = fx.start();
+    write(&copy.self_dir().join(page), "<h1>One</h1>\n");
+    let items = fx.end(&copy, TurnEnd::Unfinished);
+    assert_eq!(lines(&items), [format!("other saved {page}")]);
+    assert_eq!(read(&fx.agent(page)), "<h1>One</h1>\n");
+
+    // Another turn that ran meanwhile adds its own and removes nothing.
+    let (one, two) = (fx.start(), fx.start());
+    write(&one.self_dir().join("deliverables/a.md"), "A\n");
+    write(&two.self_dir().join("deliverables/b.md"), "B\n");
+    std::fs::remove_file(two.self_dir().join(page)).unwrap();
+    assert_eq!(lines(&fx.succeed(&one)), ["other saved deliverables/a.md"]);
+    assert_eq!(
+        lines(&fx.succeed(&two)),
+        [
+            format!("other deleted {page}"),
+            "other saved deliverables/b.md".to_string()
+        ]
+    );
+    assert_eq!(read(&fx.agent("deliverables/a.md")), "A\n");
+}
+
+#[test]
 fn a_memory_file_renamed_by_letter_case_keeps_its_text() {
     let fx = fixture();
     let copy = fx.start();
@@ -276,6 +307,23 @@ fn a_memory_file_replaced_by_a_folder_keeps_both() {
         read(&fx.agent("drafts/memory/old.md/facts.txt")),
         "A fact in a folder.\n"
     );
+}
+
+#[test]
+fn a_deliverable_replaced_by_a_folder_is_not_called_a_memory_file() {
+    let fx = fixture();
+    write(&fx.agent("deliverables/a.md"), "Old.\n");
+    let copy = fx.start();
+    let file = copy.self_dir().join("deliverables/a.md");
+    std::fs::remove_file(&file).unwrap();
+    write(&file.join("b.txt"), "New.\n");
+    let items = fx.succeed(&copy);
+    let refused = items.iter().find(|item| item.path == "deliverables/a.md");
+    assert_eq!(
+        refused.and_then(|item| item.reason.as_deref()),
+        Some("A deliverable cannot be a folder.")
+    );
+    assert_eq!(read(&fx.agent("deliverables/a.md")), "Old.\n");
 }
 
 #[test]
