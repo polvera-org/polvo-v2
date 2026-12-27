@@ -800,36 +800,109 @@ async fn the_owners_message_is_put_only_into_a_turn_whose_reply_is_for_the_owner
     }
 }
 
-/// Also in the turn that a teammate's result starts, which the owner did not ask for.
-#[tokio::test]
-async fn a_queue_that_waits_for_the_owner_is_not_put_into_the_next_turn() {
+/// A turn that the owner did not start: for a teammate's result or the end of a workflow, unless
+/// the message is from somewhere else.
+fn start_for_another(fx: &Fixture, role: MessageRole, source: Option<&OutsideSource>) {
+    let message = NewMessage {
+        role,
+        from_thread_id: None,
+        step_outcome: source.is_none().then_some(RunOutcome::Succeeded),
+        delegated_by: None,
+        source,
+        posted_as: None,
+        text: "Done",
+    };
+    let (space, thread) = (&fx.space_id, &fx.thread_id);
+    let queued = (fx.storage).enqueue(space, "test", &"r1".into(), thread, message, "h");
+    fx.turns
+        .start(space, thread, "Done".to_string(), queued.unwrap());
+}
+
+/// "Paused" waits behind a turn that failed.
+async fn a_paused_queue() -> (Fixture, Arc<Steerable>, UnboundedSender<Step>) {
     let (fx, agent, tell) = Steerable::start();
     fx.say("q1", "First").await;
     fx.say("q2", "Paused").await;
     tell.send(Step::End(RunOutcome::Failed)).unwrap();
     fx.free().await;
-    message_queue::deliver(&fx.turns, &fx.space_id);
-    let result = NewMessage {
-        role: MessageRole::Teammate,
-        from_thread_id: None,
-        step_outcome: Some(RunOutcome::Succeeded),
-        delegated_by: None,
-        source: None,
-        posted_as: None,
-        text: "Done",
+    (fx, agent, tell)
+}
+
+#[tokio::test]
+async fn a_turn_that_the_owner_did_not_start_does_not_send_a_queue_that_waits_for_the_owner() {
+    let source = OutsideSource {
+        service: "slack".parse().unwrap(),
+        sender: "U1".to_string(),
     };
-    let (space, thread) = (&fx.space_id, &fx.thread_id);
-    let queued = (fx.storage).enqueue(space, "test", &"r1".into(), thread, result, "h");
-    fx.turns
-        .start(space, thread, "Done".to_string(), queued.unwrap());
+    for (role, source) in [
+        (MessageRole::Teammate, None),
+        (MessageRole::Teammate, Some(&source)),
+        (MessageRole::Outside, Some(&source)),
+    ] {
+        let (fx, agent, tell) = a_paused_queue().await;
+        start_for_another(&fx, role, source);
+        tell.send(Step::Work).unwrap();
+        tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+        wait_until(SOON, || fx.last_outcome() == Some(RunOutcome::Succeeded)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(agent.got().len(), 2);
+        assert!(agent.offered().is_empty());
+        assert_eq!(fx.queued().await, ["Paused"]);
+        // Nor does a start of the server.
+        message_queue::deliver(&restarted(&fx), &fx.space_id);
+        assert_eq!(fx.queued().await, ["Paused"]);
+
+        let send = format!("{}/queue/send", fx.chat());
+        fx.http("POST", &send, None).await;
+        wait_until(SOON, || agent.got().len() == 3).await;
+        assert_eq!(agent.got()[2], "Paused");
+        assert!(fx.queued().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn the_owners_next_message_sends_a_paused_queue_unless_its_turn_fails_too() {
+    for outcome in [RunOutcome::Succeeded, RunOutcome::Failed] {
+        let (fx, agent, tell) = a_paused_queue().await;
+        fx.say("q3", "Next").await;
+        tell.send(Step::End(outcome)).unwrap();
+        wait_until(SOON, || agent.got().len() >= 2).await;
+        if outcome == RunOutcome::Succeeded {
+            wait_until(SOON, || agent.got().len() == 3).await;
+            assert_eq!(agent.got(), ["First", "Next", "Paused"]);
+            assert!(fx.queued().await.is_empty());
+        } else {
+            fx.free().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(agent.got(), ["First", "Next"]);
+            assert_eq!(fx.queued().await, ["Paused"]);
+        }
+    }
+}
+
+/// It goes into the turn of that message like all that waits.
+#[tokio::test]
+async fn a_paused_queue_is_offered_to_the_turn_of_the_owners_next_message() {
+    let (fx, agent, tell) = a_paused_queue().await;
+    fx.say("q3", "Next").await;
     tell.send(Step::Work).unwrap();
-    tell.send(Step::End(RunOutcome::Failed)).unwrap();
-    wait_until(SOON, || {
-        agent.got().len() == 2 && fx.last_outcome().is_some()
-    })
-    .await;
-    assert!(agent.offered().is_empty());
-    assert_eq!(fx.queued().await, ["Paused"]);
+    agent.is_offered(&["Paused"]).await;
+    tell.send(Step::Take).unwrap();
+    tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    wait_until(SOON, || fx.last_outcome() == Some(RunOutcome::Succeeded)).await;
+    assert_eq!(agent.got(), ["First", "Next", "Paused"]);
+    assert!(fx.queued().await.is_empty());
+}
+
+#[tokio::test]
+async fn the_owners_next_message_sends_a_paused_queue_also_when_it_has_to_wait_itself() {
+    let (fx, agent, tell) = a_paused_queue().await;
+    start_for_another(&fx, MessageRole::Teammate, None);
+    fx.say("q3", "Next").await;
+    tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    wait_until(SOON, || agent.got().len() == 3).await;
+    assert_eq!(agent.got()[2], "Paused\n\nNext");
+    assert!(fx.queued().await.is_empty());
 }
 
 /// What the parent chat gets is what the teammate said in the turn of the task.
