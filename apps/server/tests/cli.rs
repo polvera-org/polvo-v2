@@ -38,6 +38,48 @@ fn rejects_unknown_runtime() {
     assert!(!output.status.success());
 }
 
+/// Every SSH connection to a workbench takes some of them.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_server_and_an_arm_may_open_more_files_than_a_system_gives_at_first() {
+    let data = tempfile::TempDir::new().unwrap();
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let serve = format!("serve --no-open --runtime scripted --port {port}");
+    // Nobody answers there, so the arm tries again until it is killed.
+    let arm = format!("arm --hub http://127.0.0.1:{port} --code none");
+    for (limit, command, most) in [
+        ("-Sn 256", &serve, "10240"),
+        ("-Sn 20000", &serve, "20000"),
+        ("-n 512", &serve, "512"),
+        ("-Sn 256", &arm, "10240"),
+    ] {
+        let script = format!("ulimit {limit}; exec \"$0\" {command} --data-dir \"$1\"");
+        let mut polvo = Command::new("sh")
+            .args(["-c", &script, polvo_bin()])
+            .arg(data.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let limits = format!("/proc/{}/limits", polvo.id());
+        let mut soft = String::new();
+        for _ in 0..200 {
+            let all = std::fs::read_to_string(&limits).unwrap();
+            let line = all.lines().find(|line| line.starts_with("Max open files"));
+            soft = line.unwrap().split_whitespace().nth(3).unwrap().to_string();
+            if soft == most {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        polvo.kill().unwrap();
+        polvo.wait().unwrap();
+        assert_eq!(soft, most, "{limit} {command}");
+    }
+}
+
 #[tokio::test]
 async fn ctrl_c_stops_the_server_while_a_page_follows_a_space() {
     let data = tempfile::TempDir::new().unwrap();

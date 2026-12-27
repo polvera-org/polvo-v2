@@ -102,11 +102,14 @@ async fn an_open_lets_ssh_in_and_a_remove_takes_the_keys_away() {
     let opened = turn.open("Studio", "build").await;
     let host = format!("build.{}.arm", arm.id);
     assert_eq!(opened["host"], json!(host), "{opened}");
-    let commands = opened["commands"].to_string();
-    assert!(
-        commands.contains(&format!("rsync -a ./ {host}:")),
-        "{commands}"
-    );
+    // On GitHub the tests run as another user than the one with id 1000.
+    if rustix::process::getuid().as_raw() == 1000 {
+        let commands = opened["commands"].to_string();
+        let copies = format!("rsync -a ./ {host}:");
+        assert!(commands.contains(&copies), "{commands}");
+    } else {
+        assert!(opened["no_ssh"].is_string(), "{opened}");
+    }
 
     let ssh = space.home(&hub).join(".ssh");
     let (public, known) = (format!("{host}.pub"), format!("{host}.known_hosts"));
@@ -199,6 +202,14 @@ async fn an_open_repairs_what_is_missing_and_a_new_workbench_has_new_keys() {
 
     let sandbox = oldest_first(&hub, &arm).await.remove(0);
     let keys = arm.programs.keys(&sandbox);
+    // A public half that is no longer the one of the key would keep `ssh` out.
+    let public = ssh.join(format!("{host}.pub"));
+    let whole = read(public.clone());
+    std::fs::write(&public, "ssh-ed25519 garbled\n").unwrap();
+    open(&turn, "build").await;
+    assert_eq!((both(), read(public)), (first.clone(), whole.clone()));
+    assert_eq!(read(keys.join("authorized_keys")), whole);
+
     std::fs::remove_file(ssh.join(&host)).unwrap();
     open(&turn, "build").await;
     let second = both();
@@ -290,6 +301,19 @@ async fn the_port_leads_only_to_a_workbench_of_the_turns_own_space() {
 }
 
 #[tokio::test]
+async fn a_turn_has_the_port_only_when_the_hub_has_an_arm() {
+    let hub = Hub::start().await;
+    let space = Space::add(&hub, "a").await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_none());
+    let mut arm = Computer::join(&hub, &hub.url).await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_some());
+    // It can come back while the turn runs.
+    arm.program.abort();
+    let _ = (&mut arm.program).await;
+    assert!(space.ssh_port(&hub, "polvo").await.is_some());
+}
+
+#[tokio::test]
 async fn a_chat_from_outside_and_a_space_without_network_have_no_way_in() {
     let hub = Hub::start().await;
     let arm = Computer::join(&hub, &hub.url).await;
@@ -309,6 +333,15 @@ async fn a_chat_from_outside_and_a_space_without_network_have_no_way_in() {
     let refused = turn.open("Studio", "check").await;
     assert_eq!(refused["error"], "network_off", "{refused}");
     network(true).await;
+
+    // Nobody knows if the network is on in a file that cannot be read.
+    let file = hub.data.path().join("spaces/a/space.yaml");
+    let whole = read(file.clone());
+    std::fs::write(&file, "network: [").unwrap();
+    let refused = turn.open("Studio", "check").await;
+    assert_eq!(refused["error"], "invalid_space", "{refused}");
+    assert!(says(&refused).contains("space.yaml"), "{refused}");
+    std::fs::write(&file, whole).unwrap();
 
     // The message comes while the turn runs, which had the port from its start.
     let port = space.ssh_port(&hub, "polvo").await.unwrap();
@@ -510,11 +543,17 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
         .replace("~/.ssh", ssh.to_str().unwrap())
         .replace(&format!(" {}\n", port.port), &format!(" {here}\n"))
         .replace("  User sandcrab\n", "");
+    // What an agent may have in its own config, which comes second.
+    let shared = hub.data.path().join("shared");
+    let own = format!(
+        "Host *\n  ControlMaster auto\n  ControlPersist 5\n  ControlPath {}\n",
+        shared.display()
+    );
     let client = Client {
         config: hub.data.path().join("ssh_config"),
         host,
     };
-    std::fs::write(&client.config, config).unwrap();
+    std::fs::write(&client.config, config + &own).unwrap();
 
     let shown = "printf '%s ' $PLAYWRIGHT_BROWSERS_PATH ${POLVO_TOOLS_URL-none} ${SSH_AUTH_SOCK-none}; echo err >&2; exit 7";
     let ran = client.ssh(&["-A"], shown).await;
@@ -522,6 +561,10 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     assert_eq!(
         (text(&ran.stderr), ran.status.code()),
         ("err".into(), Some(7))
+    );
+    assert!(
+        !shared.exists(),
+        "another sandbox could use this connection"
     );
 
     let to = format!("127.0.0.1:{here}");
