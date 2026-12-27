@@ -627,6 +627,63 @@ async fn a_push_that_stops_between_two_files_leaves_whole_ones_and_a_pull_and_a_
     pushed.started(&["a owner"]).await;
 }
 
+/// The agent writes when the first of many files is placed, and its task is one of the last.
+#[tokio::test]
+async fn a_task_that_an_agent_moves_while_the_files_are_placed_stays_the_agents() {
+    let pushed = Pushed::new().await;
+    let space = &pushed.setup.space;
+    let notes = |root: &Path, text: &str| {
+        for note in 100..500 {
+            write(root, &format!("skills/many/{note}.md"), text);
+        }
+    };
+    notes(space, "Old\n");
+    checkpoint_space(space, "ada", "Work", None).unwrap();
+    works(&pushed.git(&["pull"]).await);
+    notes(&pushed.clone, "Mine\n");
+    write_task(&pushed.clone, "a", "done");
+    write_task(&pushed.clone, "b", "done");
+    pushed.commit().await;
+    let agents = space.clone();
+    let agent = std::thread::spawn(move || {
+        let first = agents.join("skills/many/100.md");
+        while std::fs::read_to_string(&first).unwrap() == "Old\n" {
+            std::hint::spin_loop();
+        }
+        write_task(&agents, "b", "doing");
+    });
+    let said = fails(&pushed.push().await);
+    agent.join().unwrap();
+    assert!(
+        said.contains("tasks/b/b.md was changed on the hub"),
+        "{said}"
+    );
+    assert!(
+        said.contains("the files that the push had placed"),
+        "{said}"
+    );
+    let task = std::fs::read_to_string(space.join("tasks/b/b.md")).unwrap();
+    assert!(task.contains("status: doing"), "{task}");
+    assert_eq!(pushed.changes(), ["a done owner", "b doing agent"]);
+
+    // It goes on from there, and only the task that both moved needs a decision.
+    fails(&pushed.push().await);
+    let pull = pushed.git(&["pull", "--rebase"]).await;
+    let said = String::from_utf8_lossy(&pull.stdout);
+    assert_eq!(said.matches("CONFLICT").count(), 1, "{said}");
+    works(&pushed.git(&["checkout", "--theirs", "."]).await);
+    works(&pushed.git(&["add", "--all"]).await);
+    works(
+        &pushed
+            .git(&["-c", "core.editor=true", "rebase", "--continue"])
+            .await,
+    );
+    works(&pushed.push().await);
+    assert_eq!(git_run(space, &["status", "--porcelain"]).unwrap(), "");
+    let rows = ["a done owner", "b doing agent", "b done owner"];
+    assert_eq!(pushed.changes(), rows);
+}
+
 /// The tasks of a space, without the time.
 fn board(answer: &Value) -> Vec<Value> {
     let mut tasks = answer["tasks"].as_array().unwrap().clone();

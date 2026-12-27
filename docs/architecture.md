@@ -74,16 +74,20 @@ A push from an arm (`take_push` in `spaces/push.rs`) goes first to a trial, a re
 
 1. The space takes the commits, and Git writes the changed files and a new index into a folder in `.git/polvo-push`. This is the slow part, and the one that fills a disk.
 2. The space is checked: nothing uncommitted is in the way, and no Git is at work.
-3. `place_files` renames the files into place, and deletes what the push deletes. A file with a new name is placed before the old one goes, so that it is never missing.
+3. `place_files` renames the files into place, and deletes what the push deletes. A file with a new name is placed before the old one goes, so that it is never missing. A running agent writes without the locks, so no look before a rename is late enough: the new file and the old one change places in one step, and what came out is compared with what was there at the check, by content. If it is something else, it goes back and the push stops there.
 4. The new index is renamed into place, and `main` moves.
 
-A stop of the hub at any moment leaves each file as it was or as pushed. Files that were placed before `main` moved are an uncommitted change, which the next commit takes. Nothing has to be repaired at the start: the next push empties `.git/polvo-push`.
+A stop of the hub at any moment leaves each file as it was or as pushed. Files that were placed before `main` moved are an uncommitted change, which the next commit takes. Nothing has to be repaired at the start: the next push empties `.git/polvo-push` before anything else, also when it brings nothing.
 
 The tasks are compared with their last rows twice, just before step 2 and just after step 4: what an agent moved until then stays the agent's, and what the push moved is the owner's, whoever the commits name as their author.
 
 The client chose everything in a push, so `spaces/pushed_commits.rs` trusts none of it. A few folders that repeat one another stand for any number of paths: before anything else it counts what each commit holds and how many others it joins, and it reads Git's output with `git_each`, which holds one path at a time. Git also takes a commit that names something the hub has and the client never sent, such as a commit of a hidden branch, and a fetch would then give it out. So everything that the new commits need must be in the upload or on `main` already.
 
-Two things are never done: a file that a `.gitignore` names is not written over, and a folder such as `tasks/` stays when its last file goes, because a sandbox has it mounted. One loss is left: a file that changes on the hub in the same instant as a push of that file can lose the hub's change.
+Two things are never done: a file that a `.gitignore` names is not written over (one that is already as pushed is no obstacle, because a push that was cut off can have placed it), and a folder such as `tasks/` stays when its last file goes, because a sandbox has it mounted. What an agent writes during a push can still be lost in these cases:
+
+- A program opened the file before the rename and writes to it after the comparison, without opening it again. A save that empties or replaces the file is found.
+- The hub is stopped in the instant between finding a change and putting it back, or the file is written several more times in that instant.
+- The disk cannot exchange two files, as some network shares. Then the look right before the rename is all there is.
 
 While an agent writes, each push finds something new to commit, so a pull is soon old. `git pull --rebase && git push` as one line leaves the least time between the two.
 

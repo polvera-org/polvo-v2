@@ -1,5 +1,6 @@
 //! A stop of the hub in the middle of a `git push`: each file of the space is then as it was or as
-//! pushed, and after the next start `git pull --rebase && git push` brings the rest.
+//! pushed, and after the next start `git pull --rebase && git push` brings the rest. And an agent
+//! that writes in the middle of one: its text stays.
 #![cfg(target_os = "linux")]
 
 mod support;
@@ -12,12 +13,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use polvo::spaces::git::git_run;
+use polvo::spaces::git::{checkpoint_space, git_run};
 use rand::Rng;
 use reqwest::Client;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use serde_json::{Value, json};
-use support::space_git::{Computer, add_space, fails, works};
+use support::space_git::{Computer, add_space, fails, works, write_program};
 use support::wait_until;
 use tempfile::TempDir;
 
@@ -34,7 +35,16 @@ struct Hub {
 
 impl Hub {
     async fn start(data: &Path, port: u16) -> Self {
+        Self::start_with(Path::new(""), data, port).await
+    }
+
+    /// Takes programs from the folder `programs` first.
+    async fn start_with(programs: &Path, data: &Path, port: u16) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_polvo"));
+        let path = std::env::var("PATH").unwrap();
+        if programs.is_dir() {
+            command.env("PATH", format!("{}:{path}", programs.display()));
+        }
         command
             .args(["serve", "--no-open", "--runtime", "scripted"])
             .args(["--port", &port.to_string(), "--data-dir"])
@@ -153,11 +163,13 @@ fn fill(space: &Path) {
         write(space, &format!("wiki/odd-gone/{name}"), "old\n");
     }
     write(space, "skills/starter/run.sh", "echo\n");
+    write(space, "wiki/.gitignore", "*.log\n");
     symlink("index.md", space.join("wiki/link-gone")).unwrap();
     symlink("index.md", space.join("wiki/link-to-file")).unwrap();
 }
 
-/// A folder with a new name, changed files, one that can run now, links that go, odd names.
+/// A folder with a new name, changed files, one that can run now, links that go, odd names, and a
+/// file that a `.gitignore` names.
 fn change(clone: &Path) {
     std::fs::rename(clone.join("wiki/old"), clone.join("wiki/new")).unwrap();
     for file in 0..FILES {
@@ -178,6 +190,13 @@ fn change(clone: &Path) {
         std::fs::remove_file(clone.join(link)).unwrap();
     }
     write(clone, "wiki/link-to-file", "a file\n");
+    write(clone, "wiki/a.log", "a log\n");
+    git_run(clone, &["add", "--force", "wiki/a.log"]).unwrap();
+}
+
+fn free_port() -> u16 {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    free.local_addr().unwrap().port()
 }
 
 async fn token(url: &str, key: &str) -> String {
@@ -194,9 +213,7 @@ async fn a_hub_that_is_stopped_during_a_push_leaves_whole_files_and_goes_on() {
     let rounds = std::env::var(ROUNDS).map_or(6, |rounds| rounds.parse().unwrap());
     let folder = TempDir::new().unwrap();
     let (data, space) = (folder.path().join("data"), folder.path().join("space"));
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    let port = free_port();
     let url = format!("http://127.0.0.1:{port}");
 
     let mut hub = Hub::start(&data, port).await;
@@ -257,8 +274,7 @@ async fn a_hub_that_is_stopped_during_a_push_leaves_whole_files_and_goes_on() {
                 {
                     std::hint::spin_loop();
                 }
-                wait =
-                    started.elapsed() + Duration::from_micros(rand::rng().random_range(0..25_000));
+                wait = started.elapsed() + whole_push.mul_f64(rand::rng().random_range(0.0..0.2));
             }
             while started.elapsed() < wait {
                 std::hint::spin_loop();
@@ -327,4 +343,77 @@ async fn a_hub_that_is_stopped_during_a_push_leaves_whole_files_and_goes_on() {
     println!(
         "{rounds} stops: {as_before} as before, {as_pushed} as pushed, {mixed} mixed, 0 between, {locks} locks"
     );
+}
+
+/// The hub's Git runs the script `now`, once, at the end of the last `git status` before a push
+/// changes the files.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_writes_after_the_last_check_of_a_push_stays() {
+    let folder = TempDir::new().unwrap();
+    let [data, space, programs] = ["data", "space", "programs"].map(|f| folder.path().join(f));
+    let now = folder.path().join("now");
+    std::fs::create_dir(&programs).unwrap();
+    let git = Command::new("sh").args(["-c", "command -v git"]).output();
+    let git = works(&git.unwrap());
+    let (git, script) = (git.trim(), now.display());
+    let wrapper = format!(
+        r#"'{git}' "$@"; code=$?
+case " $* " in *" --ignored "*) [ -e '{script}' ] && . '{script}' && rm '{script}';; esac
+exit $code"#
+    );
+    write_program(&programs.join("git"), &wrapper);
+    let port = free_port();
+    let url = format!("http://127.0.0.1:{port}");
+    let _hub = Hub::start_with(&programs, &data, port).await;
+    let key = std::fs::read_to_string(data.join("install.key")).unwrap();
+    let space_id = add_space(&url, key.trim(), &space).await;
+    let arm = Computer::new(&token(&url, key.trim()).await);
+    for file in ["changed", "gone"] {
+        write(&space, &format!("wiki/{file}.md"), "old\n");
+    }
+    let end_turn = || checkpoint_space(&space, "ada", "Work", None).unwrap();
+    end_turn();
+    let address = format!("{url}/git/{space_id}");
+    works(&arm.git(&["clone", &address, "clone"]).await);
+    let clone = arm.home.path().join("clone");
+
+    for file in ["changed", "gone", "new"] {
+        works(&arm.git_in(&clone, &["fetch"]).await);
+        works(
+            &arm.git_in(&clone, &["reset", "--hard", "origin/main"])
+                .await,
+        );
+        let path = format!("wiki/{file}.md");
+        // As long as the old text, and written in the same moment.
+        let written = space.join(&path);
+        let agent = format!("printf 'her\\n' > '{}'", written.display());
+        std::fs::write(&now, agent).unwrap();
+        if file == "gone" {
+            std::fs::remove_file(clone.join(&path)).unwrap();
+        } else {
+            write(&clone, &path, "his\n");
+        }
+        let before = files(&space);
+        let said = fails(&push_of(&arm, &clone, "wiki/other.md").await);
+        assert!(!now.exists());
+        assert!(
+            said.contains(&format!("{path} was changed on the hub")),
+            "{said}"
+        );
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), "her\n");
+        let mut after = files(&space);
+        let name = PathBuf::from(&path);
+        after.remove(&name);
+        let others: Files = before.into_iter().filter(|(p, _)| *p != name).collect();
+        assert!(after == others, "{path}: another file changed");
+        end_turn();
+    }
+}
+
+/// Writes one more file, and pushes all that is changed.
+async fn push_of(arm: &Computer, clone: &Path, more: &str) -> std::process::Output {
+    write(clone, more, "more\n");
+    works(&arm.git_in(clone, &["add", "--all"]).await);
+    works(&arm.git_in(clone, &["commit", "-m", "Mine"]).await);
+    arm.git_in(clone, &["push"]).await
 }

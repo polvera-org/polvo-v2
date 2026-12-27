@@ -1097,10 +1097,51 @@ async fn what_a_cut_off_push_left_in_git_is_never_content_and_goes_with_the_next
     assert!(!listed.contains("polvo-push"), "{listed}");
 
     works(&setup.arm.git_in(&clone, &["pull"]).await);
+    // Also with one that brings nothing.
+    works(&setup.push(&clone).await);
+    setup.is_whole();
     write(&clone, "wiki/mine.md", "mine\n");
     commit_all(&clone);
     works(&setup.push(&clone).await);
     assert!(!setup.space.join("wiki/a.md").exists());
+    setup.is_whole();
+}
+
+/// No commit of the hub takes such a file, so a pull does not bring it either.
+#[tokio::test]
+async fn an_ignored_file_that_a_cut_off_push_has_placed_stops_no_push() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/.gitignore", "*.log\n");
+    setup.end_turn();
+    let clone = setup.clone().await;
+    write(&clone, "wiki/a.log", "mine\n");
+    write(&clone, "wiki/b.md", "mine\n");
+    git(&clone, &["add", "--force", "wiki/a.log"]);
+    commit_all(&clone);
+    write(&setup.space, "wiki/a.log", "an agent's\n");
+    setup
+        .refuses(&clone, "The hub has its own wiki/a.log")
+        .await;
+    write(&setup.space, "wiki/a.log", "mine\n");
+    works(&setup.push(&clone).await);
+    assert_eq!(read(&setup.space, "wiki/b.md"), "mine\n");
+    setup.is_whole();
+}
+
+#[tokio::test]
+async fn a_folder_can_take_the_place_of_a_link() {
+    let setup = Setup::new().await;
+    write(&setup.space, "wiki/real/f.md", "real\n");
+    std::os::unix::fs::symlink("real", setup.space.join("wiki/link")).unwrap();
+    setup.end_turn();
+    let clone = setup.clone().await;
+    std::fs::remove_file(clone.join("wiki/link")).unwrap();
+    write(&clone, "wiki/link/new.md", "mine\n");
+    commit_all(&clone);
+    works(&setup.push(&clone).await);
+    assert!(!setup.space.join("wiki/link").is_symlink());
+    assert_eq!(read(&setup.space, "wiki/link/new.md"), "mine\n");
+    assert!(!setup.space.join("wiki/real/new.md").exists());
     setup.is_whole();
 }
 
