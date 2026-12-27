@@ -75,6 +75,13 @@ test.describe.serial('Managing agents', () => {
     const toast = (await page.locator('.app-failure').boundingBox())!
     const bar = (await page.locator('.agent-save').boundingBox())!
     expect(toast.y + toast.height).toBeLessThan(bar.y)
+    // On a phone it is under the header, which has the space switcher.
+    const size = page.viewportSize()!
+    await page.setViewportSize({ width: 390, height: 844 })
+    const header = (await page.locator('.space-name:visible').boundingBox())!
+    const narrow = (await page.locator('.app-failure').boundingBox())!
+    expect(narrow.y).toBeGreaterThanOrEqual(header.y + header.height)
+    await page.setViewportSize(size)
     await page.unroute('**/agents/*')
     await page.getByRole('button', { name: 'Dismiss' }).click()
     await page.getByRole('button', { name: 'Cancel' }).click()
