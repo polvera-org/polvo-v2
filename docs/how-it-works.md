@@ -70,16 +70,22 @@ Wiki search finds notes by their words with SQLite full-text search, and by mean
 
 ## Pages of HTML
 
-The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so the page runs in a frame that is closed off from Polvo (`apps/web/src/shared/PageFrame.tsx`):
+The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame that is closed off from Polvo, with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It has an origin of its own, so it reads no cookie, no storage and nothing of the app around it. It cannot move the tab, send a form or start a download.
 
-- **It has an origin of its own** (`sandbox="allow-scripts"`). It reads no cookie, no storage and nothing of the app around it. It cannot move the tab, open a window, show a dialog, start a download or send a form.
-- **It loads nothing** (`default-src 'none'`). Its own inline scripts and styles run, and pictures that are written in it as `data:` show. A script, style, font or picture from another file or host does not load, and `fetch` fails.
-- **It cannot move itself to another address**, with what you typed in it: the app's own page forbids every address in a frame (`frame-src 'none'` in `apps/web/index.html`).
-- **Links go to places in the page.** A link to another file or a website does nothing.
+"Run this page's scripts" runs them until you press "Stop", close the page or its file changes. Polvo does not remember the choice.
 
-One way out stays open. Chrome and Firefox have no rule that forbids WebRTC, so a page written to do harm can still send what you type in it to a server. Never type a secret in a page.
+| | Scripts off | Scripts running |
+| --- | --- | --- |
+| Shows | Its text, its own styles, and pictures written in it as `data:` | The same, and what its own scripts do |
+| Sends out | Nothing when it opens. Polvo takes out what no policy stops: `preconnect` and `dns-prefetch` links | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
+| The keyboard | Stays where you put it | The page can take it, so it can read what you type elsewhere in Polvo |
+| A link to the web | Opens a tab of Polvo that shows the full address and asks | Opens a dialog that shows the full address and asks |
 
-A page starts again when its file changes. If a script in it never ends, Chrome keeps the app alive; in Firefox the app stops with it. After a reload Polvo does not start that page again until you ask for it.
+The other ways out are closed in both: files, `fetch`, sockets and forms by the page's own policy (`default-src 'none'`), and moving the frame to an address by the app's (`frame-src 'none'` in `apps/web/index.html`).
+
+Links to places in the page work. A link to another file does nothing. In a running page the page itself reports the click, so Polvo trusts none of it: it takes only an `http` or `https` address, only just after a click or a key, and one at a time. A page can still make the question appear without a click on a link, and one written to do harm can open a link itself when you click it with Ctrl or the middle button.
+
+A script that never ends can freeze all of Polvo in a browser that does not keep the frame apart, such as Firefox. Reload: the page opens again with its scripts off.
 
 ## Memory
 

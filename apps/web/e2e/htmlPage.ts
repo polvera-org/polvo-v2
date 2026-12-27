@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import type { Polvo } from './polvo'
 
 /** Puts a page in the wiki of the open space, and shows it in the file viewer. */
@@ -26,10 +26,13 @@ export async function openHtmlPage(page: Page, polvo: Polvo, html: string) {
   return { file, view: page.getByRole('region', { name: 'page.html', exact: true }) }
 }
 
+export const runPage = (view: Locator) => view.getByRole('button', { name: "Run this page's scripts" }).click()
+
 /** The page tries each way to the app, to the session and out, and says which ones it could read. */
 const escape = (app: string, outside: string) => `<!doctype html>
+<style>@import '${outside}/import'; @font-face { font-family: far; src: url(${outside}/font) } p { font-family: far; background: url(${outside}/background) }</style>
 <p id="done">Trying…</p>
-<img src="${outside}/picture"><script src="${outside}/script"></script><link rel="stylesheet" href="${outside}/style">
+<link rel="preconnect" href="${outside}"><img src="${outside}/picture"><script src="${outside}/script"></script><link rel="stylesheet" href="${outside}/style">
 <iframe src="${app}/api/v1/spaces"></iframe><iframe src="${outside}/frame"></iframe>
 <form id="form" method="post" action="${app}/api/v1/spaces"><input name="name" value="x"></form>
 <a id="away" href="${outside}/link">Away</a> <a id="sibling" href="other.html">Sibling</a>
@@ -73,9 +76,17 @@ export async function expectNoWayOut(page: Page, polvo: Polvo) {
     await page.evaluate(() => (document.cookie = 'readable=yes'))
     const { view } = await openHtmlPage(page, polvo, escape(polvo.url, outside))
     const frame = view.frameLocator('iframe')
+    // Without its scripts it does not even try.
+    await page.waitForTimeout(500)
+    await expect(frame.locator('#done')).toHaveText('Trying…')
+    expect(reached).toEqual([])
+    // No request shows that a browser went to a host only to be ready, so look at what the frame was given.
+    expect(await view.locator('iframe').getAttribute('srcdoc')).not.toContain('preconnect')
+    await runPage(view)
     await expect(frame.locator('#done')).toHaveText('Got: nothing')
-    // A link to anywhere else does nothing: the page stays.
+    // A link leaves the page where it is. One to the web asks first.
     await frame.getByText('Away').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
     await frame.getByText('Sibling').click()
     await expect(frame.locator('#done')).toHaveText('Got: nothing')
     // Last, because a browser may show an error in place of the page.

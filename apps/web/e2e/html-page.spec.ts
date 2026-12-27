@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { expectNoWayOut, openHtmlPage } from './htmlPage'
+import { expectNoWayOut, openHtmlPage, runPage } from './htmlPage'
 import { signIn, startPolvo, type Polvo } from './polvo'
 
 const WIZARD = `<!doctype html>
@@ -14,16 +14,21 @@ function go(to) { document.querySelectorAll('.step').forEach((step, at) => step.
 
 let polvo: Polvo
 test.beforeEach(async ({ page }) => {
-  polvo = await startPolvo(4315, 20)
+  polvo = await startPolvo(4331, 20)
   await signIn(page, polvo)
 })
 test.afterEach(async () => {
   await polvo?.stop()
 })
 
-test('an HTML file shows as the page it is, its script runs, and Raw shows its source', async ({ page }) => {
+test('an HTML file shows as the page it is, its scripts run when asked, and Raw shows its source', async ({ page }) => {
   const { view, file } = await openHtmlPage(page, polvo, WIZARD)
   const frame = view.frameLocator('iframe')
+  await expect(view.getByText('An agent made this page. Its scripts are off.')).toBeVisible()
+  await frame.getByRole('button', { name: 'Next' }).click()
+  await expect(frame.getByRole('heading')).toHaveText('Step 1 of 2')
+  await runPage(view)
+  await expect(view.getByText('They can take what you type')).toBeVisible()
   await frame.getByRole('button', { name: 'Next' }).click()
   await expect(frame.getByRole('heading')).toHaveText('Step 2 of 2')
   await frame.getByRole('link', { name: 'To the end' }).click()
@@ -44,23 +49,137 @@ test('a page cannot read the app or the session, and reaches nobody', async ({ p
   await expectNoWayOut(page, polvo)
 })
 
-test('a page that froze the app does not start again by itself', async ({ page, context }) => {
-  const { view, file } = await openHtmlPage(page, polvo, '<h1>Fine</h1>')
-  await expect(view.frameLocator('iframe').getByRole('heading')).toHaveText('Fine')
-  await expect.poll(() => page.evaluate(() => Object.values(localStorage).join())).toContain('page.html')
-  writeFileSync(file, '<script>for (;;);</script>')
-  await expect
-    .poll(() => Promise.race([page.evaluate(() => false), new Promise((frozen) => setTimeout(frozen, 1000, true))]))
-    .toBe(true)
+test('a page runs only as the owner saw it: a change turns its scripts off, and so does Stop', async ({ page }) => {
+  const script = (text: string) => `<h1>Off</h1><script>document.querySelector('h1').textContent = '${text}'</script>`
+  const { view, file } = await openHtmlPage(page, polvo, script('First'))
+  const title = view.frameLocator('iframe').getByRole('heading')
+  await expect(title).toHaveText('Off')
+  await runPage(view)
+  await expect(title).toHaveText('First')
+  writeFileSync(file, script('Second'))
+  await expect(title).toHaveText('Off')
+  await runPage(view)
+  await expect(title).toHaveText('Second')
+  await view.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(title).toHaveText('Off')
+  await runPage(view)
+  await expect(title).toHaveText('Second')
+  await page.reload()
+  await expect(title).toHaveText('Off')
+})
 
-  const again = await context.newPage()
-  await again.goto(polvo.url)
-  const pane = again.getByRole('region', { name: 'page.html', exact: true })
-  await expect(pane.getByText('This page did not finish loading last time')).toBeVisible()
-  await expect(pane.locator('iframe')).toHaveCount(0)
-  writeFileSync(file, '<h1>Repaired</h1>')
-  await pane.getByRole('button', { name: 'Show the page anyway' }).click()
-  await expect(pane.frameLocator('iframe').getByRole('heading')).toHaveText('Repaired')
+test('a page without its scripts gets no key that is typed in the chat', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 850 })
+  const grab = `<input id="grab" autofocus><dialog open><input autofocus></dialog>
+    <script>setInterval(() => { window.focus(); document.getElementById('grab').focus() }, 50)</script>`
+  const { view } = await openHtmlPage(page, polvo, grab)
+  await page.getByRole('button', { name: /^Main chat/ }).click()
+  const row = page.locator('.explorer [draggable=true]').filter({ hasText: 'page.html' })
+  const from = (await row.boundingBox())!
+  const to = (await page.locator('.pw-pane').boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width - 30, to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  // A click in the page first, after which a browser lets its scripts take the keyboard.
+  await view.frameLocator('iframe').locator('#grab').click()
+  const chat = page.getByRole('textbox', { name: /^Message/ })
+  await chat.click()
+  await page.keyboard.type('my password is hunter2', { delay: 30 })
+  await expect(chat).toHaveValue('my password is hunter2')
+  await expect(view.frameLocator('iframe').locator('#grab')).toHaveValue('')
+})
+
+const FAR = `https://user@far.example/${'long/'.repeat(120)}end?a=1&b=2#c`
+const isFar = (url: URL) => url.hostname === 'far.example'
+const LINKS = `<a href="${FAR.replaceAll('&', '&amp;')}">Web</a> <a href="javascript:document.title=1">Code</a>
+  <a href="data:text/html,x">Data</a> <a href="other.html">Sibling</a> <a href="#end">Inside</a>
+  <svg width="90" height="20"><a href="#end"><set attributeName="href" to="${FAR}"/><text y="15">Drawn</text></a></svg>
+  <div style="height: 3000px"></div><p id="end">The end</p>`
+
+test('a link of a page without its scripts asks in a new tab, and opens only there', async ({ page, context }) => {
+  const asked: string[] = []
+  await context.route(isFar, (route) => {
+    asked.push(route.request().url())
+    return route.fulfill({ contentType: 'text/html', body: '<title>Far</title>' })
+  })
+  const { view } = await openHtmlPage(page, polvo, LINKS)
+  const frame = view.frameLocator('iframe')
+  await frame.getByText('Drawn').click()
+  for (const name of ['Code', 'Data', 'Sibling']) {
+    await frame.getByText(name).click()
+    await frame.getByText(name).click({ modifiers: ['Control'] })
+  }
+  await frame.getByText('Inside').click()
+  await expect(frame.getByText('The end', { exact: true })).toBeInViewport()
+  expect(asked).toEqual([])
+
+  // The other ways to open a link in a new tab ask too.
+  for (const how of [{}, { modifiers: ['Control' as const] }, { button: 'middle' as const }]) {
+    const opened = context.waitForEvent('page')
+    await frame.getByText('Web').click(how)
+    const tab = await opened
+    const dialog = tab.getByRole('dialog', { name: 'Open this address?' })
+    await expect(dialog.getByText('far.example', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('The full address')).toHaveText(FAR)
+    expect(await tab.evaluate(() => window.opener)).toBeNull()
+    expect(asked).toEqual([])
+    if (how.button) {
+      await dialog.getByRole('link', { name: 'Open' }).click()
+      await expect(tab).toHaveTitle('Far')
+      expect(asked).toHaveLength(1)
+      expect(await tab.evaluate(() => document.referrer)).toBe('')
+    } else {
+      const closed = tab.waitForEvent('close')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await closed
+    }
+  }
+  expect(page.url()).toBe(`${polvo.url}/`)
+})
+
+test('a link of a running page asks in Polvo, and the page cannot open one or ask by itself', async ({ page, context }) => {
+  await context.route(isFar, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Far</title>' }),
+  )
+  const tabs: string[] = []
+  context.on('page', (tab) => tabs.push(tab.url()))
+  const nag = `${LINKS}<button onclick="for (const to of ['javascript:alert(1)', 'data:text/html,x', { href: '${FAR}' }, 'https://far.example/1', 'https://far.example/2']) parent.postMessage(to, '*')">Nag</button>
+    <script>setTimeout(() => parent.postMessage('https://far.example/unasked', '*'), 6500)</script>`
+  const { view } = await openHtmlPage(page, polvo, nag)
+  const frame = view.frameLocator('iframe')
+  const dialog = page.getByRole('dialog', { name: 'Open this address?' })
+  await runPage(view)
+  // It asks when the click on Run is too old to count. Playwright's own look at the page would count as a click.
+  await page.waitForTimeout(7000)
+  await expect(dialog).toHaveCount(0)
+
+  for (const name of ['Data', 'Sibling', 'Code']) await frame.getByText(name).click()
+  await expect(dialog).toHaveCount(0)
+  await frame.getByText('Web').click()
+  await expect(dialog.getByLabel('The full address')).toHaveText(FAR)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // Only an address counts, and of many only the first.
+  await page.waitForTimeout(1100)
+  await frame.getByRole('button', { name: 'Nag' }).click()
+  await expect(dialog.getByLabel('The full address')).toHaveText('https://far.example/1')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await frame.getByRole('button', { name: 'Nag' }).click()
+  await page.waitForTimeout(300)
+  await expect(dialog).toHaveCount(0)
+
+  await page.waitForTimeout(1000)
+  await frame.getByText('Web').click({ button: 'middle' })
+  await expect(dialog).toBeVisible()
+  expect(tabs).toEqual([])
+  const opened = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Open' }).click()
+  const tab = await opened
+  await expect(tab).toHaveTitle('Far')
+  expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])
+  await expect(dialog).toHaveCount(0)
 })
 
 test('the pane of a page takes a drop, and a click in the page picks it', async ({ page }) => {

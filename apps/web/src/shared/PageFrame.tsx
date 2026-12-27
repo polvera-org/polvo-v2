@@ -1,45 +1,40 @@
-import { WarningCircleIcon } from '@phosphor-icons/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../ui/Button'
-import { useStored } from './model'
+import { OpenAddress } from './OpenAddress'
+import { runningPage, stillPage } from './pageText'
+import { webAddress } from './webAddress'
 import './pageFrame.css'
-
-/** The page runs what is written in it and loads nothing: no request, and no picture but one in the page itself. */
-const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
-
-/**
- * Stands before the page, so it holds before any of the page runs. The base makes `#part` a place in the page,
- * not in the app. A link to anywhere else does nothing: followed, it would leave the browser's error here.
- */
-const first = `<meta http-equiv="Content-Security-Policy" content="${policy}"><base href="about:srcdoc"><script>
-addEventListener('click', (event) => {
-  const link = event.target.closest?.('a[href]')
-  if (link && !/^(about:srcdoc|javascript:)/.test(link.href)) event.preventDefault()
-}, true)
-</script>`
 
 /**
  * A page that Polvo did not write, such as one of an agent. The sandbox gives it an origin of its own, so it has
- * no cookie, no storage and no way to the app around it. It may run scripts and nothing else: never add
- * `allow-same-origin`. `frame-src` in index.html keeps it from moving itself to another address.
+ * no cookie, no storage and no way to the app around it: never add `allow-same-origin`. Its scripts are off until
+ * the owner runs them. `frame-src` in index.html keeps it from moving itself to another address.
  */
-export function PageFrame({ path, title, html }: { path: string; title: string; html: string }) {
+export function PageFrame({ title, html }: { title: string; html: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  // A script that never ends can freeze the app too, and the app opens its panes again after a reload.
-  const [loading, setLoading] = useStored<string | null>('page-loading', null)
-  const [stuck, setStuck] = useState(loading === path)
+  // The text that the owner chose to run. A page that has changed since then is another page.
+  const [trusted, setTrusted] = useState<string | null>(null)
+  const running = trusted === html
+  const text = useMemo(() => (running ? runningPage(html) : stillPage(html)), [running, html])
+  const [asked, setAsked] = useState<string | null>(null)
+  const answeredAt = useRef(-Infinity)
 
-  useLayoutEffect(() => {
-    if (stuck) return
-    const loaded = () => setLoading((now) => (now === path ? null : now))
-    const page = frame.current!
-    setLoading(path)
-    page.addEventListener('load', loaded)
-    return () => {
-      page.removeEventListener('load', loaded)
-      loaded()
+  // A running page says which link was clicked, and it can lie. So its word opens nothing, it counts only just
+  // after a real click or key, and a page that keeps asking leaves time to stop it.
+  useEffect(() => {
+    if (!running) return
+    const told = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow || typeof event.data !== 'string') return
+      if (!navigator.userActivation?.isActive || performance.now() - answeredAt.current < 1000) return
+      const address = webAddress(event.data)
+      if (address) setAsked((now) => now ?? address)
     }
-  }, [path, html, stuck, setLoading])
+    addEventListener('message', told)
+    return () => {
+      removeEventListener('message', told)
+      setAsked(null)
+    }
+  }, [running])
 
   // A frame keeps what is dragged over it to itself, and the pane under it could not take a drop.
   useEffect(() => {
@@ -63,16 +58,37 @@ export function PageFrame({ path, title, html }: { path: string; title: string; 
     return () => removeEventListener('blur', entered)
   }, [])
 
-  if (stuck)
-    return (
-      <div className="pv-content-empty">
-        <WarningCircleIcon size={24} />
-        <strong>This page did not finish loading last time</strong>
-        <span>A script in it may never end. Raw shows its source.</span>
-        <Button className="pv-suggestion" onClick={() => setStuck(false)}>
-          Show the page anyway
+  return (
+    <>
+      <div className="page-bar">
+        <span role="status">
+          {running
+            ? "This page's scripts are running. They can take what you type, here or elsewhere in Polvo, and send it out."
+            : 'An agent made this page. Its scripts are off.'}
+        </span>
+        <Button variant="quiet" onClick={() => setTrusted(running ? null : html)}>
+          {running ? 'Stop' : "Run this page's scripts"}
         </Button>
       </div>
-    )
-  return <iframe ref={frame} className="page-frame" title={title} sandbox="allow-scripts" srcDoc={first + html} />
+      <iframe
+        key={String(running)}
+        ref={frame}
+        className="page-frame"
+        title={title}
+        // Without scripts, the only new tab is one of Polvo's that asks where to go. It has to be free of the sandbox.
+        sandbox={running ? 'allow-scripts' : 'allow-popups allow-popups-to-escape-sandbox'}
+        srcDoc={text}
+      />
+      {asked && (
+        <OpenAddress
+          address={asked}
+          note="The page wrote this address. It can hold what you typed in the page."
+          close={() => {
+            answeredAt.current = performance.now()
+            setAsked(null)
+          }}
+        />
+      )}
+    </>
+  )
 }

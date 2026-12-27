@@ -133,7 +133,7 @@ export function FileView({
           <span>It is not text, or it is larger than 2 MB.</span>
         </div>
       ) : isPage(doc.path) && !view.editing && view.mode === 'preview' && view.text.trim() ? (
-        <PageFrame path={doc.path} title={view.name} html={view.text} />
+        <PageFrame key={doc.path} title={view.name} html={view.text} />
       ) : (
         <div className="pv-content-scroll">
           {view.editing && VisualEditor ? (
