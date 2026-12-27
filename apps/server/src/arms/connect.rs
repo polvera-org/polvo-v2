@@ -138,7 +138,8 @@ impl Dial<'_> {
             .get(format!("{hub}{path}"))
             .bearer_auth(&self.saved.token);
         for (name, value) in headers {
-            request = request.header(*name, *value);
+            // As bytes: a `&str` must be ASCII, and a sentence can quote a path that is not.
+            request = request.header(*name, value.as_bytes());
         }
         let response = request
             .header(header::CONNECTION, "Upgrade")

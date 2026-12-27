@@ -471,6 +471,29 @@ async fn an_arm_without_the_template_of_the_sandboxes_says_so() {
     assert_eq!(listed, said);
 }
 
+#[tokio::test]
+async fn an_arm_connects_whatever_its_sandcrab_said() {
+    let hub = Hub::start().await;
+    let folder = TempDir::new().unwrap();
+    let config = ArmConfig {
+        command: None,
+        hub: Some(hub.url.parse().unwrap()),
+        code: Some(hub.make_code().await),
+        name: Some("Studio".into()),
+        data_dir: Some(folder.path().to_path_buf()),
+    };
+    tokio::spawn(run_arm_as(config, VERSION, |_| {
+        let long = "é".repeat(100_000);
+        anyhow::bail!("could not create /home/josé/.polvo:\r\n“denied” {long}")
+    }));
+    online(&hub).await;
+    let listed = hub.arms().await[0]["workbenches"]["missing"].take();
+    let listed = listed.as_str().unwrap();
+    let start = "This computer cannot run sandboxes: could not create /home/josé/.polvo:“denied” é";
+    assert!(listed.starts_with(start), "{listed}");
+    assert_eq!(listed.chars().count(), 500);
+}
+
 /// A Docker daemon that has the image and refuses to make anything. Returns what it was asked to
 /// make.
 #[cfg(target_os = "linux")]
