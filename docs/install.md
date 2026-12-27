@@ -226,12 +226,15 @@ These steps are by hand, and [nobody has tried them](#not-yet-tried).
    ```sh
    curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
    cd ~/.sandcrab/dist/current
+   export SANDCRAB_CRABD="$HOME/.sandcrab/dist/current/crabd"
    templates/build.sh base ts-dev general
    ~/.local/bin/sandcrab libkrun install
    ~/.local/bin/sandcrab --backend libkrun run -t general -- true
    ```
 
-   `sandcrab libkrun install` takes only the versions of libkrun that it names, and says so when Homebrew has others. [Sandcrab's macOS setup](https://github.com/polvera-org/sandcrab/blob/main/docs/hosting.md#2-macos-apple-silicon) says what to do then.
+   The `export` is for the last line: the `sandcrab` command does not look for the `crabd` of its own package, as the arm does.
+
+   Sandcrab 0.5.6 takes only libkrun 1.19.8 and libkrunfw 5.6.4, and Homebrew moved to 2.0.0 and 6.1.1 on 27 December 2026. With those, `sandcrab libkrun install` stops at a `libkrun.1.19.8.dylib` that it does not find. Run it with `--from-source` instead, which builds the two versions itself and needs Rust, clang and lld ([Sandcrab's macOS setup](https://github.com/polvera-org/sandcrab/blob/main/docs/hosting.md#2-macos-apple-silicon)).
 4. Start the arm again, so that it looks again:
 
    ```sh
