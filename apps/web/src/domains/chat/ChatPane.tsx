@@ -14,6 +14,7 @@ import { QueuedMessages } from './QueuedMessages'
 import { useAttachments, type ComposerFile } from './useAttachments'
 import { useFollowEnd } from './useFollowEnd'
 import { Button } from '../../ui/Button'
+import { holdFocus } from '../../ui/holdFocus'
 import './chat.css'
 
 export function ChatPane({
@@ -330,9 +331,3 @@ export function ChatPane({
 }
 
 /** Gives the focus to the chat or a message of it. */
-function holdFocus(element: HTMLElement) {
-  // Only for now: with a tabindex, Tab would no longer reach a chat that scrolls.
-  element.tabIndex = -1
-  element.addEventListener('blur', () => element.removeAttribute('tabindex'), { once: true })
-  element.focus({ preventScroll: true })
-}

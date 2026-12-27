@@ -26,7 +26,7 @@ type Props = { page: Page; go: (page: Page) => void; search: () => void }
 /** The dock of a phone: the same buttons at the bottom, under the thumb. */
 export function PhoneNav({ page, go, search }: Props) {
   return (
-    <nav className="phone-nav" aria-label="Pages">
+    <nav className="phone-nav" aria-label="Main">
       <Button onClick={search} aria-label="Search">
         <MagnifyingGlassIcon size={25} />
       </Button>

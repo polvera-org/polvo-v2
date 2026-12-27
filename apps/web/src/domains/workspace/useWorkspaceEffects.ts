@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import type { Item } from '../../shared/model'
+import { holdFocus } from '../../ui/holdFocus'
 import type { Rename } from '../agents/renamedAgents'
 import { agentOwner, leaves, remove, renameItem, replace, sameItem, focused, open, type Layout, type Mode } from './tree'
 
@@ -16,6 +17,13 @@ export function useWorkspaceOpenRequest(
       seq.current = request.seq
       set((s) => open(s, request.item, request.mode, stage.current, compact))
       show(null)
+      // What asked for it can leave the screen with its tab: the keyboard then goes on from the pane that opened.
+      // After this commit, which does not show that pane yet.
+      if (request.mode === 'split')
+        queueMicrotask(() => {
+          const pane = stage.current?.querySelector<HTMLElement>('.pw-pane[data-active="true"]')
+          if (pane && document.activeElement === document.body) holdFocus(pane)
+        })
     }
   }, [request, seq, set, show, stage, compact])
 }

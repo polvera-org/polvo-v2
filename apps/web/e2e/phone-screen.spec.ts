@@ -16,7 +16,7 @@ test.afterEach(async () => {
 test('the message box is one row until it is tapped, and stays open while it holds text', async ({ page }) => {
   const composer = page.locator('.pv-content-compose')
   const box = page.getByRole('textbox', { name: 'Message Polvo' })
-  const pages = page.getByRole('navigation', { name: 'Pages' })
+  const pages = page.getByRole('navigation', { name: 'Main' })
   const height = async () => (await composer.boundingBox())!.height
   await expect(box).toBeVisible()
   expect(await height()).toBeLessThan(60)
@@ -116,12 +116,12 @@ test('with the model picker open, a tap on Send, Attach or Stop does that and op
 })
 
 test('the pages under the thumb open, and the header stays at the top', async ({ page }) => {
-  const pages = page.getByRole('navigation', { name: 'Pages' })
+  const pages = page.getByRole('navigation', { name: 'Main' })
   for (const name of ['Overview', 'Tasks', 'Wiki', 'Automations', 'Settings', 'Workspace']) {
     const button = pages.getByRole('button', { name, exact: true })
     await button.tap()
     await expect(button).toHaveAttribute('aria-current', 'page')
-    const menu = (await page.getByRole('button', { name: 'Open menu' }).boundingBox())!
+    const menu = (await page.getByRole('button', { name: 'Show agents' }).boundingBox())!
     expect(menu.y).toBeLessThan(10)
     if (name === 'Automations') {
       const title = (await page.getByRole('heading', { name }).boundingBox())!
