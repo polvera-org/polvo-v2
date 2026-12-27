@@ -14,7 +14,12 @@ export type Links = { author?: string; open: Open; live?: boolean }
 export const LinksContext = createContext<Links | null>(null)
 
 /** The path in the space of what a link of `author` leads to, whether it is there or not. `null` for any other link. */
-export function chatFile(href: string, author: string | undefined, projects: ProjectFolder[]): string | null {
+export function chatFile(
+  href: string,
+  author: string | undefined,
+  projects: ProjectFolder[],
+  agents: { id: string }[],
+): string | null {
   if (!href || href.startsWith('#') || leavesPolvo(href)) return null
   // Agents also name a line, as in `main.rs:12`.
   let target = decodeHref(href).replace(/(?::\d+){1,2}$/, '')
@@ -23,7 +28,12 @@ export function chatFile(href: string, author: string | undefined, projects: Pro
     const path = targetPath(target, '')
     target = `/workspace/${path.startsWith('deliverables/') ? 'self/' : ''}${path}`
   }
-  return agentPathToUi(target, projects, author)
+  const path = agentPathToUi(target, projects, author)
+  const named = path?.match(/^agents\/([^/]+)\//)?.[1]
+  const isAgent = (id?: string) => agents.some((agent) => agent.id === id)
+  // An agent's id follows its name, and an old message still names the old one: its folder is the writer's.
+  if (named && !isAgent(named) && isAgent(author)) return path!.replace(`agents/${named}/`, `agents/${author}/`)
+  return path
 }
 
 /**
@@ -40,8 +50,8 @@ export function ChatLink({
   'data-alone'?: boolean
 }) {
   const links = useContext(LinksContext)
-  const { projects } = useContext(BackendContext)
-  const file = links && chatFile(href, links.author, projects)
+  const { projects, detail } = useContext(BackendContext)
+  const file = links && chatFile(href, links.author, projects, detail?.agents ?? [])
   if (!file) return <WebLink href={href}>{children}</WebLink>
   const open = () => links.open({ kind: 'file', id: file }, true)
   if (alone && isDeliverable(file)) return <FileCard path={file} live={links.live} open={open} />

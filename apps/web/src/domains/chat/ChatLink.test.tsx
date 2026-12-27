@@ -6,6 +6,7 @@ import { fileKind, shortName, sizeWords } from './fileCards'
 import { MessageText } from './ChatMarkdown'
 
 const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
+const agents = [{ id: 'ada' }, { id: 'bo' }]
 
 it.each([
   ['agents/ada/deliverables/a.md', 'agents/ada/deliverables/a.md'],
@@ -19,17 +20,31 @@ it.each([
   ['../wiki/Home.md', 'wiki/Home.md'],
   ['/Users/ana/my%20site/src/x.ts:12', 'projects/site/src/x.ts'],
   ['/Users/ana/my%20site/src/x.ts:12:4', 'projects/site/src/x.ts'],
-])('a link to %s opens %s', (href, path) => expect(chatFile(href, 'ada', projects)).toBe(path))
+])('a link to %s opens %s', (href, path) => expect(chatFile(href, 'ada', projects, agents)).toBe(path))
 
 it.each(['', '#part', 'https://example.com/wiki/a.md', '//example.com/a', '/etc/passwd', 'src/x.ts', '/workspace/self/../../x', '/workspace/wiki/../../x'])(
   'a link to "%s" opens no file',
-  (href) => expect(chatFile(href, 'ada', projects)).toBeNull(),
+  (href) => expect(chatFile(href, 'ada', projects, agents)).toBeNull(),
 )
 
 it('does not guess whose folder is meant when the writer is not known', () => {
-  expect(chatFile('/workspace/self/deliverables/a.md', undefined, projects)).toBeNull()
-  expect(chatFile('agents/ada/deliverables/a.md', undefined, projects)).toBe('agents/ada/deliverables/a.md')
+  expect(chatFile('/workspace/self/deliverables/a.md', undefined, projects, agents)).toBeNull()
+  expect(chatFile('agents/ada/deliverables/a.md', undefined, projects, agents)).toBe('agents/ada/deliverables/a.md')
 })
+
+it.each([
+  'agents/old/deliverables/a.md',
+  '/workspace/agents/old/deliverables/a.md',
+])('looks in the writer\'s folder for %s, whose agent is gone', (href) =>
+  expect(chatFile(href, 'ada', projects, agents)).toBe('agents/ada/deliverables/a.md'),
+)
+
+it.each([
+  ['agents/bo/deliverables/a.md', 'ada'],
+  ['agents/old/deliverables/a.md', undefined],
+  ['agents/old/deliverables/a.md', 'owner'],
+  ['tasks/old/a.md', 'ada'],
+])('leaves %s of the writer %s as it is', (href, author) => expect(chatFile(href, author, projects, agents)).toBe(href))
 
 const answer = (text: string) =>
   renderToStaticMarkup(
