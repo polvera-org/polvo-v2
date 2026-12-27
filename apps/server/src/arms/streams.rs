@@ -111,7 +111,8 @@ impl ArmStream {
 impl ConnectedArms {
     /// Makes one call to the Sandcrab of an arm. The client works for that call only: it opens a
     /// connection for each, and this is one stream. What the call returns, such as the output of a
-    /// program, goes on until it is dropped or the arm's connection ends.
+    /// program, goes on until it is dropped or the arm's connection ends. An error of the call
+    /// names the arm.
     pub async fn ask_sandcrab<T, F>(
         &self,
         arm: &ArmId,
@@ -120,6 +121,9 @@ impl ConnectedArms {
     where
         F: Future<Output = Result<T, ServerClientError>>,
     {
+        let name = self.name(arm)?;
+        let failed =
+            |why: ServerClientError| anyhow!("the arm `{name}`: {}", printable(&why.to_string()));
         // First, so that its error is not one of the client's about a socket.
         let stream = self.open_stream(arm).await?;
         let folder = tempfile::Builder::new()
@@ -131,18 +135,17 @@ impl ConnectedArms {
             let call = call(ServerClient::new(path));
             tokio::pin!(call);
             let (socket, _) = tokio::select! {
-                answer = &mut call => return Ok(answer?),
+                answer = &mut call => return answer.map_err(failed),
                 client = listener.accept() => client?,
             };
             drop(folder);
             tokio::spawn(stream.join(socket));
-            Ok(call.await?)
+            call.await.map_err(failed)
         };
         match timeout(CALL_WAIT, calling).await {
             Ok(answer) => answer,
             Err(_) => bail!(
-                "the arm `{}` did not answer in {} seconds",
-                self.name(arm)?,
+                "the arm `{name}` did not answer in {} seconds",
                 CALL_WAIT.as_secs()
             ),
         }

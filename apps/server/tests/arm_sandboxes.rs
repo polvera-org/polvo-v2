@@ -288,8 +288,26 @@ async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
         .arms
         .ask_sandcrab(&arm.id, async |client| client.create(&workbench()).await);
     let refused = refused.await.unwrap_err().to_string();
-    assert_eq!(refused, "limit exceeded: at most 4 sandboxes");
+    assert_eq!(
+        refused,
+        "the arm `Studio`: limit exceeded: at most 4 sandboxes"
+    );
     assert_eq!(arm.started(), 4);
+}
+
+#[tokio::test]
+async fn a_sandbox_that_the_arm_fails_to_remove_is_an_error_with_the_arms_name() {
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    let sandbox = create(&hub, &arm.id).await.sandbox_id;
+    arm.sandboxes.fail_destroy.store(true, Ordering::SeqCst);
+    let destroyed = hub
+        .services
+        .arms
+        .ask_sandcrab(&arm.id, async |client| client.destroy(&sandbox).await);
+    let why = destroyed.await.unwrap_err().to_string();
+    assert!(why.starts_with("the arm `Studio`: "), "{why}");
+    assert!(why.contains("injected destroy failure"), "{why}");
 }
 
 /// The methods that the client does not have.
