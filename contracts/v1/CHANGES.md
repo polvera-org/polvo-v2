@@ -44,6 +44,7 @@
 ## Spaces, projects, files, Git history and shared wiki
 
 - `POST /api/v1/spaces` — create or open/reopen/clone a Git-backed space at `root_path` (returns `SpaceDetailResponse` with `repairs`, `diagnostics`, `missing_bindings`, `is_clone`). A folder inside an attached project is refused.
+- `GET /api/v1/spaces` — the spaces of this install. The `agents` of each have the main agent first, then the others by id.
 - `GET /api/v1/spaces/{space_id}` — full space detail including agents (from `agents/*/agent.yaml` + `SOUL.md`), projects (from `projects/*.yaml` + local bindings), git status, wiki index state, diagnostics.
 - A project in the space detail has `path`, its folder on this machine, unless it is unbound.
 - `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
