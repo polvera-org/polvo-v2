@@ -105,7 +105,7 @@ pub fn take_push(
     }
     let base = main_of(space)?;
     git_run(trial, &["update-ref", "refs/heads/main", &base])?;
-    let (answer, _) = receive(trial, request)?;
+    let answer = receive(trial, request)?.answer;
     let pushed = main_of(trial)?;
     if pushed == base {
         // Git refused it, or `git` only asked whether it may push.
@@ -130,11 +130,13 @@ pub fn take_push(
         let _ = std::fs::create_dir_all(folder);
     }
     let received = receive(space, request);
-    let errors = received.as_ref().map_or("", |(_, errors)| errors);
+    let (errors, stopped) = received
+        .as_ref()
+        .map_or(("", false), |received| (&received.errors, received.stopped));
     let main = main_of(space)?;
     // Git writes the files before it moves `main`, and leaves them when that fails.
     let left = match main == base {
-        true => put_files_back(space, trial, &base, &pushed, &changes, errors)?,
+        true => put_files_back(space, trial, &base, &pushed, &changes, errors, stopped)?,
         false => Vec::new(),
     };
     for folder in &kept {
@@ -152,9 +154,9 @@ pub fn take_push(
     // A push can finish a thousand tasks, and nobody else has to wait for their events.
     raise(&done);
     if left.is_empty() {
-        return Ok(received?.0);
+        return Ok(received?.answer);
     }
-    let (answer, _) = received?;
+    let answer = received?.answer;
     let said = String::from_utf8_lossy(&answer);
     let said = said.split_once("\r\n\r\n").map_or(&*said, |(_, body)| body);
     bail!(
@@ -173,25 +175,29 @@ fn put_files_back<'a>(
     pushed: &str,
     changes: &'a [Change],
     errors: &str,
+    stopped: bool,
 ) -> Result<Vec<&'a Change>> {
-    let left = files_of_push(space, trial, pushed, changes, errors)?;
+    let files = || files_of_push(space, trial, pushed, changes, errors, stopped);
+    let left = files()?;
     if left.is_empty() {
         // Git refused the push before it wrote anything.
         return Ok(left);
     }
     // What is there afterwards says whether it worked.
     let _ = git_run(space, &["read-tree", "-u", "-m", pushed, base]);
-    files_of_push(space, trial, pushed, changes, errors)
+    files()
 }
 
 /// The changes of the push that are in the space and not in its last commit. Anything else that is
-/// not as in the last commit is what an agent wrote. `errors` is what Git said when it took the push.
+/// not as in the last commit is what an agent wrote. `errors` is what Git said when it took the push,
+/// and `stopped` whether it did not run to its end.
 fn files_of_push<'a>(
     space: &Path,
     trial: &Path,
     pushed: &str,
     changes: &'a [Change],
     errors: &str,
+    stopped: bool,
 ) -> Result<Vec<&'a Change>> {
     let changes: HashMap<_, _> = changes.iter().map(|c| (c.path.as_str(), c)).collect();
     let mut uncommitted: BTreeMap<_, &Change> = BTreeMap::new();
@@ -200,12 +206,13 @@ fn files_of_push<'a>(
         uncommitted.extend(change);
         ControlFlow::Continue(())
     })?;
-    // A Git that is killed leaves its lock. One that cannot write, as on a full disk, names the file.
+    // A Git that is killed leaves its lock, one that is ended by another signal takes it away. One
+    // that cannot write, as on a full disk, names the file.
     let killed = space.join(".git/index.lock").exists();
     let mut left = Vec::new();
     for change in uncommitted.into_values() {
         let failed = format!("error: unable to write file {}", change.path);
-        let cut_off = killed || errors.lines().any(|line| line == failed);
+        let cut_off = killed || stopped || errors.lines().any(|line| line == failed);
         if is_as_pushed(space, trial, pushed, change, cut_off)? {
             left.push(change);
         }
@@ -281,24 +288,44 @@ fn main_of(repo: &Path) -> Result<String> {
     Ok(id.trim().to_string())
 }
 
-/// Lets Git take the push into one repository, under the settings of `serve_git`. Returns its answer
-/// and its errors.
-fn receive(repo: &Path, request: &Path) -> Result<(Vec<u8>, String)> {
+struct Received {
+    /// As a CGI program writes it.
+    answer: Vec<u8>,
+    errors: String,
+    /// Whether Git, or a part of it, did not run to its end, so that a file can be half written.
+    stopped: bool,
+}
+
+/// Lets Git take the push into one repository, under the settings of `serve_git`.
+fn receive(repo: &Path, request: &Path) -> Result<Received> {
     if starts_from_another_commit(request, &main_of(repo)?)? {
-        let answer = refusal(&format!("The hub has a newer commit. {PULL_AND_PUSH}"));
-        return Ok((answer, String::new()));
+        return Ok(Received {
+            answer: refusal(&format!("The hub has a newer commit. {PULL_AND_PUSH}")),
+            errors: String::new(),
+            stopped: false,
+        });
     }
     let length = std::fs::metadata(request)?.len();
     let output = serve_git(repo, &GitRequest::Push { length })
         .stdin(File::open(request)?)
         .output()
         .context("failed to start git")?;
-    // It fails also when it refused the push, and then the answer says why.
-    let errors = String::from_utf8_lossy(&output.stderr);
+    // It refuses a push also without failing, and then the answer says why.
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     if output.stdout.is_empty() {
         bail!("git http-backend gave no answer: {}", errors.trim());
     }
-    Ok((output.stdout, errors.into_owned()))
+    // The Git that writes the files can be ended alone, and the one that started it then ends as
+    // usual and only says so. It says nothing after SIGINT. `serve_git` keeps Git in English.
+    let stopped = !output.status.success()
+        || errors
+            .lines()
+            .any(|line| line.starts_with("error: read-tree died of signal "));
+    Ok(Received {
+        answer: output.stdout,
+        errors,
+        stopped,
+    })
 }
 
 /// Git refuses this too, but its sentence does not say what to do. A request starts with
