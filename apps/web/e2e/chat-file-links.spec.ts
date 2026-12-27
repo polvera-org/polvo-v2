@@ -177,3 +177,40 @@ test('a card does not say that its file was not found just as the turn ends', as
     await polvo.stop()
   }
 })
+
+test("a link that names an agent that is gone opens the file in the writer's folder", async ({ page }) => {
+  const polvo = await startPolvo(4318, 40)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(page, polvo)
+    const space = join(polvo.dataDir, 'space')
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { root_path: space, name: 'Gone' },
+    })
+    expect(created.ok()).toBe(true)
+    mkdirSync(join(space, 'agents/polvo/deliverables'), { recursive: true })
+    writeFileSync(join(space, 'agents/polvo/deliverables/x.md'), '# Still here\n')
+    await page.reload()
+
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    await chat
+      .getByRole('textbox', { name: 'Message Polvo' })
+      .fill('Here.\n\n[Old](agents/old-name/deliverables/x.md)\n\nThat is all.')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+
+    const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^x\.md/ })
+    await expect(card).toContainText('Markdown · 13 B')
+    await expect(card).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
+    await card.click()
+    await expect(page.getByRole('region', { name: 'x.md' }).getByRole('heading', { name: 'Still here' })).toBeVisible()
+    await shots(page, 'gone-agent')
+
+    // The log of the turn reads the link the same way.
+    await chat.getByRole('button', { name: 'Log of this turn' }).click()
+    const log = page.getByRole('region', { name: 'Turn', exact: true })
+    await expect(log.getByRole('button', { name: /^x\.md/ })).toHaveAttribute('title', 'agents/polvo/deliverables/x.md')
+  } finally {
+    await polvo.stop()
+  }
+})
