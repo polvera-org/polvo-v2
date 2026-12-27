@@ -1,8 +1,10 @@
 //! The fixture that the test files share. Each file uses a part of it.
 #![allow(dead_code)]
 
+pub mod arms;
 pub mod fake_slack;
 pub mod hub;
+pub mod liar;
 pub mod space_git;
 
 use std::ops::Deref;
