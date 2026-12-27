@@ -103,9 +103,9 @@ If you installed the autostart service, stop it with `launchctl bootout gui/$(id
 
 A hub is the Polvo that holds your spaces, your chats and the database, and runs the agents' turns. An arm is another computer of yours that joined that hub with `polvo arm`, so that the hub can later use it to build and check.
 
-**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. The hub runs nothing on it yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
+**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. It also starts Sandcrab, when that is installed, so that the hub can open sandboxes there. No agent uses them yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
 
-An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs neither Docker nor a model account. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
+An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
 An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The tests run `polvo arm` on Linux, but not its service, which has never run under a real systemd: the Linux column below is what the installer writes, [not yet tried](#not-yet-tried).
 
@@ -176,6 +176,24 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 
 **Do not run `polvo arm` by hand while the service is on.** The hub takes the new connection in place of the service's, and the service stops until your next login. To start it again, press Ctrl+C in the terminal, then run `launchctl kickstart gui/$(id -u)/org.polvera.Polvo.Arm` on macOS or `systemctl --user start polvo-arm` on Linux.
 
+### Sandboxes on an arm
+
+`polvo arm` runs Sandcrab's server inside itself, with Docker on Linux and libkrun on macOS. It finds Sandcrab where a hub does: in `~/.sandcrab`, or at `SANDCRAB_HOME` and `SANDCRAB_CRABD`. When it starts, it says `Sandcrab is ready`, or in one sentence what is missing:
+
+```
+This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.
+```
+
+The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux you need Docker 28.0.0 or newer: with an older one, other machines on the same network segment can reach the port of a sandbox that is described below. Your user must also be allowed to use Docker; it needs no root and may have any user id. Then stop the arm and start it again.
+
+What the hub can do there is run programs in sandboxes, at most four sandboxes at once. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, also for an update, its sandboxes are removed with their files, except for the known limit below. A Polvo that serves on the same computer keeps its own.
+
+On a Linux arm, a sandbox that has the network on reaches more than the internet: also the other devices of your local network, and every service of the computer that listens on `0.0.0.0`.
+
+**Known limit on Linux, until the next release of Sandcrab.** What a program wrote in `/run/sandcrab` of its sandbox can stay on the computer after the sandbox is removed, in `~/.local/share/polvo-arm/sandcrab/run`, and nothing limits how much. When your user id is not 1000, deleting it needs root.
+
+On Linux, `docker ps` shows a second, small container beside each sandbox, with a name that ends in `-relay`. It runs nothing of the sandbox: through it the arm reaches the sandbox, on a port of `127.0.0.1` that asks for a secret of that sandbox.
+
 ### Update the hub and its arms together
 
 The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
@@ -210,14 +228,14 @@ A push goes to `main` only and only forward, and brings at most 100 commits and 
 
 This part was built and tried with a hub and `polvo arm` on Linux, started by hand, and the proxy with Caddy 2.11 on the same computer as both.
 
-On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind its HTTPS proxy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub.
+On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind its HTTPS proxy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub. An [update](#update-the-hub-and-its-arms-together) from 0.2.2 to 0.2.3, the hub first and then the arm, brought it back **Online**.
 
 These were not tried:
 
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **An update from one release to the next,** the hub first and then the arm, as in [Update](#update-the-hub-and-its-arms-together).
+- **Sandboxes on an arm on a Mac.** The arm starts Sandcrab with libkrun there, which has never run.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS

@@ -46,9 +46,11 @@ reqwest.workspace = true
 tokio-tungstenite.workspace = true
 sandcrab-agent.workspace = true
 sandcrab-sdk.workspace = true
+sandcrab-server.workspace = true
 sandcrab-workflow.workspace = true
 
 [dev-dependencies]
+sandcrab-core.workspace = true
 # A paused clock, to reach the 10-minute install limit in a test.
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

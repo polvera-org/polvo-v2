@@ -1656,7 +1656,9 @@ dependencies = [
  "rust-embed",
  "rustix",
  "sandcrab-agent",
+ "sandcrab-core",
  "sandcrab-sdk",
+ "sandcrab-server",
  "sandcrab-workflow",
  "serde",
  "serde_json",
@@ -2261,6 +2263,24 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sandcrab-server"
+version = "0.5.5"
+source = "git+https://github.com/polvera-org/sandcrab?tag=v0.5.5#5b5eed0ef4f685349091d17673e1713c55d1e5bc"
+dependencies = [
+ "chrono",
+ "getrandom 0.4.4",
+ "rustix",
+ "sandcrab-sdk",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
  "tracing",
  "uuid",
 ]
