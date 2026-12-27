@@ -25,8 +25,8 @@ pub use identity::identity_file;
 pub use memory::merge_unambiguous;
 pub use memory_index::{MEMORY_MD_BYTES, compact_memory_for_launch};
 pub use notices::{
-    compose_notice_prompt, queue_proposal_notice, stage_waiting_files,
-    take_undelivered_notice_prompt, unsaved_files_prompt,
+    compose_notice_prompt, queue_proposal_notice, stage_waiting_files, undelivered_notice_prompt,
+    unsaved_files_prompt,
 };
 pub use save_files::{TurnEnd, save_after_turn, save_working_copy};
 pub use workcopy::{WorkingCopy, save_leftover_copies, stage_working_copy};
