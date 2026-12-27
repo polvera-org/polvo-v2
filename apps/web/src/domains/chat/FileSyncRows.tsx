@@ -17,6 +17,13 @@ export function fileItemsForRun(syncs: FileSyncRecord[], runId: string): FileSyn
     .filter((item) => item.action !== 'proposed')
 }
 
+/** Without the saved files that the answer of `agentId` already shows as a card. */
+export function filesWithoutCard(files: FileSyncItem[], agentId: string, carded: Set<string>): FileSyncItem[] {
+  return files.filter(
+    ({ action, path }) => !((action === 'saved' || action === 'added') && carded.has(`agents/${agentId}/${path}`)),
+  )
+}
+
 /** What happened to the agent's own files in one run: one compact row each. */
 export function FileRows({ files }: { files: FileSyncItem[] }) {
   if (!files.length) return null

@@ -130,9 +130,11 @@
 
 /* A file that an agent made. One size in every state. */
 :is(.pv-content, .trace) .pv-file-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
   width: min(100%, 22rem);
   height: 60px;
   padding: 0 14px 0 10px;
@@ -160,22 +162,38 @@
   background: var(--soft);
   color: var(--accent);
 }
+/* The number of a list item sits on the first baseline in the card: the name's. */
 :is(.pv-content, .trace) .pv-file-card-words {
+  align-self: baseline;
+  padding-top: 2px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   line-height: 1.35;
 }
 :is(.pv-content, .trace) .pv-file-card-name,
 :is(.pv-content, .trace) .pv-file-card-about {
-  overflow: hidden;
+  /* Not `hidden`: a box that could scroll gives that number no baseline. */
+  overflow: clip;
   text-overflow: ellipsis;
 }
 :is(.pv-content, .trace) .pv-file-card-name {
   font-weight: 600;
 }
 :is(.pv-content, .trace) .pv-file-card-about {
+  display: flex;
   color: var(--muted);
   font-size: 0.75rem;
+}
+/* A long name of a file gives way, so the kind and the size beside it stay. */
+:is(.pv-content, .trace) .pv-file-card-file {
+  min-width: 0;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+:is(.pv-content, .trace) .pv-file-card-file + span {
+  flex: none;
+  white-space: pre;
 }
 :is(.pv-content, .trace) .pv-file-card:is([data-state='coming'], [data-state='gone']) {
   border-style: dashed;
@@ -189,5 +207,10 @@
   list-style: none;
 }
 :is(.pv-content, .trace) .pv-content-chat-markdown li + li:is(:has(> .pv-file-card), :has(> p > .pv-file-card)) {
+  margin-top: 8px;
+}
+/* Words and a card in one list item stay apart. */
+:is(.pv-content, .trace) .pv-content-chat-markdown li > p:has(> .pv-file-card):not(:first-child),
+:is(.pv-content, .trace) .pv-content-chat-markdown li > p:has(> .pv-file-card) + * {
   margin-top: 8px;
 }

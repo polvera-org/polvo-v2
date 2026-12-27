@@ -100,6 +100,7 @@ Live Docker tests are ignored. These need Docker, `crabd` and the network, but n
 cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
 cargo test -p polvo --test live_extension_actions -- --ignored --nocapture
+cargo test -p polvo --test live_arm_sandbox -- --ignored --nocapture
 cargo test -p polvo --test sandbox_boundaries_live -- --ignored --nocapture --skip probe_provider
 ```
 
