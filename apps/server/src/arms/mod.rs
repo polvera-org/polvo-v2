@@ -38,9 +38,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const VERSION_HEADER: &str = "x-polvo-version";
 /// The header in which an arm names the stream that it opens. Not in the address, which logs keep.
 pub const STREAM_HEADER: &str = "x-polvo-stream";
-/// The header in which an arm says, when it connects, whether its Sandcrab started.
+/// The header in which an arm says, when it connects, whether a workbench can be opened there.
 pub const WORKBENCHES_HEADER: &str = "x-polvo-workbenches";
-/// What it holds when Sandcrab started. Anything else is the sentence that says why not.
+/// What it holds when one can. Anything else is the sentence that says why not.
 const WORKBENCHES_READY: &str = "ready";
 /// The hub's error code for an arm whose version it does not take.
 pub const NEEDS_UPDATE: &str = "arm_needs_update";

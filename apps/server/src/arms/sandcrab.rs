@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Error, Result};
+use anyhow::{Context, Error, Result, bail};
+use sandcrab_sdk::core::{ImageArch, effective_pin};
 #[cfg(not(target_os = "macos"))]
 use sandcrab_sdk::docker::DockerTransport;
-use sandcrab_sdk::{SandboxError, SandcrabBuilder};
+use sandcrab_sdk::{BackendKind, PinStatus, SandboxError, Sandcrab, SandcrabBuilder};
 use sandcrab_server::{BackendName, LimitsConfig, Server, ServerConfig, ServerError};
+use tokio::process::Command;
 use tokio::time::timeout;
 
 use super::join::{create_folder, printable};
@@ -21,6 +23,13 @@ pub(super) const MAX_MEMORY_MB: u64 = 4096;
 const SANDBOX_USER: [u32; 2] = [1000, 1000];
 /// Removing what an arm that was killed left behind is part of it.
 const START_WAIT: Duration = Duration::from_secs(60);
+/// The most characters of a reason. The hub cuts the whole sentence at 500, and its end says what
+/// happens next.
+const LONGEST_REASON: usize = 400;
+const NO_IMAGE: &str = "the image of the sandboxes is missing or is not the one that was built \
+    here. Build it with `~/.sandcrab/dist/current/templates/build.sh base ts-dev general`";
+const NO_MKE2FS: &str = "the arm does not find `mke2fs`, which makes the disks of the sandboxes. \
+    Run `brew install e2fsprogs`, then install the arm's service again";
 
 #[cfg(target_os = "macos")]
 const BACKEND: BackendName = BackendName::Libkrun;
@@ -45,7 +54,7 @@ pub(super) fn installed(state_dir: &Path) -> Result<SandcrabBuilder> {
     builder
 }
 
-/// Starts Sandcrab's server for this arm, or says in one sentence why there is none.
+/// Starts Sandcrab's server for this arm, or says why no workbench can be opened here.
 pub(super) async fn start(
     folder: &Path,
     backend: impl FnOnce(&Path) -> Result<SandcrabBuilder>,
@@ -58,11 +67,7 @@ pub(super) async fn start(
         let server = Server::start(config, builder, Vec::new())
             .await
             .map_err(why_not)?;
-        let templates = server.sandcrab().templates();
-        templates
-            .get(SANDBOX_TEMPLATE)
-            .ok()
-            .with_context(|| format!("Sandcrab has no template `{SANDBOX_TEMPLATE}`"))?;
+        can_make_sandboxes(server.sandcrab()).await?;
         Ok(server)
     };
     let started = timeout(START_WAIT, starting).await;
@@ -71,10 +76,38 @@ pub(super) async fn start(
         .flatten()
         .map_err(|why| {
             let why = printable(&format!("{why:#}"));
+            let why: String = why.chars().take(LONGEST_REASON).collect();
             format!(
                 "This computer cannot run sandboxes: {why}. The arm looks again when it starts."
             )
         })
+}
+
+/// Sandcrab starts without these and would refuse each sandbox.
+async fn can_make_sandboxes(sandcrab: &Sandcrab) -> Result<()> {
+    let template = sandcrab
+        .templates()
+        .get(SANDBOX_TEMPLATE)
+        .ok()
+        .with_context(|| format!("Sandcrab has no template `{SANDBOX_TEMPLATE}`"))?;
+    if sandcrab.docker_backend().is_some() {
+        return match sandcrab.verify_template(SANDBOX_TEMPLATE).await {
+            Ok(PinStatus::Verified { .. }) => Ok(()),
+            Ok(PinStatus::Unpinned { .. })
+            | Err(SandboxError::NotFound { .. } | SandboxError::DigestMismatch { .. }) => {
+                bail!(NO_IMAGE)
+            }
+            Err(why) => Err(why.into()),
+        };
+    }
+    if sandcrab.backend_kind() == BackendKind::Libkrun {
+        // Docker, which built the image, need not run here. The pin says that it was built.
+        let pins = sandcrab.manager().pin_store();
+        effective_pin(pins.as_ref(), &template.manifest, ImageArch::host())?.context(NO_IMAGE)?;
+        let mke2fs = Command::new("mke2fs").arg("-V").output().await;
+        mke2fs.ok().context(NO_MKE2FS)?;
+    }
+    Ok(())
 }
 
 /// All that keeps a hub inside sandboxes. It can send Sandcrab's server any request, since the arm
@@ -117,5 +150,51 @@ fn why_not(why: ServerError) -> Error {
         why.context("Docker is not running, or this user may not use it")
     } else {
         why
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sandcrab_core::testing::FakeBackend;
+    use sandcrab_sdk::PinStore;
+
+    use super::*;
+
+    /// As on a Mac, where Docker need not run.
+    #[tokio::test]
+    async fn on_libkrun_an_arm_needs_the_pin_of_the_image_and_mke2fs() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let template = folder.path().join("templates").join(SANDBOX_TEMPLATE);
+        std::fs::create_dir_all(&template).unwrap();
+        let manifest = "[template]\nname = \"general\"\nversion = \"0.1.0\"\nimage = \"general\"\n";
+        std::fs::write(template.join("sandcrab.toml"), manifest).unwrap();
+        std::fs::write(template.join("Dockerfile"), "FROM scratch\n").unwrap();
+        let pins = folder.path().join("pins");
+        let mut backend = FakeBackend::shared_kernel();
+        backend.kind = BackendKind::Libkrun;
+        let sandcrab = Sandcrab::builder()
+            .backend(backend)
+            .state_dir(folder.path().join("state"))
+            .templates_dir(folder.path().join("templates"))
+            .template_pins_dir(&pins)
+            .build()
+            .unwrap();
+        let missing = async || {
+            let checked = can_make_sandboxes(&sandcrab).await;
+            checked.err().map(|why| why.to_string())
+        };
+        assert_eq!(missing().await.as_deref(), Some(NO_IMAGE));
+
+        let template = sandcrab.templates().get(SANDBOX_TEMPLATE).unwrap();
+        let (arch, image) = (
+            ImageArch::host().unwrap(),
+            format!("sha256:{}", "a".repeat(64)),
+        );
+        let pinned = PinStore::open(pins).adopt(&template.manifest, arch, &image);
+        pinned.unwrap();
+        // GitHub's computers have it, and a sandbox of Polvo may not.
+        let has_mke2fs = Command::new("mke2fs").arg("-V").output().await.is_ok();
+        let wanted = (!has_mke2fs).then_some(NO_MKE2FS);
+        assert_eq!(missing().await.as_deref(), wanted);
     }
 }
