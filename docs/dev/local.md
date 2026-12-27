@@ -101,6 +101,7 @@ cargo test -p polvo --lib sandbox -- --ignored
 cargo test -p polvo --test turn_environment -- --ignored
 cargo test -p polvo --test live_extension_actions -- --ignored --nocapture
 cargo test -p polvo --test live_arm_sandbox -- --ignored --nocapture
+cargo test -p polvo --test live_workbench_ssh -- --ignored --nocapture  # as the user with id 1000
 cargo test -p polvo --test sandbox_boundaries_live -- --ignored --nocapture --skip probe_provider
 ```
 

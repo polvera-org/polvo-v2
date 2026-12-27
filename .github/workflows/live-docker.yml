@@ -57,6 +57,21 @@ jobs:
         if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
         run: cargo test --locked -p polvo --test live_arm_sandbox -- --ignored --nocapture
 
+      # A turn's sandbox has the uid of its hub, and `ssh` refuses one that the image does not know.
+      # The runner's is 1001, so this runs as 1000, with a copy of the runner's Sandcrab.
+      - name: live_workbench_ssh
+        if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
+        run: |
+          cargo test --locked -p polvo --test live_workbench_ssh --no-run --message-format=json |
+            jq -r 'select(.executable and .target.name == "live_workbench_ssh").executable' > "$RUNNER_TEMP/test"
+          user="$(mktemp -d)"
+          cp -a ~/.sandcrab "$user/"
+          sudo chown -R 1000:1000 "$user"
+          chmod o+x ~
+          cd apps/server
+          sudo setpriv --reuid=1000 --regid=1000 --groups="$(getent group docker | cut -d: -f3)" \
+            env HOME="$user" "$(cat "$RUNNER_TEMP/test")" --ignored --nocapture
+
       # Its probe_provider tests need a model account.
       - name: sandbox_boundaries_live
         if: ${{ !cancelled() && steps.sandcrab.outcome == 'success' }}
