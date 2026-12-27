@@ -11,8 +11,12 @@ use tokio::time::timeout;
 use super::join::{create_folder, printable};
 use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 
-/// The sandboxes that an arm runs at once. Each can take up to 8 CPUs and 16 GB of memory.
+/// The sandboxes that an arm runs at once.
 const MAX_SANDBOXES: u32 = 4;
+/// The most that one sandbox can take. The `general` template asks for less or the same: with more,
+/// a sandbox that names no size would be refused.
+const MAX_CPUS: u32 = 2;
+const MAX_MEMORY_MB: u64 = 4096;
 /// The user and the group of the `general` template, which a hub may name for a sandbox.
 const SANDBOX_USER: [u32; 2] = [1000, 1000];
 /// Removing what an arm that was killed left behind is part of it.
@@ -91,6 +95,8 @@ fn settings(folder: &Path) -> ServerConfig {
         allow_sandbox_gids: vec![SANDBOX_USER],
         limits: LimitsConfig {
             max_sandboxes: MAX_SANDBOXES,
+            max_vcpu: MAX_CPUS,
+            max_memory_mb: MAX_MEMORY_MB,
             ..Default::default()
         },
         ..Default::default()

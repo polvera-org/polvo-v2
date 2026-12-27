@@ -186,11 +186,11 @@ This computer cannot run sandboxes: Sandcrab is not installed. The arm looks aga
 
 The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux you need Docker 28.0.0 or newer: with an older one, other machines on the same network segment can reach the port of a sandbox that is described below. Your user must also be allowed to use Docker; it needs no root and may have any user id. Then stop the arm and start it again.
 
-What the hub can do there is run programs in sandboxes, at most four sandboxes at once. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, also for an update, its sandboxes are removed with their files, except for the known limit below. A Polvo that serves on the same computer keeps its own.
+What the hub can do there is run programs in sandboxes, at most four sandboxes at once, each with at most 2 CPUs and 4 GB of memory. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, also for an update, its sandboxes are removed with their files. A Polvo that serves on the same computer keeps its own.
 
 On a Linux arm, a sandbox that has the network on reaches more than the internet: also the other devices of your local network, and every service of the computer that listens on `0.0.0.0`.
 
-**Known limit on Linux, until the next release of Sandcrab.** What a program wrote in `/run/sandcrab` of its sandbox can stay on the computer after the sandbox is removed, in `~/.local/share/polvo-arm/sandcrab/run`, and nothing limits how much. When your user id is not 1000, deleting it needs root.
+A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on an arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
 
 On Linux, `docker ps` shows a second, small container beside each sandbox, with a name that ends in `-relay`. It runs nothing of the sandbox: through it the arm reaches the sandbox, on a port of `127.0.0.1` that asks for a secret of that sandbox.
 
