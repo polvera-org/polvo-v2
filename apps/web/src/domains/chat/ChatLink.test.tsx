@@ -137,6 +137,7 @@ it.each([
 ])('shows the words of the link %j over the name of the file', (words, shown, about) => {
   const html = answer(`[${words}](deliverables/20261226-1840-chart.png)`)
   expect(text(html, 'name')).toBe(shown)
+  expect(html).toContain(`title="${shown}\nagents/ada/deliverables/20261226-1840-chart.png"`)
   expect(text(html, 'about')).toMatch(new RegExp(`^${about}`))
 })
 
@@ -150,6 +151,7 @@ it.each([
 ])('names the file once when the words are %j', (words) => {
   const html = answer(`[${words}](deliverables/20261226-1840-chart.png)`)
   expect(text(html, 'name')).toBe('chart.png')
+  expect(html).toContain('title="agents/ada/deliverables/20261226-1840-chart.png"')
   expect(text(html, 'about')).toMatch(/^Picture/)
 })
 

@@ -41,9 +41,9 @@ export function Content(props: ContentProps) {
   if (item.kind === 'file') {
     const doc = docs.find(({ path }) => path === item.id)
     if (doc) return <FileView {...props} key={`${item.id}:${props.paneKey}`} doc={doc} />
-    // An agent's own folder is written by its turns alone, any other file by the turns of all.
+    // An agent's own folder gets its files when the turn ends. Any other file shows as soon as it is written.
     const owner = /^agents\/([^/]+)\//.exec(item.id)?.[1]
-    const live = agents.some(({ id, status }) => status === 'working' && (!owner || id === owner))
+    const live = agents.some(({ id, status }) => id === owner && status === 'working')
     return <MissingFile key={item.id} path={item.id} listed={docs.length > 0} live={live} />
   }
   const agent = agents.find(({ id }) => id === item.id)

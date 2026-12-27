@@ -66,7 +66,7 @@ export function FileCard({
     gone: 'Not found',
   }[state]
   return (
-    <Button className="pv-file-card" data-state={state} title={path} onClick={open}>
+    <Button className="pv-file-card" data-state={state} title={label ? `${label}\n${path}` : path} onClick={open}>
       <span className="pv-file-card-icon" aria-hidden="true">
         <Icon size={20} />
       </span>
