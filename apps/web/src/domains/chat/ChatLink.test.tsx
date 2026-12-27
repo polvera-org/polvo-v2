@@ -1,11 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { useContext, type ContextType } from 'react'
 import { expect, it } from 'vitest'
 import type { MessageRecord } from '../../api/types'
-import { chatFile } from './ChatLink'
+import { BackendContext } from '../backend/BackendProvider'
+import { ChatLink, chatFile, LinksContext } from './ChatLink'
 import { fileKind, shortName, sizeWords } from './fileCards'
 import { MessageText } from './ChatMarkdown'
 
 const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
+const agents = [{ id: 'ada' }, { id: 'bo' }]
 
 it.each([
   ['agents/ada/deliverables/a.md', 'agents/ada/deliverables/a.md'],
@@ -19,16 +22,49 @@ it.each([
   ['../wiki/Home.md', 'wiki/Home.md'],
   ['/Users/ana/my%20site/src/x.ts:12', 'projects/site/src/x.ts'],
   ['/Users/ana/my%20site/src/x.ts:12:4', 'projects/site/src/x.ts'],
-])('a link to %s opens %s', (href, path) => expect(chatFile(href, 'ada', projects)).toBe(path))
+])('a link to %s opens %s', (href, path) => expect(chatFile(href, 'ada', projects, agents)).toBe(path))
 
 it.each(['', '#part', 'https://example.com/wiki/a.md', '//example.com/a', '/etc/passwd', 'src/x.ts', '/workspace/self/../../x', '/workspace/wiki/../../x'])(
   'a link to "%s" opens no file',
-  (href) => expect(chatFile(href, 'ada', projects)).toBeNull(),
+  (href) => expect(chatFile(href, 'ada', projects, agents)).toBeNull(),
 )
 
 it('does not guess whose folder is meant when the writer is not known', () => {
-  expect(chatFile('/workspace/self/deliverables/a.md', undefined, projects)).toBeNull()
-  expect(chatFile('agents/ada/deliverables/a.md', undefined, projects)).toBe('agents/ada/deliverables/a.md')
+  expect(chatFile('/workspace/self/deliverables/a.md', undefined, projects, agents)).toBeNull()
+  expect(chatFile('agents/ada/deliverables/a.md', undefined, projects, agents)).toBe('agents/ada/deliverables/a.md')
+})
+
+it.each([
+  'agents/old/deliverables/a.md',
+  '/workspace/agents/old/deliverables/a.md',
+])('looks in the writer\'s folder for %s, whose agent is gone', (href) =>
+  expect(chatFile(href, 'ada', projects, agents)).toBe('agents/ada/deliverables/a.md'),
+)
+
+it.each([
+  ['agents/bo/deliverables/a.md', 'ada'],
+  ['agents/old/deliverables/a.md', undefined],
+  ['agents/old/deliverables/a.md', 'owner'],
+  ['tasks/old/a.md', 'ada'],
+  // An agent that the space cannot read is not in the list either, and its settings are not the writer's.
+  ['agents/old/agent.yaml', 'ada'],
+  ['agents/old/SOUL.md', 'ada'],
+])('leaves %s of the writer %s as it is', (href, author) => expect(chatFile(href, author, projects, agents)).toBe(href))
+
+it('does not look for a writer\'s link among the agents of another space', () => {
+  // Just after a change of space: the space is the new one, the details are still the old one's.
+  function AfterSwitch() {
+    const backend = useContext(BackendContext)
+    const stale = { ...backend, space: { id: 'new' }, detail: { id: 'old', agents, projects: [] } }
+    return (
+      <BackendContext.Provider value={stale as unknown as ContextType<typeof BackendContext>}>
+        <LinksContext.Provider value={{ author: 'ada', open: () => {} }}>
+          <ChatLink href="agents/cy/deliverables/a.md">Report</ChatLink>
+        </LinksContext.Provider>
+      </BackendContext.Provider>
+    )
+  }
+  expect(renderToStaticMarkup(<AfterSwitch />)).toContain('title="agents/cy/deliverables/a.md"')
 })
 
 const answer = (text: string) =>
