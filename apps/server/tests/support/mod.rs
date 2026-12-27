@@ -24,9 +24,11 @@ use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, Runtime, ScriptedRuntime};
 use polvo::spaces::agent_ids::load_with_agent_rows;
 use polvo::spaces::create_agent::create_specialist_agent;
 use polvo::spaces::schema::{bootstrap_space, load_and_validate_space};
-use polvo::storage::Storage;
+use polvo::storage::{EnqueueSendResult, NewMessage, Storage, payload_hash};
 use polvo::turns::Turns;
-use polvo::types::{CreateAgentRequest, EventEnvelope, SpaceId, ThreadId};
+use polvo::types::{
+    CreateAgentRequest, EventEnvelope, MessageRole, OutsideSource, SpaceId, ThreadId,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -321,4 +323,38 @@ pub fn signed_request(
         .header("x-slack-signature", signature)
         .body(body.into())
         .unwrap()
+}
+
+pub fn from_slack() -> OutsideSource {
+    OutsideSource {
+        service: "slack".parse().unwrap(),
+        sender: "U123".to_string(),
+    }
+}
+
+impl Fixture {
+    /// A new chat of the main agent that a message from Slack starts. Its turn is queued.
+    pub fn outside_chat(&self, text: &str) -> (ThreadId, EnqueueSendResult) {
+        let chat = (self.storage)
+            .create_thread(&self.space_id, &"polvo".into(), "From Slack")
+            .unwrap();
+        let message = NewMessage {
+            role: MessageRole::Outside,
+            from_thread_id: None,
+            step_outcome: None,
+            delegated_by: None,
+            source: Some(&from_slack()),
+            posted_as: None,
+            text,
+        };
+        let queued = self.storage.enqueue(
+            &self.space_id,
+            "extension",
+            &"event-1".into(),
+            &chat.id,
+            message,
+            &payload_hash(&text),
+        );
+        (chat.id, queued.unwrap())
+    }
 }

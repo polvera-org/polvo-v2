@@ -5,10 +5,10 @@ mod support;
 use std::time::Duration;
 
 use polvo::runtime::{ToolsBridge, TurnRequest};
-use polvo::storage::{EnqueueSendResult, NewMessage, payload_hash};
-use polvo::types::{MessageRole, OutsideSource, RunOutcome, RunState, ThreadId};
+use polvo::storage::EnqueueSendResult;
+use polvo::types::{MessageRole, RunOutcome, RunState, ThreadId};
 use serde_json::{Value, json};
-use support::{Fixture, connect_echo, install_echo, wait_until};
+use support::{Fixture, connect_echo, from_slack, install_echo, wait_until};
 use tokio::sync::watch;
 
 /// What an agent cannot call in a chat with a message from outside.
@@ -21,39 +21,7 @@ const REFUSED_TOOLS: [&str; 6] = [
     "remove_workbench",
 ];
 
-fn from_slack() -> OutsideSource {
-    OutsideSource {
-        service: "slack".parse().unwrap(),
-        sender: "U123".to_string(),
-    }
-}
-
 impl Fixture {
-    /// A new chat of the main agent that a message from Slack starts. Its turn is queued.
-    fn outside_chat(&self, text: &str) -> (ThreadId, EnqueueSendResult) {
-        let chat = (self.storage)
-            .create_thread(&self.space_id, &"polvo".into(), "From Slack")
-            .unwrap();
-        let message = NewMessage {
-            role: MessageRole::Outside,
-            from_thread_id: None,
-            step_outcome: None,
-            delegated_by: None,
-            source: Some(&from_slack()),
-            posted_as: None,
-            text,
-        };
-        let queued = self.storage.enqueue(
-            &self.space_id,
-            "extension",
-            &"event-1".into(),
-            &chat.id,
-            message,
-            &payload_hash(&text),
-        );
-        (chat.id, queued.unwrap())
-    }
-
     fn end_turn(&self, chat: &ThreadId, queued: &EnqueueSendResult) {
         let ended = RunOutcome::Succeeded;
         (self.storage)

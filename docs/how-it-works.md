@@ -67,7 +67,7 @@ An agent gets two things from Polvo: a system prompt, and with the message that 
 | | What it holds | When a chat gets a change |
 | --- | --- | --- |
 | System prompt | Who the agent is, its `MEMORY.md`, its team, the list of wiki notes, its projects, skills and accounts, and how to work in Polvo. | Crab uses the new one from the next turn. Antigravity is given it too, but nobody has checked that it uses it in a chat that goes on. Claude Code keeps the one that a chat began with until it compacts the chat. A new chat always has the new one. |
-| `<context>` block | How things are as the turn starts: the arms and their state, the other agents at work in the same projects, what is missing, that a proposal waits for you or what you decided on it, and files that were not saved. | With the next turn, on every harness. |
+| `<context>` block | How things are as the turn starts: the arms and their state, the other agents at work in the same projects, what is missing, that a proposal waits for you or what you decided on it, and files that were not saved. A chat with a message from outside Polvo is told nothing of the arms or of your decisions, which wait for a chat of your own. | With the next turn, on every harness. |
 
 What changes from turn to turn goes in the block, because a provider caches a chat from its start: after a changed system prompt it reads the whole chat again at the full price. Earlier messages keep the block they were sent with, and the last one counts. You see your message without the block.
 
