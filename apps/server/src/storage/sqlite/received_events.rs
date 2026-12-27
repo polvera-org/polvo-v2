@@ -7,7 +7,8 @@ use rusqlite::{OptionalExtension, params};
 use super::{Storage, now_rfc3339};
 use crate::storage::{AcceptedEvent, SavedRequest};
 use crate::types::{
-    EventName, ExtensionId, ReceivedEventId, ReceivedEventState, SpaceId, WorkflowName,
+    EventName, ExtensionId, POLVO_EXTENSION, ReceivedEventId, ReceivedEventState, SpaceId,
+    WorkflowName,
 };
 
 impl Storage {
@@ -118,13 +119,17 @@ impl Storage {
         Ok(added)
     }
 
-    /// Nothing is left to do for an event. What it said is not kept here.
+    /// Nothing is left to do for an event. What it said is not kept here: only the name of one of
+    /// Polvo's own, which the limit per hour counts by.
     pub fn finish_event(&self, id: ReceivedEventId) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute(
             "UPDATE received_events
-             SET state = ?2, event_json = NULL, headers_json = '{}', body = '' WHERE id = ?1",
-            params![id.0, ReceivedEventState::Done],
+             SET state = ?2, headers_json = '{}', body = '', event_json =
+                 CASE WHEN extension_id = ?3
+                 THEN json_object('event', json_extract(event_json, '$.event')) END
+             WHERE id = ?1",
+            params![id.0, ReceivedEventState::Done, POLVO_EXTENSION],
         )?;
         Ok(())
     }
@@ -212,11 +217,12 @@ impl Storage {
     }
 
     /// When the `count`th last run that events of an extension started was started, if there were
-    /// so many after `since`.
+    /// so many after `since`. With `event`, only the runs of the events with that name.
     pub fn start_of_event_run(
         &self,
         space_id: &SpaceId,
         extension_id: &ExtensionId,
+        event: Option<&EventName>,
         count: usize,
         since: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
@@ -226,12 +232,14 @@ impl Storage {
                 "SELECT r.started_at FROM event_runs r
                  JOIN received_events e ON e.id = r.received_event
                  WHERE e.space_id = ?1 AND e.extension_id = ?2 AND r.started_at > ?3
+                   AND (?5 IS NULL OR json_extract(e.event_json, '$.event') = ?5)
                  ORDER BY r.started_at DESC LIMIT 1 OFFSET ?4",
                 params![
                     space_id,
                     extension_id,
                     as_text(since),
-                    count.saturating_sub(1)
+                    count.saturating_sub(1),
+                    event.map(EventName::to_string)
                 ],
                 |row| row.get(0),
             )
