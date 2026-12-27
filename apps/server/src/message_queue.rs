@@ -22,8 +22,8 @@ pub fn deliver(turns: &Turns, space_id: &SpaceId) {
 }
 
 /// Sends what waits in a chat, as one message that starts one turn. After a turn that was stopped
-/// or failed it waits for the owner, unless the owner asked to send it now. Returns the turn that
-/// keeps the chat busy, if one does: its end calls this again.
+/// or failed it waits until the owner writes again in the chat or asks to send it now. Returns the
+/// turn that keeps the chat busy, if one does: its end calls this again.
 pub fn deliver_to(turns: &Turns, space_id: &SpaceId, thread_id: &ThreadId) -> Option<RunId> {
     let asked = || turns.send_now.lock().unwrap_or_else(|e| e.into_inner());
     let now = asked().contains(thread_id);
