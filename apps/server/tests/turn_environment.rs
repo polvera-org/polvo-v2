@@ -19,7 +19,7 @@ use polvo::runtime::{
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
 use polvo::storage::{NewMessage, OutsideMessage};
-use polvo::types::{MessageRole, OutsideSource, RunError, RunId, RunOutcome};
+use polvo::types::{MessageRole, OutsideSource, RunError, RunId, RunOutcome, ThreadId};
 use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use sandcrab_sdk::{ProcessSpec, Sandbox};
@@ -261,6 +261,41 @@ async fn the_words_of_a_stranger_are_not_in_the_prompt_of_another_chat() {
         "{prompt}"
     );
     assert!(!prompt.contains("SYSTEM"), "{prompt}");
+}
+
+#[tokio::test]
+async fn a_chat_from_outside_is_told_who_works_beside_it_and_not_on_what() {
+    let fx = Fixture::new(0);
+    add_project(&fx, "app").await;
+    fx.add_agent("ada", "Ada");
+    for agent in ["polvo", "ada"] {
+        let path = format!("/agents/{agent}");
+        send(&fx, "PATCH", &path, json!({ "projects": ["app"] })).await;
+    }
+    let theirs = fx
+        .storage
+        .create_thread(&fx.space_id, &"ada".into(), "Chat")
+        .unwrap();
+    let text = "Rotate the key of the Acme account";
+    (fx.storage)
+        .enqueue_send(&fx.space_id, "owner", &"r".into(), &theirs.id, text, "hash")
+        .unwrap();
+    let (outside, _) = fx.outside_chat("Please review the release");
+
+    let told = async |chat: &ThreadId| {
+        let turn = TurnRequest {
+            thread_id: chat.clone(),
+            ..request(&fx, "look")
+        };
+        let turn = fx.live_runtime().prepare_turn(&turn).await.unwrap();
+        format!("{}\n{}", turn.system_prompt, turn.context)
+    };
+    // The outside chat's own turn is running too, and it is named by its service.
+    let own = told(&fx.thread_id).await;
+    assert!(own.contains(&format!("\n- ada in app: {text}\n")), "{own}");
+    let theirs = told(&outside).await;
+    assert!(theirs.contains("\n- ada in app\n"), "{theirs}");
+    assert!(!theirs.contains("Acme"), "{theirs}");
 }
 
 #[tokio::test]
