@@ -515,6 +515,27 @@ async fn a_task_that_cannot_be_written_does_not_keep_an_agent_from_its_settings(
     assert_eq!(fx.yaml("agents/nexo/agent.yaml")["role"], "Critic");
 }
 
+/// Two failures: a rename was cut after the folder moved, and then a file cannot be written.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_commit_that_names_the_new_id_has_the_folder_under_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (fx, _) = Fixture::with_brain().await;
+    fx.edit("agents/brain/agent.yaml", "name: Brain", "name: Nexo");
+    fx.move_folder("brain", "nexo");
+    let task = fx.space_dir.join("tasks/plan");
+    let allow = |mode| std::fs::set_permissions(&task, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o555);
+    fx.open().await;
+    allow(0o755);
+
+    let polvo = fx.git(&["show", "HEAD:agents/polvo/agent.yaml"]);
+    assert!(polvo.contains("nexo"), "{polvo}");
+    let folders = fx.git(&["ls-tree", "--name-only", "HEAD", "agents/"]);
+    assert_eq!(folders, "agents/ada\nagents/nexo\nagents/polvo\n");
+}
+
 #[tokio::test]
 async fn an_accented_letter_counts_in_the_id_of_a_new_name_only() {
     let fx = Fixture::new(0);
@@ -532,21 +553,59 @@ async fn an_accented_letter_counts_in_the_id_of_a_new_name_only() {
 }
 
 #[tokio::test]
-async fn a_copy_of_a_deleted_agent_does_not_take_its_chats() {
-    let (fx, chat) = Fixture::with_brain().await;
-    let yaml = fx.read("agents/brain/agent.yaml");
-    fx.write(
-        "agents/nexo/agent.yaml",
-        &yaml.replace("name: Brain", "name: Nexo"),
+async fn an_agent_made_before_accents_counted_does_not_share_its_name() {
+    let fx = Fixture::new(0);
+    // Its id left the letter out.
+    fx.add_agent("jos", "José");
+    let uri = format!("/api/v1/spaces/{}/agents", fx.space_id);
+    let (status, made) = fx.http("POST", &uri, Some(named("José"))).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(
+        (&made["id"], &made["name"]),
+        (&json!("jose-2"), &json!("José 2"))
     );
+    fx.add_agent("ada", "Ada");
+    let saved = fx.save("ada", named("josé")).await;
+    assert_eq!(saved, pair("jose-3", "josé 3"));
+}
 
-    let uri = format!("/api/v1/spaces/{}/agents/brain", fx.space_id);
-    let (status, answer) = fx.http("DELETE", &uri, None).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    fx.open().await;
-    assert_eq!(fx.agent_of(&chat), AgentId::from("brain"));
-    assert_eq!(fx.yaml("agents/nexo/agent.yaml")["id"], "nexo");
-    assert_eq!(fx.read("tasks/plan/plan.md"), TASK);
+#[tokio::test]
+async fn letters_of_more_languages_count_in_an_id() {
+    let fx = Fixture::new(0);
+    let uri = format!("/api/v1/spaces/{}/agents", fx.space_id);
+    for (name, id) in [
+        ("Şebnem Ağrı", "sebnem-agri"),
+        ("Đuro Řehoř Țiț", "duro-rehor-tit"),
+        ("Ænne Groß", "aenne-gross"),
+    ] {
+        let (status, made) = fx.http("POST", &uri, Some(named(name))).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        assert_eq!(made["id"], id);
+    }
+}
+
+#[tokio::test]
+async fn a_copy_of_a_deleted_agent_does_not_take_its_chats() {
+    // An older version wrote the space in front of the id.
+    for in_space in [false, true] {
+        let (fx, chat) = Fixture::with_brain().await;
+        let mut yaml = fx.read("agents/brain/agent.yaml");
+        if in_space {
+            yaml = yaml.replace("id: brain", &format!("id: {}:brain", fx.space_id));
+        }
+        fx.write(
+            "agents/nexo/agent.yaml",
+            &yaml.replace("name: Brain", "name: Nexo"),
+        );
+
+        let uri = format!("/api/v1/spaces/{}/agents/brain", fx.space_id);
+        let (status, answer) = fx.http("DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        fx.open().await;
+        assert_eq!(fx.agent_of(&chat), AgentId::from("brain"), "{in_space}");
+        assert_eq!(fx.yaml("agents/nexo/agent.yaml")["id"], "nexo");
+        assert_eq!(fx.read("tasks/plan/plan.md"), TASK);
+    }
 }
 
 #[tokio::test]

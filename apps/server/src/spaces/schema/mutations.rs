@@ -353,7 +353,9 @@ pub(crate) fn replace_in_delegates(
         };
         // A copy of the folder, made by hand, still has the id of the agent that goes. The next
         // open would take it for that agent, renamed, and give it the chats.
-        let is_copy = to.is_none() && agent.id == *agent_id;
+        // An older version wrote the space in front, as in `space_1:ada`.
+        let is_copy =
+            to.is_none() && agent.id.as_str().rsplit(':').next() == Some(agent_id.as_str());
         if is_copy {
             agent.id = entry.file_name().to_string_lossy().into_owned().into();
         } else if !agent.delegates.contains(agent_id) {

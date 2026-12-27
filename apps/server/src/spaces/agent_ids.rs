@@ -39,7 +39,7 @@ impl From<anyhow::Error> for SaveAgentError {
 pub fn free_agent_name(
     name: &str,
     own: Option<&AgentId>,
-    is_taken: impl Fn(&AgentId) -> Result<bool>,
+    is_taken: impl Fn(&AgentId, &str) -> Result<bool>,
 ) -> Result<(AgentId, String)> {
     // No agent moves because accents count now: it keeps the id that its name gave without them.
     if let Some(own) = own
@@ -65,7 +65,7 @@ pub fn free_agent_name(
         if id.as_str() == "owner" {
             bail!(NAME_OF_THE_OWNER);
         }
-        if !is_taken(&id)? {
+        if !is_taken(&id, &free_name)? {
             return Ok((id, free_name));
         }
         number += 1;
@@ -83,9 +83,16 @@ pub fn free_name_in_space(
     name: &str,
     own: Option<&AgentId>,
 ) -> Result<(AgentId, String)> {
-    free_agent_name(name, own, |id| {
-        let folder = root.join("agents").join(id.as_str());
-        Ok(folder.symlink_metadata().is_ok() || storage.has_agent_row(space_id, id)?)
+    free_agent_name(name, own, |id, name| {
+        let agents = root.join("agents");
+        // An agent made before accents counted can have this name under the shorter id.
+        let namesake = slug_of(name)
+            .filter(|old| own.is_none_or(|own| own.as_str() != old))
+            .and_then(|old| std::fs::read_to_string(agents.join(old).join("agent.yaml")).ok())
+            .and_then(|raw| serde_yaml::from_str::<AgentYaml>(&raw).ok())
+            .is_some_and(|yaml| yaml.name.to_lowercase() == name.to_lowercase());
+        let folder = agents.join(id.as_str());
+        Ok(namesake || folder.symlink_metadata().is_ok() || storage.has_agent_row(space_id, id)?)
     })
 }
 
@@ -189,6 +196,8 @@ fn finish_rename(
         let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
         let _ = checkpoint_space(root, "user", &purpose, Some(&changed));
     };
+    // The files that are written name the new id, so its folder goes with them.
+    changed.extend([format!("agents/{old}"), format!("agents/{agent_id}")]);
     if let Err(err) = written {
         commit(&changed);
         return Err(err);
@@ -197,7 +206,6 @@ fn finish_rename(
     yaml.id = agent_id.clone();
     replace_id(&mut yaml.delegates, old, Some(agent_id));
     write_agent_yaml(&root.join("agents").join(agent_id.as_str()), &yaml)?;
-    changed.extend([format!("agents/{old}"), format!("agents/{agent_id}")]);
     commit(&changed);
     Ok(None)
 }
@@ -339,7 +347,7 @@ mod tests {
 
     fn free(name: &str, own: Option<&str>, taken: &[&str]) -> (String, String) {
         let own = own.map(AgentId::from);
-        let is_taken = |id: &AgentId| Ok(taken.contains(&id.as_str()));
+        let is_taken = |id: &AgentId, _: &str| Ok(taken.contains(&id.as_str()));
         let (id, name) = free_agent_name(name, own.as_ref(), is_taken).unwrap();
         (id.to_string(), name)
     }
@@ -377,7 +385,7 @@ mod tests {
 
     #[test]
     fn owner_is_no_name_for_an_agent() {
-        let err = free_agent_name("Owner", Some(&"ada".into()), |_| Ok(false)).unwrap_err();
+        let err = free_agent_name("Owner", Some(&"ada".into()), |_, _| Ok(false)).unwrap_err();
         assert!(err.to_string().contains("Choose another name"));
     }
 }
