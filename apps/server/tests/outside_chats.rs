@@ -12,11 +12,13 @@ use support::{Fixture, connect_echo, install_echo, wait_until};
 use tokio::sync::watch;
 
 /// What an agent cannot call in a chat with a message from outside.
-const REFUSED_TOOLS: [&str; 4] = [
+const REFUSED_TOOLS: [&str; 6] = [
     "create_agent",
     "delegate_task",
     "run_workflow",
     "run_action",
+    "open_workbench",
+    "remove_workbench",
 ];
 
 fn from_slack() -> OutsideSource {
@@ -132,11 +134,13 @@ async fn a_chat_from_outside_only_searches_the_wiki_also_after_the_owner_replies
     let tools = Tools::of(&fx, &bridge, "polvo", &chat).await;
     tools.assert_only_wiki_search(&fx).await;
 
-    // A specialist, whose only other tool is `run_action`, loses it too.
+    // A specialist, whose only other tools are not the main agent's alone, loses them too.
     let specialist = Tools::of(&fx, &bridge, "ada", &chat).await;
     assert_eq!(specialist.names().await, ["wiki_search"]);
-    let refused = specialist.call("run_action", json!({})).await;
-    assert_eq!(refused["output"]["error"], "outside_chat");
+    for tool in ["run_action", "open_workbench", "remove_workbench"] {
+        let refused = specialist.call(tool, json!({})).await;
+        assert_eq!(refused["output"]["error"], "outside_chat", "{tool}");
+    }
 
     // The text from outside is still in the chat.
     fx.end_turn(&chat, &queued);

@@ -17,7 +17,7 @@ use crate::runtime::prompt::{
     append_owner, append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
     compose_space_system_prompt, context_block,
 };
-use crate::runtime::tools::tool_definitions;
+use crate::runtime::tools::{is_outside_chat, tool_definitions};
 use crate::sandbox::MountEntry;
 use crate::spaces::owner::read_owner_profile;
 use crate::spaces::snapshot::{LaunchSnapshot, ProjectMountSpec, build_launch_snapshot};
@@ -151,10 +151,7 @@ async fn prepare_space(
         &snap.agent.credential_aliases,
         all_creds,
     );
-    // A chat that holds a message from outside is told nothing about the owner's computers. One
-    // that cannot be read counts as such a chat.
-    let outside = svc.storage.is_outside_chat(&req.space_id, &req.thread_id);
-    if !outside.unwrap_or(true) {
+    if !is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id)) {
         match svc.arms.list() {
             Ok(arms) => append_arms(&mut out.context, &arms),
             Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),

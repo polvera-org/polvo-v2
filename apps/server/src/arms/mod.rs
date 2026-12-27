@@ -4,7 +4,8 @@
 //! token to the computer's own Git.
 //!
 //! A stream carries bytes between the hub and that server. The hub asks for one (`streams`), the
-//! arm dials it (`dialled`), and each side joins its end to a local socket (`relay`).
+//! arm dials it (`dialled`), and each side joins its end to a local socket (`relay`). `workbenches`
+//! are the sandboxes that the agents of a space open there by name.
 
 mod codes;
 mod connect;
@@ -15,6 +16,7 @@ mod join;
 mod relay;
 mod sandcrab;
 mod streams;
+mod workbenches;
 
 use std::time::Duration;
 
@@ -24,6 +26,7 @@ pub use git_credential::answer_git;
 pub use join::{run_arm, run_arm_as};
 pub(crate) use relay::MAX_CHUNK;
 pub use streams::{ArmStream, StreamId};
+pub use workbenches::{Opened, WorkbenchId};
 
 /// The version of this Polvo, as a hub and as an arm.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

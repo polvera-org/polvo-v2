@@ -110,12 +110,27 @@ async fn every_tool_works_with_an_input_made_from_its_own_schema() {
         let result = tools.call(name, input.clone()).await;
         assert_eq!(result["is_error"], false, "{name} {input}: {result}");
     }
+    // These need an arm: `tests/workbenches.rs` has one.
+    for name in ["open_workbench", "remove_workbench"] {
+        let input = input_for(&schemas.remove(name).unwrap(), &HashMap::new());
+        let refused = tools.call(name, input).await;
+        let why = refused["output"]["message"].as_str().unwrap();
+        assert_eq!(why, "The hub has no arm of this name.");
+    }
     assert!(schemas.is_empty(), "not called: {schemas:?}");
 
     let worker = tools_of("ada").await;
     let mut listed: Vec<String> = worker.list().await.into_keys().collect();
     listed.sort();
-    assert_eq!(listed, ["run_action", "wiki_search"]);
+    assert_eq!(
+        listed,
+        [
+            "open_workbench",
+            "remove_workbench",
+            "run_action",
+            "wiki_search"
+        ]
+    );
     let refused = worker.call("create_agent", json!({ "name": "Milo" })).await;
     assert_eq!(refused["output"]["error"], "main_agent_required");
     assert!(!fx.space_dir.join("agents/milo").exists());

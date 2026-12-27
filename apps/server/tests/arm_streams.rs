@@ -2,7 +2,6 @@
 
 mod support;
 
-use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -14,108 +13,22 @@ use axum::routing::get;
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use polvo::arms::{StreamId, VERSION, run_arm_as};
 use polvo::config::ArmConfig;
-use polvo::types::ArmId;
-use reqwest::{Client, Method, Response, StatusCode, Upgraded, header};
+use reqwest::{Method, Response, StatusCode};
 use sandcrab_sdk::server_client::ServerClient;
 use serde_json::{Value, json};
 use support::hub::{Hub, pass};
+use support::liar::{Liar, dial, ready, socket};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
-use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::protocol::Role;
-
-type Socket = WebSocketStream<Upgraded>;
-
-/// Dials the hub as an arm does.
-async fn dial(hub: &Hub, path: &str, token: Option<&str>, stream: Option<&str>) -> Response {
-    let mut request = Client::new()
-        .get(format!("{}/api/v1/arms/{path}", hub.url))
-        .header("x-polvo-version", VERSION)
-        .header(header::CONNECTION, "Upgrade")
-        .header(header::UPGRADE, "websocket")
-        .header(header::SEC_WEBSOCKET_VERSION, "13")
-        .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==");
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
-    }
-    if let Some(stream) = stream {
-        request = request.header("x-polvo-stream", stream);
-    }
-    request.send().await.unwrap()
-}
-
-async fn socket(response: Response) -> Socket {
-    assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-    let connection = response.upgrade().await.unwrap();
-    WebSocketStream::from_raw_socket(connection, Role::Client, None).await
-}
-
-/// An arm in the hands of whoever holds its token.
-struct Liar {
-    id: ArmId,
-    token: String,
-    connection: Socket,
-}
-
-impl Liar {
-    async fn join(hub: &Hub) -> Self {
-        let token = hub.token().await;
-        let connection = socket(dial(hub, "connect", Some(&token), None).await).await;
-        for _ in 0..500 {
-            if let Some(arm) = hub.arms().await.last()
-                && arm["state"] == "online"
-            {
-                let id = arm["id"].as_str().unwrap().into();
-                return Self {
-                    id,
-                    token,
-                    connection,
-                };
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
-        panic!("the arm did not come online");
-    }
-
-    /// The next stream that the hub asks for.
-    async fn asked(&mut self) -> String {
-        let message = timeout(Duration::from_secs(5), self.connection.next()).await;
-        let message = message.expect("the hub asks for nothing").unwrap().unwrap();
-        message.into_text().unwrap().to_string()
-    }
-
-    /// Opens the stream that `calling` asks for, sends `first` on it, and returns what became of
-    /// both.
-    async fn answers<T>(
-        &mut self,
-        hub: &Hub,
-        calling: impl Future<Output = T>,
-        first: Vec<Message>,
-    ) -> (T, Socket) {
-        let opening = async {
-            let stream = self.asked().await;
-            let mut web = socket(dial(hub, "stream", Some(&self.token), Some(&stream)).await).await;
-            for message in first {
-                web.send(message).await.unwrap();
-            }
-            web
-        };
-        tokio::join!(calling, opening)
-    }
-}
 
 async fn refused(response: Response) {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["code"], "stream_unknown", "{body}");
-}
-
-fn ready() -> Vec<Message> {
-    vec![Message::binary(Vec::new())]
 }
 
 #[tokio::test]

@@ -8,6 +8,7 @@ use tokio::sync::oneshot::{Receiver, Sender, channel};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::streams::{StreamId, Streams};
+use super::workbenches::AtWork;
 use super::{GOODBYE_WAIT, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION};
 use crate::storage::Storage;
 use crate::types::{Arm, ArmId, ArmState, ArmUpdate};
@@ -49,6 +50,7 @@ pub struct ConnectedArms {
     open: Arc<Mutex<HashMap<ArmId, Connection>>>,
     /// The arms that were refused for their version, each with the one it named, if it named one.
     outdated: Arc<Mutex<HashMap<ArmId, Option<String>>>>,
+    pub(super) at_work: Arc<AtWork>,
 }
 
 /// What a connection waits for: why it ends, and the streams that the hub asks for.
@@ -60,6 +62,7 @@ impl ConnectedArms {
             storage,
             open: Arc::default(),
             outdated: Arc::default(),
+            at_work: Arc::default(),
         }
     }
 
