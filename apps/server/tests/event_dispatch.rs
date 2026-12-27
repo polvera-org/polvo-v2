@@ -57,7 +57,7 @@ impl Slack {
 title: Slack
 credentials: [{ key: secret, label: Signing secret }]
 webhook: { signing: slack-v0, secret: secret }
-events: { mention: { description: Someone mentions the bot } }
+events: { mention: { description: Someone mentions the bot }, dm: { description: Someone writes to it } }
 receive: { run: [python3, receive.py] }
 ";
         std::fs::write(dir.join("extension.yaml"), manifest).unwrap();
@@ -551,6 +551,34 @@ async fn the_limit_per_hour_holds_for_events_that_waited_for_days() {
     wait_until(SOON, || slack.states().iter().all(|state| state == "done")).await;
     assert_eq!(slack.started(), ["answer E0", "answer E1", "answer E2"]);
     assert!(slack.status().await["paused_until"].is_string());
+}
+
+#[tokio::test]
+async fn the_events_of_an_outside_extension_share_one_limit_per_hour() {
+    let slack = Slack::new(5).await;
+    let dm = "/events/slack.dm/workflows/answer";
+    let read = slack
+        .call("GET", &format!("{dm}?agent_id=polvo"), None)
+        .await;
+    let body = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
+    slack.call("PUT", dm, Some(body)).await;
+    slack.dispatch();
+    slack.send(&event("E0", "C1:0", "U1")).await;
+    slack.all_done(1).await;
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    for n in 1..MAX_EVENT_RUNS_PER_HOUR {
+        let sql = "INSERT INTO event_runs SELECT MIN(id), ?1, ?2 FROM received_events";
+        slack.db().execute(sql, (format!("w{n}"), &now)).unwrap();
+    }
+    let mut other = event("E1", "D1", "U1");
+    other["event"] = json!("slack.dm");
+    slack.send(&other).await;
+    slack.all_done(2).await;
+    assert_eq!(slack.started(), ["answer E0"]);
+    assert_eq!(
+        slack.status().await["last_error"],
+        "60 runs started within an hour, so slack.dm did not start answer"
+    );
 }
 
 #[tokio::test]

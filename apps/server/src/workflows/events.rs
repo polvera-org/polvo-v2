@@ -25,7 +25,9 @@ use crate::types::{
 };
 
 /// How many runs the events of an extension start in a space within an hour. Those above it are
-/// dropped and not kept for later, or two bots that answer each other would go on for ever.
+/// dropped and not kept for later, or two bots that answer each other would go on for ever. Each
+/// event of Polvo's own extension has so many to itself: no outsider sends them, and many tasks
+/// done at once must not make a schedule miss its run.
 pub const MAX_EVENT_RUNS_PER_HOUR: usize = 60;
 const HOUR: TimeDelta = TimeDelta::hours(1);
 /// How long a done event is known, so that a retry of the service is dropped. Slack tries again
@@ -272,7 +274,9 @@ fn start_next_run(turns: &Turns, saved: &AcceptedEvent, event: &ReceivedEvent) -
     }
     let since = Utc::now() - HOUR;
     let limit = MAX_EVENT_RUNS_PER_HOUR;
-    if let Some(at) = storage.start_of_event_run(space_id, extension_id, limit, since)? {
+    let of_event = extension_id.is_polvo().then_some(&event.event);
+    let full = storage.start_of_event_run(space_id, extension_id, of_event, limit, since)?;
+    if let Some(at) = full {
         storage.pause_events(space_id, extension_id, at + HOUR)?;
         let error = format!(
             "{limit} runs started within an hour, so {} did not start {}",
