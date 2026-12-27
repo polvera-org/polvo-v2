@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoWayOut, openHtmlPage, runPage } from './htmlPage'
+import { expectNoHiddenLink, expectNoWayOut, openHtmlPage, runPage, startFar } from './htmlPage'
 import { signIn, startPolvo, type Polvo } from './polvo'
 
 const WIZARD = `<!doctype html>
@@ -60,12 +60,119 @@ test('a page runs only as the owner saw it: a change turns its scripts off, and 
   await expect(title).toHaveText('Off')
   await runPage(view)
   await expect(title).toHaveText('Second')
+  // Changed and changed back is not the page that was run.
+  writeFileSync(file, '<h1>Between</h1>')
+  await expect(title).toHaveText('Between')
+  writeFileSync(file, script('Second'))
+  await expect(title).toHaveText('Off')
+  await page.waitForTimeout(300)
+  await expect(title).toHaveText('Off')
+  await runPage(view)
+  await expect(title).toHaveText('Second')
   await view.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(title).toHaveText('Off')
   await runPage(view)
   await expect(title).toHaveText('Second')
   await page.reload()
   await expect(title).toHaveText('Off')
+})
+
+test('no text of a page hides a link from Polvo', async ({ page }) => {
+  await expectNoHiddenLink(page, polvo)
+})
+
+test('a page without its scripts keeps only what is listed', async ({ page }) => {
+  const far = 'https://far.example/'
+  const { view } = await openHtmlPage(
+    page,
+    polvo,
+    `<!doctype html><html lang="en" onclick="x()"><head><title>Kept</title><style>p { color: red }</style>
+    <base href="${far}"><meta http-equiv="refresh" content="0;url=${far}"><link rel="stylesheet" href="${far}">
+    <script>document.title = 'Ran'</script></head><body class="kept" onload="x()">
+    <form name="kept" action="${far}" method="post" target="_blank" onsubmit="x()">
+      <input name="attributes" autofocus onfocus="x()"><input name="append"><button formaction="${far}">Go</button></form>
+    <img name="createTreeWalker" src="${far}" srcset="${far} 2x" onerror="x()" alt="kept"><img id="own" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+    <iframe src="${far}" srcdoc="<b>Dropped</b>"></iframe><object data="${far}">Instead</object><embed src="${far}">
+    <my-card style="color: red" is="x"><p id="inside" data-state="on" style="color: blue">Inside</p></my-card>
+    <a id="web" href="${far}" ping="${far}" download onclick="x()">Web</a><a id="place" href="#own">Place</a>
+    <a id="code" href="javascript:x()">Code</a><map><area id="area" href="${far}"></map>
+    <svg viewBox="0 0 9 9" onload="x()"><script>x()</script><a id="drawn" xlink:href="${far}"><text>Drawn</text></a>
+      <a id="drawn-code" xlink:href="javascript:x()"><set attributeName="href" to="${far}"/><text>Code</text></a>
+      <image href="${far}"/><use href="#own"/><use href="${far}#a"/></svg></body></html>`,
+  )
+  const frame = view.frameLocator('iframe')
+  await expect(frame.locator('#inside')).toHaveCSS('color', 'rgb(0, 0, 255)')
+  const seen = await view.locator('iframe').evaluate((element: HTMLIFrameElement) => {
+    const all = [...element.contentDocument!.querySelectorAll('*')]
+    const names = (one: Element) => [...Element.prototype.getAttributeNames.call(one)]
+    return {
+      tags: [...new Set(all.map((one) => one.nodeName.toLowerCase()))].sort(),
+      attributes: [...new Set(all.flatMap(names))].sort(),
+      links: Object.fromEntries(all.filter((one) => one.matches('a, area')).map((one) => [one.id, one.getAttribute('href')])),
+      others: all.filter((one) => one.matches('[src], use, image')).map((one) => one.getAttribute('src') ?? one.getAttribute('href')),
+      own: all.filter((one) => one.matches('base, meta')).map((one) => one.outerHTML.slice(0, 40)),
+      text: element.contentDocument!.documentElement.textContent,
+    }
+  })
+  expect(seen.tags).toEqual(
+    'a area base body button form head html image img input map meta p style svg text title use'.split(' '),
+  )
+  expect(seen.attributes).toEqual(
+    'alt class content data-state href http-equiv id lang name rel src style target viewBox'.split(' '),
+  )
+  const asks = `${polvo.url}/#link=${encodeURIComponent(far)}`
+  expect(seen.links).toEqual({ web: asks, place: '#own', code: null, area: asks, drawn: asks, 'drawn-code': null })
+  expect(seen.others).toEqual(['data:image/gif;base64,R0lGODlhAQABAAAAACw=', null, '#own', null])
+  // Polvo's own three, and none of the page.
+  expect(seen.own).toEqual([
+    '<meta http-equiv="Content-Security-Policy',
+    '<base href="about:srcdoc">',
+    '<meta name="referrer" content="same-origin">',
+  ].map((text) => text.slice(0, 40)))
+  expect(seen.text).toContain('Instead')
+  expect(seen.text).not.toMatch(/Dropped|x\(\)|Ran/)
+})
+
+test('running a page builds a new frame, and stopping it another', async ({ page }) => {
+  const { view } = await openHtmlPage(page, polvo, '<h1>Fine</h1>')
+  const still = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'
+  const frame = view.locator('iframe')
+  await expect(frame).toHaveAttribute('sandbox', still)
+  const first = (await frame.elementHandle())!
+  await runPage(view)
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  // Taken out as it was, and never given a flag of the other.
+  expect(await first.evaluate((one) => [one.isConnected, one.getAttribute('sandbox')])).toEqual([false, still])
+  expect(await frame.evaluate((one: HTMLIFrameElement) => one.contentDocument)).toBeNull()
+  const second = (await frame.elementHandle())!
+  await view.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(frame).toHaveAttribute('sandbox', still)
+  expect(await second.evaluate((one) => [one.isConnected, one.getAttribute('sandbox')])).toEqual([false, 'allow-scripts'])
+})
+
+test('another website cannot use the tab that asks', async ({ page, context }) => {
+  const far = await startFar()
+  try {
+    const ask = `${polvo.url}/#link=${encodeURIComponent('https://far.example/')}`
+    const refused = 'This link did not come from a page in Polvo'
+    await page.goto(far.url)
+    await page.evaluate((to) => (location.href = to), ask)
+    await expect(page.getByText(refused)).toBeVisible()
+    await page.goto(far.url)
+    await page.evaluate((to) => {
+      const frame = document.createElement('iframe')
+      frame.src = to
+      document.body.append(frame)
+    }, ask)
+    await expect(page.frameLocator('iframe').getByText(refused)).toBeVisible()
+    // An address that somebody typed or was sent has no page behind it either.
+    const typed = await context.newPage()
+    await typed.goto(ask)
+    await expect(typed.getByText(refused)).toBeVisible()
+    await expect(typed.getByRole('dialog')).toHaveCount(0)
+  } finally {
+    far.stop()
+  }
 })
 
 /** Opens the chat, and the page in a pane at its right. */
@@ -128,6 +235,7 @@ test('a link of a page without its scripts asks in a new tab, and opens only the
     const dialog = tab.getByRole('dialog', { name: 'Open this address?' })
     await expect(dialog.getByText('far.example', { exact: true })).toBeVisible()
     await expect(dialog.getByLabel('The full address')).toHaveText(FAR)
+    await expect(dialog.getByText('A page that an agent made has this link.')).toBeVisible()
     expect(await tab.evaluate(() => window.opener)).toBeNull()
     expect(asked).toEqual([])
     if (how.button) {
@@ -138,7 +246,8 @@ test('a link of a page without its scripts asks in a new tab, and opens only the
       expect(await tab.evaluate(() => document.referrer)).toBe('')
     } else {
       const closed = tab.waitForEvent('close')
-      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      // The tab may be gone before the click is reported.
+      await dialog.getByRole('button', { name: 'Cancel' }).click().catch(() => {})
       await closed
     }
   }

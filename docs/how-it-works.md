@@ -70,18 +70,22 @@ Wiki search finds notes by their words with SQLite full-text search, and by mean
 
 ## Pages of HTML
 
-The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame that is closed off from Polvo, with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It has an origin of its own, so it reads no cookie, no storage and nothing of the app around it. It cannot move the tab, send a form or start a download.
+The file viewer shows an `.html` file, up to 2 MB, as the page it is. "Raw" shows its source. An agent wrote the page, perhaps after it read text from outside, so it opens in a frame with its scripts off (`apps/web/src/shared/PageFrame.tsx`). It cannot move the tab, send a form or start a download.
 
-"Run this page's scripts" runs them until you press "Stop", close the page or its file changes. Polvo does not remember the choice.
+With its scripts off, Polvo reads the page once, keeps only the elements and attributes on a list (`cleanPage.ts`), and moves those into an empty frame. The frame never reads the page's text, because another reading could find a link that the first one took for plain text. Scripts, frames, `<link>`, `<meta>`, media, the animation elements of SVG and anything unknown are left out; the text inside an unknown element stays. The frame shares Polvo's origin, so that Polvo can put the elements in. That gives the page nothing, since neither the frame's sandbox nor its policy lets any script run.
+
+"Run this page's scripts" builds another frame, with an origin of its own: the page reads no cookie, no storage and nothing of the app around it. It runs until you press "Stop", switch to another tab or to "Raw", close the page or its file changes, even if the file changes back. Polvo does not remember the choice.
 
 | | Scripts off | Scripts running |
 | --- | --- | --- |
 | Shows | Its text, its own styles, and pictures written in it as `data:` | The same, and what its own scripts do |
-| Sends out | Nothing when it opens. Polvo takes out what no policy stops: `preconnect` and `dns-prefetch` links | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
+| Sends out | Nothing when it opens. A link that you click and then confirm sends its address, which the page's author wrote | What you type in it, and the fact that you opened it: over WebRTC, or in the name of a host it connects to |
 | The keyboard | Stays where you put it | The page can take it, so it can read what you type elsewhere in Polvo |
 | A link to the web | Opens a tab of Polvo that shows the full address and asks | Opens a dialog that shows the full address and asks |
 
 The other ways out are closed in both: files, `fetch`, sockets and forms by the page's own policy (`default-src 'none'`), and moving the frame to an address by the app's (`frame-src 'none'` in `apps/web/index.html`).
+
+The tab that asks says that the link is from a page an agent made. It asks only when it was opened from Polvo, by the referrer that the browser gives, and never in a frame, so another website cannot use it. A browser set to send no referrer gets the refusal too.
 
 Links to places in the page work. A link to another file does nothing. In a running page the page itself reports the click, so Polvo trusts none of it: it takes only an `http` or `https` address, only just after a click or a key in the page, and one at a time. "Open" waits half a second, so that a double click cannot confirm what it raised. A page can still make the question appear without a click on a link, and one written to do harm can open a link itself when you click it with Ctrl or the middle button.
 
