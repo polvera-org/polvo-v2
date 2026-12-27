@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- No frame loads an address, so a page in PageFrame.tsx cannot move itself to one with what it knows. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <link rel="icon" type="image/svg+xml" href="/polvo.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
