@@ -215,7 +215,7 @@ test("a link that names an agent that is gone opens the file in the writer's fol
 
     const card = chat.locator('.pv-content-chat-markdown').getByRole('button', { name: /^Old/ })
     await expect(card).toContainText('Markdown · 13 B')
-    await expect(card).toHaveAttribute('title', 'Old\nagents/polvo/deliverables/x.md')
+    await expect(card).toHaveAttribute('data-path', 'agents/polvo/deliverables/x.md')
     await card.click()
     await expect(page.getByRole('region', { name: 'x.md' }).getByRole('heading', { name: 'Still here' })).toBeVisible()
     await shots(page, 'gone-agent')
@@ -223,7 +223,7 @@ test("a link that names an agent that is gone opens the file in the writer's fol
     // The log of the turn reads the link the same way.
     await chat.getByRole('button', { name: 'Log of this turn' }).click()
     const log = page.getByRole('region', { name: 'Turn', exact: true })
-    await expect(log.getByRole('button', { name: /^Old/ })).toHaveAttribute('title', 'Old\nagents/polvo/deliverables/x.md')
+    await expect(log.getByRole('button', { name: /^Old/ })).toHaveAttribute('data-path', 'agents/polvo/deliverables/x.md')
   } finally {
     await polvo.stop()
   }

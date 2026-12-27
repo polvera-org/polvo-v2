@@ -151,7 +151,7 @@ it.each([
 ])('names the file once when the words are %j', (words) => {
   const html = answer(`[${words}](deliverables/20261226-1840-chart.png)`)
   expect(text(html, 'name')).toBe('chart.png')
-  expect(html).toContain('title="agents/ada/deliverables/20261226-1840-chart.png"')
+  expect(html).toContain('data-path="agents/ada/deliverables/20261226-1840-chart.png"')
   expect(text(html, 'about')).toMatch(/^Picture/)
 })
 
