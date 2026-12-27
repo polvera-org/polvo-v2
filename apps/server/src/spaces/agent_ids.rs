@@ -83,13 +83,14 @@ pub fn free_name_in_space(
 }
 
 /// Reads the space and gives each of its agents a row, which a chat needs. It waits for a rename
-/// to end, so it brings no old id back.
+/// to end, so it brings no old id back, and first finishes one that a crash cut short.
 pub fn load_with_agent_rows(
     storage: &Storage,
     root: &Path,
     space_id: &SpaceId,
 ) -> Result<LoadedSpace> {
     let _files = lock_agent_files(root);
+    finish_cut_renames(storage, root, space_id);
     let space = load_and_validate_space(root, space_id)?;
     let agents: Vec<(AgentId, String)> = space
         .agents
@@ -101,6 +102,92 @@ pub fn load_with_agent_rows(
         warn!(%space_id, "the agents of the space got no rows: {err:#}");
     }
     Ok(space)
+}
+
+/// Finishes every rename that began and did not end. A folder that was moved by hand has a name
+/// that does not fit it, and an agent of an older version has its own id: both stay as they are.
+fn finish_cut_renames(storage: &Storage, root: &Path, space_id: &SpaceId) {
+    let folders = std::fs::read_dir(root.join("agents")).into_iter().flatten();
+    for entry in folders.flatten() {
+        // A link could lead to a folder outside the space.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let Ok(id) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some(yaml) = std::fs::read_to_string(entry.path().join("agent.yaml"))
+            .ok()
+            .and_then(|raw| serde_yaml::from_str::<AgentYaml>(&raw).ok())
+        else {
+            continue;
+        };
+        if slug_of(&yaml.name).as_ref() != Some(&id) {
+            continue;
+        }
+        let id = AgentId::from(id);
+        let Some(old) = id_before_rename(root, space_id, &id, &yaml) else {
+            continue;
+        };
+        match finish_rename(storage, root, space_id, &old, &id, &yaml) {
+            Ok(None) => {}
+            Ok(Some(busy)) => warn!(%space_id, %old, %id, ?busy, "a rename waits to be finished"),
+            Err(err) => warn!(%space_id, %old, %id, "a rename was not finished: {err:#}"),
+        }
+    }
+}
+
+/// The id that the agent in the folder `agent_id` had, if its rename did not end. `agent.yaml` is
+/// the last file that gets the new id, so until then it has one whose folder is gone. With that
+/// folder there, this one is a copy of it.
+fn id_before_rename(
+    root: &Path,
+    space_id: &SpaceId,
+    agent_id: &AgentId,
+    yaml: &AgentYaml,
+) -> Option<AgentId> {
+    let old = yaml.id.without_space(space_id);
+    let is_cut = slug_of(old.as_str()).is_some()
+        && old.as_str() != "owner"
+        && old != agent_id.without_space(space_id)
+        && (root.join("agents").join(old.as_str()))
+            .symlink_metadata()
+            .is_err();
+    is_cut.then_some(old)
+}
+
+/// Does what is left of a rename after the folder moved, whatever part of it was done before.
+fn finish_rename(
+    storage: &Storage,
+    root: &Path,
+    space_id: &SpaceId,
+    old: &AgentId,
+    agent_id: &AgentId,
+    yaml: &AgentYaml,
+) -> Result<Option<AgentBusy>> {
+    // The agent can write `id` itself, so no approval of the owner follows it.
+    let approvals = HashMap::new();
+    let busy = storage.rename_agent(space_id, old, agent_id, &yaml.name, &approvals, || Ok(()))?;
+    if busy.is_some() {
+        return Ok(busy);
+    }
+    let is_main = read_space_yaml(root)?.main_agent == *old;
+    let workflows = renamed_workflows(root, old, agent_id);
+    let mut changed = rename_in_files(root, old, agent_id, is_main, &workflows)?;
+    let mut yaml = yaml.clone();
+    yaml.id = agent_id.clone();
+    replace_id(&mut yaml.delegates, old, Some(agent_id));
+    write_agent_yaml(&root.join("agents").join(agent_id.as_str()), &yaml)?;
+    changed.extend([format!("agents/{old}"), format!("agents/{agent_id}")]);
+    let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
+    let purpose = format!("Rename agent {old} to {}", yaml.name);
+    let _ = checkpoint_space(root, "user", &purpose, Some(&changed));
+    Ok(None)
+}
+
+fn write_agent_yaml(folder: &Path, yaml: &AgentYaml) -> Result<()> {
+    let text = serde_yaml::to_string(yaml)?;
+    Ok(atomic_write(&folder.join("agent.yaml"), text.as_bytes())?)
 }
 
 /// Saves the settings of the agent in the folder `agent_id`, which had the settings `before`. If
@@ -124,30 +211,25 @@ pub fn save_agent(
     let mut id = agent_id.clone();
     let mut changed = Vec::new();
 
-    // `agent.yaml` is the last file of a rename. If it has an id whose folder is gone, a crash cut
-    // the rename short. With that folder there, this one is a copy of it.
-    let old = &before.id.without_space(space_id);
-    if slug_of(old.as_str()).is_some()
-        && old.as_str() != "owner"
-        && *old != agent_id.without_space(space_id)
-        && agents.join(old.as_str()).symlink_metadata().is_err()
-    {
-        // The agent can write `id` itself, so no approval of the owner follows it.
-        let approvals = HashMap::new();
-        let busy =
-            storage.rename_agent(space_id, old, agent_id, &before.name, &approvals, || Ok(()))?;
-        if let Some(busy) = busy {
-            return Err(SaveAgentError::Busy(busy));
+    let is_new_name = after.name != before.name.trim();
+    // Files that cannot be written now do not keep the agent from its settings: `agent.yaml` keeps
+    // this id, and the next open or save goes on.
+    let mut unfinished = None;
+    if let Some(old) = id_before_rename(root, space_id, agent_id, before) {
+        match finish_rename(storage, root, space_id, &old, agent_id, before) {
+            Ok(None) => replace_id(&mut after.delegates, &old, Some(agent_id)),
+            Ok(Some(busy)) => return Err(SaveAgentError::Busy(busy)),
+            Err(err) if is_new_name => return Err(err.into()),
+            Err(err) => {
+                warn!(%space_id, %old, %agent_id, "a rename was not finished: {err:#}");
+                unfinished = Some(old);
+            }
         }
-        let is_main = read_space_yaml(root)?.main_agent == *old;
-        let workflows = renamed_workflows(root, old, agent_id);
-        changed.extend(rename_in_files(root, old, agent_id, is_main, &workflows)?);
-        replace_id(&mut after.delegates, old, Some(agent_id));
     }
 
-    let is_new_name = after.name != before.name.trim();
     let free = free_name_in_space(storage, root, space_id, &after.name, Some(agent_id));
     let (free_id, free_name) = match free {
+        _ if unfinished.is_some() => (agent_id.clone(), after.name.clone()),
         Ok((id, name)) if is_new_name || name == after.name => (id, name),
         Err(e) if is_new_name => return Err(SaveAgentError::Invalid(e.to_string())),
         _ => (agent_id.clone(), after.name.clone()),
@@ -162,6 +244,12 @@ pub fn save_agent(
         let workflows = renamed_workflows(root, agent_id, &free_id);
         let folder = agents.join(agent_id.as_str());
         let free_folder = agents.join(free_id.as_str());
+        let yaml_path = folder.join("agent.yaml");
+        let yaml_now = std::fs::read(&yaml_path).map_err(anyhow::Error::from)?;
+        // With the new name and the old id, the file says that the rename is not finished.
+        let mut begun = after.clone();
+        begun.id = agent_id.clone();
+        begun.name = free_name.clone();
         let busy = storage
             .rename_agent(
                 space_id,
@@ -170,9 +258,13 @@ pub fn save_agent(
                 &free_name,
                 &hashes(&workflows),
                 || {
+                    write_agent_yaml(&folder, &begun).map_err(std::io::Error::other)?;
+                    std::fs::File::open(&yaml_path)?.sync_all()?;
                     std::fs::rename(&folder, &free_folder)?;
-                    // Without power the move must not be lost once the rows have the new id.
-                    let _ = std::fs::File::open(&agents).and_then(|agents| agents.sync_all());
+                    // Without power neither may be lost once the rows have the new id.
+                    for changed in [&free_folder, &agents] {
+                        let _ = std::fs::File::open(changed).and_then(|dir| dir.sync_all());
+                    }
                     Ok(())
                 },
             )
@@ -181,14 +273,20 @@ pub fn save_agent(
                 if !folder.exists() {
                     let _ = std::fs::rename(&free_folder, &folder);
                 }
+                let _ = atomic_write(&yaml_path, &yaml_now);
             })
             .context("the agent was not renamed")?;
         match busy {
             Some(busy) if is_new_name => return Err(SaveAgentError::Busy(busy)),
             Some(_) => {}
             None => {
-                let files = rename_in_files(root, agent_id, &free_id, is_main, &workflows)?;
-                changed.extend(files);
+                match rename_in_files(root, agent_id, &free_id, is_main, &workflows) {
+                    Ok(files) => changed.extend(files),
+                    Err(err) => {
+                        warn!(%space_id, %agent_id, %free_id, "a rename was not finished: {err:#}");
+                        unfinished = Some(agent_id.clone());
+                    }
+                }
                 changed.push(format!("agents/{agent_id}"));
                 replace_id(&mut after.delegates, agent_id, Some(&free_id));
                 after.name = free_name;
@@ -197,13 +295,12 @@ pub fn save_agent(
         }
     }
 
-    after.id = id.clone();
+    after.id = unfinished.unwrap_or_else(|| id.clone());
     let folder = agents.join(id.as_str());
     if let Some(soul) = soul {
         atomic_write(&folder.join("SOUL.md"), soul.as_bytes()).map_err(anyhow::Error::from)?;
     }
-    let yaml = serde_yaml::to_string(&after).map_err(anyhow::Error::from)?;
-    atomic_write(&folder.join("agent.yaml"), yaml.as_bytes()).map_err(anyhow::Error::from)?;
+    write_agent_yaml(&folder, &after)?;
     changed.push(format!("agents/{id}"));
     let _ = storage.sync_space_agents(space_id, &[(id.clone(), after.name.clone())]);
 
