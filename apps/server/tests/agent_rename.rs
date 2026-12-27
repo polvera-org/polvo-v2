@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use http::StatusCode;
 use polvo::delegation::check_targets;
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
-use polvo::spaces::git::git_run;
+use polvo::spaces::git::{checkpoint_space, git_run};
 use polvo::types::{AgentId, RunId, RunOutcome, RunState, ThreadId};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -363,8 +363,7 @@ impl Fixture {
         fx.save("ada", json!({ "delegates": ["brain"] })).await;
         fx.write("workflows/plan.yaml", WORKFLOW);
         fx.write("tasks/plan/plan.md", TASK);
-        git_run(&fx.space_dir, &["add", "-A"]).unwrap();
-        git_run(&fx.space_dir, &["commit", "-qm", "Before"]).unwrap();
+        checkpoint_space(&fx.space_dir, "user", "Before", None).unwrap();
         let chat = fx.chat("brain");
         (fx, chat)
     }

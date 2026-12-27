@@ -104,8 +104,9 @@ pub fn load_with_agent_rows(
     Ok(space)
 }
 
-/// Finishes every rename that began and did not end. A folder that was moved by hand has a name
-/// that does not fit it, and an agent of an older version has its own id: both stay as they are.
+/// Finishes every rename that began and did not end. A folder that was moved by hand to the id that
+/// its name gives looks the same, and its chats follow it. One moved elsewhere stays as it is, and so
+/// does an agent of an older version, which has its own id.
 fn finish_cut_renames(storage: &Storage, root: &Path, space_id: &SpaceId) {
     let folders = std::fs::read_dir(root.join("agents")).into_iter().flatten();
     for entry in folders.flatten() {
