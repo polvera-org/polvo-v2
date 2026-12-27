@@ -87,7 +87,7 @@ impl AppState {
         );
         let workflows = crate::workflows::open(&turns, &services.data_dir)?;
         Ok(Self {
-            arms: ConnectedArms::new(services.storage.clone()),
+            arms: services.arms,
             storage: services.storage,
             auth,
             turns,

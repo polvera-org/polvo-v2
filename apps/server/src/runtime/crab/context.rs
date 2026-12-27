@@ -13,7 +13,7 @@ use crate::runtime::crab::environment::{
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
-    WITHOUT_SPACE, append_computer, append_missing, append_own_files, append_owner,
+    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_own_files, append_owner,
     append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
     compose_space_system_prompt,
 };
@@ -146,6 +146,15 @@ async fn prepare_space(
         &snap.agent.credential_aliases,
         all_creds,
     );
+    // A chat that holds a message from outside is told nothing about the owner's computers. One
+    // that cannot be read counts as such a chat.
+    let outside = svc.storage.is_outside_chat(&req.space_id, &req.thread_id);
+    if !outside.unwrap_or(true) {
+        match svc.arms.list() {
+            Ok(arms) => append_arms(&mut out.system_prompt, &arms),
+            Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),
+        }
+    }
     Ok(out)
 }
 
