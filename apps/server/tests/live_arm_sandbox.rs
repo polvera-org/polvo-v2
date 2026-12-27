@@ -37,26 +37,30 @@ async fn create(
         .map_err(|why| why.to_string())
 }
 
-/// The containers of a sandbox, also those that stopped.
-fn containers(sandbox: &str) -> String {
+/// The containers of a sandbox, also those that stopped, and its volumes.
+fn left_of(sandbox: &str) -> String {
     let label = format!("label=sandcrab.sandbox_id={sandbox}");
-    let mut list = Command::new("docker");
-    list.args(["ps", "-aq", "--filter", &label]);
-    let listed = list.output().expect("run docker ps");
-    assert!(listed.status.success(), "{listed:?}");
-    String::from_utf8(listed.stdout).unwrap()
+    let list = |what: &[&str]| {
+        let mut list = Command::new("docker");
+        let listed = list.args(what).args(["-q", "--filter", &label]).output();
+        let listed = listed.expect("run docker");
+        assert!(listed.status.success(), "{listed:?}");
+        String::from_utf8(listed.stdout).unwrap()
+    };
+    list(&["ps", "-a"]) + &list(&["volume", "ls"])
 }
 
 #[tokio::test]
 #[ignore = "needs Docker, crabd and the general template"]
-async fn an_arm_runs_a_program_for_its_hub_and_leaves_no_container() {
+async fn an_arm_runs_a_program_for_its_hub_and_leaves_nothing() {
     // Docker gives root to whoever may use it. The arm needs no more than that.
     assert!(!geteuid().is_root(), "run it as an ordinary user");
     let hub = Hub::start().await;
     let computer = TempDir::new().unwrap();
     let code = hub.make_code().await;
     let args = ["--hub", &hub.url, "--code", &code];
-    let mut arm = RunningArm::start(&mut arm_with_sandcrab(computer.path(), &args)).await;
+    let folder = computer.path().join("the-home-folder-of-alexandra");
+    let mut arm = RunningArm::start(&mut arm_with_sandcrab(&folder, &args)).await;
     assert!(arm.said.contains("Sandcrab is ready"), "{}", arm.said);
     let (arms, id) = (
         &hub.services.arms,
@@ -78,8 +82,8 @@ async fn an_arm_runs_a_program_for_its_hub_and_leaves_no_container() {
     assert!(refused.contains("has uid or gid 0"), "{refused}");
 
     let sandbox = create(arms, &id, &workbench()).await.unwrap();
-    assert!(!containers(&sandbox).is_empty());
-    let argv = ["/bin/sh", "-c", "uname -s; id -u; id -g"].map(String::from);
+    assert!(!left_of(&sandbox).is_empty());
+    let argv = ["/bin/sh", "-c", "uname -s; id -u; id -g; id -un"].map(String::from);
     let program = ProcessSpawnParams {
         sandbox_id: sandbox.clone(),
         open: ProcessOpenParams::new(uuid::Uuid::new_v4().to_string(), argv.into()),
@@ -92,10 +96,12 @@ async fn an_arm_runs_a_program_for_its_hub_and_leaves_no_container() {
             said.extend_from_slice(&bytes);
         }
     }
-    assert_eq!(String::from_utf8(said).unwrap(), "Linux\n1000\n1000\n");
+    // `sshd` lets in only a user that has a name.
+    let said = String::from_utf8(said).unwrap();
+    assert_eq!(said, "Linux\n1000\n1000\nsandcrab\n");
     let destroyed = arms.ask_sandcrab(&id, async |client| client.destroy(&sandbox).await);
     assert!(destroyed.await.unwrap());
-    assert_eq!(containers(&sandbox), "");
+    assert_eq!(left_of(&sandbox), "");
 
     // As a service manager stops it.
     let left = create(arms, &id, &workbench()).await.unwrap();
@@ -103,5 +109,5 @@ async fn an_arm_runs_a_program_for_its_hub_and_leaves_no_container() {
     kill_process(pid, Signal::TERM).unwrap();
     let ended = timeout(Duration::from_secs(60), arm.child.wait()).await;
     assert!(ended.expect("the arm goes on").unwrap().success());
-    assert_eq!(containers(&left), "");
+    assert_eq!(left_of(&left), "");
 }

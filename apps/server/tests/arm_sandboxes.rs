@@ -30,6 +30,23 @@ use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
+const TEMPLATE: &str = "[template]
+name = \"general\"
+version = \"0.1.0\"
+image = \"sandcrab/general:0.1.0\"
+[resources]
+vcpu = 1
+memory_mb = 512
+disk_mb = 2048
+";
+
+fn write_template(templates: &Path) {
+    let template = templates.join("general");
+    std::fs::create_dir_all(&template).unwrap();
+    std::fs::write(template.join("Dockerfile"), "FROM scratch\n").unwrap();
+    std::fs::write(template.join("sandcrab.toml"), TEMPLATE).unwrap();
+}
+
 /// A computer that is an arm of the hub, in this process.
 struct Computer {
     id: ArmId,
@@ -42,15 +59,7 @@ impl Computer {
     async fn join(hub: &Hub, url: &str) -> Self {
         let folder = TempDir::new().unwrap();
         let templates = folder.path().join("templates");
-        let template = templates.join("general");
-        std::fs::create_dir_all(&template).unwrap();
-        std::fs::write(template.join("Dockerfile"), "FROM scratch\n").unwrap();
-        std::fs::write(
-            template.join("sandcrab.toml"),
-            "[template]\nname = \"general\"\nversion = \"0.1.0\"\nimage = \"sandcrab/general:0.1.0\"\n\
-             [resources]\nvcpu = 1\nmemory_mb = 512\ndisk_mb = 2048\n",
-        )
-        .unwrap();
+        write_template(&templates);
         let config = ArmConfig {
             command: None,
             hub: Some(url.parse().unwrap()),
@@ -254,8 +263,8 @@ async fn an_arm_refuses_a_mount_root_another_user_and_too_many_sandboxes() {
         (with("user", json!("0:0")), "has uid or gid 0"),
         (with("user", json!("0:1000")), "has uid or gid 0"),
         (with("user", json!("1000:0")), "has uid or gid 0"),
-        (with("user", json!("1001:1000")), "uid 1001 is not"),
-        (with("user", json!("1000:1001")), "gid 1001 is not"),
+        (with("user", json!("4242:1000")), "uid 4242 is not"),
+        (with("user", json!("1000:4242")), "gid 4242 is not"),
         (with("resources", json!({ "vcpu": 9 })), "at most 8 vcpu"),
         (
             with("resources", json!({ "memory_mb": 16385 })),
@@ -477,4 +486,99 @@ async fn an_arm_without_sandcrab_says_what_is_missing_and_stays_an_arm() {
     let refused = refused.await.unwrap_err().to_string();
     assert_eq!(refused, format!("the arm `Studio` says: {missing}"));
     assert_eq!(online(&hub).await, id);
+}
+
+/// A Docker daemon that has the image and refuses to make anything. Returns what it was asked to
+/// make.
+#[cfg(target_os = "linux")]
+fn stand_in_docker(socket: &Path, image_id: &str) -> Arc<std::sync::Mutex<Vec<Value>>> {
+    use axum::Json;
+    use axum::http::{StatusCode, Uri};
+
+    let asked = Arc::<std::sync::Mutex<Vec<Value>>>::default();
+    let (made, image) = (asked.clone(), json!({ "Id": image_id }));
+    let app = axum::Router::new().fallback(async move |uri: Uri, body: String| {
+        let path = uri.path();
+        if path.ends_with("/create") {
+            let body = serde_json::from_str(&body).unwrap();
+            made.lock().unwrap().push(body);
+            let why = json!({ "message": "the stand-in makes nothing" });
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(why));
+        }
+        match path.rsplit_once('/').unwrap().1 {
+            "version" => (StatusCode::OK, Json(json!({ "Version": "29.0.0" }))),
+            "volumes" => (StatusCode::OK, Json(json!({ "Volumes": [] }))),
+            "json" if path.ends_with("/containers/json") => (StatusCode::OK, Json(json!([]))),
+            "json" if path.contains("/images/") => (StatusCode::OK, Json(image.clone())),
+            _ => (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "message": "not here" })),
+            ),
+        }
+    });
+    let listener = tokio::net::UnixListener::bind(socket).unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    asked
+}
+
+/// GitHub runs this as uid 1001, which could not open a socket of user 1000.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_arm_asks_docker_for_the_hubs_user_whoever_runs_it_and_however_long_its_folder_is() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use sandcrab_core::pins::PinStore;
+    use sandcrab_core::{TemplateManifest, template::ImageArch};
+
+    let hub = Hub::start().await;
+    let computer = TempDir::new().unwrap();
+    let sandcrab = computer.path().join("sandcrab");
+    write_template(&sandcrab.join("templates"));
+    let image_id = format!("sha256:{}", "a".repeat(64));
+    PinStore::open(sandcrab.join("template-pins"))
+        .adopt(
+            &TemplateManifest::from_toml_str(TEMPLATE).unwrap(),
+            ImageArch::host().unwrap(),
+            &image_id,
+        )
+        .unwrap();
+    // The first bytes of a static program, which is all that is read of it here.
+    let crabd = computer.path().join("crabd");
+    let mut program = [0; 64];
+    program[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    program[16] = 2;
+    program[54] = 56;
+    program[18] = if cfg!(target_arch = "x86_64") {
+        62
+    } else {
+        183
+    };
+    std::fs::write(&crabd, program).unwrap();
+    std::fs::set_permissions(&crabd, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let docker = computer.path().join("docker.sock");
+    let asked = stand_in_docker(&docker, &image_id);
+
+    let folder = computer.path().join("the-home-folder-of-alexandra");
+    let code = hub.make_code().await;
+    let mut command = arm_command(&folder, &["--hub", &hub.url, "--code", &code]);
+    command.env("SANDCRAB_HOME", &sandcrab);
+    command.env("SANDCRAB_CRABD", &crabd);
+    command.env("DOCKER_HOST", format!("unix://{}", docker.display()));
+    let running = RunningArm::start(&mut command).await;
+    assert!(
+        running.said.contains("Sandcrab is ready"),
+        "{}",
+        running.said
+    );
+
+    let id = online(&hub).await;
+    let refused = hub
+        .services
+        .arms
+        .ask_sandcrab(&id, async |client| client.create(&workbench()).await);
+    let refused = refused.await.unwrap_err().to_string();
+    assert!(refused.contains("the stand-in makes nothing"), "{refused}");
+    let asked = asked.lock().unwrap();
+    let options = asked[0]["DriverOpts"]["o"].as_str().unwrap();
+    assert!(options.contains("uid=1000,gid=1000"), "{options}");
 }

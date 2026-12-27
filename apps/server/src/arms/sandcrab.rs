@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Error, Result};
+#[cfg(not(target_os = "macos"))]
+use sandcrab_sdk::docker::DockerTransport;
 use sandcrab_sdk::{SandboxError, SandcrabBuilder};
 use sandcrab_server::{BackendName, LimitsConfig, Server, ServerConfig, ServerError};
 use tokio::time::timeout;
@@ -31,7 +33,9 @@ pub(super) fn installed(state_dir: &Path) -> Result<SandcrabBuilder> {
     #[cfg(target_os = "macos")]
     let builder = install.libkrun();
     #[cfg(not(target_os = "macos"))]
-    let builder = install.docker(state_dir);
+    // The other transport is a socket file of the sandbox's user. An arm that runs as anyone else
+    // could not open it, and in a long home folder its path would be too long.
+    let builder = install.docker(state_dir, DockerTransport::Tcp);
     #[cfg(target_os = "macos")]
     let _ = state_dir;
     builder

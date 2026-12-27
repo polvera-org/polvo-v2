@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
+use sandcrab_sdk::docker::DockerTransport;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
     ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab, SandcrabBuilder,
@@ -117,7 +118,11 @@ impl SandcrabInstall {
     }
 
     /// A Sandcrab on Docker that keeps its state in `state_dir`.
-    pub(crate) fn docker(&self, state_dir: &Path) -> Result<SandcrabBuilder> {
+    pub(crate) fn docker(
+        &self,
+        state_dir: &Path,
+        transport: DockerTransport,
+    ) -> Result<SandcrabBuilder> {
         let crabd_path = self.crabd()?;
         let run_dir = state_dir.join("run");
         std::fs::create_dir_all(&run_dir)
@@ -127,6 +132,7 @@ impl SandcrabInstall {
             .docker(DockerConfig {
                 crabd_path,
                 state_dir: run_dir,
+                transport,
                 ..Default::default()
             });
         Ok(self.with_pins(builder))
@@ -153,10 +159,11 @@ impl SandcrabInstall {
 
     /// A Sandcrab whose sandboxes can see `folders` and nothing else of the host.
     pub(crate) fn open(&self, data_dir: &Path, folders: Vec<MountRoot>) -> Result<Sandcrab> {
-        let mut builder = self.docker(&data_dir.join("sandcrab"))?.mount_policy(
-            MountPolicy::new(folders, Vec::new())
-                .context("failed to allow the folders of the sandbox")?,
-        );
+        let policy = MountPolicy::new(folders, Vec::new())
+            .context("failed to allow the folders of the sandbox")?;
+        let mut builder = self
+            .docker(&data_dir.join("sandcrab"), DockerTransport::resolve())?
+            .mount_policy(policy);
         if let Some(dir) = &self.templates_dir {
             builder = builder.templates_dir(dir);
         }

@@ -184,9 +184,11 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.
 ```
 
-The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux your user must also be allowed to use Docker. Then stop the arm and start it again.
+The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux your user must also be allowed to use Docker; it needs no root and may have any user id. Then stop the arm and start it again.
 
 What the hub can do there is run programs in sandboxes, at most four sandboxes at once. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, also for an update, its sandboxes are removed with their files. A Polvo that serves on the same computer keeps its own.
+
+On Linux, `docker ps` shows a second, small container beside each sandbox, with a name that ends in `-relay`. It runs nothing of the sandbox: through it the arm reaches the sandbox, on a port of `127.0.0.1` that asks for a secret of that sandbox.
 
 ### Update the hub and its arms together
 
