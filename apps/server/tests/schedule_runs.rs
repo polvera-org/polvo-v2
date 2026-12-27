@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use http::StatusCode;
-use polvo::extensions::write_built_in;
+use polvo::extensions::{ReceivedEvent, write_built_in};
 use polvo::runtime::ScriptedRuntime;
 use polvo::storage::Storage;
 use polvo::turns::Turns;
 use polvo::types::ThreadId;
 use polvo::workflows::{
-    self, MAX_EVENT_RUNS_PER_HOUR, TURN_HOOKS, dispatch_events, raise_due_schedules,
+    self, MAX_EVENT_RUNS_PER_HOUR, TURN_HOOKS, dispatch_events, raise_due_schedules, raise_event,
 };
 use rusqlite::Connection;
 use sandcrab_workflow::{Engine, RunFilter, RunRecord, RunState};
@@ -439,6 +439,49 @@ async fn a_schedule_waits_for_its_last_run_and_one_time_waits_at_most() {
     let runs = clock.runs();
     assert_eq!(ids(&runs), [format!("1@{MONDAY}"), format!("1@{TUESDAY}")]);
     assert!(Some(&runs[1].created_at) >= runs[0].finished_at.as_ref());
+}
+
+#[tokio::test]
+async fn many_tasks_done_at_once_do_not_make_a_schedule_miss_its_run() {
+    let clock = Clock::new(5).await;
+    clock.turn_on(1).await;
+    let task_done = "/extensions/polvo/events/polvo.task-done/workflows/report";
+    let review = format!("{task_done}?agent_id=polvo");
+    let read = clock.ok("GET", &review, None).await;
+    let body = json!({ "agent_id": "polvo", "sha256": read["sha256"] });
+    clock.ok("PUT", task_done, Some(body)).await;
+    let done = |n: usize| {
+        let event = ReceivedEvent {
+            event: "polvo.task-done".parse().unwrap(),
+            id: n.to_string(),
+            conversation: format!("task-{n}"),
+            from: "owner".to_string(),
+            text: format!("The task {n} is done"),
+            data: Value::Null,
+            restricted: false,
+        };
+        raise_event(&clock.fx.turns, &clock.fx.space_id, &event).unwrap();
+    };
+    clock.dispatch();
+    done(0);
+    clock.all_done(1).await;
+    // All but one of the runs of this hour, without the time that so many take.
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    for n in 1..MAX_EVENT_RUNS_PER_HOUR {
+        let sql = "INSERT INTO event_runs SELECT MIN(id), ?1, ?2 FROM received_events";
+        clock.db().execute(sql, (format!("w{n}"), &now)).unwrap();
+    }
+    let tasks = MAX_EVENT_RUNS_PER_HOUR + 1;
+    (1..=tasks).for_each(done);
+    clock.all_done(tasks + 1).await;
+    assert_eq!(clock.runs().len(), 1);
+    assert!(clock.status().await["paused_until"].is_string());
+
+    clock.look(MONDAY);
+    clock.all_done(tasks + 2).await;
+    let runs = clock.runs();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[1].input["id"], format!("1@{MONDAY}"));
 }
 
 #[tokio::test]

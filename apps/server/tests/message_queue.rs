@@ -1,9 +1,11 @@
 mod support;
 
+use std::pin::pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::poll;
 use http::StatusCode;
 use polvo::message_queue;
 use polvo::runtime::crab::session::{TurnExecutionContext, drain_turn_events};
@@ -18,7 +20,7 @@ use polvo::types::{MessageRole, OutsideSource, RunId, RunOutcome, ThreadId};
 use polvo::workflows::TURN_HOOKS;
 use sandcrab_agent::engine::exec::fake::FakeExecutor;
 use sandcrab_agent::engine::{self, EngineConfig};
-use sandcrab_agent::llm::fake::{reply, text, tool_use};
+use sandcrab_agent::llm::fake::{ScriptedLlm, reply, text, tool_use};
 use sandcrab_agent::llm::{EventSink, LlmClient, LlmError, LlmEvent, LlmStream, Request, Response};
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
@@ -1127,6 +1129,45 @@ async fn crab_takes_what_waits_after_its_tools_or_after_an_answer_that_would_end
         assert_eq!(fx.last_outcome(), Some(RunOutcome::Succeeded));
         assert_eq!((fx.said().1, agent.asked().len()), (1, 3));
     }
+}
+
+/// A turn can end before the chat has read what it did, and so before it reads that the session
+/// took the message. Counted as not taken, the message would be sent a second time.
+#[tokio::test]
+async fn crab_waits_for_the_answer_to_an_offer_after_its_turn_has_ended() {
+    let model = Arc::new(ScriptedLlm::new(vec![uses_a_tool("c1"), answers("Done")]));
+    let sandbox = FakeExecutor::new().on("bash", |_| Ok(json!({ "stdout": "ok" })));
+    let config = EngineConfig::new(model.clone(), Arc::new(sandbox), "", Vec::new());
+    let (handle, mut events) = engine::start(config);
+    handle.prompt("First").unwrap();
+    let ctx = TurnExecutionContext {
+        turn: TurnRequest {
+            run_id: "run".into(),
+            ..Default::default()
+        },
+        cancel: tokio::sync::watch::channel(false).1,
+        provider: "fake".into(),
+        account_alias: "fake".into(),
+        served_model: "fake".into(),
+        space_root: None,
+        services: None,
+    };
+    let (sink, _chat) = tokio::sync::mpsc::channel(64);
+    let output = TurnOutput::new(&ctx.turn, "fake", "fake", &sink);
+    let steers = Steers::default();
+    let open = steers.open(&ctx.turn.run_id);
+    let mut drain = pin!(drain_turn_events(&ctx, &handle, &mut events, open, output));
+    let mut answer = pin!(steers.steer(&ctx.turn.run_id, "Second"));
+    // One poll of each gives the text to the session. The session has not run yet.
+    assert!(poll!(&mut answer).is_pending());
+    assert!(poll!(&mut drain).is_pending());
+    // Nothing reads the events now. The session tells its history once the turn has ended.
+    handle.history().await.unwrap();
+    assert_eq!(model.requests()[1].last().unwrap()["content"], "Second");
+
+    let (end, answer) = tokio::join!(drain, answer);
+    assert_eq!(end.outcome, RunOutcome::Succeeded);
+    assert_eq!(answer, Steered::Taken);
 }
 
 #[tokio::test]
