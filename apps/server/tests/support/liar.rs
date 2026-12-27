@@ -7,6 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use polvo::arms::VERSION;
 use polvo::types::ArmId;
 use reqwest::{Client, Response, StatusCode, Upgraded, header};
+use sandcrab_sdk::protocol::{RecordKind, encode_record};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
@@ -94,7 +95,8 @@ impl Liar {
         tokio::join!(calling, opening)
     }
 
-    /// Answers the next call to its Sandcrab with whatever `answer` makes of the method.
+    /// Answers the next call to its Sandcrab with whatever `answer` makes of the method. For a
+    /// program that is started, this is what the program prints before it ends well.
     pub async fn serves(&mut self, hub: &Hub, answer: impl Fn(&str) -> Value) {
         let ((), mut web) = self.answers(hub, async {}, ready()).await;
         let mut read = Vec::new();
@@ -112,7 +114,9 @@ impl Liar {
                     read.extend_from_slice(&bytes);
                 }
             };
-            let result = match request["method"].as_str().unwrap() {
+            let method = request["method"].as_str().unwrap();
+            let program = method == "process.spawn";
+            let result = match method {
                 "server.hello" => json!({
                     "server_version": "0", "api_version": "1.0", "features": [], "backend": "docker",
                     "limits": {
@@ -122,14 +126,27 @@ impl Liar {
                         "default_ttl_secs": 1, "max_ttl_secs": 1, "max_disk_mb": 1,
                     },
                 }),
+                "process.spawn" => json!({ "process_id": request["params"]["process_id"] }),
                 method => answer(method),
             };
             let said = json!({ "jsonrpc": "2.0", "id": request["id"], "result": result });
             let said = said.to_string();
             let mut frame = (said.len() as u32).to_be_bytes().to_vec();
             frame.extend_from_slice(said.as_bytes());
+            if program {
+                let printed = answer(method);
+                let printed = printed.as_str().unwrap().as_bytes();
+                frame.extend(encode_record(RecordKind::Stdout, printed).unwrap());
+                let exit = json!({ "code": 0, "signal": null, "stderr_tail": "", "timed_out": false,
+                    "cancelled": false, "overflow": false, "tree_clean": true, "duration_ms": 1 });
+                let exit = exit.to_string();
+                frame.extend(encode_record(RecordKind::Exit, exit.as_bytes()).unwrap());
+            }
             for part in frame.chunks(16 * 1024) {
                 web.send(Message::binary(part.to_vec())).await.unwrap();
+            }
+            if program {
+                break;
             }
         }
         // Until the hub has read it all.

@@ -12,7 +12,7 @@ use super::join::{create_folder, printable};
 use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 
 /// The sandboxes that an arm runs at once.
-const MAX_SANDBOXES: u32 = 4;
+pub(super) const MAX_SANDBOXES: u32 = 4;
 /// The most that one sandbox can take. The `general` template asks for less or the same: with more,
 /// a sandbox that names no size would be refused. A workbench asks for all of it.
 pub(super) const MAX_CPUS: u32 = 2;

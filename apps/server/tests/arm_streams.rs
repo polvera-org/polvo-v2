@@ -95,7 +95,7 @@ async fn an_arm_that_opens_nothing_holds_a_fixed_number_of_calls_for_ten_seconds
     let hub = Hub::start().await;
     let arm = Liar::join(&hub).await;
     let mut calls = Vec::new();
-    for _ in 0..64 {
+    for _ in 0..320 {
         let mut call = Box::pin(hub.services.arms.open_stream(&arm.id));
         // It has to ask now, or the next one would take its place.
         assert!((&mut call).now_or_never().is_none());
@@ -111,7 +111,7 @@ async fn an_arm_that_opens_nothing_holds_a_fixed_number_of_calls_for_ten_seconds
     let why = refused.err().unwrap().to_string();
     assert_eq!(
         why,
-        "the arm `Studio` has 64 open streams, as many as it may have"
+        "the arm `Studio` has 320 open streams, as many as it may have"
     );
 
     // The hub hears nothing for less long than makes an arm offline.
@@ -301,7 +301,7 @@ async fn an_arm_takes_only_the_names_of_streams_from_its_hub() {
     }
     sleep(Duration::from_secs(1)).await;
     let most = at_most.load(Ordering::SeqCst);
-    assert!((2..=128).contains(&most), "{most} streams at once");
+    assert!((2..=640).contains(&most), "{most} streams at once");
 
     // Too long to be one: that ends the connection, and the arm makes a new one.
     hub.send(HubMessage::text("x".repeat(1025))).await.unwrap();

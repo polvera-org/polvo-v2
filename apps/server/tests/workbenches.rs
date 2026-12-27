@@ -367,6 +367,8 @@ async fn an_arm_that_lies_shows_an_agent_no_other_space_no_words_and_no_endless_
             row(own, "build")
         })
         .await;
+        arm.serves(&hub, |_| json!("ssh-ed25519 AAAA\n* ssh-ed25519 BBBB\n"))
+            .await;
         arm.serves(&hub, |_| {
             json!([
                 row("other", "theirs"),
@@ -383,8 +385,24 @@ async fn an_arm_that_lies_shows_an_agent_no_other_space_no_words_and_no_endless_
     let many: Vec<Value> = (0..50_000).map(|n| row(own, &format!("w{n}"))).collect();
     let (opened, ()) = tokio::join!(turn.open("Studio", "w7"), async {
         arm.serves(&hub, |_| json!([row(own, "w7")])).await;
+        arm.serves(&hub, |_| json!("ssh-ed25519 AAAA\n")).await;
         arm.serves(&hub, |_| json!(many)).await;
     });
     assert_eq!(opened["new"], false, "{opened}");
     assert_eq!(opened["workbenches"].as_array().unwrap().len(), 64);
+
+    // Its words do not get into a file that `ssh` reads.
+    let id = arm.id.clone();
+    let known = |name: &str| {
+        let file = format!(".ssh/{name}.{id}.arm.known_hosts");
+        std::fs::read_to_string(space.home(&hub).join(file))
+    };
+    assert_eq!(known("build").unwrap(), "workbench ssh-ed25519 AAAA\n");
+    let (refused, ()) = tokio::join!(turn.open("Studio", "bad"), async {
+        arm.serves(&hub, |_| json!([row(own, "bad")])).await;
+        arm.serves(&hub, |_| json!("ssh-ed25519\tAAAA\n")).await;
+        arm.serves(&hub, |_| json!([])).await;
+    });
+    assert_eq!(says(&refused), "the workbench gave no host key");
+    assert!(known("bad").is_err());
 }

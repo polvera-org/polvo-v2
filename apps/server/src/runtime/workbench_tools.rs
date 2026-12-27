@@ -2,17 +2,23 @@
 //! computers.
 
 use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, DuplexStream};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
-use super::crab::cancelled;
-use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, ok_out};
-use crate::arms::{ConnectedArms, Opened, WorkbenchId};
+use super::TurnRequest;
+use super::crab::{CrabRuntimeServices, cancelled, home_of};
+use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, is_outside_chat, ok_out};
+use crate::arms::{ConnectedArms, Opened, SSH_PORT, WorkbenchId};
+use crate::sandbox::AnsweredPort;
+use crate::spaces::schema::load_and_validate_space;
 use crate::types::ArmId;
 
 /// How long a call waits for the arm, and then for the list in its answer. Together they fit in
@@ -23,7 +29,7 @@ const LIST_LIMIT: Duration = Duration::from_secs(15);
 pub(super) fn open_workbench() -> Tool {
     Tool {
         name: "open_workbench",
-        description: "Open a workbench: a Linux sandbox on an arm, one of the owner's other computers, to build and check there. A name that this space already has on that arm gives that workbench with its files; any other name makes a new, empty one, and the answer says so. It has 2 CPUs, 4 GB of memory and the network, and no file, project or credential of yours. It belongs to the space: every agent of the space can use and remove it. Work left in a workbench is not done: copy what counts back into your own folders. A workbench ends, with its files, when the arm restarts. A new one can take two minutes. After an error, open the same name again. The answer lists the space's workbenches on that arm; an arm runs few at once, so remove those that nobody needs.",
+        description: "Open a workbench: a Linux sandbox on an arm, one of the owner's other computers, to build and check there. A name that this space already has on that arm gives that workbench with its files; any other name makes a new, empty one, and the answer says so. It has 2 CPUs, 4 GB of memory and the network, and no file, project or credential of yours. The answer has the host that `ssh`, `rsync` and `scp` reach it by, with nothing to set up. Programs there end when their SSH connection drops, and a workbench has at most 64 connections at once. It belongs to the space: every agent of the space can use and remove it. Work left in a workbench is not done: copy what counts back into your own folders. A workbench ends, with its files, when the arm restarts. A new one can take two minutes. After an error, open the same name again. The answer lists the space's workbenches on that arm; an arm runs few at once, so remove those that nobody needs.",
         main_agent_only: false,
         in_outside_chats: false,
         input_schema: input_schema(),
@@ -32,11 +38,27 @@ pub(super) fn open_workbench() -> Tool {
                 Ok(target) => target,
                 Err(refused) => return refused,
             };
-            let opening = turn.arms.open_workbench(id.clone(), call.agent_id);
+            let network = load_and_validate_space(call.space_root, call.space_id);
+            if !network.is_ok_and(|space| space.space_yaml.network) {
+                return err_out(
+                    "network_off",
+                    "The network of this space is off, and a workbench has it. The owner can turn it on in the space settings.",
+                );
+            }
+            let host = id.host();
+            let opening = turn
+                .arms
+                .open_workbench(id.clone(), call.agent_id, turn.home.clone());
             let mut answer = match turn.wait(WORK_LIMIT, opening) {
                 Ok(opened) => ok_out(json!({
                     "ok": true,
                     "new": opened == Opened::New,
+                    "host": host,
+                    "commands": [
+                        format!("ssh {host} 'cd project && make'"),
+                        format!("rsync -a ./ {host}:project/"),
+                        format!("rsync -a {host}:project/dist/ ./dist/"),
+                    ],
                     "message": match opened {
                         Opened::New => "This workbench is new and empty. If the space had one of this name here, it is gone with its files.",
                         Opened::Existing => "The space had this workbench already. Its files are there.",
@@ -65,7 +87,10 @@ pub(super) fn remove_workbench() -> Tool {
                 Ok(target) => target,
                 Err(refused) => return refused,
             };
-            match turn.wait(WORK_LIMIT, turn.arms.remove_workbench(id)) {
+            match turn.wait(
+                WORK_LIMIT,
+                turn.arms.remove_workbench(id, turn.home.clone()),
+            ) {
                 Ok(true) => ok_out(json!({ "ok": true, "removed": true })),
                 Ok(false) => ok_out(json!({
                     "ok": true,
@@ -75,6 +100,30 @@ pub(super) fn remove_workbench() -> Tool {
                 Err(why) => err_out("workbench_failed", &why),
             }
         },
+    }
+}
+
+/// The way from a turn's sandbox to the workbenches of its space. Whose turn it is comes from here
+/// and not from what is said on the port. A message from outside can still come while the turn
+/// runs, so each connection is checked.
+pub(super) fn ssh_port(services: &CrabRuntimeServices, turn: &TurnRequest) -> AnsweredPort {
+    let (arms, storage) = (services.arms.clone(), services.storage.clone());
+    let (space, chat) = (turn.space_id.clone(), turn.thread_id.clone());
+    let answer = move |mut ssh: DuplexStream| {
+        let (arms, space) = (arms.clone(), space.clone());
+        let outside = is_outside_chat(Some(&storage), &space, Some(&chat));
+        tokio::spawn(async move {
+            if outside {
+                let why = b"A chat with a message from outside has no way to a workbench.\n";
+                let _ = ssh.write_all(why).await;
+            } else {
+                arms.carry_ssh(&space, ssh).await;
+            }
+        });
+    };
+    AnsweredPort {
+        port: SSH_PORT,
+        answer: Arc::new(answer),
     }
 }
 
@@ -94,6 +143,8 @@ struct InTurn<'a> {
     arms: &'a ConnectedArms,
     stopped: &'a watch::Receiver<bool>,
     server: Handle,
+    /// Of the agents of the space. The keys go there.
+    home: PathBuf,
 }
 
 impl InTurn<'_> {
@@ -124,9 +175,12 @@ impl InTurn<'_> {
 /// The workbench that a call names, in the space of its turn. Nothing has gone to an arm yet.
 fn target<'a>(call: &ToolCall<'a>) -> Result<(InTurn<'a>, WorkbenchId), ScopedToolOutcome> {
     let extras = &call.extras;
-    let (Some(arms), Some(stopped), Ok(server)) =
-        (extras.arms, extras.stopped, Handle::try_current())
-    else {
+    let (Some(arms), Some(stopped), Some(data_dir), Ok(server)) = (
+        extras.arms,
+        extras.stopped,
+        extras.data_dir,
+        Handle::try_current(),
+    ) else {
         return Err(err_out(
             "runtime_unavailable",
             "A workbench needs a turn of a chat",
@@ -147,6 +201,7 @@ fn target<'a>(call: &ToolCall<'a>) -> Result<(InTurn<'a>, WorkbenchId), ScopedTo
         arms,
         stopped,
         server,
+        home: home_of(data_dir, call.space_id),
     };
     id().map(|id| (turn, id))
         .map_err(|why: String| err_out("invalid_workbench", &why))

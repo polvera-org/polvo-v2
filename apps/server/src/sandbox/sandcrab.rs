@@ -5,19 +5,26 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use sandcrab_agent::engine::SandboxSpawner;
+use sandcrab_sdk::core::{BoxedStream, ForwardSpec};
 use sandcrab_sdk::docker::DockerTransport;
 use sandcrab_sdk::{
     DockerConfig, HostMount, MountDelivery, MountPolicy, MountRoot, NetworkPolicy, ReapScope,
     ResourceOverrides, Sandbox, SandboxConfig, SandboxError, Sandcrab, SandcrabBuilder,
 };
+use tokio::io::duplex;
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, watch};
 use tracing::warn;
 
-use super::{SANDBOX_TEMPLATE, SandboxEnvironment};
+use super::{AnsweredPort, SANDBOX_TEMPLATE, SandboxEnvironment};
 use crate::config;
 
 const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
+/// What Polvo and a program in the sandbox can have on its way on an answered port.
+const ANSWERED_BUFFER: usize = 64 * 1024;
+/// The connections of an answered port at once. Sandcrab ends one more without a word, so this is
+/// above every limit whose refusal has words.
+const ANSWERED_CONNECTIONS: u32 = 128;
 const NO_CRABD: &str =
     "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
 
@@ -26,6 +33,7 @@ const NO_CRABD: &str =
 pub struct SpaceSandboxSpawner {
     pub(super) sandcrab: Sandcrab,
     pub(super) config: SandboxConfig,
+    answered: Option<AnsweredPort>,
     /// Held while a sandbox starts.
     starting: Mutex<()>,
     /// The signal of the turn that the sandbox is for. A turn tries a start that failed once
@@ -60,11 +68,23 @@ impl SandboxSpawner for SpaceSandboxSpawner {
         let sandbox = started.map_err(|e| format!("failed to start the sandbox: {e}"))?;
         if !self.config.forwards.is_empty() {
             sandbox
-                .serve_forwards_with(|port| TcpStream::connect(("127.0.0.1", port)))
+                .serve_forwards_with({
+                    let answered = self.answered.clone();
+                    move |port| connect(port, answered.clone())
+                })
                 .map_err(|e| format!("failed to serve the ports of the sandbox: {e}"))?;
         }
         Ok(sandbox)
     }
+}
+
+async fn connect(port: u16, answered: Option<AnsweredPort>) -> std::io::Result<BoxedStream> {
+    if let Some(own) = answered.filter(|own| own.port == port) {
+        let (ours, theirs) = duplex(ANSWERED_BUFFER);
+        (own.answer)(ours);
+        return Ok(Box::new(theirs));
+    }
+    Ok(Box::new(TcpStream::connect(("127.0.0.1", port)).await?))
 }
 
 /// Docker can miss its time limit when the disk is busy. Nothing has run in the sandbox yet, so it
@@ -194,6 +214,12 @@ impl SandcrabInstall {
         if let Some(port) = env.tools_port {
             config = config.forward(port);
         }
+        if let Some(AnsweredPort { port, .. }) = &env.answered_port {
+            config.forwards.push(ForwardSpec {
+                guest_port: *port,
+                max_connections: Some(ANSWERED_CONNECTIONS),
+            });
+        }
         let mut folders = Vec::with_capacity(env.mounts.len());
         for mount in &env.mounts {
             let path = std::fs::canonicalize(&mount.host_path)
@@ -216,6 +242,7 @@ impl SandcrabInstall {
         Ok(SpaceSandboxSpawner {
             sandcrab: self.open(data_dir, folders)?,
             config,
+            answered: env.answered_port.clone(),
             starting: Mutex::default(),
             turn: None,
         })

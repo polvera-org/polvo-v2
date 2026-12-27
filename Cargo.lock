@@ -1652,6 +1652,7 @@ dependencies = [
  "percent-encoding",
  "rand 0.9.5",
  "reqwest",
+ "ring",
  "rusqlite",
  "rust-embed",
  "rustix",
