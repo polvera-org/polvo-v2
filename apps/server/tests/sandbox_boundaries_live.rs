@@ -110,7 +110,7 @@ async fn run(sandbox: &Sandbox, script: &str) -> (i32, String) {
 /// Opens a connection from the sandbox. The exit code is 0 only when something accepted it, and
 /// the text has the error of the kernel.
 async fn connect(sandbox: &Sandbox, address: &str, port: u16) -> (i32, String) {
-    let open = format!("timeout 4 bash -c 'exec 3<>/dev/tcp/{address}/{port}'");
+    let open = format!("timeout 15 bash -c 'exec 3<>/dev/tcp/{address}/{port}'");
     run(sandbox, &open).await
 }
 

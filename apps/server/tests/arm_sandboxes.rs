@@ -22,7 +22,9 @@ use sandcrab_sdk::protocol::{ProcessOpenParams, StdinMode};
 use sandcrab_sdk::server_client::ServerClient;
 use sandcrab_sdk::{SandboxId, Sandcrab};
 use serde_json::{Value, json};
-use support::arms::{Computer, TEMPLATE, online, write_template};
+use support::arms::{Computer, online};
+#[cfg(target_os = "linux")]
+use support::arms::{TEMPLATE, write_template};
 use support::hub::{Hub, RunningArm, Way, arm_command, pass};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
