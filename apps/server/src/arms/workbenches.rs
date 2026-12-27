@@ -22,6 +22,8 @@ const OPENED_BY_LABEL: &str = "polvo.opened-by";
 const MAX_LISTED: usize = 64;
 /// How long the hub waits for a new workbench. An agent's tool gives up long before, and the name
 /// stays taken: the arm lists a sandbox only when it is ready, so another open would make a second.
+/// That still happens when the hub stops waiting and the arm goes on: after a create that takes
+/// longer than this, a connection that broke, or a restart of the hub.
 const CREATE_WAIT: Duration = Duration::from_secs(600);
 
 /// One workbench of a space on an arm.
@@ -55,12 +57,14 @@ impl AtWork {
 }
 
 impl ConnectedArms {
-    /// Finds the workbench, or makes a new and empty one. It goes on when the caller stops waiting,
-    /// and whoever opens the same name next waits for it.
+    /// Finds the workbench, or makes a new and empty one. Once it has started, it goes on when the
+    /// caller stops waiting, and whoever opens the same name next waits for it.
     pub async fn open_workbench(&self, id: WorkbenchId, agent: &AgentId) -> Result<Opened> {
         let (arms, agent) = (self.clone(), agent.clone());
+        // Outside the task: a caller that stops waiting for its turn makes nothing later.
+        let turn = self.at_work.take(&id).await;
         let opening = tokio::spawn(async move {
-            let _turn = arms.at_work.take(&id).await;
+            let _turn = turn;
             let labels = labels(&id.space, Some(&id.name));
             if !arms.sandboxes(&id.arm, &labels).await?.is_empty() {
                 return Ok(Opened::Existing);
@@ -83,7 +87,7 @@ impl ConnectedArms {
             let _turn = arms.at_work.take(&id).await;
             let labels = labels(&id.space, Some(&id.name));
             let found = arms.sandboxes(&id.arm, &labels).await?;
-            // More than one only when a connection broke while the arm was making it.
+            // More than one only as `CREATE_WAIT` says.
             for (sandbox, _) in &found {
                 arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
                     .await?;
