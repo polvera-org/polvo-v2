@@ -143,7 +143,7 @@ async fn serve_push(
     // The arm can be removed by now.
     check_token(state, headers)?;
     let state = state.clone();
-    // It goes on when the client is gone: a push is made whole or not at all.
+    // It goes on when the client is gone, and does not stop between two files.
     let answer = blocking(move || {
         let _slot = slot;
         check_branch(&space.root)?;
@@ -155,7 +155,9 @@ async fn serve_push(
         let raise = |done: &_| state.turns.tasks_done(&space.id, done);
         take_push(&space.root, &request, &trial, note, raise).map_err(|err| {
             tracing::error!(space_id = %space.id, error = %format!("{err:#}"), "a push failed");
-            ApiError::internal("The hub could not take the push. Its log says why, and names any file of the push that is left in the space.")
+            ApiError::internal(
+                "The hub could not take the push. Its log says why. No file has changed.",
+            )
         })
     })
     .await?;

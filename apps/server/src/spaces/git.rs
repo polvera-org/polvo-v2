@@ -40,9 +40,13 @@ const SAFE_CONFIG: [&str; 4] = [
 /// names. Filters, such as git-lfs, still run: never run a command that reads the working files,
 /// such as `git status`, in a project.
 pub fn git_run(repo: &Path, args: &[&str]) -> Result<String> {
-    let mut command = Command::new("git");
-    command.current_dir(repo).stdin(Stdio::null());
-    add_safe_settings(&mut command);
+    run_git(Command::new("git").stdin(Stdio::null()), repo, args)
+}
+
+/// Runs a Git command that has its own input or variables as `git_run` does.
+pub(super) fn run_git(command: &mut Command, repo: &Path, args: &[&str]) -> Result<String> {
+    command.current_dir(repo);
+    add_safe_settings(command);
     let output = command
         .args(args)
         .output()

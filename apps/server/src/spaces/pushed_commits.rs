@@ -269,6 +269,12 @@ fn each_change(
 
 fn refuse_change(change: &Change) -> Option<String> {
     let path = shown(&change.path);
+    // `git_each` puts this where a name is not UTF-8.
+    if change.path.contains(char::REPLACEMENT_CHARACTER) {
+        return Some(format!(
+            "The name {path} is not UTF-8, and some disks do not take it. Give it another name. If it is on the hub already, rename it there."
+        ));
+    }
     if matches!(change.mode.as_str(), "120000" | "160000") {
         return Some(format!(
             "A push cannot bring a link or a submodule, in any of its commits: {path}. To leave it out: git reset --soft origin/main, then commit without it."
