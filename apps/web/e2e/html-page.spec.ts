@@ -158,6 +158,18 @@ test('a page without its scripts has no password field and no link in a formula'
 const crowded = (tag: string, inside: string) =>
   `<${tag} ${Array.from({ length: 40_000 }, (_, at) => 'a' + at).join(' ')}>${inside}</${tag}>`
 
+test('an element with very many attributes keeps its name, whatever its controls are called', async ({ page }) => {
+  const form = crowded('form', '<input name="localName"><input name="namespaceURI">Named')
+  const { view } = await openHtmlPage(page, polvo, form)
+  const frame = view.frameLocator('iframe')
+  await expect(frame.getByText('Named')).toBeVisible()
+  const made = await frame.locator('input').first().evaluate((input) => {
+    const read = (name: string) => Object.getOwnPropertyDescriptor(Element.prototype, name)!.get!.call(input.parentElement)
+    return [read('localName'), read('namespaceURI')]
+  })
+  expect(made).toEqual(['form', 'http://www.w3.org/1999/xhtml'])
+})
+
 test('an element with very many attributes does not hold up the page', async ({ page }) => {
   const { view, file } = await openHtmlPage(page, polvo, '<p>First</p>')
   const frame = view.frameLocator('iframe')
