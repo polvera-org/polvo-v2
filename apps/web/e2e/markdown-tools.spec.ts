@@ -500,7 +500,7 @@ test.describe('On a phone', () => {
     writeFileSync(join(folder, 'menu.md'), '---\nstatus: todo\norder: 1000\n---\n# Menu\n\nIt is wrong.\n')
     const phone = await onPhone(browser, page, 'One\n')
     await phone.goto(polvo.url)
-    await phone.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: 'Tasks' }).tap()
+    await phone.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Tasks' }).tap()
     await phone.locator('.task-name', { hasText: 'Menu' }).tap()
     const comment = phone.getByRole('textbox', { name: 'Add a comment' })
     await comment.fill('Half a comment')

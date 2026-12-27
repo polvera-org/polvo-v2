@@ -168,7 +168,7 @@ test('a space connects, changes one field, keeps what was typed, and removes the
   await page.locator('.prefs-scroll').evaluate((el) => el.scrollTo(0, 0))
   await field('Token').focus()
   for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
-  const bar = page.getByRole('navigation', { name: 'Pages' })
+  const bar = page.getByRole('navigation', { name: 'Main' })
   await expect(connect).toBeFocused()
   await expect(bar).toBeVisible()
   const low = (await connect.boundingBox())!

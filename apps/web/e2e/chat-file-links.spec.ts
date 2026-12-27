@@ -69,6 +69,35 @@ test('a link in an answer opens the file beside the chat, also one that comes la
     write('agents/polvo/deliverables/later.md', '# Here now\n')
     await expect(page.getByRole('heading', { name: 'Here now' })).toBeVisible()
     await expect(page.getByText('File not found')).toHaveCount(0)
+    // There was no room for a third file pane: it took the place of the plan, the newest, and the chat stays.
+    const panes = page.locator('.pw-pane')
+    await expect(panes).toHaveCount(3)
+    await expect(page.getByRole('heading', { name: 'Launch plan' })).toHaveCount(0)
+    await expect(chat).toBeVisible()
+
+    // What is typed in a file that makes room is still there when the file is shown again.
+    await answer.getByRole('button', { name: 'the plan' }).click()
+    const plan = page.getByRole('region', { name: 'plan.md' })
+    await plan.getByRole('button', { name: 'Edit', exact: true }).click()
+    await plan.getByRole('textbox').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('Typed and not saved')
+    await answer.getByRole('button', { name: 'one for later' }).click()
+    await expect(plan).toHaveCount(0)
+    await answer.getByRole('button', { name: 'the plan' }).click()
+    await expect(plan).toContainText('Typed and not saved')
+
+    // The search was asked for from the pane that makes room, so the keyboard goes on from the one it opens.
+    await plan.getByRole('textbox').click()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByRole('combobox', { name: 'Find anything' }).fill('later.md')
+    await expect(page.getByRole('option', { name: /later\.md/ })).toBeVisible()
+    await page.keyboard.press('Shift+Enter')
+    await expect(plan).toHaveCount(0)
+    const found = panes.filter({ has: page.getByRole('heading', { name: 'Here now' }) })
+    await expect.poll(() => found.evaluate((pane) => pane.contains(document.activeElement))).toBe(true)
+    await expect(panes).toHaveCount(3)
+    await shots(page, 'reused')
 
     // The log of the turn shows the same answer, and its links open the same way.
     await chat.getByRole('button', { name: 'Log of this turn' }).click()

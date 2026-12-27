@@ -202,7 +202,7 @@ test.describe.serial('Logs', () => {
     await expect(rows(page).first()).toBeFocused()
 
     // The row of sections still shows where the owner is after a turn filled the screen.
-    const pages = page.getByRole('navigation', { name: 'Pages' })
+    const pages = page.getByRole('navigation', { name: 'Main' })
     await pages.getByRole('button', { name: 'Tasks' }).click()
     await pages.getByRole('button', { name: 'Settings' }).click()
     const tab = page.getByRole('button', { name: 'Logs' })
