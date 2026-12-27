@@ -27,6 +27,7 @@ pub struct Hub {
     pub install_key: String,
     pub storage: Storage,
     pub turns: Turns,
+    pub services: CrabRuntimeServices,
 }
 
 impl Hub {
@@ -49,7 +50,7 @@ impl Hub {
         let install_key = auth.install_key().to_string();
         let services = CrabRuntimeServices::open(data.path().to_path_buf()).unwrap();
         let storage = services.storage.clone();
-        let state = AppState::new(auth, services, runtime, "scripted").unwrap();
+        let state = AppState::new(auth, services.clone(), runtime, "scripted").unwrap();
         let turns = state.turns.clone();
         let app = build_router(state);
         let served = app.clone();
@@ -61,6 +62,7 @@ impl Hub {
             install_key,
             storage,
             turns,
+            services,
         }
     }
 
