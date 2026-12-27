@@ -212,8 +212,12 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Resul
     )?;
 
     let agents = {
-        let mut stmt =
-            conn.prepare("SELECT id, space_id, name FROM agents WHERE space_id = ?1 ORDER BY id")?;
+        // The main agent first, under either form of its row id.
+        let mut stmt = conn.prepare(
+            "SELECT a.id, a.space_id, a.name FROM agents a JOIN spaces s ON s.id = a.space_id
+             WHERE a.space_id = ?1
+             ORDER BY a.id IN (s.main_agent_id, s.id || ':' || s.main_agent_id) DESC, a.id",
+        )?;
         let rows = stmt.query_map(params![space_id], |row| {
             Ok(AgentInfo {
                 id: row.get::<_, AgentId>(0)?.without_space(space_id),
