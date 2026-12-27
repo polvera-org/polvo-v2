@@ -163,7 +163,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 
 ### The arm's service
 
-The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On macOS its file also gives a `PATH` with Homebrew and Docker, since Sandcrab runs `mke2fs` and `docker` by name. A service that Polvo 0.2.4 or older installed has none: do step 5 of [Join](#join) again. On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
+The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user service on Linux. It reads the address and the token where the join put them: `hub.json` in `~/Library/Application Support/org.polvera.Polvo-Arm` on macOS or `~/.local/share/polvo-arm` on Linux, in a folder that only your user can open. It starts when you log in. On macOS its file also gives a `PATH` with Homebrew and Docker, since Sandcrab runs `mke2fs` and `docker` by name. A service that Polvo 0.2.4 or older installed [has none yet](#update-the-hub-and-its-arms-together). On Linux it stops when your last session ends, unless you run `loginctl enable-linger`.
 
 | | macOS | Linux |
 | --- | --- | --- |
@@ -184,9 +184,9 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.
 ```
 
-It says ready only when it also found what a workbench is made from: the `general` image and, on a Mac, `mke2fs`. It looks once, when it starts.
+It says ready only when it also found the `general` image and, on a Mac, `mke2fs` ([what ready does not cover](#when-the-row-is-ready-and-a-workbench-does-not-open)). It looks once, when it starts.
 
-The arm stays online without it, and Git works. A workbench is one of these sandboxes: an agent opens it by name, to build and check there ([what a workbench is](how-it-works.md#workbenches)). Before you set an arm up for workbenches, read [what a workbench reaches](#what-a-workbench-reaches).
+An arm that is not ready stays online, and Git works. A workbench is one of these sandboxes: an agent opens it by name, to build and check there ([what a workbench is](how-it-works.md#workbenches)). Before you set an arm up for workbenches, read [what a workbench reaches](#what-a-workbench-reaches).
 
 The hub needs no setting. It must run as the user with id 1000 (`id -u`), or agents cannot `ssh` into a workbench ([limits](#limits-of-a-workbench)). A hub on a Mac does not: read that limit before you set an arm up for it.
 
@@ -211,7 +211,7 @@ Then Settings → Arms on the hub shows **Ready for workbenches** in the arm's r
 
 These steps are by hand, and [nobody has tried them](#not-yet-tried).
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Homebrew](https://brew.sh). Docker builds the image; workbenches run on libkrun, not in Docker.
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Homebrew](https://brew.sh). Start Docker, and keep it running until step 3 is done: it builds the image, and the first sandbox makes its disk from it. Workbenches run on libkrun, not in Docker.
 2. Install libkrun and what makes its disks, and put the second on the `PATH` of this Terminal:
 
    ```sh
@@ -219,7 +219,7 @@ These steps are by hand, and [nobody has tried them](#not-yet-tried).
    export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
    ```
 
-3. In the same Terminal, install Sandcrab, build the image, install Sandcrab's copy of libkrun, and start one sandbox to check that libkrun starts it:
+3. In the same Terminal, install Sandcrab, build the image, install Sandcrab's copy of libkrun, and start one sandbox. That checks that libkrun starts it, and makes the disk from the image that every workbench uses:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
@@ -230,27 +230,26 @@ These steps are by hand, and [nobody has tried them](#not-yet-tried).
    ```
 
    `sandcrab libkrun install` takes only the versions of libkrun that it names, and says so when Homebrew has others. [Sandcrab's macOS setup](https://github.com/polvera-org/sandcrab/blob/main/docs/hosting.md#2-macos-apple-silicon) says what to do then.
-4. Still in that Terminal, stop the arm's service and run the arm by hand:
+4. Start the arm again, so that it looks again:
 
    ```sh
    launchctl bootout gui/$(id -u)/org.polvera.Polvo.Arm
-   ~/.local/bin/polvo arm
-   ```
-
-   Settings → Arms on the hub should now show **Ready for workbenches** in the arm's row.
-5. On the hub, ask an agent to open a workbench on this computer. Once it is open, press Ctrl+C in the Terminal and start the service again:
-
-   ```sh
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist
    ```
 
-   That workbench ends, but the disk image that it needed stays.
+   If Polvo 0.2.4 or older installed the arm's service, do [step 5 of Join](#join) instead: the service gets [a new file](#update-the-hub-and-its-arms-together) and starts again.
 
-Do not skip steps 4 and 5. Sandcrab makes a disk image with `mke2fs` once for each size of disk, and a workbench's is 32 GB, not the size that step 3 made. The service's `PATH` has no Homebrew, so by the code, which nobody has run on a Mac, the first workbench fails when the service has to make that image.
+Then Settings → Arms on the hub should show **Ready for workbenches** in the arm's row.
 
 #### When the row is ready and a workbench does not open
 
-**Ready for workbenches** says that Sandcrab started when the arm did. It does not say that the image is built: without it, `open_workbench` answers ``template `general`: Unpinned``. Run the build command of your setup above, then start the arm again. An image built with Sandcrab 0.5.4 or older has no SSH server: build it again too. When Docker stops later, the row still says ready until the arm starts again, and `open_workbench` answers with the error.
+**Ready for workbenches** says what the arm found when it started: Sandcrab runs, the `general` image was built there and, on a Mac, `mke2fs` runs. When one of these is missing, the row says which and what to do. Then start the arm again.
+
+It does not cover these, and `open_workbench` or `ssh` then fails:
+
+- **Docker stopped later, on a Linux arm.** The row still says ready until the arm starts again. Start Docker.
+- **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. Run the build command of your setup above again, then start the arm again.
+- **The image has no disk yet, on a Mac.** Step 3 makes it. After a new build of the image or an update of Sandcrab, the next workbench makes a new one, and Docker must run for that.
 
 #### What a workbench reaches
 
@@ -291,6 +290,8 @@ The hub takes only an arm of its own version. After you update the hub, install 
 
 The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
+**On a Mac, use the command of step 5 when the arm's service was installed by Polvo 0.2.4 or older.** An update of the program alone keeps the old service file, whose `PATH` has no Homebrew, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
+
 ### Remove an arm
 
 On the hub, choose **Remove** in the arm's row of Settings → Arms. The hub forgets the arm and ends its token: the arm's program says so and stops for good, and a clone of a space on that computer can no longer pull. Nothing on that computer is deleted.
@@ -326,8 +327,7 @@ These were not tried:
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **Sandboxes on an arm on a Mac.** The arm starts Sandcrab with libkrun there, which has never run, and neither has its check for `mke2fs`, or the `PATH` of its service.
-- **Everything about workbenches on a Mac:** [the steps](#set-up-a-mac), whether the row then says ready, opening one, `ssh` into it from a hub on Linux, and what it reaches. The arm starts Sandcrab with libkrun there, which has never run.
+- **Everything about workbenches on a Mac:** [the steps](#set-up-a-mac), whether the row then says ready, opening one, `ssh` into it from a hub on Linux, and what it reaches. The arm starts Sandcrab with libkrun there, which has never run, and neither has its check for `mke2fs`, or the `PATH` of its service.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
 - **A workbench on an arm that is another computer than the hub's,** with a real model using it.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
