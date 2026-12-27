@@ -444,6 +444,12 @@ dialog header {
   overflow-wrap: anywhere;
   animation: enter var(--pop-time) var(--ease);
 }
+@media (max-width: 760px) {
+  /* Under the header, which has the space switcher. */
+  .app-failure {
+    top: calc(var(--view-top, 0px) + var(--head) + 8px);
+  }
+}
 /* Things that open: they rise a little and settle. */
 @keyframes enter {
   from {
