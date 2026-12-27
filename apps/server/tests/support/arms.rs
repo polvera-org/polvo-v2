@@ -6,8 +6,10 @@ use std::time::Duration;
 use anyhow::Result;
 use polvo::arms::{VERSION, run_arm_as};
 use polvo::config::ArmConfig;
-use polvo::runtime::{ToolsBridge, TurnRequest};
-use polvo::types::{AgentId, ArmId, SpaceId, ThreadId};
+use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, ToolsBridge, TurnRequest};
+use polvo::sandbox::AnsweredPort;
+use polvo::storage::{NewMessage, payload_hash};
+use polvo::types::{AgentId, ArmId, MessageRole, OutsideSource, SpaceId, ThreadId};
 use reqwest::{Client, Method};
 use sandcrab_core::testing::{FakeBackend, FakeEvent};
 use sandcrab_sdk::Sandcrab;
@@ -18,6 +20,7 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 use super::hub::Hub;
+use super::programs::Programs;
 
 pub const TEMPLATE: &str = "[template]
 name = \"general\"
@@ -40,6 +43,7 @@ pub fn write_template(templates: &Path) {
 pub struct Computer {
     pub id: ArmId,
     pub sandboxes: FakeBackend,
+    pub programs: Programs,
     pub program: JoinHandle<Result<()>>,
     pub folder: TempDir,
 }
@@ -57,7 +61,9 @@ impl Computer {
             data_dir: Some(folder.path().to_path_buf()),
         };
         let sandboxes = FakeBackend::shared_kernel();
-        let backend = sandboxes.clone();
+        let programs = Programs::new(sandboxes.clone(), &folder.path().join("workbenches"));
+        std::fs::create_dir(folder.path().join("workbenches")).unwrap();
+        let backend = programs.clone();
         let program = tokio::spawn(run_arm_as(config, VERSION, move |_| {
             Ok(Sandcrab::builder()
                 .backend(backend)
@@ -67,6 +73,7 @@ impl Computer {
         Self {
             id,
             sandboxes,
+            programs,
             program,
             folder,
         }
@@ -119,6 +126,53 @@ impl Space {
             chat: chat.unwrap().id,
             root,
         }
+    }
+
+    /// The home that the sandboxes of this space share.
+    pub fn home(&self, hub: &Hub) -> PathBuf {
+        hub.data.path().join("homes").join(self.id.as_str())
+    }
+
+    /// The port to the workbenches, if a turn of this space's chat gets one now.
+    pub async fn ssh_port(&self, hub: &Hub, agent: &str) -> Option<AnsweredPort> {
+        let turn = TurnRequest {
+            space_id: self.id.clone(),
+            agent_id: AgentId::from(agent),
+            thread_id: self.chat.clone(),
+            run_id: "run".into(),
+            ..Default::default()
+        };
+        let config = CrabRuntimeConfig {
+            data_dir: hub.data.path().to_path_buf(),
+            model: "subq/test".to_string(),
+            sandcrab: Default::default(),
+            api_key: "test".to_string(),
+        };
+        let crab = CrabRuntime::new(config).unwrap();
+        let crab = crab.with_services(hub.services.clone());
+        let prepared = crab.prepare_turn(&turn).await.unwrap();
+        prepared.env.sandbox.answered_port
+    }
+
+    /// Someone outside Polvo writes in the chat.
+    pub fn hear_from_outside(&self, hub: &Hub) {
+        let source = OutsideSource {
+            service: "slack".parse().unwrap(),
+            sender: "U123".to_string(),
+        };
+        let message = NewMessage {
+            role: MessageRole::Outside,
+            from_thread_id: None,
+            step_outcome: None,
+            delegated_by: None,
+            source: Some(&source),
+            posted_as: None,
+            text: "Hello",
+        };
+        let (key, hash) = ("event-1".into(), payload_hash(&message.text));
+        let storage = &hub.storage;
+        let queued = storage.enqueue(&self.id, "extension", &key, &self.chat, message, &hash);
+        queued.unwrap();
     }
 
     /// A turn of an agent in this space. Its tools are called as Claude Code calls them.

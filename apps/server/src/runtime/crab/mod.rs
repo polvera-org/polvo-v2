@@ -33,6 +33,7 @@ use crate::vendor::ensure_gh;
 use crate::wiki::WikiIndexManager;
 
 pub(crate) use cancel::{Cancels, cancelled};
+pub(crate) use environment::home_of;
 pub use environment::{TurnEnvironment, check_project_folder, is_reserved_variable};
 
 #[derive(Clone)]

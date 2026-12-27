@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use sandcrab_sdk::MountMode;
+use tokio::io::DuplexStream;
 
 pub(crate) const IMAGE_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -10,6 +13,20 @@ pub struct MountEntry {
     pub host_path: PathBuf,
     pub guest_path: PathBuf,
     pub mode: MountMode,
+}
+
+/// A port of the sandbox that Polvo answers itself. Nothing listens on the host for it.
+#[derive(Clone)]
+pub struct AnsweredPort {
+    pub port: u16,
+    /// Gets Polvo's end of each connection. It must not block.
+    pub answer: Arc<dyn Fn(DuplexStream) + Send + Sync>,
+}
+
+impl fmt::Debug for AnsweredPort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.port.fmt(f)
+    }
 }
 
 /// What a sandbox gets: its folders, variables and network.
@@ -21,6 +38,7 @@ pub struct SandboxEnvironment {
     pub network: bool,
     /// A port on the host's 127.0.0.1 that the sandbox reaches as its own 127.0.0.1.
     pub tools_port: Option<u16>,
+    pub answered_port: Option<AnsweredPort>,
 }
 
 impl SandboxEnvironment {
@@ -32,6 +50,7 @@ impl SandboxEnvironment {
             variables: BTreeMap::new(),
             network,
             tools_port: None,
+            answered_port: None,
         };
         env.set("HOME", "/tmp");
         env.set("PATH", IMAGE_PATH);

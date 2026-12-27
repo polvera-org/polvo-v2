@@ -221,6 +221,47 @@ async fn a_workbench_that_is_made_after_its_turn_stopped_is_the_one_that_the_nex
 }
 
 #[tokio::test]
+async fn an_open_that_was_stopped_while_it_waited_for_the_name_makes_nothing_later() {
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    let bridge = ToolsBridge::start(&hub.services).await.unwrap();
+    let space = Space::add(&hub, "a").await;
+    let one = space.turn(&bridge, "polvo").await;
+    let two = space.turn(&bridge, "ada").await;
+    let three = space.turn(&bridge, "polvo").await;
+    arm.sandboxes
+        .mock
+        .first_frame_delay_ms
+        .store(3000, Ordering::SeqCst);
+    let started = async {
+        while arm.started() == 0 {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let (opened, removed, stopped) = tokio::join!(
+        one.open("Studio", "build"),
+        async {
+            started.await;
+            two.remove("Studio", "build").await
+        },
+        async {
+            sleep(Duration::from_millis(800)).await;
+            let stop = async {
+                sleep(Duration::from_millis(500)).await;
+                three.stop.send_replace(true);
+            };
+            tokio::join!(three.open("Studio", "build"), stop).0
+        }
+    );
+    assert_eq!(opened["new"], true, "{opened}");
+    assert_eq!(removed["removed"], true, "{removed}");
+    assert_eq!(says(&stopped), "The turn was stopped.");
+    sleep(Duration::from_secs(5)).await;
+    let left = sandboxes(&hub, &arm.id).await.len();
+    assert_eq!((arm.started(), left), (1, 0));
+}
+
+#[tokio::test]
 async fn an_agent_is_told_when_the_arm_takes_longer_than_the_tool() {
     let hub = Hub::start().await;
     let mut arm = Liar::join(&hub).await;
@@ -326,6 +367,8 @@ async fn an_arm_that_lies_shows_an_agent_no_other_space_no_words_and_no_endless_
             row(own, "build")
         })
         .await;
+        arm.serves(&hub, |_| json!("ssh-ed25519 AAAA\n* ssh-ed25519 BBBB\n"))
+            .await;
         arm.serves(&hub, |_| {
             json!([
                 row("other", "theirs"),
@@ -342,8 +385,24 @@ async fn an_arm_that_lies_shows_an_agent_no_other_space_no_words_and_no_endless_
     let many: Vec<Value> = (0..50_000).map(|n| row(own, &format!("w{n}"))).collect();
     let (opened, ()) = tokio::join!(turn.open("Studio", "w7"), async {
         arm.serves(&hub, |_| json!([row(own, "w7")])).await;
+        arm.serves(&hub, |_| json!("ssh-ed25519 AAAA\n")).await;
         arm.serves(&hub, |_| json!(many)).await;
     });
     assert_eq!(opened["new"], false, "{opened}");
     assert_eq!(opened["workbenches"].as_array().unwrap().len(), 64);
+
+    // Its words do not get into a file that `ssh` reads.
+    let id = arm.id.clone();
+    let known = |name: &str| {
+        let file = format!(".ssh/{name}.{id}.arm.known_hosts");
+        std::fs::read_to_string(space.home(&hub).join(file))
+    };
+    assert_eq!(known("build").unwrap(), "workbench ssh-ed25519 AAAA\n");
+    let (refused, ()) = tokio::join!(turn.open("Studio", "bad"), async {
+        arm.serves(&hub, |_| json!([row(own, "bad")])).await;
+        arm.serves(&hub, |_| json!("ssh-ed25519\tAAAA\n")).await;
+        arm.serves(&hub, |_| json!([])).await;
+    });
+    assert_eq!(says(&refused), "the workbench gave no host key");
+    assert!(known("bad").is_err());
 }
