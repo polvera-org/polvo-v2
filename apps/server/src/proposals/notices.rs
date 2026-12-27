@@ -23,19 +23,19 @@ pub fn queue_proposal_notice(
     )
 }
 
-pub fn take_undelivered_notice_prompt(
+/// The decisions that no successful turn of the agent has carried yet, as text, and the ids to mark
+/// with `mark_proposal_notices_delivered` once a turn with that text has succeeded.
+pub fn undelivered_notice_prompt(
     storage: &Storage,
     space_id: &SpaceId,
     agent_id: &AgentId,
-) -> Result<Option<String>> {
+) -> Result<Option<(String, Vec<String>)>> {
     let notices = storage.list_undelivered_proposal_notices(space_id, agent_id)?;
     if notices.is_empty() {
         return Ok(None);
     }
-    let ids: Vec<String> = notices.iter().map(|n| n.id.clone()).collect();
-    let prompt = compose_notice_prompt(&notices);
-    storage.mark_proposal_notices_delivered(&ids)?;
-    Ok(Some(prompt))
+    let ids = notices.iter().map(|n| n.id.clone()).collect();
+    Ok(Some((compose_notice_prompt(&notices), ids)))
 }
 
 pub fn compose_notice_prompt(notices: &[ProposalNotice]) -> String {

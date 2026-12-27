@@ -216,7 +216,8 @@ pub(super) fn load_space_info_tx(conn: &Connection, space_id: &SpaceId) -> Resul
         let mut stmt = conn.prepare(
             "SELECT a.id, a.space_id, a.name FROM agents a JOIN spaces s ON s.id = a.space_id
              WHERE a.space_id = ?1
-             ORDER BY a.id IN (s.main_agent_id, s.id || ':' || s.main_agent_id) DESC, a.id",
+             ORDER BY a.id IN (s.main_agent_id, s.id || ':' || s.main_agent_id) DESC,
+                      replace(a.id, s.id || ':', '')",
         )?;
         let rows = stmt.query_map(params![space_id], |row| {
             Ok(AgentInfo {

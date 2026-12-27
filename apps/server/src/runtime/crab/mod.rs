@@ -122,12 +122,17 @@ pub(crate) async fn save_turn_files(
     req: &TurnRequest,
     space_root: Option<PathBuf>,
     working_copy: Option<WorkingCopy>,
+    decisions: Vec<String>,
     succeeded: bool,
     sandbox_stopped: bool,
 ) {
     let (Some(svc), Some(space_root)) = (svc, space_root) else {
         return;
     };
+    // A turn that did not succeed may not have reached the model: the next one tells them again.
+    if succeeded && let Err(err) = svc.storage.mark_proposal_notices_delivered(&decisions) {
+        tracing::warn!(run_id = %req.run_id, error = %err, "the agent will be told the owner's decisions again");
+    }
     if let Some(copy) = working_copy {
         let end = if !sandbox_stopped {
             TurnEnd::SandboxStillRunning
@@ -421,10 +426,12 @@ impl Runtime for CrabRuntime {
 
         let mut cancel = self.cancels.signal(run_id);
         let (mut space_root, mut working_copy) = (None, None);
+        let mut decisions = Vec::new();
         let result = match self.prepare_turn(&req).await {
             Ok(mut prepared) => {
                 space_root = prepared.space_root.clone();
                 working_copy = prepared.working_copy.take();
+                decisions = std::mem::take(&mut prepared.decisions);
                 self.execute_turn(&req, prepared, &mut cancel, &sink).await
             }
             Err(err) => session::TurnResult::not_started(&err.code, err.message),
@@ -437,6 +444,7 @@ impl Runtime for CrabRuntime {
             &req,
             space_root,
             working_copy,
+            decisions,
             outcome == RunOutcome::Succeeded,
             result.sandbox_stopped,
         )

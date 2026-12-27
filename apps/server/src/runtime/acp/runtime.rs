@@ -109,11 +109,13 @@ impl Runtime for AcpRuntime {
         let _ = sink.send(RuntimeEvent::RunStarted).await;
         let mut cancel = self.crab.cancels.signal(&run_id);
         let (mut space_root, mut working_copy) = (None, None);
+        let mut decisions = Vec::new();
         let mut sandbox_stopped = true;
         let end = match self.crab.prepare_turn(&req).await {
             Ok(mut prepared) => {
                 space_root = prepared.space_root.clone();
                 working_copy = prepared.working_copy.take();
+                decisions = std::mem::take(&mut prepared.decisions);
                 let stopped = &mut sandbox_stopped;
                 match self
                     .execute_turn(&req, &mut prepared, &mut cancel, &sink, stopped)
@@ -138,6 +140,7 @@ impl Runtime for AcpRuntime {
             &req,
             space_root,
             working_copy,
+            decisions,
             outcome == RunOutcome::Succeeded,
             sandbox_stopped,
         )

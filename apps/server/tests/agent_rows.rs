@@ -110,6 +110,24 @@ fn a_listed_space_names_its_main_agent_first() {
         let listed: Vec<AgentId> = space(&store, id).agents.into_iter().map(|a| a.id).collect();
         assert_eq!(listed, ["zed".into(), "ada".into()]);
     }
+
+    // Only `polvo` of the second space carries its id: it is still sorted as `polvo`.
+    let third = register(&store, "c");
+    store
+        .sync_space_agents(&third, &[("polvo".into(), "Polvo".to_string())])
+        .unwrap();
+    let mixed: Vec<(AgentId, String)> = ["zed", "sam", "polvo", "bea"]
+        .map(|id| (id.into(), id.to_string()))
+        .to_vec();
+    let fourth = register(&store, "d");
+    store.sync_space_agents(&fourth, &mixed).unwrap();
+    store
+        .update_space_meta(&fourth, "d", &"zed".into(), "")
+        .unwrap();
+    let listed: Vec<AgentId> = (space(&store, &fourth).agents.into_iter())
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(listed, ["zed", "bea", "polvo", "sam"].map(AgentId::from));
 }
 
 /// The row comes from the files of the space, so a chat of any other id is refused.
