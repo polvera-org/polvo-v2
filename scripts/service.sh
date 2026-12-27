@@ -145,8 +145,10 @@ install_autostart_service() {
 POLVO_ARM_LAUNCH_SCRIPT='"$1" arm; status=$?; [ "$status" -eq 78 ] && exit 0; exit "$status"'
 
 # Sandcrab, inside the arm, runs `mke2fs` and `docker` by name, and launchd's own PATH has neither.
-# Homebrew keeps the first out of its `bin`. libkrun needs Apple Silicon, so Homebrew is always here.
-POLVO_ARM_MACOS_PATH="/opt/homebrew/opt/e2fsprogs/sbin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The system's folders come first: macOS has neither program, so both are still found. The first is
+# expected from Homebrew on Apple Silicon, which keeps it out of its `bin`. Docker Desktop and OrbStack
+# may put the second only in a folder of the user.
+POLVO_ARM_MACOS_PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/opt/e2fsprogs/sbin:/opt/homebrew/bin:/usr/local/bin:$HOME/.docker/bin:$HOME/.orbstack/bin"
 
 install_macos_arm_agent() {
   local bin="$1"
@@ -174,7 +176,7 @@ install_macos_arm_agent() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>${POLVO_ARM_MACOS_PATH}</string>
+    <string>$(polvo_xml_escape "$POLVO_ARM_MACOS_PATH")</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
