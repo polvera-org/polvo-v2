@@ -14,9 +14,9 @@ use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
 /// The sandboxes that an arm runs at once.
 const MAX_SANDBOXES: u32 = 4;
 /// The most that one sandbox can take. The `general` template asks for less or the same: with more,
-/// a sandbox that names no size would be refused.
-const MAX_CPUS: u32 = 2;
-const MAX_MEMORY_MB: u64 = 4096;
+/// a sandbox that names no size would be refused. A workbench asks for all of it.
+pub(super) const MAX_CPUS: u32 = 2;
+pub(super) const MAX_MEMORY_MB: u64 = 4096;
 /// The user and the group of the `general` template, which a hub may name for a sandbox.
 const SANDBOX_USER: [u32; 2] = [1000, 1000];
 /// Removing what an arm that was killed left behind is part of it.

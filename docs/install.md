@@ -103,7 +103,7 @@ If you installed the autostart service, stop it with `launchctl bootout gui/$(id
 
 A hub is the Polvo that holds your spaces, your chats and the database, and runs the agents' turns. An arm is another computer of yours that joined that hub with `polvo arm`, so that the hub can later use it to build and check.
 
-**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. It also starts Sandcrab, when that is installed, so that the hub can open sandboxes there. No agent uses them yet: workbenches, the sandboxes that agents open on an arm, come in a later release.
+**What an arm does today.** It joins, it shows its state on the hub, it connects again by itself, and you can [clone a space, pull it and push to it](#a-space-on-an-arm) there. It also starts Sandcrab, when that is installed, so that agents can open workbenches there: sandboxes to build and check in. An agent can open and remove one, and cannot run anything in it yet.
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
@@ -190,7 +190,7 @@ What the hub can do there is run programs in sandboxes, at most four sandboxes a
 
 On a Linux arm, a sandbox that has the network on reaches more than the internet: also the other devices of your local network, and every service of the computer that listens on `0.0.0.0`.
 
-A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on an arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
+A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on a Linux arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
 
 On Linux, `docker ps` shows a second, small container beside each sandbox, with a name that ends in `-relay`. It runs nothing of the sandbox: through it the arm reaches the sandbox, on a port of `127.0.0.1` that asks for a secret of that sandbox.
 

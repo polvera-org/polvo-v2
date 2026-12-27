@@ -18,12 +18,12 @@ use super::MAX_STREAMS;
 use super::connected::ConnectedArms;
 use super::join::printable;
 use super::relay::{Local, relay};
-use crate::types::ArmId;
+use crate::types::{Arm, ArmId, ArmState};
 
 /// How long an arm has to open a stream that the hub asked for.
 pub(super) const OPEN_WAIT: Duration = Duration::from_secs(10);
 /// How long a call to the Sandcrab of an arm may take. An agent's tool has 170 seconds.
-const CALL_WAIT: Duration = Duration::from_secs(150);
+pub(super) const CALL_WAIT: Duration = Duration::from_secs(150);
 
 /// A stream that the hub asked an arm for. It works once, for that arm's token only.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -121,7 +121,20 @@ impl ConnectedArms {
     where
         F: Future<Output = Result<T, ServerClientError>>,
     {
-        let name = self.name(arm)?;
+        self.ask_sandcrab_for(CALL_WAIT, arm, call).await
+    }
+
+    /// `ask_sandcrab` for a call that may take this long.
+    pub(super) async fn ask_sandcrab_for<T, F>(
+        &self,
+        wait: Duration,
+        arm: &ArmId,
+        call: impl FnOnce(ServerClient) -> F,
+    ) -> Result<T>
+    where
+        F: Future<Output = Result<T, ServerClientError>>,
+    {
+        let name = self.arm(arm)?.name;
         let failed =
             |why: ServerClientError| anyhow!("the arm `{name}`: {}", printable(&why.to_string()));
         // First, so that its error is not one of the client's about a socket.
@@ -142,20 +155,25 @@ impl ConnectedArms {
             tokio::spawn(stream.join(socket));
             call.await.map_err(failed)
         };
-        match timeout(CALL_WAIT, calling).await {
+        match timeout(wait, calling).await {
             Ok(answer) => answer,
             Err(_) => bail!(
                 "the arm `{name}` did not answer in {} seconds",
-                CALL_WAIT.as_secs()
+                wait.as_secs()
             ),
         }
     }
 
-    /// Opens a stream of bytes to the Sandcrab of an arm. An arm that is offline is an error at
+    /// Opens a stream of bytes to the Sandcrab of an arm. An arm that is not online is an error at
     /// once: nothing waits for it and nothing is tried again.
     pub async fn open_stream(&self, arm: &ArmId) -> Result<ArmStream> {
-        let name = self.name(arm)?;
-        let offline = || anyhow!("the arm `{name}` is offline");
+        let Arm { name, state, .. } = self.arm(arm)?;
+        let offline = || match state {
+            ArmState::NeedsUpdate => anyhow!(
+                "the arm `{name}` needs an update: its version of Polvo is not the one of the hub"
+            ),
+            ArmState::Online | ArmState::Offline => anyhow!("the arm `{name}` is offline"),
+        };
         let asked = {
             let mut open = self.open();
             let connection = open.get_mut(arm).ok_or_else(offline)?;
@@ -196,9 +214,9 @@ impl ConnectedArms {
         Some(waiting).filter(|waiting| !waiting.is_closed())
     }
 
-    fn name(&self, arm: &ArmId) -> Result<String> {
-        let mut arms = self.storage.arms()?.into_iter();
+    fn arm(&self, arm: &ArmId) -> Result<Arm> {
+        let mut arms = self.list()?.into_iter();
         let known = arms.find(|known| known.id == *arm);
-        Ok(known.context("the hub has no such arm")?.name)
+        known.context("the hub has no such arm")
     }
 }

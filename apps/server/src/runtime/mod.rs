@@ -27,6 +27,7 @@ pub mod team_tools;
 pub mod tools;
 pub mod tools_bridge;
 pub mod turn_output;
+mod workbench_tools;
 pub use acp::RoutedRuntime;
 pub use crab::{CrabRuntime, CrabRuntimeConfig};
 pub use fallback::FallbackRuntime;
