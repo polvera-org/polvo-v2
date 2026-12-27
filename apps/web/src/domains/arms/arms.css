@@ -31,6 +31,10 @@
   border-radius: 50%;
   background: #e0a012;
 }
+/* Another computer's words: a long one without spaces must not push the row wider. */
+.arm-missing {
+  overflow-wrap: anywhere;
+}
 .arm-command {
   display: flex;
   align-items: center;

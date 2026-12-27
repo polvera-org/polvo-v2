@@ -22,6 +22,7 @@ use polvo::runtime::{
 };
 use polvo::spaces::push::pushes_folder;
 use polvo::spaces::task_changes::note_tasks_of_space;
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -85,7 +86,27 @@ fn main() -> Result<()> {
         Some(Commands::Arm(_)) => log.with_writer(std::io::stderr).init(),
         _ => log.init(),
     }
+    allow_open_files();
     run(cli)
+}
+
+/// Lets this process have more files open than a system often gives at first: 1024, or 256 on a
+/// Mac. Each SSH connection to a workbench holds 4 on the hub and on the arm, so a few busy turns
+/// would leave none for anything else.
+fn allow_open_files() {
+    /// As many as a Mac allows for a process.
+    const ENOUGH: u64 = 10_240;
+    let given = getrlimit(Resource::Nofile);
+    let wanted = given.maximum.map_or(ENOUGH, |most| most.min(ENOUGH));
+    if given.current.is_some_and(|now| now < wanted) {
+        let more = Rlimit {
+            current: Some(wanted),
+            ..given
+        };
+        if let Err(err) = setrlimit(Resource::Nofile, more) {
+            warn!(error = %err, "the limit of open files stays as it was");
+        }
+    }
 }
 
 fn data_dir_or_default(data_dir: Option<PathBuf>) -> Result<PathBuf> {

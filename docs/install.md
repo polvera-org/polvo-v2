@@ -157,7 +157,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 
 | State | What it means |
 | --- | --- |
-| **Online** | The arm's connection to the hub is open. |
+| **Online** | The arm's connection to the hub is open. The row also says **Ready for workbenches**, or [what is missing](#sandboxes-on-an-arm). |
 | **Offline** | It is not. When the arm's program stops, the hub shows this at once; when the network is cut, 30 seconds after the last ping. The arm tries again after 2 seconds, then waits twice as long after each failed try, up to a minute. So after a restart of the hub or a break in the network it comes back without you. |
 | **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions. See [Update](#update-the-hub-and-its-arms-together). |
 
@@ -178,7 +178,7 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 
 ### Sandboxes on an arm
 
-`polvo arm` runs Sandcrab's server inside itself, with Docker on Linux and libkrun on macOS. It finds Sandcrab where a hub does: in `~/.sandcrab`, or at `SANDCRAB_HOME` and `SANDCRAB_CRABD`. When it starts, it says `Sandcrab is ready`, or in one sentence what is missing:
+`polvo arm` runs Sandcrab's server inside itself, with Docker on Linux and libkrun on macOS. It finds Sandcrab where a hub does: in `~/.sandcrab`, or at `SANDCRAB_HOME` and `SANDCRAB_CRABD`. When it starts, it says `Sandcrab is ready`, or in one sentence what is missing. Settings → Arms shows the same on the hub while the arm is online:
 
 ```
 This computer cannot run sandboxes: Sandcrab is not installed. The arm looks again when it starts.

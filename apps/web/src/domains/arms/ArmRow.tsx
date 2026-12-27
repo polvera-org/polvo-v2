@@ -12,6 +12,8 @@ export function ArmRow({ arm, remove }: { arm: Arm; remove: () => void }) {
       <span className="pref-copy">
         <strong>{arm.name}</strong>
         <span className={`arm-state ${dot}`}>{words}</span>
+        {arm.workbenches === 'ready' && <small>Ready for workbenches</small>}
+        {typeof arm.workbenches === 'object' && <small className="arm-missing">{arm.workbenches.missing}</small>}
         {arm.update && (
           <small>
             That computer runs {arm.update.arm_version ? `Polvo ${arm.update.arm_version}` : 'an older Polvo'} and the hub

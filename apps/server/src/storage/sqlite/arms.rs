@@ -22,6 +22,7 @@ impl Storage {
                 joined_at: row.get(2)?,
                 last_seen_at: row.get(3)?,
                 update: None,
+                workbenches: None,
             })
         })?;
         Ok(arms.collect::<rusqlite::Result<_>>()?)
