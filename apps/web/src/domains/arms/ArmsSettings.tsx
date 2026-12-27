@@ -60,8 +60,8 @@ export function ArmsSettings({ space }: { space: Space }) {
   return (
     <>
       <p className="arm-intro" id="arm-intro" tabIndex={-1}>
-        An arm is another computer of yours that you join to this Polvo. Polvo does not run anything on it yet. Your
-        arms are the same in every space.
+        An arm is another computer of yours that you join to this Polvo, so that your agents can build and check there.
+        Your arms are the same in every space.
       </p>
       {failed && (
         <div className="arm-failed" role="alert">

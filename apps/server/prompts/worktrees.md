@@ -1,6 +1,4 @@
-Other chats that work there now:
-{{others}}
-
+The `<context>` block names the other chats that work in these projects now.
 For a simple task, or when no other agent changes code there, edit the folder itself.
 When another agent changes code in the same project now, work in a Git worktree. It starts from the last commit, without uncommitted changes. If you need those, or if this fails, edit the folder itself. Choose a short new name for <task>:
 ```sh

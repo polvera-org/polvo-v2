@@ -186,11 +186,100 @@ This computer cannot run sandboxes: Sandcrab is not installed. The arm looks aga
 
 It says ready only when it also found what a workbench is made from: the `general` image and, on a Mac, `mke2fs`. It looks once, when it starts.
 
-The arm stays online without it, and Git works. Step 4 of [Run on a VPS](#run-on-a-vps) installs Sandcrab. On Linux you need Docker 28.0.0 or newer: with an older one, other machines on the same network segment can reach the port of a sandbox that is described below. Your user must also be allowed to use Docker; it needs no root and may have any user id. Then stop the arm and start it again.
+The arm stays online without it, and Git works. A workbench is one of these sandboxes: an agent opens it by name, to build and check there ([what a workbench is](how-it-works.md#workbenches)). Before you set an arm up for workbenches, read [what a workbench reaches](#what-a-workbench-reaches).
 
-What the hub can do there is run programs in sandboxes, at most four sandboxes at once, each with at most 2 CPUs and 4 GB of memory. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, also for an update, its sandboxes are removed with their files. A Polvo that serves on the same computer keeps its own.
+The hub needs no setting. It must run as the user with id 1000 (`id -u`), or agents cannot `ssh` into a workbench ([limits](#limits-of-a-workbench)). A hub on a Mac does not: read that limit before you set an arm up for it.
 
-On a Linux arm, a sandbox that has the network on reaches more than the internet: also the other devices of your local network, and every service of the computer that listens on `0.0.0.0`.
+#### Set up a Linux arm
+
+Do this on the arm. It needs Linux x86_64 with glibc 2.39 or newer (Ubuntu 24.04, Debian 13).
+
+1. Install Docker Engine 28.0.0 or newer. With an older one, other machines on the same network segment can reach the port of a sandbox that is [described below](#what-the-hub-can-do-there).
+2. Let the user that runs the arm use Docker: `sudo usermod -aG docker "$USER"`, then restart the computer, so that the arm's service gets the group. That user needs no root and may have any user id. Whoever is in the `docker` group is as good as root on this computer.
+3. As that user, install Sandcrab and build the `general` image. The build can take 20 minutes:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
+   ~/.sandcrab/dist/current/templates/build.sh base ts-dev general
+   ```
+
+4. Start the arm again: `systemctl --user stop polvo-arm`, then `systemctl --user start polvo-arm`.
+
+Then Settings → Arms on the hub shows **Ready for workbenches** in the arm's row.
+
+#### Set up a Mac
+
+These steps are by hand, and [nobody has tried them](#not-yet-tried).
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Homebrew](https://brew.sh). Docker builds the image; workbenches run on libkrun, not in Docker.
+2. Install libkrun and what makes its disks, and put the second on the `PATH` of this Terminal:
+
+   ```sh
+   brew install libkrun libkrunfw e2fsprogs
+   export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
+   ```
+
+3. In the same Terminal, install Sandcrab, build the image, install Sandcrab's copy of libkrun, and start one sandbox to check that libkrun starts it:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
+   cd ~/.sandcrab/dist/current
+   templates/build.sh base ts-dev general
+   ~/.local/bin/sandcrab libkrun install
+   ~/.local/bin/sandcrab --backend libkrun run -t general -- true
+   ```
+
+   `sandcrab libkrun install` takes only the versions of libkrun that it names, and says so when Homebrew has others. [Sandcrab's macOS setup](https://github.com/polvera-org/sandcrab/blob/main/docs/hosting.md#2-macos-apple-silicon) says what to do then.
+4. Still in that Terminal, stop the arm's service and run the arm by hand:
+
+   ```sh
+   launchctl bootout gui/$(id -u)/org.polvera.Polvo.Arm
+   ~/.local/bin/polvo arm
+   ```
+
+   Settings → Arms on the hub should now show **Ready for workbenches** in the arm's row.
+5. On the hub, ask an agent to open a workbench on this computer. Once it is open, press Ctrl+C in the Terminal and start the service again:
+
+   ```sh
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist
+   ```
+
+   That workbench ends, but the disk image that it needed stays.
+
+Do not skip steps 4 and 5. Sandcrab makes a disk image with `mke2fs` once for each size of disk, and a workbench's is 32 GB, not the size that step 3 made. The service's `PATH` has no Homebrew, so by the code, which nobody has run on a Mac, the first workbench fails when the service has to make that image.
+
+#### When the row is ready and a workbench does not open
+
+**Ready for workbenches** says that Sandcrab started when the arm did. It does not say that the image is built: without it, `open_workbench` answers ``template `general`: Unpinned``. Run the build command of your setup above, then start the arm again. An image built with Sandcrab 0.5.4 or older has no SSH server: build it again too. When Docker stops later, the row still says ready until the arm starts again, and `open_workbench` answers with the error.
+
+#### What a workbench reaches
+
+**A workbench has the network, and on a Linux arm that is more than the internet.** A test on a Linux computer with Docker showed that from a workbench:
+
+- **Other containers on Docker's default network are reached.** Those are your own, and the other workbenches on the arm, **of any space**.
+- **Every service of the computer that listens beyond `127.0.0.1` is reached,** such as one on `0.0.0.0`.
+- A service that listens on `127.0.0.1` only is refused.
+
+The test did not try the other devices of your local network. Nothing in Docker's default network keeps a workbench from them, so count them as reached.
+
+Nothing in a workbench listens by itself. But when a program there opens a port, on anything but its `127.0.0.1`, the arm itself and every container on Docker's default network can connect to it, the other workbenches of any space among them.
+
+Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, libkrun is meant to block the Mac and its local network; nobody has tried it.
+
+#### Limits of a workbench
+
+- **`ssh`, `rsync` and `scp` work only when the hub runs as the user with id 1000.** On another hub an agent can open and remove a workbench, but `open_workbench` says why `ssh` will not work and leaves the commands out, and `ssh` answers `No user exists for uid …`. A hub on a Mac is always such a hub: a Mac's first user has id 501.
+- The way in is there only for a turn that starts when the hub has an arm.
+- An arm runs **four** sandboxes at once, over all spaces. The next is refused with `at most 4 sandboxes`.
+- A workbench has 2 CPUs and 4 GB of memory. It asks for 32 GB of disk, but **on a Linux arm the disk is not limited**: a workbench can fill the computer's disk.
+- A workbench carries at most **64 connections** at once, and so does a turn, over all its workbenches.
+- **A workbench ends, with its files, when the arm restarts,** also for an update.
+- A space with its network off opens no workbench, since a workbench has the network. A chat with a message from outside Polvo has none either.
+- A turn that runs without a sandbox can open and remove a workbench, but not `ssh` into it. Polvo starts such turns only for its own tests (`POLVO_ACP_COMMAND`).
+
+#### What the hub can do there
+
+The hub can run any program in a sandbox of the arm, at most four sandboxes at once, each with at most 2 CPUs and 4 GB of memory. A sandbox sees no folder of the computer, and nothing in it runs as root. A break in the connection ends the programs that run and keeps the sandboxes. When the arm's program stops, its sandboxes are removed with their files. A Polvo that serves on the same computer keeps its own.
 
 A program can leave nothing on the computer through `/run/sandcrab`, where Sandcrab puts its own files: on a Linux arm that folder is read-only in the sandbox. A Polvo with Sandcrab 0.5.5 or older could leave files in `~/.local/share/polvo-arm/sandcrab/run`. The arm deletes those it may delete when it starts. When your user id is not 1000, the rest belong to another user: stop the arm and delete them as root.
 
@@ -238,6 +327,9 @@ These were not tried:
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
 - **Sandboxes on an arm on a Mac.** The arm starts Sandcrab with libkrun there, which has never run, and neither has its check for `mke2fs`, or the `PATH` of its service.
+- **Everything about workbenches on a Mac:** [the steps](#set-up-a-mac), whether the row then says ready, opening one, `ssh` into it from a hub on Linux, and what it reaches. The arm starts Sandcrab with libkrun there, which has never run.
+- **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
+- **A workbench on an arm that is another computer than the hub's,** with a real model using it.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS

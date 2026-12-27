@@ -1,12 +1,25 @@
 use super::missed_messages::{active_run, with_missed_messages};
+use super::turn_context::without_fences;
 use crate::storage::Storage;
 use crate::types::{MessageRecord, MessageRole, OutsideSource, RunOutcome, SpaceId, ThreadId};
 
 const MAX_HANDOFF_CHARS: usize = 12_000;
 
 /// What the agent reads for a message. A session that goes on gets the message, after those that it
-/// missed; a new one gets the whole conversation before it.
+/// missed; a new one gets the whole conversation before it. Nothing in it can pass for the block of
+/// `turn_context`, whoever wrote it.
 pub fn maybe_handoff_prompt(
+    storage: Option<&Storage>,
+    space_id: &SpaceId,
+    thread_id: &ThreadId,
+    native_session_id: Option<&str>,
+    user_text: &str,
+) -> String {
+    let prompt = handoff_prompt(storage, space_id, thread_id, native_session_id, user_text);
+    without_fences(&prompt)
+}
+
+fn handoff_prompt(
     storage: Option<&Storage>,
     space_id: &SpaceId,
     thread_id: &ThreadId,

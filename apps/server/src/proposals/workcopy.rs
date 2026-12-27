@@ -33,6 +33,11 @@ impl WorkingCopy {
         self.dir.join("self")
     }
 
+    /// Mounted read-only. It exists only while an identity change waits for the owner.
+    pub fn waiting_dir(&self) -> PathBuf {
+        self.dir.join("waiting")
+    }
+
     pub(super) fn base_dir(&self) -> PathBuf {
         self.dir.join("base")
     }

@@ -6,16 +6,18 @@ use sandcrab_sdk::MountMode;
 use serde_json::Value;
 use tracing::warn;
 
-use crate::proposals::{WorkingCopy, stage_working_copy, unsaved_files_prompt};
+use crate::proposals::{
+    WorkingCopy, stage_waiting_files, stage_working_copy, unsaved_files_prompt,
+};
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::{
-    GUEST_HOME, GUEST_TASKS, GUEST_WORKFLOWS, check_project_folder,
+    GUEST_HOME, GUEST_TASKS, GUEST_WAITING, GUEST_WORKFLOWS, check_project_folder,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
-    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_own_files, append_owner,
-    append_projects, append_tasks, append_team, append_text, append_wiki_launch_map,
-    compose_space_system_prompt,
+    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_others, append_own_files,
+    append_owner, append_projects, append_tasks, append_team, append_text, append_waiting,
+    append_wiki_launch_map, compose_space_system_prompt, context_block,
 };
 use crate::runtime::tools::{is_outside_chat, tool_definitions};
 use crate::runtime::workbench_tools::ssh_port;
@@ -26,7 +28,10 @@ use crate::storage::Storage;
 use crate::types::{RunError, ServiceCredentialSecret};
 
 pub struct PreparedSpaceTurn {
+    /// The same from turn to turn, unless what the agent is or a setting changed.
     pub system_prompt: String,
+    /// The block with what changes between turns. Empty without a space.
+    pub context: String,
     pub env: TurnEnvironment,
     pub space_root: Option<PathBuf>,
     pub chosen_model: String,
@@ -60,6 +65,7 @@ async fn prepare_space(
 ) -> Result<PreparedSpaceTurn> {
     let mut out = PreparedSpaceTurn {
         system_prompt: WITHOUT_SPACE.to_string(),
+        context: String::new(),
         env: TurnEnvironment::new(data_dir, &req.space_id),
         space_root: None,
         chosen_model: default_model.to_string(),
@@ -132,12 +138,13 @@ async fn prepare_space(
     if let Ok(Some(notices)) =
         crate::proposals::take_undelivered_notice_prompt(&svc.storage, &req.space_id, &req.agent_id)
     {
-        append_text(&mut out.system_prompt, &notices);
+        append_text(&mut out.context, &notices);
     }
     mount_snapshot_dirs(&mut out.env, &mut snap, data_dir, &svc.storage);
     let others = others_at_work(svc, req, &snap, &bindings);
-    append_projects(&mut out.system_prompt, &snap.projects, &others);
-    append_missing(&mut out.system_prompt, &snap.missing_bindings);
+    append_projects(&mut out.system_prompt, &snap.projects);
+    append_others(&mut out.context, &others);
+    append_missing(&mut out.context, &snap.missing_bindings);
     stage_self_working_copy(&mut out, svc, req, &root).await;
 
     add_accounts(
@@ -150,7 +157,7 @@ async fn prepare_space(
     if !is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id)) {
         match svc.arms.list() {
             Ok(arms) => {
-                append_arms(&mut out.system_prompt, &arms);
+                append_arms(&mut out.context, &arms);
                 // A workbench has the network. A space that has it off must not get out through
                 // one. A sandbox whose port fails does not start, so only a turn that can use the
                 // port has it.
@@ -161,6 +168,7 @@ async fn prepare_space(
             Err(err) => tracing::warn!(error = %format!("{err:#}"), "failed to list the arms"),
         }
     }
+    out.context = context_block(&out.context);
     Ok(out)
 }
 
@@ -319,12 +327,20 @@ async fn stage_self_working_copy(
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
                 None
             });
-            append_own_files(
-                &mut out.system_prompt,
-                &copy.agent_id,
-                &copy.self_dir(),
-                unsaved.as_deref(),
-            );
+            append_own_files(&mut out.system_prompt, &copy.agent_id, &copy.self_dir());
+            append_text(&mut out.context, unsaved.as_deref().unwrap_or_default());
+            match stage_waiting_files(&svc.storage, &copy) {
+                Ok(waiting) if waiting.is_empty() => {}
+                Ok(waiting) => {
+                    out.env
+                        .sandbox
+                        .mount(copy.waiting_dir(), GUEST_WAITING, MountMode::ReadOnly);
+                    append_waiting(&mut out.context, &waiting);
+                }
+                Err(err) => {
+                    warn!(run_id = %req.run_id, error = %err, "the agent is not told what waits for the owner")
+                }
+            }
             out.working_copy = Some(copy);
         }
         Err(err) => {

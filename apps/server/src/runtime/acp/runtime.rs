@@ -213,6 +213,7 @@ impl AcpRuntime {
         let turn = AcpTurn {
             cwd: &cwd,
             system_prompt: &system_prompt,
+            context: &prepared.context,
             text: &text,
             resume_session: req.native_session_id.as_deref(),
             model: &model,

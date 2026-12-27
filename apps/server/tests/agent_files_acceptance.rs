@@ -2,14 +2,16 @@ mod support;
 
 use std::os::unix::fs::PermissionsExt;
 
+use polvo::proposals::steer_proposal;
 use polvo::runtime::{RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::git::git_run;
-use polvo::types::{AgentFileItem, RunOutcome};
+use polvo::types::{AgentFileItem, ProposalState, RunOutcome};
 use support::Fixture;
 
 /// An agent without tools. On the first turn it writes memory, its identity, a wiki note, a task and a
 /// file that Polvo does not know, and creates a skill with a script. On the second turn it edits that
-/// script and puts a Git repository in the wiki. It keeps what Polvo sends it in `received`.
+/// script and puts a Git repository in the wiki, and on a third it only writes memory. It keeps what
+/// Polvo sends it in `received`, with the identity file that waits for the owner.
 const AGENT: &str = r##"
 import glob, os, runpy, subprocess, sys
 [mine] = glob.glob(sys.argv[1] + "/*/self")
@@ -30,7 +32,10 @@ if not os.path.exists(script):
     os.makedirs(sys.argv[3] + "/tasks/report")
     open(sys.argv[3] + "/tasks/report/report.md", "w").write("# Send the report\n")
 else:
+    open("MEMORY.md", "a").write("Again.\n")
     open(script, "w").write("echo two\n")
+    if os.path.exists("../waiting"):
+        received.write("waiting: " + open("../waiting/SOUL.md").read())
     subprocess.run(["git", "init", wiki + "/clone"], check=True, stdout=sys.stderr)
     open(wiki + "/clone/note.md", "w").write("# Clone\n")
 runpy.run_path(sys.argv[2])
@@ -106,6 +111,15 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
     };
 
     let prompt = || std::fs::read_to_string(&received).unwrap();
+    // What came with the message, without the system prompt.
+    let message = || {
+        let prompt = prompt();
+        let mut lines = prompt.lines();
+        lines
+            .find(|line| line.contains("session/prompt"))
+            .unwrap()
+            .to_string()
+    };
     let last_commit = |path: &str| git_run(space, &["log", "-1", "--format=%s", "--", path]);
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -121,7 +135,7 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
         assert!(prompt().contains("/workspace/self"));
         assert!(prompt().contains("- polvo (you): Polvo"));
         assert!(!prompt().contains("Not saved after"));
-        assert!(!prompt().contains("+Writes reports."));
+        assert!(!message().contains("waits for the owner"));
         assert_eq!(
             last_commit("wiki/fridays.md").unwrap().trim(),
             "[polvo] Update the wiki"
@@ -136,12 +150,30 @@ fn an_agent_that_only_writes_files_gets_everything_saved_before_its_run_ends() {
             .search(&fx.space_id, &space.join("wiki"), "zebra", 5);
         assert_eq!(found.unwrap().hits.len(), 1);
 
-        assert_eq!(turn("second").await, ["saved skills/reports"]);
+        assert_eq!(
+            turn("second").await,
+            ["saved MEMORY.md", "saved skills/reports"]
+        );
         assert!(prompt().contains("- ideas.txt: "));
         assert!(prompt().contains("- drafts/ideas.txt"));
-        // The agent can only keep a change that still waits for the owner if it sees it.
-        assert!(prompt().contains("+Writes reports."));
+        // The agent can read a change that waits for the owner, to keep it in a new one, and its
+        // text is not in the message.
+        assert!(prompt().contains("waiting: # Polvo\nWrites reports.\n"));
+        assert!(message().contains("Your change to SOUL.md waits for the owner."));
+        assert!(!message().contains("Writes reports."));
         assert_eq!(last_commit("wiki/clone").unwrap(), "");
+
+        let waiting = storage.list_proposals(&fx.space_id, Some(ProposalState::Pending), None);
+        let [proposal] = &waiting.unwrap()[..] else {
+            panic!("one proposal waits");
+        };
+        steer_proposal(storage, &fx.space_id, &proposal.id, "Say which reports.").unwrap();
+        for told in [true, false] {
+            turn(if told { "third" } else { "fourth" }).await;
+            assert_eq!(message().contains("was steered: Say which reports."), told);
+            assert!(!message().contains("waits for the owner"));
+            assert!(!prompt().contains("waiting: "));
+        }
     });
 
     let memory = std::fs::read_to_string(space.join("agents/polvo/MEMORY.md")).unwrap();
