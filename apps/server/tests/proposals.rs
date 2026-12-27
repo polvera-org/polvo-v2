@@ -174,6 +174,14 @@ fn memory_names_only_what_its_hub_does_not_link() {
 
     std::fs::remove_file(dir.path().join("old.md")).unwrap();
     assert_eq!(compact_memory_for_launch(hub, dir.path()), hub);
+
+    // Nothing to link: a hidden folder, and a folder without a note.
+    for file in [".obsidian/notes.md", "images/cat.png"] {
+        let file = dir.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    assert_eq!(compact_memory_for_launch(hub, dir.path()), hub);
 }
 
 #[test]

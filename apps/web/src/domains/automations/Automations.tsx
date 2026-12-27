@@ -98,9 +98,9 @@ function Status({ rules, schedules }: { rules: EventRules; schedules: Schedule[]
       {rules.paused_until && (
         <p className="extension-error" role="status">
           <b>
-            An automation is paused until <When at={rules.paused_until} />.
+            Finished tasks start no workflow until <When at={rules.paused_until} />.
           </b>{' '}
-          It started too many workflows within an hour, and starts nothing until then. The others go on.
+          Too many were done within an hour. Schedules go on.
         </p>
       )}
       {rules.waiting_error && (

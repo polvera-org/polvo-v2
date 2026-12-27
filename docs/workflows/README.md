@@ -47,7 +47,7 @@ Polvo has events of its own, under the extension `polvo`: `polvo.task-done`, for
 - The end of the run is silent: no message and no turn. When it failed, the page of the extension in Settings says why, or Automations for a schedule or a task, until another event starts a run.
 - At most two runs of events at once in a space; further events wait. An event starts only if its sender may start work at that moment, also when it waited.
 - One run at a time in a conversation: every workflow that is on for the first message, in the order of their names, then those for the next message. A failed run holds nothing. A workflow that is not what the owner approved does: its event and the later ones of that conversation wait until it is approved again or turned off.
-- The events of an extension start at most 60 runs an hour in a space, all together. `polvo.task-done` and each schedule have 60 of their own, so many tasks done at once do not make a schedule miss its run. An event over the limit is dropped, and the same page says until when.
+- The events of an extension start at most 60 runs an hour in a space, all together. Polvo's own are the exception: `polvo.task-done` and each schedule have 60 of their own, so many tasks done at once do not make a schedule miss its run. An event over the limit is dropped, and the same page says until when.
 - The card stands at the turn of the `chat: origin` step, and shows a failed step with Retry. A run that ends before that step, or has none, has no turn of its own in the chat: its card stands at the message.
 - Known: another try of a `chat: origin` step, by Retry on the card or by `retry` in the file, posts the message in the chat again. So does the step of a second workflow for the same event with the same agent.
 

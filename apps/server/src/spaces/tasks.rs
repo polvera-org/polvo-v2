@@ -133,8 +133,8 @@ pub(super) fn reassign_tasks(
     space_root: &Path,
     from: &AgentId,
     to: &AgentId,
-) -> std::io::Result<Vec<String>> {
-    let mut changed = Vec::new();
+    changed: &mut Vec<String>,
+) -> std::io::Result<()> {
     // A space may have no tasks.
     let folders = children(&space_root.join("tasks"), FileType::is_dir).unwrap_or_default();
     for (id, folder) in folders {
@@ -162,7 +162,7 @@ pub(super) fn reassign_tasks(
         atomic_write(path, text.replacen(yaml, &reassigned, 1).as_bytes())?;
         changed.push(format!("tasks/{id}/{name}"));
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// What is in a folder, by name, without what `*` in the agents' command leaves out too. A link is

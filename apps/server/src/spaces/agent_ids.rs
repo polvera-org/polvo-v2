@@ -12,8 +12,8 @@ use crate::spaces::agent_references::{
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
-    AgentYaml, LoadedSpace, NAME_OF_THE_OWNER, atomic_write, load_and_validate_space, replace_id,
-    slug_of, slugify_id,
+    AgentYaml, LoadedSpace, NAME_OF_THE_OWNER, agent_slug_of, atomic_write,
+    load_and_validate_space, replace_id, slug_of, slugify_id,
 };
 use crate::storage::{AgentBusy, Storage};
 use crate::types::{AgentId, SpaceId};
@@ -41,7 +41,14 @@ pub fn free_agent_name(
     own: Option<&AgentId>,
     is_taken: impl Fn(&AgentId) -> Result<bool>,
 ) -> Result<(AgentId, String)> {
-    let Some(slug) = slug_of(name) else {
+    // No agent moves because accents count now: it keeps the id that its name gave without them.
+    if let Some(own) = own
+        && slug_of(name).is_some_and(|old| old.eq_ignore_ascii_case(own.as_str()))
+    {
+        return Ok((own.clone(), name.to_string()));
+    }
+    let Some(slug) = agent_slug_of(name).filter(|_| own.is_none() || slug_of(name).is_some())
+    else {
         let id = own.cloned().unwrap_or_else(|| slugify_id(name).into());
         return Ok((id, name.to_string()));
     };
@@ -123,7 +130,8 @@ fn finish_cut_renames(storage: &Storage, root: &Path, space_id: &SpaceId) {
         else {
             continue;
         };
-        if slug_of(&yaml.name).as_ref() != Some(&id) {
+        let gives_id = |slug: Option<String>| slug.as_ref() == Some(&id);
+        if !gives_id(agent_slug_of(&yaml.name)) && !gives_id(slug_of(&yaml.name)) {
             continue;
         }
         let id = AgentId::from(id);
@@ -174,15 +182,23 @@ fn finish_rename(
     }
     let is_main = read_space_yaml(root)?.main_agent == *old;
     let workflows = renamed_workflows(root, old, agent_id);
-    let mut changed = rename_in_files(root, old, agent_id, is_main, &workflows)?;
+    let mut changed = Vec::new();
+    let written = rename_in_files(root, old, agent_id, is_main, &workflows, &mut changed);
+    let purpose = format!("Rename agent {old} to {}", yaml.name);
+    let commit = |changed: &[String]| {
+        let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
+        let _ = checkpoint_space(root, "user", &purpose, Some(&changed));
+    };
+    if let Err(err) = written {
+        commit(&changed);
+        return Err(err);
+    }
     let mut yaml = yaml.clone();
     yaml.id = agent_id.clone();
     replace_id(&mut yaml.delegates, old, Some(agent_id));
     write_agent_yaml(&root.join("agents").join(agent_id.as_str()), &yaml)?;
     changed.extend([format!("agents/{old}"), format!("agents/{agent_id}")]);
-    let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
-    let purpose = format!("Rename agent {old} to {}", yaml.name);
-    let _ = checkpoint_space(root, "user", &purpose, Some(&changed));
+    commit(&changed);
     Ok(None)
 }
 
@@ -274,19 +290,21 @@ pub fn save_agent(
                 if !folder.exists() {
                     let _ = std::fs::rename(&free_folder, &folder);
                 }
-                let _ = atomic_write(&yaml_path, &yaml_now);
+                // Writing would make the folder anew if it could not be moved back.
+                if folder.exists() {
+                    let _ = atomic_write(&yaml_path, &yaml_now);
+                }
             })
             .context("the agent was not renamed")?;
         match busy {
             Some(busy) if is_new_name => return Err(SaveAgentError::Busy(busy)),
             Some(_) => {}
             None => {
-                match rename_in_files(root, agent_id, &free_id, is_main, &workflows) {
-                    Ok(files) => changed.extend(files),
-                    Err(err) => {
-                        warn!(%space_id, %agent_id, %free_id, "a rename was not finished: {err:#}");
-                        unfinished = Some(agent_id.clone());
-                    }
+                let written =
+                    rename_in_files(root, agent_id, &free_id, is_main, &workflows, &mut changed);
+                if let Err(err) = written {
+                    warn!(%space_id, %agent_id, %free_id, "a rename was not finished: {err:#}");
+                    unfinished = Some(agent_id.clone());
                 }
                 changed.push(format!("agents/{agent_id}"));
                 replace_id(&mut after.delegates, agent_id, Some(&free_id));

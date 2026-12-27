@@ -43,8 +43,12 @@ fn topics(memory_dir: &Path) -> Vec<String> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
+            // Such as `.obsidian`: the agent has nothing to link there.
+            if name.starts_with('.') {
+                return None;
+            }
             if entry.file_type().ok()?.is_dir() {
-                Some(format!("memory/{name}/"))
+                has_note(&entry.path()).then(|| format!("memory/{name}/"))
             } else {
                 name.ends_with(".md").then(|| format!("memory/{name}"))
             }
@@ -52,6 +56,18 @@ fn topics(memory_dir: &Path) -> Vec<String> {
         .collect();
     topics.sort();
     topics
+}
+
+/// Whether a folder of `memory/` holds a note, also deeper. A link is not followed.
+fn has_note(folder: &Path) -> bool {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .any(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => has_note(&entry.path()),
+            Ok(kind) => kind.is_file() && entry.file_name().to_string_lossy().ends_with(".md"),
+            Err(_) => false,
+        })
 }
 
 /// Whole lines, unless one line takes most of the space.

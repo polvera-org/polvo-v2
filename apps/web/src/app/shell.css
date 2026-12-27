@@ -435,7 +435,8 @@ dialog header {
 .app-failure {
   position: fixed;
   z-index: 7;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  /* At the top: the buttons that try again, such as Save, stick to the bottom. */
+  top: calc(16px + env(safe-area-inset-top));
   left: 50%;
   translate: -50%;
   width: max-content;
@@ -443,13 +444,6 @@ dialog header {
   overflow-wrap: anywhere;
   animation: enter var(--pop-time) var(--ease);
 }
-@media (max-width: 760px) {
-  /* Above the round button of a list. */
-  .app-failure {
-    bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-}
-
 /* Things that open: they rise a little and settle. */
 @keyframes enter {
   from {
