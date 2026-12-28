@@ -8,7 +8,7 @@ import { Menu } from '../../ui/Menu'
 import { BackendContext } from '../backend/BackendProvider'
 
 /** The "…" menu of a chat row in the sidebar. It deletes the chat, after asking. */
-export function ChatMenu({ chat }: { chat: Chat }) {
+export function ChatMenu({ chat, open }: { chat: Chat; open: () => void }) {
   const [asking, ask] = useState(false)
   return (
     <>
@@ -19,15 +19,17 @@ export function ChatMenu({ chat }: { chat: Chat }) {
       >
         <DotsThreeIcon size={16} weight="bold" />
       </Menu>
-      {asking && <DeleteChat chat={chat} close={() => ask(false)} />}
+      {asking && <DeleteChat chat={chat} open={open} close={() => ask(false)} />}
     </>
   )
 }
 
-function DeleteChat({ chat, close }: { chat: Chat; close: () => void }) {
+function DeleteChat({ chat, open, close }: { chat: Chat; open: () => void; close: () => void }) {
   const live = useContext(BackendContext)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The workflow has its Stop on its card in the chat.
+  const [stopFirst, setStopFirst] = useState(false)
 
   async function remove() {
     if (!live.space) return
@@ -38,6 +40,7 @@ function DeleteChat({ chat, close }: { chat: Chat; close: () => void }) {
       await live.refresh()
       close()
     } catch (err) {
+      setStopFirst(err instanceof PolvoApiError && err.mapped.code === 'workflow_run_active')
       setError(
         err instanceof PolvoApiError && err.mapped.code === 'run_active'
           ? 'The agent is still answering here. Stop it first.'
@@ -62,9 +65,21 @@ function DeleteChat({ chat, close }: { chat: Chat; close: () => void }) {
           <Button variant="quiet" onClick={close}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={busy} onClick={() => void remove()}>
-            Delete conversation
-          </Button>
+          {stopFirst ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                close()
+                open()
+              }}
+            >
+              Open conversation
+            </Button>
+          ) : (
+            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+              Delete conversation
+            </Button>
+          )}
         </footer>
       </div>
     </Sheet>

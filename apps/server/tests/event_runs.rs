@@ -669,3 +669,22 @@ async fn the_turn_of_an_event_does_not_release_what_the_owner_stopped() {
     message_queue::deliver_to(&fx.turns, &fx.space_id, chat);
     assert_eq!(waiting(), 0);
 }
+
+#[tokio::test]
+async fn the_chat_of_an_event_stays_while_its_run_goes_on() {
+    let fx = Fixture::new(60_000);
+    let run = fx.event_run(json!([answer()]), &mention("E1", "Is it up?"));
+    let chat = fx.chat_of(&run);
+    wait_until(SOON, || fx.turns_of(&chat).len() == 1).await;
+    // The step is a turn of this chat, and the workflow is what to stop.
+    let uri = format!("/api/v1/spaces/{}/threads/{chat}", fx.space_id);
+    let (status, body) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "workflow_run_active");
+
+    let cancel = format!("/api/v1/spaces/{}/workflows/runs/{run}/cancel", fx.space_id);
+    let (status, body) = fx.http("POST", &cancel, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}

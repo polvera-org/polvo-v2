@@ -25,6 +25,7 @@ pub enum StorageError {
     RunActive {
         run_id: RunId,
     },
+    WorkflowActive,
     MainChat,
     /// It does not wait any more: it was sent or removed.
     QueuedMessageNotFound,

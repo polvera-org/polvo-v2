@@ -70,7 +70,8 @@ pub(super) async fn get_thread_snapshot_handler(
     .await
 }
 
-/// Deletes a chat and its folders on the host. The main chat and a chat with a running turn stay.
+/// Deletes a chat and its folders on the host. The main chat and a chat with a running turn
+/// or workflow stay.
 pub(super) async fn delete_thread_handler(
     State(state): State<AppState>,
     Path((space_id, thread_id)): Path<(SpaceId, ThreadId)>,

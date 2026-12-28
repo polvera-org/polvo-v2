@@ -107,6 +107,10 @@ impl ApiError {
                 err.body.run_id = Some(run_id);
                 err
             }
+            StorageError::WorkflowActive => Self::conflict(
+                "workflow_run_active",
+                "This chat has a workflow that is still running. Stop it first.",
+            ),
             StorageError::MainChat => {
                 Self::conflict("main_chat_protected", "The main chat can't be deleted")
             }

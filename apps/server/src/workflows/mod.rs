@@ -6,7 +6,7 @@
 //! started a run how it ended. An event starts a run too: it belongs to the chat of its
 //! conversation, and its end is told to nobody. The engine keeps its runs in two tables of its own in Polvo's
 //! database, `workflow_runs` and `workflow_steps`, and only the engine writes them; the rename of an
-//! agent reads them. A step's turn is found by the step's key, and a run belongs to the chat in its `origin`.
+//! agent and the deletion of a chat read them. A step's turn is found by the step's key, and a run belongs to the chat in its `origin`.
 
 mod action;
 mod agent_turn;
