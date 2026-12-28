@@ -1452,3 +1452,157 @@ async fn an_action_that_answers_skip_skips_its_step_and_the_steps_behind_it() {
         "Workflow post: done\n\n- post: skipped: Nobody was mentioned\n- after: skipped"
     );
 }
+
+impl Fixture {
+    async fn delete_chat(&self, chat: &ThreadId) -> (StatusCode, Value) {
+        let uri = format!("/api/v1/spaces/{}/threads/{chat}", self.space_id);
+        self.http("DELETE", &uri, None).await
+    }
+
+    /// Asserts that a workflow keeps the chat, and that the chat is still there.
+    async fn is_kept_by_its_workflow(&self, chat: &ThreadId) {
+        let (status, body) = self.delete_chat(chat).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["error"]["code"], "workflow_run_active");
+        let kept = self.storage.get_thread_snapshot(&self.space_id, chat);
+        assert!(kept.is_ok());
+    }
+
+    /// Waits until the main chat was told the end of its run, and stops its answer.
+    async fn is_free_after_the_end(&self) {
+        wait_until(SOON, || self.ends().len() == 1).await;
+        let chat = self
+            .storage
+            .get_thread_snapshot(&self.space_id, &self.thread_id);
+        let answer = chat.unwrap().runs.last().unwrap().id.clone();
+        for _ in 0..250 {
+            let end = self.storage.get_run_end(&self.space_id, &answer);
+            if end.unwrap().is_some() {
+                return;
+            }
+            self.turns.runtime.cancel(&answer).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the answer to the end of the run goes on");
+    }
+}
+
+#[tokio::test]
+async fn a_chat_stays_while_its_workflow_runs_and_goes_after_a_stop() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let steps = json!([
+        step("build", "ada", "Build it.", &[]),
+        step("review", "ada", "Review it.", &["build"]),
+    ]);
+    let run_id = fx.run_workflow("pair", steps, Value::Null);
+    fx.chat_of(0).await;
+    fx.is_kept_by_its_workflow(&fx.thread_id).await;
+    // Nothing was stopped by asking.
+    assert_eq!(fx.states().await, ["running", "waiting"]);
+    assert_eq!(fx.turns_at_work(), 1);
+    // The workflow keeps no other chat.
+    let other = fx
+        .storage
+        .create_thread(&fx.space_id, &"polvo".into(), "Other")
+        .unwrap();
+    let (status, body) = fx.delete_chat(&other.id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.is_free_after_the_end().await;
+    let (status, body) = fx.delete_chat(&fx.thread_id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(fx.turns_at_work(), 0);
+}
+
+#[tokio::test]
+async fn a_chat_stays_while_its_workflow_waits_for_a_place() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let full: Vec<Value> = (0..MAX_ACTIVE_TEAMMATE_TURNS)
+        .map(|n| step(&format!("s{n}"), "ada", "Work.", &[]))
+        .collect();
+    fx.run_workflow("full", json!(full), Value::Null);
+    wait_until(SOON, || fx.turns_at_work() == MAX_ACTIVE_TEAMMATE_TURNS).await;
+
+    let other = fx
+        .storage
+        .create_thread(&fx.space_id, &"polvo".into(), "Other")
+        .unwrap();
+    let chats = fx.storage.list_threads(&fx.space_id).unwrap().len();
+    fx.save_workflow("late", json!([step("build", "ada", "Build it.", &[])]));
+    let input = json!({ "name": "late", "input": null });
+    let started = fx.call(&fx.turns, "polvo", &other.id, "run_workflow", input);
+    assert!(!started.is_error, "{:?}", started.output);
+    fx.is_kept_by_its_workflow(&other.id).await;
+    // It had no turn yet.
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), chats);
+}
+
+#[tokio::test]
+async fn a_workflow_that_ended_does_not_keep_its_chat() {
+    for (agent, state) in [("ada", "done"), ("vero", "failed")] {
+        let mut team = Team::new(0);
+        team.failing.insert("vero");
+        let fx = Fixture::with_runtime(Arc::new(team));
+        fx.add_agent(agent, agent);
+        fx.ended_turn();
+        let steps = json!([step("build", agent, "Build it.", &[])]);
+        fx.run_workflow("solo", steps, Value::Null);
+        fx.until_states(&[state]).await;
+        fx.is_free_after_the_end().await;
+        let (status, body) = fx.delete_chat(&fx.thread_id).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{state}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_workflow_that_a_restart_cut_off_keeps_its_chat_only_until_it_has_failed() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let steps = json!([
+        step("build", "ada", "Build it.", &[]),
+        step("review", "ada", "Review it.", &["build"]),
+    ]);
+    fx.run_workflow("pair", steps, Value::Null);
+    fx.chat_of(0).await;
+    fx.is_kept_by_its_workflow(&fx.thread_id).await;
+
+    // The server takes the run up again, finds the turn cut off, and the step has no retry.
+    let _server = fx.restarted(Arc::new(ScriptedRuntime::new(0))).await;
+    fx.until_states(&["failed", "waiting"]).await;
+    fx.is_free_after_the_end().await;
+    let (status, body) = fx.delete_chat(&fx.thread_id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+#[tokio::test]
+async fn a_workflow_that_starts_just_after_its_chat_was_deleted_starts_no_turn() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let steps = json!([step("build", "ada", "Build it.", &[])]);
+    let run_id = fx.run_workflow("solo", steps, Value::Null);
+    fx.chat_of(0).await;
+    let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.is_free_after_the_end().await;
+
+    // The retry had found the run, and then the chat went before the engine started the step.
+    let (status, body) = fx.delete_chat(&fx.thread_id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let chats = fx.storage.list_threads(&fx.space_id).unwrap().len();
+    let engine = fx.turns.workflows().unwrap();
+    let id = sandcrab_workflow::RunId::new(run_id);
+    let build = sandcrab_workflow::StepId::new("build");
+    engine.retry(&id, &build).await.unwrap();
+    let state = || engine.run(&id).unwrap().unwrap().state;
+    wait_until(SOON, || state() == sandcrab_workflow::RunState::Failed).await;
+    assert_eq!(fx.turns_at_work(), 0);
+    assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), chats);
+}

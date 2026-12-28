@@ -57,7 +57,7 @@ export function RosterChatList({
               )}
               <time>{age(c.updated)}</time>
             </Button>
-            {c.thread !== 'main' && <ChatMenu chat={c} />}
+            {c.thread !== 'main' && <ChatMenu chat={c} open={() => open(chat)} />}
           </li>
         )
       })}

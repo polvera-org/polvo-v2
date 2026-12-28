@@ -6,6 +6,7 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use tracing::warn;
 
+use super::workflow_runs::has_workflow_step;
 use super::{Storage, ensure_agent_row, now_rfc3339, resolve_agent_row};
 use crate::types::{AgentId, SpaceId};
 
@@ -130,30 +131,6 @@ fn busy_with(
         "SELECT 1 FROM proposals WHERE space_id = ?1 AND agent_id IN (?2, ?3) AND state = 'pending'",
     )?;
     Ok(has_proposal.then_some(AgentBusy::ProposalPending))
-}
-
-/// Whether a workflow that has not ended has a step for the agent. The tables are the engine's own
-/// and are only read here, in the transaction that renames. A server that runs no workflows has
-/// none. An `origin` is a chat, or `event:` and a chat.
-fn has_workflow_step(conn: &Connection, space_id: &SpaceId, agent_id: &AgentId) -> Result<bool> {
-    let has_engine: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'workflow_runs')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_engine {
-        return Ok(false);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS (
-            SELECT 1 FROM workflow_runs r
-            JOIN threads t ON r.origin IN (t.id, 'event:' || t.id)
-            WHERE r.state = 'running' AND t.space_id = ?1 AND EXISTS (
-                SELECT 1 FROM json_each(r.definition_json, '$.steps') step
-                WHERE json_extract(step.value, '$.with.agent') = ?2))",
-        params![space_id, agent_id],
-        |row| row.get(0),
-    )?)
 }
 
 fn rename_in_subscriptions(

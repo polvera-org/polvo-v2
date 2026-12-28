@@ -90,3 +90,64 @@ test('a workflow run shows as a card in the turn that started it, stops, and goe
     await polvo.stop()
   }
 })
+
+test('a chat whose workflow runs is not deleted, and the dialog leads to its Stop', async ({ page }) => {
+  test.setTimeout(60_000)
+  const polvo = await startPolvo(4297, 1_500)
+  try {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    const space = `${polvo.url}/api/v1/spaces/${spaces[0].id}`
+    const headers = { Origin: polvo.url }
+    const added = await page.request.post(`${space}/agents`, { headers, data: { name: 'Inter', role: 'Helps' } })
+    expect(added.ok()).toBe(true)
+    const text = 'steps: [{ id: build, type: agent_turn, with: { agent: inter, task: Build it } }]'
+    const data = { root: 'workflows', path: 'solo.yaml', text }
+    expect((await page.request.post(`${space}/file`, { headers, data })).ok()).toBe(true)
+    await page.reload()
+
+    const rows = page.getByRole('list', { name: 'Polvo chats' }).getByRole('listitem')
+    await page.getByRole('button', { name: 'Actions for Polvo' }).click()
+    await page.getByRole('button', { name: 'Create new chat' }).click()
+    await expect(rows).toHaveCount(2)
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('run workflow solo: The page')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const card = chat.getByLabel('Workflow solo')
+    await expect(card).toContainText('0 of 1 done', { timeout: 20_000 })
+
+    // Another chat is open when the owner asks.
+    await rows.first().getByRole('button').first().click()
+    await expect(card).toHaveCount(0)
+    const askToDelete = async () => {
+      await rows.nth(1).hover()
+      await rows.nth(1).getByRole('button', { name: /^Actions for/ }).click()
+      await page.getByRole('button', { name: 'Delete conversation' }).click()
+    }
+    const ask = page.getByRole('dialog', { name: 'Delete this conversation?' })
+    await askToDelete()
+    await ask.getByRole('button', { name: 'Delete conversation' }).click()
+    await expect(ask.getByRole('alert')).toHaveText(
+      'This chat has a workflow that is still running. Stop it first.',
+    )
+    await shots(page, 'workflow-keeps-its-chat')
+
+    await ask.getByRole('button', { name: 'Open conversation' }).click()
+    await expect(ask).toBeHidden()
+    await card.getByRole('button', { name: 'Stop' }).click()
+    await expect(card).toContainText('stopped', { timeout: 20_000 })
+    // The agent reads how the workflow ended. When that turn is over the chat can go.
+    await expect(chat.locator('.pv-teammate')).toContainText('Workflow · stopped', { timeout: 20_000 })
+    await chat.getByRole('button', { name: 'Stop run' }).click()
+    await expect(chat.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 10_000 })
+    await askToDelete()
+    await ask.getByRole('button', { name: 'Delete conversation' }).click()
+    await expect(ask).toBeHidden()
+    await expect(rows).toHaveCount(1)
+  } finally {
+    await polvo.stop()
+  }
+})

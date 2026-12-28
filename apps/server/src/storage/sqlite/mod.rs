@@ -4,6 +4,7 @@ mod as_text;
 mod conversations;
 mod credentials;
 mod delegations;
+mod delete_thread;
 mod event_rules;
 mod extensions;
 mod limits;
@@ -25,6 +26,7 @@ mod threads;
 mod trace;
 mod usage;
 mod usage_summary;
+mod workflow_runs;
 
 use std::collections::HashSet;
 use std::path::Path;
