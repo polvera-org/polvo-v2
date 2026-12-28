@@ -2,11 +2,11 @@
 //! of them, and labels say whose each one is.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use sandcrab_sdk::protocol::api::{NetworkMode, Resources, SandboxCreate, SandboxListParams};
 use sandcrab_sdk::server_client::ServerClient;
 use tokio::sync::OwnedMutexGuard;
@@ -29,6 +29,13 @@ const MAX_LISTED: usize = 64;
 /// That still happens when the hub stops waiting and the arm goes on: after a create that takes
 /// longer than this, a connection that broke, or a restart of the hub.
 const CREATE_WAIT: Duration = Duration::from_secs(600);
+/// Sandcrab 0.5.5 was the first to put an SSH server in the image.
+const OLD_IMAGE: &str = "The image of the sandboxes on this arm is too old: it has no SSH server, \
+    so a workbench there cannot be used, and none was opened. Only the owner can change that, on \
+    the arm: install Sandcrab again (`curl -fsSL \
+    https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh`), build \
+    the image (`~/.sandcrab/dist/current/templates/build.sh base ts-dev general`), and start the \
+    arm again. Until then another try ends the same way.";
 
 /// One workbench of a space on an arm.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -96,16 +103,23 @@ impl ConnectedArms {
         let turn = self.at_work.take(&id).await;
         let opening = tokio::spawn(async move {
             let _turn = turn;
-            if let Some(sandbox) = arms.workbench(&id).await? {
-                arms.let_in(&id, &sandbox, &home).await?;
-                return Ok(Opened::Existing);
+            let (sandbox, opened) = match arms.workbench(&id).await? {
+                Some(sandbox) => (sandbox, Opened::Existing),
+                None => {
+                    let workbench = new_workbench(labels(&id.space, Some(&id.name)), &agent);
+                    let create = async |client: ServerClient| client.create(&workbench).await;
+                    let made = arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, create).await?;
+                    SshFolder::open(&home)?.forget(&id.host())?;
+                    (made.sandbox_id, Opened::New)
+                }
+            };
+            if !arms.let_in(&id, &sandbox, &home).await? {
+                // Nobody was ever in it, so it has no files. If this fails, the next open finds it
+                // and tries again.
+                let _ = arms.remove(&id, &home).await;
+                bail!(OLD_IMAGE);
             }
-            let workbench = new_workbench(labels(&id.space, Some(&id.name)), &agent);
-            let create = async |client: ServerClient| client.create(&workbench).await;
-            let made = arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, create).await?;
-            SshFolder::open(&home)?.forget(&id.host())?;
-            arms.let_in(&id, &made.sandbox_id, &home).await?;
-            Ok(Opened::New)
+            Ok(opened)
         });
         opening.await.context("opening the workbench failed")?
     }
@@ -116,17 +130,22 @@ impl ConnectedArms {
         let arms = self.clone();
         let removing = tokio::spawn(async move {
             let _turn = arms.at_work.take(&id).await;
-            let labels = labels(&id.space, Some(&id.name));
-            let found = arms.sandboxes(&id.arm, &labels).await?;
-            // More than one only as `CREATE_WAIT` says.
-            for (sandbox, _) in &found {
-                arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
-                    .await?;
-            }
-            SshFolder::open(&home)?.forget(&id.host())?;
-            Ok(!found.is_empty())
+            arms.remove(&id, &home).await
         });
         removing.await.context("removing the workbench failed")?
+    }
+
+    /// For a caller that has the name in `at_work`.
+    async fn remove(&self, id: &WorkbenchId, home: &Path) -> Result<bool> {
+        let labels = labels(&id.space, Some(&id.name));
+        let found = self.sandboxes(&id.arm, &labels).await?;
+        // More than one only as `CREATE_WAIT` says.
+        for (sandbox, _) in &found {
+            self.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
+                .await?;
+        }
+        SshFolder::open(home)?.forget(&id.host())?;
+        Ok(!found.is_empty())
     }
 
     /// The sandbox that is this workbench. Of more than one it is always the oldest, so that every

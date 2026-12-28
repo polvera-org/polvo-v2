@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use polvo::runtime::ToolsBridge;
@@ -242,6 +243,39 @@ async fn an_open_repairs_what_is_missing_and_a_new_workbench_has_new_keys() {
         "{refused}"
     );
     assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}
+
+/// Sandcrab before 0.5.5 built an image that has `ssh-keygen` and no `sshd`.
+#[tokio::test]
+async fn an_arm_with_an_old_image_says_so_and_keeps_no_workbench_of_it() {
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    let bridge = ToolsBridge::start(&hub.services).await.unwrap();
+    let space = Space::add(&hub, "a").await;
+    let turn = space.turn(&bridge, "polvo").await;
+    let old_image = |old| arm.programs.old_image.store(old, Ordering::SeqCst);
+    let says_so = |answer: &Value| {
+        assert_eq!(answer["error"], "workbench_failed", "{answer}");
+        assert!(says(answer).contains("has no SSH server"), "{answer}");
+        assert!(says(answer).contains("templates/build.sh"), "{answer}");
+        assert!(answer["commands"].is_null(), "{answer}");
+        assert_eq!(answer["workbenches"], json!([]));
+    };
+    old_image(true);
+    says_so(&turn.open("Studio", "build").await);
+    assert!(oldest_first(&hub, &arm).await.is_empty());
+    let shared = ["config", "polvo_arms", "polvo_ssh.py"];
+    let left = files(&space.home(&hub));
+    assert!(left.iter().all(|file| shared.contains(&file.as_str())));
+
+    // One that is there already is not in the way of the next either.
+    old_image(false);
+    open(&turn, "build").await;
+    old_image(true);
+    says_so(&turn.open("Studio", "build").await);
+
+    old_image(false);
+    assert_eq!(turn.open("Studio", "build").await["new"], true);
 }
 
 #[tokio::test]
